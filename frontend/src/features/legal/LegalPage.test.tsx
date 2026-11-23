@@ -31,6 +31,8 @@ describe('terms', () => {
     const section = heading.closest('section')
     if (!section) throw new Error('The trademarks heading is not inside a section.')
     expect(section).toHaveTextContent(/not affiliated with or endorsed by/)
+    expect(section).toHaveTextContent(/Company logos come from Simple Icons \(simpleicons\.org\)/)
+    expect(section).toHaveTextContent(/shown by its name only/)
     expect(section).toHaveTextContent(/belong to their owners/)
     expect(section).toHaveTextContent(/illustrative/)
   })

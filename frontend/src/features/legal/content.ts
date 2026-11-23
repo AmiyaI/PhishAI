@@ -100,6 +100,7 @@ export const terms: LegalDocument = {
       heading: 'Company names and logos',
       paragraphs: [
         'Training scenarios can name real companies, because those are the names phishing messages borrow. PhishAI is not affiliated with or endorsed by any of them. Their names, logos and trademarks belong to their owners and appear only to show what an impersonation looks like.',
+        'Company logos come from Simple Icons (simpleicons.org), a collection released under CC0. That licence covers the collection, not the trademarks it depicts, which remain their owners’. A company Simple Icons has no logo for is shown by its name only.',
         'Domains, addresses and phone numbers in scenarios and examples are illustrative. Links are shown as text and cannot be opened.',
       ],
     },
