@@ -49,7 +49,7 @@ GENERATED = PHISHING_EMAIL
 # Rejected by validation: the phishing "attacker" sends from PayPal's own domain.
 REJECTED = {
     **PHISHING_EMAIL,
-    "content": {**PHISHING_EMAIL["content"], "fromAddress": "security-team@paypal.com"},
+    "content": {**PHISHING_EMAIL["content"], "fromAddress": "fixture-only@paypal.com"},
 }
 ANALYSIS = {
     "verdict": "likely_phishing",
@@ -232,7 +232,7 @@ def test_rejected_output_is_regenerated_once_with_the_reason(log_records: list[s
     r.first.add_response("converse", text_response(REJECTED))
     r.second.add_response("converse", text_response(GENERATED))
     scenario = r.generator.generate(PLAN, SCENARIO_ID)
-    assert scenario.content.from_address == "security-team@paypa1-secure.com"  # type: ignore[union-attr]
+    assert scenario.content.from_address == "fixture-only@paypal-secure-login.test"  # type: ignore[union-attr]
     r.assert_done()
 
     [first], [second] = r.first_calls, r.second_calls
@@ -442,6 +442,54 @@ def test_unusable_model_output_is_reported_for_the_alarm(
         BedrockScenarioGenerator(model).generate(PLAN, SCENARIO_ID)
     [record] = _failure_records(log_records)
     assert "'error': 'ModelOutputError'" in record
+
+
+# Output that validation rejects on the last attempt counts as a model failure too, so a
+# model that keeps writing unusable scenarios raises the same alarm.
+
+
+def test_a_generation_rejected_on_both_attempts_is_reported_for_the_alarm(
+    log_records: list[str],
+) -> None:
+    r = _retrying()
+    r.first.add_response("converse", text_response(REJECTED))
+    r.second.add_response("converse", text_response(REJECTED))
+    with pytest.raises(ModelOutputError):
+        r.generator.generate(PLAN, SCENARIO_ID)
+    [record] = _failure_records(log_records)
+    assert "'error': 'GenerationRejectedError'" in record
+    assert "'error_code': 'phishing_true_domain'" in record
+    assert f"'model_id': '{MODEL_ID}'" in record
+    assert "paypal.com" not in record  # the fixed code, never the generated text
+
+
+def test_a_rejection_without_a_regeneration_is_reported_for_the_alarm(
+    bedrock: Bedrock, log_records: list[str]
+) -> None:
+    model, stubber, _ = bedrock
+    stubber.add_response("converse", text_response(REJECTED))
+    with pytest.raises(ModelOutputError):
+        BedrockScenarioGenerator(model).generate(PLAN, SCENARIO_ID)
+    [record] = _failure_records(log_records)
+    assert "'error_code': 'phishing_true_domain'" in record
+
+
+def test_a_rejection_with_no_time_to_regenerate_is_reported_for_the_alarm(
+    log_records: list[str],
+) -> None:
+    r = _retrying(Clock(step=20.0), latest_start=13.0)
+    r.first.add_response("converse", text_response(REJECTED))
+    with pytest.raises(ModelOutputError):
+        r.generator.generate(PLAN, SCENARIO_ID)
+    assert len(_failure_records(log_records)) == 1
+
+
+def test_a_rejection_the_regeneration_fixes_is_not_a_failure(log_records: list[str]) -> None:
+    r = _retrying()
+    r.first.add_response("converse", text_response(REJECTED))
+    r.second.add_response("converse", text_response(GENERATED))
+    r.generator.generate(PLAN, SCENARIO_ID)
+    assert _failure_records(log_records) == []
 
 
 @pytest.mark.parametrize(

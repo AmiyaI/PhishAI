@@ -19,7 +19,8 @@ from phishai.adapters.dynamodb import GLOBAL_PK, QUOTA_CONFLICT_RETRIES, TTL_ATT
 from phishai.api.problems import ProblemCode, problem
 from phishai.domain.analysis import FLOOR_NOTE
 from phishai.domain.errors import BUSY_RETRY_AFTER_SECONDS
-from phishai.domain.generation import SCENARIO_RETENTION
+from phishai.domain.generation import SCENARIO_RETENTION, make_plan
+from phishai.domain.models import ScenarioType, Verdict
 from phishai.service import AUDIO_RETRY_AFTER_SECONDS, MAX_SAVE_RETRIES
 from tests.api.harness import (
     GLOBAL_MODEL_QUOTA,
@@ -30,6 +31,7 @@ from tests.api.harness import (
     USER,
     USER_AUDIO_QUOTA,
     USER_MODEL_QUOTA,
+    AlwaysPhishing,
     Api,
     build_api,
     http_event,
@@ -57,10 +59,18 @@ REAL_PHONE_OUTPUT = {
     **VOICE_OUTPUT,
     "content": {**VOICE_OUTPUT["content"], "callerId": "(212) 736-5000"},  # type: ignore[dict-item]
 }
+# The harness plans deterministically, so the attacker's address is the planner's own
+# (built from words, never written here as a literal mailbox).
+_EMAIL_PLAN = make_plan(
+    ScenarioType.EMAIL, 1, Verdict.PHISHING, (), AlwaysPhishing(), today=NOW.date()
+)
+assert _EMAIL_PLAN.lookalike is not None
 EMAIL_OUTPUT = {
     "content": {
         "fromName": "Chase Online",
-        "fromAddress": "alerts@chase-secure-login.com",
+        "fromAddress": (
+            f"{_EMAIL_PLAN.identities.sender_local_part}@{_EMAIL_PLAN.lookalike.sender_domain}"
+        ),
         "subject": "Account review",
         "body": "Confirm your bank login today or your account will be held.",
     },

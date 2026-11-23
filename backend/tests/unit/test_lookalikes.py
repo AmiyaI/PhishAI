@@ -1,0 +1,114 @@
+"""The attacker's hosts are built by code, and can never be the company's own domain."""
+
+import ipaddress
+from random import Random
+
+import pytest
+
+from phishai.domain.analyzer.urls import parse_url, registrable_domain
+from phishai.domain.lookalikes import (
+    CHANNEL_TECHNIQUES,
+    DOCUMENTATION_IPV4,
+    HOMOGLYPHS,
+    Lookalike,
+    Technique,
+    draw_lookalike,
+)
+from phishai.domain.models import ScenarioType
+from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID, Organization
+
+TRUE_DOMAINS = {d for org in ORGANIZATIONS for d in org.domains}
+DRAWS = 40
+
+
+def _draws(org: Organization, channel: ScenarioType) -> list[Lookalike]:
+    return [draw_lookalike(org, channel, Random(seed)) for seed in range(DRAWS)]
+
+
+def _distance(a: str, b: str) -> int:
+    """Levenshtein distance."""
+    row = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        previous, row[0] = row[0], i
+        for j, cb in enumerate(b, 1):
+            previous, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, previous + (ca != cb))
+    return row[-1]
+
+
+@pytest.mark.parametrize("org", ORGANIZATIONS, ids=lambda o: o.id)
+@pytest.mark.parametrize("channel", list(ScenarioType))
+def test_attacker_hosts_never_belong_to_a_real_company(
+    org: Organization, channel: ScenarioType
+) -> None:
+    for lookalike in _draws(org, channel):
+        assert lookalike.technique in CHANNEL_TECHNIQUES[channel]
+        for host in lookalike.hosts:
+            registrable = registrable_domain(host)
+            if registrable is None:  # the IP address technique
+                assert lookalike.technique is Technique.IP_ADDRESS
+                continue
+            label, _, ending = registrable.partition(".")
+            assert registrable not in TRUE_DOMAINS
+            assert "-" in label  # always an added word, never a bare brand
+            # Never a one character typo of a true domain, nor the brand under another
+            # ending: companies register exactly those (paypa1.com belongs to PayPal).
+            for domain in org.domains:
+                assert _distance(registrable, domain) > 1, (registrable, domain)
+                assert registrable != f"{domain.split('.')[0]}.{ending}"
+
+
+@pytest.mark.parametrize("org", ORGANIZATIONS, ids=lambda o: o.id)
+def test_the_brand_appears_in_every_attacker_host_or_path(org: Organization) -> None:
+    for lookalike in _draws(org, ScenarioType.EMAIL):
+        written = f"{lookalike.sender_domain} {lookalike.link_host} {lookalike.description}"
+        swapped = written
+        for latin, cyrillic in HOMOGLYPHS.items():
+            swapped = swapped.replace(cyrillic, latin)
+        assert org.brand_token in swapped or org.primary_domain in swapped
+
+
+def test_every_technique_is_drawn_and_hosts_vary() -> None:
+    org = ORGANIZATIONS_BY_ID["paypal"]
+    draws = [draw_lookalike(org, ScenarioType.WEB, Random(seed)) for seed in range(200)]
+    assert {d.technique for d in draws} == set(Technique)
+    assert len({d.link_host for d in draws}) >= 150
+
+
+def test_calls_only_use_techniques_a_person_can_say() -> None:
+    assert Technique.IP_ADDRESS not in CHANNEL_TECHNIQUES[ScenarioType.VOICE]
+    assert Technique.HOMOGLYPH not in CHANNEL_TECHNIQUES[ScenarioType.VOICE]
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_each_technique_builds_its_documented_shape(seed: int) -> None:
+    org = ORGANIZATIONS_BY_ID["paypal"]
+    lookalike = draw_lookalike(org, ScenarioType.EMAIL, Random(seed))
+    sender, link = parse_url(lookalike.sender_domain), parse_url(lookalike.link_host)
+    match lookalike.technique:
+        case Technique.COMBO:
+            assert lookalike.link_host == lookalike.sender_domain
+            assert lookalike.link_host.startswith("paypal-")
+        case Technique.SUBDOMAIN:
+            assert lookalike.link_host.startswith("paypal.com.")
+            assert link.registrable_domain not in TRUE_DOMAINS
+        case Technique.PATH:
+            assert "paypal" not in lookalike.link_host
+            assert "/paypal/" in lookalike.description
+        case Technique.IP_ADDRESS:
+            assert link.is_ip_literal
+            assert link.host is not None
+            assert any(ipaddress.ip_address(link.host) in n for n in DOCUMENTATION_IPV4)
+            assert sender.registrable_domain is not None
+            assert sender.registrable_domain.startswith("paypal-")
+        case Technique.HOMOGLYPH:
+            assert link.non_ascii
+            assert link.host is not None
+            assert link.host.startswith("xn--")
+            assert lookalike.link_host == lookalike.sender_domain
+
+
+def test_a_brand_without_a_swappable_letter_falls_back_to_a_combo_domain() -> None:
+    org = Organization("zz", "Zz", ORGANIZATIONS[0].sector, ("zz.example",), None, "000000")
+    for seed in range(60):
+        lookalike = draw_lookalike(org, ScenarioType.EMAIL, Random(seed))
+        assert lookalike.technique is not Technique.HOMOGLYPH

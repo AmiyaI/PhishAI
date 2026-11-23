@@ -1,5 +1,8 @@
+import json
 import re
 from collections import Counter
+from importlib.resources import files
+from typing import Any
 
 import pytest
 
@@ -8,8 +11,10 @@ from phishai.domain.generation import check_safe_content
 from phishai.domain.models import CONTENT_MODELS, Scenario, ScenarioType, Verdict, VoiceContent
 
 POOL = load_demo_pool()
+RAW: list[dict[str, Any]] = json.loads(
+    files("phishai.data").joinpath("demo_scenarios.json").read_text()
+)
 SCENARIO_ID = re.compile(r"^[a-z0-9-]{8,64}$")
-HOST = re.compile(r"(?:https?://|@|\bwww\.)([a-z0-9.-]+)", re.IGNORECASE)
 RESERVED_SUFFIXES = (".example", ".test", ".invalid", "example.com", "example.net", "example.org")
 # Real brands the original content imitated. None may appear in the curated pool.
 REAL_BRANDS = (
@@ -55,9 +60,21 @@ def test_difficulties_cover_the_whole_range() -> None:
 
 @pytest.mark.parametrize("scenario", POOL, ids=lambda s: s.id)
 def test_every_host_uses_a_reserved_domain(scenario: Scenario) -> None:
-    hosts = HOST.findall(_all_text(scenario))
+    # Hosts are read by the same parser that validates generated scenarios and runs the
+    # analyzer's URL checks (phishai.domain.analyzer.urls), the way a browser reads them.
+    hosts = check_safe_content(scenario.content)
+    assert hosts or isinstance(scenario.content, VoiceContent)
     for host in hosts:
-        assert host.lower().rstrip(".").endswith(RESERVED_SUFFIXES), host
+        assert host.name.endswith(RESERVED_SUFFIXES), host.name
+
+
+@pytest.mark.parametrize("raw", RAW, ids=lambda s: s["id"])
+def test_shipped_evidence_is_a_literal_excerpt_of_one_field(raw: dict[str, Any]) -> None:
+    """The site highlights evidence by exact match, and reads the pool as shipped."""
+    content = raw["content"]
+    fields = [v for v in content.values() if isinstance(v, str)] + content.get("formFields", [])
+    for flag in raw["redFlags"]:
+        assert any(flag["evidence"] in field for field in fields), flag["evidence"]
 
 
 @pytest.mark.parametrize("scenario", POOL, ids=lambda s: s.id)

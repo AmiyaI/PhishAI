@@ -131,7 +131,9 @@ class TrainingService:
         # not refunded when generation fails: the counters bound spend, and a refund would
         # let a systematic rejection turn into unbounded paid calls.
         self._consume_quota(user_id, QuotaKind.MODEL)
-        plan = plan_generation(self._repo.get_profile(user_id), scenario_type, self._rng)
+        plan = plan_generation(
+            self._repo.get_profile(user_id), scenario_type, self._rng, today=self._clock().date()
+        )
         scenario = self._generator.generate(plan, self._new_id())
         self._repo.put_scenario(user_id, scenario, scenario_expiry(self._clock()))
         return scenario.view()

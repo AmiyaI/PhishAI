@@ -100,6 +100,9 @@ def test_legitimate_scenario_has_no_red_flags() -> None:
         _scenario(answer=Verdict.LEGITIMATE)
 
 
+CURLY = "\N{LEFT SINGLE QUOTATION MARK}\N{RIGHT SINGLE QUOTATION MARK}"
+
+
 def test_red_flag_evidence_must_quote_the_scenario() -> None:
     bad = RedFlag(category=IndicatorCategory.URGENCY_OR_THREAT, evidence="act now or else")
     with pytest.raises(ValidationError, match="evidence"):
@@ -111,10 +114,50 @@ def test_evidence_match_ignores_case_and_whitespace() -> None:
         category=IndicatorCategory.URGENCY_OR_THREAT,
         evidence="VERIFY   within 24 hours",
     )
-    assert _scenario(red_flags=(flag,)).red_flags == (flag,)
+    # Accepted, and kept as the scenario's own words so the site can highlight them.
+    [kept] = _scenario(red_flags=(flag,)).red_flags
+    assert kept == flag.model_copy(update={"evidence": "Verify within 24 hours"})
 
 
-CURLY = "\N{LEFT SINGLE QUOTATION MARK}\N{RIGHT SINGLE QUOTATION MARK}"
+@pytest.mark.parametrize(
+    ("body", "evidence", "excerpt"),
+    [
+        ("Verify now!", '"Verify now."', "Verify now"),
+        (f"Don{CURLY[1]}t wait", "don't WAIT", f"Don{CURLY[1]}t wait"),
+        ("Act\n  within 24\u00a0hours.", "act within 24 hours", "Act\n  within 24\u00a0hours"),
+        ("Call 555\N{NON-BREAKING HYPHEN}0142", "555-0142", "555\N{NON-BREAKING HYPHEN}0142"),
+        (
+            "\N{FULLWIDTH LATIN CAPITAL LETTER V}erify now",
+            "verify",
+            "\N{FULLWIDTH LATIN CAPITAL LETTER V}erify",
+        ),
+        ("Stra\u00dfe 5", "STRASSE", "Stra\u00dfe"),
+        ("Cafe\u0301 today", "caf\u00e9", "Cafe\u0301"),
+    ],
+)
+def test_stored_evidence_is_the_exact_excerpt_of_one_field(
+    body: str, evidence: str, excerpt: str
+) -> None:
+    content = EMAIL.model_copy(update={"body": body})
+    flag = RedFlag(category=IndicatorCategory.URGENCY_OR_THREAT, evidence=evidence)
+    [stored] = _scenario(content=content, red_flags=(flag,)).red_flags
+    assert stored.evidence == excerpt
+    assert excerpt in body
+
+
+def test_evidence_spanning_two_fields_is_not_an_excerpt() -> None:
+    # The subject ends "Account alert", the body starts "Verify within": no single field.
+    bad = RedFlag(category=IndicatorCategory.URGENCY_OR_THREAT, evidence="alert Verify")
+    with pytest.raises(ValidationError, match="evidence"):
+        _scenario(red_flags=(bad,))
+
+
+def test_a_stored_scenario_reads_back_with_exact_evidence() -> None:
+    flag = RedFlag(category=IndicatorCategory.URGENCY_OR_THREAT, evidence="your ACCOUNT")
+    stored = _scenario(red_flags=(flag,)).model_dump(mode="json")
+    stored["redFlags"][0]["evidence"] = "your ACCOUNT"  # as an older version stored it
+    [read] = Scenario.model_validate(stored).red_flags
+    assert read.evidence == "your account"
 
 
 @pytest.mark.parametrize(

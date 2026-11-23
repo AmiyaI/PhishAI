@@ -1,12 +1,18 @@
 """Domain models shared by every layer. Field names serialize to the camelCase of the contract."""
 
-import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from enum import StrEnum
-from typing import Annotated, Self
+from typing import Annotated, Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    StringConstraints,
+    model_validator,
+)
 from pydantic.alias_generators import to_camel
 
 MAX_TRANSCRIPT_CHARS = 2800
@@ -110,7 +116,6 @@ class ScenarioView(DomainModel):
         return self
 
 
-_WHITESPACE = re.compile(r"\s+")
 # Typographic variants a writer (or a model) uses interchangeably with the ASCII forms,
 # and invisible characters. NFKC leaves all of these alone.
 _TYPOGRAPHY = str.maketrans(
@@ -123,32 +128,68 @@ _TYPOGRAPHY = str.maketrans(
 _QUOTE_EDGES = " '\".,;:!?"
 
 
-def _normalize(text: str) -> str:
-    """Compatibility forms folded, quotes and dashes unified, whitespace collapsed, casefolded."""
-    folded = unicodedata.normalize("NFKC", text).translate(_TYPOGRAPHY)
-    return _WHITESPACE.sub(" ", folded).strip().casefold()
+def _clusters(text: str) -> Iterator[tuple[int, int]]:
+    """[start, end) of each character with the combining marks that follow it."""
+    start = 0
+    for index in range(1, len(text) + 1):
+        if index == len(text) or not unicodedata.combining(text[index]):
+            yield start, index
+            start = index
 
 
-def content_text(content: Content) -> str:
-    """Every learner-visible string of the content, normalized for evidence matching."""
+def _normalized(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """The text with compatibility forms folded, quotes and dashes unified, whitespace
+    collapsed and letters casefolded, and for each of its characters the span of the
+    original text it came from."""
+    chars: list[str] = []
+    spans: list[tuple[int, int]] = []
+    for start, end in _clusters(text):
+        folded = unicodedata.normalize("NFKC", text[start:end]).translate(_TYPOGRAPHY).casefold()
+        for char in folded:
+            if char.isspace() and (not chars or chars[-1] == " "):
+                continue
+            chars.append(" " if char.isspace() else char)
+            spans.append((start, end))
+    while chars and chars[-1] == " ":
+        chars.pop()
+        spans.pop()
+    return "".join(chars), spans
+
+
+def _fields(content: Content) -> list[str]:
+    """Every learner-visible string of the content, one per field or form field."""
     values: list[str] = []
     for value in content.model_dump(exclude={"audio_url"}).values():
         if isinstance(value, str):
             values.append(value)
         elif isinstance(value, tuple | list):
             values.extend(str(v) for v in value)
-    return _normalize("\n".join(values))
+    return values
+
+
+def evidence_excerpt(evidence: str, content: Content) -> str | None:
+    """The exact text of one content field that the evidence quotes, or None.
+
+    Both sides are compared normalized, so curly and straight quotes, dash variants,
+    fullwidth forms, line breaks and letter case do not matter, and quotation marks or
+    sentence punctuation around the quotation are ignored; the words themselves must
+    match within one field. The result is that field's own text, character for character,
+    so it is always a literal substring a highlighter can find.
+    """
+    needle = _normalized(evidence)[0].strip(_QUOTE_EDGES)
+    if not needle:
+        return None
+    for field in _fields(content):
+        haystack, spans = _normalized(field)
+        at = haystack.find(needle)
+        if at != -1:
+            return field[spans[at][0] : spans[at + len(needle) - 1][1]]
+    return None
 
 
 def evidence_in_content(evidence: str, content: Content) -> bool:
-    """True when the evidence is an excerpt of what the learner sees.
-
-    Both sides are normalized the same way, so curly and straight quotes, dash variants,
-    fullwidth forms, line breaks and letter case do not matter, and quotation marks or
-    sentence punctuation around the excerpt are ignored. The words themselves must match.
-    """
-    excerpt = _normalize(evidence).strip(_QUOTE_EDGES)
-    return bool(excerpt) and excerpt in content_text(content)
+    """True when the evidence quotes one field of what the learner sees."""
+    return evidence_excerpt(evidence, content) is not None
 
 
 class ScenarioOrganization(DomainModel):
@@ -176,6 +217,24 @@ class Scenario(ScenarioView):
             if not evidence_in_content(flag.evidence, self.content):
                 raise ValueError(f"red flag evidence for {flag.category} is not in the scenario")
         return self
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _exact_evidence(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        """Every red flag's evidence becomes the exact excerpt of the field it quotes.
+
+        So stored and returned evidence is always a literal substring of one content
+        field, which the site's highlighter finds as is, also for scenarios stored before
+        evidence was matched this way.
+        """
+        scenario = handler(data)
+        exact = tuple(
+            flag.model_copy(update={"evidence": evidence_excerpt(flag.evidence, scenario.content)})
+            for flag in scenario.red_flags
+        )
+        if exact == scenario.red_flags:
+            return scenario
+        return scenario.model_copy(update={"red_flags": exact})
 
     def view(self) -> ScenarioView:
         return ScenarioView(

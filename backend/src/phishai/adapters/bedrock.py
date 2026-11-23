@@ -54,9 +54,11 @@ _MODEL_FAULTS = frozenset(
     {"ModelErrorException", "ModelNotReadyException", "ModelTimeoutException"}
 )
 _BLOCKED = frozenset({"guardrail_intervened", "content_filtered"})
-# Message of the record written for every failed model call. The stack counts these records
-# with a log metric filter and alarms on them (infra/function-contract.json, logMetrics), so
-# a retired, renamed or inaccessible model is noticed, not just a busy one.
+# Message of the record written for every failed model call, and for every generation whose
+# output validation rejected on its last attempt. The stack counts these records with a log
+# metric filter and alarms on them (infra/function-contract.json, logMetrics), so a retired,
+# renamed or inaccessible model is noticed, not just a busy one, and so is a model that
+# keeps answering with scenarios that cannot be shown.
 UPSTREAM_MODEL_FAILURE = "upstream model failure"
 
 
@@ -121,13 +123,14 @@ class BedrockModel:
                 raise ModelOutputError(f"unexpected stop reason {stop_reason}")
             return _parse(result, response["output"]["message"])
         except (UpstreamError, ClientError, BotoCoreError) as error:
-            self._report_failure(error, schema_name)
+            self.report_failure(error, schema_name)
             raise
 
-    def _report_failure(self, error: Exception, schema_name: str) -> None:
-        """One record per failed call: the model id, the error type and AWS's error code.
+    def report_failure(self, error: Exception, schema_name: str) -> None:
+        """One record per failure: the model id, the error type and a fixed error code.
 
-        Fixed strings only, never the error message, which may echo request content.
+        The code is AWS's error code, or the rejection reason for output that validation
+        rejected. Fixed strings only, never the error message, which may echo content.
         """
         # A transient failure wraps the botocore error that names what happened.
         cause = error.__cause__ if isinstance(error, UpstreamUnavailableError) else error
@@ -136,6 +139,8 @@ class BedrockModel:
         fields = {"model_id": self._model_id, "schema": schema_name, "error": type(cause).__name__}
         if isinstance(cause, ClientError):
             fields["error_code"] = cause.response.get("Error", {}).get("Code", "")
+        if isinstance(cause, GenerationRejectedError):
+            fields["error_code"] = cause.code
         logger.error(UPSTREAM_MODEL_FAILURE, extra=fields)
 
 
@@ -180,7 +185,8 @@ class BedrockScenarioGenerator:
 
     Output the domain rejects is sent back once with the reason, as a follow-up turn, when
     a Regeneration is configured and there is time left. Both calls are covered by the one
-    quota unit the caller charged.
+    quota unit the caller charged. Output that is still rejected on the last attempt is a
+    model failure like any other and is reported for the alarm.
     """
 
     def __init__(self, model: BedrockModel, regeneration: Regeneration | None = None) -> None:
@@ -211,10 +217,12 @@ class BedrockScenarioGenerator:
         except GenerationRejectedError as error:
             _log_rejection(error, attempt=1)
             if retry is None:
+                self._model.report_failure(error, "scenario")
                 raise ModelOutputError("generated scenario failed validation") from error
             elapsed = retry.monotonic() - started
             if elapsed > retry.latest_start_seconds:
                 logger.warning("no time to regenerate", extra={"elapsed_seconds": elapsed})
+                self._model.report_failure(error, "scenario")
                 raise ModelOutputError("generated scenario failed validation") from error
             rejected = generated.model_dump_json(exclude_none=True)
             messages += [
@@ -226,6 +234,7 @@ class BedrockScenarioGenerator:
             return build_scenario(regenerated, plan, scenario_id)
         except GenerationRejectedError as error:
             _log_rejection(error, attempt=2)
+            retry.model.report_failure(error, "scenario")
             raise ModelOutputError("regenerated scenario failed validation") from error
 
 

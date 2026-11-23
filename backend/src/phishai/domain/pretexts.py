@@ -2,9 +2,9 @@
 
 The plan picks one pretext that fits the organization's sector, the channel and the
 answer, preferring pretexts that naturally carry the indicators the learner keeps
-missing. For phishing it also picks how the attacker's lookalike domain is made. Names,
-mailboxes and caller ids are drawn here too, so two scenarios rarely share them; the model
-is told to use them as given.
+missing. Names, mailboxes and caller ids are drawn here too, so two scenarios rarely
+share them; the model is told to use them as given. The attacker's domain is built in
+phishai.domain.lookalikes.
 """
 
 from dataclasses import dataclass
@@ -101,6 +101,36 @@ PRETEXTS: tuple[Pretext, ...] = (
         "a call returning a support request the learner opened, which asks for no codes, "
         "passwords or payment and suggests calling back on the number on the official site",
         {_VOICE},
+    ),
+    _legit(
+        "a courtesy call confirming that a change the learner asked for yesterday, such as "
+        "a plan change or a new address, is done, which asks for nothing",
+        {_VOICE},
+        {_S.TELECOM, _S.STREAMING, _S.ONLINE_ACCOUNT, _S.SECURITY_SOFTWARE, _S.PAYROLL},
+    ),
+    _legit(
+        "an automated reminder that a bill is due on a named date, which tells the learner "
+        "to pay in the app or on the website as usual and takes no payment on the call",
+        {_VOICE},
+        {_S.BANK, _S.TELECOM, _S.PAYMENT, _S.SECURITY_SOFTWARE},
+    ),
+    _legit(
+        "a call about the refund the learner asked for, saying when it will reach the "
+        "original payment method, which asks for no card or account details",
+        {_VOICE},
+        {_S.RETAIL, _S.PAYMENT, _S.TRAVEL_AND_DELIVERY_APPS, _S.STREAMING, _S.GAMING},
+    ),
+    _legit(
+        "a short customer satisfaction survey about the learner's recent support chat, two "
+        "questions answered by pressing a key, with no account questions at all",
+        {_VOICE},
+        {_S.RETAIL, _S.SOCIAL, _S.ONLINE_ACCOUNT, _S.GAMING, _S.TRAVEL_AND_DELIVERY_APPS},
+    ),
+    _legit(
+        "a reminder of an appointment the learner booked, such as an installation or "
+        "a store pickup, with a key to press to confirm and nothing else asked",
+        {_VOICE},
+        {_S.TELECOM, _S.RETAIL, _S.DELIVERY, _S.TAX},
     ),
     # Banks and cards
     _phish(
@@ -316,47 +346,6 @@ PRETEXTS: tuple[Pretext, ...] = (
         {_S.TRAVEL_AND_DELIVERY_APPS},
     ),
 )
-
-# How the attacker's domain is made. Each yields a registrable domain that is not the
-# company's: a bare change of top level domain is not offered, because companies own many
-# of those (and the check in generation.py rejects one).
-# The words and endings are drawn per plan, so attacker domains differ between scenarios
-# instead of repeating one example.
-LOOKALIKE_TECHNIQUES: tuple[str, ...] = (
-    "a typosquat: one letter of the brand changed, doubled, dropped or swapped for a "
-    "digit, ending in .{tld}",
-    "a combo domain: the brand joined to the word '{word}', ending in .{tld}",
-    "a subdomain trick: the true domain used as a subdomain of an unrelated domain made "
-    "from the words '{word}' and '{other}', ending in .{tld}",
-    "an unrelated domain made from the words '{word}' and '{other}', ending in .{tld}, "
-    "with the brand only in the path",
-    "a look alike character swap inside the brand (such as rn for m, vv for w or I for l), "
-    "ending in .{tld}",
-    "a link to a bare IP address from 192.0.2.0/24, 198.51.100.0/24 or 203.0.113.0/24 "
-    "instead of a domain",
-)
-LURE_WORDS: tuple[str, ...] = (
-    "secure", "verify", "account", "support", "billing", "login", "help", "alerts",
-    "center", "review", "service", "update", "member", "rewards", "portal", "access",
-    "notice", "protect", "claim", "safety", "refund", "online", "auth", "check", "desk",
-    "team", "resolve", "confirm", "status", "pay",
-)  # fmt: skip
-ATTACKER_TLDS: tuple[str, ...] = (
-    "com", "net", "info", "co", "online", "support", "help", "xyz", "top", "site", "live",
-    "app",
-)  # fmt: skip
-
-
-def draw_lookalike(rng: Random) -> str:
-    """How the attacker's domain is made, with its words and ending drawn."""
-    # Two choices rather than rng.sample, which never ends with an RNG that always returns
-    # the same number (as test doubles do).
-    word = rng.choice(LURE_WORDS)
-    other = rng.choice([w for w in LURE_WORDS if w != word])
-    return rng.choice(LOOKALIKE_TECHNIQUES).format(
-        word=word, other=other, tld=rng.choice(ATTACKER_TLDS)
-    )
-
 
 # Common given and family names, none of a public figure on its own.
 GIVEN_NAMES: tuple[str, ...] = (

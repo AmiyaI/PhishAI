@@ -192,17 +192,25 @@ it; the Terraform tests check the stack against the same file.
   4 writes in all; contention that outlasts them is a 503
   `service_unavailable` with `Retry-After`, and nothing is recorded. Every DynamoDB read is strongly
   consistent, so a request right after generate finds the new scenario.
-- **Generation** asks Bedrock for JSON matching a closed schema (no `kind`
-  field; the scenario's `type` selects the content shape), validates it, and
-  rejects output whose evidence does not quote the content, whose URLs are not
-  http or https, whose hosts are not reserved names (`example.com`,
-  `example.net`, `example.org`, `.example`, `.test`, `.invalid`) or whose
-  phone numbers are outside 555-0100 to 555-0199. Hosts are found in URLs,
-  addresses and bare mentions ("bank.com/login"), in any script (IDN names and
-  A-labels) and any notation: the text is NFKC folded and every IDNA label
-  separator ("。", "．", "｡") read as ".". IP addresses, bare or in URLs, and URLs
-  that do not parse are rejected.
-  Rejected output is a 502 `upstream_error`; guardrail or content filter
+- **Generation** plans in code what the scenario is (channel, difficulty,
+  answer, target indicators, a real company from `domain/organizations.py`, the
+  story, today's date, names and numbers, and for phishing the attacker's exact
+  sender domain and link host, built by `domain/lookalikes.py`), then asks
+  Bedrock for JSON matching a closed schema (no `kind` field; the scenario's
+  `type` selects the content shape) and validates it against the plan. A
+  legitimate scenario may name only the company's true domains and their
+  subdomains; a phishing one may name exactly the planned attacker hosts and
+  nothing else. Hosts are found in URLs, addresses and bare mentions
+  ("bank.com/login"), in any script and notation (NFKC folded, every IDNA label
+  separator read as "."), and read by the one browser-equivalent parser in
+  `domain/analyzer/urls.py`; a URL a person would read differently from a
+  browser (backslash, userinfo, hidden characters, percent escaped host, hex or
+  octal IP) is rejected. Phone numbers in any shape must be 555-0100 to
+  555-0199 with a geographic area code; IP addresses must be documentation
+  addresses and planned. Red flag evidence must quote one content field and is
+  stored as that field's exact text. Rejected output is sent back once with the
+  reason (a second Converse call under the same quota unit); if it fails again
+  the request is a 502 `upstream_error`. Guardrail or content filter
   intervention is a 422 `content_blocked`.
 - **Analyzer** runs every deterministic check in code first (URL structure,
   userinfo and IP hosts, lookalike, punycode and mixed script hosts, embedded
@@ -234,8 +242,12 @@ it; the Terraform tests check the stack against the same file.
   The first request for a new structured output schema can take Bedrock much
   longer while it compiles the grammar (cached for 24 hours); such a request
   times out and is a 502 `upstream_error` the client may retry, never a 500.
+  The one regeneration of rejected output goes through its own single attempt
+  client with a 10 second read timeout and starts only within 13 seconds of
+  the first call, so both calls end inside the same 25 second budget.
 - **Model failures**: every failed Converse call, whether a 502 (throttling,
   timeout, unusable output) or a 500 (access denied, an invalid or retired
   model id), writes one `upstream model failure` record with the model id, the
-  error type and AWS's error code. The stack counts those records and alarms,
+  error type and AWS's error code, and so does a generation whose output is
+  still rejected after the regeneration (the code is the rejection reason). The stack counts those records and alarms,
   so a retired or inaccessible model is noticed.

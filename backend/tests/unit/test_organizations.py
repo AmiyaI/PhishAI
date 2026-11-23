@@ -3,6 +3,7 @@ import re
 import pytest
 
 from phishai.domain.analyzer.urls import registrable_domain
+from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.organizations import (
     ORGANIZATIONS,
     ORGANIZATIONS_BY_ID,
@@ -15,7 +16,6 @@ from phishai.domain.pretexts import (
     FAMILY_NAMES,
     GIVEN_NAMES,
     LEGITIMATE_LOCAL_PARTS,
-    LOOKALIKE_TECHNIQUES,
     PRETEXTS,
 )
 
@@ -87,8 +87,25 @@ def test_identity_pools_are_varied_and_safe() -> None:
     assert all(200 <= a <= 999 for a in AREA_CODES)
 
 
-def test_pretexts_and_techniques_are_complete_sentences() -> None:
+def test_pretexts_are_distinct() -> None:
     assert len(PRETEXTS) >= 30
     assert len({p.story for p in PRETEXTS}) == len(PRETEXTS)
-    for technique in LOOKALIKE_TECHNIQUES:
-        assert "another ending" not in technique  # a bare TLD swap is never offered
+
+
+@pytest.mark.parametrize("org", ORGANIZATIONS, ids=lambda o: o.id)
+def test_legitimate_calls_have_more_than_one_story(org: Organization) -> None:
+    stories = [
+        p
+        for p in PRETEXTS
+        if p.verdict is Verdict.LEGITIMATE
+        and ScenarioType.VOICE in p.channels
+        and org.sector in p.sectors
+    ]
+    assert len(stories) >= 2, org.id
+
+
+def test_brand_tokens_are_plain_domain_labels() -> None:
+    for org in ORGANIZATIONS:
+        assert re.fullmatch(r"[a-z0-9]+", org.brand_token), org.id
+    assert ORGANIZATIONS_BY_ID["atandt"].brand_token == "att"
+    assert ORGANIZATIONS_BY_ID["paypal"].brand_token == "paypal"

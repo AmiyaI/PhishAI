@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from random import Random
 
 import pytest
@@ -236,6 +236,16 @@ def test_generate_passes_the_plan_and_a_fresh_id_to_the_generator() -> None:
     assert plan.scenario_type is ScenarioType.VOICE
     assert plan.organization.id  # the plan names the company
     assert view.id == "1b0c6f0e-0000-4000-8000-000000000001"
+
+
+def test_the_plan_is_dated_by_the_injected_clock() -> None:
+    h = Harness()
+    h.now = datetime(2027, 3, 4, 23, 30, tzinfo=UTC)  # not the day the suite runs
+    h.repo.consume_quota = lambda *_, **__: None  # type: ignore[method-assign]
+    h.service.generate(USER, ScenarioType.EMAIL)
+    [plan] = h.generator.plans
+    assert plan.today == date(2027, 3, 4)
+    assert plan.lookalike is not None  # a phishing plan carries the attacker's hosts
 
 
 def test_unusable_model_output_stores_nothing_and_is_not_refunded() -> None:
