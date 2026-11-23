@@ -17,7 +17,9 @@ infrastructure.
 
 Simulated campaigns to a team's real inboxes are a premium feature that is not
 built. A Campaigns page explains it and records waitlist requests. Building it
-later requires verified domain ownership and recipient consent.
+later requires verified domain ownership, recipient consent, and AWS's
+Simulated Events approval, which its testing policy requires for simulated
+phishing campaigns.
 
 ## 2b. Conversations
 
@@ -44,9 +46,21 @@ lasts minutes and streams audio both ways, which an HTTP API cannot do.
 that is wiped on stop. Open the URL, follow redirects, capture the final
 address, a screenshot and the forms on the page. About one cent per use.
 
-- Open question for the owner: the AWS acceptable use policy has no clause
-  about visiting suspected malicious URLs, but it was not confirmed as
-  allowed. Ask AWS Support before building.
+- Policy position (AWS Acceptable Use Policy and security testing policy,
+  read 2026-11-23): loading a page the way a visitor would is not prohibited
+  and needs no prior approval. Probing, scanning, submitting forms or
+  credentials, flooding a host, or deliberately running a downloaded payload
+  is prohibited or needs AWS's Simulated Events form. The testing policy lists
+  AgentCore under services barred from *outbound penetration testing*; a page
+  load is not that, but confirm the reading with AWS Support before launch.
+- Required guardrails: navigation only, no form submission or credential
+  entry, downloads blocked; http and https on standard ports only; resolve
+  DNS and refuse private, loopback, link local and metadata addresses on every
+  redirect; caps on redirects, page size and session time; rate limits per
+  target host and per user with a result cache; an honest user agent with an
+  abuse contact and no evasion of bot defences; screenshots stored privately.
+- Run the sandbox in its own AWS account. An abuse report can suspend an
+  account, and this one also hosts unrelated sites.
 - Filtering the browser's outbound traffic needs a NAT gateway and Network
   Firewall, which bill while idle. Public network mode keeps the session
   isolated from this account's resources without them and is the default plan.
