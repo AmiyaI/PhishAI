@@ -1,7 +1,9 @@
-// Company logos from Simple Icons (https://simpleicons.org, the simple-icons npm package,
-// CC0-1.0). Simple Icons asks every user to read its disclaimer
-// (node_modules/simple-icons/DISCLAIMER.md): the logos are the companies' trademarks,
-// and the package grants no right to them. They appear here only to show what an
+// Company logos from Simple Icons (https://simpleicons.org, the simple-icons npm package).
+// Simple Icons asks every user to read its disclaimer (node_modules/simple-icons/DISCLAIMER.md):
+// the collection is released under CC0, which does not mean every icon in it is; the logos
+// are the companies' trademarks, some brands restrict their use, and users are asked to
+// check each icon's licence and brand guidelines. Those have not been reviewed one by one,
+// and nothing here implies any company's permission. They appear only to show what an
 // impersonation of each company looks like; the site's footer and terms say PhishAI is
 // not affiliated with or endorsed by these companies.
 //
