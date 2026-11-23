@@ -1,4 +1,8 @@
+import { readdirSync } from 'node:fs'
+import { relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
+import { isRewrittenToIndex, readSpaRewrite } from '../scripts/hosting.ts'
 import { expectAccessible, expectNoHorizontalOverflow, mockApi } from './support.ts'
 
 test.beforeEach(async ({ page }) => {
@@ -88,3 +92,16 @@ for (const [path, heading] of [
     await expectNoHorizontalOverflow(page)
   })
 }
+
+// The site these tests run against, as vite build wrote it (playwright.config.ts).
+const BUILT_SITE = fileURLToPath(new URL('../.e2e/accounts/', import.meta.url))
+
+test('Amplify serves every file the build publishes as itself, not as the app', () => {
+  const rule = readSpaRewrite()
+  const paths = readdirSync(BUILT_SITE, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => `/${relative(BUILT_SITE, `${entry.parentPath}/${entry.name}`)}`)
+  expect(paths).toContain('/voiceovers/demo-voice-01.mp3')
+  // index.html is the rewrite target itself.
+  expect(paths.filter((path) => path !== '/index.html' && isRewrittenToIndex(rule, path))).toEqual([])
+})

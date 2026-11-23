@@ -30,3 +30,6 @@ export const ANALYSIS_KIND_LABELS: Record<AnalysisKind, string> = {
   sms: 'Text message',
   url: 'Link',
 }
+
+/** Shown in place of a call recording that failed to load; the transcript stays on screen. */
+export const AUDIO_FAILED_MESSAGE = 'The recording did not load. Every word of the call is in the transcript below.'

@@ -115,7 +115,7 @@ jobs:
             echo "$name=$run" >> "$GITHUB_OUTPUT"
           done <<'COMPONENTS'
           backend|backend/uv.lock|backend/|api/openapi.yaml infra/function-contract.json .github/workflows/ci.yml
-          frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml infra/cognito.tf backend/src/phishai/data/ backend/tests/fixtures/ .github/workflows/ci.yml
+          frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml infra/cognito.tf infra/hosting.tf backend/src/phishai/data/ backend/tests/fixtures/ .github/workflows/ci.yml
           infra|infra/versions.tf|infra/|api/openapi.yaml .github/workflows/ci.yml
           api|api/openapi.yaml|api/|.github/workflows/ci.yml
           workflows|.github/workflows/ci.yml|.github/|amplify.yml

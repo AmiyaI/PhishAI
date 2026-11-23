@@ -9,7 +9,7 @@
 // policy (a meta element the build writes from VITE_AUDIO_MEDIA_ORIGINS) is
 // left exactly as built.
 import { expect, test, type Page } from '@playwright/test'
-import { callScenario, scenarioAudio } from '../src/test/fixtures.ts'
+import { SHIPPED_DEMO_AUDIO_URL, callScenario, scenarioAudio } from '../src/test/fixtures.ts'
 import { parseCsp, readSiteHeaders, serializeCsp, siteAppRoot } from '../scripts/hosting.ts'
 import { E2E_API_URL, E2E_AUDIO_ORIGIN } from './env.ts'
 import { json, mockApi, signIn } from './support.ts'
@@ -87,6 +87,23 @@ test('the public site runs under the deployed policy', async ({ page }) => {
   expect(await violations(page)).toEqual([])
   await page.goto('/privacy')
   await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible()
+  expect(await violations(page)).toEqual([])
+  expect(browserErrors).toEqual([])
+})
+
+test('a demo call recording from the site plays under the deployed policy', async ({ page }) => {
+  await page.route(`${E2E_API_URL}/v1/demo/scenarios?type=voice`, (route) =>
+    json(route, { scenarios: [callScenario('demo-voice-01', SHIPPED_DEMO_AUDIO_URL)] }),
+  )
+  await page.goto('/#demo')
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
+  await demo.getByRole('tab', { name: 'Phone call' }).click()
+  const duration = await demo.locator('audio').evaluate(async (audio: HTMLAudioElement) => {
+    audio.muted = true
+    await audio.play()
+    return audio.duration
+  })
+  expect(duration).toBeGreaterThan(10)
   expect(await violations(page)).toEqual([])
   expect(browserErrors).toEqual([])
 })

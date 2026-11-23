@@ -39,6 +39,15 @@ describe('ScenarioView', () => {
     expect(screen.queryByText('Audio is not available for this call.')).toBeNull()
   })
 
+  it('shows a plain message in place of a recording that failed, and keeps the transcript', () => {
+    const { container } = render(
+      <ScenarioView scenario={callScenario('demo-voice-01', SHIPPED_DEMO_AUDIO_URL)} evidence={[]} audioFailed />,
+    )
+    expect(container.querySelector('audio')).toBeNull()
+    expect(screen.getByText('The recording did not load. Every word of the call is in the transcript below.')).toBeInTheDocument()
+    expect(screen.getByText(/six digit code/)).toBeInTheDocument()
+  })
+
   it('plays audio fetched separately for a generated call', () => {
     const { container } = render(
       <ScenarioView scenario={callScenario('gen-voice-0003')} evidence={[]} audioUrl="https://audio.phishai.test/clip.mp3" />,

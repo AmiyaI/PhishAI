@@ -1,6 +1,7 @@
 import { GlobeSimpleIcon, LinkSimpleIcon, PhoneIncomingIcon } from '@phosphor-icons/react'
 import type { EmailContent, Scenario, VoiceContent, WebContent } from '../api/types.ts'
 import { Highlighted } from './Highlighted.tsx'
+import { AUDIO_FAILED_MESSAGE } from './labels.ts'
 import { safeMediaUrl } from './media.ts'
 
 type Props = {
@@ -11,6 +12,8 @@ type Props = {
   audioUrl?: string | undefined
   /** Called when the player cannot load the recording, for example because its link expired. */
   onAudioError?: (() => void) | undefined
+  /** The recording failed to load: a plain message replaces the player, the transcript stays. */
+  audioFailed?: boolean | undefined
 }
 
 const frame = 'overflow-hidden rounded-2xl border border-line bg-surface'
@@ -82,11 +85,13 @@ function VoiceView({
   evidence,
   audioUrl,
   onAudioError,
+  audioFailed,
 }: {
   content: VoiceContent
   evidence: readonly string[]
   audioUrl: string | undefined
   onAudioError: (() => void) | undefined
+  audioFailed: boolean
 }) {
   const source = audioUrl ?? content.audioUrl
   const audio = safeMediaUrl(source)
@@ -110,7 +115,11 @@ function VoiceView({
         </div>
       </header>
       <div className="flex flex-col gap-6 px-4 py-6 sm:px-6">
-        {audio ? (
+        {audio && audioFailed ? (
+          <p role="status" className="caption-2 text-ink-muted">
+            {AUDIO_FAILED_MESSAGE}
+          </p>
+        ) : audio ? (
           // The full transcript is shown right below the player, so it serves as the captions.
           // eslint-disable-next-line jsx-a11y/media-has-caption
           <audio
@@ -188,12 +197,20 @@ function WebView({ content, evidence }: { content: WebContent; evidence: readonl
 }
 
 /** Picks the view by the contract's discriminator, `type`. */
-export function ScenarioView({ scenario, evidence, audioUrl, onAudioError }: Props) {
+export function ScenarioView({ scenario, evidence, audioUrl, onAudioError, audioFailed = false }: Props) {
   switch (scenario.type) {
     case 'email':
       return <EmailView content={scenario.content} evidence={evidence} />
     case 'voice':
-      return <VoiceView content={scenario.content} evidence={evidence} audioUrl={audioUrl} onAudioError={onAudioError} />
+      return (
+        <VoiceView
+          content={scenario.content}
+          evidence={evidence}
+          audioUrl={audioUrl}
+          onAudioError={onAudioError}
+          audioFailed={audioFailed}
+        />
+      )
     case 'web':
       return <WebView content={scenario.content} evidence={evidence} />
     default:
