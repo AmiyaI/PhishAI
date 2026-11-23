@@ -23,3 +23,15 @@ describe('legal pages', () => {
     expect(document.head.querySelector('link[rel="canonical"]')).toHaveAttribute('href', `${SITE_URL}${path}`)
   })
 })
+
+describe('terms', () => {
+  it('covers the company names, logos and illustrative addresses in scenarios', async () => {
+    renderApp('/terms')
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Company names and logos' })
+    const section = heading.closest('section')
+    if (!section) throw new Error('The trademarks heading is not inside a section.')
+    expect(section).toHaveTextContent(/not affiliated with or endorsed by/)
+    expect(section).toHaveTextContent(/belong to their owners/)
+    expect(section).toHaveTextContent(/illustrative/)
+  })
+})

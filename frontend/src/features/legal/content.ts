@@ -97,6 +97,13 @@ export const terms: LegalDocument = {
       ],
     },
     {
+      heading: 'Company names and logos',
+      paragraphs: [
+        'Training scenarios can name real companies, because those are the names phishing messages borrow. PhishAI is not affiliated with or endorsed by any of them. Their names, logos and trademarks belong to their owners and appear only to show what an impersonation looks like.',
+        'Domains, addresses and phone numbers in scenarios and examples are illustrative. Links are shown as text and cannot be opened.',
+      ],
+    },
+    {
       heading: 'The service',
       paragraphs: ['PhishAI is provided as is, without warranties of any kind. It may change or stop at any time.'],
     },

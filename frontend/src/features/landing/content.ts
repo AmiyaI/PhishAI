@@ -73,7 +73,7 @@ export const faq = {
     {
       question: 'Are these real phishing messages?',
       answer:
-        'No. Every scenario is written for training. The brands are invented and addresses use domains reserved for examples, so nothing in a scenario leads anywhere.',
+        'No. Every scenario is written for training. Scenarios can name real companies, because those are the names phishers borrow, but links and addresses are only shown as text, so nothing in a scenario leads anywhere.',
     },
     {
       question: 'Can I click the links in a scenario?',
@@ -110,4 +110,7 @@ export const finalCta = {
 
 export const footer = {
   blurb: 'A phishing awareness trainer for email, phone and the web.',
+  // Shown on every page, since scenarios on every page can name real companies.
+  notice:
+    'PhishAI is not affiliated with or endorsed by the companies named in its training scenarios. Their names and logos belong to their owners, and domains and addresses in examples are illustrative.',
 }
