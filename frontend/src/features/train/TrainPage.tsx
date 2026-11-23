@@ -7,11 +7,13 @@ import {
   SparkleIcon,
 } from '@phosphor-icons/react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import { queryKeys } from '../../api/queryKeys.ts'
 import { useApi } from '../../api/useApi.ts'
+import { useSignedInUser } from '../../auth/useAuth.ts'
 import { describeError, isQuotaExceeded, quotaResetMessage, type ErrorCopy } from '../../api/errorMessage.ts'
-import type { AttemptResult, Scenario, ScenarioType, Verdict } from '../../api/types.ts'
+import type { AttemptResult, Scenario, ScenarioAudio, ScenarioType, Verdict } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { SegmentedRadio, type SegmentOption } from '../../components/SegmentedRadio.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
@@ -87,11 +89,44 @@ function EmptyState() {
   )
 }
 
-type Round = { scenario: Scenario; result: AttemptResult | null; submitted?: Verdict; audioUrl: string | null }
+/** A presigned recording link, and whether it can still be played. */
+type CallAudio = {
+  url: string
+  /** Epoch milliseconds when the presigned URL stops working. */
+  expiresAt: number
+  /** Why a new link is needed: it expired, or the player could not load it. */
+  stale: 'expired' | 'failed' | null
+}
+
+type Round = { scenario: Scenario; result: AttemptResult | null; submitted?: Verdict; audio: CallAudio | null }
+
+const STALE_AUDIO: Record<NonNullable<CallAudio['stale']>, string> = {
+  expired: 'The link to this recording has expired.',
+  failed: 'The recording did not load.',
+}
+
+function callAudio({ url, expiresInSeconds }: ScenarioAudio, receivedAt: number): CallAudio {
+  return { url, expiresAt: receivedAt + expiresInSeconds * 1000, stale: null }
+}
+
+/**
+ * Applies a change to the round only while it is still the round for
+ * `scenarioId`. A response can arrive after the learner moved on to a new
+ * scenario; it must never land on that one.
+ */
+function forScenario(scenarioId: string, change: (round: Round) => Round) {
+  return (current: Round | null): Round | null => (current?.scenario.id === scenarioId ? change(current) : current)
+}
+
+function markAudio(url: string, stale: NonNullable<CallAudio['stale']>) {
+  return (round: Round): Round =>
+    round.audio?.url === url && round.audio.stale === null ? { ...round, audio: { ...round.audio, stale } } : round
+}
 
 export function TrainPage() {
   const api = useApi()
   const queryClient = useQueryClient()
+  const { userId } = useSignedInUser()
   const [channel, setChannel] = useState<ScenarioType>('email')
   const [round, setRound] = useState<Round | null>(null)
 
@@ -101,24 +136,43 @@ export function TrainPage() {
       setRound(null)
     },
     onSuccess: (scenario) => {
-      setRound({ scenario, result: null, audioUrl: null })
+      setRound({ scenario, result: null, audio: null })
     },
   })
 
   const grade = useMutation({
     mutationFn: ({ scenario, verdict }: { scenario: Scenario; verdict: Verdict }) => api.submitAttempt(scenario.id, verdict),
-    onSuccess: (result, { verdict }) => {
-      setRound((current) => (current ? { ...current, result, submitted: verdict } : current))
-      void queryClient.invalidateQueries({ queryKey: ['progress'] })
+    onSuccess: (result, { scenario, verdict }) => {
+      setRound(forScenario(scenario.id, (current) => ({ ...current, result, submitted: verdict })))
+      // The attempt was recorded even when the learner has moved on, so progress is stale either way.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.progress(userId) })
     },
   })
 
   const audio = useMutation({
     mutationFn: (scenario: Scenario) => api.createScenarioAudio(scenario.id),
-    onSuccess: ({ url }) => {
-      setRound((current) => (current ? { ...current, audioUrl: url } : current))
+    onSuccess: (response, scenario) => {
+      const next = callAudio(response, Date.now())
+      setRound(forScenario(scenario.id, (current) => ({ ...current, audio: next })))
     },
   })
+
+  // A presigned link stops working at its expiry; offer a fresh one then rather than a player that fails.
+  const roundId = round?.scenario.id
+  const live = round?.audio?.stale === null ? round.audio : null
+  useEffect(() => {
+    if (!roundId || !live) return
+    const { url, expiresAt } = live
+    const timer = setTimeout(
+      () => {
+        setRound(forScenario(roundId, markAudio(url, 'expired')))
+      },
+      Math.max(0, expiresAt - Date.now()),
+    )
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [roundId, live])
 
   function start() {
     grade.reset()
@@ -127,7 +181,9 @@ export function TrainPage() {
   }
 
   const scenario = round?.scenario
-  const needsAudio = scenario?.type === 'voice' && !scenario.content.audioUrl && !round?.audioUrl
+  const fetchesAudio = scenario?.type === 'voice' && !scenario.content.audioUrl
+  const staleAudio = round?.audio?.stale ?? null
+  const needsAudio = fetchesAudio && (!round?.audio || staleAudio !== null)
 
   return (
     <div className="flex flex-col gap-8">
@@ -166,11 +222,16 @@ export function TrainPage() {
             <ScenarioView
               scenario={round.scenario}
               evidence={round.result ? round.result.redFlags.map((flag) => flag.evidence) : []}
-              audioUrl={round.audioUrl ?? undefined}
+              audioUrl={round.audio?.url}
+              onAudioError={() => {
+                const url = round.audio?.url
+                if (url) setRound(forScenario(round.scenario.id, markAudio(url, 'failed')))
+              }}
             />
           </div>
           {needsAudio && (
             <div className="flex flex-col items-start gap-3">
+              {staleAudio && <p className="caption-2 text-ink-muted">{STALE_AUDIO[staleAudio]}</p>}
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -181,7 +242,7 @@ export function TrainPage() {
                 }}
               >
                 <PlayIcon aria-hidden size={16} weight="fill" />
-                {audio.isPending ? 'Loading the call' : 'Play the call'}
+                {audio.isPending ? 'Loading the call' : staleAudio ? 'Load the call again' : 'Play the call'}
               </button>
               {audio.isError && <ErrorMessage error={describeError(audio.error, AUDIO_ERRORS)} />}
             </div>

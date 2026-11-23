@@ -22,6 +22,15 @@ describe('splitByEvidence', () => {
     ])
   })
 
+  it('keeps case insensitive matches on the right characters when lowercasing changes the length', () => {
+    // 'İ' lowercases to two UTF-16 units, which would shift every later offset.
+    expect(splitByEvidence('İstanbul office: URGENT wire', ['urgent'])).toEqual([
+      { text: 'İstanbul office: ', flag: null },
+      { text: 'URGENT', flag: 0 },
+      { text: ' wire', flag: null },
+    ])
+  })
+
   it('marks repeated occurrences', () => {
     expect(splitByEvidence('code, code', ['code'])).toEqual([
       { text: 'code', flag: 0 },

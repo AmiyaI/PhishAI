@@ -9,6 +9,8 @@ type Props = {
   evidence: readonly string[]
   /** Audio fetched separately for a generated call, which has no audioUrl of its own. */
   audioUrl?: string | undefined
+  /** Called when the player cannot load the recording, for example because its link expired. */
+  onAudioError?: (() => void) | undefined
 }
 
 const frame = 'overflow-hidden rounded-2xl border border-line bg-surface'
@@ -79,10 +81,12 @@ function VoiceView({
   content,
   evidence,
   audioUrl,
+  onAudioError,
 }: {
   content: VoiceContent
   evidence: readonly string[]
   audioUrl: string | undefined
+  onAudioError: (() => void) | undefined
 }) {
   const source = audioUrl ?? content.audioUrl
   const audio = safeMediaUrl(source)
@@ -109,7 +113,14 @@ function VoiceView({
         {audio ? (
           // The full transcript is shown right below the player, so it serves as the captions.
           // eslint-disable-next-line jsx-a11y/media-has-caption
-          <audio controls preload="none" src={audio} className="w-full" aria-label="Recording of the call">
+          <audio
+            controls
+            preload="none"
+            src={audio}
+            onError={onAudioError}
+            className="w-full"
+            aria-label="Recording of the call"
+          >
             Your browser cannot play this recording. The transcript below has every word.
           </audio>
         ) : source ? (
@@ -177,12 +188,12 @@ function WebView({ content, evidence }: { content: WebContent; evidence: readonl
 }
 
 /** Picks the view by the contract's discriminator, `type`. */
-export function ScenarioView({ scenario, evidence, audioUrl }: Props) {
+export function ScenarioView({ scenario, evidence, audioUrl, onAudioError }: Props) {
   switch (scenario.type) {
     case 'email':
       return <EmailView content={scenario.content} evidence={evidence} />
     case 'voice':
-      return <VoiceView content={scenario.content} evidence={evidence} audioUrl={audioUrl} />
+      return <VoiceView content={scenario.content} evidence={evidence} audioUrl={audioUrl} onAudioError={onAudioError} />
     case 'web':
       return <WebView content={scenario.content} evidence={evidence} />
     default:

@@ -12,7 +12,7 @@ import {
   signUp,
 } from 'aws-amplify/auth'
 import type { AuthConfig } from '../config/env.ts'
-import { AuthError, isCognitoError, toAuthError } from './errors.ts'
+import { AuthError, SESSION_ENDED_MESSAGE, isCognitoError, toAuthError, toTokenError } from './errors.ts'
 import type { AuthService } from './service.ts'
 
 async function mapErrors<T>(action: () => Promise<T>): Promise<T> {
@@ -91,11 +91,16 @@ export function createAmplifyAuth(config: AuthConfig): AuthService {
 
     signOut: () => mapErrors(() => signOut()),
 
-    getAccessToken: () =>
-      mapErrors(async () => {
-        const { tokens } = await fetchAuthSession()
-        if (!tokens?.accessToken) throw new AuthError('signed-out', 'Your session has ended. Sign in again.')
-        return tokens.accessToken.toString()
-      }),
+    async getAccessToken() {
+      let tokens
+      try {
+        // Refreshes the access token when it has expired.
+        ;({ tokens } = await fetchAuthSession())
+      } catch (error) {
+        throw toTokenError(error)
+      }
+      if (!tokens?.accessToken) throw new AuthError('signed-out', SESSION_ENDED_MESSAGE)
+      return tokens.accessToken.toString()
+    },
   }
 }

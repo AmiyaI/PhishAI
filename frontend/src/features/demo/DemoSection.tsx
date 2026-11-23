@@ -2,6 +2,7 @@ import { ArrowCounterClockwiseIcon, ArrowRightIcon } from '@phosphor-icons/react
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useReducer, useState, type Dispatch } from 'react'
 import { Link } from 'react-router'
+import { queryKeys } from '../../api/queryKeys.ts'
 import { useApi } from '../../api/useApi.ts'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import { SCENARIO_TYPES, type Scenario, type ScenarioType, type Verdict } from '../../api/types.ts'
@@ -119,7 +120,7 @@ function ChannelPanel({
 }) {
   const api = useApi()
   const scenarios = useQuery({
-    queryKey: ['demo-scenarios', channel],
+    queryKey: queryKeys.demoScenarios(channel),
     queryFn: () => api.listDemoScenarios(channel),
     staleTime: Infinity,
   })

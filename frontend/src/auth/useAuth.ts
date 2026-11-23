@@ -26,3 +26,10 @@ export function useAuth(): AuthContextValue {
   if (!value) throw new Error('useAuth must be used inside AuthProvider.')
   return value
 }
+
+/** The signed in account, for pages under ProtectedRoute. Throws anywhere else rather than guessing. */
+export function useSignedInUser(): AuthUser {
+  const { state } = useAuth()
+  if (state.status !== 'signed-in') throw new Error('useSignedInUser must be used on a signed in page.')
+  return state.user
+}

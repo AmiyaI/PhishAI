@@ -3,6 +3,7 @@
 import type { paths } from './schema.d.ts'
 import type { AnalysisRequest, GatewayError, Problem, ProblemCode, ScenarioType, Verdict } from './types.ts'
 import { isProblemCode, problemType } from './types.ts'
+import { isSessionEnded } from '../auth/errors.ts'
 
 type Method = 'get' | 'post'
 type PathsWith<M extends Method> = { [P in keyof paths]: paths[P][M] extends object ? P : never }[keyof paths]
@@ -71,9 +72,13 @@ export class NetworkError extends Error {
 
 export type ApiClientOptions = {
   baseUrl: string
-  /** Resolves the current Cognito access token, or rejects when there is no session. */
+  /**
+   * Resolves the current Cognito access token. Rejects with an AuthError whose
+   * code is 'signed-out' when the session is over, or another code when the
+   * failure is transient.
+   */
   getAccessToken: () => Promise<string>
-  /** Called when a signed in call is rejected with 401, so the session can be cleared. */
+  /** Called when the session is over: a signed in call got 401, or the token could not be read. */
   onUnauthorized: () => void
   timeoutMs?: number
 }
@@ -162,6 +167,16 @@ export function createApiClient(options: ApiClientOptions) {
     }
   }
 
+  /** The bearer token. A session that has ended is reported like a 401, so the app signs the visitor out. */
+  async function accessToken(): Promise<string> {
+    try {
+      return await options.getAccessToken()
+    } catch (error) {
+      if (isSessionEnded(error)) options.onUnauthorized()
+      throw error
+    }
+  }
+
   async function request<M extends Method, P extends PathsWith<M>>(
     method: M,
     template: P,
@@ -174,7 +189,7 @@ export function createApiClient(options: ApiClientOptions) {
       body?: unknown
     }
     const headers = new Headers({ Accept: 'application/json' })
-    if (auth) headers.set('Authorization', `Bearer ${await options.getAccessToken()}`)
+    if (auth) headers.set('Authorization', `Bearer ${await accessToken()}`)
     if (body !== undefined) headers.set('Content-Type', 'application/json')
 
     const response = await send(buildUrl(template, path, query), {

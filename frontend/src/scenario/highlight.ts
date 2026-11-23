@@ -16,15 +16,22 @@ function occurrences(haystack: string, needle: string): number[] {
   return found
 }
 
+/** Case insensitive occurrences, as [start, end) offsets into the original text. */
+function caseInsensitiveOccurrences(haystack: string, needle: string): [number, number][] {
+  // Matching on the original string keeps offsets right: lowercasing can change
+  // a string's length ('İ' becomes two UTF-16 units) and shift every later one.
+  const pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
+  return [...haystack.matchAll(pattern)].map((match) => [match.index, match.index + match[0].length])
+}
+
 function findMatches(text: string, evidence: readonly string[]): Match[] {
-  const lower = text.toLowerCase()
   const matches: Match[] = []
   evidence.forEach((raw, flag) => {
     const needle = raw.trim()
     if (!needle) return
-    let starts = occurrences(text, needle)
-    if (starts.length === 0) starts = occurrences(lower, needle.toLowerCase())
-    for (const start of starts) matches.push({ start, end: start + needle.length, flag })
+    const exact = occurrences(text, needle).map((start): [number, number] => [start, start + needle.length])
+    const found = exact.length > 0 ? exact : caseInsensitiveOccurrences(text, needle)
+    for (const [start, end] of found) matches.push({ start, end, flag })
   })
   // Earliest first; at the same start the longer evidence wins.
   return matches.sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start))

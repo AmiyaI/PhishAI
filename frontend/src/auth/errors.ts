@@ -62,3 +62,26 @@ export function toAuthError(error: unknown): AuthError {
 export function isCognitoError(error: unknown, name: string): boolean {
   return errorName(error) === name
 }
+
+/** Failures that waiting can fix. Any other failure to read a token means the session is over. */
+const TRANSIENT_CODES: ReadonlySet<AuthErrorCode> = new Set(['network', 'too-many-attempts'])
+
+export const SESSION_ENDED_MESSAGE = 'Your session has ended. Sign in again.'
+
+/**
+ * Classifies a failure to read the access token. A network failure or
+ * throttling keeps the session (the next call may succeed); anything else,
+ * such as a refresh token Cognito no longer accepts, ends it. Unknown errors
+ * end it too: the app fails closed rather than looking signed in with no
+ * usable token.
+ */
+export function toTokenError(error: unknown): AuthError {
+  const mapped = toAuthError(error)
+  if (mapped.code === 'signed-out' || TRANSIENT_CODES.has(mapped.code)) return mapped
+  return new AuthError('signed-out', SESSION_ENDED_MESSAGE, { cause: error })
+}
+
+/** True when an error from reading the token means the visitor must sign in again. */
+export function isSessionEnded(error: unknown): boolean {
+  return error instanceof AuthError && error.code === 'signed-out'
+}

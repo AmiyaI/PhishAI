@@ -111,13 +111,13 @@ describe('sign up and confirm', () => {
     expect(auth.confirmSignUp).toHaveBeenCalledWith('dana@example.com', '123456')
   })
 
-  it('rejects a short password before calling Cognito', async () => {
+  it('rejects a password the user pool policy would refuse before calling Cognito', async () => {
     const auth = createFakeAuth()
     renderApp('/sign-up', { auth })
     await userEvent.type(await screen.findByLabelText('Email'), 'dana@example.com')
     await userEvent.type(screen.getByLabelText('Password'), 'short')
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }))
-    expect(screen.getByText('Use at least 8 characters.')).toBeInTheDocument()
+    expect(screen.getByText('Use at least 12 characters.')).toBeInTheDocument()
     expect(auth.signUp).not.toHaveBeenCalled()
   })
 

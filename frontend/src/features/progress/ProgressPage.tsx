@@ -2,7 +2,9 @@ import { CheckCircleIcon, ChartBarIcon, XCircleIcon } from '@phosphor-icons/reac
 import { useQuery } from '@tanstack/react-query'
 import { useId, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { queryKeys } from '../../api/queryKeys.ts'
 import { useApi } from '../../api/useApi.ts'
+import { useSignedInUser } from '../../auth/useAuth.ts'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import { SCENARIO_TYPES, type Progress } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
@@ -198,7 +200,8 @@ function Loading() {
 
 export function ProgressPage() {
   const api = useApi()
-  const progress = useQuery({ queryKey: ['progress'], queryFn: () => api.getProgress() })
+  const { userId } = useSignedInUser()
+  const progress = useQuery({ queryKey: queryKeys.progress(userId), queryFn: () => api.getProgress() })
 
   return (
     <div className="flex flex-col gap-8">

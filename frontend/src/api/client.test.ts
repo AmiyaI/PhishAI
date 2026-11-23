@@ -11,6 +11,7 @@ import {
   scenarioAudio,
 } from '../test/fixtures.ts'
 import { TEST_ACCESS_TOKEN, gatewayError, problem, quotaExceeded, server } from '../test/server.ts'
+import { AuthError } from '../auth/errors.ts'
 import { ApiError, NetworkError, createApiClient } from './client.ts'
 
 function makeClient(overrides: Partial<Parameters<typeof createApiClient>[0]> = {}) {
@@ -90,6 +91,24 @@ describe('signed in calls', () => {
     await expect(makeClient({ getAccessToken }).getProgress()).rejects.toThrow('No session')
     server.events.removeAllListeners()
     expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('ends the session when the token cannot be read because the session is over', async () => {
+    const onUnauthorized = vi.fn()
+    const getAccessToken = () => Promise.reject(new AuthError('signed-out', 'Your session has ended. Sign in again.'))
+    const spy = vi.fn()
+    server.events.on('request:start', spy)
+    await expect(makeClient({ getAccessToken, onUnauthorized }).getProgress()).rejects.toMatchObject({ code: 'signed-out' })
+    server.events.removeAllListeners()
+    expect(spy).not.toHaveBeenCalled()
+    expect(onUnauthorized).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the session when the token cannot be read for a transient reason', async () => {
+    const onUnauthorized = vi.fn()
+    const getAccessToken = () => Promise.reject(new AuthError('network', 'Could not reach the sign in service.'))
+    await expect(makeClient({ getAccessToken, onUnauthorized }).getProgress()).rejects.toMatchObject({ code: 'network' })
+    expect(onUnauthorized).not.toHaveBeenCalled()
   })
 
   it('reports a gateway 401 to onUnauthorized and keeps its message', async () => {

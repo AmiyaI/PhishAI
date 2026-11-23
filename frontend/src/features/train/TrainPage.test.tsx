@@ -1,7 +1,8 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AuthError } from '../../auth/errors.ts'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { API_URL, callScenario, emailScenario, missedResult, phishingResult, scenarioAudio, webScenario } from '../../test/fixtures.ts'
 import { renderApp } from '../../test/render.tsx'
@@ -164,11 +165,154 @@ describe('adaptive training', () => {
     expect(await screen.findByRole('heading', { name: 'Not quite' })).toBeInTheDocument()
   })
 
+  it('sends the learner to sign in when the session can no longer be refreshed', async () => {
+    const auth = createFakeAuth({ signedIn: true })
+    const { router } = renderApp('/app/train', { auth })
+    const generate = await screen.findByRole('button', { name: 'Generate scenario' })
+    auth.getAccessToken.mockRejectedValueOnce(new AuthError('signed-out', 'Your session has ended. Sign in again.'))
+    await userEvent.click(generate)
+    expect(await screen.findByText('Your session ended. Sign in again to continue.')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/sign-in')
+    expect(auth.signOut).toHaveBeenCalledOnce()
+  })
+
   it('sends the learner to sign in when the session is rejected', async () => {
     server.use(http.post(`${API_URL}/v1/scenarios`, () => gatewayError(401, 'Unauthorized')))
     const { router } = openTrain()
     await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
     expect(await screen.findByText('Your session ended. Sign in again to continue.')).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/sign-in')
+  })
+})
+
+describe('late responses from an earlier round', () => {
+  /** Waits long enough for a released response to have been applied if the page were going to apply it. */
+  async function expectNever(find: () => Promise<unknown>) {
+    await expect(find()).rejects.toThrow()
+  }
+
+  it('ignores a grading result that arrives after the learner moved to a new scenario', async () => {
+    const gate = deferred()
+    let generated = 0
+    let graded = 0
+    server.use(
+      http.post(`${API_URL}/v1/scenarios`, () => {
+        generated += 1
+        return HttpResponse.json(generated === 1 ? emailScenario : webScenario, { status: 201 })
+      }),
+      http.post(`${API_URL}/v1/scenarios/:id/attempts`, async () => {
+        await gate.promise
+        graded += 1
+        return HttpResponse.json(phishingResult)
+      }),
+    )
+    openTrain()
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
+    await screen.findByRole('article', { name: /Email:/ })
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await userEvent.click(screen.getByRole('button', { name: 'New scenario' }))
+    await screen.findByRole('article', { name: /Website:/ })
+
+    gate.release()
+    await waitFor(() => {
+      expect(graded).toBe(1)
+    })
+    await expectNever(() => screen.findByRole('heading', { name: 'Correct' }, { timeout: 300 }))
+    expect(screen.getByRole('article', { name: /Website:/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Phishing' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Legitimate' })).toBeEnabled()
+  })
+
+  it('ignores call audio that arrives after the learner moved to a new scenario', async () => {
+    const gate = deferred()
+    let generated = 0
+    let served = 0
+    server.use(
+      http.post(`${API_URL}/v1/scenarios`, () => {
+        generated += 1
+        return HttpResponse.json(callScenario(generated === 1 ? 'gen-voice-aaaa0001' : 'gen-voice-bbbb0002'), { status: 201 })
+      }),
+      http.post(`${API_URL}/v1/scenarios/:id/audio`, async () => {
+        await gate.promise
+        served += 1
+        return HttpResponse.json(scenarioAudio)
+      }),
+    )
+    const { container } = openTrain()
+    await userEvent.click(await screen.findByRole('radio', { name: 'Phone call' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Generate scenario' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Play the call' }))
+    await userEvent.click(screen.getByRole('button', { name: 'New scenario' }))
+    expect(await screen.findByRole('button', { name: 'Play the call' })).toBeEnabled()
+
+    gate.release()
+    await waitFor(() => {
+      expect(served).toBe(1)
+    })
+    await expectNever(() => waitFor(() => { expect(container.querySelector('audio')).not.toBeNull() }, { timeout: 300 }))
+    expect(screen.getByRole('button', { name: 'Play the call' })).toBeEnabled()
+  })
+})
+
+describe('call audio links that stop working', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** Serves a different presigned URL on each request. */
+  function audioUrls() {
+    const urls: string[] = []
+    server.use(
+      http.post(`${API_URL}/v1/scenarios`, () => HttpResponse.json(generatedVoice, { status: 201 })),
+      http.post(`${API_URL}/v1/scenarios/:id/audio`, () => {
+        const url = `https://audio.phishai.test/clip-${urls.length + 1}.mp3`
+        urls.push(url)
+        return HttpResponse.json({ url, expiresInSeconds: scenarioAudio.expiresInSeconds })
+      }),
+    )
+    return urls
+  }
+
+  async function loadCall(container: HTMLElement) {
+    await userEvent.click(await screen.findByRole('radio', { name: 'Phone call' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Generate scenario' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Play the call' }))
+    await waitFor(() => {
+      expect(container.querySelector('audio')?.getAttribute('src')).toBe('https://audio.phishai.test/clip-1.mp3')
+    })
+  }
+
+  it('offers a fresh link once the presigned URL has expired', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const urls = audioUrls()
+    const { container } = openTrain()
+    await loadCall(container)
+    expect(screen.queryByRole('button', { name: 'Load the call again' })).toBeNull()
+
+    act(() => {
+      vi.advanceTimersByTime(scenarioAudio.expiresInSeconds * 1000)
+    })
+    expect(await screen.findByText('The link to this recording has expired.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Load the call again' }))
+    await waitFor(() => {
+      expect(container.querySelector('audio')?.getAttribute('src')).toBe('https://audio.phishai.test/clip-2.mp3')
+    })
+    expect(urls).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: 'Load the call again' })).toBeNull()
+  })
+
+  it('offers a fresh link when the recording fails to play', async () => {
+    audioUrls()
+    const { container } = openTrain()
+    await loadCall(container)
+    const player = container.querySelector('audio')
+    if (!player) throw new Error('No audio element.')
+    fireEvent.error(player)
+    expect(await screen.findByText('The recording did not load.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Load the call again' }))
+    await waitFor(() => {
+      expect(container.querySelector('audio')?.getAttribute('src')).toBe('https://audio.phishai.test/clip-2.mp3')
+    })
+    expect(screen.queryByText('The recording did not load.')).toBeNull()
   })
 })

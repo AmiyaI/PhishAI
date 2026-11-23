@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query'
 import { render, type RenderResult } from '@testing-library/react'
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
@@ -15,13 +16,17 @@ type Options = {
 }
 
 /** Renders the real route tree and providers at a path, with the API mocked by MSW. */
-export function renderApp(path: string, { auth = null, state }: Options = {}): RenderResult & { router: ReturnType<typeof createMemoryRouter> } {
+export function renderApp(
+  path: string,
+  { auth = null, state }: Options = {},
+): RenderResult & { router: ReturnType<typeof createMemoryRouter>; queryClient: QueryClient } {
   mockMatchMedia()
   const router = createMemoryRouter(routes, { initialEntries: [{ pathname: path, state }] })
+  const queryClient = createQueryClient({ retry: false })
   const view = render(
-    <AppProviders apiUrl={API_URL} siteUrl={SITE_URL} auth={auth} queryClient={createQueryClient({ retry: false })}>
+    <AppProviders apiUrl={API_URL} siteUrl={SITE_URL} auth={auth} queryClient={queryClient}>
       <RouterProvider router={router} />
     </AppProviders>,
   )
-  return { ...view, router }
+  return { ...view, router, queryClient }
 }

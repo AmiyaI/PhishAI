@@ -159,6 +159,27 @@ describe('createAmplifyAuth', () => {
     await expect(auth.getAccessToken()).rejects.toMatchObject({ code: 'signed-out' })
   })
 
+  it('treats a session Cognito will no longer refresh as ended, not as a wrong password', async () => {
+    const auth = createAmplifyAuth(config)
+    amplify.fetchAuthSession.mockRejectedValueOnce(cognitoError('NotAuthorizedException', 'Refresh Token has expired'))
+    await expect(auth.getAccessToken()).rejects.toMatchObject({
+      code: 'signed-out',
+      message: 'Your session has ended. Sign in again.',
+    })
+
+    amplify.fetchAuthSession.mockRejectedValueOnce(cognitoError('SomethingUnexpectedException'))
+    await expect(auth.getAccessToken()).rejects.toMatchObject({ code: 'signed-out' })
+  })
+
+  it('keeps the session when the token refresh fails for a transient reason', async () => {
+    const auth = createAmplifyAuth(config)
+    amplify.fetchAuthSession.mockRejectedValueOnce(cognitoError('NetworkError', 'Failed to fetch'))
+    await expect(auth.getAccessToken()).rejects.toMatchObject({ code: 'network' })
+
+    amplify.fetchAuthSession.mockRejectedValueOnce(cognitoError('TooManyRequestsException'))
+    await expect(auth.getAccessToken()).rejects.toMatchObject({ code: 'too-many-attempts' })
+  })
+
   it('signs out', async () => {
     const auth = createAmplifyAuth(config)
     amplify.signOut.mockResolvedValueOnce(undefined)
