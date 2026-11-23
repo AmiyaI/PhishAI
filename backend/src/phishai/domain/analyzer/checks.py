@@ -38,7 +38,9 @@ def _url_findings(report: UrlReport) -> Iterator[AnalysisIndicator]:
     if not report.valid:
         return
     url = report.url
-    if report.userinfo_present:  # https://bank.example@evil.test/ shows one host, uses another
+    # https://bank.example@evil.test/ and https://evil.test\@bank.example/ each show one host
+    # and open another; escapes, hidden characters and odd IPv4 forms hide the real one.
+    if report.ambiguities:
         yield from _finding(_I.SUSPICIOUS_LINK, url, Level.HIGH)
     if report.is_ip_literal:
         yield from _finding(_I.SUSPICIOUS_LINK, url, Level.HIGH)

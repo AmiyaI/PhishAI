@@ -128,6 +128,10 @@ def test_every_check_runs_on_every_message() -> None:
             ("suspicious_link", "high"),
         ),
         ('From: "boss@fernhill.example" <x@evil.test>\n\nhi', ("sender_mismatch", "high")),
+        ("Sign in: https://evil.test\\@fernhill.example/login", ("suspicious_link", "high")),
+        ("Sign in: https://fern%68ill.example/login", ("suspicious_link", "high")),
+        ("Pay at http://0xcb.0.113.9/pay", ("suspicious_link", "high")),
+        ("Sign in: https://fernhill.example\u200b.evil.test/", ("suspicious_link", "high")),
     ],
     ids=[
         "userinfo",
@@ -140,6 +144,10 @@ def test_every_check_runs_on_every_message() -> None:
         "plain-http",
         "link-text-mismatch",
         "display-name-spoof",
+        "backslash",
+        "percent-encoded-host",
+        "hex-ip",
+        "hidden-character",
     ],
 )
 def test_findings_and_severities(content: str, expected: tuple[str, str]) -> None:
