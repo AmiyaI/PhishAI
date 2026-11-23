@@ -411,7 +411,7 @@ def test_failed_model_calls_are_reported_for_the_alarm(
     model, stubber, _ = bedrock
     stubber.add_client_error("converse", service_error_code=code, http_status_code=status)
     with pytest.raises(raised):
-        BedrockScenarioGenerator(model).generate(PLAN)
+        BedrockScenarioGenerator(model).generate(PLAN, SCENARIO_ID)
     [record] = _failure_records(log_records)
     assert f"'error_code': '{code}'" in record
     assert f"'model_id': '{MODEL_ID}'" in record
@@ -428,7 +428,7 @@ def test_a_timed_out_model_call_is_reported_for_the_alarm(log_records: list[str]
     client.meta.events.register("before-send.bedrock-runtime.Converse", time_out)
     model = BedrockModel(client, MODEL_ID, GUARDRAIL_ID, GUARDRAIL_VERSION)
     with pytest.raises(UpstreamUnavailableError):
-        BedrockScenarioGenerator(model).generate(PLAN)
+        BedrockScenarioGenerator(model).generate(PLAN, SCENARIO_ID)
     [record] = _failure_records(log_records)
     assert "'error': 'ReadTimeoutError'" in record
 
@@ -439,7 +439,7 @@ def test_unusable_model_output_is_reported_for_the_alarm(
     model, stubber, _ = bedrock
     stubber.add_response("converse", text_response("{not json"))
     with pytest.raises(ModelOutputError):
-        BedrockScenarioGenerator(model).generate(PLAN)
+        BedrockScenarioGenerator(model).generate(PLAN, SCENARIO_ID)
     [record] = _failure_records(log_records)
     assert "'error': 'ModelOutputError'" in record
 
@@ -455,5 +455,5 @@ def test_answered_or_blocked_calls_are_not_failures(
     model, stubber, _ = bedrock
     stubber.add_response("converse", response)
     with contextlib.suppress(ContentBlockedError):
-        BedrockScenarioGenerator(model).generate(PLAN)
+        BedrockScenarioGenerator(model).generate(PLAN, SCENARIO_ID)
     assert _failure_records(log_records) == []
