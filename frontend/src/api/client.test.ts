@@ -14,7 +14,7 @@ import {
 } from '../test/fixtures.ts'
 import { TEST_ACCESS_TOKEN, gatewayError, problem, quotaExceeded, server } from '../test/server.ts'
 import { AuthError } from '../auth/errors.ts'
-import { ApiError, NetworkError, createApiClient } from './client.ts'
+import { ApiError, ContractError, NetworkError, createApiClient } from './client.ts'
 
 function makeClient(overrides: Partial<Parameters<typeof createApiClient>[0]> = {}) {
   return createApiClient({
@@ -319,6 +319,54 @@ describe('errors', () => {
     const error = (await makeClient().getProgress().catch((e: unknown) => e)) as ApiError
     expect(error).toBeInstanceOf(ApiError)
     expect(error.message).toBe('The API returned a response that is not JSON.')
+  })
+
+  it('rejects a scenario that breaks the contract, such as one from an API older than the site', async () => {
+    // Contract 1.4.0 added organization; an API rolled back to 1.3 sends scenarios without it.
+    const older = { ...emailScenario, organization: undefined }
+    server.use(http.get(`${API_URL}/v1/demo/scenarios`, () => HttpResponse.json({ scenarios: [older] })))
+    const error = (await makeClient().listDemoScenarios('email').catch((e: unknown) => e)) as ContractError
+    expect(error).toBeInstanceOf(ContractError)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.violation).toBe('$.scenarios[0].organization is missing')
+  })
+
+  it('checks every success response, not only scenarios', async () => {
+    server.use(
+      http.post(`${API_URL}/v1/scenarios`, () => HttpResponse.json({ ...emailScenario, type: 'sms' }, { status: 201 })),
+      http.post(`${API_URL}/v1/demo/scenarios/:id/attempts`, () => HttpResponse.json({ ...phishingResult, redFlags: [{ category: 'lookalike_domain' }] })),
+      http.get(`${API_URL}/v1/me/progress`, () => HttpResponse.json({ ...progress, totalAttempts: '23' })),
+      http.post(`${API_URL}/v1/analyses`, () => HttpResponse.json({ ...analysis, verdict: 'probably' })),
+      http.post(`${API_URL}/v1/scenarios/:id/audio`, () => HttpResponse.json({ url: 'https://audio.phishai.test/a.mp3' })),
+    )
+    const client = makeClient()
+    const failures = await Promise.all([
+      client.generateScenario('email').catch((e: unknown) => e),
+      client.submitDemoAttempt('demo-email-0001', 'phishing').catch((e: unknown) => e),
+      client.getProgress().catch((e: unknown) => e),
+      client.analyzeMessage({ kind: 'url', content: 'https://example.com' }).catch((e: unknown) => e),
+      client.createScenarioAudio('gen-voice-0001').catch((e: unknown) => e),
+    ])
+    expect(failures.map((failure) => (failure as ContractError).violation)).toEqual([
+      '$.type is not one of email, voice, web',
+      '$.redFlags[0].evidence is missing',
+      '$.totalAttempts is string, not integer',
+      '$.verdict is not one of likely_phishing, suspicious, likely_legitimate',
+      '$.expiresInSeconds is missing',
+    ])
+  })
+
+  it('accepts a field the site does not know yet, as from an API newer than the site', async () => {
+    const newer = { ...emailScenario, organization: { ...emailScenario.organization, tagline: 'new in a later contract' }, rating: 4 }
+    server.use(http.get(`${API_URL}/v1/demo/scenarios`, () => HttpResponse.json({ scenarios: [newer] })))
+    await expect(makeClient().listDemoScenarios('email')).resolves.toEqual([newer])
+  })
+
+  it('rejects a body that is not valid JSON', async () => {
+    server.use(http.get(`${API_URL}/v1/me/progress`, () => new HttpResponse('{"totalAttempts":', { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    const error = (await makeClient().getProgress().catch((e: unknown) => e)) as ContractError
+    expect(error).toBeInstanceOf(ContractError)
+    expect(error.violation).toBe('the body is not valid JSON')
   })
 
   it('wraps network failures in a NetworkError', async () => {

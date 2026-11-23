@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AuthError } from '../auth/errors.ts'
 import { problemBody } from '../test/fixtures.ts'
-import { ApiError, NetworkError } from './client.ts'
+import { ApiError, ContractError, NetworkError } from './client.ts'
 import { describeError, isQuotaExceeded, quotaResetMessage, retryWaitMessage, type ErrorCopy } from './errorMessage.ts'
 
 const COPY: ErrorCopy = {
@@ -116,6 +116,11 @@ describe('describeError', () => {
   it('says the session ended on a gateway 401', () => {
     const error = new ApiError(401, { gateway: { message: 'Unauthorized' } })
     expect(describeError(error, { fallback: 'Failed.' }).message).toBe('Your session ended. Sign in again to continue.')
+  })
+
+  it('says to try again in a moment when a response breaks the contract, whatever the screen', () => {
+    const error = new ContractError(200, '$.scenarios[0].organization is missing')
+    expect(describeError(error, COPY)).toEqual({ message: 'PhishAI is being updated right now. Try again in a moment.', reference: null })
   })
 
   it('falls back when nothing more specific applies', () => {

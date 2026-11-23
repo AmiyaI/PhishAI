@@ -1,5 +1,5 @@
 import { AuthError } from '../auth/errors.ts'
-import { ApiError, NetworkError } from './client.ts'
+import { ApiError, ContractError, NetworkError } from './client.ts'
 import { describeReset, describeWait } from './resetTime.ts'
 import type { ProblemCode, QuotaScope } from './types.ts'
 
@@ -21,6 +21,13 @@ export type ErrorCopy = {
 }
 
 export type ErrorDescription = { message: string; reference: string | null }
+
+/**
+ * A response the site cannot read: the API and the site are different versions for a
+ * moment (a deploy or a rollback, docs/architecture.md). The same on every screen, and
+ * never overridden by a screen's copy, which describes failures of its own call.
+ */
+export const CONTRACT_MESSAGE = 'PhishAI is being updated right now. Try again in a moment.'
 
 /** Messages that mean the same thing on every screen. A screen's own copy wins. */
 const SHARED_CODE_COPY: Partial<Record<ProblemCode, string>> = {
@@ -89,6 +96,7 @@ export function describeError(error: unknown, copy: ErrorCopy): ErrorDescription
     return { message, reference: null }
   }
   if (error instanceof AuthError) return { message: error.message, reference: null }
+  if (error instanceof ContractError) return { message: CONTRACT_MESSAGE, reference: null }
   if (error instanceof ApiError) return { message: apiMessage(error, copy), reference: error.requestId ?? null }
   return { message: copy.fallback, reference: null }
 }

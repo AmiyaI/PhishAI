@@ -177,6 +177,24 @@ describe('public demo', () => {
     expect(await within(demo).findByRole('article', { name: /Email:/ })).toBeInTheDocument()
   })
 
+  it('shows the try again state, not a broken page, when scenarios arrive without their organization', async () => {
+    // An API older than the site, as during a rollback: contract 1.3 had no organization.
+    let older = true
+    server.use(
+      http.get(`${API_URL}/v1/demo/scenarios`, ({ request }) => {
+        const type = new URL(request.url).searchParams.get('type') as 'email'
+        const scenarios = demoScenarios(type)
+        return HttpResponse.json({ scenarios: older ? scenarios.map((scenario) => ({ ...scenario, organization: undefined })) : scenarios })
+      }),
+    )
+    const demo = await openDemo()
+    expect(await within(demo).findByRole('alert')).toHaveTextContent('PhishAI is being updated right now. Try again in a moment.')
+    expect(within(demo).queryByRole('article')).toBeNull()
+    older = false
+    await userEvent.click(within(demo).getByRole('button', { name: 'Try again' }))
+    expect(await within(demo).findByRole('article', { name: /Email:/ })).toBeInTheDocument()
+  })
+
   it('explains when the demo is rate limited', async () => {
     server.use(http.get(`${API_URL}/v1/demo/scenarios`, () => gatewayError(429, 'Too Many Requests')))
     const demo = await openDemo()

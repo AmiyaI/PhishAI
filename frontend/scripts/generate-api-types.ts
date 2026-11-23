@@ -1,11 +1,16 @@
-// Generates src/api/schema.d.ts from the OpenAPI contract at ../api/openapi.yaml.
-// A unit test renders the types again and fails when the committed file is stale.
-import { writeFile } from 'node:fs/promises'
+// Generates, from the OpenAPI contract at ../api/openapi.yaml:
+// - src/api/schema.d.ts, the TypeScript types of every path, body and schema;
+// - src/api/responseSchemas.ts, the schemas of every success response, which the client
+//   checks each response against at run time (src/api/contract.ts).
+// A unit test renders both again and fails when a committed file is stale.
+import { readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import openapiTS, { astToString } from 'openapi-typescript'
+import { parse } from 'yaml'
 
 export const CONTRACT_URL = new URL('../../api/openapi.yaml', import.meta.url)
 export const API_TYPES_PATH = fileURLToPath(new URL('../src/api/schema.d.ts', import.meta.url))
+export const RESPONSE_SCHEMAS_PATH = fileURLToPath(new URL('../src/api/responseSchemas.ts', import.meta.url))
 
 const HEADER = `/**
  * Generated from api/openapi.yaml by \`pnpm generate:api\`.
@@ -19,7 +24,113 @@ export async function renderApiTypes(): Promise<string> {
   return HEADER + astToString(ast)
 }
 
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
+type JsonObject = Record<string, Json>
+
+const isObject = (value: Json | undefined): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * The keywords the run time check understands (src/api/contract.ts). A keyword outside
+ * these, or the dropped ones, stops generation, so the contract can never use a rule the
+ * site silently fails to check.
+ */
+const CHECKED = new Set(['$ref', 'type', 'enum', 'const', 'required', 'properties', 'items', 'maxItems', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern', 'oneOf', 'discriminator'])
+/**
+ * Dropped on purpose. Descriptions and formats are documentation. additionalProperties is
+ * not enforced by the site: the API may add a field before the site that reads it is live
+ * (the deploy applies the API first, docs/architecture.md), and an older page must keep
+ * working when it does.
+ */
+const DROPPED = new Set(['description', 'format', 'additionalProperties'])
+const REF = /^#\/components\/schemas\/(\w+)$/
+
+function refName(ref: Json | undefined): string {
+  const name = typeof ref === 'string' ? REF.exec(ref)?.[1] : undefined
+  if (!name) throw new Error(`Unsupported $ref ${JSON.stringify(ref)}`)
+  return name
+}
+
+/** One schema reduced to the checked keywords, with each $ref reduced to the schema's name. */
+function reduce(schema: Json | undefined, refs: Set<string>, at: string): JsonObject {
+  if (!isObject(schema)) throw new Error(`${at} is not a schema`)
+  const out: JsonObject = {}
+  for (const [key, value] of Object.entries(schema)) {
+    if (DROPPED.has(key)) continue
+    if (!CHECKED.has(key)) throw new Error(`${at} uses "${key}", which src/api/contract.ts does not check`)
+    if (key === '$ref') {
+      const name = refName(value)
+      refs.add(name)
+      out[key] = name
+    } else if (key === 'properties') {
+      if (!isObject(value)) throw new Error(`${at}.properties is not an object`)
+      out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, reduce(child, refs, `${at}.${name}`)]))
+    } else if (key === 'items') {
+      out[key] = reduce(value, refs, `${at}[]`)
+    } else if (key === 'oneOf') {
+      if (!Array.isArray(value)) throw new Error(`${at}.oneOf is not a list`)
+      out[key] = value.map((child, index) => reduce(child, refs, `${at}.oneOf[${String(index)}]`))
+    } else if (key === 'discriminator') {
+      if (!isObject(value) || typeof value.propertyName !== 'string' || !isObject(value.mapping)) {
+        throw new Error(`${at}.discriminator needs propertyName and mapping`)
+      }
+      const mapping = Object.fromEntries(Object.entries(value.mapping).map(([tag, ref]) => [tag, refName(ref)]))
+      out[key] = { propertyName: value.propertyName, mapping }
+    } else {
+      out[key] = value
+    }
+  }
+  return out
+}
+
+const SUCCESS = ['200', '201']
+
+export async function renderResponseSchemas(): Promise<string> {
+  const contract = parse(await readFile(CONTRACT_URL, 'utf8')) as JsonObject
+  const paths = contract.paths
+  const components = isObject(contract.components) ? contract.components.schemas : undefined
+  if (!isObject(paths) || !isObject(components)) throw new Error('The contract has no paths or schemas.')
+
+  const refs = new Set<string>()
+  const responses: JsonObject = {}
+  for (const [path, item] of Object.entries(paths)) {
+    if (!isObject(item)) continue
+    for (const [method, operation] of Object.entries(item)) {
+      if (!isObject(operation) || !isObject(operation.responses)) continue
+      for (const status of SUCCESS) {
+        const response = operation.responses[status]
+        if (response === undefined) continue
+        const content = isObject(response) ? response.content : undefined
+        const body = isObject(content) ? content['application/json'] : undefined
+        if (!isObject(body)) throw new Error(`${method} ${path} ${status} has no application/json schema`)
+        responses[`${method} ${path} ${status}`] = reduce(body.schema, refs, `${method} ${path} ${status}`)
+      }
+    }
+  }
+
+  // Every schema a success response reaches, and only those.
+  const schemas: JsonObject = {}
+  const pending = [...refs]
+  for (let name = pending.shift(); name !== undefined; name = pending.shift()) {
+    if (Object.hasOwn(schemas, name)) continue
+    const before = new Set(refs)
+    schemas[name] = reduce(components[name], refs, name)
+    for (const found of refs) if (!before.has(found)) pending.push(found)
+  }
+  const sorted = Object.fromEntries(Object.entries(schemas).sort(([a], [b]) => a.localeCompare(b)))
+
+  return `${HEADER}import type { Schema } from './contract.ts'
+
+/** The schema of each success response, by "method path status". */
+export const RESPONSES: Readonly<Record<string, Schema>> = ${JSON.stringify(responses, null, 2)}
+
+/** The component schemas those responses refer to, by name. */
+export const SCHEMAS: Readonly<Record<string, Schema>> = ${JSON.stringify(sorted, null, 2)}
+`
+}
+
 if (import.meta.main) {
   await writeFile(API_TYPES_PATH, await renderApiTypes(), 'utf8')
   console.log(`Wrote ${API_TYPES_PATH}`)
+  await writeFile(RESPONSE_SCHEMAS_PATH, await renderResponseSchemas(), 'utf8')
+  console.log(`Wrote ${RESPONSE_SCHEMAS_PATH}`)
 }

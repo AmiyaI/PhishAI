@@ -304,6 +304,30 @@ scenarios are drawn like the company's own messages.
   text: links stay non-clickable, forms inert, and red flag marks are drawn
   over it in PhishAI's colours.
 
+## Deploys and versions
+
+The deploy applies the stack (the API and its function) and only then builds
+and publishes the site from the same commit (Hosting, above), so the API and
+the site can be live at different versions for a while: during every deploy
+until the site build finishes (minutes), for as long as a failed site build
+stays unfixed, in any tab opened before the deploy, and after a rollback,
+which applies the older API first while the newer site is still live.
+
+- **An older site against a newer API** keeps working: the site checks the
+  fields it needs and ignores ones it does not know, so the contract only ever
+  adds fields in a minor version.
+- **A newer site against an older API** degrades instead of breaking. The
+  client checks every success response against the contract before anything
+  reads it (`frontend/src/api/contract.ts`, with schemas generated from
+  `api/openapi.yaml` so the check cannot drift from it). A body that does not
+  match, such as a scenario without its `organization` from an API before
+  1.4.0, is a `ContractError`, and every screen shows its "try again in a
+  moment" state.
+- **Nothing renders a blank page.** Every route renders below an error element
+  with a branded page and a way to recover (`frontend/src/app/routes.tsx`),
+  which also covers a page chunk that disappeared with a deploy, and a boundary
+  around the app catches anything outside the routes.
+
 ## Data model
 
 One DynamoDB table, on demand, keys `pk` and `sk`.
