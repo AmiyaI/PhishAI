@@ -42,10 +42,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # No cache: the production package is built from the lockfile's hashed,
+      # freshly downloaded inputs, never from a restored cache.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
       # The backend owns its package build (backend/README.md): locked,
       # hash-checked dependencies as manylinux aarch64 CPython 3.14 wheels plus
       # the phishai package, zipped reproducibly so an unchanged backend gives

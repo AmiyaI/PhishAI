@@ -17,15 +17,16 @@ env:
   # backend/pyproject.toml requires uv >= 0.13.9 and Python 3.14.
   UV_VERSION: 0.13.9
   PYTHON_VERSION: "3.14"
-  CHECKOV_VERSION: 3.4.3
+  CHECKOV_VERSION: 3.4.7
   OPENAPI_SPEC_VALIDATOR_VERSION: 0.9.0
   ZIZMOR_VERSION: 1.32.0
   ACTIONLINT_VERSION: 1.7.12
   ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
   # Python tools run with uvx resolve their dependencies as of this time, so
   # a new release of a transitive dependency cannot change what CI runs.
-  # Move it forward together with the tool versions above.
-  TOOL_DEPENDENCY_CUTOFF: "2026-11-09T00:00:00Z"
+  # Move it forward together with the tool versions above: it must be after
+  # the newest pinned tool's upload (checkov 3.4.7, 2026-11-23T13:14:12Z).
+  TOOL_DEPENDENCY_CUTOFF: "2026-11-23T14:00:00Z"
   # frontend/package.json requires Node >= 24; Amplify Hosting builds with 24.
   NODE_VERSION: "24"
 
@@ -102,7 +103,7 @@ jobs:
             echo "$name=$run" >> "$GITHUB_OUTPUT"
           done <<'COMPONENTS'
           backend|backend/uv.lock|backend/|api/openapi.yaml infra/function-contract.json .github/workflows/ci.yml
-          frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml .github/workflows/ci.yml
+          frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml infra/cognito.tf .github/workflows/ci.yml
           infra|infra/versions.tf|infra/|api/openapi.yaml .github/workflows/ci.yml
           api|api/openapi.yaml|api/|.github/workflows/ci.yml
           workflows|.github/workflows/ci.yml|.github/|
@@ -124,6 +125,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
+          enable-cache: false
       - name: Validate api/openapi.yaml
         run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" "openapi-spec-validator@${OPENAPI_SPEC_VALIDATOR_VERSION}" api/openapi.yaml
 
@@ -148,6 +150,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
+      # The commands backend/README.md defines, in its order.
       - name: Install
         run: uv sync --frozen
       - name: Lint
@@ -184,22 +187,38 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
+      # The commands frontend/package.json defines (its "check" script), in its
+      # order: typecheck, lint, test, build, test:e2e.
       - name: Install
         run: pnpm install --frozen-lockfile
-      - name: Lint
-        run: pnpm lint
       - name: Type check
         run: pnpm typecheck
+      - name: Lint
+        run: pnpm lint
       - name: Unit tests
         run: pnpm test
+      # A production build fails on a missing or invalid VITE_* value
+      # (frontend/.env.example), so CI builds with explicit test values: none
+      # is real, the hosts use the reserved .test TLD. The end-to-end tests
+      # build their own sites (frontend/playwright.config.ts).
       - name: Build
+        env:
+          VITE_API_URL: https://api.phishai.test
+          VITE_SITE_URL: https://phishai.test
+          VITE_AUDIO_MEDIA_ORIGINS: https://audio.phishai.test
+          VITE_COGNITO_USER_POOL_ID: us-east-1_CItest000
+          VITE_COGNITO_CLIENT_ID: citestclient00000000000000
+          VITE_AWS_REGION: us-east-1
         run: pnpm build
+      # Every Playwright project runs Desktop Chrome, so only Chromium is needed.
       - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps
+        run: pnpm exec playwright install --with-deps chromium
       - name: End-to-end tests
         run: pnpm test:e2e
+      # Also on success: a test that failed and then passed on retry is a flake
+      # worth reading in the report.
       - name: Upload Playwright report
-        if: failure()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
@@ -232,6 +251,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
+          enable-cache: false
       - name: Format
         run: terraform fmt -check -recursive -diff
       - name: Validate and test the stack
@@ -270,6 +290,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
+          enable-cache: false
       - name: Install actionlint
         run: |
           set -euo pipefail
