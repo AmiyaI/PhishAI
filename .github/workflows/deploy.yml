@@ -1,0 +1,187 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# Never cancel a deploy half way; queue the next one instead.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  # Region of the stack; also passed to Terraform as var.region.
+  TF_VAR_region: us-east-1
+  TERRAFORM_VERSION: 1.17.2
+  UV_VERSION: 0.13.9
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  build:
+    name: Build Lambda package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      # Locked, hash-checked dependencies as manylinux arm64 wheels for the
+      # python3.14 runtime, plus the project's own wheel. Timestamps and file
+      # order are fixed so an unchanged backend produces an identical zip and
+      # Terraform does not redeploy the function.
+      - name: Build dist/lambda.zip
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/lambda-build"
+          rm -rf dist "$work"
+          mkdir -p "$work"
+          uv export --frozen --no-dev --no-emit-project --format requirements.txt -o "$work/requirements.txt" --quiet
+          uv build --wheel --out-dir "$work/wheel" --quiet
+          uv pip install --quiet --no-deps --require-hashes --target dist/package \
+            --python-platform aarch64-manylinux_2_34 --python-version 3.14 --only-binary :all: \
+            -r "$work/requirements.txt"
+          unzip -q -o "$work"/wheel/*.whl -d dist/package
+          cd dist/package
+          find . -name '__pycache__' -type d -prune -exec rm -rf {} +
+          find . -exec touch -h -t 198001010000 {} +
+          find . -type f | LC_ALL=C sort | zip -X -q -@ ../lambda.zip
+          test -f phishai/handler.py || { echo "::error::phishai/handler.py is missing from the package."; exit 1; }
+          sha256sum ../lambda.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lambda-package
+          path: backend/dist/lambda.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  plan:
+    name: Plan
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # OIDC token to assume the AWS deploy role
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      ROLE_ARN: ${{ vars.AWS_PLAN_ROLE_ARN }}
+    steps:
+      - name: Check deploy configuration
+        run: |
+          missing=""
+          [ -n "$ROLE_ARN" ] || missing="$missing AWS_PLAN_ROLE_ARN (variable)"
+          [ -n "$TF_STATE_BUCKET" ] || missing="$missing TF_STATE_BUCKET (variable)"
+          [ -n "$TF_VAR_alert_email" ] || missing="$missing ALERT_EMAIL (secret)"
+          if [ -n "$missing" ]; then echo "::error::Missing repository settings:$missing. See infra/README.md."; exit 1; fi
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lambda-package
+          path: backend/dist
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          role-session-name: phishai-plan-${{ github.run_id }}
+          aws-region: ${{ env.TF_VAR_region }}
+      # Pasted analyzer content must never be logged. Model invocation logging
+      # is an account setting outside this stack, so refuse to deploy while
+      # it is configured (docs/architecture.md, Security).
+      - name: Require Bedrock model invocation logging to be off
+        run: |
+          set -euo pipefail
+          config=$(aws bedrock get-model-invocation-logging-configuration --region "$TF_VAR_region" --query loggingConfig --output json)
+          if [ "$config" != "null" ]; then
+            echo "::error::Bedrock model invocation logging is configured in $TF_VAR_region. Delete it (aws bedrock delete-model-invocation-logging-configuration) before deploying."
+            exit 1
+          fi
+      - name: Init
+        run: terraform init -lockfile=readonly -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$TF_STATE_BUCKET"
+      - name: Plan
+        run: terraform plan -lock-timeout=5m -no-color
+
+  apply:
+    name: Apply
+    needs: [build, plan]
+    # The production environment must restrict deployments to main (see
+    # infra/README.md); the apply role trusts only this environment.
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # OIDC token to assume the AWS deploy role
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      ROLE_ARN: ${{ vars.AWS_APPLY_ROLE_ARN }}
+    steps:
+      - name: Check deploy configuration
+        run: |
+          missing=""
+          [ -n "$ROLE_ARN" ] || missing="$missing AWS_APPLY_ROLE_ARN (variable)"
+          [ -n "$TF_STATE_BUCKET" ] || missing="$missing TF_STATE_BUCKET (variable)"
+          [ -n "$TF_VAR_alert_email" ] || missing="$missing ALERT_EMAIL (secret)"
+          if [ -n "$missing" ]; then echo "::error::Missing repository settings:$missing. See infra/README.md."; exit 1; fi
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lambda-package
+          path: backend/dist
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          role-session-name: phishai-apply-${{ github.run_id }}
+          aws-region: ${{ env.TF_VAR_region }}
+      # Pasted analyzer content must never be logged. Model invocation logging
+      # is an account setting outside this stack, so refuse to deploy while
+      # it is configured (docs/architecture.md, Security).
+      - name: Require Bedrock model invocation logging to be off
+        run: |
+          set -euo pipefail
+          config=$(aws bedrock get-model-invocation-logging-configuration --region "$TF_VAR_region" --query loggingConfig --output json)
+          if [ "$config" != "null" ]; then
+            echo "::error::Bedrock model invocation logging is configured in $TF_VAR_region. Delete it (aws bedrock delete-model-invocation-logging-configuration) before deploying."
+            exit 1
+          fi
+      - name: Init
+        run: terraform init -lockfile=readonly -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$TF_STATE_BUCKET"
+      # The saved plan never leaves this job, so the sensitive values it
+      # contains are not uploaded anywhere.
+      - name: Plan
+        run: terraform plan -lock-timeout=5m -no-color -out=tfplan
+      - name: Apply
+        run: terraform apply -lock-timeout=5m -no-color tfplan
