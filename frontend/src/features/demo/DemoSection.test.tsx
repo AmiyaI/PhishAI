@@ -11,7 +11,7 @@ import { problem, server } from '../../test/server.ts'
 
 async function openDemo(options: Parameters<typeof renderApp>[1] = { auth: createFakeAuth() }) {
   renderApp('/', options)
-  return screen.findByRole('region', { name: 'Phishing or legitimate? Make the call.' })
+  return screen.findByRole('region', { name: 'Phishing or legitimate?' })
 }
 
 async function answer(demo: HTMLElement, verdict: 'Phishing' | 'Legitimate') {

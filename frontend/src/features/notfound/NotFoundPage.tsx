@@ -17,7 +17,7 @@ export function NotFoundPage() {
           look, even here.
         </p>
       </div>
-      <div className="flex flex-col gap-3 sm:flex-row">
+      <div className="flex flex-wrap gap-3">
         <Link to="/" className="btn btn-primary">
           Back to home
         </Link>

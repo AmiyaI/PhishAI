@@ -23,18 +23,18 @@ export function SiteLayout() {
         label="Main"
         items={ITEMS}
         onMenuChange={setMenuOpen}
-        actions={(close) => (
+        actions={(close, place) => (
           <>
             {state.status === 'signed-in' ? (
-              <Link to="/app/train" onClick={close} className="btn btn-ghost btn-sm">
+              <Link to="/app/train" onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
                 Open the app
               </Link>
             ) : (
-              <Link to="/sign-in" onClick={close} className="btn btn-ghost btn-sm">
+              <Link to="/sign-in" onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
                 Sign in
               </Link>
             )}
-            <Link to="/#demo" onClick={close} className="btn btn-primary btn-sm">
+            <Link to="/#demo" onClick={close} className={place === 'bar' ? 'btn btn-primary btn-sm' : 'btn btn-primary btn-lg'}>
               {hero.cta}
             </Link>
           </>

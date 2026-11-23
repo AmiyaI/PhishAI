@@ -152,7 +152,7 @@ function Faq() {
                 {item.question}
                 <PlusIcon aria-hidden size={20} weight="bold" className="faq-icon shrink-0 text-ink-muted" />
               </summary>
-              <p className="faq-answer px-6 pb-6 body-3 text-ink-muted">{item.answer}</p>
+              <p className="faq-answer max-w-prose px-6 pb-6 body-3 text-ink-muted">{item.answer}</p>
             </details>
           ))}
         </Reveal>

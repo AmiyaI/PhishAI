@@ -1,54 +1,52 @@
 import { useEffect, useRef, useState } from 'react'
+import { activeWordCount } from './taglineProgress.ts'
 
 /**
- * Design rules B11: each word goes from a muted tone to full color as it
- * crosses a line just above the middle of the viewport, in reading order.
+ * Design rules B11: each word goes from a muted tone to full color, one at a
+ * time in reading order, as the tagline scrolls past a trigger line. One
+ * passive scroll listener, throttled to one measurement per animation frame.
  * Reduced motion shows the final text at once (handled in CSS).
  */
 export function TaglineReveal({ lines }: { lines: readonly string[] }) {
   const words = lines.map((line) => line.split(' '))
   const total = words.flat().length
-  const refs = useRef<(HTMLSpanElement | null)[]>([])
-  const [active, setActive] = useState<boolean[]>(() =>
-    Array.from({ length: total }, () => typeof IntersectionObserver === 'undefined'),
-  )
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const [active, setActive] = useState(0)
 
   useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const crossed = entries.filter((entry) => entry.isIntersecting).map((entry) => Number((entry.target as HTMLElement).dataset['index']))
-        if (crossed.length === 0) return
-        setActive((current) => current.map((on, index) => on || crossed.includes(index)))
-        for (const entry of entries) if (entry.isIntersecting) observer.unobserve(entry.target)
-      },
-      // The trigger line sits 45% up from the bottom of the viewport.
-      { rootMargin: '0px 0px -45% 0px', threshold: 1 },
-    )
-    for (const element of refs.current) if (element) observer.observe(element)
+    const heading = headingRef.current
+    if (!heading) return
+    let frame = 0
+    const measure = () => {
+      frame = 0
+      const count = activeWordCount(heading.getBoundingClientRect(), window.innerHeight, total)
+      // Words stay lit once revealed.
+      setActive((current) => Math.max(current, count))
+    }
+    const onScroll = () => {
+      if (frame === 0) frame = window.requestAnimationFrame(measure)
+    }
+    frame = window.requestAnimationFrame(measure)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll, { passive: true })
     return () => {
-      observer.disconnect()
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+      if (frame !== 0) window.cancelAnimationFrame(frame)
     }
   }, [total])
 
   const offsets = words.map((_, line) => words.slice(0, line).flat().length)
   return (
-    <section aria-label="What PhishAI teaches" className="mx-auto w-full max-w-6xl px-4 py-24 sm:px-6 lg:my-16">
-      <h2 className="heading-4 max-w-[680px] sm:heading-3 lg:heading-2">
+    <section aria-label="What PhishAI teaches" className="mx-auto w-full max-w-6xl px-4 py-24 sm:px-6">
+      <h2 ref={headingRef} className="heading-4 max-w-[680px] sm:heading-3 lg:heading-2">
         {words.map((lineWords, line) => (
           <span key={line} className="block">
             {lineWords.map((word, position) => {
               const wordIndex = (offsets[line] ?? 0) + position
               return (
                 <span key={`${line}-${position}`}>
-                  <span
-                    ref={(node) => {
-                      refs.current[wordIndex] = node
-                    }}
-                    data-index={wordIndex}
-                    data-active={active[wordIndex] ?? true}
-                    className="tagline-word"
-                  >
+                  <span data-active={wordIndex < active} className="tagline-word">
                     {word}
                   </span>
                   {position < lineWords.length - 1 ? ' ' : null}

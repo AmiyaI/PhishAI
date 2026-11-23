@@ -11,8 +11,8 @@ export const hero = {
 }
 
 export const demo = {
-  heading: 'Phishing or legitimate? Make the call.',
-  subheading: 'Five scenarios for each channel, written for training. Answers you give here are not saved.',
+  heading: 'Phishing or legitimate?',
+  subheading: 'Make the call on five scenarios for each channel, written for training. Answers you give here are not saved.',
 }
 
 export const benefits = {

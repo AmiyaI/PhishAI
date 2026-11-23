@@ -287,7 +287,7 @@
     justify-content: center;
     gap: calc(var(--spacing) * 2);
     padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
-    border-radius: var(--radius-full);
+    border-radius: calc(infinity * 1px);
     border: 1px solid transparent;
     font-size: var(--text-base);
     line-height: var(--text-base--line-height);
@@ -349,7 +349,7 @@
     place-items: center;
     width: calc(var(--spacing) * 10);
     height: calc(var(--spacing) * 10);
-    border-radius: var(--radius-full);
+    border-radius: calc(infinity * 1px);
     color: var(--ink);
     cursor: pointer;
     transition-property: background-color, transform;
@@ -419,7 +419,7 @@
     position: absolute;
     inset-inline: 0;
     height: 2px;
-    border-radius: var(--radius-full);
+    border-radius: calc(infinity * 1px);
     background-color: currentColor;
     transition: transform 500ms var(--ease-base);
   }

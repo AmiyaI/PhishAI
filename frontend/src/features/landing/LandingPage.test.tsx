@@ -1,47 +1,9 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { renderApp } from '../../test/render.tsx'
 import { faq, hero, tagline } from './content.ts'
-
-type ObserverRecord = { callback: IntersectionObserverCallback; targets: Element[] }
-
-/** A controllable IntersectionObserver, so tests can move elements across the trigger line. */
-function mockIntersectionObserver() {
-  const observers: ObserverRecord[] = []
-  class FakeObserver {
-    private readonly record: ObserverRecord
-    constructor(callback: IntersectionObserverCallback) {
-      this.record = { callback, targets: [] }
-      observers.push(this.record)
-    }
-    observe(target: Element) {
-      this.record.targets.push(target)
-    }
-    unobserve(target: Element) {
-      this.record.targets = this.record.targets.filter((item) => item !== target)
-    }
-    disconnect() {
-      this.record.targets = []
-    }
-  }
-  vi.stubGlobal('IntersectionObserver', FakeObserver)
-  return {
-    intersect(match: (target: Element) => boolean) {
-      for (const record of observers) {
-        const entries = record.targets
-          .filter(match)
-          .map((target) => ({ target, isIntersecting: true }) as unknown as IntersectionObserverEntry)
-        if (entries.length > 0) record.callback(entries, record as unknown as IntersectionObserver)
-      }
-    },
-  }
-}
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
 
 describe('landing page', () => {
   it('leads with one headline and one primary action', async () => {
@@ -57,7 +19,7 @@ describe('landing page', () => {
   it('has the demo, benefits, how it works, FAQ and a final call to action', async () => {
     renderApp('/', { auth: createFakeAuth() })
     for (const name of [
-      'Phishing or legitimate? Make the call.',
+      'Phishing or legitimate?',
       'Training that shows its work',
       'How it works',
       'Questions, answered',
@@ -78,25 +40,39 @@ describe('landing page', () => {
     expect(within(details as HTMLElement).getByText(first.answer)).toBeVisible()
   })
 
-  it('reveals the tagline one word at a time as words cross the trigger line', async () => {
-    const observer = mockIntersectionObserver()
+  it('reveals the tagline one word at a time as it scrolls up the screen', async () => {
+    let top = window.innerHeight
+    vi.spyOn(HTMLHeadingElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ top, height: 100 }) as DOMRect)
     renderApp('/', { auth: createFakeAuth() })
     const words = await screen.findAllByText((_, element) => element?.classList.contains('tagline-word') ?? false)
     expect(words.map((word) => word.textContent).join(' ')).toBe(tagline.join(' '))
-    expect(words.every((word) => word.dataset['active'] === 'false')).toBe(true)
+    const lit = () => words.filter((word) => word.dataset['active'] === 'true').length
 
     act(() => {
-      observer.intersect((target) => target === words[0])
+      window.dispatchEvent(new Event('scroll'))
     })
-    expect(words[0]?.dataset['active']).toBe('true')
-    expect(words[1]?.dataset['active']).toBe('false')
-  })
+    await waitFor(() => {
+      expect(lit()).toBe(0)
+    })
 
-  it('shows the tagline in full where IntersectionObserver is unavailable', async () => {
-    vi.stubGlobal('IntersectionObserver', undefined)
-    renderApp('/', { auth: createFakeAuth() })
-    const words = await screen.findAllByText((_, element) => element?.classList.contains('tagline-word') ?? false)
-    expect(words.every((word) => word.dataset['active'] === 'true')).toBe(true)
+    top = window.innerHeight * 0.6
+    act(() => {
+      window.dispatchEvent(new Event('scroll'))
+    })
+    await waitFor(() => {
+      expect(lit()).toBeGreaterThan(0)
+    })
+    expect(lit()).toBeLessThan(words.length)
+    // Reading order: the lit words are always the first ones.
+    expect(words.slice(0, lit()).every((word) => word.dataset['active'] === 'true')).toBe(true)
+
+    top = -1000
+    act(() => {
+      window.dispatchEvent(new Event('scroll'))
+    })
+    await waitFor(() => {
+      expect(lit()).toBe(words.length)
+    })
   })
 
   it('makes no invented claims and no third party brand mentions', async () => {

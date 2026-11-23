@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
 for (const channel of CHANNELS) {
   test(`demo: ${channel.tab} scenarios from first to score`, async ({ page }) => {
     await page.goto('/')
-    const demo = page.getByRole('region', { name: 'Phishing or legitimate? Make the call.' })
+    const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
     await page.getByRole('main').getByRole('link', { name: 'Try the demo' }).first().click()
     await demo.getByRole('tab', { name: channel.tab }).click()
 
@@ -38,7 +38,7 @@ for (const channel of CHANNELS) {
 
 test('demo highlights the evidence for each red flag', async ({ page }) => {
   await page.goto('/#demo')
-  const demo = page.getByRole('region', { name: 'Phishing or legitimate? Make the call.' })
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
   await demo.getByRole('button', { name: 'Phishing' }).click()
   const marks = demo.locator('article mark')
   await expect(marks).toHaveText(['northwind-bank-secure.example', 'within 24 hours or your account will be suspended'])
@@ -47,14 +47,14 @@ test('demo highlights the evidence for each red flag', async ({ page }) => {
 
 test('demo plays the recorded call', async ({ page }) => {
   await page.goto('/#demo')
-  const demo = page.getByRole('region', { name: 'Phishing or legitimate? Make the call.' })
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
   await demo.getByRole('tab', { name: 'Phone call' }).click()
   await expect(demo.locator('audio')).toHaveAttribute('src', '/voiceovers/voice-1.mp3')
 })
 
 test('demo state is accessible after answering', async ({ page }) => {
   await page.goto('/#demo')
-  const demo = page.getByRole('region', { name: 'Phishing or legitimate? Make the call.' })
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
   await demo.getByRole('button', { name: 'Phishing' }).click()
   await expect(demo.getByRole('heading', { name: 'Correct' })).toBeVisible()
   await expectAccessible(page)

@@ -8,7 +8,7 @@ export function AuthUnavailable() {
       title="Sign in is not available"
       description="Accounts are switched off on this site right now. The demo works without one."
     >
-      <div className="flex flex-col gap-3 sm:flex-row">
+      <div className="flex flex-wrap gap-3">
         <Link to="/#demo" className="btn btn-primary">
           Try the demo
         </Link>

@@ -217,7 +217,7 @@ export function DemoSection() {
   return (
     <section id="demo" aria-labelledby={headingId} className="mx-auto w-full max-w-6xl px-4 py-24 sm:px-6">
       <div className="grid gap-12 lg:grid-cols-12">
-        <Reveal className="flex flex-col gap-4 lg:col-span-4">
+        <Reveal className="flex flex-col gap-4 lg:sticky lg:top-24 lg:col-span-4 lg:self-start">
           <h2 id={headingId} className="heading-4 sm:heading-3">
             {demo.heading}
           </h2>

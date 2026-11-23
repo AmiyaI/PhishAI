@@ -4,6 +4,9 @@ import { useFocusTrap } from '../components/useFocusTrap.ts'
 import { ThemeToggle } from '../theme/theme.tsx'
 import { Logo } from './Logo.tsx'
 
+/** Where header actions render: small in the bar, full size in the mobile menu. */
+export type ActionPlace = 'bar' | 'menu'
+
 /** `section` items jump to a part of a page, so they never show as the current page. */
 export type NavItem = { label: string; to: string; section?: boolean }
 
@@ -26,7 +29,7 @@ type Props = {
   label: string
   items: readonly NavItem[]
   /** Rendered at the end of the bar on wide screens and at the foot of the mobile menu. */
-  actions: (close: () => void) => ReactNode
+  actions: (close: () => void, place: ActionPlace) => ReactNode
   onMenuChange: (open: boolean) => void
 }
 
@@ -86,7 +89,7 @@ export function SiteHeader({ label, items, actions, onMenuChange }: Props) {
             ))}
           </ul>
           <div className="ms-auto flex items-center gap-1">
-            <div className="hidden items-center gap-2 md:flex">{actions(close)}</div>
+            <div className="hidden items-center gap-2 md:flex">{actions(close, 'bar')}</div>
             <ThemeToggle />
             <button
               type="button"
@@ -126,7 +129,7 @@ export function SiteHeader({ label, items, actions, onMenuChange }: Props) {
           className="menu-item mt-8 flex flex-col gap-3"
           style={{ transitionDelay: open ? `${Math.min(items.length * 60, 400)}ms` : '0ms' }}
         >
-          {actions(close)}
+          {actions(close, 'menu')}
         </div>
       </div>
     </div>

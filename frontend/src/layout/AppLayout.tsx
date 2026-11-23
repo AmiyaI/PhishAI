@@ -31,10 +31,10 @@ export function AppLayout() {
         label="App"
         items={ITEMS}
         onMenuChange={setMenuOpen}
-        actions={(close) => (
+        actions={(close, place) => (
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}
             disabled={signingOut}
             aria-busy={signingOut}
             onClick={() => {

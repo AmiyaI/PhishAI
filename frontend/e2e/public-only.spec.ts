@@ -10,7 +10,7 @@ test('the demo works without accounts', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto('/#demo')
-  const demo = page.getByRole('region', { name: 'Phishing or legitimate? Make the call.' })
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
   await demo.getByRole('button', { name: 'Phishing' }).click()
   await expect(demo.getByRole('heading', { name: 'Correct' })).toBeVisible()
   expect(errors).toEqual([])
