@@ -1,10 +1,10 @@
 """The demo's call recordings stay in step with their transcripts.
 
 Audio is rendered by backend/scripts/generate_demo_audio.py, which records the voice
-and a hash of the exact transcript spoken in backend/scripts/demo_voices.json.
+and a fingerprint of what was rendered (the exact transcript, the voice and the engine)
+in backend/scripts/demo_voices.json.
 """
 
-import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -20,6 +20,8 @@ VOICEOVERS = BACKEND.parent / "frontend" / "public" / "voiceovers"
 MAPPING = json.loads((BACKEND / "scripts" / "demo_voices.json").read_text())
 VOICE_SCENARIOS = [s for s in load_demo_pool() if s.type is ScenarioType.VOICE]
 POLLY_TEXT_LIMIT = 3000
+# Every US English voice the generative engine has, as `aws polly describe-voices
+# --engine generative --language-code en-US --region us-east-1` listed them on 2026-11-23.
 GENERATIVE_EN_US_VOICES = {
     "Danielle",
     "Joanna",
@@ -81,12 +83,83 @@ def test_voices_are_generative_en_us_and_varied() -> None:
 
 
 @pytest.mark.parametrize("scenario", VOICE_SCENARIOS, ids=lambda s: s.id)
-def test_audio_was_rendered_from_the_current_transcript(scenario: Scenario) -> None:
-    digest = hashlib.sha256(_content(scenario).transcript.encode()).hexdigest()
-    assert MAPPING[scenario.id]["transcriptSha256"] == digest, (
-        f"{scenario.id}: the transcript changed; "
+def test_audio_was_rendered_from_the_current_transcript_voice_and_engine(
+    scenario: Scenario,
+) -> None:
+    entry = MAPPING[scenario.id]
+    expected = _script().fingerprint(_content(scenario).transcript, entry["voice"])
+    assert entry.get("renderSha256") == expected, (
+        f"{scenario.id}: the transcript, voice or engine changed; "
         "run backend/scripts/generate_demo_audio.py --confirm-cost"
     )
+
+
+def test_the_fingerprint_changes_with_the_text_the_voice_and_the_engine() -> None:
+    script = _script()
+    base = script.fingerprint("Hello.", "Ruth")
+    assert script.fingerprint("Hello!", "Ruth") != base
+    assert script.fingerprint("Hello.", "Joanna") != base
+    script.ENGINE = "neural"  # type: ignore[attr-defined]
+    assert script.fingerprint("Hello.", "Ruth") != base
+
+
+class _Rendering:
+    """The script, pointed at a copy of the mapping and recordings, with Polly stubbed out."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.script = _script()
+        self.mapping = tmp_path / "demo_voices.json"
+        self.mapping.write_text(json.dumps(MAPPING))
+        voiceovers = tmp_path / "voiceovers"
+        voiceovers.mkdir()
+        for scenario in VOICE_SCENARIOS:
+            (voiceovers / f"{scenario.id}.mp3").write_bytes(b"ID3")
+        self.calls: list[tuple[str, str]] = []
+        monkeypatch.setattr(self.script, "MAPPING", self.mapping)
+        monkeypatch.setattr(self.script, "VOICEOVERS", voiceovers)
+        monkeypatch.setattr(
+            self.script,
+            "_synthesize",
+            lambda _text, voice, out: self.calls.append((out.stem, voice)),
+        )
+
+    def set_voice(self, scenario_id: str, voice: str) -> None:
+        mapping = json.loads(self.mapping.read_text())
+        mapping[scenario_id]["voice"] = voice
+        self.mapping.write_text(json.dumps(mapping))
+
+    def run(self) -> int:
+        result: int = self.script.main(["--confirm-cost"])
+        return result
+
+
+def test_up_to_date_recordings_are_not_rendered_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rendering = _Rendering(tmp_path, monkeypatch)
+    assert rendering.run() == 0
+    assert rendering.calls == []
+
+
+def test_a_changed_voice_renders_that_recording_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rendering = _Rendering(tmp_path, monkeypatch)
+    rendering.set_voice("demo-voice-02", "Kenneth")
+    assert rendering.run() == 0
+    assert rendering.calls == [("demo-voice-02", "Kenneth")]
+    rendering.calls.clear()
+    assert rendering.run() == 0  # the new fingerprint was saved
+    assert rendering.calls == []
+
+
+def test_a_changed_engine_renders_every_recording_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rendering = _Rendering(tmp_path, monkeypatch)
+    monkeypatch.setattr(rendering.script, "ENGINE", "long-form")
+    assert rendering.run() == 0
+    assert sorted(c[0] for c in rendering.calls) == sorted(s.id for s in VOICE_SCENARIOS)
 
 
 def test_transcripts_fit_pollys_billed_character_limit() -> None:

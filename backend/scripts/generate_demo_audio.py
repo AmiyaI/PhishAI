@@ -4,8 +4,9 @@ Usage: python generate_demo_audio.py --confirm-cost [--force]
 
 Each voice scenario in the demo pool is spoken from its exact transcript, in the voice
 named in demo_voices.json, and saved as frontend/public/voiceovers/<scenario id>.mp3.
-The hash of the transcript is stored next to the voice, and a unit test fails when a
-transcript changes without its audio being regenerated.
+A fingerprint of what was rendered (the exact transcript, the voice, the engine and the
+output settings) is stored next to the voice. A recording whose fingerprint no longer
+matches is stale: this script renders it again, and a unit test fails until it has.
 
 This makes one billed SynthesizeSpeech call per scenario whose audio is missing or
 stale (all of them with --force), using the default AWS profile through the aws CLI.
@@ -23,6 +24,8 @@ from phishai.domain.models import ScenarioType, VoiceContent
 
 REGION = "us-east-1"
 ENGINE = "generative"
+OUTPUT_FORMAT = "mp3"
+TEXT_TYPE = "text"
 POLLY_TEXT_LIMIT = 3000  # billed characters per SynthesizeSpeech call
 MAPPING = Path(__file__).resolve().with_name("demo_voices.json")
 VOICEOVERS = Path(__file__).resolve().parents[2] / "frontend" / "public" / "voiceovers"
@@ -32,10 +35,22 @@ def _synthesize(text: str, voice: str, output: Path) -> None:
     command = [
         "aws", "polly", "synthesize-speech",
         "--region", REGION, "--engine", ENGINE, "--voice-id", voice,
-        "--output-format", "mp3", "--text-type", "text", "--text", text,
+        "--output-format", OUTPUT_FORMAT, "--text-type", TEXT_TYPE, "--text", text,
         str(output),
     ]  # fmt: skip
     subprocess.run(command, check=True, stdout=subprocess.DEVNULL)  # noqa: S603
+
+
+def fingerprint(text: str, voice: str) -> str:
+    """Identifies a recording by everything that decides how it sounds."""
+    rendered = {
+        "engine": ENGINE,
+        "outputFormat": OUTPUT_FORMAT,
+        "text": text,
+        "textType": TEXT_TYPE,
+        "voice": voice,
+    }
+    return hashlib.sha256(json.dumps(rendered, sort_keys=True).encode()).hexdigest()
 
 
 def main(argv: list[str]) -> int:
@@ -70,13 +85,13 @@ def main(argv: list[str]) -> int:
             sys.stderr.write(f"{scenario.id}: transcript is over {POLLY_TEXT_LIMIT} characters.\n")
             return 1
         entry = mapping[scenario.id]
-        digest = hashlib.sha256(text.encode()).hexdigest()
-        output = VOICEOVERS / f"{scenario.id}.mp3"
-        if not args.force and output.exists() and entry["transcriptSha256"] == digest:
+        digest = fingerprint(text, entry["voice"])
+        output = VOICEOVERS / f"{scenario.id}.{OUTPUT_FORMAT}"
+        if not args.force and output.exists() and entry.get("renderSha256") == digest:
             sys.stdout.write(f"{scenario.id}: up to date\n")
             continue
         _synthesize(text, entry["voice"], output)
-        entry["transcriptSha256"] = digest
+        entry["renderSha256"] = digest
         MAPPING.write_text(
             json.dumps(mapping, indent=2) + "\n"
         )  # keep progress if a later call fails
