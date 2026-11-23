@@ -91,6 +91,21 @@ test('the public site runs under the deployed policy', async ({ page }) => {
   expect(browserErrors).toEqual([])
 })
 
+test('company logos and brand colours render under the deployed policy', async ({ page }) => {
+  // The shipped demo names real companies: their logos load as a script chunk from the
+  // site, and their colours are set through the style property, not inline style markup.
+  await mockApi(page, { demo: 'shipped' })
+  await page.goto('/#demo')
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
+  for (const [tab, slug] of [['Email', 'paypal'], ['Phone call', 'fedex'], ['Website', 'netflix']] as const) {
+    await demo.getByRole('tab', { name: tab }).click()
+    await expect(demo.locator(`svg[data-logo="${slug}"] path`).first()).toBeAttached()
+  }
+  await expect(demo.locator('.sim-button')).toHaveCSS('background-color', 'rgb(229, 9, 20)')
+  expect(await violations(page)).toEqual([])
+  expect(browserErrors).toEqual([])
+})
+
 test('a demo call recording from the site plays under the deployed policy', async ({ page }) => {
   await page.route(`${E2E_API_URL}/v1/demo/scenarios?type=voice`, (route) =>
     json(route, { scenarios: [callScenario('demo-voice-01', SHIPPED_DEMO_AUDIO_URL)] }),

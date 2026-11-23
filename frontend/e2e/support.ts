@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page, type Route } from '@playwright/test'
-import type { AttemptResult, ProblemCode, ProblemQuota, Scenario, ScenarioType } from '../src/api/types.ts'
+import { readFileSync } from 'node:fs'
+import type { AttemptResult, ProblemCode, ProblemQuota, Scenario, ScenarioType, Verdict } from '../src/api/types.ts'
 import {
   BUSY_RETRY_AFTER_SECONDS,
   DEFAULT_QUOTA,
@@ -15,11 +16,37 @@ import {
   problemBody,
   progress,
 } from '../src/test/fixtures.ts'
+import { graded, organizationsById, served, type OrganizationsFixture, type StoredScenario } from '../src/test/served.ts'
 import { E2E_API_URL, E2E_COGNITO } from './env.ts'
 
 type Handler = (route: Route) => Promise<void>
 
+function backendJson(path: string): unknown {
+  return JSON.parse(readFileSync(new URL(`../../backend/${path}`, import.meta.url), 'utf8'))
+}
+
+/** Every company as the API describes it (backend organizations.py, mirrored by this fixture). */
+export const ORGANIZATIONS = organizationsById(backendJson('tests/fixtures/organizations.json') as OrganizationsFixture)
+
+/** The demo pool exactly as it ships with the backend, with real companies. */
+export const SHIPPED_DEMO = backendJson('src/phishai/data/demo_scenarios.json') as StoredScenario[]
+
+/** Serves the shipped demo pool as the API does: views to list, graded from the stored answer. */
+function shippedDemo(route: Route, method: string, path: string, url: URL) {
+  if (method === 'GET') {
+    const type = url.searchParams.get('type') as ScenarioType
+    return json(route, { scenarios: SHIPPED_DEMO.filter((s) => s.type === type).map((s) => served(s, ORGANIZATIONS)) })
+  }
+  const id = path.split('/')[4]
+  const stored = SHIPPED_DEMO.find((s) => s.id === id)
+  if (!stored) return problem(route, 404, 'not_found')
+  const { verdict } = route.request().postDataJSON() as { verdict: Verdict }
+  return json(route, graded(stored, verdict))
+}
+
 export type ApiOverrides = Partial<{
+  /** Serve the real demo pool instead of the invented fixtures. */
+  demo: 'shipped'
   generate: Handler
   attempt: Handler
   analyze: Handler
@@ -84,6 +111,9 @@ export async function mockApi(page: Page, overrides: ApiOverrides = {}) {
     const method = route.request().method()
     const path = url.pathname
 
+    if (overrides.demo === 'shipped' && path.startsWith('/v1/demo/scenarios')) {
+      return shippedDemo(route, method, path, url)
+    }
     if (method === 'GET' && path === '/v1/demo/scenarios') {
       const type = url.searchParams.get('type') as ScenarioType
       return json(route, { scenarios: demoScenarios(type) })
