@@ -1,0 +1,97 @@
+"""Composition root: builds AWS clients, adapters and the HTTP app from validated settings."""
+
+import secrets
+import time
+import uuid
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, cast
+
+import boto3
+from aws_lambda_powertools.event_handler import APIGatewayHttpResolver
+from botocore.config import Config
+from botocore.model import StringShape
+
+from phishai.adapters.audio import PollyAudioStore
+from phishai.adapters.bedrock import BedrockMessageAnalyzer, BedrockModel, BedrockScenarioGenerator
+from phishai.adapters.dynamodb import DynamoRepository
+from phishai.api.app import create_app
+from phishai.domain.demo import DemoPool, load_demo_pool
+from phishai.service import TrainingService
+from phishai.settings import ConfigurationError, Settings
+
+if TYPE_CHECKING:
+    from mypy_boto3_polly import PollyClient
+    from mypy_boto3_polly.literals import VoiceIdType
+
+# Time budget. The function times out at 29 seconds and API Gateway HTTP APIs end every
+# integration at 30. A paid upstream call (Bedrock or Polly) is one attempt plus at most
+# one retry, and its worst case, (connect + read) * 2 plus the standard retry mode's first
+# backoff of at most one second, is 25 seconds. That leaves time for the DynamoDB and S3
+# calls around it. botocore's `max_attempts` counts retries only (it becomes
+# total_max_attempts = max_attempts + 1), so attempts are set with `total_max_attempts`.
+UPSTREAM_BUDGET_SECONDS = 25
+UPSTREAM_MAX_ATTEMPTS = 2
+UPSTREAM_CONNECT_TIMEOUT = 2
+UPSTREAM_READ_TIMEOUT = 10
+STANDARD_MODE_FIRST_BACKOFF_MAX = 1
+# How long a presigned audio URL stays valid.
+AUDIO_URL_TTL_SECONDS = 300
+
+UPSTREAM_CONFIG = Config(
+    retries={"mode": "standard", "total_max_attempts": UPSTREAM_MAX_ATTEMPTS},
+    connect_timeout=UPSTREAM_CONNECT_TIMEOUT,
+    read_timeout=UPSTREAM_READ_TIMEOUT,
+)
+AWS_CONFIG = Config(
+    retries={"mode": "standard", "total_max_attempts": 3}, connect_timeout=2, read_timeout=5
+)
+S3_CONFIG = Config(
+    retries={"mode": "standard", "total_max_attempts": 3},
+    connect_timeout=2,
+    read_timeout=5,
+    signature_version="s3v4",
+)
+
+
+def _polly_voice(polly: PollyClient, voice_id: str) -> VoiceIdType:
+    """Fail at cold start, not on the first request, if the voice id is not a Polly voice."""
+    shape = polly.meta.service_model.shape_for("VoiceId")
+    if not isinstance(shape, StringShape) or voice_id not in shape.enum:
+        raise ConfigurationError("invalid environment variables: POLLY_VOICE_ID")
+    return cast("VoiceIdType", voice_id)
+
+
+def build_service(settings: Settings) -> TrainingService:
+    model = BedrockModel(
+        boto3.client("bedrock-runtime", config=UPSTREAM_CONFIG),
+        model_id=settings.model_id,
+        guardrail_id=settings.guardrail_id,
+        guardrail_version=settings.guardrail_version,
+    )
+    polly = boto3.client("polly", config=UPSTREAM_CONFIG)
+    audio = PollyAudioStore(
+        polly,
+        boto3.client("s3", config=S3_CONFIG),
+        bucket=settings.audio_bucket,
+        voice_id=_polly_voice(polly, settings.polly_voice_id),
+        engine=settings.polly_engine,
+        url_ttl_seconds=AUDIO_URL_TTL_SECONDS,
+    )
+    return TrainingService(
+        demo=DemoPool(load_demo_pool()),
+        repository=DynamoRepository(
+            boto3.client("dynamodb", config=AWS_CONFIG), settings.table_name
+        ),
+        generator=BedrockScenarioGenerator(model),
+        analyzer=BedrockMessageAnalyzer(model),
+        audio=audio,
+        quotas=settings.quota_policy(),
+        clock=lambda: datetime.now(UTC),
+        rng=secrets.SystemRandom(),
+        new_id=lambda: str(uuid.uuid4()),
+        sleep=time.sleep,
+    )
+
+
+def build_app(settings: Settings) -> APIGatewayHttpResolver:
+    return create_app(build_service(settings))

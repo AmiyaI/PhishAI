@@ -1,0 +1,74 @@
+"""Interfaces the service depends on. Adapters implement them; tests can substitute them."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol
+
+from phishai.domain.analysis import Analysis, MessageKind
+from phishai.domain.analyzer.checks import CheckReport
+from phishai.domain.generation import GeneratedScenario, GenerationPlan
+from phishai.domain.grading import Attempt
+from phishai.domain.models import Scenario
+from phishai.domain.profile import LearnerProfile
+from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
+
+
+class AttemptAlreadyRecordedError(Exception):
+    """An attempt for this scenario already exists; the first one wins."""
+
+
+class ProfileVersionConflictError(Exception):
+    """The profile changed since it was read; re-read and retry."""
+
+
+@dataclass(frozen=True, slots=True)
+class StoredScenario:
+    """A learner's generated scenario and the moment it stops being available."""
+
+    scenario: Scenario
+    expires_at: datetime
+
+
+class Repository(Protocol):
+    def get_scenario(self, user_id: str, scenario_id: str) -> StoredScenario | None: ...
+
+    def put_scenario(self, user_id: str, scenario: Scenario, expires_at: datetime) -> None: ...
+
+    def get_attempt(self, user_id: str, scenario_id: str) -> Attempt | None: ...
+
+    def get_profile(self, user_id: str) -> LearnerProfile: ...
+
+    def save_attempt(
+        self, user_id: str, attempt: Attempt, profile: LearnerProfile, expected_version: int
+    ) -> None: ...
+
+    def consume_quota(
+        self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
+    ) -> QuotaScope | None:
+        """Count one call against the learner's and the global counter, atomically.
+
+        Returns None when both were incremented, or the scope whose limit is reached, in
+        which case neither was. Storage errors raise, so callers fail closed.
+        """
+        ...
+
+
+class ScenarioGenerator(Protocol):
+    def generate(self, plan: GenerationPlan) -> GeneratedScenario: ...
+
+
+class MessageAnalyzer(Protocol):
+    def analyze(self, kind: MessageKind, content: str, checks: CheckReport) -> Analysis: ...
+
+
+class AudioStore(Protocol):
+    """Audio per learner and scenario. The storage layout is the adapter's concern."""
+
+    @property
+    def url_ttl_seconds(self) -> int: ...
+
+    def exists(self, user_id: str, scenario_id: str) -> bool: ...
+
+    def synthesize(self, user_id: str, scenario_id: str, text: str) -> None: ...
+
+    def presign(self, user_id: str, scenario_id: str) -> str: ...

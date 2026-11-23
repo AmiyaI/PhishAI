@@ -1,0 +1,210 @@
+"""The backend and api/openapi.yaml agree: routes, status codes, enums, limits and payloads."""
+
+import json
+import re
+
+import pytest
+from jsonschema import ValidationError
+from mypy_boto3_dynamodb import DynamoDBClient
+
+from phishai.api.problems import PROBLEM_TYPE_PREFIX, STATUS, ProblemCode
+from phishai.api.requests import ANALYSIS_CONTENT_PATTERN, MAX_ANALYSIS_CHARS, SCENARIO_ID
+from phishai.domain.analysis import AnalysisVerdict, Level, MessageKind
+from phishai.domain.demo import load_demo_pool
+from phishai.domain.grading import grade
+from phishai.domain.models import (
+    CONTENT_MODELS,
+    MAX_TRANSCRIPT_CHARS,
+    IndicatorCategory,
+    Scenario,
+    ScenarioType,
+    Verdict,
+)
+from phishai.domain.profile import MAX_RECENT
+from tests.api.harness import build_api, http_event, invoke
+from tests.contract.openapi import (
+    CONTRACT_VERSION,
+    documented_statuses,
+    has_default_response,
+    operations,
+    spec,
+    validate_response,
+    validate_schema,
+)
+
+SCHEMAS = spec()["components"]["schemas"]
+
+# Statuses the Lambda itself returns, per operation. Every pair is exercised in tests/api
+# (enforced by the last test in tests/api/test_routes.py). Unexpected failures are a 500
+# under each operation's `default` response.
+LAMBDA_STATUSES = {
+    "listDemoScenarios": {200, 400},
+    "submitDemoAttempt": {200, 400, 404},
+    "generateScenario": {201, 400, 401, 422, 429, 502},
+    "submitAttempt": {200, 400, 401, 404},
+    "createScenarioAudio": {200, 401, 404, 409, 429, 502},
+    "getProgress": {200, 401},
+    "analyzeMessage": {200, 400, 401, 422, 429, 502},
+}
+# Answered by API Gateway before the Lambda runs: stage throttling on every route, and
+# the JWT authorizer on every route except the public demo.
+PUBLIC = {"listDemoScenarios", "submitDemoAttempt"}
+GATEWAY_STATUSES = {op: {429} if op in PUBLIC else {401, 429} for op in LAMBDA_STATUSES}
+
+
+def test_contract_version_is_the_one_this_backend_implements() -> None:
+    assert spec()["info"]["version"] == CONTRACT_VERSION
+
+
+def test_every_documented_status_is_produced_by_the_lambda_or_the_gateway() -> None:
+    assert set(operations()) == set(LAMBDA_STATUSES)
+    for operation_id in operations():
+        produced = LAMBDA_STATUSES[operation_id] | GATEWAY_STATUSES[operation_id]
+        assert produced == documented_statuses(operation_id), operation_id
+        assert has_default_response(operation_id), operation_id
+
+
+@pytest.mark.parametrize("operation_id", sorted(LAMBDA_STATUSES))
+def test_every_operation_has_a_route(dynamodb: DynamoDBClient, operation_id: str) -> None:
+    api = build_api(dynamodb)
+    method, template = operations()[operation_id]
+    path = template.format(scenarioId="contract-probe")
+    response = invoke(api.app, http_event(method, path, body="{}"))
+    assert response.body.get("detail") != "No such route."
+
+
+@pytest.mark.parametrize(
+    ("schema", "values"),
+    [
+        ("ScenarioType", [t.value for t in ScenarioType]),
+        ("Verdict", [v.value for v in Verdict]),
+        ("IndicatorCategory", [c.value for c in IndicatorCategory]),
+    ],
+)
+def test_domain_enums_match_the_contract(schema: str, values: list[str]) -> None:
+    assert SCHEMAS[schema]["enum"] == values
+
+
+def test_problem_codes_match_the_contract() -> None:
+    assert SCHEMAS["Problem"]["properties"]["code"]["enum"] == [c.value for c in ProblemCode]
+    assert set(STATUS) == set(ProblemCode)
+    assert SCHEMAS["Problem"]["required"] == ["type", "title", "status", "code"]
+    assert PROBLEM_TYPE_PREFIX == "urn:phishai:problem:"
+
+
+def test_scenario_is_discriminated_on_type_with_one_shape_per_type() -> None:
+    mapping = SCHEMAS["Scenario"]["discriminator"]["mapping"]
+    assert set(mapping) == {t.value for t in ScenarioType}
+    for scenario_type, model in CONTENT_MODELS.items():
+        variant = mapping[scenario_type.value].rsplit("/", 1)[1]
+        assert SCHEMAS[variant]["properties"]["type"] == {"const": scenario_type.value}
+        content = SCHEMAS[variant]["properties"]["content"]["$ref"].rsplit("/", 1)[1]
+        aliases = {f.alias for f in model.model_fields.values()}
+        assert aliases == set(SCHEMAS[content]["properties"]), content
+        assert "kind" not in SCHEMAS[content]["properties"]
+
+
+def test_analysis_enums_and_request_limits_match_the_contract() -> None:
+    analysis = SCHEMAS["Analysis"]["properties"]
+    assert analysis["verdict"]["enum"] == [v.value for v in AnalysisVerdict]
+    assert analysis["confidence"]["enum"] == [lvl.value for lvl in Level]
+    request = spec()["paths"]["/v1/analyses"]["post"]["requestBody"]["content"]
+    properties = request["application/json"]["schema"]["properties"]
+    assert properties["kind"]["enum"] == [k.value for k in MessageKind]
+    assert properties["content"]["maxLength"] == MAX_ANALYSIS_CHARS
+    assert properties["content"]["minLength"] == 1
+
+
+def test_backend_requires_a_non_whitespace_character_in_analyzer_content() -> None:
+    assert re.search(ANALYSIS_CONTENT_PATTERN, "  x ")
+    assert not re.search(ANALYSIS_CONTENT_PATTERN, " \t\n")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "api/openapi.yaml 1.1.0 writes the analyzer content pattern as '\\\\S' in YAML single "
+        "quotes, which keep both backslashes: the pattern is a literal backslash followed by "
+        "S, not 'a non whitespace character'. The backend implements the intended \\S. When "
+        "the contract is corrected this test passes and the marker must be removed."
+    ),
+)
+def test_contract_content_pattern_means_a_non_whitespace_character() -> None:
+    request = spec()["paths"]["/v1/analyses"]["post"]["requestBody"]["content"]
+    pattern = request["application/json"]["schema"]["properties"]["content"]["pattern"]
+    assert pattern == ANALYSIS_CONTENT_PATTERN
+
+
+def test_limits_match_the_contract() -> None:
+    assert SCHEMAS["ScenarioId"]["pattern"] == SCENARIO_ID.pattern
+    parameter = spec()["components"]["parameters"]["ScenarioId"]["schema"]
+    assert parameter == {"$ref": "#/components/schemas/ScenarioId"}
+    assert SCHEMAS["VoiceContent"]["properties"]["transcript"]["maxLength"] == MAX_TRANSCRIPT_CHARS
+    assert SCHEMAS["Progress"]["properties"]["recent"]["maxItems"] == MAX_RECENT
+
+
+@pytest.mark.parametrize("scenario", load_demo_pool(), ids=lambda s: s.id)
+def test_demo_pool_validates_as_public_scenarios(scenario: Scenario) -> None:
+    view = scenario.view().model_dump(mode="json", exclude_none=True)
+    validate_schema("/components/schemas/Scenario", json.loads(json.dumps(view)))
+
+
+@pytest.mark.parametrize("scenario", load_demo_pool(), ids=lambda s: s.id)
+def test_demo_grading_validates_as_attempt_results(scenario: Scenario) -> None:
+    result = grade(scenario, Verdict.PHISHING)
+    validate_schema("/components/schemas/AttemptResult", result.model_dump(mode="json"))
+
+
+@pytest.mark.parametrize("operation_id", sorted(LAMBDA_STATUSES))
+def test_gateway_error_bodies_are_documented(operation_id: str) -> None:
+    """API Gateway's own 401 and 429 bodies are {"message": ...} as application/json."""
+    for status in GATEWAY_STATUSES[operation_id]:
+        validate_response(operation_id, status, "application/json", {"message": "Unauthorized"})
+
+
+def test_the_validator_rejects_responses_that_break_the_contract() -> None:
+    with pytest.raises(ValidationError):  # AttemptResult.verdict is required
+        validate_response(
+            "submitAttempt",
+            200,
+            "application/json",
+            {"correct": True, "answer": "phishing", "redFlags": [], "explanation": "x"},
+        )
+    with pytest.raises(ValidationError):  # formats are enforced, not just types
+        validate_response(
+            "createScenarioAudio", 200, "application/json", {"url": "no", "expiresInSeconds": 1}
+        )
+    with pytest.raises(ValidationError):  # content objects have no kind any more
+        validate_schema(
+            "/components/schemas/Scenario",
+            {
+                "id": "demo-web-01",
+                "type": "web",
+                "difficulty": 1,
+                "content": {
+                    "kind": "web",
+                    "url": "https://a.test",
+                    "pageTitle": "t",
+                    "brandName": "b",
+                    "formFields": [],
+                    "submitLabel": "s",
+                },
+            },
+        )
+    problem = {"type": "about:blank", "title": "Not Found", "status": 404, "code": "not_found"}
+    with pytest.raises(AssertionError):  # the type must be the code's URN
+        validate_response("getProgress", 404, "application/problem+json", problem)
+    quota = {
+        "type": "urn:phishai:problem:quota_exceeded",
+        "title": "Too Many Requests",
+        "status": 429,
+        "code": "quota_exceeded",
+    }
+    with pytest.raises(AssertionError, match="Retry-After"):
+        validate_response("generateScenario", 429, "application/problem+json", quota)
+    with pytest.raises(ValidationError):  # Retry-After is a positive integer
+        validate_response(
+            "generateScenario", 429, "application/problem+json", quota, {"Retry-After": "0"}
+        )
+    with pytest.raises(AssertionError, match="not documented"):
+        validate_response("getProgress", 200, "text/plain", {})

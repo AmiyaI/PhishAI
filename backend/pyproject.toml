@@ -1,0 +1,94 @@
+[project]
+name = "phishai"
+version = "1.0.0"
+description = "PhishAI API: phishing awareness training on AWS Lambda"
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+license = "LicenseRef-PhishAI-Source-Available"
+dependencies = [
+    "aws-lambda-powertools==3.41.0",
+    "boto3==1.44.9",
+    "publicsuffixlist==1.1.2.20261122",
+    "pydantic==2.14.4",
+]
+
+[dependency-groups]
+dev = [
+    "boto3-stubs[bedrock-runtime,dynamodb,polly,s3]==1.44.9",
+    "jsonschema[format-nongpl]==4.26.0",
+    "moto[dynamodb,s3]==5.2.6",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "pyyaml==6.0.4",
+    "referencing==0.37.0",
+    "ruff==0.17.6",
+    "types-jsonschema==4.26.0.20261006",
+    "types-pyyaml==6.0.12.20261122",
+]
+
+[build-system]
+requires = ["uv_build==0.13.9"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.13.9"
+
+[tool.uv.build-backend]
+module-name = "phishai"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "B", "UP", "S", "N", "C4", "SIM", "RET", "PTH", "PL", "RUF",
+    "TRY", "BLE", "A", "DTZ", "T20", "PT", "ERA",
+]
+ignore = [
+    "PLR0913",  # explicit constructor injection is preferred over parameter objects
+    "TRY003",   # short messages on raised exceptions are fine
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004", "S105", "S106", "S311"]
+
+[tool.mypy]
+strict = true
+python_version = "3.14"
+mypy_path = "src"
+plugins = ["pydantic.mypy"]
+files = ["src", "tests", "scripts"]
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+module = ["moto", "moto.*", "publicsuffixlist", "publicsuffixlist.*"]
+ignore_missing_imports = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "-ra",
+    "--cov=phishai",
+    "--cov-branch",
+    "--cov-report=term-missing",
+    "--cov-fail-under=90",
+]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["phishai"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]

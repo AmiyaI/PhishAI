@@ -1,0 +1,236 @@
+"""DynamoDB single table repository. Key layout is documented in docs/architecture.md.
+
+The function's role may only GetItem, PutItem and UpdateItem on the table; the two
+transactions below are authorized through those per item actions.
+"""
+
+import secrets
+import time
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
+from botocore.exceptions import ClientError
+
+from phishai.backoff import full_jitter
+from phishai.domain.grading import Attempt
+from phishai.domain.models import Scenario
+from phishai.domain.profile import LearnerProfile
+from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
+from phishai.ports import AttemptAlreadyRecordedError, ProfileVersionConflictError, StoredScenario
+
+if TYPE_CHECKING:
+    from mypy_boto3_dynamodb import DynamoDBClient
+    from mypy_boto3_dynamodb.type_defs import AttributeValueTypeDef, TransactWriteItemTypeDef
+
+type Item = dict[str, AttributeValueTypeDef]
+
+# The table's TTL attribute (epoch seconds), shared with the infrastructure.
+TTL_ATTRIBUTE = "expiresAt"
+GLOBAL_PK = "GLOBAL"
+# Concurrent paid calls all touch the global counter, and DynamoDB cancels a transaction
+# that collides with another one in flight. Such a cancellation changed nothing, so the
+# quota write is retried a few times before the request fails (closed).
+QUOTA_CONFLICT_RETRIES = 4
+QUOTA_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
+
+_serializer = TypeSerializer()
+_deserializer = TypeDeserializer()
+_CONDITION_FAILED = "ConditionalCheckFailed"
+_TRANSACTION_CONFLICT = "TransactionConflict"
+_CANCELED = "TransactionCanceledException"
+
+
+def _user(user_id: str) -> str:
+    return f"USER#{user_id}"
+
+
+def quota_sort_key(kind: QuotaKind, day: str) -> str:
+    return f"QUOTA#{kind.value}#{day}"
+
+
+def _key(pk: str, sk: str) -> Item:
+    return {"pk": {"S": pk}, "sk": {"S": sk}}
+
+
+def _serialize(values: Mapping[str, Any]) -> Item:
+    return {k: _serializer.serialize(v) for k, v in values.items()}
+
+
+def _deserialize(item: Mapping[str, Any]) -> dict[str, Any]:
+    return {k: _deserializer.deserialize(v) for k, v in item.items()}
+
+
+def _json(model: Scenario | Attempt | LearnerProfile) -> dict[str, Any]:
+    return model.model_dump(mode="json", exclude_none=True)
+
+
+def _cancellation_reasons(error: ClientError) -> list[str] | None:
+    """Per item reason codes of a canceled transaction, or None for any other error."""
+    if error.response.get("Error", {}).get("Code") != _CANCELED:
+        return None
+    return [r.get("Code", "") for r in error.response.get("CancellationReasons", [])]
+
+
+class QuotaConflictError(RuntimeError):
+    """The quota counters stayed contended through every retry. The call is refused."""
+
+
+class DynamoRepository:
+    def __init__(
+        self,
+        client: DynamoDBClient,
+        table_name: str,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._client = client
+        self._table = table_name
+        self._sleep = sleep
+        self._jitter = secrets.SystemRandom()
+
+    def get_scenario(self, user_id: str, scenario_id: str) -> StoredScenario | None:
+        # Consistent like every read here: a submit or audio request sent right after
+        # generate must find the scenario, not a stale "not found".
+        response = self._client.get_item(
+            TableName=self._table,
+            Key=_key(_user(user_id), f"SCENARIO#{scenario_id}"),
+            ConsistentRead=True,
+        )
+        item = response.get("Item")
+        if not item:
+            return None
+        values = _deserialize(item)
+        return StoredScenario(
+            scenario=Scenario.model_validate(values["scenario"]),
+            expires_at=datetime.fromtimestamp(int(values[TTL_ATTRIBUTE]), UTC),
+        )
+
+    def put_scenario(self, user_id: str, scenario: Scenario, expires_at: datetime) -> None:
+        item = _key(_user(user_id), f"SCENARIO#{scenario.id}")
+        item |= _serialize(
+            {"scenario": _json(scenario), TTL_ATTRIBUTE: int(expires_at.timestamp())}
+        )
+        self._client.put_item(
+            TableName=self._table, Item=item, ConditionExpression="attribute_not_exists(pk)"
+        )
+
+    def get_attempt(self, user_id: str, scenario_id: str) -> Attempt | None:
+        response = self._client.get_item(
+            TableName=self._table,
+            Key=_key(_user(user_id), f"ATTEMPT#{scenario_id}"),
+            ConsistentRead=True,
+        )
+        item = response.get("Item")
+        return Attempt.model_validate(_deserialize(item)["attempt"]) if item else None
+
+    def get_profile(self, user_id: str) -> LearnerProfile:
+        response = self._client.get_item(
+            TableName=self._table, Key=_key(_user(user_id), "PROFILE"), ConsistentRead=True
+        )
+        item = response.get("Item")
+        return (
+            LearnerProfile.model_validate(_deserialize(item)["profile"])
+            if item
+            else LearnerProfile()
+        )
+
+    def save_attempt(
+        self, user_id: str, attempt: Attempt, profile: LearnerProfile, expected_version: int
+    ) -> None:
+        """Record the attempt and the updated profile in one transaction.
+
+        Raises AttemptAlreadyRecordedError when an attempt for the scenario exists, and
+        ProfileVersionConflictError when the stored profile is not at expected_version or
+        another transaction on these items was in flight; the caller re-reads and retries.
+        Attempts carry no TTL: they are kept with the profile.
+        """
+        attempt_item = _key(_user(user_id), f"ATTEMPT#{attempt.scenario_id}")
+        attempt_item |= _serialize({"attempt": _json(attempt)})
+        profile_item = _key(_user(user_id), "PROFILE")
+        profile_item |= _serialize({"version": profile.version, "profile": _json(profile)})
+        attempt_put: TransactWriteItemTypeDef = {
+            "Put": {
+                "TableName": self._table,
+                "Item": attempt_item,
+                "ConditionExpression": "attribute_not_exists(pk)",
+            }
+        }
+        profile_put: TransactWriteItemTypeDef = (
+            {
+                "Put": {
+                    "TableName": self._table,
+                    "Item": profile_item,
+                    "ConditionExpression": "attribute_not_exists(pk)",
+                }
+            }
+            if expected_version == 0
+            else {
+                "Put": {
+                    "TableName": self._table,
+                    "Item": profile_item,
+                    "ConditionExpression": "version = :expected",
+                    "ExpressionAttributeValues": {":expected": {"N": str(expected_version)}},
+                }
+            }
+        )
+        try:
+            self._client.transact_write_items(TransactItems=[attempt_put, profile_put])
+        except ClientError as error:
+            reasons = _cancellation_reasons(error)
+            if reasons is None:
+                raise
+            if reasons[:1] == [_CONDITION_FAILED]:
+                raise AttemptAlreadyRecordedError from error
+            if reasons[1:2] == [_CONDITION_FAILED] or _TRANSACTION_CONFLICT in reasons:
+                raise ProfileVersionConflictError from error
+            raise
+
+    def _counter(self, pk: str, sk: str, limit: int, expires_at: int) -> TransactWriteItemTypeDef:
+        return {
+            "Update": {
+                "TableName": self._table,
+                "Key": _key(pk, sk),
+                "UpdateExpression": "ADD #count :one SET #ttl = :ttl",
+                "ConditionExpression": "attribute_not_exists(#count) OR #count < :limit",
+                "ExpressionAttributeNames": {"#count": "count", "#ttl": TTL_ATTRIBUTE},
+                "ExpressionAttributeValues": {
+                    ":one": {"N": "1"},
+                    ":ttl": {"N": str(expires_at)},
+                    ":limit": {"N": str(limit)},
+                },
+            }
+        }
+
+    def consume_quota(
+        self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
+    ) -> QuotaScope | None:
+        """Increment the learner's and the global counter for the day, both or neither.
+
+        One transaction holds both conditional increments, so a refusal by either counter
+        leaves both untouched: a refused call never consumes allowance, and repeated
+        refusals cannot inflate a counter. Errors other than a refusal propagate.
+        """
+        sk = quota_sort_key(kind, day)
+        items = [
+            self._counter(_user(user_id), sk, limits.per_user, expires_at),
+            self._counter(GLOBAL_PK, sk, limits.global_, expires_at),
+        ]
+        for attempt in range(QUOTA_CONFLICT_RETRIES):
+            if attempt:
+                self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
+            try:
+                self._client.transact_write_items(TransactItems=items)
+            except ClientError as error:
+                reasons = _cancellation_reasons(error)
+                if reasons is None or len(reasons) != len(items):
+                    raise
+                if reasons[0] == _CONDITION_FAILED:
+                    return QuotaScope.USER
+                if reasons[1] == _CONDITION_FAILED:
+                    return QuotaScope.GLOBAL
+                if _TRANSACTION_CONFLICT in reasons:
+                    continue
+                raise
+            return None
+        raise QuotaConflictError("quota counters stayed contended")
