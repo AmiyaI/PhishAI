@@ -2,7 +2,9 @@
 
 import json
 import secrets
+import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from botocore.exceptions import BotoCoreError, ClientError
@@ -30,9 +32,13 @@ from phishai.domain.generation import (
     GENERATION_SYSTEM_PROMPT,
     GeneratedScenario,
     GenerationPlan,
+    GenerationRejectedError,
     build_generation_prompt,
+    build_scenario,
+    correction_prompt,
     generation_schema,
 )
+from phishai.domain.models import Scenario
 from phishai.observability import logger
 
 if TYPE_CHECKING:
@@ -154,19 +160,78 @@ def _parse[M: BaseModel](model: type[M], message: MessageOutputTypeDef) -> M:
         raise ModelOutputError("model output failed validation") from error
 
 
-class BedrockScenarioGenerator:
-    def __init__(self, model: BedrockModel) -> None:
-        self._model = model
+@dataclass(frozen=True, slots=True)
+class Regeneration:
+    """One corrected retry of output that domain validation rejected.
 
-    def generate(self, plan: GenerationPlan) -> GeneratedScenario:
-        return self._model.converse(
+    `model` must make a single attempt per call (no SDK retries), so the retry's worst case
+    is one connect plus one read timeout. It is only started while at most
+    `latest_start_seconds` have passed since the first call began, which keeps both calls
+    together inside the upstream time budget (see phishai.wiring).
+    """
+
+    model: BedrockModel
+    latest_start_seconds: float
+    monotonic: Callable[[], float] = time.monotonic
+
+
+class BedrockScenarioGenerator:
+    """Generates a scenario for a plan and validates it against the plan.
+
+    Output the domain rejects is sent back once with the reason, as a follow-up turn, when
+    a Regeneration is configured and there is time left. Both calls are covered by the one
+    quota unit the caller charged.
+    """
+
+    def __init__(self, model: BedrockModel, regeneration: Regeneration | None = None) -> None:
+        self._model = model
+        self._regeneration = regeneration
+
+    def _converse(
+        self, model: BedrockModel, plan: GenerationPlan, messages: list[MessageTypeDef]
+    ) -> GeneratedScenario:
+        return model.converse(
             system=GENERATION_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": [{"text": build_generation_prompt(plan)}]}],
+            messages=messages,
             schema=generation_schema(plan.scenario_type),
             schema_name="scenario",
             max_tokens=GENERATION_MAX_TOKENS,
             result=GeneratedScenario,
         )
+
+    def generate(self, plan: GenerationPlan, scenario_id: str) -> Scenario:
+        retry = self._regeneration
+        started = retry.monotonic() if retry else 0.0
+        messages: list[MessageTypeDef] = [
+            {"role": "user", "content": [{"text": build_generation_prompt(plan)}]}
+        ]
+        generated = self._converse(self._model, plan, messages)
+        try:
+            return build_scenario(generated, plan, scenario_id)
+        except GenerationRejectedError as error:
+            _log_rejection(error, attempt=1)
+            if retry is None:
+                raise ModelOutputError("generated scenario failed validation") from error
+            elapsed = retry.monotonic() - started
+            if elapsed > retry.latest_start_seconds:
+                logger.warning("no time to regenerate", extra={"elapsed_seconds": elapsed})
+                raise ModelOutputError("generated scenario failed validation") from error
+            rejected = generated.model_dump_json(exclude_none=True)
+            messages += [
+                {"role": "assistant", "content": [{"text": rejected}]},
+                {"role": "user", "content": [{"text": correction_prompt(error)}]},
+            ]
+        regenerated = self._converse(retry.model, plan, messages)
+        try:
+            return build_scenario(regenerated, plan, scenario_id)
+        except GenerationRejectedError as error:
+            _log_rejection(error, attempt=2)
+            raise ModelOutputError("regenerated scenario failed validation") from error
+
+
+def _log_rejection(error: GenerationRejectedError, attempt: int) -> None:
+    # The code is a fixed identifier; the message is not logged.
+    logger.warning("generated scenario rejected", extra={"reason": error.code, "attempt": attempt})
 
 
 class BedrockMessageAnalyzer:

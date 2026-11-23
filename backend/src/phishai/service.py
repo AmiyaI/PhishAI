@@ -10,13 +10,12 @@ from phishai.domain.analysis import Analysis, MessageKind, apply_verdict_floor
 from phishai.domain.analyzer.checks import run_checks
 from phishai.domain.demo import DemoPool
 from phishai.domain.errors import (
-    ModelOutputError,
     NotAVoiceScenarioError,
     QuotaExceededError,
     ScenarioNotFoundError,
     ServiceBusyError,
 )
-from phishai.domain.generation import build_scenario, plan_generation, scenario_expiry
+from phishai.domain.generation import plan_generation, scenario_expiry
 from phishai.domain.grading import Attempt, grade
 from phishai.domain.models import (
     AttemptResult,
@@ -128,14 +127,12 @@ class TrainingService:
         return stored.scenario
 
     def generate(self, user_id: str, scenario_type: ScenarioType) -> ScenarioView:
+        # One unit per request, also when the generator regenerates rejected output, and
+        # not refunded when generation fails: the counters bound spend, and a refund would
+        # let a systematic rejection turn into unbounded paid calls.
         self._consume_quota(user_id, QuotaKind.MODEL)
         plan = plan_generation(self._repo.get_profile(user_id), scenario_type, self._rng)
-        generated = self._generator.generate(plan)
-        try:
-            scenario = build_scenario(generated, plan, self._new_id())
-        except ValueError as error:
-            logger.warning("generated scenario rejected", extra={"reason": type(error).__name__})
-            raise ModelOutputError("generated scenario failed validation") from error
+        scenario = self._generator.generate(plan, self._new_id())
         self._repo.put_scenario(user_id, scenario, scenario_expiry(self._clock()))
         return scenario.view()
 

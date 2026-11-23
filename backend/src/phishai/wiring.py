@@ -12,7 +12,12 @@ from botocore.config import Config
 from botocore.model import StringShape
 
 from phishai.adapters.audio import PollyAudioStore
-from phishai.adapters.bedrock import BedrockMessageAnalyzer, BedrockModel, BedrockScenarioGenerator
+from phishai.adapters.bedrock import (
+    BedrockMessageAnalyzer,
+    BedrockModel,
+    BedrockScenarioGenerator,
+    Regeneration,
+)
 from phishai.adapters.dynamodb import DynamoRepository
 from phishai.api.app import create_app
 from phishai.domain.demo import DemoPool, load_demo_pool
@@ -37,6 +42,20 @@ UPSTREAM_BUDGET_SECONDS = 25
 UPSTREAM_MAX_ATTEMPTS = 1
 UPSTREAM_CONNECT_TIMEOUT = 2
 UPSTREAM_READ_TIMEOUT = 22
+# Scenario generation may regenerate output that validation rejected, once. That second
+# call is just as paid and just as unsafe to resend, so it also makes a single attempt,
+# through its own client with a shorter read timeout: its worst case is one connect plus
+# one read, 2 + 10 = 12 seconds, and it only starts while the time since the first call
+# began leaves room for that worst case inside the same budget, (25 - 12) = 13 seconds. A
+# measured call takes about 3, so a regeneration normally fits; after a slow first call it
+# is skipped and the request fails as it would have without one. Either way the model calls
+# of one request end within UPSTREAM_BUDGET_SECONDS.
+REGENERATION_MAX_ATTEMPTS = 1
+REGENERATION_READ_TIMEOUT = 10
+REGENERATION_WORST_CASE_SECONDS = (
+    UPSTREAM_CONNECT_TIMEOUT + REGENERATION_READ_TIMEOUT
+) * REGENERATION_MAX_ATTEMPTS
+REGENERATION_LATEST_START_SECONDS = UPSTREAM_BUDGET_SECONDS - REGENERATION_WORST_CASE_SECONDS
 # How long a presigned audio URL stays valid.
 AUDIO_URL_TTL_SECONDS = 300
 
@@ -44,6 +63,11 @@ UPSTREAM_CONFIG = Config(
     retries={"mode": "standard", "total_max_attempts": UPSTREAM_MAX_ATTEMPTS},
     connect_timeout=UPSTREAM_CONNECT_TIMEOUT,
     read_timeout=UPSTREAM_READ_TIMEOUT,
+)
+REGENERATION_CONFIG = Config(
+    retries={"mode": "standard", "total_max_attempts": REGENERATION_MAX_ATTEMPTS},
+    connect_timeout=UPSTREAM_CONNECT_TIMEOUT,
+    read_timeout=REGENERATION_READ_TIMEOUT,
 )
 AWS_CONFIG = Config(
     retries={"mode": "standard", "total_max_attempts": 3}, connect_timeout=2, read_timeout=5
@@ -69,13 +93,25 @@ def _polly_voice(polly: PollyClient, voice_id: str) -> VoiceIdType:
     return cast("VoiceIdType", voice_id)
 
 
-def build_service(settings: Settings) -> TrainingService:
-    model = BedrockModel(
-        boto3.client("bedrock-runtime", config=UPSTREAM_CONFIG),
+def _model(settings: Settings, config: Config) -> BedrockModel:
+    return BedrockModel(
+        boto3.client("bedrock-runtime", config=config),
         model_id=settings.model_id,
         guardrail_id=settings.guardrail_id,
         guardrail_version=settings.guardrail_version,
     )
+
+
+def scenario_generator(
+    model: BedrockModel, regeneration_model: BedrockModel
+) -> BedrockScenarioGenerator:
+    return BedrockScenarioGenerator(
+        model, Regeneration(regeneration_model, REGENERATION_LATEST_START_SECONDS)
+    )
+
+
+def build_service(settings: Settings) -> TrainingService:
+    model = _model(settings, UPSTREAM_CONFIG)
     polly = boto3.client("polly", config=UPSTREAM_CONFIG)
     audio = PollyAudioStore(
         polly,
@@ -90,7 +126,7 @@ def build_service(settings: Settings) -> TrainingService:
         repository=DynamoRepository(
             boto3.client("dynamodb", config=AWS_CONFIG), settings.table_name
         ),
-        generator=BedrockScenarioGenerator(model),
+        generator=scenario_generator(model, _model(settings, REGENERATION_CONFIG)),
         analyzer=BedrockMessageAnalyzer(model),
         audio=audio,
         quotas=settings.quota_policy(),

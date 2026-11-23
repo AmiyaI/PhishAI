@@ -15,7 +15,7 @@ from phishai.domain.errors import (
     ScenarioNotFoundError,
     ServiceBusyError,
 )
-from phishai.domain.generation import SCENARIO_RETENTION, GeneratedScenario, GenerationPlan
+from phishai.domain.generation import SCENARIO_RETENTION, GenerationPlan
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario, ScenarioType, Verdict, VoiceContent
 from phishai.domain.profile import LearnerProfile
@@ -107,13 +107,18 @@ class FakeRepo:
 
 
 class FakeGenerator:
-    def __init__(self, output: GeneratedScenario) -> None:
+    """Returns a stored demo scenario under the requested id, or fails like the adapter."""
+
+    def __init__(self, output: Scenario) -> None:
         self.output = output
         self.plans: list[GenerationPlan] = []
+        self.failure: Exception | None = None
 
-    def generate(self, plan: GenerationPlan) -> GeneratedScenario:
+    def generate(self, plan: GenerationPlan, scenario_id: str) -> Scenario:
         self.plans.append(plan)
-        return self.output
+        if self.failure is not None:
+            raise self.failure
+        return self.output.model_copy(update={"id": scenario_id})
 
 
 class FakeAnalyzer:
@@ -150,13 +155,6 @@ class FakeAudio:
         return f"https://bucket.example/{user_id}/{scenario_id}?sig=1"
 
 
-def _generated(scenario_id: str) -> GeneratedScenario:
-    source = POOL[scenario_id]
-    return GeneratedScenario(
-        content=source.content, red_flags=source.red_flags, explanation=source.explanation
-    )
-
-
 class AlwaysPhishing(Random):
     def random(self) -> float:
         return 0.0  # below PHISHING_SHARE, so every plan asks for a phishing scenario
@@ -172,7 +170,7 @@ class Harness:
         verdict: str = "suspicious",
     ) -> None:
         self.repo = FakeRepo()
-        self.generator = FakeGenerator(_generated(generated))
+        self.generator = FakeGenerator(POOL[generated])
         self.analyzer = FakeAnalyzer(verdict)
         self.audio = FakeAudio()
         self.now = NOW
@@ -231,11 +229,30 @@ def test_generate_plans_from_profile_stores_full_scenario_and_returns_view() -> 
     assert h.repo.quota[("GLOBAL", QuotaKind.MODEL, "2026-11-23")] == 1
 
 
-def test_generate_rejects_model_output_that_breaks_the_plan() -> None:
-    h = Harness(generated="demo-voice-04")  # legitimate output for a phishing plan
+def test_generate_passes_the_plan_and_a_fresh_id_to_the_generator() -> None:
+    h = Harness()
+    view = h.service.generate(USER, ScenarioType.VOICE)
+    [plan] = h.generator.plans
+    assert plan.scenario_type is ScenarioType.VOICE
+    assert plan.organization.id  # the plan names the company
+    assert view.id == "1b0c6f0e-0000-4000-8000-000000000001"
+
+
+def test_unusable_model_output_stores_nothing_and_is_not_refunded() -> None:
+    h = Harness(quota=2)
+    h.generator.failure = ModelOutputError("regenerated scenario failed validation")
     with pytest.raises(ModelOutputError):
         h.service.generate(USER, ScenarioType.VOICE)
     assert h.repo.scenarios == {}
+    # The unit stays spent: the model calls were made and paid for. Refunds would let a
+    # systematic rejection turn the daily ceiling into unbounded paid calls.
+    assert h.repo.quota[(USER, QuotaKind.MODEL, "2026-11-23")] == 1
+    assert h.repo.quota[("GLOBAL", QuotaKind.MODEL, "2026-11-23")] == 1
+    h.generator.failure = None
+    h.service.generate(USER, ScenarioType.VOICE)
+    with pytest.raises(QuotaExceededError):
+        h.service.generate(USER, ScenarioType.VOICE)
+    assert len(h.generator.plans) == 2
 
 
 def test_generate_over_quota_raises_with_retry_after_and_skips_the_model() -> None:

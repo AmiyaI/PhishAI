@@ -4,7 +4,7 @@ from collections import Counter
 import pytest
 
 from phishai.domain.demo import DemoPool, load_demo_pool
-from phishai.domain.generation import GeneratedScenario, GenerationPlan, build_scenario
+from phishai.domain.generation import check_safe_content
 from phishai.domain.models import CONTENT_MODELS, Scenario, ScenarioType, Verdict, VoiceContent
 
 POOL = load_demo_pool()
@@ -101,8 +101,4 @@ def test_phone_numbers_use_the_fictional_555_01xx_range() -> None:
 
 @pytest.mark.parametrize("scenario", POOL, ids=lambda s: s.id)
 def test_demo_content_passes_the_generated_content_safety_checks(scenario: Scenario) -> None:
-    generated = GeneratedScenario(
-        content=scenario.content, red_flags=scenario.red_flags, explanation=scenario.explanation
-    )
-    plan = GenerationPlan(scenario.type, scenario.difficulty, scenario.answer, ())
-    assert build_scenario(generated, plan, scenario.id) == scenario
+    check_safe_content(scenario.content)  # http(s) only, fictional phones and IPs, no audio

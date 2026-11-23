@@ -44,7 +44,7 @@ THIRD_USER = "6f1c2d3e-4b5a-4c7d-8e9f-111111111111"
 VOICE_OUTPUT = {
     "content": {
         "callerId": "(312) 555-0148",
-        "claimedIdentity": "Fernhill Savings fraud team",
+        "claimedIdentity": "Chase fraud team",  # the harness always plans the first company
         "transcript": "This is the fraud team. Read me the code we just texted you right now.",
     },
     "redFlags": [
@@ -59,13 +59,13 @@ REAL_PHONE_OUTPUT = {
 }
 EMAIL_OUTPUT = {
     "content": {
-        "fromName": "Northwind Payroll",
-        "fromAddress": "payroll@northwind-hr.test",
-        "subject": "Direct deposit update",
-        "body": "Confirm your bank login today or your salary will be held.",
+        "fromName": "Chase Online",
+        "fromAddress": "alerts@chase-secure-login.com",
+        "subject": "Account review",
+        "body": "Confirm your bank login today or your account will be held.",
     },
     "redFlags": [{"category": "credential_request", "evidence": "Confirm your bank login"}],
-    "explanation": "Payroll never asks for your bank login.",
+    "explanation": "Chase never asks for your bank login by email.",
 }
 ANALYSIS = {
     "verdict": "likely_phishing",
@@ -373,21 +373,42 @@ def test_generate_blocked_by_the_guardrail_is_422(api: Api, stop_reason: str) ->
 
 
 @pytest.mark.parametrize(
-    "response",
+    "responses",
     [
-        text_response("{oops"),
-        text_response(REAL_PHONE_OUTPUT),
-        text_response(VOICE_OUTPUT, "max_tokens"),
-        converse_response([{"toolUse": {"toolUseId": "t1", "name": "x", "input": {}}}], "tool_use"),
+        [text_response("{oops")],
+        [text_response(REAL_PHONE_OUTPUT), text_response(REAL_PHONE_OUTPUT)],  # and retried
+        [text_response(VOICE_OUTPUT, "max_tokens")],
+        [
+            converse_response(
+                [{"toolUse": {"toolUseId": "t1", "name": "x", "input": {}}}], "tool_use"
+            )
+        ],
     ],
     ids=["malformed-json", "real-phone-number", "max-tokens", "tool-use"],
 )
-def test_generate_maps_unusable_model_output_to_502(api: Api, response: dict[str, Any]) -> None:
-    api.bedrock.add_response("converse", response)
+def test_generate_maps_unusable_model_output_to_502(
+    api: Api, responses: list[dict[str, Any]]
+) -> None:
+    for response in responses:
+        api.bedrock.add_response("converse", response)
     result = api.call("generateScenario", json_body={"type": "voice"})
     assert result.status == 502
     assert result.body["code"] == "upstream_error"
     assert "usable" in result.body["detail"]
+    api.bedrock.assert_no_pending_responses()
+    assert _counter(api, f"USER#{USER}", "model") == 1  # one unit, however many calls
+
+
+def test_generate_regenerates_rejected_output_once_for_one_quota_unit(api: Api) -> None:
+    api.bedrock.add_response("converse", text_response(REAL_PHONE_OUTPUT))
+    api.bedrock.add_response("converse", text_response(VOICE_OUTPUT))
+    result = api.call("generateScenario", json_body={"type": "voice"})
+    assert result.status == 201
+    assert result.body["content"]["callerId"] == "(312) 555-0148"
+    assert len(api.bedrock_calls) == 2
+    assert "555-0100 to 555-0199" in api.bedrock_calls[1]["messages"][2]["content"][0]["text"]
+    assert _counter(api, f"USER#{USER}", "model") == 1
+    assert _counter(api, GLOBAL_PK, "model") == 1
 
 
 def test_generate_throttled_model_is_502(api: Api) -> None:
