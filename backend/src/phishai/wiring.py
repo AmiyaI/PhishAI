@@ -21,10 +21,20 @@ if TYPE_CHECKING:
     from mypy_boto3_polly import PollyClient
     from mypy_boto3_polly.literals import VoiceIdType
 
-_RETRIES = {"mode": "standard", "max_attempts": 3}
-AWS_CONFIG = Config(retries=_RETRIES, connect_timeout=3, read_timeout=10)  # type: ignore[arg-type]
-BEDROCK_CONFIG = Config(retries=_RETRIES, connect_timeout=3, read_timeout=60)  # type: ignore[arg-type]
-S3_CONFIG = Config(retries=_RETRIES, connect_timeout=3, read_timeout=10, signature_version="s3v4")  # type: ignore[arg-type]
+AWS_CONFIG = Config(
+    retries={"mode": "standard", "max_attempts": 3}, connect_timeout=3, read_timeout=10
+)
+# API Gateway HTTP APIs end every integration at 30 seconds, so a model read never
+# waits longer than that; one retry absorbs throttling and transient errors.
+BEDROCK_CONFIG = Config(
+    retries={"mode": "standard", "max_attempts": 2}, connect_timeout=3, read_timeout=25
+)
+S3_CONFIG = Config(
+    retries={"mode": "standard", "max_attempts": 3},
+    connect_timeout=3,
+    read_timeout=10,
+    signature_version="s3v4",
+)
 
 
 def _polly_voice(polly: PollyClient, voice_id: str) -> VoiceIdType:
