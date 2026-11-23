@@ -46,12 +46,18 @@ resource "aws_amplify_app" "site" {
   # change is live once the deploy finishes.
   environment_variables = local.site_build_environment
 
-  # Serve index.html, with status 200, for any path that has no file, so
-  # client side routes load on refresh and deep links.
+  # Single page app routing: client side routes load index.html, with status
+  # 200, on refresh and deep links. The source is the expression in Amplify's
+  # "Redirects for single page web apps" example (Amplify Hosting user guide,
+  # Redirects and rewrites example reference, read on 2026-11-23), with avif
+  # and mp3 added to its static extensions. A 200 rewrite applies even when a
+  # file exists, so every file type the site ships must be listed: the demo's
+  # call recordings are .mp3 and a missing one answers 404 instead of index.html.
+  # tests/security.tftest.hcl and frontend/scripts/spa-rewrite.test.ts check it.
   custom_rule {
-    source = "/<*>"
+    source = "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp|avif|mp3)$)([^.]+$)/>"
     target = "/index.html"
-    status = "404-200"
+    status = "200"
   }
 
   lifecycle {

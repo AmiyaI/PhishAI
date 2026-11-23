@@ -49,11 +49,14 @@ export function callScenario(id: string, audioUrl?: string): VoiceScenario {
   }
 }
 
-/** The demo pool ships no pre-rendered audio, so demo calls are transcript only. */
+/** A demo call without audio (the shipped demo pool has recordings; see SHIPPED_DEMO_AUDIO_URL). */
 export const voiceScenario: VoiceScenario = callScenario('demo-voice-0001')
 
 /** Where a scenario's own audioUrl points in tests: an https host that is not the site. */
 export const SHIPPED_AUDIO_URL = 'https://audio.phishai.test/demo/voice-1.mp3'
+
+/** Where the real demo recordings are served: this site, under /voiceovers. */
+export const SHIPPED_DEMO_AUDIO_URL = '/voiceovers/demo-voice-01.mp3'
 
 /** What POST /v1/scenarios/{id}/audio returns in tests. */
 export const scenarioAudio = { url: 'https://audio.phishai.test/clip.mp3', expiresInSeconds: 300 }

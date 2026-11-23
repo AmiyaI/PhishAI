@@ -388,9 +388,11 @@ audio for a voice scenario that has not been synthesized yet and confirm a
 The site is served by the existing Amplify Hosting app (`amplify_app_id`;
 `phishai.co` and `www.phishai.co`, branch `main`). `hosting.tf` adopts it with
 an `import` block and manages only the settings below. Before this stack was
-written the live app had no environment variables and exactly the one
-rewrite below (read on 2026-11-23), so adopting it removes nothing; the
-plan shows the adoption and its changes as an import with in place updates.
+written the live app had no environment variables and exactly one rewrite
+(source `/<*>`, target `/index.html`, type `404-200`, read on 2026-11-23);
+the stack replaces it with the rule below, so adopting it removes nothing
+else. The plan shows the adoption and its changes as an import with in place
+updates.
 
 | Setting | Value |
 |---|---|
@@ -401,7 +403,7 @@ plan shows the adoption and its changes as an import with in place updates.
 | `VITE_COGNITO_USER_POOL_ID` | output `user_pool_id` |
 | `VITE_COGNITO_CLIENT_ID` | output `user_pool_client_id` |
 | `VITE_AWS_REGION` | output `region` |
-| Rewrite | source `/<*>`, target `/index.html`, type `404-200` (any path with no file serves the app) |
+| Rewrite | Amplify's documented single page app rule (Redirects for single page web apps) with `avif` and `mp3` added: a `200` rewrite to `/index.html` for every path without a static file extension. A `200` rewrite applies even where a file exists, so every file type the site ships (including the demo's `.mp3` call recordings) is in its exclusions, and a missing file answers 404. `tests/security.tftest.hcl`, `frontend/scripts/spa-rewrite.test.ts` and an end-to-end check of the built site keep the list complete |
 | Basic auth, automatic branch creation | off |
 | Branch `main` (`amplify_branch_name`) | adopted with an `import` block; build on push off, everything else as the live branch has it (stage `PRODUCTION`, framework `Web`, TTL 5, no basic auth, notifications, performance mode or previews; read on 2026-11-23) |
 | Branch environment variable `PHISHAI_RELEASE_COMMIT` | `release_commit`, the one commit the build may publish (the only branch level variable, so none overrides the app's `VITE_*`) |

@@ -1,10 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it } from 'vitest'
 import type { AttemptResult } from '../../api/types.ts'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
-import { API_URL, demoScenarios, legitimateResult, missedResult, phishingResult } from '../../test/fixtures.ts'
+import { API_URL, SHIPPED_DEMO_AUDIO_URL, callScenario, demoScenarios, legitimateResult, missedResult, phishingResult } from '../../test/fixtures.ts'
 import { renderApp } from '../../test/render.tsx'
 import { deferred } from '../../test/deferred.ts'
 import { gatewayError, problem, server } from '../../test/server.ts'
@@ -19,6 +19,45 @@ async function answer(demo: HTMLElement, verdict: 'Phishing' | 'Legitimate') {
 }
 
 describe('public demo', () => {
+  it('shows the audio player for a demo call that ships a recording', async () => {
+    server.use(
+      http.get(`${API_URL}/v1/demo/scenarios`, () =>
+        HttpResponse.json({ scenarios: [callScenario('demo-voice-01', SHIPPED_DEMO_AUDIO_URL)] }),
+      ),
+    )
+    const demo = await openDemo()
+    await userEvent.click(within(demo).getByRole('tab', { name: 'Phone call' }))
+    const call = await within(demo).findByRole('article', { name: /^Incoming call from/ })
+    expect(call.querySelector('audio')?.getAttribute('src')).toBe(SHIPPED_DEMO_AUDIO_URL)
+    expect(within(call).getByText('Transcript')).toBeInTheDocument()
+  })
+
+  it('tells the visitor when a demo recording fails to load and keeps the transcript', async () => {
+    server.use(
+      http.get(`${API_URL}/v1/demo/scenarios`, () =>
+        HttpResponse.json({
+          scenarios: [callScenario('demo-voice-01', SHIPPED_DEMO_AUDIO_URL), callScenario('demo-voice-02', SHIPPED_DEMO_AUDIO_URL)],
+        }),
+      ),
+    )
+    const demo = await openDemo()
+    await userEvent.click(within(demo).getByRole('tab', { name: 'Phone call' }))
+    const call = await within(demo).findByRole('article', { name: /^Incoming call from/ })
+    const player = call.querySelector('audio')
+    if (!player) throw new Error('The call has no player.')
+    fireEvent.error(player)
+
+    expect(await within(call).findByText('The recording did not load. Every word of the call is in the transcript below.')).toBeInTheDocument()
+    expect(call.querySelector('audio')).toBeNull()
+    expect(within(call).getByText(/six digit code/)).toBeInTheDocument()
+
+    // The next call gets its own player: one failed clip does not hide the others.
+    await answer(demo, 'Phishing')
+    await userEvent.click(await within(demo).findByRole('button', { name: 'Next scenario' }))
+    const next = await within(demo).findByRole('article', { name: /^Incoming call from/ })
+    expect(next.querySelector('audio')?.getAttribute('src')).toBe(SHIPPED_DEMO_AUDIO_URL)
+  })
+
   it('grades an email and highlights the red flags with their evidence', async () => {
     const demo = await openDemo()
     expect(await within(demo).findByRole('article', { name: 'Email: Unusual sign in attempt blocked' })).toBeInTheDocument()

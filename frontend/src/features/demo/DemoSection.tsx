@@ -133,6 +133,8 @@ function ChannelPanel({
       dispatch({ type: 'answered', channel, scenarioId: scenario.id, round, result })
     },
   })
+  // The call whose recording failed to load, so it shows a plain message instead of a dead player.
+  const [failedAudio, setFailedAudio] = useState<string | null>(null)
 
   if (scenarios.isPending) return <ScenarioSkeleton label="Loading scenarios" />
   if (scenarios.isError) {
@@ -181,7 +183,14 @@ function ChannelPanel({
     <div className="flex flex-col gap-4">
       <StepMeter progress={progress} scenarios={list} />
       <div key={scenario.id} className="enter">
-        <ScenarioView scenario={scenario} evidence={result ? result.redFlags.map((flag) => flag.evidence) : []} />
+        <ScenarioView
+          scenario={scenario}
+          evidence={result ? result.redFlags.map((flag) => flag.evidence) : []}
+          audioFailed={failedAudio === scenario.id}
+          onAudioError={() => {
+            setFailedAudio(scenario.id)
+          }}
+        />
       </div>
       {result ? (
         <ResultPanel

@@ -15,6 +15,8 @@ from pydantic import (
 )
 from pydantic.alias_generators import to_camel
 
+from phishai.domain.organizations import Organization
+
 MAX_TRANSCRIPT_CHARS = 2800
 
 Text = Annotated[str, StringConstraints(min_length=1)]
@@ -193,10 +195,17 @@ def evidence_in_content(evidence: str, content: Content) -> bool:
 
 
 class ScenarioOrganization(DomainModel):
-    """The company a generated scenario is about. Internal: in no API response yet."""
+    """The company a scenario, generated or demo, is about. Internal: in no API response yet.
+
+    A reference to phishai.domain.organizations, which owns every fact about the company.
+    """
 
     id: Text
     slug: Text | None = None  # the Simple Icons slug of its logo, when there is one
+
+    @classmethod
+    def of(cls, organization: Organization) -> Self:
+        return cls(id=organization.id, slug=organization.slug)
 
 
 class Scenario(ScenarioView):
@@ -205,7 +214,8 @@ class Scenario(ScenarioView):
     answer: Verdict
     red_flags: tuple[RedFlag, ...]
     explanation: Text
-    organization: ScenarioOrganization | None = None  # set on generated scenarios
+    # Set on generated and demo scenarios; None on scenarios stored before organizations.
+    organization: ScenarioOrganization | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:

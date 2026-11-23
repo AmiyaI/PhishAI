@@ -50,7 +50,7 @@ def test_wrong_attempt_resets_streak_and_counts_misses() -> None:
     assert profile.indicators[IndicatorCategory.URGENCY_OR_THREAT] == IndicatorStats(
         seen=2, missed=1
     )
-    assert profile.indicators[IndicatorCategory.SENDER_MISMATCH] == IndicatorStats(seen=1, missed=1)
+    assert profile.indicators[IndicatorCategory.SUSPICIOUS_LINK] == IndicatorStats(seen=1, missed=1)
 
 
 def test_legitimate_scenarios_touch_no_indicators() -> None:

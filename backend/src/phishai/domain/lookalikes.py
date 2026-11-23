@@ -16,7 +16,8 @@ company's brand token and drawn words by templates that always add a hyphen and 
 
 Validation then requires every host in the scenario to be exactly one of the planned ones
 (phishai.domain.generation), so a generated phishing scenario cannot name a domain that
-belongs to the company it imitates.
+belongs to the company it imitates. The curated demo pool's lookalikes are written by hand
+and held to the same structural rule (check_attacker_host).
 """
 
 import ipaddress
@@ -101,17 +102,29 @@ def _host(name: str) -> str:
     return host
 
 
+def check_attacker_host(org: Organization, host: str) -> None:
+    """Refuse an attacker host that could be the company's own domain, or anyone's.
+
+    The host (as a browser resolves it) must be a documentation IP address, or sit on a
+    registrable domain that no organization truly uses and whose name joins words with a
+    hyphen: a bare name (paypal.net, gmail.com) is exactly what a company or a mail
+    provider owns. Code built lookalikes (below) and the curated demo pool's hand written
+    ones (phishai.domain.demo) are both held to this.
+    """
+    registrable = registrable_domain(host)
+    if registrable is None:  # an IP address
+        if not any(ipaddress.ip_address(host) in n for n in DOCUMENTATION_IPV4):
+            raise ValueError(f"{host} is not a documentation address")
+        return
+    label = registrable.split(".")[0]
+    if registrable in _TRUE_DOMAINS or "-" not in label:
+        raise ValueError(f"{host} could belong to {org.name} or another real company")
+
+
 def _check(org: Organization, lookalike: Lookalike) -> Lookalike:
     """Refuse a construction that could be the company's own domain."""
     for host in lookalike.hosts:
-        registrable = registrable_domain(host)
-        if registrable is None:  # an IP address
-            if not any(ipaddress.ip_address(host) in n for n in DOCUMENTATION_IPV4):
-                raise ValueError(f"{host} is not a documentation address")
-            continue
-        label = registrable.split(".")[0]
-        if registrable in _TRUE_DOMAINS or "-" not in label:
-            raise ValueError(f"{host} could belong to {org.name} or another real company")
+        check_attacker_host(org, host)
     return lookalike
 
 

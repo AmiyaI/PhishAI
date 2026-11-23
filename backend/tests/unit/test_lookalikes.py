@@ -12,6 +12,7 @@ from phishai.domain.lookalikes import (
     HOMOGLYPHS,
     Lookalike,
     Technique,
+    check_attacker_host,
     draw_lookalike,
 )
 from phishai.domain.models import ScenarioType
@@ -112,3 +113,27 @@ def test_a_brand_without_a_swappable_letter_falls_back_to_a_combo_domain() -> No
     for seed in range(60):
         lookalike = draw_lookalike(org, ScenarioType.EMAIL, Random(seed))
         assert lookalike.technique is not Technique.HOMOGLYPH
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["paypal-security-verify.com", "www.paypal.com.secure-login.net", "192.0.2.44"],
+)
+def test_attacker_hosts_in_the_built_forms_pass_the_shared_check(host: str) -> None:
+    check_attacker_host(ORGANIZATIONS_BY_ID["paypal"], host)  # the demo pool's rule too
+
+
+@pytest.mark.parametrize(
+    ("host", "problem"),
+    [
+        ("paypal.net", "could belong"),  # another ending, often the company's own
+        ("paypa1.com", "could belong"),  # a typo, often registered defensively
+        ("gmail.com", "could belong"),  # a free mailbox, anyone's
+        ("venmo.com", "could belong"),  # another company's true domain
+        ("secure.venmo.com", "could belong"),
+        ("8.8.8.8", "not a documentation address"),
+    ],
+)
+def test_attacker_hosts_that_could_be_someone_elses_are_refused(host: str, problem: str) -> None:
+    with pytest.raises(ValueError, match=problem):
+        check_attacker_host(ORGANIZATIONS_BY_ID["paypal"], host)

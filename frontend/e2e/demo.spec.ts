@@ -1,5 +1,8 @@
-import { expect, test } from '@playwright/test'
-import { expectAccessible, expectNoHorizontalOverflow, mockApi } from './support.ts'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { AUDIO_FAILED_MESSAGE } from '../src/scenario/labels.ts'
+import { callScenario, SHIPPED_DEMO_AUDIO_URL } from '../src/test/fixtures.ts'
+import { E2E_API_URL } from './env.ts'
+import { expectAccessible, expectNoHorizontalOverflow, json, mockApi } from './support.ts'
 
 const CHANNELS = [
   { tab: 'Email', article: /^Email:/, plural: 'emails' },
@@ -74,13 +77,50 @@ test('demo keeps the sender visible and highlighted after answering', async ({ p
   expect(uncovered).toBe(true)
 })
 
-test('demo calls show the transcript (the demo pool ships no audio)', async ({ page }) => {
+test('demo calls show the transcript', async ({ page }) => {
   await page.goto('/#demo')
   const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
   await demo.getByRole('tab', { name: 'Phone call' }).click()
   const call = demo.getByRole('article', { name: /^Incoming call from/ })
   await expect(call.getByText('Transcript')).toBeVisible()
+})
+
+async function openDemoCall(page: Page) {
+  await page.route(`${E2E_API_URL}/v1/demo/scenarios?type=voice`, (route) =>
+    json(route, { scenarios: [callScenario('demo-voice-01', SHIPPED_DEMO_AUDIO_URL)] }),
+  )
+  await page.goto('/#demo')
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
+  await demo.getByRole('tab', { name: 'Phone call' }).click()
+  return demo.getByRole('article', { name: /^Incoming call from/ })
+}
+
+/** Starts the player as the visitor's play button does (muted, so the test makes no sound). */
+async function play(call: Locator): Promise<number> {
+  return call.locator('audio').evaluate(async (audio: HTMLAudioElement) => {
+    audio.muted = true
+    await audio.play()
+    return audio.duration
+  })
+}
+
+test('a demo call plays the recording that ships with the site', async ({ page }) => {
+  const call = await openDemoCall(page)
+  await expect(call.locator('audio')).toHaveAttribute('src', SHIPPED_DEMO_AUDIO_URL)
+  // The browser fetched and decoded the real MP3 (each demo clip is over 20 seconds).
+  expect(await play(call)).toBeGreaterThan(10)
+  await expect(call.getByText(AUDIO_FAILED_MESSAGE)).toHaveCount(0)
+})
+
+test('a demo recording that fails to load leaves a plain message and the transcript', async ({ page }) => {
+  await page.route('**/voiceovers/demo-voice-01.mp3', (route) => route.fulfill({ status: 404, body: '' }))
+  const call = await openDemoCall(page)
+  await expect(play(call)).rejects.toThrow()
+  await expect(call.getByText(AUDIO_FAILED_MESSAGE)).toBeVisible()
   await expect(call.locator('audio')).toHaveCount(0)
+  await expect(call.getByText('Transcript', { exact: true })).toBeVisible()
+  await expect(call.getByText(/six digit code/)).toBeVisible()
+  await expectNoHorizontalOverflow(page)
 })
 
 test('demo state is accessible after answering', async ({ page }) => {
