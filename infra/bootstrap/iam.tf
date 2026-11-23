@@ -48,6 +48,16 @@ locals {
     ]
   })
 
+  # The deploy refuses to run if Bedrock model invocation logging is on
+  # (docs/architecture.md, Security). The action has no resource-level
+  # permissions.
+  read_invocation_logging_statement = {
+    Sid      = "ReadBedrockInvocationLoggingSetting"
+    Effect   = "Allow"
+    Action   = "bedrock:GetModelInvocationLoggingConfiguration"
+    Resource = "*"
+  }
+
   github_trust = {
     plan  = "repo:${var.github_repository}:ref:refs/heads/${var.github_deploy_branch}"
     apply = "repo:${var.github_repository}:environment:${var.github_environment}"
@@ -74,7 +84,7 @@ resource "aws_iam_policy" "lambda_boundary" {
       {
         Sid      = "Table"
         Effect   = "Allow"
-        Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"]
+        Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
         Resource = "arn:${local.p}:dynamodb:${local.r}:${local.a}:table/${local.name}"
       },
       {
@@ -202,6 +212,7 @@ resource "aws_iam_role_policy" "plan" {
         Action   = ["s3:PutObject", "s3:DeleteObject"]
         Resource = local.state_lock_arn
       },
+      local.read_invocation_logging_statement,
     ]
   })
 }
@@ -225,6 +236,7 @@ resource "aws_iam_role_policy" "apply" {
         Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
         Resource = local.state_objects_arn
       },
+      local.read_invocation_logging_statement,
       {
         Sid    = "Table"
         Effect = "Allow"

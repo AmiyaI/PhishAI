@@ -119,14 +119,25 @@ variable "polly_engine" {
   }
 }
 
-variable "daily_quota" {
-  description = "Model and speech calls allowed per learner per UTC day."
+variable "user_daily_quota" {
+  description = "Paid calls (model or speech) allowed per learner per UTC day."
   type        = number
   default     = 30
 
   validation {
-    condition     = var.daily_quota >= 1 && floor(var.daily_quota) == var.daily_quota
-    error_message = "daily_quota must be a whole number of at least 1."
+    condition     = var.user_daily_quota >= 1 && floor(var.user_daily_quota) == var.user_daily_quota
+    error_message = "user_daily_quota must be a whole number of at least 1."
+  }
+}
+
+variable "global_daily_quota" {
+  description = "Paid calls (model or speech) allowed across all learners per UTC day. The ceiling on Bedrock and Polly spend, since new accounts do not raise it."
+  type        = number
+  default     = 100
+
+  validation {
+    condition     = floor(var.global_daily_quota) == var.global_daily_quota && var.global_daily_quota >= var.user_daily_quota
+    error_message = "global_daily_quota must be a whole number no smaller than user_daily_quota."
   }
 }
 
@@ -153,7 +164,7 @@ variable "log_retention_days" {
 }
 
 variable "api_throttling_burst_limit" {
-  description = "Default route burst limit on the API stage."
+  description = "Burst limit for each signed-in route, and the stage default."
   type        = number
   default     = 10
 
@@ -164,13 +175,35 @@ variable "api_throttling_burst_limit" {
 }
 
 variable "api_throttling_rate_limit" {
-  description = "Default route steady-state requests per second on the API stage."
+  description = "Steady-state requests per second for each signed-in route, and the stage default."
   type        = number
   default     = 5
 
   validation {
     condition     = var.api_throttling_rate_limit > 0
     error_message = "api_throttling_rate_limit must be greater than 0."
+  }
+}
+
+variable "demo_throttling_burst_limit" {
+  description = "Burst limit for each public demo route."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.demo_throttling_burst_limit >= 1
+    error_message = "demo_throttling_burst_limit must be at least 1."
+  }
+}
+
+variable "demo_throttling_rate_limit" {
+  description = "Steady-state requests per second for each public demo route."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.demo_throttling_rate_limit > 0
+    error_message = "demo_throttling_rate_limit must be greater than 0."
   }
 }
 

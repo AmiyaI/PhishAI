@@ -33,15 +33,16 @@ resource "aws_lambda_function" "api" {
 
   environment {
     variables = {
-      TABLE_NAME        = aws_dynamodb_table.main.name
-      AUDIO_BUCKET      = aws_s3_bucket.audio.bucket
-      MODEL_ID          = var.model_id
-      GUARDRAIL_ID      = aws_bedrock_guardrail.main.guardrail_id
-      GUARDRAIL_VERSION = aws_bedrock_guardrail_version.main.version
-      POLLY_VOICE_ID    = var.polly_voice_id
-      POLLY_ENGINE      = var.polly_engine
-      DAILY_QUOTA       = tostring(var.daily_quota)
-      LOG_LEVEL         = var.log_level
+      TABLE_NAME         = aws_dynamodb_table.main.name
+      AUDIO_BUCKET       = aws_s3_bucket.audio.bucket
+      MODEL_ID           = var.model_id
+      GUARDRAIL_ID       = aws_bedrock_guardrail.main.guardrail_id
+      GUARDRAIL_VERSION  = aws_bedrock_guardrail_version.main.version
+      POLLY_VOICE_ID     = var.polly_voice_id
+      POLLY_ENGINE       = var.polly_engine
+      USER_DAILY_QUOTA   = tostring(var.user_daily_quota)
+      GLOBAL_DAILY_QUOTA = tostring(var.global_daily_quota)
+      LOG_LEVEL          = var.log_level
     }
   }
 

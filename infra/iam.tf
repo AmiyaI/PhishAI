@@ -33,9 +33,11 @@ resource "aws_iam_role_policy" "lambda" {
         Resource = "${aws_cloudwatch_log_group.lambda.arn}:log-stream:*"
       },
       {
-        Sid      = "TableItems"
-        Effect   = "Allow"
-        Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"]
+        Sid    = "TableItems"
+        Effect = "Allow"
+        # Item reads, conditional puts (also inside TransactWriteItems, which
+        # is authorized per item action) and atomic quota counter updates.
+        Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
         Resource = aws_dynamodb_table.main.arn
       },
       {

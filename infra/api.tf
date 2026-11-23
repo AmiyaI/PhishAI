@@ -10,7 +10,9 @@ resource "aws_apigatewayv2_api" "main" {
     allow_origins = var.site_origins
     allow_methods = ["GET", "POST"]
     allow_headers = ["authorization", "content-type"]
-    max_age       = 3600
+    # The app reads Retry-After on 429 quota responses (api/openapi.yaml).
+    expose_headers = ["retry-after"]
+    max_age        = 3600
   }
 }
 
@@ -70,6 +72,21 @@ resource "aws_apigatewayv2_stage" "default" {
     throttling_burst_limit = var.api_throttling_burst_limit
     throttling_rate_limit  = var.api_throttling_rate_limit
   }
+
+  # A bucket per route, so a flood on the public demo routes cannot use up
+  # the allowance of the signed-in routes.
+  dynamic "route_settings" {
+    for_each = local.operations
+
+    content {
+      route_key              = route_settings.key
+      throttling_burst_limit = contains(local.public_route_keys, route_settings.key) ? var.demo_throttling_burst_limit : var.api_throttling_burst_limit
+      throttling_rate_limit  = contains(local.public_route_keys, route_settings.key) ? var.demo_throttling_rate_limit : var.api_throttling_rate_limit
+    }
+  }
+
+  # Route settings can only reference routes that exist.
+  depends_on = [aws_apigatewayv2_route.operation]
 
   access_log_settings {
     destination_arn = aws_cloudwatch_log_group.api_access.arn
