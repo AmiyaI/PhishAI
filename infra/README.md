@@ -82,23 +82,43 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
   also tag another application's. It can only create roles that carry the
   boundary, can change only the `api.<domain>` records in the hosted zone,
   can update and tag (never create or delete) the one hosting app and its
-  site branch, and can start that branch's builds. Creating or deleting the
-  pool, guardrail, API, domain or certificate is an owner action. Both read
-  through `ReadOnlyAccess`, which reads every service of an account other
-  projects share, so both carry explicit denies (the plan role runs with no
-  approval gate, and a data source plus an output would print whatever it
-  can read into the public deploy log): every service the stack is not built
-  from; application data and secrets everywhere (DynamoDB items, S3 objects
-  other than this environment's state, log events, Cognito users, SSM
-  parameters and their history, Secrets Manager values); and, except on this
-  stack's own resources, which Terraform refreshes, configuration that
-  carries other workloads' secrets, code or personal data: Lambda function
-  configuration and code, Amplify apps, branches and jobs (environment
-  variables, basic auth), user pool app client and identity provider secrets,
-  API Gateway API key values and SNS subscriptions.
-  Residual: the apply role holds `logs:PutResourcePolicy`, which HTTP API
-  access logging requires and which IAM cannot scope to a resource or a
-  condition, so it is account-wide.
+  site branch, and can start and follow that branch's builds. Creating or
+  deleting the pool, guardrail, API, domain or certificate is an owner
+  action. **Reads.** The account is shared with other projects, the plan
+  role runs with no approval gate, and a data source plus an output would
+  print whatever a role can read into the public deploy log, so neither role
+  has an AWS managed read policy (`ReadOnlyAccess` would read every service,
+  including data plane reads such as `bedrock:Retrieve`). Both read through
+  one customer managed policy, `github-<project>-<environment>-read-stack`
+  (`local.read_stack_statements` in `bootstrap/iam.tf`; managed because IAM
+  caps a role's inline policies at 10,240 characters in total, a test checks
+  both limits): the exact actions the AWS provider (v6.73) calls to
+  refresh each resource type and data source in `infra/*.tf`, each on this
+  stack's own resources (table, audio bucket configuration but no objects,
+  function, function role and boundary, log groups, alarms, topic, budget,
+  hosted zone, hosting app and branch, and by id the user pool, guardrail,
+  HTTP API, domain and certificate). Four reads have no resource-level
+  permissions and are allowed on `*`; none returns data:
+  `bedrock:GetModelInvocationLoggingConfiguration`, `iam:ListPolicies`
+  (policy names), `logs:DescribeLogGroups` (log group names and settings)
+  and `route53:ListHostedZones` (zone names). The only data the roles can
+  read is this environment's state objects and the stack's own function
+  (Terraform refreshes it with `GetFunction`, which returns its code
+  location). A second policy, `deny-data-reads`, denies data plane reads
+  everywhere else (S3 objects, DynamoDB items and streams, Secrets Manager,
+  SSM parameters, KMS decrypt, Bedrock invoke, retrieve and guardrail,
+  Polly, Lambda invoke and other functions' code and layers, log events and
+  queries, Cognito users, SQS messages, Kinesis records, Athena results), so
+  a broader policy attached later still cannot read them, and bootstrap
+  removes any managed or inline policy it did not create
+  (`aws_iam_role_policy_attachments_exclusive`,
+  `aws_iam_role_policies_exclusive`). A resource type added to the stack
+  needs its reads added to that policy, or the plan fails with
+  AccessDenied. Before `stack_resources` is set the roles cannot read the
+  pinned resources either, so a deploy fails closed until bootstrap is
+  re-applied. Residual: the apply role holds `logs:PutResourcePolicy`, which
+  HTTP API access logging requires and which IAM cannot scope to a resource
+  or a condition, so it is account-wide.
 - **Invocation logging guard.** Pasted analyzer content must never be logged,
   so the deploy refuses to run while Bedrock model invocation logging is
   configured in the region.
@@ -348,7 +368,8 @@ first deploy of this version, and set the repository's OIDC subject claim
 template (Bootstrap, step 4). Bootstrap grants the boundary's
 `ApplyGuardrail` on guardrail profiles, the apply role's metric filter
 actions, its permission on the guardrail profile and on the site branch
-(update, tag, start a build), and the deploy roles' read denies. Until then
+(update, tag, start and follow a build), and the deploy roles' read
+allowlist, which replaces `ReadOnlyAccess` (the re-apply detaches it). Until then
 the deploy fails closed: the roles cannot be assumed, or AccessDenied on the
 pinned resources, the metric filter or the site branch, and a missing cached
 clip would read as 403. The first deploy of this version adopts the `main`

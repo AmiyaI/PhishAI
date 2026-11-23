@@ -41,6 +41,18 @@ mock_provider "aws" {
   }
 }
 
+# Distinct ARNs for the other managed policies, so assertions on which
+# policies a role holds cannot pass by two policies sharing a mocked ARN.
+override_resource {
+  target = aws_iam_policy.read_stack
+  values = { arn = "arn:aws:iam::111122223333:policy/github-phishai-prod-read-stack" }
+}
+
+override_resource {
+  target = aws_iam_policy.apply_stack_resources
+  values = { arn = "arn:aws:iam::111122223333:policy/github-phishai-prod-apply-stack-resources" }
+}
+
 variables {
   github_repository    = "example-owner/example-repo"
   github_repository_id = 123456789
@@ -129,7 +141,7 @@ run "deploy_policies_do_not_escalate" {
 
   assert {
     condition = alltrue(flatten([
-      for p in [aws_iam_role_policy.apply.policy, aws_iam_role_policy.plan.policy, aws_iam_role_policy.deny_data_reads_plan.policy, aws_iam_role_policy.deny_data_reads_apply.policy] : [
+      for p in [aws_iam_role_policy.apply.policy, aws_iam_role_policy.plan.policy, aws_iam_policy.read_stack.policy, aws_iam_role_policy.deny_data_reads_plan.policy, aws_iam_role_policy.deny_data_reads_apply.policy] : [
         for s in jsondecode(p).Statement : [
           for a in flatten([try(s.Action, [])]) : a != "*" && !endswith(a, ":*")
         ]
@@ -141,7 +153,7 @@ run "deploy_policies_do_not_escalate" {
   # NotAction or NotResource in an Allow grants everything not listed.
   assert {
     condition = alltrue(flatten([
-      for p in [aws_iam_role_policy.apply.policy, aws_iam_role_policy.plan.policy, aws_iam_role_policy.deny_data_reads_plan.policy] : [
+      for p in [aws_iam_role_policy.apply.policy, aws_iam_role_policy.plan.policy, aws_iam_policy.read_stack.policy, aws_iam_role_policy.deny_data_reads_plan.policy] : [
         for s in jsondecode(p).Statement : s.Effect == "Deny" || (try(s.NotAction, null) == null && try(s.NotResource, null) == null)
       ]
     ]))
@@ -203,7 +215,7 @@ run "deploy_roles_can_verify_bedrock_invocation_logging_is_off" {
 
   assert {
     condition = alltrue([
-      for p in [aws_iam_role_policy.plan.policy, aws_iam_role_policy.apply.policy] :
+      for p in [aws_iam_policy.read_stack.policy] :
       anytrue([
         for s in jsondecode(p).Statement :
         s.Effect == "Allow" && contains(flatten([s.Action]), "bedrock:GetModelInvocationLoggingConfiguration")
@@ -334,11 +346,11 @@ run "apply_role_can_update_but_never_replace_the_hosting_app" {
       {
         Sid      = "HostingRelease"
         Effect   = "Allow"
-        Action   = "amplify:StartJob"
+        Action   = ["amplify:StartJob", "amplify:GetJob"]
         Resource = "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/main/jobs/*"
       },
     ]
-    error_message = "The apply role may only update and tag the existing hosting app and its site branch, and start that branch's builds; it must never create or delete an app or a branch."
+    error_message = "The apply role may only update and tag the existing hosting app and its site branch, and start and follow that branch's builds; it must never create or delete an app or a branch."
   }
 }
 
@@ -496,10 +508,12 @@ run "rejects_wildcard_api_id" {
   expect_failures = [var.stack_resources]
 }
 
-# ReadOnlyAccess reads every service in an account other projects share. The
-# plan role has no approval gate, so a data source plus an output in a merged
-# change would print whatever the roles can read into the public deploy log.
-run "deploy_roles_cannot_read_other_workloads_secrets" {
+# The deploy roles share an account with other projects. The plan role has
+# no approval gate, so a data source plus an output in a merged change would
+# print whatever it can read into the public deploy log. So the roles read
+# through exact actions on the stack's own resources (no AWS managed read
+# policy), and a deny backs that up.
+run "deploy_roles_read_only_the_stack" {
   command = apply
 
   variables {
@@ -512,88 +526,202 @@ run "deploy_roles_cannot_read_other_workloads_secrets" {
     }
   }
 
+  # No AWS managed policy (ReadOnlyAccess or any other): the roles hold only
+  # the policies this file asserts, and bootstrap removes any other.
   assert {
-    condition     = aws_iam_role_policy.deny_data_reads_plan.policy == aws_iam_role_policy.deny_data_reads_apply.policy
-    error_message = "Both deploy roles must carry the same read guard."
+    condition     = toset(aws_iam_role_policy_attachments_exclusive.plan.policy_arns) == toset([aws_iam_policy.read_stack.arn]) && toset(aws_iam_role_policy_attachments_exclusive.apply.policy_arns) == toset([aws_iam_policy.read_stack.arn, one(aws_iam_policy.apply_stack_resources).arn])
+    error_message = "The deploy roles may hold no managed policy but read-stack (and, for the apply role, its pinned stack resources policy): no AWS managed policy."
+  }
+
+  # IAM caps the inline policies of one role at 10,240 characters in total
+  # and a managed policy at 6,144 (whitespace not counted; jsonencode writes
+  # none).
+  # https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html
+  assert {
+    condition = (
+      length(aws_iam_role_policy.plan.policy) + length(aws_iam_role_policy.deny_data_reads_plan.policy) <= 10240 &&
+      length(aws_iam_role_policy.apply.policy) + length(aws_iam_role_policy.deny_data_reads_apply.policy) <= 10240 &&
+      length(aws_iam_policy.read_stack.policy) <= 6144 &&
+      length(one(aws_iam_policy.apply_stack_resources).policy) <= 6144
+    )
+    error_message = "Deploy role policies must fit IAM's limits: 10,240 characters of inline policy per role, 6,144 per managed policy."
   }
 
   assert {
-    condition = one([
-      for s in jsondecode(aws_iam_role_policy.deny_data_reads_plan.policy).Statement : s
-      if try(s.NotAction, null) != null
-      ]) == {
-      Sid    = "DenyServicesOutsideTheStack"
-      Effect = "Deny"
-      NotAction = [
-        "acm:*", "amplify:*", "apigateway:*", "bedrock:*", "budgets:*", "cloudwatch:*", "cognito-idp:*",
-        "dynamodb:*", "iam:*", "lambda:*", "logs:*", "route53:*", "s3:*", "sns:*", "sts:*",
+    condition = (
+      toset(aws_iam_role_policies_exclusive.plan.policy_names) == toset(["terraform-plan", "deny-data-reads"]) &&
+      toset(aws_iam_role_policies_exclusive.apply.policy_names) == toset(["terraform-apply", "deny-data-reads"])
+    )
+    error_message = "The deploy roles must hold exactly their own inline policies."
+  }
+
+  assert {
+    condition     = aws_iam_role_policy_attachment.read_stack_plan.policy_arn == aws_iam_policy.read_stack.arn && aws_iam_role_policy_attachment.read_stack_apply.policy_arn == aws_iam_policy.read_stack.arn && aws_iam_role_policy.deny_data_reads_plan.policy == aws_iam_role_policy.deny_data_reads_apply.policy
+    error_message = "Both deploy roles must read through the same policy and carry the same data read guard."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for s in jsondecode(aws_iam_policy.read_stack.policy).Statement : [
+        for a in flatten([s.Action]) : s.Effect == "Allow" && !strcontains(a, "*") && !strcontains(a, "?")
       ]
-      Resource = "*"
-    }
-    error_message = "The deploy roles must be denied every service the stack is not built from."
+    ]))
+    error_message = "The read policy must only allow, and only exact actions."
   }
 
-  # Each action is denied by name or by a trailing wildcard, everywhere except
-  # the resources listed (the stack's own, which Terraform refreshes).
+  # Each read names exactly the stack's resources.
+  assert {
+    condition = jsonencode({ for s in jsondecode(aws_iam_policy.read_stack.policy).Statement : s.Sid => sort(flatten([s.Resource])) }) == jsonencode({
+      ReadTable                    = ["arn:aws:dynamodb:us-east-1:111122223333:table/phishai-prod"]
+      ReadAudioBucketConfiguration = ["arn:aws:s3:::phishai-prod-audio-111122223333"]
+      ReadFunction                 = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-*"]
+      ReadFunctionRole             = ["arn:aws:iam::111122223333:role/phishai-prod-*"]
+      ReadFunctionBoundary         = ["arn:aws:iam::111122223333:policy/phishai-prod-lambda-boundary"]
+      ReadLogGroups = sort([
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-*",
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/apigateway/phishai-prod-*",
+      ])
+      ReadAlarms      = ["arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-*"]
+      ReadAlertsTopic = ["arn:aws:sns:us-east-1:111122223333:phishai-prod-*"]
+      ReadBudget      = ["arn:aws:budgets::111122223333:budget/phishai-prod-*"]
+      ReadHostedZone  = ["arn:aws:route53:::hostedzone/Z0EXAMPLE0ZONE"]
+      ReadHostingApp = sort([
+        "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app",
+        "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/main",
+      ])
+      ReadUnscopableMetadata = ["*"]
+      ReadUserPool           = ["arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_EXAMPLE"]
+      ReadGuardrail = sort([
+        "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0example",
+        "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0example:*",
+        "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0",
+      ])
+      ReadHttpApi = sort([
+        "arn:aws:apigateway:us-east-1::/apis/api0example",
+        "arn:aws:apigateway:us-east-1::/apis/api0example/*",
+        "arn:aws:apigateway:us-east-1::/domainnames/api.phishai.co",
+        "arn:aws:apigateway:us-east-1::/domainnames/api.phishai.co/*",
+        "arn:aws:apigateway:us-east-1::/tags/*apis*api0example*",
+        "arn:aws:apigateway:us-east-1::/tags/*domainnames*api.phishai.co",
+      ])
+      ReadApiCertificate = ["arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"]
+    })
+    error_message = "Every read must name exactly the stack's own resources."
+  }
+
+  # Only actions with no resource-level permissions are allowed on "*", and
+  # none of them returns data: invocation logging settings, policy names, log
+  # group names and settings, hosted zone names, and the log delivery calls
+  # HTTP API access logging requires.
+  assert {
+    condition = toset(flatten([
+      for p in [aws_iam_role_policy.plan.policy, aws_iam_role_policy.apply.policy, aws_iam_policy.read_stack.policy, one(aws_iam_policy.apply_stack_resources).policy] : [
+        for s in jsondecode(p).Statement : flatten([s.Action])
+        if s.Effect == "Allow" && contains(flatten([s.Resource]), "*")
+      ]
+      ])) == toset([
+      "bedrock:GetModelInvocationLoggingConfiguration",
+      "iam:ListPolicies",
+      "logs:DescribeLogGroups",
+      "route53:ListHostedZones",
+      "logs:CreateLogDelivery",
+      "logs:GetLogDelivery",
+      "logs:UpdateLogDelivery",
+      "logs:DeleteLogDelivery",
+      "logs:ListLogDeliveries",
+      "logs:PutResourcePolicy",
+      "logs:DescribeResourcePolicies",
+    ])
+    error_message = "Only reads without resource-level permissions (and HTTP API log delivery) may be allowed on every resource."
+  }
+
+  # No data plane read is allowed anywhere except this environment's state
+  # objects and the stack's own function (Terraform refreshes both); IAM
+  # wildcards in an allowed action count as matching. The deny backs each one
+  # up, so a broader policy attached later still cannot read them.
   assert {
     condition = alltrue([
       for action, exempt in {
-        "lambda:GetFunction"                   = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-*"]
-        "lambda:GetFunctionConfiguration"      = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-*"]
-        "lambda:ListFunctions"                 = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-*"]
-        "lambda:ListVersionsByFunction"        = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-*"]
-        "lambda:GetLayerVersion"               = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-*"]
-        "amplify:GetApp"                       = ["arn:aws:amplify:us-east-1:111122223333:apps/d0example0app", "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/*"]
-        "amplify:ListApps"                     = ["arn:aws:amplify:us-east-1:111122223333:apps/d0example0app", "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/*"]
-        "amplify:GetBranch"                    = ["arn:aws:amplify:us-east-1:111122223333:apps/d0example0app", "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/*"]
-        "amplify:ListBranches"                 = ["arn:aws:amplify:us-east-1:111122223333:apps/d0example0app", "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/*"]
-        "amplify:GetJob"                       = ["arn:aws:amplify:us-east-1:111122223333:apps/d0example0app", "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/*"]
-        "cognito-idp:DescribeUserPoolClient"   = ["arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_EXAMPLE"]
-        "cognito-idp:DescribeIdentityProvider" = ["arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_EXAMPLE"]
-        "cognito-idp:AdminGetUser"             = ["arn:aws:s3:::phishai-tfstate-111122223333/phishai/prod/*"]
-        "cognito-idp:AdminListDevices"         = ["arn:aws:s3:::phishai-tfstate-111122223333/phishai/prod/*"]
-        "ssm:GetParameterHistory"              = ["arn:aws:s3:::phishai-tfstate-111122223333/phishai/prod/*"]
-        "s3:GetObjectVersion"                  = ["arn:aws:s3:::phishai-tfstate-111122223333/phishai/prod/*"]
-        "logs:GetLogRecord"                    = ["arn:aws:s3:::phishai-tfstate-111122223333/phishai/prod/*"]
-        "sns:ListSubscriptions"                = ["arn:aws:sns:us-east-1:111122223333:phishai-prod-*"]
-        "sns:GetSubscriptionAttributes"        = ["arn:aws:sns:us-east-1:111122223333:phishai-prod-*"]
+        "s3:GetObject"                          = ["arn:aws:s3:::phishai-tfstate-111122223333/phishai/prod/*"]
+        "s3:GetObjectVersion"                   = ["arn:aws:s3:::phishai-tfstate-111122223333/phishai/prod/*"]
+        "s3:GetObjectAcl"                       = ["arn:aws:s3:::phishai-tfstate-111122223333/phishai/prod/*"]
+        "dynamodb:GetItem"                      = []
+        "dynamodb:BatchGetItem"                 = []
+        "dynamodb:Query"                        = []
+        "dynamodb:Scan"                         = []
+        "dynamodb:PartiQLSelect"                = []
+        "dynamodb:GetRecords"                   = []
+        "secretsmanager:GetSecretValue"         = []
+        "secretsmanager:BatchGetSecretValue"    = []
+        "ssm:GetParameter"                      = []
+        "ssm:GetParameters"                     = []
+        "ssm:GetParametersByPath"               = []
+        "ssm:GetParameterHistory"               = []
+        "kms:Decrypt"                           = []
+        "kms:GenerateDataKey"                   = []
+        "bedrock:InvokeModel"                   = []
+        "bedrock:InvokeModelWithResponseStream" = []
+        "bedrock:Retrieve"                      = []
+        "bedrock:RetrieveAndGenerate"           = []
+        "bedrock:InvokeAgent"                   = []
+        "bedrock:InvokeFlow"                    = []
+        "bedrock:ApplyGuardrail"                = []
+        "bedrock:GetAsyncInvoke"                = []
+        "polly:SynthesizeSpeech"                = []
+        "lambda:GetFunction"                    = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-*"]
+        "lambda:GetLayerVersion"                = []
+        "lambda:InvokeFunction"                 = []
+        "logs:GetLogEvents"                     = []
+        "logs:FilterLogEvents"                  = []
+        "logs:StartQuery"                       = []
+        "logs:GetQueryResults"                  = []
+        "logs:GetLogRecord"                     = []
+        "logs:StartLiveTail"                    = []
+        "logs:Unmask"                           = []
+        "cognito-idp:ListUsers"                 = []
+        "cognito-idp:AdminGetUser"              = []
+        "sqs:ReceiveMessage"                    = []
+        "kinesis:GetRecords"                    = []
       } :
+      alltrue(flatten([
+        for p in [aws_iam_role_policy.plan.policy, aws_iam_role_policy.apply.policy, aws_iam_policy.read_stack.policy, one(aws_iam_policy.apply_stack_resources).policy] : [
+          for s in jsondecode(p).Statement : [
+            for r in flatten([s.Resource]) : contains(exempt, r)
+          ]
+          if s.Effect == "Allow" && anytrue([
+            for a in flatten([s.Action]) : can(regex("(?i)^${replace(replace(a, "*", ".*"), "?", ".")}$", action))
+          ])
+        ]
+      ])) &&
       anytrue([
         for s in jsondecode(aws_iam_role_policy.deny_data_reads_plan.policy).Statement :
-        s.Effect == "Deny" && try(s.NotResource, null) == exempt && anytrue([
-          for a in flatten([try(s.Action, [])]) : a == action || (endswith(a, "*") && startswith(action, trimsuffix(a, "*")))
-        ])
+        s.Effect == "Deny" &&
+        (try(s.Resource, null) == "*" || toset(flatten([try(s.NotResource, [])])) == toset(exempt)) &&
+        anytrue([for a in flatten([s.Action]) : can(regex("(?i)^${replace(replace(a, "*", ".*"), "?", ".")}$", action))])
       ])
     ])
-    error_message = "Secret, code and personal data reads must be denied everywhere except the stack's own resources (and the state objects)."
-  }
-
-  # API key values are readable with apigateway:GET, which Terraform needs on
-  # the stack's own HTTP API, so the key paths are denied in every Region.
-  assert {
-    condition = anytrue([
-      for s in jsondecode(aws_iam_role_policy.deny_data_reads_plan.policy).Statement :
-      s.Effect == "Deny" && s.Action == "apigateway:GET" && try(toset(s.Resource), null) == toset([
-        "arn:aws:apigateway:*::/apikeys",
-        "arn:aws:apigateway:*::/apikeys/*",
-        "arn:aws:apigateway:*::/usageplans/*/keys",
-        "arn:aws:apigateway:*::/usageplans/*/keys/*",
-      ])
-    ])
-    error_message = "API key values must be unreadable by the deploy roles."
+    error_message = "A deploy role may read data only from this environment's state objects and the stack's own function, and the data read guard must deny every other data plane read."
   }
 }
 
-# Before the owner's first apply there is no user pool to exempt.
-run "deploy_roles_cannot_read_any_app_client_secret_before_the_stack_exists" {
+# Before the owner's first apply there are no ids to pin, so the roles read
+# no user pool, guardrail, HTTP API or certificate at all (and a deploy fails
+# closed until bootstrap is re-applied with stack_resources).
+run "deploy_roles_read_no_unpinned_resource_types" {
   command = apply
 
   assert {
-    condition = anytrue([
-      for s in jsondecode(aws_iam_role_policy.deny_data_reads_plan.policy).Statement :
-      s.Effect == "Deny" && try(s.Resource, null) == "*" && toset(flatten([try(s.Action, [])])) == toset(["cognito-idp:DescribeUserPoolClient", "cognito-idp:DescribeIdentityProvider"])
-    ])
-    error_message = "Without stack_resources, app client and identity provider secrets must be denied on every user pool."
+    condition = alltrue(flatten([
+      for s in jsondecode(aws_iam_policy.read_stack.policy).Statement : [
+        for a in flatten([s.Action]) : !contains(["cognito-idp", "apigateway", "acm"], split(":", a)[0]) && !strcontains(a, "Guardrail")
+      ]
+    ]))
+    error_message = "Without stack_resources the read policy must not read user pools, guardrails, HTTP APIs or certificates."
+  }
+
+  assert {
+    condition     = toset(aws_iam_role_policy_attachments_exclusive.plan.policy_arns) == toset([aws_iam_policy.read_stack.arn]) && toset(aws_iam_role_policy_attachments_exclusive.apply.policy_arns) == toset([aws_iam_policy.read_stack.arn])
+    error_message = "Without stack_resources the deploy roles may hold no managed policy but read-stack."
   }
 }
 

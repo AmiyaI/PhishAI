@@ -8,143 +8,273 @@ locals {
 
   function_role_arn = "arn:${local.p}:iam::${local.a}:role/${local.name}-*"
 
-  # ReadOnlyAccess lets Terraform refresh every resource type, in every
-  # service, in an account other projects share. These denies, attached to
-  # both deploy roles (the plan role runs with no approval gate), keep them
-  # to what the stack needs:
-  # - no service the stack is not built from (ReadOnlyAccess also reads
-  #   queues, streams, task definitions, build projects, instance user data
-  #   and more);
-  # - no application data or secrets anywhere; this environment's state
-  #   objects are the only S3 objects they may read;
-  # - no configuration that carries other workloads' secrets, code or
-  #   personal data (function environment variables and code, hosting app
-  #   and branch environment variables and basic auth, app client and
-  #   identity provider secrets, API key values, subscriber addresses), except
-  #   on this stack's own resources, which Terraform must refresh.
-  # Each list is pinned by tests/bootstrap.tftest.hcl.
-  deploy_services = [
-    "acm", "amplify", "apigateway", "bedrock", "budgets", "cloudwatch", "cognito-idp",
-    "dynamodb", "iam", "lambda", "logs", "route53", "s3", "sns", "sts",
+  # What Terraform reads to refresh the stack (infra/*.tf), as exact actions
+  # on the stack's own resources. Both deploy roles read through this
+  # (aws_iam_policy.read_stack) and nothing else: no AWS managed read policy,
+  # which in an account other projects share would read every service and,
+  # through data plane reads such as bedrock:Retrieve, other workloads' data. The plan role runs with
+  # no approval gate, and a data source plus an output in a merged change
+  # would print whatever it can read into the public deploy log.
+  #
+  # The actions are the ones the AWS provider (v6.73, .terraform.lock.hcl)
+  # calls to read each resource type and data source in infra/*.tf, mapped
+  # to IAM actions and resource types with the Service Authorization
+  # Reference. Four reads have no resource-level permissions and are granted
+  # on "*": bedrock:GetModelInvocationLoggingConfiguration (the deploy's
+  # logging guard), iam:ListPolicies (data.aws_iam_policy by name; returns
+  # policy names and ARNs, never documents), logs:DescribeLogGroups (log
+  # group names and settings, never events) and route53:ListHostedZones
+  # (data.aws_route53_zone by name; zone names). A resource type added to
+  # the stack needs its reads added here, or the plan fails with
+  # AccessDenied. Pinned by tests/bootstrap.tftest.hcl.
+  stack_table_arn    = "arn:${local.p}:dynamodb:${local.r}:${local.a}:table/${local.name}"
+  audio_bucket_arn   = "arn:${local.p}:s3:::${local.audio_bucket_name}"
+  stack_function_arn = "arn:${local.p}:lambda:${local.r}:${local.a}:function:${local.name}-*"
+  stack_log_group_arns = [
+    "arn:${local.p}:logs:${local.r}:${local.a}:log-group:/aws/lambda/${local.name}-*",
+    "arn:${local.p}:logs:${local.r}:${local.a}:log-group:/aws/apigateway/${local.name}-*",
+  ]
+  stack_topic_arn  = "arn:${local.p}:sns:${local.r}:${local.a}:${local.name}-*"
+  stack_alarm_arn  = "arn:${local.p}:cloudwatch:${local.r}:${local.a}:alarm:${local.name}-*"
+  stack_budget_arn = "arn:${local.p}:budgets::${local.a}:budget/${local.name}-*"
+  site_app_arn     = "arn:${local.p}:amplify:${local.r}:${local.a}:apps/${var.amplify_app_id}"
+  site_branch_arn  = "${local.site_app_arn}/branches/${var.amplify_branch_name}"
+
+  read_stack_statements = [
+    {
+      Sid    = "ReadTable"
+      Effect = "Allow"
+      # No GetItem, Query or Scan: the table's items are never read.
+      Action   = ["dynamodb:DescribeTable", "dynamodb:DescribeContinuousBackups", "dynamodb:DescribeTimeToLive", "dynamodb:ListTagsOfResource"]
+      Resource = local.stack_table_arn
+    },
+    {
+      Sid    = "ReadAudioBucketConfiguration"
+      Effect = "Allow"
+      # Bucket configuration only (HeadBucket is s3:ListBucket). The bucket
+      # ARN, not its objects, so no object can be read.
+      Action = [
+        "s3:ListBucket",
+        "s3:GetBucketLocation",
+        "s3:GetBucketPolicy",
+        "s3:GetBucketAcl",
+        "s3:GetBucketCORS",
+        "s3:GetBucketWebsite",
+        "s3:GetBucketVersioning",
+        "s3:GetAccelerateConfiguration",
+        "s3:GetBucketRequestPayment",
+        "s3:GetBucketLogging",
+        "s3:GetLifecycleConfiguration",
+        "s3:GetReplicationConfiguration",
+        "s3:GetEncryptionConfiguration",
+        "s3:GetBucketObjectLockConfiguration",
+        "s3:GetBucketPublicAccessBlock",
+        "s3:GetBucketOwnershipControls",
+        "s3:GetBucketTagging",
+        "s3:ListTagsForResource",
+      ]
+      Resource = local.audio_bucket_arn
+    },
+    {
+      Sid    = "ReadFunction"
+      Effect = "Allow"
+      Action = [
+        "lambda:GetFunction",
+        "lambda:GetFunctionConfiguration",
+        "lambda:GetFunctionCodeSigningConfig",
+        "lambda:GetFunctionConcurrency",
+        "lambda:GetPolicy",
+        "lambda:ListVersionsByFunction",
+        "lambda:ListTags",
+      ]
+      # Also matches the qualified ARNs (versions and aliases).
+      Resource = local.stack_function_arn
+    },
+    {
+      Sid      = "ReadFunctionRole"
+      Effect   = "Allow"
+      Action   = ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies", "iam:ListRoleTags"]
+      Resource = local.function_role_arn
+    },
+    {
+      Sid      = "ReadFunctionBoundary"
+      Effect   = "Allow"
+      Action   = ["iam:GetPolicy", "iam:GetPolicyVersion", "iam:ListPolicyVersions", "iam:ListPolicyTags"]
+      Resource = aws_iam_policy.lambda_boundary.arn
+    },
+    {
+      Sid      = "ReadLogGroups"
+      Effect   = "Allow"
+      Action   = ["logs:DescribeMetricFilters", "logs:ListTagsForResource", "logs:ListTagsLogGroup"]
+      Resource = local.stack_log_group_arns
+    },
+    {
+      Sid      = "ReadAlarms"
+      Effect   = "Allow"
+      Action   = ["cloudwatch:DescribeAlarms", "cloudwatch:ListTagsForResource"]
+      Resource = local.stack_alarm_arn
+    },
+    {
+      Sid      = "ReadAlertsTopic"
+      Effect   = "Allow"
+      Action   = ["sns:GetTopicAttributes", "sns:GetSubscriptionAttributes", "sns:ListSubscriptionsByTopic", "sns:ListTagsForResource"]
+      Resource = local.stack_topic_arn
+    },
+    {
+      Sid      = "ReadBudget"
+      Effect   = "Allow"
+      Action   = ["budgets:ViewBudget", "budgets:ListTagsForResource"]
+      Resource = local.stack_budget_arn
+    },
+    {
+      Sid      = "ReadHostedZone"
+      Effect   = "Allow"
+      Action   = ["route53:GetHostedZone", "route53:ListResourceRecordSets", "route53:ListTagsForResource"]
+      Resource = data.aws_route53_zone.main.arn
+    },
+    {
+      Sid      = "ReadHostingApp"
+      Effect   = "Allow"
+      Action   = ["amplify:GetApp", "amplify:GetBranch", "amplify:ListTagsForResource"]
+      Resource = [local.site_app_arn, local.site_branch_arn]
+    },
+    {
+      Sid    = "ReadUnscopableMetadata"
+      Effect = "Allow"
+      Action = [
+        "bedrock:GetModelInvocationLoggingConfiguration",
+        "iam:ListPolicies",
+        "logs:DescribeLogGroups",
+        "route53:ListHostedZones",
+      ]
+      Resource = "*"
+    },
   ]
 
-  stack_function_arn = "arn:${local.p}:lambda:${local.r}:${local.a}:function:${local.name}-*"
-  site_app_arn       = "arn:${local.p}:amplify:${local.r}:${local.a}:apps/${var.amplify_app_id}"
-  site_branch_arn    = "${local.site_app_arn}/branches/${var.amplify_branch_name}"
-  stack_topic_arn    = "arn:${local.p}:sns:${local.r}:${local.a}:${local.name}-*"
+  # The resources with random ids (variable stack_resources); before the
+  # owner's first apply there is nothing to read, and a plan fails closed.
+  pinned = var.stack_resources == null ? {
+    user_pool_id = "", guardrail_id = "", http_api_id = "", api_certificate_arn = "", guardrail_profile_arn = ""
+  } : var.stack_resources
+  read_pinned_statements = [for s in [
+    {
+      Sid      = "ReadUserPool"
+      Effect   = "Allow"
+      Action   = ["cognito-idp:DescribeUserPool", "cognito-idp:GetUserPoolMfaConfig", "cognito-idp:DescribeUserPoolClient", "cognito-idp:ListTagsForResource"]
+      Resource = "arn:${local.p}:cognito-idp:${local.r}:${local.a}:userpool/${local.pinned.user_pool_id}"
+    },
+    # A guardrail with a cross-Region guardrail profile is viewed with the
+    # action granted on the profile too (guardrail-profiles-permissions).
+    {
+      Sid    = "ReadGuardrail"
+      Effect = "Allow"
+      Action = ["bedrock:GetGuardrail", "bedrock:ListTagsForResource"]
+      Resource = [
+        "arn:${local.p}:bedrock:${local.r}:${local.a}:guardrail/${local.pinned.guardrail_id}",
+        "arn:${local.p}:bedrock:${local.r}:${local.a}:guardrail/${local.pinned.guardrail_id}:*",
+        local.pinned.guardrail_profile_arn,
+      ]
+    },
+    {
+      Sid      = "ReadHttpApi"
+      Effect   = "Allow"
+      Action   = "apigateway:GET"
+      Resource = [for path in local.http_api_paths : "arn:${local.p}:apigateway:${local.r}::${path}"]
+    },
+    {
+      Sid      = "ReadApiCertificate"
+      Effect   = "Allow"
+      Action   = ["acm:DescribeCertificate", "acm:ListTagsForCertificate"]
+      Resource = local.pinned.api_certificate_arn
+    },
+  ] : s if var.stack_resources != null]
 
-  # Until the owner's first apply there is no user pool to exempt (variable
-  # stack_resources), so app client secrets are denied on every pool.
-  user_pool_secret_reads = ["cognito-idp:DescribeUserPoolClient", "cognito-idp:DescribeIdentityProvider"]
-  deny_user_pool_secrets = concat(
-    [for s in [{
-      Sid      = "DenyUserPoolSecrets"
-      Effect   = "Deny"
-      Action   = local.user_pool_secret_reads
-      Resource = "*"
-    }] : s if var.stack_resources == null],
-    [for s in [{
-      Sid         = "DenyOtherUserPoolSecrets"
-      Effect      = "Deny"
-      Action      = local.user_pool_secret_reads
-      NotResource = ["arn:${local.p}:cognito-idp:${local.r}:${local.a}:userpool/${try(var.stack_resources.user_pool_id, "")}"]
-    }] : s if var.stack_resources != null],
-  )
+  # Routes, integrations, the stage and the authorizer live under the API's
+  # path; the mapping lives under the domain's. Tag requests name the tagged
+  # resource's ARN, URL encoded, after /tags/.
+  http_api_paths = [
+    "/apis/${local.pinned.http_api_id}",
+    "/apis/${local.pinned.http_api_id}/*",
+    "/domainnames/${local.api_domain_name}",
+    "/domainnames/${local.api_domain_name}/*",
+    "/tags/*apis*${local.pinned.http_api_id}*",
+    "/tags/*domainnames*${local.api_domain_name}",
+  ]
 
-  deny_data_reads_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = concat([
-      {
-        Sid       = "DenyServicesOutsideTheStack"
-        Effect    = "Deny"
-        NotAction = [for service in local.deploy_services : "${service}:*"]
-        Resource  = "*"
-      },
-      {
-        Sid    = "DenyApplicationDataAndSecrets"
-        Effect = "Deny"
-        Action = [
-          "dynamodb:GetItem",
-          "dynamodb:BatchGetItem",
-          "dynamodb:Query",
-          "dynamodb:Scan",
-          "dynamodb:PartiQLSelect",
-          "dynamodb:GetRecords",
-          "s3:GetObject*",
-          "logs:GetLogEvents",
-          "logs:FilterLogEvents",
-          "logs:StartQuery",
-          "logs:GetQueryResults",
-          "logs:GetLogRecord",
-          "logs:StartLiveTail",
-          "cognito-idp:ListUsers",
-          "cognito-idp:ListUsersInGroup",
-          "cognito-idp:AdminGet*",
-          "cognito-idp:AdminList*",
-          # Also outside deploy_services; denied by name as well so adding
-          # either service later cannot expose them.
-          "secretsmanager:GetSecretValue",
-          "secretsmanager:BatchGetSecretValue",
-          "ssm:GetParameter",
-          "ssm:GetParameters",
-          "ssm:GetParametersByPath",
-          "ssm:GetParameterHistory",
-        ]
-        NotResource = [local.state_objects_arn]
-      },
-      {
-        Sid    = "DenyOtherFunctionsConfigurationAndCode"
-        Effect = "Deny"
-        Action = [
-          "lambda:GetFunction",
-          "lambda:GetFunctionConfiguration",
-          "lambda:ListFunctions",
-          "lambda:ListVersionsByFunction",
-          "lambda:GetLayerVersion",
-        ]
-        NotResource = [local.stack_function_arn]
-      },
-      {
-        Sid    = "DenyOtherHostingAppsConfiguration"
-        Effect = "Deny"
-        Action = [
-          "amplify:GetApp",
-          "amplify:ListApps",
-          "amplify:GetBranch",
-          "amplify:ListBranches",
-          "amplify:GetBackendEnvironment",
-          "amplify:ListBackendEnvironments",
-          "amplify:GetJob",
-          "amplify:ListJobs",
-          "amplify:ListArtifacts",
-        ]
-        NotResource = [local.site_app_arn, "${local.site_app_arn}/*"]
-      },
-      {
-        Sid    = "DenyApiKeyValues"
-        Effect = "Deny"
-        Action = "apigateway:GET"
-        Resource = [for path in ["/apikeys", "/apikeys/*", "/usageplans/*/keys", "/usageplans/*/keys/*"] :
-        "arn:${local.p}:apigateway:*::${path}"]
-      },
-      {
-        Sid         = "DenyOtherSubscriptions"
-        Effect      = "Deny"
-        Action      = ["sns:GetSubscriptionAttributes", "sns:ListSubscriptions", "sns:ListSubscriptionsByTopic"]
-        NotResource = [local.stack_topic_arn]
-      },
-    ], local.deny_user_pool_secrets)
+  read_stack_policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = concat(local.read_stack_statements, local.read_pinned_statements)
   })
 
-  # The deploy refuses to run if Bedrock model invocation logging is on
-  # (docs/architecture.md, Security). The action has no resource-level
-  # permissions.
-  read_invocation_logging_statement = {
-    Sid      = "ReadBedrockInvocationLoggingSetting"
-    Effect   = "Allow"
-    Action   = "bedrock:GetModelInvocationLoggingConfiguration"
-    Resource = "*"
-  }
+  # A second line behind the allowlist: if a broader policy is ever attached
+  # to a deploy role, it still cannot read application data, secrets or code.
+  # Terraform reads none of these, except this environment's state objects
+  # and the stack's own function (GetFunction returns its configuration and a
+  # code location).
+  data_plane_reads = [
+    "s3:GetObject*",
+    "dynamodb:GetItem",
+    "dynamodb:BatchGetItem",
+    "dynamodb:Query",
+    "dynamodb:Scan",
+    "dynamodb:PartiQLSelect",
+    "dynamodb:GetRecords",
+    "dynamodb:GetShardIterator",
+    "secretsmanager:GetSecretValue",
+    "secretsmanager:BatchGetSecretValue",
+    "ssm:GetParameter",
+    "ssm:GetParameters",
+    "ssm:GetParametersByPath",
+    "ssm:GetParameterHistory",
+    "kms:Decrypt",
+    "kms:ReEncrypt*",
+    "kms:GenerateDataKey*",
+    "bedrock:Invoke*",
+    "bedrock:Retrieve*",
+    "bedrock:ApplyGuardrail",
+    "bedrock:GetAsyncInvoke",
+    "polly:SynthesizeSpeech",
+    "lambda:InvokeFunction",
+    "lambda:InvokeFunctionUrl",
+    "lambda:GetLayerVersion",
+    "logs:GetLogEvents",
+    "logs:FilterLogEvents",
+    "logs:StartQuery",
+    "logs:GetQueryResults",
+    "logs:GetLogRecord",
+    "logs:StartLiveTail",
+    "logs:Unmask",
+    "cognito-idp:ListUsers",
+    "cognito-idp:ListUsersInGroup",
+    "cognito-idp:AdminGet*",
+    "cognito-idp:AdminList*",
+    "sqs:ReceiveMessage",
+    "kinesis:GetRecords",
+    "athena:GetQueryResults",
+  ]
+  deny_data_plane_reads_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "DenyDataPlaneReads"
+        Effect   = "Deny"
+        Action   = [for a in local.data_plane_reads : a if a != "s3:GetObject*"]
+        Resource = "*"
+      },
+      {
+        Sid         = "DenyObjectReadsOutsideState"
+        Effect      = "Deny"
+        Action      = "s3:GetObject*"
+        NotResource = local.state_objects_arn
+      },
+      {
+        Sid         = "DenyOtherFunctionsCode"
+        Effect      = "Deny"
+        Action      = "lambda:GetFunction"
+        NotResource = local.stack_function_arn
+      },
+    ]
+  })
 
   # AWS evaluates only the aud and sub claims of a GitHub token, so the
   # repository's subject claim template (set once by the owner, see
@@ -281,26 +411,34 @@ resource "aws_iam_role" "apply" {
   })
 }
 
-resource "aws_iam_role_policy_attachment" "plan_read_only" {
-  role       = aws_iam_role.plan.name
-  policy_arn = "arn:${local.p}:iam::aws:policy/ReadOnlyAccess"
+# A managed policy, not inline: IAM caps a role's inline policies at 10,240
+# characters in total and the apply role's own policy is about half of that.
+resource "aws_iam_policy" "read_stack" {
+  name        = "github-${local.name}-read-stack"
+  description = "What Terraform reads to refresh the ${local.name} stack, on its own resources only."
+  policy      = local.read_stack_policy
 }
 
-resource "aws_iam_role_policy_attachment" "apply_read_only" {
+resource "aws_iam_role_policy_attachment" "read_stack_plan" {
+  role       = aws_iam_role.plan.name
+  policy_arn = aws_iam_policy.read_stack.arn
+}
+
+resource "aws_iam_role_policy_attachment" "read_stack_apply" {
   role       = aws_iam_role.apply.name
-  policy_arn = "arn:${local.p}:iam::aws:policy/ReadOnlyAccess"
+  policy_arn = aws_iam_policy.read_stack.arn
 }
 
 resource "aws_iam_role_policy" "deny_data_reads_plan" {
   name   = "deny-data-reads"
   role   = aws_iam_role.plan.id
-  policy = local.deny_data_reads_policy
+  policy = local.deny_data_plane_reads_policy
 }
 
 resource "aws_iam_role_policy" "deny_data_reads_apply" {
   name   = "deny-data-reads"
   role   = aws_iam_role.apply.id
-  policy = local.deny_data_reads_policy
+  policy = local.deny_data_plane_reads_policy
 }
 
 resource "aws_iam_role_policy" "plan" {
@@ -328,7 +466,6 @@ resource "aws_iam_role_policy" "plan" {
         Action   = ["s3:PutObject", "s3:DeleteObject"]
         Resource = local.state_lock_arn
       },
-      local.read_invocation_logging_statement,
     ]
   })
 }
@@ -352,7 +489,6 @@ resource "aws_iam_role_policy" "apply" {
         Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
         Resource = local.state_objects_arn
       },
-      local.read_invocation_logging_statement,
       {
         Sid    = "Table"
         Effect = "Allow"
@@ -493,6 +629,13 @@ resource "aws_iam_role_policy" "apply" {
           }
         }
       },
+      # Terraform waits for a record change to become INSYNC.
+      {
+        Sid      = "ApiDnsChangeStatus"
+        Effect   = "Allow"
+        Action   = "route53:GetChange"
+        Resource = "arn:${local.p}:route53:::change/*"
+      },
       # The stack adopts the existing hosting app and only changes its
       # settings and tags. No CreateApp or DeleteApp: a plan that would
       # replace the app cannot be applied.
@@ -511,10 +654,11 @@ resource "aws_iam_role_policy" "apply" {
         Action   = ["amplify:UpdateBranch", "amplify:TagResource", "amplify:UntagResource"]
         Resource = local.site_branch_arn
       },
+      # The deploy starts the site build and polls it until it publishes.
       {
         Sid      = "HostingRelease"
         Effect   = "Allow"
-        Action   = "amplify:StartJob"
+        Action   = ["amplify:StartJob", "amplify:GetJob"]
         Resource = "${local.site_branch_arn}/jobs/*"
       },
       {
@@ -609,21 +753,12 @@ resource "aws_iam_policy" "apply_stack_resources" {
           var.stack_resources.guardrail_profile_arn,
         ]
       },
-      # Routes, integrations, the stage and the authorizer live under the
-      # API's path; the mapping lives under the domain's. Tag requests name
-      # the tagged resource's ARN, URL encoded, after /tags/.
+      # The API's and its domain's paths (local.http_api_paths).
       {
-        Sid    = "HttpApi"
-        Effect = "Allow"
-        Action = ["apigateway:GET", "apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE"]
-        Resource = [for path in [
-          "/apis/${var.stack_resources.http_api_id}",
-          "/apis/${var.stack_resources.http_api_id}/*",
-          "/domainnames/${local.api_domain_name}",
-          "/domainnames/${local.api_domain_name}/*",
-          "/tags/*apis*${var.stack_resources.http_api_id}*",
-          "/tags/*domainnames*${local.api_domain_name}",
-        ] : "arn:${local.p}:apigateway:${local.r}::${path}"]
+        Sid      = "HttpApi"
+        Effect   = "Allow"
+        Action   = ["apigateway:GET", "apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE"]
+        Resource = [for path in local.http_api_paths : "arn:${local.p}:apigateway:${local.r}::${path}"]
       },
       {
         Sid      = "ApiCertificate"
@@ -640,4 +775,28 @@ resource "aws_iam_role_policy_attachment" "apply_stack_resources" {
 
   role       = aws_iam_role.apply.name
   policy_arn = aws_iam_policy.apply_stack_resources[0].arn
+}
+
+# The deploy roles hold exactly the policies above. Any other managed or
+# inline policy found on them (an AWS managed read policy attached by hand,
+# for example) is removed on the next bootstrap apply, so their reads stay
+# the allowlist in local.read_stack_statements.
+resource "aws_iam_role_policy_attachments_exclusive" "plan" {
+  role_name   = aws_iam_role.plan.name
+  policy_arns = [aws_iam_role_policy_attachment.read_stack_plan.policy_arn]
+}
+
+resource "aws_iam_role_policy_attachments_exclusive" "apply" {
+  role_name   = aws_iam_role.apply.name
+  policy_arns = concat([aws_iam_role_policy_attachment.read_stack_apply.policy_arn], aws_iam_role_policy_attachment.apply_stack_resources[*].policy_arn)
+}
+
+resource "aws_iam_role_policies_exclusive" "plan" {
+  role_name    = aws_iam_role.plan.name
+  policy_names = [aws_iam_role_policy.plan.name, aws_iam_role_policy.deny_data_reads_plan.name]
+}
+
+resource "aws_iam_role_policies_exclusive" "apply" {
+  role_name    = aws_iam_role.apply.name
+  policy_names = [aws_iam_role_policy.apply.name, aws_iam_role_policy.deny_data_reads_apply.name]
 }
