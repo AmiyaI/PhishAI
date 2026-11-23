@@ -1,14 +1,15 @@
 # PhishAI infrastructure
 
-Terraform for the PhishAI backend: the HTTP API, its Lambda function and the
-AWS resources behind it. The site itself stays on the existing Amplify Hosting
-app and is not managed here. Decisions and their reasons are in
+Terraform for PhishAI: the HTTP API, its Lambda function and the AWS resources
+behind it, plus the build settings of the existing Amplify Hosting app that
+serves the site (adopted in place, never recreated; see [Hosting](#hosting)).
+Decisions and their reasons are in
 [`docs/architecture.md`](../docs/architecture.md); the API routes are generated
 from [`api/openapi.yaml`](../api/openapi.yaml).
 
 | Path | What it is |
 |---|---|
-| `infra/` | The stack: DynamoDB, S3 audio cache, Cognito, Bedrock guardrail, Lambda, HTTP API on `api.<domain>`, budget and alarms. |
+| `infra/` | The stack: DynamoDB, S3 audio cache, Cognito, Bedrock guardrail, Lambda, HTTP API on `api.<domain>`, budget and alarms, and the Amplify Hosting app's build settings. |
 | `infra/bootstrap/` | Run once per account by the owner: the state bucket, the GitHub OIDC provider, the deploy roles and the function permissions boundary. |
 | `infra/backend/prod.s3.tfbackend` | Backend settings for the stack (the bucket is passed at init). |
 | `infra/tests/`, `infra/bootstrap/tests/` | `terraform test` suites against a mocked provider. No AWS access needed. |
@@ -23,13 +24,23 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
   the Cognito JWT authorizer except the routes under `/v1/demo/`. The plan
   fails if the contract marks any other operation public (`security: []`), so
   a contract edit can never silently open a route.
+- **Tokens.** The web app sends the Cognito **access** token. Access tokens
+  have no `aud` claim; they carry the app client id in `client_id`. The HTTP
+  API JWT authorizer
+  ["validates `client_id` only if `aud` is not present"](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html),
+  against its audience list, so the audience is exactly the web app client id.
+  The backend reads the `sub` claim.
 - **Rate and spend limits.** Each route has its own throttling bucket (demo
   and signed-in limits are separate variables), the function has reserved
-  concurrency, and the backend enforces per-user and global daily quotas from
-  `USER_DAILY_QUOTA` and `GLOBAL_DAILY_QUOTA`. A monthly AWS Budget emails at
-  50, 80 and 100 percent actual and 100 percent forecast.
+  concurrency, and the backend enforces daily quotas per kind, each with a
+  per-learner and a global counter: `model` (scenario generation and message
+  analysis; `USER_DAILY_QUOTA`, `GLOBAL_DAILY_QUOTA`) and `audio` (speech
+  synthesis that actually runs; `USER_DAILY_AUDIO_QUOTA`,
+  `GLOBAL_DAILY_AUDIO_QUOTA`). A monthly AWS Budget emails at 50, 80 and 100
+  percent actual and 100 percent forecast.
 - **Least privilege.** The function role may touch only this table, the
-  `audio/` prefix of this bucket, this guardrail, the configured global
+  `audio/` prefix of this bucket (listing included, limited to that prefix),
+  this guardrail, the configured global
   inference profile and the foundation model ARNs it routes to (the
   three-statement shape from the
   [Bedrock docs](https://docs.aws.amazon.com/bedrock/latest/userguide/global-cross-region-inference.html)),
@@ -38,7 +49,8 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
   stored AWS keys. The plan role is read-only and trusts only `main`. The
   apply role trusts only the `production` environment, can write only
   resources named for this stack, can only create roles that carry the
-  boundary, and can change only the `api.<domain>` records in the hosted zone.
+  boundary, can change only the `api.<domain>` records in the hosted zone,
+  and can update and tag (never create or delete) the one hosting app.
   Both read through `ReadOnlyAccess` with an explicit deny on application data
   (DynamoDB items, S3 objects, logs, Cognito users) and secrets.
 - **Invocation logging guard.** Pasted analyzer content must never be logged,
@@ -47,10 +59,16 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
 
 ## Function contract with the backend
 
-The deploy builds `backend/dist/lambda.zip` from the `backend/` uv project: the
-locked runtime dependencies as manylinux arm64 wheels for Python 3.14, plus the
-project's own wheel (so `backend/pyproject.toml` must declare a build system).
-The handler is `phishai.handler.lambda_handler`. The function receives:
+The deploy builds `backend/dist/lambda.zip` with the backend's own
+`backend/scripts/build_lambda.sh` (locked, hash-checked dependencies as
+manylinux aarch64 CPython 3.14 wheels plus the `phishai` package, zipped
+reproducibly). There is no seed step: the demo pool ships inside the package
+and is graded in memory. The handler is `phishai.handler.lambda_handler`, the
+runtime `python3.14` on arm64, the timeout 29 seconds (one under the HTTP
+API's 30 second integration limit; the backend keeps each Bedrock or Polly
+call, read timeout plus at most one retry, within 25 seconds).
+
+The function receives exactly these variables:
 
 | Variable | Value |
 |---|---|
@@ -59,13 +77,27 @@ The handler is `phishai.handler.lambda_handler`. The function receives:
 | `MODEL_ID` | Global inference profile id (`model_id`) |
 | `GUARDRAIL_ID`, `GUARDRAIL_VERSION` | Guardrail and its published version |
 | `POLLY_VOICE_ID`, `POLLY_ENGINE` | Polly voice and engine |
-| `USER_DAILY_QUOTA`, `GLOBAL_DAILY_QUOTA` | Paid calls per learner and in total per UTC day |
+| `USER_DAILY_QUOTA`, `GLOBAL_DAILY_QUOTA` | `model` calls per learner and in total per UTC day |
+| `USER_DAILY_AUDIO_QUOTA`, `GLOBAL_DAILY_AUDIO_QUOTA` | `audio` syntheses per learner and in total per UTC day |
 | `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 
-The function may call `dynamodb:GetItem`, `PutItem` and `UpdateItem` (a
-`TransactWriteItems` is authorized per item action), and `s3:GetObject` and
-`PutObject` under `audio/`. Without `s3:ListBucket`, a `HeadObject` on a
-missing key returns 403, not 404.
+Table: keys `pk` and `sk` (strings), TTL on `expiresAt` (epoch seconds).
+Quota counters use the sort key `QUOTA#<kind>#<yyyy-mm-dd>`.
+
+Permissions:
+
+- DynamoDB: exactly `GetItem`, `PutItem` and `UpdateItem` on the table. The
+  attempt transaction (`TransactWriteItems`) is authorized per item action.
+  No `Query`.
+- S3: `GetObject` and `PutObject` on `audio/*`, and `ListBucket` on the bucket
+  with the condition `s3:prefix` like `audio/*`. The backend checks the cache
+  with `HeadObject` and treats only 404 as "not cached"; S3 answers a missing
+  key with 404 only to callers that may list the bucket (403 otherwise).
+- Bedrock: `InvokeModel` on the global inference profile and the two
+  foundation model ARNs it routes to, in the
+  [documented three-statement shape](https://docs.aws.amazon.com/bedrock/latest/userguide/global-cross-region-inference.html),
+  and `ApplyGuardrail` on the guardrail.
+- Polly: `SynthesizeSpeech` (resource `*`; a stock voice has no ARN).
 
 ## Variables
 
@@ -80,20 +112,26 @@ files are git-ignored for the same reason.
 | `region` | `us-east-1` | |
 | `domain_name` | `phishai.co` | Existing public hosted zone; the API is served at `api.<domain_name>`. |
 | `site_origins` | `https://phishai.co`, `https://www.phishai.co`, `http://localhost:5173` | CORS on the API and the audio bucket. Exact origins only. |
-| `model_id` | `global.anthropic.claude-haiku-5-5` | Must be a `global.` inference profile. |
+| `model_id` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | Must be a `global.` inference profile. Claude Haiku 4.5: this account cannot invoke the Claude 5 family, and Haiku 4.5 supports Converse structured output (`outputConfig.textFormat` JSON schema). |
 | `polly_voice_id`, `polly_engine` | `Ruth`, `generative` | |
-| `user_daily_quota` | `30` | Paid calls per learner per day. |
-| `global_daily_quota` | `100` | Paid calls across all learners per day; the ceiling on model and speech spend. |
+| `user_daily_quota` | `20` | `model` calls per learner per day. |
+| `global_daily_quota` | `50` | `model` calls across all learners per day; the ceiling on Bedrock spend. At least `user_daily_quota`. |
+| `user_daily_audio_quota` | `5` | `audio` syntheses per learner per day (a cached clip is free). |
+| `global_daily_audio_quota` | `10` | `audio` syntheses across all learners per day; the ceiling on Polly spend. At least `user_daily_audio_quota`. |
 | `lambda_reserved_concurrency` | `5` | At least 1. |
 | `api_throttling_burst_limit`, `api_throttling_rate_limit` | `10`, `5` | Each signed-in route, and the stage default. |
 | `demo_throttling_burst_limit`, `demo_throttling_rate_limit` | `10`, `5` | Each public demo route. |
 | `monthly_budget_usd` | `10` | Account-wide monthly cost budget. |
 | `log_level`, `log_retention_days` | `INFO`, `30` | |
 | `lambda_zip_path`, `openapi_spec_path` | `../backend/dist/lambda.zip`, `../api/openapi.yaml` | Relative to `infra/`. |
+| `amplify_app_id` | `d1imywqnzklbx7` | Existing hosting app to adopt. `null` plans a new app instead, which the production apply role cannot create. |
+| `amplify_app_name`, `amplify_app_repository` | `PhishAI`, `https://github.com/AmiyaI/PhishAI` | Must equal the live app's values, so adopting it changes nothing else. |
+| `frontend_app_root` | `frontend` | Monorepo app root; must equal `appRoot` in `amplify.yml`. |
 
 Bootstrap takes `github_repository` (required, `owner/name`) and optionally
 `github_deploy_branch` (`main`), `github_environment` (`production`),
-`project`, `environment`, `region` and `domain_name`.
+`project`, `environment`, `region`, `domain_name` and `amplify_app_id`
+(`d1imywqnzklbx7`, the only app the apply role may update).
 
 ## Bootstrap (once, by the owner)
 
@@ -148,8 +186,8 @@ Run workflow) on `main`.
 To run the same thing locally (owner credentials):
 
 ```sh
-# Build backend/dist/lambda.zip exactly as the workflow does (see the
-# "Build dist/lambda.zip" step in .github/workflows/deploy.yml).
+# Build backend/dist/lambda.zip exactly as the workflow does.
+(cd backend && ./scripts/build_lambda.sh)
 cd infra
 export TF_VAR_alert_email='you@example.com'
 terraform init \
@@ -159,12 +197,68 @@ terraform plan -out=tfplan
 terraform apply tfplan
 ```
 
-After the first apply, confirm the SNS subscription email, then point the web
-app at the outputs: `api_url`, `user_pool_id`, `user_pool_client_id`, `region`.
+After the first apply, confirm the SNS subscription email. The apply also
+writes the API and Cognito values into the hosting app's build environment
+(output `site_build_environment`); they take effect on the next Amplify build
+of `main` (push to `main`, or Amplify console, Redeploy this version).
+
+**Upgrading an existing deployment.** Re-apply `infra/bootstrap` (owner
+credentials) before the first deploy of this version: it adds the function
+boundary's `s3:ListBucket` and the apply role's grant on the hosting app.
+Until then the deploy fails closed at the hosting app update, and a missing
+cached clip would read as 403.
+
+After deploying, check that a missing cached clip reads as 404 for the
+function role (the backend fails the request on any other answer): request
+audio for a voice scenario that has not been synthesized yet and confirm a
+200 with an audio URL, not a 500.
+
+## Hosting
+
+The site is served by the existing Amplify Hosting app `d1imywqnzklbx7`
+(`phishai.co` and `www.phishai.co`, branch `main`). `hosting.tf` adopts it with
+an `import` block and manages only:
+
+| Setting | Value |
+|---|---|
+| `AMPLIFY_MONOREPO_APP_ROOT` | `frontend` (equals `appRoot` in `amplify.yml`) |
+| `VITE_API_URL` | `https://api.<domain_name>` (output `api_url`) |
+| `VITE_COGNITO_USER_POOL_ID` | output `user_pool_id` |
+| `VITE_COGNITO_CLIENT_ID` | output `user_pool_client_id` |
+| `VITE_AWS_REGION` | output `region` |
+| Rewrite | source `/<*>`, target `/index.html`, type `404-200` (any path with no file serves the app) |
+| Basic auth, automatic branch creation | off |
+
+The app is never recreated: name and repository are kept, `description` and
+`iam_service_role_arn` stay unset (clearing either is the only change that
+makes the provider replace an Amplify app), `prevent_destroy` fails any plan
+that would destroy it, and the apply role has no `amplify:CreateApp` or
+`amplify:DeleteApp`.
+
+Not managed here, and why:
+
+- **Build spec.** `amplify.yml` at the repository root (monorepo format,
+  `appRoot: frontend`, pnpm, Node 24) overrides the build settings saved on
+  the app. It must reach `main` together with or before this stack, because
+  the monorepo app root variable needs the monorepo build spec.
+- **Security headers.** `customHttp.yml` sets them, including the
+  Content-Security-Policy. Its origins come from this stack: `connect-src`
+  needs `api_url` and `https://cognito-idp.<region>.amazonaws.com`;
+  `media-src` needs `'self'` and the presigned audio host, output
+  `audio_bucket_origin` (regional virtual hosted style, which the backend's S3
+  client must use when presigning).
+- **GitHub connection, the `main` branch and the domain association.** They
+  work today and carry credentials or certificates Terraform does not need.
+
+If the app ever has to be configured by hand (for example while this stack
+cannot be applied), set exactly the values in the table above under Hosting,
+Environment variables (all branches) and Hosting, Rewrites and redirects, then
+redeploy `main`.
 
 ## Checks
 
-CI runs these on every change under `infra/`; run them locally from `infra/`:
+CI runs these on every change under `infra/`; run them locally from `infra/`
+with Terraform 1.17:
 
 ```sh
 terraform fmt -check -recursive
