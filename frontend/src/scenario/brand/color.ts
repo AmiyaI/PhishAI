@@ -40,10 +40,11 @@ export function contrast(a: Hex, b: Hex): number {
 }
 
 /**
- * Text or a glyph drawn on a fill of this colour: black or white, whichever contrasts
- * more. One of the two always reaches at least 4.58:1 (the worst case is a fill whose
- * luminance makes both ratios equal, the square root of 21), so this always meets AA.
+ * Text or a glyph drawn on a fill of this colour: white wherever white reaches AA for
+ * text, as brands set their own buttons (Microsoft's blue, PayPal's navy), and black
+ * otherwise (yellow, lime, pale green). A fill on which white falls short of 4.5:1 has a
+ * luminance above 0.18, so black reaches at least 4.66:1 on it: this always meets AA.
  */
 export function foregroundOn(fill: Hex): Hex {
-  return contrast(fill, BLACK) >= contrast(fill, WHITE) ? BLACK : WHITE
+  return contrast(fill, WHITE) >= TEXT_MINIMUM ? WHITE : BLACK
 }

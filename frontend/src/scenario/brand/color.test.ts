@@ -22,10 +22,13 @@ describe('colour contrast (WCAG 2.2)', () => {
   it('picks black or white on any fill, always at AA for text', () => {
     expect(foregroundOn('#FFCC00')).toBe(BLACK)
     expect(foregroundOn('#002991')).toBe(WHITE)
-    // Every grey from black to white: the worst case is the square root of 21.
+    // White wherever it reaches AA, even when black would contrast slightly more.
+    expect(foregroundOn('#0078D4')).toBe(WHITE)
+    expect(foregroundOn('#FF9900')).toBe(BLACK)
+    // Every grey from black to white.
     for (let level = 0; level < 256; level += 1) {
       const fill: Hex = `#${level.toString(16).padStart(2, '0').repeat(3)}`
-      expect(contrast(fill, foregroundOn(fill))).toBeGreaterThanOrEqual(Math.sqrt(21) - 0.05)
+      expect(contrast(fill, foregroundOn(fill))).toBeGreaterThanOrEqual(4.5)
     }
   })
 })

@@ -2,7 +2,7 @@
 // chosen for contrast: the logo band at the top of an email or page and the round badge
 // are white with the logo in the brand colour when that colour reads on white, and
 // otherwise are filled with the brand colour, with the logo in the computed foreground
-// (black or white); the button is always a brand fill with the computed foreground. None
+// (white or black); the button is always a brand fill with the computed foreground. None
 // is drawn on a PhishAI theme surface, so the result is the same in the light and the
 // dark theme, and every pair meets WCAG AA for every company (palette.test.ts checks all
 // 52 in both themes). A phishing and a legitimate scenario about one company get the same
@@ -28,7 +28,7 @@ const FALLBACK: Hex = '#5F6368'
 export type BrandPalette = {
   /** The brand colour: the button fill, and the logo's colour or ground. */
   brand: Hex
-  /** Text, logos and markers on a brand fill: black or white, whichever contrasts more. */
+  /** Text, logos and markers on a brand fill: white where it reaches AA, else black (color.ts). */
   onBrand: Hex
   /** True when the logo's ground is the brand colour itself, because the colour fails on white. */
   filled: boolean
