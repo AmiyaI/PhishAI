@@ -311,7 +311,7 @@ def _header_findings(headers: HeaderReport) -> Iterator[AnalysisIndicator]:
     yield from _first(_spoofing(headers))
     if headers.from_fields > 1:
         yield from _finding(_I.SENDER_MISMATCH, "more than one From header", Level.MEDIUM)
-    elif len(headers.from_mailboxes) > 1:
+    if headers.several_in_one_from:
         yield from _finding(_I.SENDER_MISMATCH, "more than one address in From", Level.MEDIUM)
     for name in headers.unreadable:
         yield from _finding(_I.SENDER_MISMATCH, f"unreadable {name}", Level.MEDIUM)

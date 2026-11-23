@@ -9,7 +9,12 @@ import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
 
-from phishai.domain.analyzer.urls import MAX_URL_LENGTH, parse_url
+from phishai.domain.analyzer.urls import (
+    MAX_URL_LENGTH,
+    RESERVED_TLDS,
+    has_known_public_suffix,
+    parse_url,
+)
 from phishai.domain.models import DomainModel
 
 MAX_LINKS = 50
@@ -66,9 +71,17 @@ class _AnchorParser(HTMLParser):
 
 
 def _domain_of_text(text: str) -> str | None:
-    """The registrable domain of the first domain the label shows."""
-    match = _DOMAIN_IN_TEXT.search(text)
-    return parse_url(match.group(0)).registrable_domain if match else None
+    """The registrable domain of the first domain the label shows.
+
+    A word only reads as a domain when it ends in a public suffix or a reserved name
+    (RFC 2606), so a file name such as contract-v3.pdf is not taken for one.
+    """
+    for match in _DOMAIN_IN_TEXT.finditer(text):
+        report = parse_url(match.group(0))
+        host = report.host or ""
+        if has_known_public_suffix(host) or host.rpartition(".")[2] in RESERVED_TLDS:
+            return report.registrable_domain
+    return None
 
 
 def scan_links(content: str) -> LinkScan:

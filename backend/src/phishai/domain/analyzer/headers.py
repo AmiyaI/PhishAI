@@ -98,6 +98,7 @@ class HeaderReport(DomainModel):
     # the first MAX_MAILBOXES.
     from_mailboxes: tuple[Mailbox, ...] = ()
     from_fields: int = 0
+    several_in_one_from: bool = False  # one From field holds more than one mailbox
     reply_to: tuple[Mailbox, ...] = ()
     sender: tuple[Mailbox, ...] = ()
     return_path: tuple[Mailbox, ...] = ()
@@ -120,7 +121,7 @@ class HeaderReport(DomainModel):
     @property
     def multiple_from(self) -> bool:
         """More than one From field (RFC 5322 allows one) or more than one mailbox in it."""
-        return self.from_fields > 1 or len(self.from_mailboxes) > 1
+        return self.from_fields > 1 or self.several_in_one_from
 
     @property
     def assembled(self) -> bool:
@@ -400,6 +401,7 @@ def parse_email_headers(content: str) -> HeaderReport:
     fields: dict[str, list[Mailbox]] = {h.lower(): [] for h in ADDRESS_HEADERS}
     counts: dict[str, int] = dict.fromkeys(fields, 0)
     unreadable: list[str] = []
+    several_in_one_from = False
     authentication: list[AuthenticationHeader] = []
     arc = 0
     for name, value in raw:
@@ -408,6 +410,7 @@ def parse_email_headers(content: str) -> HeaderReport:
             counts[key] += 1
             mailboxes, readable = parse_address_field(name, value)
             fields[key].extend(mailboxes)
+            several_in_one_from = several_in_one_from or (key == "from" and len(mailboxes) > 1)
             if not readable:
                 unreadable.append(name)
         elif key == _AUTH_HEADER and len(authentication) < MAX_AUTH_HEADERS:
@@ -418,6 +421,7 @@ def parse_email_headers(content: str) -> HeaderReport:
         headers_found=True,
         from_mailboxes=tuple(fields["from"]),
         from_fields=counts["from"],
+        several_in_one_from=several_in_one_from,
         reply_to=tuple(fields["reply-to"]),
         sender=tuple(fields["sender"]),
         return_path=tuple(fields["return-path"]),

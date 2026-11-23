@@ -54,7 +54,8 @@ def held_out(script: ModuleType) -> tuple[Any, ...]:
 
 
 def _reserved(domain: str) -> bool:
-    return domain.endswith(RESERVED) or domain in RESERVED_DOMAINS
+    """A reserved name (RFC 2606) or any host under one, such as lists.example.org."""
+    return domain.endswith(RESERVED) or registrable_domain(domain) in RESERVED_DOMAINS
 
 
 def _hosts(content: str) -> list[str]:

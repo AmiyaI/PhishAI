@@ -193,3 +193,18 @@ def test_a_markdown_label_and_its_target_are_two_urls() -> None:
         "https://www.paypal.com/signin",
         "https://paypal-secure-login.example/x",
     ]
+
+
+@pytest.mark.parametrize(
+    ("label", "mismatch"),
+    [
+        ("contract-draft-v3.pdf", False),  # a file name, not a domain
+        ("report.final.docx", False),
+        ("www.paypal.com", True),
+        ("paypal.com/signin", True),
+        ("login.fernhill.example", True),  # a reserved name reads as a domain
+    ],
+)
+def test_a_label_reads_as_a_domain_only_with_a_known_suffix(label: str, mismatch: bool) -> None:
+    [link] = compare_link_text(f"[{label}](https://www.dropbox.com/scl/fi/x/file?dl=0)")
+    assert link.mismatch is mismatch
