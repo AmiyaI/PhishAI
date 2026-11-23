@@ -4,6 +4,7 @@ from collections import Counter
 import pytest
 
 from phishai.domain.demo import load_demo_pool
+from phishai.domain.generation import GeneratedScenario, GenerationPlan, build_scenario
 from phishai.domain.models import Scenario, ScenarioType, Verdict, VoiceContent
 
 POOL = load_demo_pool()
@@ -82,3 +83,12 @@ def test_phone_numbers_use_the_fictional_555_01xx_range() -> None:
     numbers = re.findall(r"555-\d{4}", " ".join(_all_text(s) for s in POOL))
     assert numbers
     assert all(re.fullmatch(r"555-01\d\d", n) for n in numbers)
+
+
+@pytest.mark.parametrize("scenario", POOL, ids=lambda s: s.id)
+def test_demo_content_passes_the_generated_content_safety_checks(scenario: Scenario) -> None:
+    generated = GeneratedScenario(
+        content=scenario.content, red_flags=scenario.red_flags, explanation=scenario.explanation
+    )
+    plan = GenerationPlan(scenario.type, scenario.difficulty, scenario.answer, ())
+    assert build_scenario(generated, plan, scenario.id) == scenario

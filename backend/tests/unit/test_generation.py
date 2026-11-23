@@ -151,12 +151,24 @@ def test_build_scenario_rejects_red_flags_on_legitimate_plan() -> None:
         {"linkUrl": "https://northwind-hr.com/deposit"},
         {"fromAddress": "payroll@realbank.com"},
         {"body": "Your salary will be held unless you confirm your bank login at www.bank.co"},
+        {"body": "Your salary will be held unless you confirm your bank login at bank.com/x"},
+        {"body": "Your salary will be held unless you confirm your bank login at bank.com."},
     ],
 )
 def test_build_scenario_rejects_real_domains(field_value: dict[str, str]) -> None:
     content = {**PHISHING_EMAIL["content"], **field_value}  # type: ignore[dict-item]
     with pytest.raises(ValueError, match="reserved"):
         build_scenario(_generated(content=content), PLAN, "id-12345678")
+
+
+def test_file_names_and_abbreviations_are_not_mistaken_for_domains() -> None:
+    body = (
+        "Your salary will be held unless you confirm your bank login. "
+        "See Q3-budget-final.xlsx and v2.0 notes, e.g. from the U.S. office at 9 a.m. "
+        "Ask dave.bunson.support@mailbox.test."
+    )
+    content = {**PHISHING_EMAIL["content"], "body": body}  # type: ignore[dict-item]
+    assert build_scenario(_generated(content=content), PLAN, "id-12345678")
 
 
 def test_build_scenario_accepts_example_com_family() -> None:

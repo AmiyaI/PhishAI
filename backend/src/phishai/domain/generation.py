@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from random import Random
 from typing import Any
 
-from phishai.domain.analyzer.urls import extract_urls, parse_url
+from phishai.domain.analyzer.urls import extract_urls, has_known_public_suffix, parse_url
 from phishai.domain.models import (
     MAX_TRANSCRIPT_CHARS,
     Content,
@@ -224,7 +224,9 @@ class GeneratedScenario(DomainModel):
     explanation: Text
 
 
-_EMAIL_HOST = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
+_EMAIL = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
+# Domain-like tokens anywhere in the text, including bare ones such as "bank.com/login".
+_BARE_HOST = re.compile(r"(?<![\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,63}(?![\w-])", re.IGNORECASE)
 _PHONE = re.compile(
     r"(?<![\w-])(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\d{3}[\s.-])?(\d{3})[\s.-](\d{4})(?![\w-])"
 )
@@ -258,7 +260,11 @@ def _raw_text(content: EmailContent | VoiceContent | WebContent) -> str:
 def _check_safe_content(content: EmailContent | VoiceContent | WebContent) -> None:
     text = _raw_text(content)
     urls = extract_urls(text) + ([content.url] if isinstance(content, WebContent) else [])
-    hosts = [h for u in urls if (h := parse_url(u).host)] + _EMAIL_HOST.findall(text)
+    hosts = [h for u in urls if (h := parse_url(u).host)] + _EMAIL.findall(text)
+    # Bare tokens only count when their suffix is a real TLD, so "report.xlsx" is not a host.
+    # Addresses are removed first so a local part such as "help.support" is not read as one.
+    bare = _BARE_HOST.findall(_EMAIL.sub(" ", text))
+    hosts += [h for h in bare if has_known_public_suffix(h)]
     if any(not _is_reserved_host(h) for h in hosts):
         raise ValueError("generated content uses a domain outside the reserved names")
     for exchange, line in _PHONE.findall(text):

@@ -110,6 +110,11 @@ def registrable_domain(host: str) -> str | None:
     return suffix if isinstance(suffix, str) else None
 
 
+def has_known_public_suffix(host: str) -> bool:
+    """True when the host ends in a suffix on the Public Suffix List, such as com or co.uk."""
+    return _psl().publicsuffix(host.lower().rstrip("."), accept_unknown=False) is not None
+
+
 def _is_ip_literal(host: str) -> bool:
     try:
         ipaddress.ip_address(host)
