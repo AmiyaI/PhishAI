@@ -9,12 +9,20 @@ import pytest
 from botocore.config import Config
 from botocore.exceptions import ReadTimeoutError
 
+from phishai.adapters.bedrock import BedrockScenarioGenerator
+from phishai.settings import Settings
 from phishai.wiring import (
     AWS_CONFIG,
+    REGENERATION_CONFIG,
+    REGENERATION_LATEST_START_SECONDS,
+    REGENERATION_MAX_ATTEMPTS,
+    REGENERATION_WORST_CASE_SECONDS,
     S3_CONFIG,
     UPSTREAM_BUDGET_SECONDS,
     UPSTREAM_CONFIG,
+    build_service,
 )
+from tests.unit.test_settings import VALID
 
 LAMBDA_TIMEOUT_SECONDS = 29
 
@@ -84,3 +92,51 @@ def test_a_paid_call_whose_answer_timed_out_is_not_sent_again(
     with pytest.raises(ReadTimeoutError):
         call()
     assert len(attempts) == 1
+
+
+def test_a_regeneration_after_the_first_call_still_ends_inside_the_budget() -> None:
+    """Generation may call the model twice; together the calls fit the same budget.
+
+    The first call alone has the upstream worst case. The regeneration makes one attempt,
+    so its worst case is one connect plus one read timeout, and it only starts while that
+    still fits: latest start + its worst case = the budget.
+    """
+    per_attempt = _option(REGENERATION_CONFIG, "connect_timeout") + _option(
+        REGENERATION_CONFIG, "read_timeout"
+    )
+    retries = _option(REGENERATION_CONFIG, "retries")
+    assert retries == {"mode": "standard", "total_max_attempts": 1}
+    assert REGENERATION_WORST_CASE_SECONDS == per_attempt * retries["total_max_attempts"] == 12
+    assert REGENERATION_LATEST_START_SECONDS == 13
+    total = REGENERATION_LATEST_START_SECONDS + REGENERATION_WORST_CASE_SECONDS
+    assert total == UPSTREAM_BUDGET_SECONDS < LAMBDA_TIMEOUT_SECONDS
+
+
+def test_a_client_built_from_the_regeneration_config_makes_one_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    delays: list[float] = []
+    monkeypatch.setattr(time, "sleep", delays.append)
+    client = boto3.client("bedrock-runtime", region_name="us-east-1", config=REGENERATION_CONFIG)
+    attempts: list[int] = []
+
+    def time_out(**_: Any) -> None:
+        attempts.append(1)
+        raise ReadTimeoutError(endpoint_url="https://bedrock-runtime.us-east-1.amazonaws.com")
+
+    client.meta.events.register("before-send.bedrock-runtime.Converse", time_out)
+    with pytest.raises(ReadTimeoutError):
+        client.converse(modelId="m", messages=[{"role": "user", "content": [{"text": "x"}]}])
+    assert len(attempts) == REGENERATION_MAX_ATTEMPTS == 1
+    assert delays == []
+
+
+def test_the_service_regenerates_through_the_single_attempt_client() -> None:
+    generator = build_service(Settings.from_env(VALID))._generator
+    assert isinstance(generator, BedrockScenarioGenerator)
+    regeneration = generator._regeneration
+    assert regeneration is not None
+    assert regeneration.latest_start_seconds == REGENERATION_LATEST_START_SECONDS
+    for model in (generator._model, regeneration.model):
+        retries = _option(model._client.meta.config, "retries")
+        assert retries == {"mode": "standard", "total_max_attempts": 1}

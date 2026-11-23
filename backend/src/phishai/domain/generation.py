@@ -1,4 +1,13 @@
-"""Planning, prompting and validating generated training scenarios. Pure logic."""
+"""Planning, prompting and validating generated training scenarios. Pure logic.
+
+The plan, not the model, decides what a scenario is: the channel, the difficulty, the
+answer, the indicators it trains, the real company it is about, the story, and for
+phishing the attacker's exact sender domain and link host (phishai.domain.lookalikes).
+The model writes the message. Validation then holds the output to the plan: the planned
+company is the one named, a legitimate message uses only that company's true domains, a
+phishing one uses exactly the planned attacker hosts and nothing else, and every red flag
+quotes the content.
+"""
 
 import ipaddress
 import re
@@ -6,12 +15,21 @@ import string
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from random import Random
 from typing import Any
 
-from phishai.domain.analyzer.urls import extract_urls, has_known_public_suffix, parse_url
+from pydantic import ValidationError, model_validator
+
+from phishai.domain.analyzer.urls import (
+    UrlReport,
+    extract_urls,
+    has_known_public_suffix,
+    parse_url,
+)
+from phishai.domain.lookalikes import Lookalike, Technique, draw_lookalike
 from phishai.domain.models import (
+    CONTENT_MODELS,
     MAX_TRANSCRIPT_CHARS,
     Content,
     DomainModel,
@@ -19,11 +37,20 @@ from phishai.domain.models import (
     IndicatorCategory,
     RedFlag,
     Scenario,
+    ScenarioOrganization,
     ScenarioType,
     Text,
     Verdict,
     VoiceContent,
     WebContent,
+    evidence_in_content,
+)
+from phishai.domain.organizations import ORGANIZATIONS, Organization
+from phishai.domain.pretexts import (
+    FICTIONAL_LINES,
+    Identities,
+    draw_identities,
+    pretexts_for,
 )
 from phishai.domain.profile import IndicatorStats, LearnerProfile
 
@@ -70,26 +97,50 @@ DIFFICULTY_GUIDE: Mapping[int, str] = {
     5: "expert: nearly flawless, the only tell is a detail such as a registrable domain",
 }
 
+# The content fields a red flag may quote, per channel, as the model sees them.
+EVIDENCE_FIELDS: Mapping[ScenarioType, str] = {
+    ScenarioType.EMAIL: "fromName, fromAddress, subject, body, linkText or linkUrl",
+    ScenarioType.VOICE: "callerId, claimedIdentity or transcript",
+    ScenarioType.WEB: "url, pageTitle, brandName, one entry of formFields, submitLabel or notice",
+}
+# The field that says who the message is from: it must name the planned company.
+_IDENTITY_FIELD: Mapping[ScenarioType, str] = {
+    ScenarioType.EMAIL: "fromName",
+    ScenarioType.VOICE: "claimedIdentity",
+    ScenarioType.WEB: "brandName",
+}
+
 GENERATION_SYSTEM_PROMPT = f"""\
 You write realistic scenarios for PhishAI, a phishing awareness training \
 product. Every scenario is used only for training inside the product, which \
-cannot send email, place calls or host pages.
+cannot send email, place calls or host pages, and shows every link as plain text \
+that cannot be clicked.
 
 Hard rules:
-- Use only invented organizations, brands and people. Never name or imitate a \
-real company, product, government agency or public figure, and never use a \
-lookalike of a real brand.
-- Every domain, URL and email address must use a reserved name: example.com, \
-example.net, example.org, or a name ending in .example or .test. Lookalike \
-domains are built from your invented brands, for example northwind.example \
-and northw1nd-secure.test. URLs use http or https only.
-- Phone numbers use the fictional range 555-0100 to 555-0199, for example \
-(312) 555-0142.
+- Each scenario is about the real company named in the request. Use its name \
+exactly as given. Name no other company.
+- A legitimate scenario uses only the company's true domains given in the request, \
+or subdomains of them, for every email address, link and website it mentions.
+- A phishing scenario uses exactly the attacker's sender address and lookalike host \
+given in the request, character for character, for every email address, link and website, \
+and names no other domain or IP address. It never writes the company's true domains \
+on their own.
+- URLs are plain http or https URLs: no user name or @ before the host, no \
+backslashes, no percent escapes or spaces in the host.
+- An IP address appears only when the request gives one, and is always from \
+192.0.2.0/24, 198.51.100.0/24 or 203.0.113.0/24.
+- Every phone number is a US number in the fictional range 555-0100 to 555-0199 with \
+a geographic area code, written like (312) 555-0142, so no learner can reach a real \
+line: no toll-free, short or international numbers. Order, case, account and \
+tracking numbers contain letters (such as A7Q-4471) so they never look like phone \
+numbers.
+- Dates fit the date given in the request.
 - No malware, working exploit, real payment details or instructions for \
 committing fraud. Write the message a learner would receive, nothing more.
 - Content is plain text. Do not use HTML or Markdown.
-- Each red flag's evidence must be copied exactly, character for character, \
-from the scenario content, and must be the shortest phrase that shows it.
+- Each red flag's evidence is copied exactly, character for character, from one \
+content field: the shortest phrase that shows the warning sign. Quote, never \
+describe or summarize, and do not shorten with an ellipsis.
 - The explanation teaches the learner in two to four plain sentences why the \
 scenario is phishing or legitimate and what to check next time.
 - Voice transcripts are what the caller says, under {MAX_TRANSCRIPT_CHARS - 300} characters.
@@ -102,6 +153,11 @@ class GenerationPlan:
     difficulty: int
     verdict: Verdict
     targets: tuple[IndicatorCategory, ...]
+    organization: Organization
+    pretext: str
+    identities: Identities
+    lookalike: Lookalike | None  # the attacker's exact hosts; phishing only
+    today: date  # the learner's today, so the message's dates are current
 
 
 def target_indicators(
@@ -122,37 +178,155 @@ def target_indicators(
     return tuple(sorted(candidates, key=rank)[:TARGET_COUNT])
 
 
-def plan_generation(
-    profile: LearnerProfile, scenario_type: ScenarioType, rng: Random
+def make_plan(
+    scenario_type: ScenarioType,
+    difficulty: int,
+    verdict: Verdict,
+    targets: tuple[IndicatorCategory, ...],
+    rng: Random,
+    *,
+    today: date,
 ) -> GenerationPlan:
-    verdict = Verdict.PHISHING if rng.random() < PHISHING_SHARE else Verdict.LEGITIMATE
+    """Pick the company, story, attacker hosts and identities with the given RNG."""
+    organization = rng.choice(ORGANIZATIONS)
+    pretext = rng.choice(pretexts_for(organization.sector, scenario_type, verdict, targets))
+    lookalike = (
+        draw_lookalike(organization, scenario_type, rng) if verdict is Verdict.PHISHING else None
+    )
     return GenerationPlan(
         scenario_type=scenario_type,
-        difficulty=profile.by_type[scenario_type].difficulty,
+        difficulty=difficulty,
         verdict=verdict,
-        targets=target_indicators(profile, scenario_type),
+        targets=targets,
+        organization=organization,
+        pretext=pretext.story,
+        identities=draw_identities(verdict, rng),
+        lookalike=lookalike,
+        today=today,
     )
 
 
+def plan_generation(
+    profile: LearnerProfile, scenario_type: ScenarioType, rng: Random, *, today: date
+) -> GenerationPlan:
+    verdict = Verdict.PHISHING if rng.random() < PHISHING_SHARE else Verdict.LEGITIMATE
+    return make_plan(
+        scenario_type,
+        profile.by_type[scenario_type].difficulty,
+        verdict,
+        target_indicators(profile, scenario_type),
+        rng,
+        today=today,
+    )
+
+
+def _attacker(plan: GenerationPlan) -> Lookalike:
+    if plan.lookalike is None:
+        raise ValueError("a phishing plan needs the attacker's hosts")
+    return plan.lookalike
+
+
+def _sender(plan: GenerationPlan) -> str:
+    """The exact fromAddress the plan asks for."""
+    local = plan.identities.sender_local_part
+    if plan.verdict is Verdict.PHISHING:
+        return f"{local}@{_attacker(plan).sender_domain}"
+    return f"{local}@{plan.organization.primary_domain}"
+
+
+def _link_example(lookalike: Lookalike, plan: GenerationPlan) -> str:
+    host, token = lookalike.link_host, plan.organization.brand_token
+    match lookalike.technique:
+        case Technique.PATH:
+            return f"https://{host}/{token}/signin"
+        case Technique.IP_ADDRESS:
+            return f"http://{host}/{token}/verify"
+        case _:
+            return f"https://{host}/signin"
+
+
+def _channel_lines(plan: GenerationPlan) -> list[str]:
+    org, ids = plan.organization, plan.identities
+    attacker = plan.lookalike
+    match plan.scenario_type:
+        case ScenarioType.EMAIL:
+            link = (
+                f"linkUrl is on exactly the host {attacker.link_host}, such as "
+                f"{_link_example(attacker, plan)}."
+                if attacker
+                else f"linkUrl is on {org.primary_domain} or a subdomain of it."
+            )
+            return [
+                f"fromName names {org.name}. fromAddress is exactly {_sender(plan)}. "
+                f"Sign as {ids.agent_name} if the email is signed.",
+                f"Put the single link, if any, in linkText and linkUrl. {link}",
+            ]
+        case ScenarioType.VOICE:
+            site = (
+                f"If the caller names a website, it is exactly {attacker.link_host}"
+                if attacker
+                else f"If the caller names a website, it is {org.primary_domain}"
+            )
+            return [
+                f"callerId is {ids.caller_id}. claimedIdentity names {org.name}. The caller "
+                f"is {ids.agent_name} and speaks to {ids.learner_name}.",
+                f"{site}, written as text (name.com), never spelled out.",
+            ]
+        case ScenarioType.WEB:
+            where = (
+                f"is on exactly the host {attacker.link_host}, such as "
+                f"{_link_example(attacker, plan)}"
+                if attacker
+                else f"is on {org.primary_domain}"
+            )
+            return [
+                f"brandName is {org.name}. The address bar URL {where}.",
+                "formFields are the labels of the input fields, such as Email or Password.",
+            ]
+
+
 def build_generation_prompt(plan: GenerationPlan) -> str:
+    org = plan.organization
     targets = ", ".join(t.value for t in plan.targets)
+    true_domains = ", ".join(org.domains)
+    today = plan.today
     lines = [
+        f"Today is {today:%A} {today.day} {today:%B %Y}.",
         f"Channel: {plan.scenario_type.value}.",
         f"Difficulty: {plan.difficulty} of 5, {DIFFICULTY_GUIDE[plan.difficulty]}.",
+        f"Company: {org.name}. Its true domains: {true_domains}.",
+        f"Story: {plan.pretext}.",
+        f"The learner's first name is {plan.identities.learner_name}.",
         f"Answer: this scenario must be {plan.verdict.value}.",
     ]
     if plan.verdict is Verdict.PHISHING:
+        attacker = _attacker(plan)
         lines += [
+            f"An attacker impersonates {org.name}. The attacker's hosts: "
+            f"{attacker.description}. Write them exactly as given here, with nothing "
+            "added or changed, and no other domain, address or IP address. Never write "
+            f"{' or '.join(org.domains)} on its own.",
             f"Build it around these indicators the learner often misses: {targets}.",
             "List every warning sign in redFlags, using the indicator categories.",
         ]
     else:
         lines += [
-            "Make it a genuine, safe message from the invented organization's real domain.",
+            f"This is a genuine, safe message from {org.name}. Every email address, link and "
+            f"website in it is on {true_domains} or a subdomain of them, and no other domain.",
             f"It may superficially resemble these indicators without being one: {targets}.",
             "redFlags must be an empty array.",
         ]
+    lines += _channel_lines(plan)
+    lines.append(f"Red flag evidence is copied from one of: {EVIDENCE_FIELDS[plan.scenario_type]}.")
     return "\n".join(lines)
+
+
+def correction_prompt(error: GenerationRejectedError) -> str:
+    """The follow-up turn sent with the rejected output, asking for one corrected version."""
+    return (
+        f"That scenario was rejected: {error}. Write the whole scenario again for the same "
+        "request, fixing this while following every rule. Reply with JSON only."
+    )
 
 
 def _string(description: str | None = None) -> dict[str, Any]:
@@ -173,12 +347,12 @@ def _content_schema(scenario_type: ScenarioType) -> dict[str, Any]:
         case ScenarioType.EMAIL:
             return _object(
                 {
-                    "fromName": _string(),
+                    "fromName": _string("Display name. Names the company."),
                     "fromAddress": _string(),
                     "subject": _string(),
                     "body": _string("Plain text body."),
                     "linkText": _string("Text of the single link, if the email has one."),
-                    "linkUrl": _string("Real target of that link."),
+                    "linkUrl": _string("Real target of that link: a full http or https URL."),
                 },
                 optional=("linkText", "linkUrl"),
             )
@@ -186,17 +360,20 @@ def _content_schema(scenario_type: ScenarioType) -> dict[str, Any]:
             return _object(
                 {
                     "callerId": _string("What the phone displays."),
-                    "claimedIdentity": _string("Who the caller says they are."),
+                    "claimedIdentity": _string("Who the caller says they are. Names the company."),
                     "transcript": _string("Only the caller's words."),
                 }
             )
         case ScenarioType.WEB:
             return _object(
                 {
-                    "url": _string("Full URL in the address bar."),
+                    "url": _string("Full http or https URL in the address bar."),
                     "pageTitle": _string(),
-                    "brandName": _string(),
-                    "formFields": {"type": "array", "items": _string()},
+                    "brandName": _string("The company name shown on the page."),
+                    "formFields": {
+                        "type": "array",
+                        "items": _string("The label of one input field, such as Password."),
+                    },
                     "submitLabel": _string(),
                     "notice": _string("Banner text shown above the form, if any."),
                 },
@@ -209,7 +386,10 @@ def generation_schema(scenario_type: ScenarioType) -> dict[str, Any]:
     red_flag = _object(
         {
             "category": {"type": "string", "enum": [c.value for c in IndicatorCategory]},
-            "evidence": _string("Exact text copied from the content."),
+            "evidence": _string(
+                "Text copied exactly from one content field "
+                f"({EVIDENCE_FIELDS[scenario_type]}). A quote, never a description."
+            ),
         }
     )
     return _object(
@@ -228,8 +408,43 @@ class GeneratedScenario(DomainModel):
     red_flags: tuple[RedFlag, ...]
     explanation: Text
 
+    @model_validator(mode="before")
+    @classmethod
+    def _absent_optional_fields(cls, data: Any) -> Any:
+        """An optional field sent as an empty string means the field is absent.
+
+        The schema cannot require optional strings to be non-empty, and the model sometimes
+        writes "notice": "" for a page without a banner. Required fields are untouched,
+        so an empty subject or body is still rejected.
+        """
+        content = data.get("content") if isinstance(data, dict) else None
+        if not isinstance(content, dict):
+            return data
+        kept = {
+            k: v
+            for k, v in content.items()
+            if not (k in _OPTIONAL_CONTENT_FIELDS and isinstance(v, str) and not v.strip())
+        }
+        return {**data, "content": kept}
+
+
+_OPTIONAL_CONTENT_FIELDS = frozenset({"linkText", "linkUrl", "notice"})
+
+
+class GenerationRejectedError(ValueError):
+    """Model output that must not be shown to a learner.
+
+    `code` is a fixed identifier, safe to log. The message says what is wrong in terms
+    the model can act on; it quotes only generated text and the plan, never user input.
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
 
 _EMAIL = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
+_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # Domain-like tokens anywhere in the text, including bare ones such as "bank.com/login".
 # Labels are Unicode word characters, so IDN names (such as "paypal.com" spelled with
 # Cyrillic lookalike letters) are read whole; the last label is letters in any script,
@@ -243,24 +458,47 @@ _BARE_IPV6 = re.compile(r"(?<![\w:.])[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?![\w:
 # Besides ".", IDNA (UTS 46) separates labels with these; NFKC folds the last two to the
 # first or to ".", and the first is mapped here.
 _LABEL_SEPARATORS = str.maketrans(dict.fromkeys("\u3002\uff0e\uff61", "."))
-_PHONE = re.compile(
-    r"(?<![\w-])(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\d{3}[\s.-])?(\d{3})[\s.-](\d{4})(?![\w-])"
+# Phone numbers as people write them. Not after a word character, "#", a currency sign
+# or another digit group, and not before one, so order and card numbers, amounts, dates
+# and ZIP+4 codes are not read as phones.
+_NOT_AFTER = r"(?<![\w#$\u20ac\u00a3.,/:+-])(?<!\d[\s.-])"
+_NOT_BEFORE = r"(?![\w/-]|[.,:]\d|[\s.-]\d)"
+# A US number of 10 digits, optionally after 1 or +1, with or without separators:
+# (312) 555-0142, 312.555.0142, +1 312 555 0142, 13125550142.
+_US_PHONE = re.compile(
+    _NOT_AFTER + r"(?:\+\s?1|1)?[\s.-]?\(?[2-9]\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{4}" + _NOT_BEFORE
 )
+# A local number without an area code: 555-0142.
+_LOCAL_PHONE = re.compile(_NOT_AFTER + r"\d{3}[\s.-]\d{4}" + _NOT_BEFORE)
+# Anything after a "+": an international number, which can never be a fictional US one.
+_INTERNATIONAL_PHONE = re.compile(r"(?<![\w+])\+\s?\d[\d\s().-]{5,}\d")
+_US_DIGITS = 10
+# Toll-free area codes. 555 numbers in them are real, assignable lines.
+_TOLL_FREE = frozenset({"800", "833", "844", "855", "866", "877", "888"})
+_SPOKEN_DOMAIN = re.compile(r"\b[\w-]+\s+dot\s+([a-z]{2,24})\b", re.IGNORECASE)
+# Endings that, said after "dot", make a domain; any two letter country code counts too.
+_SPOKEN_ENDINGS = frozenset(
+    {"com", "net", "org", "co", "us", "app", "info", "io", "tv", "biz", "xyz", "gov", "edu"}
+    | {"online", "site", "live", "top", "support", "help", "shop", "store", "link"}
+)
+_TWO_LETTERS = 2
 # Any "scheme://" in the text; only http and https may appear.
 _ANY_SCHEME = re.compile(r"\b([a-z][a-z0-9+.-]*)://", re.IGNORECASE)
 _WEB_SCHEMES = frozenset({"http", "https"})
-# docs/architecture.md, Security: the only hosts generated content may name.
-_RESERVED_DOMAINS = ("example.com", "example.net", "example.org")
-_RESERVED_TLDS = ("example", "test", "invalid")
-_FICTIONAL_LINES = range(100, 200)
+# RFC 5737 and RFC 3849: addresses reserved for documentation, which route nowhere.
+_DOCUMENTATION_NETWORKS = tuple(
+    ipaddress.ip_network(n)
+    for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")
+)
+# Control and invisible format characters, which can hide or split a name ("paypal" with
+# a zero width space before ".com" reads as paypal.com). Line breaks and tabs are text.
+_HIDDEN = frozenset({"Cc", "Cf"})
+_TEXT_CONTROLS = frozenset("\n\r\t")
 
 
-def _is_reserved_host(host: str) -> bool:
-    """True for names under a reserved domain or TLD. IP literals are never reserved names."""
-    host = host.lower().rstrip(".")
-    if host.rpartition(".")[2] in _RESERVED_TLDS:
-        return True
-    return any(host == d or host.endswith(f".{d}") for d in _RESERVED_DOMAINS)
+def _field_values(content: Content) -> list[str]:
+    values = content.model_dump().values()
+    return [w for v in values if v for w in (v if isinstance(v, tuple) else (str(v),))]
 
 
 def _checked_text(content: Content) -> str:
@@ -270,8 +508,10 @@ def _checked_text(content: Content) -> str:
     label separator becomes ".", so "paypal\u3002com" is checked as "paypal.com". Only the
     checks use this text; the stored content is unchanged.
     """
-    values = content.model_dump().values()
-    text = "\n".join(" ".join(v) if isinstance(v, tuple) else str(v) for v in values if v)
+    return _fold("\n".join(_field_values(content)))
+
+
+def _fold(text: str) -> str:
     return unicodedata.normalize("NFKC", text).translate(_LABEL_SEPARATORS)
 
 
@@ -289,6 +529,14 @@ def _bare_ip_addresses(text: str) -> list[str]:
     return addresses
 
 
+def _is_documentation_address(literal: str) -> bool:
+    try:
+        address = ipaddress.ip_address(literal.strip("[]"))
+    except ValueError:
+        return False
+    return any(address in network for network in _DOCUMENTATION_NETWORKS)
+
+
 def _absolute_urls(content: Content) -> list[str]:
     """The fields that hold a URL on their own. Each must be a complete http(s) URL."""
     match content:
@@ -300,49 +548,250 @@ def _absolute_urls(content: Content) -> list[str]:
             return []
 
 
-def _check_safe_content(content: Content) -> None:
+@dataclass(frozen=True, slots=True)
+class NamedHost:
+    name: str  # as a browser resolves it: lowercase ASCII (A-labels), or the IP address
+    registrable: str | None  # None for an IP address
+    is_ip: bool
+    idn: bool = False  # written with non-ASCII letters or as an xn-- A-label
+
+
+def _host(report: UrlReport, written: str) -> NamedHost:
+    if report.ambiguities:
+        raise GenerationRejectedError(
+            "url_ambiguous",
+            f"{written} has {', '.join(report.ambiguities)}, so a browser would read it "
+            "differently from a person; write a plain URL or domain",
+        )
+    return NamedHost(
+        report.host or written,
+        report.registrable_domain,
+        report.is_ip_literal,
+        report.punycode or report.non_ascii,
+    )
+
+
+def _named_hosts(content: Content) -> list[NamedHost]:
+    """Every host the content names: in URLs, email addresses and bare domain names.
+
+    Every host is read by the one URL parser (phishai.domain.analyzer.urls), which reads
+    it as a browser does. Raises GenerationRejectedError for URLs that are not http(s),
+    cannot be read or could be read two ways, so a host a browser would see is never
+    skipped or misread.
+    """
     text = _checked_text(content)
     if any(m.lower() not in _WEB_SCHEMES for m in _ANY_SCHEME.findall(text)):
-        raise ValueError("generated URLs must use http or https")
-    fields = _absolute_urls(content)
-    if any(parse_url(u).scheme not in _WEB_SCHEMES for u in fields):
-        raise ValueError("generated link fields must be absolute http or https URLs")
-    urls = extract_urls(text) + fields
-    reports = [parse_url(u) for u in urls]
-    if not all(r.valid for r in reports):
-        raise ValueError("generated content has a URL whose host cannot be read as a reserved name")
-    if any(r.is_ip_literal for r in reports) or _bare_ip_addresses(text):
-        raise ValueError("generated content uses an IP address instead of a reserved domain")
-    hosts = [r.host for r in reports if r.host] + _EMAIL.findall(text)
-    # Bare tokens only count when their suffix is a real TLD, so "report.xlsx" is not a host.
-    # Addresses are removed first so a local part such as "help.support" is not read as one.
-    bare = _BARE_HOST.findall(_EMAIL.sub(" ", text))
-    hosts += [h for h in bare if has_known_public_suffix(h)]
-    if any(not _is_reserved_host(h) for h in hosts):
-        raise ValueError("generated content uses a domain outside the reserved names")
-    for exchange, line in _PHONE.findall(text):
-        if exchange != "555" or int(line) not in _FICTIONAL_LINES:
-            raise ValueError("generated phone numbers must use 555-0100 to 555-0199")
+        raise GenerationRejectedError("url_scheme", "every URL must use http or https")
+    urls = extract_urls(text)
+    fields = [parse_url(_fold(u)) for u in _absolute_urls(content)]
+    reports = [parse_url(u) for u in urls] + fields
+    if not all(r.valid and r.host for r in reports):
+        raise GenerationRejectedError("url_unreadable", "a URL in the scenario has no valid host")
+    if any(r.scheme not in _WEB_SCHEMES for r in fields):
+        raise GenerationRejectedError(
+            "url_scheme", "linkUrl and url must be complete http or https URLs"
+        )
+    hosts = [_host(r, r.url) for r in reports]
+    # Hosts in a URL's path are not hosts, and an address's local part is not one either.
+    rest = _EMAIL.sub(" ", text)
+    for url in urls:
+        rest = rest.replace(url, " ")
+    names = _EMAIL.findall(text)
+    names += [h for h in _BARE_HOST.findall(rest) if has_known_public_suffix(h)]
+    for name in names:
+        report = parse_url(name)
+        if not report.valid:
+            raise GenerationRejectedError("url_unreadable", f"{name} is not a valid domain")
+        hosts.append(_host(report, name))
+    hosts += [NamedHost(ip, None, is_ip=True) for ip in _bare_ip_addresses(rest)]
+    return hosts
+
+
+def _check_phone_numbers(text: str) -> None:
+    """Every phone like number is a fictional 555-0100 to 555-0199 US line."""
+    fictional = "555-0100 to 555-0199 with a geographic area code"
+    taken: list[tuple[int, int]] = []
+    for match in _US_PHONE.finditer(text):
+        digits = re.sub(r"\D", "", match.group(0))[-_US_DIGITS:]
+        area, exchange, line = digits[:3], digits[3:6], int(digits[6:])
+        if area in _TOLL_FREE or exchange != "555" or line not in FICTIONAL_LINES:
+            raise GenerationRejectedError(
+                "phone_number", f"{match.group(0).strip()} is not in the range {fictional}"
+            )
+        taken.append(match.span())
+    for match in _LOCAL_PHONE.finditer(text):
+        exchange, line = match.group(0)[:3], int(match.group(0)[4:])
+        inside = any(start <= match.start() < end for start, end in taken)
+        if not inside and (exchange != "555" or line not in FICTIONAL_LINES):
+            raise GenerationRejectedError(
+                "phone_number", f"{match.group(0)} is not in the range {fictional}"
+            )
+    for match in _INTERNATIONAL_PHONE.finditer(text):
+        if not any(start <= match.start() < end for start, end in taken):
+            raise GenerationRejectedError(
+                "phone_number",
+                f"{match.group(0).strip()} is an international number; use {fictional}",
+            )
+
+
+def _check_spoken_domains(text: str) -> None:
+    for match in _SPOKEN_DOMAIN.finditer(text):
+        ending = match.group(1).lower()
+        country = len(ending) == _TWO_LETTERS and has_known_public_suffix(ending)
+        if ending in _SPOKEN_ENDINGS or country:
+            # A domain spelled out ("chase dot com") would slip past every host check.
+            raise GenerationRejectedError(
+                "spoken_domain",
+                "write a website as a domain name such as name.com, not spelled out",
+            )
+
+
+def check_safe_content(content: Content) -> list[NamedHost]:
+    """Rules for any scenario content, whatever company it is about. Returns its hosts."""
+    values = _field_values(content)
+    if any(
+        unicodedata.category(c) in _HIDDEN and c not in _TEXT_CONTROLS for v in values for c in v
+    ):
+        raise GenerationRejectedError(
+            "hidden_characters", "the content has invisible or control characters; remove them"
+        )
+    hosts = _named_hosts(content)
+    if any(h.is_ip and not _is_documentation_address(h.name) for h in hosts):
+        raise GenerationRejectedError(
+            "ip_address",
+            "an IP address must be from 192.0.2.0/24, 198.51.100.0/24 or 203.0.113.0/24",
+        )
+    text = _checked_text(content)
+    _check_phone_numbers(text)
+    _check_spoken_domains(text)
     if isinstance(content, VoiceContent) and content.audio_url is not None:
-        raise ValueError("generated voice content may not carry audio")
+        raise GenerationRejectedError("voice_audio", "generated voice content may not carry audio")
+    return hosts
+
+
+def _mentions(text: str, name: str) -> bool:
+    """True when the name appears as whole words, ignoring case and typography."""
+    pattern = r"(?<!\w)" + re.escape(_fold(name).casefold()) + r"(?!\w)"
+    return re.search(pattern, _fold(text).casefold()) is not None
+
+
+def _identity(content: Content) -> str:
+    match content:
+        case EmailContent():
+            return content.from_name
+        case VoiceContent():
+            return content.claimed_identity
+        case WebContent():
+            return content.brand_name
+
+
+def _check_organization(content: Content, plan: GenerationPlan, hosts: list[NamedHost]) -> None:
+    org = plan.organization
+    field = _IDENTITY_FIELD[plan.scenario_type]
+    identity = _identity(content)
+    if not any(_mentions(identity, name) for name in org.names):
+        raise GenerationRejectedError(
+            "organization_missing", f"{field} must name {org.name}, the planned company"
+        )
+    others = [
+        o.name for o in ORGANIZATIONS if o != org and any(_mentions(identity, n) for n in o.names)
+    ]
+    if others:
+        raise GenerationRejectedError(
+            "organization_other", f"{field} names {others[0]}; name only {org.name}"
+        )
+    if plan.verdict is Verdict.PHISHING:
+        _check_attacker_hosts(content, plan, hosts)
+        return
+    for host in hosts:
+        if host.registrable not in org.domains:
+            raise GenerationRejectedError(
+                "legitimate_foreign_domain",
+                f"a legitimate {org.name} scenario names {host.name}, which is not on "
+                f"{', '.join(org.domains)}; use only those domains",
+            )
+
+
+def _check_attacker_hosts(content: Content, plan: GenerationPlan, hosts: list[NamedHost]) -> None:
+    """A phishing scenario names exactly the planned attacker hosts and nothing else.
+
+    So it can never present a domain the company owns as the attacker's, including the
+    many official domains no list here has (organizations.py).
+    """
+    org, attacker = plan.organization, _attacker(plan)
+    planned = attacker.hosts
+    expected = " and ".join(dict.fromkeys((attacker.sender_domain, attacker.link_host)))
+    for host in hosts:
+        if host.registrable in org.domains:
+            raise GenerationRejectedError(
+                "phishing_true_domain",
+                f"a phishing scenario names {host.name}, which really belongs to {org.name}; "
+                f"the attacker uses only {expected}",
+            )
+        if host.idn and attacker.technique is not Technique.HOMOGLYPH:
+            raise GenerationRejectedError(
+                "idn_host", f"{host.name} uses non-ASCII letters; the attacker uses {expected}"
+            )
+        if host.name not in planned:
+            raise GenerationRejectedError(
+                "phishing_unplanned_host",
+                f"a phishing scenario names {host.name}; the attacker uses only {expected}, "
+                "written exactly",
+            )
+    if isinstance(content, EmailContent):
+        local, _, domain = content.from_address.strip().rpartition("@")
+        sender = parse_url(_fold(domain)).host if local else None
+        planned_sender = parse_url(attacker.sender_domain).host
+        if local.casefold() != plan.identities.sender_local_part or sender != planned_sender:
+            raise GenerationRejectedError(
+                "phishing_sender", f"fromAddress must be exactly {_sender(plan)}"
+            )
+
+
+def _check_evidence(generated: GeneratedScenario) -> None:
+    for flag in generated.red_flags:
+        if not evidence_in_content(flag.evidence, generated.content):
+            raise GenerationRejectedError(
+                "evidence_not_quoted",
+                f"the {flag.category.value} evidence {flag.evidence!r} does not appear in the "
+                "content; copy the words exactly as they appear in one field",
+            )
 
 
 def build_scenario(
     generated: GeneratedScenario, plan: GenerationPlan, scenario_id: str
 ) -> Scenario:
-    """Combine model output with the plan. Raises ValueError if the output is unusable."""
-    _check_safe_content(generated.content)
-    return Scenario.model_validate(
-        {
-            "id": scenario_id,
-            "type": plan.scenario_type,
-            "difficulty": plan.difficulty,
-            "content": generated.content,
-            "answer": plan.verdict,
-            "red_flags": generated.red_flags,
-            "explanation": generated.explanation,
-        }
-    )
+    """Combine model output with the plan. Raises GenerationRejectedError if it is unusable."""
+    hosts = check_safe_content(generated.content)
+    if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
+        _check_organization(generated.content, plan, hosts)
+    if plan.verdict is Verdict.LEGITIMATE and generated.red_flags:
+        raise GenerationRejectedError(
+            "red_flags_on_legitimate", "a legitimate scenario has no red flags; redFlags is []"
+        )
+    if plan.verdict is Verdict.PHISHING and not generated.red_flags:
+        raise GenerationRejectedError(
+            "no_red_flags", "a phishing scenario lists every warning sign in redFlags"
+        )
+    _check_evidence(generated)
+    try:
+        return Scenario.model_validate(
+            {
+                "id": scenario_id,
+                "type": plan.scenario_type,
+                "difficulty": plan.difficulty,
+                "content": generated.content,
+                "answer": plan.verdict,
+                "red_flags": generated.red_flags,
+                "explanation": generated.explanation,
+                "organization": ScenarioOrganization(
+                    id=plan.organization.id, slug=plan.organization.slug
+                ),
+            }
+        )
+    except ValidationError as error:
+        problems = "; ".join(e["msg"].removeprefix("Value error, ") for e in error.errors())
+        raise GenerationRejectedError("scenario_invalid", problems) from None
 
 
 def scenario_expiry(created_at: datetime) -> datetime:

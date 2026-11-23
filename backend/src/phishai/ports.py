@@ -6,7 +6,7 @@ from typing import Protocol
 
 from phishai.domain.analysis import Analysis, MessageKind
 from phishai.domain.analyzer.checks import CheckReport
-from phishai.domain.generation import GeneratedScenario, GenerationPlan
+from phishai.domain.generation import GenerationPlan
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario
 from phishai.domain.profile import LearnerProfile
@@ -72,7 +72,13 @@ class Repository(Protocol):
 
 
 class ScenarioGenerator(Protocol):
-    def generate(self, plan: GenerationPlan) -> GeneratedScenario: ...
+    def generate(self, plan: GenerationPlan, scenario_id: str) -> Scenario:
+        """A scenario for the plan that passed domain validation.
+
+        Raises ModelOutputError when the model's output is unusable, after at most one
+        corrected regeneration that the caller's single quota unit also covers.
+        """
+        ...
 
 
 class MessageAnalyzer(Protocol):

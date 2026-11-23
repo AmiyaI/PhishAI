@@ -135,3 +135,66 @@ def test_unparseable_urls_return_an_invalid_report(url: str) -> None:
     report = parse_url(url)
     assert not report.valid
     assert report.error
+
+
+# Hosts are read the way a browser reads them (WHATWG URL Standard), so no URL can show
+# one host to the checks and open another. Expected hosts are what Chrome and Firefox
+# resolve for each input.
+@pytest.mark.parametrize(
+    ("url", "host", "ambiguities"),
+    [
+        # Codex's case: the backslash is a path separator, so the host ends before it.
+        ("https://attacker.test\\@paypal.com/login", "attacker.test", ("backslash",)),
+        ("https://paypal.com\\@attacker.test/login", "paypal.com", ("backslash",)),
+        ("https:\\\\attacker.test/login", "attacker.test", ("backslash",)),
+        ("https:/\\attacker.test", "attacker.test", ("backslash",)),
+        ("https:attacker.test/x", "attacker.test", ()),  # no slashes at all
+        ("https://paypal.com@attacker.test/", "attacker.test", ("userinfo",)),
+        ("https://a@b@attacker.test/", "attacker.test", ("userinfo",)),  # the last @ counts
+        ("https://p%61ypal.com/", "paypal.com", ("percent_encoded_host",)),
+        ("https://PAYPAL.COM/", "paypal.com", ()),
+        ("https://paypal.com./x", "paypal.com", ()),  # a trailing dot
+        ("https://paypal.com:443/x", "paypal.com", ()),
+        ("https://paypal\uff0ecom/", "paypal.com", ()),  # a fullwidth full stop
+        ("https://paypal\u3002com/", "paypal.com", ()),  # an ideographic full stop
+        ("https://\uff50aypal.com/", "paypal.com", ()),  # a fullwidth letter
+        (
+            "https://paypal.com\u200b.attacker.test/",
+            "paypal.com.attacker.test",
+            ("hidden_characters",),
+        ),
+        ("https://pay\tpal.com/", "paypal.com", ("hidden_characters",)),  # tab is removed
+        ("https://p\u0430ypal.com/", "xn--pypal-4ve.com", ()),  # a Cyrillic a
+        ("http://0x7f.1/", "127.0.0.1", ("noncanonical_ip",)),
+        ("http://3232235777/", "192.168.1.1", ("noncanonical_ip",)),
+        ("http://0300.0250.01.01/", "192.168.1.1", ("noncanonical_ip",)),
+        ("http://192.168.1.1./", "192.168.1.1", ()),
+        ("http://[2001:DB8:0:0::1]/", "2001:db8::1", ()),
+    ],
+)
+def test_hosts_are_read_as_a_browser_reads_them(
+    url: str, host: str, ambiguities: tuple[str, ...]
+) -> None:
+    report = parse_url(url)
+    assert report.valid, report.error
+    assert report.host == host
+    assert report.ambiguities == ambiguities
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://exa mple.com/",
+        "https://paypal.com:99999/",
+        "https://paypal.com:44a/",
+        "https://pay%2fpal.com/",  # an escaped slash in the host
+        "https://pay%ffpal.com/",  # an escape that is not UTF-8
+        "http://1.2.3.4.5/",  # five parts that end in a number
+        "http://256.1.1.1/",
+        "http://08.1.1.1/",  # 08 is not octal
+        "https://a..b.com/",
+        "https://bad^host.com/",
+    ],
+)
+def test_hosts_a_browser_refuses_are_invalid(url: str) -> None:
+    assert not parse_url(url).valid

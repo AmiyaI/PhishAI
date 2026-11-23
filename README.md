@@ -21,8 +21,12 @@ Live site: [phishai.co](https://phishai.co/)
 4. **Progress.** Totals, accuracy by channel, the weakest warning signs and
    recent attempts, computed from recorded answers.
 
-Scenarios use invented brands and domains reserved for examples. PhishAI
-cannot send email, place calls or host pages.
+Generated scenarios are about real, well known companies, held to each
+company's true domains, with attacker domains built by code so they can never
+be the company's own; the public demo uses invented brands and reserved
+domains. Links are shown as text that cannot be clicked, and phone numbers are
+in the fictional 555-0100 to 555-0199 range. PhishAI cannot send email, place
+calls or host pages.
 
 ## How it is built
 

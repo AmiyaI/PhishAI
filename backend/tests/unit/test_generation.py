@@ -1,60 +1,75 @@
-import json
-from datetime import UTC, datetime, timedelta, timezone
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta, timezone
 from random import Random
 
 import pytest
-from pydantic import ValidationError
 
 from phishai.domain.generation import (
+    EVIDENCE_FIELDS,
     GENERATION_SYSTEM_PROMPT,
     SCENARIO_RETENTION,
     TYPE_INDICATORS,
     GeneratedScenario,
-    GenerationPlan,
+    GenerationRejectedError,
     build_generation_prompt,
     build_scenario,
+    correction_prompt,
     generation_schema,
+    make_plan,
     plan_generation,
     scenario_expiry,
     target_indicators,
 )
-from phishai.domain.models import CONTENT_MODELS, IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.lookalikes import Technique
+from phishai.domain.models import (
+    CONTENT_MODELS,
+    IndicatorCategory,
+    ScenarioType,
+    Verdict,
+    WebContent,
+)
+from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID
+from phishai.domain.pretexts import PRETEXTS
 from phishai.domain.profile import IndicatorStats, LearnerProfile, TypeProgress
+from tests.plans import (
+    LEGITIMATE_EMAIL,
+    PHISHING_EMAIL,
+    PHISHING_VOICE,
+    PHISHING_WEB,
+    TARGETS,
+    TODAY,
+    attacker,
+    generated,
+    plan,
+    with_flags,
+)
 from tests.schema_rules import assert_structured_output_schema
 
-PHISHING_EMAIL = {
-    "content": {
-        "fromName": "Northwind Payroll",
-        "fromAddress": "payroll@northwind-hr.test",
-        "subject": "Update your direct deposit today",
-        "body": "Your salary will be held unless you confirm your bank login today. "
-        "Call 555-0142 with questions.",
-        "linkText": "Confirm now",
-        "linkUrl": "https://northwind-hr.test/deposit",
-    },
-    "redFlags": [
-        {"category": "urgency_or_threat", "evidence": "Your salary will be held"},
-        {"category": "credential_request", "evidence": "confirm your bank login"},
-    ],
-    "explanation": "The payroll team never asks for your bank login by email.",
-}
-PLAN = GenerationPlan(
-    scenario_type=ScenarioType.EMAIL,
-    difficulty=3,
-    verdict=Verdict.PHISHING,
-    targets=(IndicatorCategory.URGENCY_OR_THREAT, IndicatorCategory.CREDENTIAL_REQUEST),
-)
-
-
-def _generated(**changes: object) -> GeneratedScenario:
-    data = json.loads(json.dumps(PHISHING_EMAIL))
-    data.update(changes)
-    return GeneratedScenario.model_validate(data)
+ID = "4b8e7c1e-2f7a-4d55-9c1b-5b7c3c0f9a10"
+PHISHING = plan()
+LEGITIMATE = plan(verdict=Verdict.LEGITIMATE)
+IDEOGRAPHIC_FULL_STOP = chr(0x3002)
+FULLWIDTH_FULL_STOP = chr(0xFF0E)
+CYRILLIC_ER, CYRILLIC_A = chr(0x0440), chr(0x0430)
+LEFT_QUOTE, RIGHT_QUOTE, EN_DASH = chr(0x201C), chr(0x201D), chr(0x2013)
 
 
 def _fullwidth(text: str) -> str:
     """The same ASCII letters as their fullwidth forms (U+FF01 to U+FF5E)."""
     return "".join(chr(ord(c) + 0xFEE0) for c in text)
+
+
+def _a_label(label: str) -> str:
+    return "xn--" + label.encode("punycode").decode("ascii")
+
+
+def _rejected(output: GeneratedScenario, scenario_plan: object = PHISHING) -> str:
+    with pytest.raises(GenerationRejectedError) as raised:
+        build_scenario(output, scenario_plan, ID)  # type: ignore[arg-type]
+    return raised.value.code
+
+
+# Planning
 
 
 def test_every_type_has_applicable_indicators() -> None:
@@ -89,33 +104,134 @@ def test_plan_uses_the_type_difficulty_and_random_verdict() -> None:
     by_type = {t: TypeProgress() for t in ScenarioType}
     by_type[ScenarioType.WEB] = TypeProgress(difficulty=4)
     profile = LearnerProfile(by_type=by_type)
-    plan = plan_generation(profile, ScenarioType.WEB, Random(1))
-    assert plan.difficulty == 4
-    assert plan.scenario_type is ScenarioType.WEB
-    verdicts = {plan_generation(profile, ScenarioType.WEB, Random(s)).verdict for s in range(30)}
+    scenario_plan = plan_generation(profile, ScenarioType.WEB, Random(1), today=TODAY)
+    assert scenario_plan.difficulty == 4
+    assert scenario_plan.scenario_type is ScenarioType.WEB
+    verdicts = {
+        plan_generation(profile, ScenarioType.WEB, Random(s), today=TODAY).verdict
+        for s in range(30)
+    }
     assert verdicts == {Verdict.PHISHING, Verdict.LEGITIMATE}
 
 
-def test_system_prompt_requires_invented_brands_reserved_domains_and_training_use() -> None:
-    for phrase in ("invented", "example.com", ".test", "555-01", "training"):
+def test_the_same_seed_gives_the_same_plan() -> None:
+    def make(seed: int) -> object:
+        return make_plan(
+            ScenarioType.VOICE, 2, Verdict.PHISHING, TARGETS, Random(seed), today=TODAY
+        )
+
+    assert make(7) == make(7)
+    assert make(7) != make(8)
+
+
+@pytest.mark.parametrize("scenario_type", list(ScenarioType))
+@pytest.mark.parametrize("verdict", list(Verdict))
+def test_plans_vary_the_company_story_and_identities(
+    scenario_type: ScenarioType, verdict: Verdict
+) -> None:
+    plans = [
+        make_plan(scenario_type, 3, verdict, TARGETS, Random(s), today=TODAY) for s in range(40)
+    ]
+    assert len({p.organization.id for p in plans}) >= 20
+    assert len({p.pretext for p in plans}) >= 4
+    assert len({p.identities.caller_id for p in plans}) >= 30
+    assert len({p.identities.sender_local_part for p in plans}) >= 8
+    assert len({p.identities.agent_name for p in plans}) >= 30
+    for p in plans:
+        assert p.identities.learner_name != p.identities.agent_name.split()[0]
+        assert (p.lookalike is None) is (verdict is Verdict.LEGITIMATE)
+        line = int(p.identities.caller_id.rsplit("-", 1)[1])
+        assert p.identities.caller_id[6:10] == "555-"
+        assert 100 <= line <= 199
+
+
+def test_plan_pretext_fits_the_company_channel_and_answer() -> None:
+    for seed in range(60):
+        p = make_plan(ScenarioType.WEB, 3, Verdict.PHISHING, TARGETS, Random(seed), today=TODAY)
+        [pretext] = [x for x in PRETEXTS if x.story == p.pretext]
+        assert p.organization.sector in pretext.sectors
+        assert ScenarioType.WEB in pretext.channels
+        assert pretext.verdict is Verdict.PHISHING
+
+
+def test_phishing_pretexts_prefer_the_learners_weak_indicators() -> None:
+    targets = (IndicatorCategory.UNEXPECTED_ATTACHMENT,)
+    stories = {
+        make_plan(ScenarioType.EMAIL, 3, Verdict.PHISHING, targets, Random(s), today=TODAY).pretext
+        for s in range(80)
+    }
+    carrying = {
+        p.story for p in PRETEXTS if IndicatorCategory.UNEXPECTED_ATTACHMENT in p.indicators
+    }
+    assert stories <= carrying
+
+
+# Prompts and schema
+
+
+def test_system_prompt_states_the_real_company_and_safety_rules() -> None:
+    for phrase in ("real company", "true domains", "lookalike", "555-01", "training", "plain text"):
         assert phrase in GENERATION_SYSTEM_PROMPT
+    assert "invented" not in GENERATION_SYSTEM_PROMPT
+    assert "192.0.2.0/24" in GENERATION_SYSTEM_PROMPT
 
 
-def test_user_prompt_names_channel_difficulty_verdict_and_targets() -> None:
-    prompt = build_generation_prompt(PLAN)
-    assert "email" in prompt
-    assert "3 of 5" in prompt
-    assert "phishing" in prompt
-    assert "urgency_or_threat" in prompt
-    assert "credential_request" in prompt
+def test_phishing_prompt_names_company_true_domains_story_and_lookalike() -> None:
+    prompt = build_generation_prompt(PHISHING)
+    for phrase in (
+        "Today is Monday 23 November 2026.",
+        "Channel: email",
+        "3 of 5",
+        "Company: PayPal. Its true domains: paypal.com, paypal.me.",
+        "Story: an alert about a sign in",
+        "must be phishing",
+        "The attacker's hosts: paypal-secure-login.test: a combo domain.",
+        "Write them exactly as given",
+        "Never write paypal.com or paypal.me on its own",
+        "misses: urgency_or_threat, lookalike_domain",
+        "fromAddress is exactly fixture-only@paypal-secure-login.test",
+        "linkUrl is on exactly the host paypal-secure-login.test",
+        "Marcus Chen",
+        "Priya",
+    ):
+        assert phrase in prompt
+    assert EVIDENCE_FIELDS[ScenarioType.EMAIL] in prompt
 
 
-def test_legitimate_prompt_asks_for_no_red_flags() -> None:
-    prompt = build_generation_prompt(
-        GenerationPlan(ScenarioType.VOICE, 1, Verdict.LEGITIMATE, PLAN.targets)
-    )
-    assert "legitimate" in prompt
+def test_the_prompt_carries_the_date_from_the_plan() -> None:
+    later = replace(plan(), today=date(2027, 2, 1))
+    assert "Today is Monday 1 February 2027." in build_generation_prompt(later)
+
+
+def test_the_prompt_never_contradicts_a_subdomain_lookalike() -> None:
+    # The true domain is part of the planned host, so the prompt must not forbid it there.
+    prompt = build_generation_prompt(plan(technique=Technique.SUBDOMAIN))
+    assert "paypal.com.secure-login.test" in prompt
+    assert "Never write paypal.com or paypal.me on its own" in prompt
+    assert "anywhere" not in prompt
+    assert "anywhere" not in GENERATION_SYSTEM_PROMPT
+
+
+def test_legitimate_prompt_requires_the_true_domains_and_no_red_flags() -> None:
+    prompt = build_generation_prompt(plan(ScenarioType.EMAIL, Verdict.LEGITIMATE, "microsoft"))
+    assert "microsoft.com, microsoftonline.com, office.com or a subdomain" in prompt
     assert "redFlags must be an empty array" in prompt
+    assert "fixture-only@microsoft.com" in prompt
+    assert "attacker" not in prompt
+
+
+def test_voice_and_web_prompts_carry_their_identities() -> None:
+    voice = build_generation_prompt(plan(ScenarioType.VOICE))
+    assert "callerId is (312) 555-0142" in voice
+    assert "claimedIdentity names PayPal" in voice
+    web = build_generation_prompt(plan(ScenarioType.WEB, Verdict.LEGITIMATE))
+    assert "brandName is PayPal. The address bar URL is on paypal.com." in web
+    assert "one entry of formFields" in web
+
+
+def test_correction_prompt_quotes_the_rejection() -> None:
+    error = GenerationRejectedError("phone_number", "phone numbers must be in the range")
+    assert "rejected: phone numbers must be in the range" in correction_prompt(error)
 
 
 @pytest.mark.parametrize("scenario_type", list(ScenarioType))
@@ -127,116 +243,546 @@ def test_generation_schema_satisfies_structured_output_rules(scenario_type: Scen
     assert "audioUrl" not in content["properties"]
     aliases = {f.alias for f in CONTENT_MODELS[scenario_type].model_fields.values()}
     assert set(content["properties"]) == aliases - {"audioUrl"}
+    evidence = schema["properties"]["redFlags"]["items"]["properties"]["evidence"]
+    assert EVIDENCE_FIELDS[scenario_type] in evidence["description"]
 
 
-def test_build_scenario_sets_answer_difficulty_and_id() -> None:
-    scenario = build_scenario(_generated(), PLAN, "4b8e7c1e-2f7a-4d55-9c1b-5b7c3c0f9a10")
+# Building: the plan is respected
+
+
+def test_build_scenario_sets_answer_difficulty_id_and_organization() -> None:
+    scenario = build_scenario(generated(PHISHING_EMAIL), PHISHING, ID)
     assert scenario.answer is Verdict.PHISHING
     assert scenario.difficulty == 3
-    assert scenario.id == "4b8e7c1e-2f7a-4d55-9c1b-5b7c3c0f9a10"
+    assert scenario.id == ID
+    assert scenario.organization is not None
+    assert (scenario.organization.id, scenario.organization.slug) == ("paypal", "paypal")
+    assert "organization" not in scenario.view().model_dump()
+
+
+def test_an_organization_without_an_icon_is_stored_without_a_slug() -> None:
+    output = generated(
+        LEGITIMATE_EMAIL,
+        fromName="Microsoft account team",
+        fromAddress="fixture-only@accountprotection.microsoft.com",
+        body="Your Microsoft account password was changed. Review activity at "
+        "https://account.microsoft.com/security.",
+    )
+    scenario = build_scenario(
+        output, plan(verdict=Verdict.LEGITIMATE, organization="microsoft"), ID
+    )
+    assert scenario.organization is not None
+    assert (scenario.organization.id, scenario.organization.slug) == ("microsoft", None)
 
 
 def test_build_scenario_rejects_content_of_another_type() -> None:
-    plan = GenerationPlan(ScenarioType.WEB, 3, Verdict.PHISHING, PLAN.targets)
-    with pytest.raises(ValueError, match="not web content"):
-        build_scenario(_generated(), plan, "id-12345678")
+    assert _rejected(generated(PHISHING_EMAIL), plan(ScenarioType.WEB)) == "scenario_invalid"
 
 
-def test_build_scenario_rejects_evidence_not_in_content() -> None:
-    flags = [{"category": "impersonation", "evidence": "the CEO himself"}]
-    with pytest.raises(ValueError, match="evidence"):
-        build_scenario(_generated(redFlags=flags), PLAN, "id-12345678")
+def test_build_scenario_rejects_red_flags_on_a_legitimate_plan() -> None:
+    output = generated(
+        PHISHING_EMAIL, fromAddress="fixture-only@paypal.com", linkUrl=None, linkText=None
+    )
+    with pytest.raises(GenerationRejectedError, match="no red flags"):
+        build_scenario(output, plan(verdict=Verdict.LEGITIMATE), ID)
 
 
-def test_build_scenario_rejects_red_flags_on_legitimate_plan() -> None:
-    plan = GenerationPlan(ScenarioType.EMAIL, 3, Verdict.LEGITIMATE, PLAN.targets)
-    with pytest.raises(ValueError, match="no red flags"):
-        build_scenario(_generated(), plan, "id-12345678")
+def test_build_scenario_rejects_a_phishing_plan_without_red_flags() -> None:
+    assert _rejected(with_flags(PHISHING_EMAIL, [])) == "no_red_flags"
 
 
 @pytest.mark.parametrize(
-    "field_value",
+    ("content", "organization"),
     [
-        {"linkUrl": "https://northwind-hr.com/deposit"},
-        {"fromAddress": "payroll@realbank.com"},
-        {"body": "Your salary will be held unless you confirm your bank login at www.bank.co"},
-        {"body": "Your salary will be held unless you confirm your bank login at bank.com/x"},
-        {"body": "Your salary will be held unless you confirm your bank login at bank.com."},
-        {"linkUrl": "https://192.0.2.10/deposit"},
-        {
-            "body": "Your salary will be held unless you confirm your bank login at http://[2001:db8::1]/"
-        },
+        ({"fromName": "Account Security"}, "paypal"),  # no company at all
+        ({"fromName": "Venmo"}, "paypal"),  # the wrong one
+        ({"fromName": "Dropbox"}, "box"),  # "Box" inside a word is not Box
     ],
-    ids=["link", "address", "www", "bare-path", "bare-dot", "ipv4", "ipv6"],
 )
-def test_build_scenario_rejects_hosts_that_are_not_reserved_names(
-    field_value: dict[str, str],
+def test_the_sender_must_name_the_planned_company(
+    content: dict[str, str], organization: str
 ) -> None:
-    content = {**PHISHING_EMAIL["content"], **field_value}  # type: ignore[dict-item]
-    with pytest.raises(ValueError, match="reserved"):
-        build_scenario(_generated(content=content), PLAN, "id-12345678")
+    assert _rejected(generated(PHISHING_EMAIL, **content), plan(organization=organization)) in {
+        "organization_missing"
+    }
+
+
+def test_another_company_named_beside_the_planned_one_is_rejected() -> None:
+    output = generated(PHISHING_EMAIL, fromName="PayPal and Venmo Security")
+    with pytest.raises(GenerationRejectedError, match="names Venmo"):
+        build_scenario(output, PHISHING, ID)
 
 
 @pytest.mark.parametrize(
-    "mention",
+    ("scenario_type", "base", "organization", "field", "value"),
     [
-        "\u0440\u0430ypal.com/login",  # Cyrillic er and a: an IDN lookalike under a real TLD
-        "visit \u0440\u0430ypal.com today",
-        "\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444",  # IDN name under an IDN TLD
-        "xn--e1afmkfd.xn--p1ai",  # the same name in punycode
-        "1.2.3.4/login",
-        "go to 192.0.2.10.",
-        "[2001:db8::1]/login",
-        "2001:db8::1",
-        "paypal\u3002com/login",  # ideographic full stop, a label separator under IDNA
-        "paypal\uff0ecom",  # fullwidth full stop
-        "paypal\uff61com",  # halfwidth ideographic full stop
-        f"{_fullwidth('paypal')}.{_fullwidth('com')}",
-        "https://paypal\u3002com/login",  # a URL whose host does not parse as written
-        "help@paypal\u3002com",
-        "https://bad^host.test/login",  # a URL that does not parse is not let through
+        (ScenarioType.EMAIL, PHISHING_EMAIL, "paypal", "fromName", "paypal service"),
+        (ScenarioType.EMAIL, PHISHING_EMAIL, "americanexpress", "fromName", "Amex Alerts"),
+        (ScenarioType.EMAIL, PHISHING_EMAIL, "atandt", "fromName", "AT&T Billing"),
+        (ScenarioType.VOICE, PHISHING_VOICE, "chase", "claimedIdentity", "JPMorgan Chase"),
+        (ScenarioType.WEB, PHISHING_WEB, "netflix", "brandName", _fullwidth("Netflix")),
     ],
 )
-def test_bare_hosts_in_any_script_or_notation_must_be_reserved(mention: str) -> None:
-    body = f"Your salary will be held unless you confirm your bank login at {mention}"
-    content = {**PHISHING_EMAIL["content"], "body": body}  # type: ignore[dict-item]
-    with pytest.raises(ValueError, match="reserved"):
-        build_scenario(_generated(content=content), PLAN, "id-12345678")
-
-
-@pytest.mark.parametrize(
-    "mention",
-    [
-        "\u043f\u0440\u0438\u043c\u0435\u0440.test/login",
-        "northwind\u3002example",
-        f"{_fullwidth('northwind')}.{_fullwidth('example')}",
-        "meet at 10:30:00 today",
-        "version 2.0.1 notes",
-        "ticket 1.2.3",
-        "ratio 3:2",
-    ],
-)
-def test_reserved_names_and_non_hosts_in_any_notation_are_accepted(mention: str) -> None:
-    body = f"Your salary will be held unless you confirm your bank login at {mention}"
-    content = {**PHISHING_EMAIL["content"], "body": body}  # type: ignore[dict-item]
-    assert build_scenario(_generated(content=content), PLAN, "id-12345678")
-
-
-@pytest.mark.parametrize(
-    "field_value",
-    [
-        {"linkUrl": "ftp://northwind-hr.test/deposit"},
-        {"linkUrl": "northwind-hr.test/deposit"},
-        {"body": "Your salary will be held unless you confirm your bank login at ftp://a.test/"},
-    ],
-    ids=["ftp-link", "schemeless-link", "ftp-in-body"],
-)
-def test_build_scenario_rejects_urls_that_are_not_http_or_https(
-    field_value: dict[str, str],
+def test_names_and_aliases_match_whole_words_in_any_case(
+    scenario_type: ScenarioType,
+    base: dict[str, object],
+    organization: str,
+    field: str,
+    value: str,
 ) -> None:
-    content = {**PHISHING_EMAIL["content"], **field_value}  # type: ignore[dict-item]
-    with pytest.raises(ValueError, match="http or https"):
-        build_scenario(_generated(content=content), PLAN, "id-12345678")
+    hosts = {}
+    if scenario_type is ScenarioType.EMAIL:
+        host = attacker(organization).link_host
+        hosts = {"fromAddress": f"fixture-only@{host}", "linkUrl": f"https://{host}/confirm"}
+        base = {**base, "redFlags": base["redFlags"][:1]}  # type: ignore[index]
+    output = generated(base, **{field: value}, **hosts)
+    assert build_scenario(output, plan(scenario_type, organization=organization), ID)
+
+
+def test_dropbox_is_not_mistaken_for_box() -> None:
+    output = generated(
+        LEGITIMATE_EMAIL,
+        fromName="Dropbox",
+        fromAddress="fixture-only@dropbox.com",
+        body="Your Dropbox storage summary for this month is ready.",
+    )
+    assert build_scenario(output, plan(verdict=Verdict.LEGITIMATE, organization="dropbox"), ID)
+
+
+# Building: the company's true domains
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        {"fromAddress": "fixture-only@paypal.com"},
+        {"fromAddress": "fixture-only@mail.paypal.com"},
+        {"linkUrl": "https://www.paypal.com/signin"},
+        {"linkUrl": "https://paypal.me/fixture-only"},
+        {"body": "Your account will be limited today. Sign in at paypal.com/limits."},
+        {"body": "Your account will be limited today. Visit PAYPAL.COM now."},
+        {"body": f"Your account will be limited today. Visit paypal{IDEOGRAPHIC_FULL_STOP}com."},
+        {"body": f"Your account will be limited today. See {_fullwidth('paypal.com')}"},
+        {"linkUrl": f"https://www.paypal{FULLWIDTH_FULL_STOP}com/x"},
+        {"linkUrl": "https://PayPal.com./signin"},  # a trailing dot is the same host
+    ],
+    ids=[
+        "sender",
+        "sender-subdomain",
+        "link",
+        "other-true-domain",
+        "bare",
+        "caps",
+        "ideographic",
+        "fullwidth",
+        "url",
+        "trailing-dot",
+    ],
+)
+def test_phishing_may_not_use_the_true_domain_anywhere(content: dict[str, str]) -> None:
+    assert _rejected(generated(PHISHING_EMAIL, **content)) == "phishing_true_domain"
+
+
+# Official domains no list here has, and lookalikes the model might invent itself: all of
+# them are rejected because only the planned attacker host may appear.
+@pytest.mark.parametrize(
+    ("organization", "link"),
+    [
+        ("paypal", "https://paypal.net/confirm"),
+        ("paypal", "https://paypal.co.uk/confirm"),
+        ("paypal", "https://www.paypal.de/confirm"),
+        ("paypal", "https://paypa1.com/confirm"),  # a typo PayPal owns
+        ("paypal", "https://paypal-secure-login.test.evil.test/x"),
+        ("paypal", "https://www.paypal-secure-login.test/confirm"),  # a subdomain added
+        ("dropbox", "https://dropboxmail.example/login"),
+        ("cashapp", "https://cashapp-help.test/login"),
+        ("intuit", "https://turbotax-refund.test/claim"),
+        ("uber", "https://ubereats-support.test/order"),
+        ("paypal", f"https://{CYRILLIC_ER}{CYRILLIC_A}ypal.com/login"),
+        ("paypal", "https://xn--ypal-43d9g.com/login"),
+        ("paypal", "http://203.0.113.27/login"),  # a documentation address, not planned
+    ],
+)
+def test_phishing_may_name_only_the_planned_attacker_host(organization: str, link: str) -> None:
+    org = ORGANIZATIONS_BY_ID[organization]
+    output = generated(
+        PHISHING_EMAIL,
+        fromName=f"{org.name} Security",
+        fromAddress=f"fixture-only@{attacker(organization).sender_domain}",
+        linkUrl=link,
+    )
+    assert _rejected(output, plan(organization=organization)) in {
+        "phishing_unplanned_host",
+        "idn_host",
+    }
+
+
+def test_dropboxs_official_mail_domain_is_a_true_domain() -> None:
+    output = generated(
+        PHISHING_EMAIL,
+        fromName="Dropbox",
+        fromAddress="fixture-only@dropboxmail.com",
+        linkUrl="https://dropbox-secure-login.test/login",
+    )
+    assert _rejected(output, plan(organization="dropbox")) == "phishing_true_domain"
+
+
+def test_the_sender_is_exactly_the_planned_address() -> None:
+    for address in (
+        "other-mailbox@paypal-secure-login.test",
+        "fixture-only@gmail.com",  # a free mailbox is not the planned sender either
+    ):
+        code = _rejected(generated(PHISHING_EMAIL, fromAddress=address))
+        assert code in {"phishing_sender", "phishing_unplanned_host"}
+    assert build_scenario(
+        generated(PHISHING_EMAIL, fromAddress="Fixture-Only@PayPal-Secure-Login.test"),
+        PHISHING,
+        ID,
+    )
+
+
+@pytest.mark.parametrize(
+    ("technique", "content"),
+    [
+        (Technique.COMBO, {"linkUrl": "https://paypal-secure-login.test/confirm"}),
+        (
+            Technique.SUBDOMAIN,
+            {
+                "fromAddress": "fixture-only@paypal.com.secure-login.test",
+                "linkUrl": "https://paypal.com.secure-login.test/confirm",
+                "body": "Your account will be limited today. Go to paypal.com.secure-login.test "
+                "or call (312) 555-0142.",
+            },
+        ),
+        (
+            Technique.PATH,
+            {
+                "fromAddress": "fixture-only@secure-login.test",
+                "linkUrl": "https://secure-login.test/paypal/confirm",
+            },
+        ),
+        (Technique.IP_ADDRESS, {"linkUrl": "http://203.0.113.27/paypal/login"}),
+        (
+            Technique.HOMOGLYPH,
+            {
+                "fromAddress": f"fixture-only@{CYRILLIC_ER}aypal-secure-login.test",
+                "linkUrl": f"https://{CYRILLIC_ER}aypal-secure-login.test/confirm",
+            },
+        ),
+        (
+            Technique.HOMOGLYPH,  # the same host as the browser shows it
+            {
+                "fromAddress": f"fixture-only@{CYRILLIC_ER}aypal-secure-login.test",
+                "linkUrl": f"https://{_a_label(CYRILLIC_ER + 'aypal-secure-login')}.test/confirm",
+            },
+        ),
+    ],
+)
+def test_each_planned_lookalike_is_accepted_when_written_exactly(
+    technique: Technique, content: dict[str, str]
+) -> None:
+    scenario_plan = plan(technique=technique)
+    flags = [{"category": "urgency_or_threat", "evidence": "Your account will be limited today"}]
+    output = with_flags(
+        {**PHISHING_EMAIL, "content": {**PHISHING_EMAIL["content"], **content}}, flags
+    )
+    assert build_scenario(output, scenario_plan, ID)
+
+
+def test_an_idn_host_is_rejected_unless_the_homoglyph_is_planned() -> None:
+    output = generated(PHISHING_EMAIL, linkUrl=f"https://{CYRILLIC_ER}aypal-secure-login.test/x")
+    assert _rejected(output) == "idn_host"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        {"fromAddress": "fixture-only@paypal-help.test"},
+        {"fromAddress": "fixture-only@gmail.com"},
+        {"body": "Questions? Visit help.example.com or paypal.com."},
+        {"body": "Sign in at https://paypal.com.account-review.test/login"},
+        {"body": "Sign in at http://203.0.113.27/login"},
+        {"body": f"Sign in at https://{CYRILLIC_ER}aypal.com/login"},  # an IDN host
+    ],
+)
+def test_legitimate_scenarios_use_only_the_true_domains(content: dict[str, str]) -> None:
+    output = generated(LEGITIMATE_EMAIL, **content)
+    assert _rejected(output, LEGITIMATE) == "legitimate_foreign_domain"
+
+
+def test_legitimate_scenarios_may_use_subdomains_and_any_true_domain() -> None:
+    output = generated(
+        LEGITIMATE_EMAIL,
+        fromName="Steam Support",
+        fromAddress="fixture-only@steampowered.com",
+        body="Your purchase receipt. Manage it at https://store.steampowered.com/account "
+        "or in help.steamcommunity.com. See receipt.pdf and v2.0 notes, e.g. from 9 a.m.",
+    )
+    assert build_scenario(output, plan(verdict=Verdict.LEGITIMATE, organization="steam"), ID)
+
+
+@pytest.mark.parametrize(
+    ("organization", "name", "domain"),
+    [
+        ("dropbox", "Dropbox", "dropboxmail.com"),
+        ("cashapp", "Cash App", "cashapp.com"),
+        ("intuit", "TurboTax", "turbotax.com"),
+        ("uber", "Uber Eats", "ubereats.com"),
+        ("paypal", "PayPal", "paypal.me"),
+    ],
+)
+def test_official_alternate_domains_are_true_domains(
+    organization: str, name: str, domain: str
+) -> None:
+    output = generated(
+        LEGITIMATE_EMAIL,
+        fromName=name,
+        fromAddress=f"fixture-only@{domain}",
+        body=f"Hi Priya, your {name} receipt is ready.",
+    )
+    assert build_scenario(output, plan(verdict=Verdict.LEGITIMATE, organization=organization), ID)
+
+
+# Building: hostile URL forms. Each is read the way a browser reads it, and anything a
+# person would read differently is rejected rather than interpreted.
+
+
+@pytest.mark.parametrize(
+    ("link", "technique"),
+    [
+        # Codex's case: to a browser the backslash ends the host, so this opens attacker.test.
+        ("https://attacker.test\\@paypal-secure-login.test/login", Technique.COMBO),
+        ("https://paypal-secure-login.test\\evil.test", Technique.COMBO),
+        ("https:\\\\paypal-secure-login.test/login", Technique.COMBO),
+        ("https://paypal-secure-login.test@evil.test/login", Technique.COMBO),  # userinfo
+        ("https://user:pass@paypal-secure-login.test/login", Technique.COMBO),
+        ("https://paypal-secure-login.t%65st/login", Technique.COMBO),  # a percent escape
+        ("http://0xcb.0.113.27/login", Technique.IP_ADDRESS),  # 203.0.113.27 in hex
+        ("http://3405803803/login", Technique.IP_ADDRESS),  # 203.0.113.27 as one number
+        ("http://0313.0.0161.033/login", Technique.IP_ADDRESS),  # 203.0.113.27 in octal
+        ("http://203.0.29083/login", Technique.IP_ADDRESS),  # 203.0.113.27 in three parts
+    ],
+)
+def test_ambiguous_urls_are_rejected(link: str, technique: Technique) -> None:
+    output = generated(PHISHING_EMAIL, linkUrl=link)
+    assert _rejected(output, plan(technique=technique)) == "url_ambiguous"
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://paypal-secure-login.test%2Fevil.test/",  # an escaped "/" in the host
+        "https://paypal-secure-login.test:99999/",  # no such port
+        "https://[203.0.113.27/",
+        "https://paypal secure.test/",
+    ],
+)
+def test_urls_a_browser_refuses_are_rejected(link: str) -> None:
+    assert _rejected(generated(PHISHING_EMAIL, linkUrl=link)) == "url_unreadable"
+
+
+def test_ports_and_uppercase_do_not_change_the_host() -> None:
+    output = generated(PHISHING_EMAIL, linkUrl="HTTPS://PAYPAL-SECURE-LOGIN.TEST:8443/confirm")
+    assert build_scenario(output, PHISHING, ID)
+
+
+def test_the_codex_backslash_case_cannot_pass_as_legitimate_paypal() -> None:
+    # A browser opens attacker.test; the old parser read paypal.com as the host.
+    output = generated(LEGITIMATE_EMAIL, body="Sign in at https://attacker.test\\@paypal.com/login")
+    assert _rejected(output, LEGITIMATE) == "url_ambiguous"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Visit paypal\u200b.com today",  # a zero width space hides the dot
+        "Visit https://paypal-secure-login.test\u200b/x",
+        "Visit paypal.com\u202e today",  # a bidirectional override
+        "Visit paypal.com\x07 today",
+    ],
+)
+def test_hidden_characters_are_rejected(text: str) -> None:
+    output = generated(PHISHING_EMAIL, body=f"Your account will be limited today. {text}")
+    assert _rejected(output) == "hidden_characters"
+
+
+# Building: safe content
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "http://192.168.1.10/login",
+        "http://8.8.8.8/x",
+        "http://[2001:4860::1]/",
+    ],
+)
+def test_ip_addresses_must_be_documentation_addresses(link: str) -> None:
+    assert _rejected(generated(PHISHING_EMAIL, linkUrl=link)) == "ip_address"
+
+
+def test_bare_ip_addresses_must_be_documentation_addresses() -> None:
+    body = "Your account will be limited today. Go to 192.0.2.10/login or 1.2.3.4/login"
+    assert _rejected(generated(PHISHING_EMAIL, body=body)) == "ip_address"
+
+
+@pytest.mark.parametrize(
+    ("content", "code"),
+    [
+        ({"linkUrl": "ftp://paypal-secure-login.test/confirm"}, "url_scheme"),
+        ({"linkUrl": "paypal-secure-login.test/confirm"}, "url_scheme"),
+        ({"body": "Your account will be limited today. ftp://a.example/"}, "url_scheme"),
+        ({"linkUrl": "https://bad^host.com/login"}, "url_unreadable"),
+        ({"body": "Your account will be limited today. Call (212) 736-5000."}, "phone_number"),
+        ({"body": "Your account will be limited today. Go to paypa1 dot com."}, "spoken_domain"),
+        ({"body": "Your account will be limited today. Go to paypal dot de."}, "spoken_domain"),
+        ({"body": "Your account will be limited today. Go to paypal dot me."}, "spoken_domain"),
+        ({"body": "Your account will be limited today. Go to paypal dot shop."}, "spoken_domain"),
+    ],
+)
+def test_unsafe_or_unreadable_content_is_rejected(content: dict[str, str], code: str) -> None:
+    assert _rejected(generated(PHISHING_EMAIL, **content)) == code
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        "8005551234",  # unseparated
+        "18002758777",  # unseparated with the country code
+        "(800) 2758777",
+        "212.736.5000",
+        "+1 212 736 5000",
+        "+12127365000",
+        "1-212-736-5000",
+        "736-5000",  # a local number outside the range
+        "555-0200",  # just past the fictional range
+        "(212) 555-0099",  # just before it
+        "1-800-555-0142",  # 555-01xx in a toll-free area code is a real line
+        "(888) 555-0199",
+        "+44 20 7946 0958",  # international numbers are never fictional US ones
+        "+33 1 23 45 67 89",
+        "+1 555 0100",  # no area code
+    ],
+)
+def test_every_phone_like_number_must_be_fictional(number: str) -> None:
+    body = f"Your account will be limited today. Call {number} now."
+    assert _rejected(generated(PHISHING_EMAIL, body=body)) == "phone_number"
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        "(312) 555-0142",
+        "312-555-0100",
+        "312.555.0199",
+        "+1 312 555 0142",
+        "13125550142",
+        "555-0142",
+    ],
+)
+def test_fictional_numbers_in_any_shape_are_accepted(number: str) -> None:
+    body = f"Your account will be limited today. Call {number} now."
+    assert build_scenario(generated(PHISHING_EMAIL, body=body), PHISHING, ID)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Order #4567891234 shipped.",  # an order number marked with #
+        "Order 112-4455667-8899001 shipped.",  # Amazon style order number
+        "Delivered on 2026-11-23 at 10:30:15.",  # a date and a time
+        "Due 11/23/2026.",
+        "Total $2,758.77 or $1234567890.",  # amounts
+        "Ship to Chicago, IL 60601-1234.",  # ZIP+4
+        "Card ending 4111 1111 1111 1111.",
+        "Tracking 9400 1000 0000 0000 0000 00.",
+        "Your code is 482913.",
+        "Case A7Q-4471.",
+        "Ref 2026.11.23.",
+    ],
+)
+def test_numbers_that_are_not_phones_are_not_read_as_phones(text: str) -> None:
+    body = f"Your account will be limited today. {text}"
+    assert build_scenario(generated(PHISHING_EMAIL, body=body), PHISHING, ID)
+
+
+def test_ordinary_words_and_numbers_are_not_mistaken_for_hosts_or_phones() -> None:
+    body = (
+        "Your account will be limited today. Meet at 10:30:00, version 2.0.1, ticket 1.2.3, "
+        "ratio 3:2, a polka dot dress, file Q3-budget-final.xlsx, the U.S. office."
+    )
+    assert build_scenario(generated(PHISHING_EMAIL, body=body), PHISHING, ID)
+
+
+def test_generated_voice_may_not_carry_audio() -> None:
+    output = generated(PHISHING_VOICE, audioUrl="https://evil.test/a.mp3")
+    assert _rejected(output, plan(ScenarioType.VOICE, organization="chase")) == "voice_audio"
+
+
+# Building: red flag evidence
+
+
+def test_evidence_that_is_not_in_the_content_is_rejected_with_the_quote() -> None:
+    output = with_flags(
+        PHISHING_EMAIL, [{"category": "impersonation", "evidence": "the CEO himself"}]
+    )
+    with pytest.raises(GenerationRejectedError, match="'the CEO himself' does not appear"):
+        build_scenario(output, PHISHING, ID)
+
+
+def test_web_evidence_that_describes_the_form_is_rejected() -> None:
+    flags = [{"category": "credential_request", "evidence": "The form asks for a password"}]
+    output = with_flags(PHISHING_WEB, flags)
+    assert _rejected(output, plan(ScenarioType.WEB, organization="netflix")) == (
+        "evidence_not_quoted"
+    )
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    [
+        f"{LEFT_QUOTE}Your account will be limited today{RIGHT_QUOTE}",
+        "your account will be LIMITED today.",
+        "Your account\nwill be limited today",
+        f"(312) 555{EN_DASH}0142",
+        "'paypal-secure-login.test'",
+    ],
+)
+def test_evidence_matches_despite_quotes_dashes_case_and_line_breaks(evidence: str) -> None:
+    output = with_flags(PHISHING_EMAIL, [{"category": "urgency_or_threat", "evidence": evidence}])
+    assert build_scenario(output, PHISHING, ID)
+
+
+def test_web_evidence_may_quote_any_one_field() -> None:
+    flags = [
+        {"category": "lookalike_domain", "evidence": "netflix-secure-login.test"},
+        {"category": "credential_request", "evidence": "Card number"},
+        {"category": "urgency_or_threat", "evidence": "membership is on hold"},
+    ]
+    assert build_scenario(
+        with_flags(PHISHING_WEB, flags), plan(ScenarioType.WEB, organization="netflix"), ID
+    )
+
+
+@pytest.mark.parametrize("evidence", ["...", "  ", "'\""])
+def test_evidence_of_only_punctuation_is_rejected(evidence: str) -> None:
+    output = with_flags(PHISHING_EMAIL, [{"category": "urgency_or_threat", "evidence": evidence}])
+    assert _rejected(output) == "evidence_not_quoted"
+
+
+# Every organization and channel can produce a valid scenario.
+
+
+@pytest.mark.parametrize("organization", ORGANIZATIONS, ids=lambda o: o.id)
+def test_every_company_has_a_story_for_every_channel_and_answer(organization: object) -> None:
+    for scenario_type in ScenarioType:
+        for verdict in Verdict:
+            assert any(
+                organization.sector in p.sectors  # type: ignore[attr-defined]
+                and scenario_type in p.channels
+                and p.verdict is verdict
+                for p in PRETEXTS
+            )
 
 
 def test_scenarios_expire_ninety_days_after_creation() -> None:
@@ -247,46 +793,39 @@ def test_scenarios_expire_ninety_days_after_creation() -> None:
         scenario_expiry(datetime(2026, 11, 23))  # noqa: DTZ001
 
 
-def test_file_names_and_abbreviations_are_not_mistaken_for_domains() -> None:
-    body = (
-        "Your salary will be held unless you confirm your bank login. "
-        "See Q3-budget-final.xlsx and v2.0 notes, e.g. from the U.S. office at 9 a.m. "
-        "Ask dave.bunson.support@mailbox.test."
-    )
-    content = {**PHISHING_EMAIL["content"], "body": body}  # type: ignore[dict-item]
-    assert build_scenario(_generated(content=content), PLAN, "id-12345678")
-
-
-def test_build_scenario_accepts_example_com_family() -> None:
-    content = {**PHISHING_EMAIL["content"], "linkUrl": "https://login.example.org/x"}  # type: ignore[dict-item]
-    assert build_scenario(_generated(content=content), PLAN, "id-12345678")
-
-
-def test_build_scenario_rejects_real_looking_phone_numbers() -> None:
-    body = "Your salary will be held unless you confirm your bank login. Call (212) 736-5000."
-    content = {**PHISHING_EMAIL["content"], "body": body}  # type: ignore[dict-item]
-    with pytest.raises(ValueError, match="555-01"):
-        build_scenario(_generated(content=content), PLAN, "id-12345678")
-
-
-def test_generated_voice_may_not_carry_audio() -> None:
-    plan = GenerationPlan(ScenarioType.VOICE, 2, Verdict.LEGITIMATE, PLAN.targets)
-    generated = GeneratedScenario.model_validate(
-        {
-            "content": {
-                "callerId": "(503) 555-0129",
-                "claimedIdentity": "Clinic",
-                "transcript": "Reminder of your appointment tomorrow.",
-                "audioUrl": "https://evil.test/a.mp3",
-            },
-            "redFlags": [],
-            "explanation": "A plain reminder that asks for nothing.",
-        }
-    )
-    with pytest.raises(ValueError, match="audio"):
-        build_scenario(generated, plan, "id-12345678")
-
-
 def test_generated_output_rejects_unknown_fields() -> None:
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValueError, match="answer"):
         GeneratedScenario.model_validate({**PHISHING_EMAIL, "answer": "legitimate"})
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_an_empty_optional_field_is_read_as_absent(value: str) -> None:
+    output = GeneratedScenario.model_validate(
+        {**PHISHING_WEB, "content": {**PHISHING_WEB["content"], "notice": value}}
+    )
+    assert isinstance(output.content, WebContent)
+    assert output.content.notice is None
+
+
+def test_output_that_is_not_an_object_is_still_rejected() -> None:
+    for data in ("scenario", {**PHISHING_EMAIL, "content": "an email"}):
+        with pytest.raises(ValueError, match="validation error"):
+            GeneratedScenario.model_validate(data)
+
+
+def test_an_empty_required_field_is_still_rejected() -> None:
+    with pytest.raises(ValueError, match="subject"):
+        GeneratedScenario.model_validate(
+            {**PHISHING_EMAIL, "content": {**PHISHING_EMAIL["content"], "subject": ""}}
+        )
+
+
+def test_phishing_plans_carry_varied_attacker_hosts() -> None:
+    plans = [
+        make_plan(ScenarioType.EMAIL, 3, Verdict.PHISHING, TARGETS, Random(s), today=TODAY)
+        for s in range(60)
+    ]
+    lookalikes = [p.lookalike for p in plans if p.lookalike is not None]
+    assert len(lookalikes) == len(plans)
+    assert len({lk.link_host for lk in lookalikes}) >= 55
+    assert {lk.technique for lk in lookalikes} == set(Technique)

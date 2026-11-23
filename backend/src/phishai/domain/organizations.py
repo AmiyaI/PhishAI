@@ -1,0 +1,263 @@
+"""The real organizations generated scenarios are about, with their true domains.
+
+Real phishing training uses the brands people actually see impersonated, so the generator
+is told which company a scenario is about and which domains truly belong to it:
+
+- a legitimate scenario may name only those domains, so it is genuinely correct;
+- a phishing scenario may name none of them, so its lookalike really is a lookalike and
+  its red flags are true.
+
+The lists work in both directions, but they are not trusted to be complete. A legitimate
+scenario is held to them, so they hold only domains the company certainly uses for its
+site, sign in, mail or short links; a missing one only means the model may not use it.
+A phishing scenario does not rely on them at all: the attacker's domain is built by
+phishai.domain.lookalikes from the brand token plus added words, and the scenario may name
+no other host, so an official domain missing here (a company owns hundreds) can never be
+presented as the attacker's. Free mailbox domains a company also operates (gmail.com,
+outlook.com, live.com, icloud.com) are deliberately not listed: an address there is
+anyone's, which is exactly the tell in many phishing messages.
+
+`slug` is the brand's Simple Icons slug (simple-icons 16.38.1, data/simple-icons.json)
+for the logo a scenario is rendered with, or None where Simple Icons has no icon for the
+brand. `color` is the brand's primary colour: the Simple Icons value where there is an
+icon, otherwise the colour the brand publishes.
+"""
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from types import MappingProxyType
+
+
+class Sector(StrEnum):
+    BANK = "bank"
+    PAYMENT = "payment"
+    DELIVERY = "delivery"
+    STREAMING = "streaming"
+    ONLINE_ACCOUNT = "online_account"  # cloud, email, documents and work software accounts
+    SOCIAL = "social"
+    RETAIL = "retail"
+    TELECOM = "telecom"
+    PAYROLL = "payroll"
+    TAX = "tax"
+    GAMING = "gaming"
+    SECURITY_SOFTWARE = "security_software"
+    TRAVEL_AND_DELIVERY_APPS = "travel_and_delivery_apps"
+
+
+_COLOR = re.compile(r"^[0-9A-F]{6}$")
+_ID = re.compile(r"^[a-z0-9]+$")
+
+
+@dataclass(frozen=True, slots=True)
+class Organization:
+    id: str  # stable machine id, equal to the Simple Icons slug when there is one
+    name: str  # the name the company uses for itself, which the scenario must use
+    sector: Sector
+    domains: tuple[str, ...]  # registrable domains the company truly uses; first is primary
+    slug: str | None
+    color: str  # primary brand colour, six uppercase hex digits
+    aliases: tuple[str, ...] = ()  # other names the company is commonly called by
+    brand: str | None = None  # the brand as written in an attacker's domain; default the id
+
+    def __post_init__(self) -> None:
+        if not _ID.fullmatch(self.id) or (self.slug is not None and self.slug != self.id):
+            raise ValueError(f"organization id {self.id!r} must be its Simple Icons slug")
+        if not _COLOR.fullmatch(self.color):
+            raise ValueError(f"organization {self.id} colour must be six uppercase hex digits")
+        if not self.domains:
+            raise ValueError(f"organization {self.id} needs at least one domain")
+
+    @property
+    def primary_domain(self) -> str:
+        return self.domains[0]
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return (self.name, *self.aliases)
+
+    @property
+    def brand_token(self) -> str:
+        """The brand as an attacker writes it in a domain name: paypal, att, steam."""
+        return self.brand or self.id
+
+
+def _org(
+    slug: str,
+    name: str,
+    sector: Sector,
+    domains: tuple[str, ...],
+    color: str,
+    *aliases: str,
+    brand: str | None = None,
+) -> Organization:
+    return Organization(slug, name, sector, domains, slug, color, aliases, brand)
+
+
+def _unlisted(
+    org_id: str,
+    name: str,
+    sector: Sector,
+    domains: tuple[str, ...],
+    color: str,
+    *aliases: str,
+    brand: str | None = None,
+) -> Organization:
+    """A brand Simple Icons has no icon for (at the version above)."""
+    return Organization(org_id, name, sector, domains, None, color, aliases, brand)
+
+
+_S = Sector
+ORGANIZATIONS: tuple[Organization, ...] = (
+    # Banks and cards
+    _org("chase", "Chase", _S.BANK, ("chase.com", "jpmorganchase.com"), "117ACA", "JPMorgan Chase"),
+    _org("bankofamerica", "Bank of America", _S.BANK, ("bankofamerica.com",), "012169"),
+    _org("wellsfargo", "Wells Fargo", _S.BANK, ("wellsfargo.com",), "D71E28"),
+    _org(
+        "americanexpress",
+        "American Express",
+        _S.BANK,
+        ("americanexpress.com", "aexp.com"),
+        "2E77BC",
+        "Amex",
+    ),
+    _org("discover", "Discover", _S.BANK, ("discover.com", "discovercard.com"), "FF6000"),
+    # Payments and money apps
+    _org("paypal", "PayPal", _S.PAYMENT, ("paypal.com", "paypal.me"), "002991"),
+    _org("venmo", "Venmo", _S.PAYMENT, ("venmo.com",), "008CFF"),
+    _org(
+        "cashapp",
+        "Cash App",
+        _S.PAYMENT,
+        ("cash.app", "cashapp.com", "square.com", "squareup.com"),
+        "00C244",
+    ),
+    _org("coinbase", "Coinbase", _S.PAYMENT, ("coinbase.com",), "0052FF"),
+    _org("robinhood", "Robinhood", _S.PAYMENT, ("robinhood.com",), "CCFF00"),
+    # Parcels and post
+    _org("ups", "UPS", _S.DELIVERY, ("ups.com",), "150400"),
+    _org("fedex", "FedEx", _S.DELIVERY, ("fedex.com",), "4D148C"),
+    _org("dhl", "DHL", _S.DELIVERY, ("dhl.com",), "FFCC00"),
+    _org(
+        "usps",
+        "USPS",
+        _S.DELIVERY,
+        ("usps.com",),
+        "333366",
+        "United States Postal Service",
+        "U.S. Postal Service",
+        "Postal Service",
+    ),
+    # Streaming
+    _org("netflix", "Netflix", _S.STREAMING, ("netflix.com",), "E50914"),
+    _org("spotify", "Spotify", _S.STREAMING, ("spotify.com",), "1ED760"),
+    _org("youtube", "YouTube", _S.STREAMING, ("youtube.com", "youtu.be"), "FF0000"),
+    _org("twitch", "Twitch", _S.STREAMING, ("twitch.tv",), "9146FF"),
+    # Online accounts: cloud, email, documents, work software
+    _unlisted(
+        "microsoft",
+        "Microsoft",
+        _S.ONLINE_ACCOUNT,
+        ("microsoft.com", "microsoftonline.com", "office.com"),
+        "0078D4",
+        "Microsoft 365",
+        "Outlook",
+    ),
+    _org("google", "Google", _S.ONLINE_ACCOUNT, ("google.com",), "4285F4", "Google Workspace"),
+    _org("apple", "Apple", _S.ONLINE_ACCOUNT, ("apple.com",), "000000", "Apple ID"),
+    _org(
+        "dropbox",
+        "Dropbox",
+        _S.ONLINE_ACCOUNT,
+        ("dropbox.com", "dropboxmail.com", "dropboxusercontent.com"),
+        "0061FF",
+    ),
+    _org("box", "Box", _S.ONLINE_ACCOUNT, ("box.com",), "0061D5"),
+    _org("zoom", "Zoom", _S.ONLINE_ACCOUNT, ("zoom.us", "zoom.com"), "0B5CFF"),
+    _org("okta", "Okta", _S.ONLINE_ACCOUNT, ("okta.com",), "007DC1"),
+    _org("github", "GitHub", _S.ONLINE_ACCOUNT, ("github.com",), "181717"),
+    # Social
+    _org(
+        "facebook",
+        "Facebook",
+        _S.SOCIAL,
+        ("facebook.com", "facebookmail.com", "fb.com", "meta.com"),
+        "0866FF",
+    ),
+    _org("instagram", "Instagram", _S.SOCIAL, ("instagram.com",), "FF0069"),
+    _org("whatsapp", "WhatsApp", _S.SOCIAL, ("whatsapp.com", "wa.me"), "25D366"),
+    _org("tiktok", "TikTok", _S.SOCIAL, ("tiktok.com",), "000000"),
+    _org("snapchat", "Snapchat", _S.SOCIAL, ("snapchat.com", "snap.com"), "FFFC00"),
+    _unlisted("linkedin", "LinkedIn", _S.SOCIAL, ("linkedin.com", "lnkd.in"), "0A66C2"),
+    # Retail and marketplaces
+    _unlisted("amazon", "Amazon", _S.RETAIL, ("amazon.com",), "FF9900"),
+    _org("target", "Target", _S.RETAIL, ("target.com",), "CC0000"),
+    _org("ebay", "eBay", _S.RETAIL, ("ebay.com",), "E53238"),
+    _org("etsy", "Etsy", _S.RETAIL, ("etsy.com",), "F16521"),
+    # Telecom
+    _org("verizon", "Verizon", _S.TELECOM, ("verizon.com", "verizonwireless.com"), "CD040B"),
+    _org("atandt", "AT&T", _S.TELECOM, ("att.com",), "009FDB", brand="att"),
+    # Payroll and HR
+    _org("adp", "ADP", _S.PAYROLL, ("adp.com",), "D0271D"),
+    _org("gusto", "Gusto", _S.PAYROLL, ("gusto.com",), "F45D48"),
+    _org("paychex", "Paychex", _S.PAYROLL, ("paychex.com",), "004B8D"),
+    # Tax and accounting
+    _org(
+        "intuit",
+        "Intuit",
+        _S.TAX,
+        ("intuit.com", "turbotax.com", "quickbooks.com"),
+        "236CFF",
+        "TurboTax",
+        "QuickBooks",
+    ),
+    # Gaming
+    _org(
+        "steam",
+        "Steam",
+        _S.GAMING,
+        ("steampowered.com", "steamcommunity.com", "valvesoftware.com"),
+        "000000",
+        "Steam Support",
+    ),
+    _org(
+        "playstation",
+        "PlayStation",
+        _S.GAMING,
+        ("playstation.com",),
+        "0070D1",
+        "PlayStation Network",
+        "PSN",
+    ),
+    _org("roblox", "Roblox", _S.GAMING, ("roblox.com",), "000000"),
+    # Security software, a favourite of fake renewal invoices
+    _org(
+        "norton",
+        "Norton",
+        _S.SECURITY_SOFTWARE,
+        ("norton.com", "nortonlifelock.com"),
+        "FFE01A",
+        "NortonLifeLock",
+    ),
+    _org("mcafee", "McAfee", _S.SECURITY_SOFTWARE, ("mcafee.com",), "C01818"),
+    # Travel, rides and food delivery
+    _org(
+        "uber",
+        "Uber",
+        _S.TRAVEL_AND_DELIVERY_APPS,
+        ("uber.com", "ubereats.com"),
+        "000000",
+        "Uber Eats",
+    ),
+    _org("airbnb", "Airbnb", _S.TRAVEL_AND_DELIVERY_APPS, ("airbnb.com",), "FF5A5F"),
+    _org("doordash", "DoorDash", _S.TRAVEL_AND_DELIVERY_APPS, ("doordash.com",), "FF3008"),
+    _org("instacart", "Instacart", _S.TRAVEL_AND_DELIVERY_APPS, ("instacart.com",), "43B02A"),
+    _org(
+        "ticketmaster", "Ticketmaster", _S.TRAVEL_AND_DELIVERY_APPS, ("ticketmaster.com",), "026CDF"
+    ),
+)
+
+ORGANIZATIONS_BY_ID: Mapping[str, Organization] = MappingProxyType(
+    {org.id: org for org in ORGANIZATIONS}
+)

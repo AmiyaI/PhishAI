@@ -5,7 +5,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from random import Random
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import boto3
 from aws_lambda_powertools.event_handler import APIGatewayHttpResolver
@@ -13,16 +13,24 @@ from botocore.stub import Stubber
 from mypy_boto3_dynamodb import DynamoDBClient
 
 from phishai.adapters.audio import PollyAudioStore
-from phishai.adapters.bedrock import BedrockMessageAnalyzer, BedrockModel, BedrockScenarioGenerator
+from phishai.adapters.bedrock import (
+    BedrockMessageAnalyzer,
+    BedrockModel,
+    BedrockScenarioGenerator,
+    Regeneration,
+)
 from phishai.adapters.dynamodb import DynamoRepository
 from phishai.api.app import create_app
 from phishai.domain.demo import DemoPool, load_demo_pool
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
 from phishai.service import TrainingService
-from phishai.wiring import S3_CONFIG
+from phishai.wiring import REGENERATION_LATEST_START_SECONDS, S3_CONFIG
 from tests.bedrock_stubs import GUARDRAIL_ID, GUARDRAIL_VERSION, MODEL_ID, bedrock_client
 from tests.conftest import BUCKET, REGION, TABLE
 from tests.contract.openapi import operations, validate_response
+
+if TYPE_CHECKING:
+    from _typeshed import SupportsLenAndGetItem
 
 USER = "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f"
 OTHER_USER = "6f1c2d3e-4b5a-4c7d-8e9f-000000000000"
@@ -114,8 +122,13 @@ def invoke(app: APIGatewayHttpResolver, event: dict[str, Any]) -> ApiResponse:
 
 
 class AlwaysPhishing(Random):
+    """Every plan asks for phishing and takes the first choice: the first organization."""
+
     def random(self) -> float:
         return 0.0
+
+    def choice[T](self, seq: SupportsLenAndGetItem[T]) -> T:
+        return seq[0]
 
 
 @dataclass
@@ -188,7 +201,9 @@ def build_api(dynamodb: DynamoDBClient) -> Api:
     service = TrainingService(
         demo=DemoPool(load_demo_pool()),
         repository=repo,
-        generator=BedrockScenarioGenerator(model),
+        generator=BedrockScenarioGenerator(
+            model, Regeneration(model, REGENERATION_LATEST_START_SECONDS, monotonic=lambda: 0.0)
+        ),
         analyzer=BedrockMessageAnalyzer(model, nonce_factory=lambda: "n0nce"),
         audio=PollyAudioStore(
             polly,

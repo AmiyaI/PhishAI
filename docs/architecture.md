@@ -114,9 +114,16 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   (5 generative syntheses a day of up to 2,800 characters at 30 dollars per
   million characters) and about 12 to 18 dollars for the model (30 calls a
   day of Haiku 4.5, an analysis being up to about 8,000 input and 1,200 output
-  tokens, plus guardrail text units). Paid calls are never retried, so the
-  quotas are the exact number of billed calls. Lowering the global quotas or
-  raising the budget brings the two in line; that is the owner's call.
+  tokens, plus guardrail text units). Paid calls are never retried by the SDK
+  (a timed out call may already have been billed). The one exception is
+  deliberate: a generated scenario that validation rejects is sent back to
+  the model once with the reason (Generated scenarios, below), so one `model`
+  quota unit can cover two Converse calls, and the model's share of the
+  worst case is up to twice the generation units counted. The unit is not
+  refunded when generation still fails: the counters are the spend ceiling,
+  and a refund would let a model that keeps producing unusable output turn
+  into unbounded paid calls. Lowering the global quotas or raising the
+  budget brings the two in line; that is the owner's call.
 
 Expected idle cost: under one US dollar a month plus the Route 53 hosted zone,
 excluding domain registration.
@@ -125,10 +132,9 @@ excluding domain registration.
 
 - Answers (`isPhishing`, red flags) stay on the server until an attempt is submitted.
 - All scenario text is rendered as text. Links are displayed, never followed.
-- Generated scenarios are validated after the model returns: every URL and
-  address must use http or https and a host under a reserved name
-  (`example.com`, `example.net`, `example.org`, `.example`, `.test`,
-  `.invalid`). Anything else is rejected as an upstream error.
+- Generated scenarios are validated after the model returns (Generated
+  scenarios, below). Output that fails is regenerated once, then rejected as
+  an upstream error.
 - The site is served with a Content Security Policy that allows scripts and
   connections only from its own origin, the API and Cognito, and media only
   from the site and the audio bucket's regional origin, the one the API
@@ -163,8 +169,67 @@ excluding domain registration.
   actions, audio URL origin, the failed model call record). The Terraform tests
   and the backend tests both check against it.
 - CORS allows the site origins only.
-- Generated scenarios use invented brands and reserved example domains. The
-  product has no ability to send email, place calls or host pages.
+- Generated scenarios name real companies (Generated scenarios, below); the
+  curated public demo uses invented brands and reserved domains. The
+  product has no ability to send email, place calls or host pages, and
+  shows every link as text that cannot be clicked.
+
+## Generated scenarios
+
+The plan, built in code before the model is called, decides what a scenario
+is: channel, difficulty, answer, the indicators it trains, the company, the
+story, the date, the names and numbers, and for phishing the attacker's exact
+hosts. The model only writes the message (`backend/src/phishai/domain/generation.py`).
+
+- **Real companies.** Scenarios are about well known companies (PayPal, Chase,
+  USPS and about fifty more, `organizations.py`) and will show their logos.
+  Real phishing imitates the brands people actually use, so training on them
+  is what transfers; an invented brand teaches nothing about the domains a
+  learner will really see. The owner chose this deliberately.
+- **True domains, in both directions.** Each company lists only domains it
+  certainly uses for its site, sign in, mail or short links. A legitimate
+  scenario may name nothing else (its subdomains included), so it is
+  genuinely correct. A phishing scenario may not name any of them. Free
+  mailbox domains (gmail.com, outlook.com, live.com, icloud.com) are never
+  listed, because an address there is anyone's.
+- **Lookalikes are built by code, not the model** (`lookalikes.py`). Left to
+  itself a model writes a one character typo (paypa1.com) or the brand under
+  another ending (paypal.net), and companies register exactly those
+  defensively, so the "attacker" would be using the company's own domain.
+  The plan instead carries the exact sender domain and link host, built from
+  the brand plus drawn words with templates that always add a hyphen and a
+  word: a combo domain (paypal-secure-login.com), a subdomain trick under such
+  a domain (paypal.com.secure-login.net), the brand only in the path of one, a
+  documentation IP address (RFC 5737) for links with mail from a combo
+  domain, or a combo domain with one letter swapped for a Cyrillic lookalike.
+  A phishing scenario must name exactly the planned hosts and no others, so
+  it can never present one of the company's unlisted official domains (a
+  company owns hundreds) as the attacker's, without the list having to be
+  complete.
+- **Hosts are read as a browser reads them.** One parser
+  (`analyzer/urls.py`, the WHATWG URL Standard's host rules) serves
+  generation, the analyzer's URL checks and the demo pool tests: backslashes
+  end the host in http(s) URLs, the last `@` ends the userinfo, percent
+  escapes are decoded, IDN labels become A-labels, trailing dots and ports
+  are dropped, and hosts ending in a number are read as IPv4. A generated
+  URL that a person would read differently from a browser (a backslash,
+  userinfo, hidden characters, a percent escaped host, a hex or octal IP) is
+  rejected rather than interpreted; the analyzer reports the same forms as
+  high severity findings.
+- **Phone numbers** are in the fictional 555-0100 to 555-0199 range with a
+  geographic area code, in every shape (separated, unseparated, +1). Toll
+  free and international numbers are rejected, because 555 numbers there are
+  real lines. Order, card, tracking and ZIP+4 numbers are not read as phones.
+- **Red flag evidence** must quote one content field. Matching ignores
+  typography, case and spacing, and the stored and returned evidence is the
+  field's own text, so the site always finds it to highlight.
+- **Dates** follow the plan's date, taken from the service clock.
+- **One regeneration.** Output that fails validation is sent back once with
+  the reason, through a client that makes a single attempt and only starts
+  while its worst case still fits the time budget (`wiring.py`). If the
+  second answer also fails, the request is a 502 and an `upstream model
+  failure` record is written, so a model that keeps producing unusable
+  scenarios raises the same alarm as one that is unreachable.
 
 ## Data model
 
@@ -195,7 +260,8 @@ CloudWatch alarms notify the owner by email (SNS) on function errors, function
 throttles, API 5xx responses and failed model calls. The backend writes one
 structured `upstream model failure` record for every failed Converse call,
 whether it surfaced as a 502 (throttling, timeout, unusable output) or a 500
-(access denied, an invalid or retired model id). A log metric filter counts
+(access denied, an invalid or retired model id), and for every generation
+whose output validation still rejected after the one regeneration. A log metric filter counts
 those records and the alarm fires on the first one, so a retired or
 inaccessible model, which caused the original outage, is noticed at once.
 
