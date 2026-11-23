@@ -8,11 +8,6 @@ locals {
 
   function_role_arn = "arn:${local.p}:iam::${local.a}:role/${local.name}-*"
 
-  stack_tags = {
-    "aws:RequestTag/Project"     = var.project
-    "aws:RequestTag/Environment" = var.environment
-  }
-
   # ReadOnlyAccess lets Terraform refresh every resource type. These denies
   # keep the deploy roles away from application data and secrets; this
   # environment's state objects are the only S3 objects they may read.
@@ -58,9 +53,17 @@ locals {
     Resource = "*"
   }
 
+  # AWS evaluates only the aud and sub claims of a GitHub token, so the
+  # repository's subject claim template (set once by the owner, see
+  # README.md) puts the repository id and the calling workflow into sub.
+  # Both roles then require the deploy workflow as committed on the deploy
+  # branch, whatever the environment's branch rules say.
+  github_subject_claim_keys = ["repo", "repository_id", "context", "job_workflow_ref"]
+  github_subject_prefix     = "repo:${var.github_repository}:repository_id:${var.github_repository_id}"
+  github_workflow_ref       = "job_workflow_ref:${var.github_repository}/${var.github_deploy_workflow}@refs/heads/${var.github_deploy_branch}"
   github_trust = {
-    plan  = "repo:${var.github_repository}:ref:refs/heads/${var.github_deploy_branch}"
-    apply = "repo:${var.github_repository}:environment:${var.github_environment}"
+    plan  = "${local.github_subject_prefix}:ref:refs/heads/${var.github_deploy_branch}:${local.github_workflow_ref}"
+    apply = "${local.github_subject_prefix}:environment:${var.github_environment}:${local.github_workflow_ref}"
   }
 }
 
@@ -94,12 +97,13 @@ resource "aws_iam_policy" "lambda_boundary" {
         Resource = "arn:${local.p}:s3:::${local.audio_bucket_name}/audio/*"
       },
       # Lets HeadObject on a missing cached clip return 404 instead of 403.
+      # No s3:prefix condition: HeadObject's context has no prefix, so such a
+      # condition never matches (see infra/iam.tf).
       {
-        Sid       = "AudioCacheLookup"
-        Effect    = "Allow"
-        Action    = "s3:ListBucket"
-        Resource  = "arn:${local.p}:s3:::${local.audio_bucket_name}"
-        Condition = { StringLike = { "s3:prefix" = ["audio/*"] } }
+        Sid      = "AudioCacheLookup"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = "arn:${local.p}:s3:::${local.audio_bucket_name}"
       },
       {
         Sid    = "InvokeGlobalProfiles"
@@ -368,28 +372,9 @@ resource "aws_iam_role_policy" "apply" {
         ]
         Resource = "*"
       },
-      {
-        Sid      = "HttpApi"
-        Effect   = "Allow"
-        Action   = ["apigateway:GET", "apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE"]
-        Resource = [for path in ["/apis", "/apis/*", "/domainnames", "/domainnames/*", "/tags/*"] : "arn:${local.p}:apigateway:${local.r}::${path}"]
-      },
-      {
-        Sid      = "RequestApiCertificate"
-        Effect   = "Allow"
-        Action   = "acm:RequestCertificate"
-        Resource = "*"
-        Condition = {
-          "ForAllValues:StringEquals" = { "acm:DomainNames" = [local.api_domain_name] }
-          StringEquals                = { "acm:ValidationMethod" = "DNS" }
-        }
-      },
-      {
-        Sid      = "ManageCertificates"
-        Effect   = "Allow"
-        Action   = ["acm:DeleteCertificate", "acm:AddTagsToCertificate", "acm:RemoveTagsFromCertificate"]
-        Resource = "arn:${local.p}:acm:${local.r}:${local.a}:certificate/*"
-      },
+      # The HTTP API, its custom domain, its certificate, the user pool and
+      # the guardrail are granted by aws_iam_policy.apply_stack_resources,
+      # pinned to their ids.
       {
         Sid      = "ApiDnsRecords"
         Effect   = "Allow"
@@ -400,51 +385,6 @@ resource "aws_iam_role_policy" "apply" {
             "route53:ChangeResourceRecordSetsNormalizedRecordNames" = [local.api_domain_name, "_*.${local.api_domain_name}"]
           }
         }
-      },
-      {
-        Sid       = "CreateUserPool"
-        Effect    = "Allow"
-        Action    = ["cognito-idp:CreateUserPool", "cognito-idp:TagResource"]
-        Resource  = "*"
-        Condition = { StringEquals = local.stack_tags }
-      },
-      {
-        Sid    = "ManageUserPool"
-        Effect = "Allow"
-        Action = [
-          "cognito-idp:UpdateUserPool",
-          "cognito-idp:DeleteUserPool",
-          "cognito-idp:SetUserPoolMfaConfig",
-          "cognito-idp:CreateUserPoolClient",
-          "cognito-idp:UpdateUserPoolClient",
-          "cognito-idp:DeleteUserPoolClient",
-          "cognito-idp:TagResource",
-          "cognito-idp:UntagResource",
-        ]
-        Resource = "arn:${local.p}:cognito-idp:${local.r}:${local.a}:userpool/*"
-        Condition = { StringEquals = {
-          "aws:ResourceTag/Project"     = var.project
-          "aws:ResourceTag/Environment" = var.environment
-        } }
-      },
-      {
-        Sid       = "CreateGuardrail"
-        Effect    = "Allow"
-        Action    = ["bedrock:CreateGuardrail", "bedrock:TagResource"]
-        Resource  = "*"
-        Condition = { StringEquals = local.stack_tags }
-      },
-      {
-        Sid    = "ManageGuardrail"
-        Effect = "Allow"
-        Action = [
-          "bedrock:UpdateGuardrail",
-          "bedrock:DeleteGuardrail",
-          "bedrock:CreateGuardrailVersion",
-          "bedrock:TagResource",
-          "bedrock:UntagResource",
-        ]
-        Resource = "arn:${local.p}:bedrock:${local.r}:${local.a}:guardrail/*"
       },
       # The stack adopts the existing hosting app and only changes its
       # settings and tags. No CreateApp or DeleteApp: a plan that would
@@ -495,4 +435,83 @@ resource "aws_iam_role_policy" "apply" {
       },
     ]
   })
+}
+
+# The stack's resources whose ARNs carry random ids. They are created by the
+# owner's first apply (owner credentials) and the apply role may then change
+# exactly these, never another application's pool, guardrail, API, domain or
+# certificate. Ownership is not inferred from tags: tag-on-create is
+# authorized through TagResource, so any role that can create tagged
+# resources can also tag someone else's. Creating or deleting any of these
+# (including replacing the certificate) is an owner action.
+resource "aws_iam_policy" "apply_stack_resources" {
+  count = var.stack_resources == null ? 0 : 1
+
+  name        = "github-${local.name}-apply-stack-resources"
+  description = "Changes the ${local.name} stack's user pool, guardrail, HTTP API, API domain and certificate, by id."
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "UserPool"
+        Effect = "Allow"
+        Action = [
+          "cognito-idp:UpdateUserPool",
+          "cognito-idp:SetUserPoolMfaConfig",
+          "cognito-idp:CreateUserPoolClient",
+          "cognito-idp:UpdateUserPoolClient",
+          "cognito-idp:DeleteUserPoolClient",
+          "cognito-idp:TagResource",
+          "cognito-idp:UntagResource",
+        ]
+        Resource = "arn:${local.p}:cognito-idp:${local.r}:${local.a}:userpool/${var.stack_resources.user_pool_id}"
+      },
+      {
+        Sid    = "Guardrail"
+        Effect = "Allow"
+        Action = [
+          "bedrock:UpdateGuardrail",
+          "bedrock:CreateGuardrailVersion",
+          # Removes the superseded published version when the definition changes.
+          "bedrock:DeleteGuardrail",
+          "bedrock:TagResource",
+          "bedrock:UntagResource",
+        ]
+        Resource = [
+          "arn:${local.p}:bedrock:${local.r}:${local.a}:guardrail/${var.stack_resources.guardrail_id}",
+          "arn:${local.p}:bedrock:${local.r}:${local.a}:guardrail/${var.stack_resources.guardrail_id}:*",
+        ]
+      },
+      # Routes, integrations, the stage and the authorizer live under the
+      # API's path; the mapping lives under the domain's. Tag requests name
+      # the tagged resource's ARN, URL encoded, after /tags/.
+      {
+        Sid    = "HttpApi"
+        Effect = "Allow"
+        Action = ["apigateway:GET", "apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE"]
+        Resource = [for path in [
+          "/apis/${var.stack_resources.http_api_id}",
+          "/apis/${var.stack_resources.http_api_id}/*",
+          "/domainnames/${local.api_domain_name}",
+          "/domainnames/${local.api_domain_name}/*",
+          "/tags/*apis*${var.stack_resources.http_api_id}*",
+          "/tags/*domainnames*${local.api_domain_name}",
+        ] : "arn:${local.p}:apigateway:${local.r}::${path}"]
+      },
+      {
+        Sid      = "ApiCertificate"
+        Effect   = "Allow"
+        Action   = ["acm:AddTagsToCertificate", "acm:RemoveTagsFromCertificate"]
+        Resource = var.stack_resources.api_certificate_arn
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "apply_stack_resources" {
+  count = var.stack_resources == null ? 0 : 1
+
+  role       = aws_iam_role.apply.name
+  policy_arn = aws_iam_policy.apply_stack_resources[0].arn
 }

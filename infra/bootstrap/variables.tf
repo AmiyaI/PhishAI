@@ -74,13 +74,61 @@ variable "github_environment" {
   }
 }
 
-variable "amplify_app_id" {
-  description = "Id of the existing Amplify Hosting app the stack adopts. The apply role may update only this app. Must match the main stack."
+variable "github_repository_id" {
+  description = "Numeric id of github_repository (gh api repos/<owner>/<name> --jq .id). Pinned in the trust policies so a renamed, transferred or re-created repository of the same name cannot assume the roles."
+  type        = number
+
+  validation {
+    condition     = var.github_repository_id >= 1 && floor(var.github_repository_id) == var.github_repository_id
+    error_message = "github_repository_id must be a positive whole number."
+  }
+}
+
+variable "github_deploy_workflow" {
+  description = "Path of the workflow whose jobs may assume the deploy roles, relative to the repository root."
   type        = string
-  default     = "d1imywqnzklbx7"
+  default     = ".github/workflows/deploy.yml"
+
+  validation {
+    condition     = can(regex("^\\.github/workflows/[A-Za-z0-9._-]+\\.ya?ml$", var.github_deploy_workflow))
+    error_message = "github_deploy_workflow must be a file under .github/workflows/."
+  }
+}
+
+variable "amplify_app_id" {
+  description = "Id of the existing Amplify Hosting app the stack adopts (account specific, so no default). The apply role may update only this app. Must match the main stack's amplify_app_id (the AMPLIFY_APP_ID repository variable)."
+  type        = string
 
   validation {
     condition     = can(regex("^d[a-z0-9]{1,20}$", var.amplify_app_id))
-    error_message = "amplify_app_id must be an Amplify app id such as d1imywqnzklbx7."
+    error_message = "amplify_app_id must be an Amplify app id (d followed by lowercase letters and digits)."
+  }
+}
+
+# Cognito, Bedrock and ACM authorize tag-on-create through their TagResource
+# actions, so a role that may create tagged resources may also put the stack's
+# tags on another application's resource. Tags therefore cannot mark what the
+# apply role owns. These resources have random ids, so the owner creates them
+# with the first apply of the stack and then passes the stack's
+# apply_role_scope output here; the apply role may change exactly these.
+variable "stack_resources" {
+  description = "The main stack's apply_role_scope output. null until the owner's first apply of the stack: the apply role then has no permission on user pools, guardrails, HTTP APIs or certificates."
+  type = object({
+    user_pool_id        = string
+    guardrail_id        = string
+    http_api_id         = string
+    api_certificate_arn = string
+  })
+  default  = null
+  nullable = true
+
+  validation {
+    condition = var.stack_resources == null || alltrue([
+      can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]_[A-Za-z0-9]+$", var.stack_resources.user_pool_id)),
+      can(regex("^[a-z0-9]{1,64}$", var.stack_resources.guardrail_id)),
+      can(regex("^[a-z0-9]{1,64}$", var.stack_resources.http_api_id)),
+      can(regex("^arn:[a-z-]+:acm:[a-z0-9-]+:[0-9]{12}:certificate/[0-9a-f-]{36}$", var.stack_resources.api_certificate_arn)),
+    ])
+    error_message = "stack_resources must be the main stack's apply_role_scope output: exact ids and a certificate ARN, no wildcards."
   }
 }

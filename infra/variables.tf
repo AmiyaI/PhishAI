@@ -257,14 +257,13 @@ variable "alert_email" {
 }
 
 variable "amplify_app_id" {
-  description = "Id of the existing Amplify Hosting app that serves the site. Terraform adopts it with an import block and then only updates its settings. null means there is no app to adopt, so the plan creates one; the production deploy role has no amplify:CreateApp, so that plan cannot be applied there."
+  description = "Id of the existing Amplify Hosting app that serves the site (account specific, so no default: the deploy passes the AMPLIFY_APP_ID repository variable). Terraform adopts it with an import block and then only updates its settings. null means there is no app to adopt, so the plan creates one; the production deploy role has no amplify:CreateApp, so that plan cannot be applied there."
   type        = string
-  default     = "d1imywqnzklbx7"
   nullable    = true
 
   validation {
     condition     = var.amplify_app_id == null || can(regex("^d[a-z0-9]{1,20}$", var.amplify_app_id))
-    error_message = "amplify_app_id must be an Amplify app id such as d1imywqnzklbx7, or null."
+    error_message = "amplify_app_id must be an Amplify app id (d followed by lowercase letters and digits), or null."
   }
 }
 

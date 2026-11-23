@@ -20,12 +20,15 @@ locals {
 
   api_domain_name = "api.${var.domain_name}"
   api_url         = "https://${local.api_domain_name}"
+  site_url        = "https://${var.domain_name}"
 
-  # Build environment of the web app (frontend/.env.example). Amplify needs
+  # Build environment of the web app (frontend/.env.example); the web build
+  # (amplify.yml) fails if any of these is missing. Amplify needs
   # AMPLIFY_MONOREPO_APP_ROOT to equal appRoot in amplify.yml.
   site_build_environment = {
     AMPLIFY_MONOREPO_APP_ROOT = var.frontend_app_root
     VITE_API_URL              = local.api_url
+    VITE_SITE_URL             = local.site_url
     VITE_COGNITO_USER_POOL_ID = aws_cognito_user_pool.main.id
     VITE_COGNITO_CLIENT_ID    = aws_cognito_user_pool_client.web.id
     VITE_AWS_REGION           = var.region

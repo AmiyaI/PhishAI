@@ -17,3 +17,8 @@ output "lambda_boundary_policy_arn" {
   description = "Permissions boundary every function role must carry."
   value       = aws_iam_policy.lambda_boundary.arn
 }
+
+output "github_oidc_subject_claim_keys" {
+  description = "Subject claim template the repository must use (README.md, Bootstrap); the trust policies expect subjects built from these claims."
+  value       = local.github_subject_claim_keys
+}

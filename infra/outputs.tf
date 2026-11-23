@@ -30,9 +30,12 @@ output "audio_bucket_name" {
   value       = aws_s3_bucket.audio.bucket
 }
 
-output "audio_bucket_origin" {
-  description = "Origin of presigned audio URLs (regional virtual hosted style), for the site's Content-Security-Policy media-src."
-  value       = "https://${aws_s3_bucket.audio.bucket_regional_domain_name}"
+output "audio_media_origins" {
+  description = "Origins presigned audio URLs can have, for the site's Content-Security-Policy media-src: the bucket's global virtual hosted origin (boto3's default S3 endpoint in us-east-1) and its regional one."
+  value = [
+    "https://${aws_s3_bucket.audio.bucket}.s3.amazonaws.com",
+    "https://${aws_s3_bucket.audio.bucket_regional_domain_name}",
+  ]
 }
 
 output "site_build_environment" {
@@ -43,4 +46,27 @@ output "site_build_environment" {
 output "amplify_default_domain" {
   description = "Default amplifyapp.com domain of the hosting app."
   value       = aws_amplify_app.site.default_domain
+}
+
+output "guardrail_id" {
+  description = "Bedrock guardrail id."
+  value       = aws_bedrock_guardrail.main.guardrail_id
+}
+
+output "http_api_id" {
+  description = "HTTP API id."
+  value       = aws_apigatewayv2_api.main.id
+}
+
+# The apply role may change only these resources; their ids are random, so
+# infra/bootstrap is re-applied with this object as stack_resources after the
+# owner's first apply (README.md, First deploy).
+output "apply_role_scope" {
+  description = "Value of infra/bootstrap's stack_resources variable."
+  value = {
+    user_pool_id        = aws_cognito_user_pool.main.id
+    guardrail_id        = aws_bedrock_guardrail.main.guardrail_id
+    http_api_id         = aws_apigatewayv2_api.main.id
+    api_certificate_arn = aws_acm_certificate.api.arn
+  }
 }
