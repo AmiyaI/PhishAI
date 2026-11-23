@@ -924,7 +924,7 @@ run "quotas_default_to_the_agreed_limits" {
 
   assert {
     condition     = var.user_daily_quota == 20 && var.global_daily_quota == 30 && var.user_daily_audio_quota == 3 && var.global_daily_audio_quota == 5
-    error_message = "Quota defaults must be 20 and 50 model calls, 5 and 10 speech syntheses."
+    error_message = "Quota defaults must be 20 and 30 model calls, 3 and 5 speech syntheses."
   }
 
   assert {
@@ -964,16 +964,23 @@ run "rejects_unbounded_concurrency" {
 }
 
 # Every route shares the function's reserved concurrency, and the paid calls
-# are the slow ones (up to about 25 seconds each). The global quotas cap how
-# many paid calls can run in a day, so more slots than that cap means paid
+# are the slow ones (up to the 29 second timeout). The global quotas cap how
+# many paid calls can start in a UTC day, and calls started just before
+# midnight still run when the next day's quota starts, so up to twice the
+# global quotas can be in flight at once. More slots than that means paid
 # calls, from any number of accounts, can never hold every slot and throttle
 # the public demo and the other signed-in routes.
 run "paid_calls_can_never_hold_every_function_slot" {
   command = plan
 
   assert {
-    condition     = var.lambda_reserved_concurrency > var.global_daily_quota + var.global_daily_audio_quota
-    error_message = "The default reserved concurrency must exceed the global paid call quotas."
+    condition     = var.lambda_reserved_concurrency > 2 * (var.global_daily_quota + var.global_daily_audio_quota)
+    error_message = "The default reserved concurrency must exceed twice the global paid call quotas (two UTC days overlap at midnight)."
+  }
+
+  assert {
+    condition     = var.lambda_reserved_concurrency == 80
+    error_message = "The default reserved concurrency must be 80 (docs/architecture.md, infra/README.md)."
   }
 }
 
@@ -984,6 +991,20 @@ run "rejects_concurrency_that_paid_calls_could_fill" {
     global_daily_quota          = 50
     global_daily_audio_quota    = 10
     lambda_reserved_concurrency = 60
+  }
+
+  expect_failures = [var.lambda_reserved_concurrency]
+}
+
+# One day's quota fits (70 > 35), but the calls of two days around midnight
+# could fill all 70 slots.
+run "rejects_concurrency_that_two_days_of_paid_calls_could_fill" {
+  command = plan
+
+  variables {
+    global_daily_quota          = 30
+    global_daily_audio_quota    = 5
+    lambda_reserved_concurrency = 70
   }
 
   expect_failures = [var.lambda_reserved_concurrency]

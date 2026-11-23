@@ -76,13 +76,13 @@ variable "lambda_zip_path" {
 }
 
 variable "lambda_reserved_concurrency" {
-  description = "Reserved concurrent executions for the API function, shared by every route. Must exceed global_daily_quota plus global_daily_audio_quota: paid calls are the slow ones, and the global quotas cap how many can ever run, so they can never hold every slot and throttle the demo and the other routes. Cost is bounded by the quotas, request rate by the route throttles."
+  description = "Reserved concurrent executions for the API function, shared by every route. Must exceed twice global_daily_quota plus global_daily_audio_quota: paid calls are the slow ones (up to the 29 second timeout), the global quotas cap how many can start in a UTC day, and calls started just before midnight overlap the next day's, so at most twice the global quotas run at once and they can never hold every slot and throttle the demo and the other routes. Reserving costs nothing; the account must keep 100 unreserved. Cost is bounded by the quotas, request rate by the route throttles."
   type        = number
-  default     = 40
+  default     = 80
 
   validation {
-    condition     = floor(var.lambda_reserved_concurrency) == var.lambda_reserved_concurrency && var.lambda_reserved_concurrency > var.global_daily_quota + var.global_daily_audio_quota
-    error_message = "lambda_reserved_concurrency must be a whole number greater than global_daily_quota plus global_daily_audio_quota. Unreserved (-1) and zero are not allowed."
+    condition     = floor(var.lambda_reserved_concurrency) == var.lambda_reserved_concurrency && var.lambda_reserved_concurrency > 2 * (var.global_daily_quota + var.global_daily_audio_quota)
+    error_message = "lambda_reserved_concurrency must be a whole number greater than twice global_daily_quota plus global_daily_audio_quota (two UTC days of paid calls overlap at midnight). Unreserved (-1) and zero are not allowed."
   }
 }
 

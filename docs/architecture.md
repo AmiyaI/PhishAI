@@ -79,20 +79,25 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   transaction. Either one at its limit returns 429 with `Retry-After` and a
   `quota` member naming which limit (kind, and user or global), and
   increments neither. The four limits are Terraform variables: 20 model calls
-  per learner and 50 across all learners per UTC day, 5 syntheses per learner
-  and 10 across all learners per UTC day. The global counters are the ceiling
+  per learner and 30 across all learners per UTC day, 3 syntheses per learner
+  and 5 across all learners per UTC day. The global counters are the ceiling
   on spend, because creating more accounts does not raise them. A call that
   then fails upstream still counts.
 - The quota check fails closed: if a counter cannot be updated, the call is
   refused. Contention that outlasts the retries is a 503 `service_unavailable`
   with `Retry-After` (nothing counted, safe to retry); any other storage
   failure is a 500. Neither reaches Bedrock or Polly.
-- Every route runs on one function whose reserved concurrency (40) is shared
-  by all of them. Paid calls are the slow ones (up to about 25 seconds), and
-  the global quotas cap how many can run in a day (60), so the reserved
-  concurrency is kept above that cap (Terraform refuses a smaller value):
-  parallel paid calls, from one account or many, can never hold every slot
-  and throttle the public demo or the other signed in routes. HTTP API
+- Every route runs on one function whose reserved concurrency (80) is shared
+  by all of them. Paid calls are the slow ones (up to the 29 second
+  timeout), and the global quotas cap how many can start in a UTC day (35).
+  Calls started just before midnight are still running when the next day's
+  quota starts, so at most twice that (70) can be in flight at once, and the
+  reserved concurrency is kept above twice the global quotas (Terraform
+  refuses a smaller value): parallel paid calls, from one account or many,
+  can never hold every slot and throttle the public demo or the other signed
+  in routes. A request that finds another one synthesizing the same clip
+  answers 503 at once instead of waiting, so it never holds a slot. Reserved
+  concurrency costs nothing; the account must keep 100 unreserved. HTTP API
   throttling is set per route so a flood on the public demo routes cannot use
   up the request rate of the signed in routes.
 - Cognito's built in email sender sends at most 50 messages a day per AWS
@@ -105,9 +110,9 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   and Polly on-demand calls carry no resource tags, so a tag-filtered budget
   would miss the stack's main spend, and in a shared account the budget also
   counts other projects. The cap is the global quotas, and at list prices
-  their worst case is above the budget: about 25 dollars a month for speech
-  (10 generative syntheses a day of up to 2,800 characters at 30 dollars per
-  million characters) and about 20 to 30 dollars for the model (50 calls a
+  their worst case is above the budget: about 13 dollars a month for speech
+  (5 generative syntheses a day of up to 2,800 characters at 30 dollars per
+  million characters) and about 12 to 18 dollars for the model (30 calls a
   day of Haiku 4.5, an analysis being up to about 8,000 input and 1,200 output
   tokens, plus guardrail text units). Paid calls are never retried, so the
   quotas are the exact number of billed calls. Lowering the global quotas or

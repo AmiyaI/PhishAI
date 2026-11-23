@@ -50,8 +50,8 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
   first one.
 - **Rate and spend limits.** Each route has its own throttling bucket (demo
   and signed-in limits are separate variables), the function has reserved
-  concurrency above the global paid call quotas (so paid calls can never hold
-  every slot), and the backend enforces daily quotas per kind, each with a
+  concurrency above twice the global paid call quotas (two UTC days overlap
+  at midnight; so paid calls can never hold every slot), and the backend enforces daily quotas per kind, each with a
   per-learner and a global counter: `model` (scenario generation and message
   analysis; `USER_DAILY_QUOTA`, `GLOBAL_DAILY_QUOTA`) and `audio` (speech
   synthesis that actually runs; `USER_DAILY_AUDIO_QUOTA`,
@@ -192,7 +192,7 @@ files are git-ignored for the same reason.
 | `global_daily_quota` | `30` | `model` calls across all learners per day; the ceiling on Bedrock spend. At least `user_daily_quota`. |
 | `user_daily_audio_quota` | `3` | `audio` syntheses per learner per day (a cached clip is free). |
 | `global_daily_audio_quota` | `5` | `audio` syntheses across all learners per day; the ceiling on Polly spend. At least `user_daily_audio_quota`. |
-| `lambda_reserved_concurrency` | `40` | Shared by every route. Must exceed `global_daily_quota` plus `global_daily_audio_quota`, so slow paid calls can never hold every slot. The account needs this plus 100 unreserved. |
+| `lambda_reserved_concurrency` | `80` | Shared by every route. Must exceed twice `global_daily_quota` plus `global_daily_audio_quota` (calls started before UTC midnight overlap the next day's), so slow paid calls can never hold every slot. Reserving costs nothing; the account needs this plus 100 unreserved (400 in total by default). |
 | `api_throttling_burst_limit`, `api_throttling_rate_limit` | `10`, `5` | Each signed-in route, and the stage default. |
 | `demo_throttling_burst_limit`, `demo_throttling_rate_limit` | `10`, `5` | Each public demo route. |
 | `monthly_budget_usd` | `10` | Account-wide monthly cost budget (an alert, not a cap). The global quotas' worst case at list prices is above it; see docs/architecture.md, Cost controls. |
