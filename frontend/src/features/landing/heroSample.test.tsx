@@ -1,5 +1,6 @@
 import { screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import organizationsFixture from '../../../../backend/tests/fixtures/organizations.json'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { renderApp } from '../../test/render.tsx'
 import { heroBrand, heroFlags, heroScenario, heroSummary } from './heroSample.ts'
@@ -29,6 +30,13 @@ describe('hero example', () => {
   it('impersonates a real company by name', () => {
     expect(content.fromName).toContain(heroBrand.name)
     expect(content.subject).toContain(heroBrand.name)
+  })
+
+  it('carries the company exactly as the API describes it, so it is branded like every scenario', () => {
+    expect(organizationsFixture.organizations).toContainEqual(heroScenario.organization)
+    expect(heroScenario.organization.name).toBe(heroBrand.name)
+    // Simple Icons has no Microsoft logo: the example shows the wordmark, never a redrawn logo.
+    expect(heroScenario.organization.logo).toBeNull()
   })
 
   it.each(hosts)('uses %s, a brand plus words lookalike on a public domain', (host) => {
@@ -68,6 +76,9 @@ describe('hero example', () => {
     )
     expect(within(figure).getByRole('heading', { name: `${String(heroFlags.length)} red flags found` })).toBeInTheDocument()
     expect(within(figure).getByText(heroSummary)).toBeInTheDocument()
+    // Branded like Microsoft's own mail, with its name as the wordmark.
+    expect(within(email).getByText('Microsoft', { selector: '.sim-wordmark' })).toBeInTheDocument()
+    expect(email.querySelector('svg[data-logo]')).toBeNull()
     // Scenario links are text: nothing in the example can be opened.
     expect(within(figure).queryAllByRole('link')).toEqual([])
     expect(figure.querySelector('a[href]')).toBeNull()

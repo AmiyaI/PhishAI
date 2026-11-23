@@ -1,8 +1,18 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import type { Scenario } from '../api/types.ts'
+import demoPool from '../../../backend/src/phishai/data/demo_scenarios.json'
+import organizationsFixture from '../../../backend/tests/fixtures/organizations.json'
+import type { EmailScenario, Scenario, WebScenario } from '../api/types.ts'
 import { SHIPPED_AUDIO_URL, SHIPPED_DEMO_AUDIO_URL, callScenario, emailScenario, voiceScenario, webScenario } from '../test/fixtures.ts'
+import { organizationsById, served, type StoredScenario } from '../test/served.ts'
 import { ScenarioView } from './ScenarioView.tsx'
+
+const ORGANIZATIONS = organizationsById(organizationsFixture)
+const shipped = (id: string): Scenario => {
+  const stored = (demoPool as StoredScenario[]).find((scenario) => scenario.id === id)
+  if (!stored) throw new Error(`${id} is not in the demo pool`)
+  return served(stored, ORGANIZATIONS)
+}
 
 function renderScenario(scenario: Scenario, evidence: string[] = []) {
   return render(<ScenarioView scenario={scenario} evidence={evidence} />)
@@ -108,4 +118,92 @@ describe('ScenarioView', () => {
     expect(container.querySelector('img')).toBeNull()
     expect(screen.getByText(/<img src=x onerror="alert\(1\)"> Hello/)).toBeInTheDocument()
   })
+
+  it('opens the email with the company band and shows its link as a button picture', () => {
+    const paypal = shipped('demo-email-01')
+    const { container } = renderScenario(paypal)
+    const email = screen.getByRole('article', { name: 'Email: Account Security Alert' })
+    const message = email.querySelector('[data-sim="email"]')
+    if (!(message instanceof HTMLElement)) throw new Error('The email has no simulated message.')
+    // The logo, drawn from its path, beside the company name; the sender picture is hidden.
+    expect(message.querySelector('svg[data-logo="paypal"] path')).not.toBeNull()
+    expect(within(message).getByText('PayPal')).toBeInTheDocument()
+    expect(email.querySelector('header [aria-hidden="true"] svg[data-logo="paypal"]')).not.toBeNull()
+    // The link text is a picture of the company's button, in its colour, and goes nowhere.
+    const button = within(message).getByText('Verify my account')
+    expect(button).toHaveClass('sim-button')
+    expect(message.style.getPropertyValue('--brand')).toBe('#002991')
+    expect(message.style.getPropertyValue('--on-brand')).toBe('#FFFFFF')
+    expect(container.querySelector('a, button, input, form')).toBeNull()
+    // PhishAI's own line still says where the link goes.
+    expect(within(email).getByText('Link goes to')).toBeInTheDocument()
+  })
+
+  it('shows a company with no icon as a wordmark, and never draws a stand in logo', () => {
+    renderScenario(emailScenario)
+    const email = screen.getByRole('article', { name: /^Email:/ })
+    expect(email.querySelector('svg[data-logo]')).toBeNull()
+    expect(within(email).getByText('Northwind Bank', { selector: '.sim-wordmark' })).toBeInTheDocument()
+  })
+
+  it('shows the caller as a phone does, with the company picture named for assistive technology', () => {
+    renderScenario(shipped('demo-voice-02'))
+    const call = screen.getByRole('article', { name: /^Incoming call from/ })
+    const picture = within(call).getByRole('img', { name: 'Apple' })
+    expect(picture.querySelector('svg[data-logo="apple"] path')).not.toBeNull()
+    expect(within(call).getByText('Incoming call')).toBeInTheDocument()
+  })
+
+  it('names the page in a browser tab with the site icon, above the address bar', () => {
+    renderScenario(shipped('demo-web-01'))
+    const page = screen.getByRole('article', { name: 'Website: Sign in to Netflix' })
+    expect(within(page).getByText('Tab:')).toHaveClass('sr-only')
+    expect(within(page).getByText('Netflix', { selector: 'span:not(.sr-only):not(.sim-name)' })).toBeInTheDocument()
+    expect(page.querySelectorAll('svg[data-logo="netflix"] path')).toHaveLength(2)
+    expect(within(page).getByText('Sign In')).toHaveClass('sim-button')
+  })
+
+  it('marks red flags inside the branded parts: the button, the tab and the sign in card', () => {
+    const paypal = shipped('demo-email-01') as EmailScenario
+    const { container, unmount } = renderScenario(paypal, ['Verify my account'])
+    expect(container.querySelector('.sim-button mark[data-flag="1"]')).toHaveTextContent('Verify my account')
+    unmount()
+    const netflix = shipped('demo-web-01') as WebScenario
+    const page = renderScenario(netflix, ['Netflix', 'Sign In', 'within 15 minutes'])
+    const marks = [...page.container.querySelectorAll('mark')].map((mark) => [mark.textContent, mark.dataset['flag']])
+    expect(marks).toContainEqual(['Netflix', '1'])
+    expect(marks).toContainEqual(['Sign In', '2'])
+    expect(marks).toContainEqual(['within 15 minutes', '3'])
+  })
+
+  it('draws a phishing and a legitimate email about one company the same way, apart from their words', () => {
+    const phishing = shipped('demo-email-01') as EmailScenario
+    const legitimate: EmailScenario = {
+      ...phishing,
+      id: 'demo-email-legit',
+      content: {
+        fromName: 'PayPal',
+        fromAddress: 'service@paypal.com',
+        subject: 'Your receipt',
+        body: 'You sent $24.10 to a friend.',
+        linkText: 'View activity',
+        linkUrl: 'https://www.paypal.com/activity',
+      },
+    }
+    const look = (scenario: Scenario) => {
+      const { container, unmount } = renderScenario(scenario)
+      const message = container.querySelector('[data-sim]')
+      const shape = {
+        message: message?.getAttribute('style'),
+        messageClass: message?.className,
+        band: container.querySelector('.sim-ground')?.outerHTML,
+        badge: container.querySelector('.sim-badge')?.outerHTML,
+        button: [container.querySelector('.sim-button')?.className, container.querySelector('.sim-button')?.getAttribute('style')],
+      }
+      unmount()
+      return shape
+    }
+    expect(look(legitimate)).toEqual(look(phishing))
+  })
 })
+

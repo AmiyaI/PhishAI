@@ -6,19 +6,23 @@ import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import demoPool from '../../../backend/src/phishai/data/demo_scenarios.json'
 import generated from '../../../backend/tests/fixtures/generated_scenarios.json'
+import organizationsFixture from '../../../backend/tests/fixtures/organizations.json'
 import type { Scenario } from '../api/types.ts'
+import { organizationsById, served, type StoredScenario } from '../test/served.ts'
 import { ScenarioView } from './ScenarioView.tsx'
 
-type WithFlags = { id: string; redFlags: readonly { evidence: string }[] }
+const ORGANIZATIONS = organizationsById(organizationsFixture)
 
-function cases(source: readonly WithFlags[]): [string, Scenario, string[]][] {
+// Rendered as the API serves them, with the company resolved, so the branded layouts
+// (logo band, button, browser tab, caller picture) are what the flags are found in.
+function cases(source: readonly StoredScenario[]): [string, Scenario, string[]][] {
   return source
     .filter((scenario) => scenario.redFlags.length > 0)
-    .map((scenario) => [scenario.id, scenario as unknown as Scenario, scenario.redFlags.map((flag) => flag.evidence)])
+    .map((scenario) => [scenario.id, served(scenario, ORGANIZATIONS), scenario.redFlags.map((flag) => flag.evidence)])
 }
 
-const demo = cases(demoPool)
-const samples = cases(generated)
+const demo = cases(demoPool as StoredScenario[])
+const samples = cases(generated as StoredScenario[])
 
 function highlightedFlags(scenario: Scenario, evidence: string[]): number[] {
   const { container, unmount } = render(<ScenarioView scenario={scenario} evidence={evidence} />)
