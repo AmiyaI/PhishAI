@@ -1,0 +1,6 @@
+# Variable files can hold the alert email; pass values with -var or TF_VAR_*.
+*.tfvars
+*.tfvars.json
+
+# Local backend used only for the first bootstrap apply (see README.md).
+bootstrap/backend_override.tf
