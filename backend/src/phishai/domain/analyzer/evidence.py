@@ -38,11 +38,13 @@ callback and MFA fatigue messages have no link at all.
 
 Authentication-Results are not positive evidence either. They are attacker writable text
 (an upstream sender can prepend any, and a pasted body starts wherever the sender wanted),
-and the live evaluation of PR #8 showed a passing, aligned claim pulling the real PayPal
-invoice scam down to "suspicious". The genuine samples did not need it: without it the
-model still rates them on what they ask and where they link (docs/architecture.md, the
-evaluation results). So a pass is never summarised for the model; only failures,
-misalignment and unreadable results are, as findings (`checks`).
+and a passing, aligned claim was among the facts that kept the real-service PayPal invoice
+scam at "suspicious". The evaluation without it showed it was not needed to avoid false
+alarms: 11 of 12 genuine tuning samples and 8 of 9 genuine held out samples were rated
+likely_legitimate, and neither remaining false alarm involved authentication (a password
+reset read as a credential request, a click tracking link). So a pass is never summarised
+for the model; only failures, misalignment and unreadable results are, as findings
+(`checks`).
 """
 
 from phishai.domain.analysis import AnalysisIndicator
