@@ -114,10 +114,11 @@ variable "amplify_app_id" {
 variable "stack_resources" {
   description = "The main stack's apply_role_scope output. null until the owner's first apply of the stack: the apply role then has no permission on user pools, guardrails, HTTP APIs or certificates."
   type = object({
-    user_pool_id        = string
-    guardrail_id        = string
-    http_api_id         = string
-    api_certificate_arn = string
+    user_pool_id          = string
+    guardrail_id          = string
+    http_api_id           = string
+    api_certificate_arn   = string
+    guardrail_profile_arn = string
   })
   default  = null
   nullable = true
@@ -128,6 +129,7 @@ variable "stack_resources" {
       can(regex("^[a-z0-9]{1,64}$", var.stack_resources.guardrail_id)),
       can(regex("^[a-z0-9]{1,64}$", var.stack_resources.http_api_id)),
       can(regex("^arn:[a-z-]+:acm:[a-z0-9-]+:[0-9]{12}:certificate/[0-9a-f-]{36}$", var.stack_resources.api_certificate_arn)),
+      can(regex("^arn:[a-z-]+:bedrock:[a-z0-9-]+:[0-9]{12}:guardrail-profile/[a-z]+(-[a-z]+)?\\.guardrail\\.v[0-9]+:[0-9]+$", var.stack_resources.guardrail_profile_arn)),
     ])
     error_message = "stack_resources must be the main stack's apply_role_scope output: exact ids and a certificate ARN, no wildcards."
   }

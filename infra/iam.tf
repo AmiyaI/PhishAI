@@ -91,11 +91,14 @@ resource "aws_iam_role_policy" "lambda" {
           "bedrock:InferenceProfileArn" = local.inference_profile_arn
         } }
       },
+      # A Standard tier guardrail is applied through its cross-Region guardrail
+      # profile, which needs the profile in every destination Region.
+      # https://docs.aws.amazon.com/bedrock/latest/userguide/guardrail-profiles-permissions.html
       {
         Sid      = "ApplyGuardrail"
         Effect   = "Allow"
         Action   = "bedrock:ApplyGuardrail"
-        Resource = aws_bedrock_guardrail.main.guardrail_arn
+        Resource = concat([aws_bedrock_guardrail.main.guardrail_arn], local.guardrail_profile_destination_arns)
       },
       # SynthesizeSpeech supports resource-level permissions only for lexicons
       # and custom voices (account resources). A stock voice with no lexicon

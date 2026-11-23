@@ -168,6 +168,29 @@ run "every_non_demo_route_requires_the_jwt_authorizer" {
     error_message = "Every non-demo route must use the Cognito JWT authorizer."
   }
 
+  # API Gateway cannot tell an access token from an ID token, and both carry the
+  # app client id. Only access tokens have a scope claim, and one from Cognito
+  # API sign-in (SRP) carries exactly aws.cognito.signin.user.admin, so
+  # requiring it rejects ID tokens.
+  # https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html
+  assert {
+    condition = alltrue([
+      for key, route in aws_apigatewayv2_route.operation :
+      route.authorization_scopes == toset(["aws.cognito.signin.user.admin"])
+      if !startswith(split(" ", key)[1], "/v1/demo/")
+    ])
+    error_message = "Every non-demo route must require the access token scope aws.cognito.signin.user.admin, so ID tokens are rejected."
+  }
+
+  assert {
+    condition = alltrue([
+      for key, route in aws_apigatewayv2_route.operation :
+      length(coalesce(route.authorization_scopes, toset([]))) == 0
+      if startswith(split(" ", key)[1], "/v1/demo/")
+    ])
+    error_message = "The public demo routes take no token, so they require no scope."
+  }
+
   assert {
     condition = length([
       for key, route in aws_apigatewayv2_route.operation : key
@@ -391,12 +414,20 @@ run "lambda_policy_is_least_privilege" {
     error_message = "ListBucket must be granted on this bucket only and without conditions (an s3:prefix condition never matches HeadObject, so a missing clip would read as 403)."
   }
 
+  # The Standard tier evaluates through the cross-Region guardrail profile, so
+  # ApplyGuardrail also needs the profile in every destination Region.
+  # https://docs.aws.amazon.com/bedrock/latest/userguide/guardrail-profiles-permissions.html
   assert {
-    condition = one([
+    condition = toset(one([
       for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : s
       if contains(flatten([s.Action]), "bedrock:ApplyGuardrail")
-    ]).Resource == "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0example"
-    error_message = "ApplyGuardrail must be limited to this guardrail."
+      ]).Resource) == toset([
+      "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0example",
+      "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0",
+      "arn:aws:bedrock:us-east-2:111122223333:guardrail-profile/us.guardrail.v1:0",
+      "arn:aws:bedrock:us-west-2:111122223333:guardrail-profile/us.guardrail.v1:0",
+    ])
+    error_message = "ApplyGuardrail must be limited to this guardrail and its guardrail profile in the profile's destination Regions."
   }
 
   assert {
@@ -659,6 +690,21 @@ run "guardrail_blocks_prompt_attacks_but_not_training_content" {
     condition     = aws_bedrock_guardrail_version.main.guardrail_arn == aws_bedrock_guardrail.main.guardrail_arn
     error_message = "A published guardrail version must exist."
   }
+
+  # Classic supports English, French and Spanish only; pasted phishing comes in
+  # any language, and Standard detects prompt attacks more reliably.
+  # https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-tiers.html
+  assert {
+    condition     = one(one(aws_bedrock_guardrail.main.content_policy_config).tier_config).tier_name == "STANDARD"
+    error_message = "The content filters must use the Standard tier."
+  }
+
+  # The provider requires cross_region_config for STANDARD, and AWS routes
+  # Standard tier evaluation through a guardrail profile.
+  assert {
+    condition     = one(aws_bedrock_guardrail.main.cross_region_config).guardrail_profile_identifier == "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+    error_message = "The guardrail must use the US guardrail profile in the stack's Region."
+  }
 }
 
 run "alerts_reach_the_owner" {
@@ -677,8 +723,55 @@ run "alerts_reach_the_owner" {
   }
 
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.lambda_errors.alarm_actions) == 1 && length(aws_cloudwatch_metric_alarm.lambda_throttles.alarm_actions) == 1 && length(aws_cloudwatch_metric_alarm.api_5xx.alarm_actions) == 1
-    error_message = "Every alarm must notify the alerts topic."
+    condition = alltrue([
+      for alarm in [
+        aws_cloudwatch_metric_alarm.lambda_errors,
+        aws_cloudwatch_metric_alarm.lambda_throttles,
+        aws_cloudwatch_metric_alarm.api_5xx,
+        aws_cloudwatch_metric_alarm.upstream_model_failures,
+      ] : alarm.alarm_actions == toset([aws_sns_topic.alerts.arn]) && startswith(alarm.alarm_name, "phishai-prod-")
+    ])
+    error_message = "Every alarm must notify the alerts topic, and be named so the topic policy admits it."
+  }
+}
+
+# A retired, renamed or inaccessible model fails every model call. The backend
+# writes one "upstream model failure" record per failed Converse call
+# (infra/function-contract.json, logMetrics); this filter counts them and the
+# alarm notifies on the first one.
+run "failed_model_calls_raise_an_alarm" {
+  command = apply
+
+  assert {
+    condition     = aws_cloudwatch_log_metric_filter.upstream_model_failures.log_group_name == aws_cloudwatch_log_group.lambda.name
+    error_message = "The filter must read the function's log group."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_log_metric_filter.upstream_model_failures.pattern == "{ $.message = \"${jsondecode(file("function-contract.json")).logMetrics.upstreamModelFailure.message}\" }"
+    error_message = "The filter must match the backend's upstream model failure record exactly (infra/function-contract.json)."
+  }
+
+  assert {
+    condition = alltrue([
+      one(aws_cloudwatch_log_metric_filter.upstream_model_failures.metric_transformation).name == jsondecode(file("function-contract.json")).logMetrics.upstreamModelFailure.metricName,
+      one(aws_cloudwatch_log_metric_filter.upstream_model_failures.metric_transformation).namespace == "phishai/prod",
+      one(aws_cloudwatch_log_metric_filter.upstream_model_failures.metric_transformation).value == "1",
+      one(aws_cloudwatch_log_metric_filter.upstream_model_failures.metric_transformation).unit == "Count",
+    ])
+    error_message = "Each failure record must count 1 in the stack's metric namespace."
+  }
+
+  assert {
+    condition = alltrue([
+      aws_cloudwatch_metric_alarm.upstream_model_failures.namespace == one(aws_cloudwatch_log_metric_filter.upstream_model_failures.metric_transformation).namespace,
+      aws_cloudwatch_metric_alarm.upstream_model_failures.metric_name == one(aws_cloudwatch_log_metric_filter.upstream_model_failures.metric_transformation).name,
+      aws_cloudwatch_metric_alarm.upstream_model_failures.statistic == "Sum",
+      aws_cloudwatch_metric_alarm.upstream_model_failures.threshold == 1,
+      aws_cloudwatch_metric_alarm.upstream_model_failures.comparison_operator == "GreaterThanOrEqualToThreshold",
+      aws_cloudwatch_metric_alarm.upstream_model_failures.treat_missing_data == "notBreaching",
+    ])
+    error_message = "The alarm must fire on the first failed model call in a period."
   }
 }
 
@@ -704,8 +797,9 @@ run "hosting_app_is_wired_to_the_stack" {
       VITE_COGNITO_USER_POOL_ID = "us-east-1_EXAMPLE"
       VITE_COGNITO_CLIENT_ID    = "exampleclientid0123456789"
       VITE_AWS_REGION           = "us-east-1"
+      VITE_AUDIO_MEDIA_ORIGINS  = "https://phishai-prod-audio-111122223333.s3.us-east-1.amazonaws.com"
     })
-    error_message = "Build environment variables must be the monorepo app root, the site origin and the API and Cognito settings from this stack; the web build (amplify.yml) fails if any is missing."
+    error_message = "Build environment variables must be the monorepo app root, the site origin, the audio media origins and the API and Cognito settings from this stack; the web build (amplify.yml) fails if any is missing."
   }
 
   assert {
@@ -725,15 +819,24 @@ run "hosting_app_is_wired_to_the_stack" {
     error_message = "The site build environment output must show what the hosting app builds with."
   }
 
-  # The backend presigns with boto3's default S3 endpoint, which in us-east-1
-  # is the global virtual hosted one; the regional one is listed too so the
-  # policy does not depend on that SDK default.
+  # The backend presigns on the bucket's regional virtual hosted origin
+  # (infra/function-contract.json, audioUrlOrigin); the site's media-src allows
+  # exactly that origin.
   assert {
     condition = output.audio_media_origins == [
-      "https://phishai-prod-audio-111122223333.s3.amazonaws.com",
-      "https://phishai-prod-audio-111122223333.s3.us-east-1.amazonaws.com",
+      replace(replace(jsondecode(file("function-contract.json")).audioUrlOrigin, "<AUDIO_BUCKET>", "phishai-prod-audio-111122223333"), "<AWS_REGION>", "us-east-1"),
     ]
-    error_message = "The audio media origins (for the site's media-src) must be the bucket's global and regional virtual hosted origins."
+    error_message = "The audio media origins must be exactly the origin the backend presigns on (infra/function-contract.json)."
+  }
+
+  assert {
+    condition     = output.audio_media_origins == ["https://phishai-prod-audio-111122223333.s3.us-east-1.amazonaws.com"]
+    error_message = "The audio media origin must be the bucket's regional virtual hosted origin."
+  }
+
+  assert {
+    condition     = aws_amplify_app.site.environment_variables["VITE_AUDIO_MEDIA_ORIGINS"] == join(" ", output.audio_media_origins)
+    error_message = "The site must build with the audio media origins the stack outputs, space separated."
   }
 }
 
@@ -742,10 +845,11 @@ run "outputs_name_every_resource_the_apply_role_is_pinned_to" {
 
   assert {
     condition = output.apply_role_scope == {
-      user_pool_id        = "us-east-1_EXAMPLE"
-      guardrail_id        = "gr0example"
-      http_api_id         = "api0example"
-      api_certificate_arn = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      user_pool_id          = "us-east-1_EXAMPLE"
+      guardrail_id          = "gr0example"
+      http_api_id           = "api0example"
+      api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
     }
     error_message = "apply_role_scope must hold the ids infra/bootstrap pins the apply role to (variable stack_resources)."
   }
@@ -865,4 +969,24 @@ run "refuses_a_contract_that_makes_a_non_demo_route_public" {
   }
 
   expect_failures = [aws_apigatewayv2_route.operation]
+}
+
+run "rejects_a_guardrail_profile_that_does_not_serve_the_region" {
+  command = plan
+
+  variables {
+    guardrail_profile_destination_regions = ["us-east-2", "us-west-2"]
+  }
+
+  expect_failures = [var.guardrail_profile_destination_regions]
+}
+
+run "rejects_a_malformed_guardrail_profile_id" {
+  command = plan
+
+  variables {
+    guardrail_profile_id = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/*"
+  }
+
+  expect_failures = [var.guardrail_profile_id]
 }

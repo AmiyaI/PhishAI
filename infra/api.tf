@@ -27,7 +27,9 @@ resource "aws_apigatewayv2_authorizer" "cognito" {
     # The SPA sends the Cognito ACCESS token, which has no aud claim and
     # carries the app client id in client_id. HTTP API "validates client_id
     # only if aud is not present", against these audience entries, so the
-    # audience is the app client id. The backend reads the sub claim.
+    # audience is the app client id. An ID token has aud = the client id too,
+    # so the routes also require a scope only access tokens carry. The backend
+    # reads the sub claim.
     # https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html
     audience = [aws_cognito_user_pool_client.web.id]
   }
@@ -50,6 +52,10 @@ resource "aws_apigatewayv2_route" "operation" {
 
   authorization_type = contains(local.public_route_keys, each.key) ? "NONE" : "JWT"
   authorizer_id      = contains(local.public_route_keys, each.key) ? null : aws_apigatewayv2_authorizer.cognito.id
+  # "There is no standard mechanism to differentiate JWT access tokens from
+  # other types of JWTs, such as OpenID Connect ID tokens", so AWS recommends
+  # requiring scopes; this rejects ID tokens (see local.access_token_scope).
+  authorization_scopes = contains(local.public_route_keys, each.key) ? null : [local.access_token_scope]
 
   lifecycle {
     precondition {

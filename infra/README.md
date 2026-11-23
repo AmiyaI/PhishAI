@@ -29,7 +29,25 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
   API JWT authorizer
   ["validates `client_id` only if `aud` is not present"](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html),
   against its audience list, so the audience is exactly the web app client id.
-  The backend reads the `sub` claim.
+  An ID token carries the client id too (in `aud`), and AWS notes "there is no
+  standard mechanism to differentiate JWT access tokens from other types of
+  JWTs", so every signed-in route also requires the scope
+  `aws.cognito.signin.user.admin`: a token from Cognito API sign-in (SRP, what
+  the site uses) carries exactly that scope and an ID token has none, so ID
+  tokens are rejected. The backend reads the `sub` claim.
+- **Guardrail.** The content filters use the Standard tier
+  ([tiers](https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-tiers.html)):
+  Classic supports English, French and Spanish only, and Standard detects
+  prompt attacks more reliably. Standard evaluates through a cross-Region
+  guardrail profile (`guardrail_profile_id`, default `us.guardrail.v1:0`), so
+  prompts may be evaluated in any of `guardrail_profile_destination_regions`
+  (us-east-1, us-east-2, us-west-2); the guardrail stays in the stack's Region.
+- **Alarms.** Email (SNS) on function errors, function throttles, API 5xx and
+  failed model calls. The backend writes one `upstream model failure` record
+  per failed Converse call (502 or 500, including a retired or inaccessible
+  model); a log metric filter counts them in the `<project>/<environment>`
+  namespace (`function-contract.json`, `logMetrics`) and the alarm fires on the
+  first one.
 - **Rate and spend limits.** Each route has its own throttling bucket (demo
   and signed-in limits are separate variables), the function has reserved
   concurrency, and the backend enforces daily quotas per kind, each with a
@@ -40,7 +58,7 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
   percent actual and 100 percent forecast.
 - **Least privilege.** The function role may touch only this table, the
   `audio/` prefix of this bucket (plus listing this one bucket, so a cache
-  miss is a 404), this guardrail, the configured global
+  miss is a 404), this guardrail and its guardrail profile, the configured global
   inference profile and the foundation model ARNs it routes to (the
   three-statement shape from the
   [Bedrock docs](https://docs.aws.amazon.com/bedrock/latest/userguide/global-cross-region-inference.html)),
@@ -52,8 +70,8 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
   see [Bootstrap](#bootstrap-once-by-the-owner)). The plan role is read-only.
   The apply role additionally requires the `production` environment, can
   write only resources named for this stack or, for the user pool,
-  guardrail, HTTP API, its domain and its certificate (which have random
-  ids), exactly the ids bootstrap is given; it never relies on tags for
+  guardrail (and its guardrail profile), HTTP API, its domain and its
+  certificate (which have random ids), exactly the ids bootstrap is given; it never relies on tags for
   ownership, because Cognito, Bedrock and ACM authorize tag-on-create through
   their tagging action, so a role allowed to create tagged resources could
   also tag another application's. It can only create roles that carry the
@@ -75,10 +93,13 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
 
 [`function-contract.json`](function-contract.json) is the machine-readable
 version of this section: `tests/security.tftest.hcl` asserts the Terraform
-against it, and the backend's tests assert its settings, table attributes and
-AWS calls against the same file, so a rename on either side fails CI instead
-of the first cold start. Change the file, the Terraform and the backend in
-the same change.
+against it, and the backend's tests
+(`backend/tests/contract/test_function_contract.py`) assert its settings, table
+keys and TTL attribute, quota sort key, AWS calls, audio URL origin and failed
+model call record against the same file, so a rename on either side fails CI
+instead of the first cold start. The stack also reads `audioUrlOrigin` and
+`logMetrics` from it. Change the file, the Terraform and the backend in the
+same change.
 
 The deploy builds `backend/dist/lambda.zip` with the backend's own
 `backend/scripts/build_lambda.sh` (locked, hash-checked dependencies as
@@ -105,6 +126,11 @@ The function receives exactly these variables:
 Table: keys `pk` and `sk` (strings), TTL on `expiresAt` (epoch seconds).
 Quota counters use the sort key `QUOTA#<kind>#<yyyy-mm-dd>`.
 
+Audio URLs: the backend presigns on the bucket's regional virtual hosted
+origin, `https://<bucket>.s3.<region>.amazonaws.com` (`audioUrlOrigin`); the
+output `audio_media_origins` is exactly that origin and the site's build
+environment gets it as `VITE_AUDIO_MEDIA_ORIGINS`.
+
 Permissions:
 
 - DynamoDB: exactly `GetItem`, `PutItem` and `UpdateItem` on the table. The
@@ -121,7 +147,9 @@ Permissions:
 - Bedrock: `InvokeModel` on the global inference profile and the two
   foundation model ARNs it routes to, in the
   [documented three-statement shape](https://docs.aws.amazon.com/bedrock/latest/userguide/global-cross-region-inference.html),
-  and `ApplyGuardrail` on the guardrail.
+  and `ApplyGuardrail` on the guardrail and on its guardrail profile in each
+  destination Region, as
+  [cross-Region guardrails require](https://docs.aws.amazon.com/bedrock/latest/userguide/guardrail-profiles-permissions.html).
 - Polly: `SynthesizeSpeech` (resource `*`; a stock voice has no ARN).
 
 ## Variables
@@ -138,6 +166,8 @@ files are git-ignored for the same reason.
 | `domain_name` | `phishai.co` | Existing public hosted zone; the API is served at `api.<domain_name>`. |
 | `site_origins` | `https://phishai.co`, `https://www.phishai.co`, `http://localhost:5173` | CORS on the API and the audio bucket. Exact origins only. |
 | `model_id` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | Must be a `global.` inference profile. Claude Haiku 4.5: this account cannot invoke the Claude 5 family, and Haiku 4.5 supports Converse structured output (`outputConfig.textFormat` JSON schema). |
+| `guardrail_profile_id` | `us.guardrail.v1:0` | Cross-Region guardrail profile of the Standard tier guardrail; must be one available in `region` ([list](https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-cross-region-support.html)). |
+| `guardrail_profile_destination_regions` | `us-east-1`, `us-east-2`, `us-west-2` | That profile's destination Regions for `region`, as AWS lists them; must include `region`. |
 | `polly_voice_id`, `polly_engine` | `Ruth`, `generative` | |
 | `user_daily_quota` | `20` | `model` calls per learner per day. |
 | `global_daily_quota` | `50` | `model` calls across all learners per day; the ceiling on Bedrock spend. At least `user_daily_quota`. |
@@ -270,10 +300,15 @@ of `main` (push to `main`, or Amplify console, Redeploy this version).
 
 **Upgrading an existing deployment.** Re-apply `infra/bootstrap` (owner
 credentials, with `stack_resources` from `terraform output -json
-apply_role_scope`) before the first deploy of this version, and set the
-repository's OIDC subject claim template (Bootstrap, step 4). Until then the
-deploy fails closed: the roles cannot be assumed, or AccessDenied on the
-pinned resources, and a missing cached clip would read as 403.
+apply_role_scope`, which now includes `guardrail_profile_arn`) before the
+first deploy of this version, and set the repository's OIDC subject claim
+template (Bootstrap, step 4). Bootstrap grants the boundary's
+`ApplyGuardrail` on guardrail profiles, the apply role's metric filter
+actions and its permission on the guardrail profile. Until then the deploy
+fails closed: the roles cannot be assumed, or AccessDenied on the pinned
+resources or the metric filter, and a missing cached clip would read as 403.
+Moving the guardrail to the Standard tier is an update of the existing
+guardrail plus a new published version.
 
 After deploying, check that a missing cached clip reads as 404 for the
 function role (the backend fails the request on any other answer): request
@@ -294,6 +329,7 @@ plan shows the adoption and its changes as an import with in place updates.
 | `AMPLIFY_MONOREPO_APP_ROOT` | `frontend` (equals `appRoot` in `amplify.yml`) |
 | `VITE_API_URL` | `https://api.<domain_name>` (output `api_url`) |
 | `VITE_SITE_URL` | `https://<domain_name>` (the web build requires it) |
+| `VITE_AUDIO_MEDIA_ORIGINS` | output `audio_media_origins`, space separated (the audio bucket's regional origin) |
 | `VITE_COGNITO_USER_POOL_ID` | output `user_pool_id` |
 | `VITE_COGNITO_CLIENT_ID` | output `user_pool_client_id` |
 | `VITE_AWS_REGION` | output `region` |
@@ -316,9 +352,9 @@ Not managed here, and why:
 - **Security headers.** `customHttp.yml` (also part of the web app's change)
   sets them, including the Content-Security-Policy. Its origins come from
   this stack: `connect-src` needs `api_url` and
-  `https://cognito-idp.<region>.amazonaws.com`; `media-src` needs `'self'`
-  and the presigned audio hosts, output `audio_media_origins` (the bucket is
-  `<project>-<environment>-audio-<account id>`, output `audio_bucket_name`).
+  `https://cognito-idp.<region>.amazonaws.com`; `media-src` admits `'self'`
+  and regional S3 in the stack's Region, and the build pins it to the exact
+  origin in `VITE_AUDIO_MEDIA_ORIGINS` (output `audio_media_origins`).
 - **GitHub connection, the `main` branch and the domain association.** They
   work today and carry credentials or certificates Terraform does not need.
 
@@ -337,7 +373,7 @@ terraform fmt -check -recursive
 terraform init -backend=false && terraform validate && terraform test
 (cd bootstrap && terraform init -backend=false && terraform validate && terraform test)
 tflint --init --config "$PWD/.tflint.hcl" && tflint --recursive --config "$PWD/.tflint.hcl"
-uvx --exclude-newer 2026-11-09T00:00:00Z checkov@3.4.3 --config-file .checkov.yaml
+uvx --exclude-newer 2026-11-23T14:00:00Z checkov@3.4.7 --config-file .checkov.yaml
 ```
 
 Every checkov suppression is an inline `#checkov:skip=<id>:<reason>` on the

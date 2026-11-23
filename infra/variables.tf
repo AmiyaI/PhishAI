@@ -97,6 +97,32 @@ variable "model_id" {
   }
 }
 
+# The guardrail uses the Standard safeguard tier, which evaluates through a
+# cross-Region guardrail profile. Profiles and their destination Regions per
+# source Region are listed at
+# https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-cross-region-support.html
+variable "guardrail_profile_id" {
+  description = "System defined guardrail profile the Standard tier guardrail routes through. Must be available in var.region; us.guardrail.v1:0 serves the US Regions."
+  type        = string
+  default     = "us.guardrail.v1:0"
+
+  validation {
+    condition     = can(regex("^[a-z]+(-[a-z]+)?\\.guardrail\\.v[0-9]+:[0-9]+$", var.guardrail_profile_id))
+    error_message = "guardrail_profile_id must be a guardrail profile id such as us.guardrail.v1:0, not an ARN or a wildcard."
+  }
+}
+
+variable "guardrail_profile_destination_regions" {
+  description = "Destination Regions of guardrail_profile_id for requests from var.region, as AWS lists them. The function may apply the guardrail through the profile in each of these Regions."
+  type        = list(string)
+  default     = ["us-east-1", "us-east-2", "us-west-2"]
+
+  validation {
+    condition     = length(var.guardrail_profile_destination_regions) > 0 && alltrue([for r in var.guardrail_profile_destination_regions : can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]$", r))]) && contains(var.guardrail_profile_destination_regions, var.region)
+    error_message = "guardrail_profile_destination_regions must be Region names and include var.region (every guardrail profile serves its own source Region)."
+  }
+}
+
 variable "polly_voice_id" {
   description = "Amazon Polly voice used for voice scenarios. Must support the chosen engine."
   type        = string

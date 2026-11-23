@@ -31,11 +31,8 @@ output "audio_bucket_name" {
 }
 
 output "audio_media_origins" {
-  description = "Origins presigned audio URLs can have, for the site's Content-Security-Policy media-src: the bucket's global virtual hosted origin (boto3's default S3 endpoint in us-east-1) and its regional one."
-  value = [
-    "https://${aws_s3_bucket.audio.bucket}.s3.amazonaws.com",
-    "https://${aws_s3_bucket.audio.bucket_regional_domain_name}",
-  ]
+  description = "Origins presigned audio URLs have, for the site's Content-Security-Policy media-src (VITE_AUDIO_MEDIA_ORIGINS): the bucket's regional virtual hosted origin, which the backend signs on (function-contract.json, audioUrlOrigin)."
+  value       = local.audio_media_origins
 }
 
 output "site_build_environment" {
@@ -64,9 +61,10 @@ output "http_api_id" {
 output "apply_role_scope" {
   description = "Value of infra/bootstrap's stack_resources variable."
   value = {
-    user_pool_id        = aws_cognito_user_pool.main.id
-    guardrail_id        = aws_bedrock_guardrail.main.guardrail_id
-    http_api_id         = aws_apigatewayv2_api.main.id
-    api_certificate_arn = aws_acm_certificate.api.arn
+    user_pool_id          = aws_cognito_user_pool.main.id
+    guardrail_id          = aws_bedrock_guardrail.main.guardrail_id
+    http_api_id           = aws_apigatewayv2_api.main.id
+    api_certificate_arn   = aws_acm_certificate.api.arn
+    guardrail_profile_arn = local.guardrail_profile_arn
   }
 }

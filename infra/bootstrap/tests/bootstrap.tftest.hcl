@@ -248,6 +248,54 @@ run "boundary_limits_the_function_role" {
     ])) == toset(["s3:GetObject", "s3:PutObject", "s3:ListBucket"])
     error_message = "The boundary must allow exactly the S3 actions the function uses."
   }
+
+  # ApplyGuardrail on a Standard tier guardrail also needs the guardrail profile
+  # in each destination Region; the boundary admits this account's guardrail
+  # profiles, in any Region, and its guardrails in the stack's Region.
+  assert {
+    condition = toset(one([
+      for s in jsondecode(aws_iam_policy.lambda_boundary.policy).Statement : s
+      if contains(flatten([s.Action]), "bedrock:ApplyGuardrail")
+      ]).Resource) == toset([
+      "arn:aws:bedrock:us-east-1:111122223333:guardrail/*",
+      "arn:aws:bedrock:*:111122223333:guardrail-profile/*",
+    ])
+    error_message = "The boundary must allow ApplyGuardrail on this account's guardrails and guardrail profiles only."
+  }
+}
+
+run "apply_role_manages_the_function_log_metric_filter" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      for action in ["logs:PutMetricFilter", "logs:DeleteMetricFilter"] :
+      anytrue([
+        for s in jsondecode(aws_iam_role_policy.apply.policy).Statement :
+        s.Effect == "Allow" && contains(flatten([s.Action]), action) && toset(flatten([s.Resource])) == toset([
+          "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-*",
+          "arn:aws:logs:us-east-1:111122223333:log-group:/aws/apigateway/phishai-prod-*",
+        ])
+      ])
+    ])
+    error_message = "The apply role must manage metric filters on the stack's log groups only."
+  }
+}
+
+run "rejects_a_wildcard_guardrail_profile" {
+  command = plan
+
+  variables {
+    stack_resources = {
+      user_pool_id          = "us-east-1_EXAMPLE"
+      guardrail_id          = "gr0example"
+      http_api_id           = "api0example"
+      api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/*"
+    }
+  }
+
+  expect_failures = [var.stack_resources]
 }
 
 run "apply_role_can_update_but_never_replace_the_hosting_app" {
@@ -297,10 +345,11 @@ run "apply_role_ownership_never_rests_on_tags" {
 
   variables {
     stack_resources = {
-      user_pool_id        = "us-east-1_EXAMPLE"
-      guardrail_id        = "gr0example"
-      http_api_id         = "api0example"
-      api_certificate_arn = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      user_pool_id          = "us-east-1_EXAMPLE"
+      guardrail_id          = "gr0example"
+      http_api_id           = "api0example"
+      api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
     }
   }
 
@@ -341,9 +390,12 @@ run "apply_role_ownership_never_rests_on_tags" {
   assert {
     condition = jsonencode({ for s in jsondecode(one(aws_iam_policy.apply_stack_resources).policy).Statement : s.Sid => sort(flatten([s.Resource])) }) == jsonencode({
       UserPool = ["arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_EXAMPLE"]
+      # The Standard tier guardrail names its cross-Region guardrail profile,
+      # so updating it needs the profile too (guardrail-profiles-permissions).
       Guardrail = sort([
         "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0example",
         "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0example:*",
+        "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0",
       ])
       HttpApi = sort([
         "arn:aws:apigateway:us-east-1::/apis/api0example",
@@ -390,10 +442,11 @@ run "rejects_malformed_stack_resources" {
 
   variables {
     stack_resources = {
-      user_pool_id        = "*"
-      guardrail_id        = "gr0example"
-      http_api_id         = "api0example"
-      api_certificate_arn = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      user_pool_id          = "*"
+      guardrail_id          = "gr0example"
+      http_api_id           = "api0example"
+      api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
     }
   }
 
@@ -405,10 +458,11 @@ run "rejects_wildcard_api_id" {
 
   variables {
     stack_resources = {
-      user_pool_id        = "us-east-1_EXAMPLE"
-      guardrail_id        = "gr0example"
-      http_api_id         = "*"
-      api_certificate_arn = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      user_pool_id          = "us-east-1_EXAMPLE"
+      guardrail_id          = "gr0example"
+      http_api_id           = "*"
+      api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
     }
   }
 

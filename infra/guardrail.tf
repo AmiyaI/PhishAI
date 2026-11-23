@@ -3,6 +3,15 @@
 # topic for phishing and the MISCONDUCT filter is not used: it targets content
 # about defrauding people, which is exactly what training scenarios and pasted
 # phishing messages contain. Prompt attack detection guards the pasted content.
+#
+# The content filters use the Standard tier: Classic supports English, French
+# and Spanish only, while pasted phishing arrives in any language and Standard
+# detects prompt attacks more reliably. Standard evaluates through a cross-Region
+# guardrail profile (required by the provider for STANDARD), so prompts may be
+# evaluated in another Region of the same geography (us-east-1, us-east-2 and
+# us-west-2 for the US profile); the guardrail itself stays in var.region.
+# https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-tiers.html
+# https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-cross-region.html
 resource "aws_bedrock_guardrail" "main" {
   name        = local.name
   description = "Content and prompt attack filters for ${local.name}."
@@ -10,7 +19,15 @@ resource "aws_bedrock_guardrail" "main" {
   blocked_input_messaging   = "This request was blocked by the content policy."
   blocked_outputs_messaging = "The response was blocked by the content policy."
 
+  cross_region_config {
+    guardrail_profile_identifier = local.guardrail_profile_arn
+  }
+
   content_policy_config {
+    tier_config {
+      tier_name = "STANDARD"
+    }
+
     filters_config {
       type            = "PROMPT_ATTACK"
       input_strength  = "HIGH"

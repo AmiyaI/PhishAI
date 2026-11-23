@@ -104,3 +104,37 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   alarm_actions       = [aws_sns_topic.alerts.arn]
   ok_actions          = [aws_sns_topic.alerts.arn]
 }
+
+# A retired, renamed or inaccessible model fails every model call, as a 502 or
+# a 500, and the original outage of this app was exactly that. The backend
+# writes one "upstream model failure" record per failed Converse call
+# (function-contract.json, logMetrics); this counts them.
+resource "aws_cloudwatch_log_metric_filter" "upstream_model_failures" {
+  name           = "${local.name}-upstream-model-failures"
+  log_group_name = aws_cloudwatch_log_group.lambda.name
+  pattern        = "{ $.message = \"${local.upstream_model_failure.message}\" }"
+
+  metric_transformation {
+    name      = local.upstream_model_failure.metricName
+    namespace = local.metrics_namespace
+    value     = "1"
+    unit      = "Count"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "upstream_model_failures" {
+  alarm_name          = "${local.name}-upstream-model-failures"
+  alarm_description   = "Model calls failed (Bedrock throttling, timeouts, unusable output, or a model that is retired or not accessible). Check the function's \"${local.upstream_model_failure.message}\" records for the error code."
+  namespace           = local.metrics_namespace
+  metric_name         = local.upstream_model_failure.metricName
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  ok_actions          = [aws_sns_topic.alerts.arn]
+
+  depends_on = [aws_cloudwatch_log_metric_filter.upstream_model_failures]
+}

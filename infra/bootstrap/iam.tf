@@ -115,11 +115,17 @@ resource "aws_iam_policy" "lambda_boundary" {
           "arn:${local.p}:bedrock:::foundation-model/*",
         ]
       },
+      # The guardrail is on the Standard tier and is applied through a
+      # cross-Region guardrail profile, which needs the profile in each of its
+      # destination Regions (infra/iam.tf names them exactly).
       {
-        Sid      = "ApplyGuardrail"
-        Effect   = "Allow"
-        Action   = "bedrock:ApplyGuardrail"
-        Resource = "arn:${local.p}:bedrock:${local.r}:${local.a}:guardrail/*"
+        Sid    = "ApplyGuardrail"
+        Effect = "Allow"
+        Action = "bedrock:ApplyGuardrail"
+        Resource = [
+          "arn:${local.p}:bedrock:${local.r}:${local.a}:guardrail/*",
+          "arn:${local.p}:bedrock:*:${local.a}:guardrail-profile/*",
+        ]
       },
       {
         Sid      = "SynthesizeSpeech"
@@ -348,6 +354,9 @@ resource "aws_iam_role_policy" "apply" {
           "logs:UntagResource",
           "logs:TagLogGroup",
           "logs:UntagLogGroup",
+          # The upstream model failure count (infra/monitoring.tf).
+          "logs:PutMetricFilter",
+          "logs:DeleteMetricFilter",
         ]
         Resource = [
           "arn:${local.p}:logs:${local.r}:${local.a}:log-group:/aws/lambda/${local.name}-*",
@@ -467,6 +476,9 @@ resource "aws_iam_policy" "apply_stack_resources" {
         ]
         Resource = "arn:${local.p}:cognito-idp:${local.r}:${local.a}:userpool/${var.stack_resources.user_pool_id}"
       },
+      # A guardrail with a cross-Region guardrail profile (Standard tier) is
+      # managed with the same actions granted on the profile as well.
+      # https://docs.aws.amazon.com/bedrock/latest/userguide/guardrail-profiles-permissions.html
       {
         Sid    = "Guardrail"
         Effect = "Allow"
@@ -481,6 +493,7 @@ resource "aws_iam_policy" "apply_stack_resources" {
         Resource = [
           "arn:${local.p}:bedrock:${local.r}:${local.a}:guardrail/${var.stack_resources.guardrail_id}",
           "arn:${local.p}:bedrock:${local.r}:${local.a}:guardrail/${var.stack_resources.guardrail_id}:*",
+          var.stack_resources.guardrail_profile_arn,
         ]
       },
       # Routes, integrations, the stage and the authorizer live under the

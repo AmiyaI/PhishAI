@@ -38,6 +38,15 @@ resource "aws_cognito_user_pool" "main" {
     default_email_option = "CONFIRM_WITH_CODE"
   }
 
+  # Cognito's own sender, accepted for this scale: with the default
+  # configuration Cognito sends at most 50 emails a day per AWS account (not
+  # adjustable, resets at 09:00 UTC), and sign up codes and password resets
+  # beyond that are not delivered that day. AWS: "For typical production
+  # environments, the default email limit is below the required delivery
+  # volume." Moving to SES (email_sending_account = "DEVELOPER" with a verified
+  # identity) lifts it.
+  # https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html
+  # https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html
   email_configuration {
     email_sending_account = "COGNITO_DEFAULT"
   }
