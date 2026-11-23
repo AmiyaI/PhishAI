@@ -1,11 +1,17 @@
-"""Configuration, read once from the environment and validated at cold start."""
+"""Configuration, read once from the environment and validated at cold start.
+
+The variable names are shared with the infrastructure (infra/lambda.tf) and must match it.
+"""
 
 from collections.abc import Mapping
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
+
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+DailyLimit = Annotated[int, Field(ge=1, le=1_000_000)]
 
 
 class ConfigurationError(RuntimeError):
@@ -17,20 +23,20 @@ class Settings(BaseModel):
 
     table_name: Name = Field(alias="TABLE_NAME")
     audio_bucket: Name = Field(alias="AUDIO_BUCKET")
-    bedrock_model_id: Name = Field(alias="BEDROCK_MODEL_ID")
-    bedrock_guardrail_id: Name = Field(alias="BEDROCK_GUARDRAIL_ID")
-    bedrock_guardrail_version: Annotated[str, Field(pattern=r"^(DRAFT|[1-9][0-9]*)$")] = Field(
-        alias="BEDROCK_GUARDRAIL_VERSION"
+    model_id: Name = Field(alias="MODEL_ID")
+    guardrail_id: Name = Field(alias="GUARDRAIL_ID")
+    guardrail_version: Annotated[str, Field(pattern=r"^(DRAFT|[1-9][0-9]*)$")] = Field(
+        alias="GUARDRAIL_VERSION"
     )
-    bedrock_max_tokens: Annotated[int, Field(ge=256, le=16384)] = Field(alias="BEDROCK_MAX_TOKENS")
     polly_voice_id: Name = Field(alias="POLLY_VOICE_ID")
     polly_engine: Literal["generative", "neural", "long-form", "standard"] = Field(
         alias="POLLY_ENGINE"
     )
-    daily_quota: Annotated[int, Field(ge=1, le=10_000)] = Field(alias="DAILY_QUOTA")
-    audio_url_ttl_seconds: Annotated[int, Field(ge=60, le=3600)] = Field(
-        alias="AUDIO_URL_TTL_SECONDS"
-    )
+    user_daily_quota: DailyLimit = Field(alias="USER_DAILY_QUOTA")
+    global_daily_quota: DailyLimit = Field(alias="GLOBAL_DAILY_QUOTA")
+    user_daily_audio_quota: DailyLimit = Field(alias="USER_DAILY_AUDIO_QUOTA")
+    global_daily_audio_quota: DailyLimit = Field(alias="GLOBAL_DAILY_AUDIO_QUOTA")
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(alias="LOG_LEVEL")
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> Self:
@@ -45,3 +51,15 @@ class Settings(BaseModel):
             raise ConfigurationError(
                 f"invalid environment variables: {', '.join(invalid)}"
             ) from None
+
+    def quota_policy(self) -> QuotaPolicy:
+        return QuotaPolicy(
+            {
+                QuotaKind.MODEL: QuotaLimits(
+                    per_user=self.user_daily_quota, global_=self.global_daily_quota
+                ),
+                QuotaKind.AUDIO: QuotaLimits(
+                    per_user=self.user_daily_audio_quota, global_=self.global_daily_audio_quota
+                ),
+            }
+        )

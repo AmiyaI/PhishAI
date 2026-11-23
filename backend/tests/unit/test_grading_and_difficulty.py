@@ -11,6 +11,7 @@ POOL = {s.id: s for s in load_demo_pool()}
 def test_correct_answer_is_graded_correct_with_red_flags() -> None:
     scenario = POOL["demo-email-01"]
     result = grade(scenario, Verdict.PHISHING)
+    assert result.verdict is Verdict.PHISHING
     assert result.correct is True
     assert result.answer is Verdict.PHISHING
     assert result.red_flags == scenario.red_flags
@@ -20,6 +21,7 @@ def test_correct_answer_is_graded_correct_with_red_flags() -> None:
 def test_wrong_answer_still_reveals_answer_and_flags() -> None:
     scenario = POOL["demo-email-01"]
     result = grade(scenario, Verdict.LEGITIMATE)
+    assert result.verdict is Verdict.LEGITIMATE
     assert result.correct is False
     assert result.answer is Verdict.PHISHING
     assert result.red_flags

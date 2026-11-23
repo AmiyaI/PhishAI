@@ -1,8 +1,9 @@
 """Domain models shared by every layer. Field names serialize to the camelCase of the contract."""
 
 import re
+from collections.abc import Mapping
 from enum import StrEnum
-from typing import Annotated, Literal, Self
+from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from pydantic.alias_generators import to_camel
@@ -51,7 +52,6 @@ class DomainModel(BaseModel):
 
 
 class EmailContent(DomainModel):
-    kind: Literal["email"] = "email"
     from_name: Text
     from_address: Text
     subject: Text
@@ -61,7 +61,6 @@ class EmailContent(DomainModel):
 
 
 class VoiceContent(DomainModel):
-    kind: Literal["voice"] = "voice"
     caller_id: Text
     claimed_identity: Text
     transcript: Annotated[str, StringConstraints(min_length=1, max_length=MAX_TRANSCRIPT_CHARS)]
@@ -69,7 +68,6 @@ class VoiceContent(DomainModel):
 
 
 class WebContent(DomainModel):
-    kind: Literal["web"] = "web"
     url: Text
     page_title: Text
     brand_name: Text
@@ -78,7 +76,16 @@ class WebContent(DomainModel):
     notice: Text | None = None
 
 
-Content = Annotated[EmailContent | VoiceContent | WebContent, Field(discriminator="kind")]
+# The scenario's `type` selects the content shape (the contract's discriminator is on the
+# scenario, not on the content). The shapes share no required field and forbid unknown ones,
+# so exactly one of them accepts any valid content object.
+Content = EmailContent | VoiceContent | WebContent
+
+CONTENT_MODELS: Mapping[ScenarioType, type[Content]] = {
+    ScenarioType.EMAIL: EmailContent,
+    ScenarioType.VOICE: VoiceContent,
+    ScenarioType.WEB: WebContent,
+}
 
 
 class RedFlag(DomainModel):
@@ -94,6 +101,13 @@ class ScenarioView(DomainModel):
     difficulty: Difficulty
     content: Content
 
+    @model_validator(mode="after")
+    def _content_matches_type(self) -> Self:
+        if not isinstance(self.content, CONTENT_MODELS[self.type]):
+            # Pydantic turns ValueError, not TypeError, into a validation error.
+            raise ValueError(f"content is not {self.type.value} content")  # noqa: TRY004
+        return self
+
 
 _WHITESPACE = re.compile(r"\s+")
 
@@ -102,10 +116,10 @@ def _normalize(text: str) -> str:
     return _WHITESPACE.sub(" ", text).strip().casefold()
 
 
-def content_text(content: EmailContent | VoiceContent | WebContent) -> str:
+def content_text(content: Content) -> str:
     """Every learner-visible string of the content, normalized for evidence matching."""
     values: list[str] = []
-    for value in content.model_dump(exclude={"kind", "audio_url"}).values():
+    for value in content.model_dump(exclude={"audio_url"}).values():
         if isinstance(value, str):
             values.append(value)
         elif isinstance(value, tuple | list):
@@ -122,8 +136,6 @@ class Scenario(ScenarioView):
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
-        if self.content.kind != self.type.value:
-            raise ValueError(f"content kind {self.content.kind!r} does not match type")
         if self.answer is Verdict.PHISHING and not self.red_flags:
             raise ValueError("a phishing scenario needs at least one red flag")
         if self.answer is Verdict.LEGITIMATE and self.red_flags:
@@ -141,6 +153,7 @@ class Scenario(ScenarioView):
 
 
 class AttemptResult(DomainModel):
+    verdict: Verdict  # the verdict that was recorded (the first one for a learner's scenario)
     correct: bool
     answer: Verdict
     red_flags: tuple[RedFlag, ...]

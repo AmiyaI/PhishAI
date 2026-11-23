@@ -1,14 +1,23 @@
 import json
 from typing import Any
 
+import boto3
 import pytest
-from botocore.exceptions import ClientError
+from botocore.config import Config
+from botocore.exceptions import ClientError, ReadTimeoutError
 from botocore.stub import Stubber
 
 from phishai.adapters.bedrock import BedrockMessageAnalyzer, BedrockModel, BedrockScenarioGenerator
-from phishai.domain.analysis import ANALYSIS_SYSTEM_PROMPT, MAX_ANALYZER_TURNS, MessageKind
-from phishai.domain.errors import ModelBlockedError, ModelOutputError, ModelUnavailableError
+from phishai.domain.analysis import (
+    ANALYSIS_MAX_TOKENS,
+    ANALYSIS_SYSTEM_PROMPT,
+    MessageKind,
+    analysis_schema,
+)
+from phishai.domain.analyzer.checks import run_checks
+from phishai.domain.errors import ContentBlockedError, ModelOutputError, UpstreamUnavailableError
 from phishai.domain.generation import (
+    GENERATION_MAX_TOKENS,
     GENERATION_SYSTEM_PROMPT,
     GenerationPlan,
     build_generation_prompt,
@@ -18,13 +27,12 @@ from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from tests.bedrock_stubs import (
     GUARDRAIL_ID,
     GUARDRAIL_VERSION,
-    MAX_TOKENS,
     MODEL_ID,
     bedrock_client,
     converse_response,
     text_response,
-    tool_use_response,
 )
+from tests.conftest import REGION
 
 PLAN = GenerationPlan(
     scenario_type=ScenarioType.EMAIL,
@@ -34,7 +42,6 @@ PLAN = GenerationPlan(
 )
 GENERATED = {
     "content": {
-        "kind": "email",
         "fromName": "Northwind Payroll",
         "fromAddress": "payroll@northwind-hr.test",
         "subject": "Update your direct deposit",
@@ -53,16 +60,27 @@ ANALYSIS = {
     "recommendedActions": ["Do not use the link."],
 }
 PASTED = "SECRET-MARKER-7731 Please sign in at [fernhill.example](https://evil.test/login)"
+TOOL_USE = converse_response(
+    [{"toolUse": {"toolUseId": "t1", "name": "parse_url", "input": {"url": "x"}}}], "tool_use"
+)
+
+Bedrock = tuple[BedrockModel, Stubber, list[dict[str, Any]]]
 
 
 @pytest.fixture
-def bedrock() -> tuple[BedrockModel, Stubber, list[dict[str, Any]]]:
+def bedrock() -> Bedrock:
     client, stubber, calls = bedrock_client()
-    model = BedrockModel(client, MODEL_ID, GUARDRAIL_ID, GUARDRAIL_VERSION, MAX_TOKENS)
+    model = BedrockModel(client, MODEL_ID, GUARDRAIL_ID, GUARDRAIL_VERSION)
     return model, stubber, calls
 
 
-Bedrock = tuple[BedrockModel, Stubber, list[dict[str, Any]]]
+def _structured(name: str, schema: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "textFormat": {
+            "type": "json_schema",
+            "structure": {"jsonSchema": {"name": name, "schema": json.dumps(schema)}},
+        }
+    }
 
 
 def test_generator_sends_the_full_request_and_parses_output(bedrock: Bedrock) -> None:
@@ -75,22 +93,12 @@ def test_generator_sends_the_full_request_and_parses_output(bedrock: Bedrock) ->
         "modelId": MODEL_ID,
         "system": [{"text": GENERATION_SYSTEM_PROMPT}],
         "messages": [{"role": "user", "content": [{"text": build_generation_prompt(PLAN)}]}],
-        "inferenceConfig": {"maxTokens": MAX_TOKENS},
+        "inferenceConfig": {"maxTokens": GENERATION_MAX_TOKENS},
         "guardrailConfig": {
             "guardrailIdentifier": GUARDRAIL_ID,
             "guardrailVersion": GUARDRAIL_VERSION,
         },
-        "outputConfig": {
-            "textFormat": {
-                "type": "json_schema",
-                "structure": {
-                    "jsonSchema": {
-                        "name": "scenario",
-                        "schema": json.dumps(generation_schema(ScenarioType.EMAIL)),
-                    }
-                },
-            }
-        },
+        "outputConfig": _structured("scenario", generation_schema(ScenarioType.EMAIL)),
     }
     stubber.assert_no_pending_responses()
 
@@ -100,32 +108,46 @@ def test_generator_sends_the_full_request_and_parses_output(bedrock: Bedrock) ->
     [
         "ThrottlingException",
         "ServiceUnavailableException",
+        "InternalServerException",
+        "ModelErrorException",
         "ModelNotReadyException",
         "ModelTimeoutException",
-        "InternalServerException",
     ],
 )
-def test_transient_bedrock_errors_are_model_unavailable(bedrock: Bedrock, code: str) -> None:
+def test_transient_bedrock_errors_are_upstream_unavailable(bedrock: Bedrock, code: str) -> None:
     model, stubber, _ = bedrock
     stubber.add_client_error("converse", service_error_code=code, http_status_code=429)
-    with pytest.raises(ModelUnavailableError):
+    with pytest.raises(UpstreamUnavailableError):
         BedrockScenarioGenerator(model).generate(PLAN)
 
 
-def test_configuration_errors_propagate_for_a_500(bedrock: Bedrock) -> None:
-    model, stubber, _ = bedrock
-    stubber.add_client_error(
-        "converse", service_error_code="AccessDeniedException", http_status_code=403
+def test_a_read_timeout_is_upstream_unavailable() -> None:
+    client = boto3.client(
+        "bedrock-runtime", region_name=REGION, config=Config(retries={"total_max_attempts": 1})
     )
+
+    def time_out(**_: Any) -> None:
+        raise ReadTimeoutError(endpoint_url="https://bedrock-runtime.us-east-1.amazonaws.com")
+
+    client.meta.events.register("before-send.bedrock-runtime.Converse", time_out)
+    model = BedrockModel(client, MODEL_ID, GUARDRAIL_ID, GUARDRAIL_VERSION)
+    with pytest.raises(UpstreamUnavailableError):
+        BedrockScenarioGenerator(model).generate(PLAN)
+
+
+@pytest.mark.parametrize("code", ["AccessDeniedException", "ValidationException"])
+def test_configuration_errors_propagate_for_a_500(bedrock: Bedrock, code: str) -> None:
+    model, stubber, _ = bedrock
+    stubber.add_client_error("converse", service_error_code=code, http_status_code=403)
     with pytest.raises(ClientError):
         BedrockScenarioGenerator(model).generate(PLAN)
 
 
 @pytest.mark.parametrize("stop_reason", ["guardrail_intervened", "content_filtered"])
-def test_guardrail_intervention_is_blocked(bedrock: Bedrock, stop_reason: str) -> None:
+def test_guardrail_intervention_is_content_blocked(bedrock: Bedrock, stop_reason: str) -> None:
     model, stubber, _ = bedrock
     stubber.add_response("converse", text_response("Sorry, the model cannot answer.", stop_reason))
-    with pytest.raises(ModelBlockedError):
+    with pytest.raises(ContentBlockedError):
         BedrockScenarioGenerator(model).generate(PLAN)
 
 
@@ -134,16 +156,18 @@ def test_guardrail_intervention_is_blocked(bedrock: Bedrock, stop_reason: str) -
     [
         text_response("{not json"),
         text_response({**GENERATED, "answer": "phishing"}),
-        text_response({"content": {"kind": "fax"}, "redFlags": [], "explanation": "x"}),
+        text_response({**GENERATED, "content": {**GENERATED["content"], "kind": "email"}}),  # type: ignore[dict-item]
+        text_response({"content": {"fax": "x"}, "redFlags": [], "explanation": "x"}),
         text_response(GENERATED, "max_tokens"),
         text_response(GENERATED, "malformed_model_output"),
         converse_response([]),
-        tool_use_response(("t1", "parse_url", {"url": "https://a.test"})),
+        TOOL_USE,
     ],
     ids=[
         "malformed-json",
         "extra-field",
-        "bad-kind",
+        "content-kind",
+        "unknown-content",
         "max-tokens",
         "malformed",
         "no-text",
@@ -163,29 +187,20 @@ def _analyzer(model: BedrockModel) -> BedrockMessageAnalyzer:
     return BedrockMessageAnalyzer(model, nonce_factory=lambda: "n0nce")
 
 
-def test_analyzer_runs_tools_then_returns_the_analysis(bedrock: Bedrock) -> None:
+def test_analyzer_makes_one_call_with_guarded_content_and_check_results(bedrock: Bedrock) -> None:
     model, stubber, calls = bedrock
-    stubber.add_response(
-        "converse",
-        tool_use_response(
-            ("t1", "compare_link_text", {}),
-            ("t2", "parse_url", {"url": "https://evil.test/login"}),
-        ),
-    )
     stubber.add_response("converse", text_response(ANALYSIS))
-    analysis = _analyzer(model).analyze(MessageKind.EMAIL, PASTED)
+    checks = run_checks(MessageKind.EMAIL, PASTED)
+    analysis = _analyzer(model).analyze(MessageKind.EMAIL, PASTED, checks)
     assert analysis.verdict.value == "likely_phishing"
     stubber.assert_no_pending_responses()
 
-    first, second = calls
-    assert first["system"] == [{"text": ANALYSIS_SYSTEM_PROMPT}]
-    assert {t["toolSpec"]["name"] for t in first["toolConfig"]["tools"]} == {
-        "extract_urls",
-        "parse_url",
-        "compare_link_text",
-        "parse_email_headers",
-    }
-    instructions, guarded = first["messages"][0]["content"]
+    [request] = calls
+    assert "toolConfig" not in request
+    assert request["system"] == [{"text": ANALYSIS_SYSTEM_PROMPT}]
+    assert request["inferenceConfig"] == {"maxTokens": ANALYSIS_MAX_TOKENS}
+    assert request["outputConfig"] == _structured("analysis", analysis_schema())
+    instructions, guarded, results = request["messages"][0]["content"]
     assert "<untrusted-n0nce>" in instructions["text"]
     assert guarded == {
         "guardContent": {
@@ -195,77 +210,36 @@ def test_analyzer_runs_tools_then_returns_the_analysis(bedrock: Bedrock) -> None
             }
         }
     }
-    assert first["outputConfig"]["textFormat"]["structure"]["jsonSchema"]["name"] == "analysis"
-    assistant, results = second["messages"][1:]
-    assert assistant["role"] == "assistant"
-    assert results["role"] == "user"
-    link_result, url_result = (b["toolResult"] for b in results["content"])
-    assert link_result["toolUseId"] == "t1"
-    assert link_result["status"] == "success"
-    assert link_result["content"][0]["json"]["links"][0]["mismatch"] is True
-    assert url_result["content"][0]["json"]["registrableDomain"] == "evil.test"
+    reported = json.loads(results["text"].split("\n", 1)[1])
+    assert reported["links"][0]["mismatch"] is True
+    assert reported["findings"][0]["severity"] == "high"
 
 
-def test_analyzer_reports_bad_tool_calls_back_to_the_model(bedrock: Bedrock) -> None:
-    model, stubber, calls = bedrock
-    stubber.add_response(
-        "converse",
-        tool_use_response(
-            ("t1", "fetch_url", {"url": "https://evil.test"}), ("t2", "parse_url", ["x"])
-        ),
-    )
-    stubber.add_response("converse", text_response(ANALYSIS))
-    _analyzer(model).analyze(MessageKind.URL, "https://evil.test")
-    results = calls[1]["messages"][2]["content"]
-    assert [r["toolResult"]["status"] for r in results] == ["error", "error"]
-    assert results[0]["toolResult"]["content"] == [{"text": "unknown tool"}]
-
-
-def test_analyzer_stops_at_the_turn_cap(bedrock: Bedrock) -> None:
-    model, stubber, calls = bedrock
-    for i in range(MAX_ANALYZER_TURNS):
-        stubber.add_response("converse", tool_use_response((f"t{i}", "extract_urls", {})))
-    with pytest.raises(ModelOutputError, match="turn"):
-        _analyzer(model).analyze(MessageKind.SMS, PASTED)
-    assert len(calls) == MAX_ANALYZER_TURNS
-    stubber.assert_no_pending_responses()
-
-
-def test_tool_use_without_tool_calls_is_rejected(bedrock: Bedrock) -> None:
+def test_analyzer_rejects_a_tool_use_stop(bedrock: Bedrock) -> None:
     model, stubber, _ = bedrock
-    stubber.add_response("converse", converse_response([{"text": "thinking"}], "tool_use"))
-    with pytest.raises(ModelOutputError):
-        _analyzer(model).analyze(MessageKind.SMS, PASTED)
+    stubber.add_response("converse", TOOL_USE)
+    with pytest.raises(ModelOutputError, match="stop reason"):
+        _analyzer(model).analyze(MessageKind.SMS, PASTED, run_checks(MessageKind.SMS, PASTED))
 
 
-def test_analyzer_guardrail_intervention_is_blocked(bedrock: Bedrock) -> None:
+def test_analyzer_guardrail_intervention_is_content_blocked(bedrock: Bedrock) -> None:
     model, stubber, _ = bedrock
     stubber.add_response("converse", text_response("blocked", "guardrail_intervened"))
-    with pytest.raises(ModelBlockedError):
-        _analyzer(model).analyze(MessageKind.EMAIL, PASTED)
+    with pytest.raises(ContentBlockedError):
+        _analyzer(model).analyze(MessageKind.EMAIL, PASTED, run_checks(MessageKind.EMAIL, PASTED))
 
 
-def test_analyzer_rejects_invalid_final_output(bedrock: Bedrock) -> None:
+def test_analyzer_rejects_invalid_output(bedrock: Bedrock) -> None:
     model, stubber, _ = bedrock
     stubber.add_response("converse", text_response({**ANALYSIS, "verdict": "phishing"}))
     with pytest.raises(ModelOutputError):
-        _analyzer(model).analyze(MessageKind.EMAIL, PASTED)
-
-
-def test_analyzer_throttling_is_model_unavailable(bedrock: Bedrock) -> None:
-    model, stubber, _ = bedrock
-    stubber.add_client_error(
-        "converse", service_error_code="ThrottlingException", http_status_code=429
-    )
-    with pytest.raises(ModelUnavailableError):
-        _analyzer(model).analyze(MessageKind.EMAIL, PASTED)
+        _analyzer(model).analyze(MessageKind.EMAIL, PASTED, run_checks(MessageKind.EMAIL, PASTED))
 
 
 def test_pasted_content_is_never_logged(bedrock: Bedrock, log_records: list[str]) -> None:
     model, stubber, _ = bedrock
-    stubber.add_response("converse", tool_use_response(("t1", "extract_urls", {})))
     stubber.add_response("converse", text_response({**ANALYSIS, "verdict": "nope"}))
     with pytest.raises(ModelOutputError):
-        _analyzer(model).analyze(MessageKind.EMAIL, PASTED)
+        _analyzer(model).analyze(MessageKind.EMAIL, PASTED, run_checks(MessageKind.EMAIL, PASTED))
     assert log_records  # usage and the validation failure are logged...
     assert not [r for r in log_records if "SECRET-MARKER-7731" in r]  # ...the content is not

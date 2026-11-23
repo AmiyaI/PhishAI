@@ -8,7 +8,7 @@ from aws_lambda_powertools.event_handler.exceptions import NotFoundError
 from pydantic import BaseModel
 
 from phishai.api.auth import user_id
-from phishai.api.problems import ProblemError, problem
+from phishai.api.problems import ProblemCode, ProblemError, problem
 from phishai.api.requests import (
     AnalyzeRequest,
     AttemptRequest,
@@ -18,14 +18,15 @@ from phishai.api.requests import (
     parse_scenario_type,
 )
 from phishai.domain.errors import (
-    ModelBlockedError,
-    ModelError,
-    ModelUnavailableError,
+    ContentBlockedError,
     NotAVoiceScenarioError,
     PhishAIError,
     QuotaExceededError,
     ScenarioNotFoundError,
+    UpstreamError,
+    UpstreamUnavailableError,
 )
+from phishai.domain.quota import QuotaKind, QuotaScope
 from phishai.observability import logger
 from phishai.service import TrainingService
 
@@ -42,11 +43,21 @@ def _dump(model: BaseModel) -> object:
     return model.model_dump(mode="json", exclude_none=True)
 
 
-def _model_problem(error: ModelError) -> str:
-    if isinstance(error, ModelBlockedError):
-        return "The request was blocked by the content safety policy."
-    if isinstance(error, ModelUnavailableError):
-        return "The model service is busy. Try again shortly."
+_QUOTA_SUBJECT = {QuotaKind.MODEL: "scenario and analysis", QuotaKind.AUDIO: "audio"}
+
+
+def _quota_detail(error: QuotaExceededError) -> str:
+    subject = _QUOTA_SUBJECT[error.kind]
+    if error.scope is QuotaScope.GLOBAL:
+        return (
+            f"PhishAI has reached today's {subject} limit for everyone. It resets at midnight UTC."
+        )
+    return f"You have used today's {subject} limit. It resets at midnight UTC."
+
+
+def _upstream_detail(error: UpstreamError) -> str:
+    if isinstance(error, UpstreamUnavailableError):
+        return "A service PhishAI depends on is busy or did not answer. Try again shortly."
     return "The model did not return a usable answer. Try again."
 
 
@@ -84,8 +95,8 @@ def create_app(service: TrainingService) -> APIGatewayHttpResolver:
         body = parse_body(AttemptRequest, app.current_event.decoded_body)
         return _json(HTTPStatus.OK, _dump(service.submit(user, scenario_id, body.verdict)))
 
-    @app.get("/v1/scenarios/<scenario_id>/audio")
-    def get_scenario_audio(scenario_id: str) -> Response[str]:
+    @app.post("/v1/scenarios/<scenario_id>/audio")
+    def create_scenario_audio(scenario_id: str) -> Response[str]:
         user = caller()
         link = service.audio(user, parse_scenario_id(scenario_id))
         return _json(HTTPStatus.OK, {"url": link.url, "expiresInSeconds": link.expires_in_seconds})
@@ -101,36 +112,41 @@ def create_app(service: TrainingService) -> APIGatewayHttpResolver:
         return _json(HTTPStatus.OK, _dump(service.analyze(user, body.kind, body.content)))
 
     def handle_problem(error: ProblemError) -> Response[str]:
-        return problem(error.status, error.detail, request_id())
+        return problem(error.code, error.detail, request_id())
 
     def handle_domain_error(error: PhishAIError) -> Response[str]:
         match error:
             case ScenarioNotFoundError():
-                return problem(HTTPStatus.NOT_FOUND, "Scenario not found.", request_id())
+                return problem(ProblemCode.NOT_FOUND, "Scenario not found.", request_id())
             case NotAVoiceScenarioError():
                 return problem(
-                    HTTPStatus.CONFLICT, "Audio exists only for voice scenarios.", request_id()
+                    ProblemCode.CONFLICT, "Audio exists only for voice scenarios.", request_id()
                 )
             case QuotaExceededError():
                 return problem(
-                    HTTPStatus.TOO_MANY_REQUESTS,
-                    "Daily limit reached. It resets at midnight UTC.",
+                    ProblemCode.QUOTA_EXCEEDED,
+                    _quota_detail(error),
                     request_id(),
                     headers={"Retry-After": str(error.retry_after_seconds)},
                 )
-            case ModelError():
-                logger.warning("model call failed", extra={"error": type(error).__name__})
-                return problem(HTTPStatus.BAD_GATEWAY, _model_problem(error), request_id())
+            case ContentBlockedError():
+                logger.info("content blocked by the guardrail")
+                return problem(
+                    ProblemCode.CONTENT_BLOCKED,
+                    "The request was blocked by the content safety policy.",
+                    request_id(),
+                )
+            case UpstreamError():
+                logger.warning("upstream call failed", extra={"error": type(error).__name__})
+                return problem(ProblemCode.UPSTREAM_ERROR, _upstream_detail(error), request_id())
         return handle_unexpected(error)
 
     def handle_unexpected(error: Exception) -> Response[str]:
         logger.exception("unhandled error", extra={"error": type(error).__name__})
-        return problem(
-            HTTPStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred.", request_id()
-        )
+        return problem(ProblemCode.INTERNAL_ERROR, "An unexpected error occurred.", request_id())
 
     def handle_not_found(_: NotFoundError) -> Response[str]:
-        return problem(HTTPStatus.NOT_FOUND, "No such route.", request_id())
+        return problem(ProblemCode.NOT_FOUND, "No such route.", request_id())
 
     # Registered by call rather than decorator because Powertools leaves these untyped.
     app.exception_handler(ProblemError)(handle_problem)

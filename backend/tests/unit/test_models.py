@@ -2,11 +2,13 @@ import pytest
 from pydantic import ValidationError
 
 from phishai.domain.models import (
+    CONTENT_MODELS,
     EmailContent,
     IndicatorCategory,
     RedFlag,
     Scenario,
     ScenarioType,
+    ScenarioView,
     Verdict,
     VoiceContent,
     WebContent,
@@ -49,12 +51,41 @@ def test_valid_scenario_round_trips_through_camel_case_json() -> None:
 def test_view_withholds_the_answer() -> None:
     view = _scenario().view().model_dump(mode="json", exclude_none=True)
     assert set(view) == {"id", "type", "difficulty", "content"}
-    assert view["content"]["kind"] == "email"
+    assert view["type"] == "email"
+    assert "kind" not in view["content"]
 
 
-def test_content_kind_must_match_type() -> None:
-    with pytest.raises(ValidationError, match="content kind"):
+def test_content_must_match_type() -> None:
+    with pytest.raises(ValidationError, match="not voice content"):
         _scenario(type=ScenarioType.VOICE)
+
+
+@pytest.mark.parametrize("scenario_type", list(ScenarioType))
+def test_type_selects_the_content_shape_when_parsing(scenario_type: ScenarioType) -> None:
+    content = {
+        ScenarioType.EMAIL: EMAIL.model_dump(mode="json", exclude_none=True),
+        ScenarioType.VOICE: {
+            "callerId": "(202) 555-0100",
+            "claimedIdentity": "x",
+            "transcript": "y",
+        },
+        ScenarioType.WEB: {
+            "url": "https://a.test",
+            "pageTitle": "t",
+            "brandName": "b",
+            "formFields": [],
+            "submitLabel": "s",
+        },
+    }[scenario_type]
+    view = ScenarioView.model_validate(
+        {"id": "demo-x-0001", "type": scenario_type, "difficulty": 1, "content": content}
+    )
+    assert isinstance(view.content, CONTENT_MODELS[scenario_type])
+
+
+def test_content_with_a_kind_field_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        EmailContent.model_validate({**EMAIL.model_dump(), "kind": "email"})
 
 
 def test_phishing_scenario_needs_a_red_flag() -> None:

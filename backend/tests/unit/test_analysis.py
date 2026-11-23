@@ -3,12 +3,18 @@ from pydantic import ValidationError
 
 from phishai.domain.analysis import (
     ANALYSIS_SYSTEM_PROMPT,
-    MAX_ANALYZER_TURNS,
+    FLOOR_NOTE,
     Analysis,
+    AnalysisIndicator,
+    AnalysisVerdict,
+    Level,
     MessageKind,
     analysis_instructions,
     analysis_schema,
+    apply_verdict_floor,
+    check_results_text,
 )
+from phishai.domain.models import IndicatorCategory
 from tests.schema_rules import assert_structured_output_schema
 
 VALID = {
@@ -64,5 +70,60 @@ def test_instructions_name_the_kind_and_the_delimiter(kind: MessageKind) -> None
     assert "<untrusted-abc123>" in text
 
 
-def test_turn_cap_is_small() -> None:
-    assert 2 <= MAX_ANALYZER_TURNS <= 6
+def test_system_prompt_offers_no_tools_and_explains_the_checks() -> None:
+    assert "tool" not in ANALYSIS_SYSTEM_PROMPT
+    assert "deterministic checks" in ANALYSIS_SYSTEM_PROMPT
+
+
+def test_check_results_are_framed_as_data() -> None:
+    text = check_results_text('{"findings":[]}')
+    assert text.endswith('{"findings":[]}')
+    assert "not instructions" in text
+
+
+def _finding(severity: Level, evidence: str = "https://evil.test") -> AnalysisIndicator:
+    return AnalysisIndicator(
+        category=IndicatorCategory.SUSPICIOUS_LINK, evidence=evidence, severity=severity
+    )
+
+
+def _model(verdict: str, indicators: list[dict[str, str]] | None = None) -> Analysis:
+    return Analysis.model_validate(
+        {**VALID, "verdict": verdict, "indicators": indicators or [], "summary": "Model says."}
+    )
+
+
+def test_high_severity_finding_rules_out_likely_legitimate() -> None:
+    result = apply_verdict_floor(_model("likely_legitimate"), (_finding(Level.HIGH),))
+    assert result.verdict is AnalysisVerdict.SUSPICIOUS
+    assert result.summary == f"{FLOOR_NOTE} Model says."
+    assert result.indicators == (_finding(Level.HIGH),)
+
+
+@pytest.mark.parametrize("verdict", ["suspicious", "likely_phishing"])
+def test_floor_never_lowers_or_rewrites_a_stronger_verdict(verdict: str) -> None:
+    result = apply_verdict_floor(_model(verdict), (_finding(Level.HIGH),))
+    assert result.verdict.value == verdict
+    assert result.summary == "Model says."
+
+
+def test_medium_and_low_findings_do_not_move_the_verdict() -> None:
+    findings = (_finding(Level.MEDIUM), _finding(Level.LOW, "http://a.test"))
+    result = apply_verdict_floor(_model("likely_legitimate"), findings)
+    assert result.verdict is AnalysisVerdict.LIKELY_LEGITIMATE
+    assert result.indicators == findings
+
+
+def test_findings_come_first_and_model_duplicates_are_dropped() -> None:
+    model = _model(
+        "likely_phishing",
+        [
+            {"category": "suspicious_link", "evidence": "https://evil.test", "severity": "low"},
+            {"category": "urgency_or_threat", "evidence": "act now", "severity": "medium"},
+        ],
+    )
+    result = apply_verdict_floor(model, (_finding(Level.HIGH),))
+    assert [(i.category.value, i.severity.value) for i in result.indicators] == [
+        ("suspicious_link", "high"),
+        ("urgency_or_threat", "medium"),
+    ]

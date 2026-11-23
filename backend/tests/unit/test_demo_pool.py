@@ -3,9 +3,9 @@ from collections import Counter
 
 import pytest
 
-from phishai.domain.demo import load_demo_pool
+from phishai.domain.demo import DemoPool, load_demo_pool
 from phishai.domain.generation import GeneratedScenario, GenerationPlan, build_scenario
-from phishai.domain.models import Scenario, ScenarioType, Verdict, VoiceContent
+from phishai.domain.models import CONTENT_MODELS, Scenario, ScenarioType, Verdict, VoiceContent
 
 POOL = load_demo_pool()
 SCENARIO_ID = re.compile(r"^[a-z0-9-]{8,64}$")
@@ -68,9 +68,23 @@ def test_no_real_brand_names(scenario: Scenario) -> None:
 
 
 @pytest.mark.parametrize("scenario", POOL, ids=lambda s: s.id)
-def test_content_kind_matches_type_and_explanation_is_present(scenario: Scenario) -> None:
-    assert scenario.content.kind == scenario.type.value
+def test_content_matches_type_and_explanation_is_present(scenario: Scenario) -> None:
+    assert isinstance(scenario.content, CONTENT_MODELS[scenario.type])
     assert len(scenario.explanation) > 40
+
+
+def test_pool_lookup_by_type_is_sorted_and_by_id_is_exact() -> None:
+    pool = DemoPool(POOL)
+    assert [s.id for s in pool.of_type(ScenarioType.VOICE)] == [
+        f"demo-voice-0{i}" for i in range(1, 6)
+    ]
+    assert pool.get("demo-web-04") == next(s for s in POOL if s.id == "demo-web-04")
+    assert pool.get("demo-web-99") is None
+
+
+def test_pool_rejects_duplicate_ids() -> None:
+    with pytest.raises(ValueError, match="duplicate"):
+        DemoPool([POOL[0], POOL[0]])
 
 
 def test_voice_scenarios_ship_without_audio_until_recordings_are_verified() -> None:

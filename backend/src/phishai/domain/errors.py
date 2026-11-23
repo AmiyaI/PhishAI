@@ -1,12 +1,14 @@
 """Failures the API maps to documented problem responses."""
 
+from phishai.domain.quota import QuotaKind, QuotaScope
+
 
 class PhishAIError(Exception):
     """Base class for expected, documented failures."""
 
 
 class ScenarioNotFoundError(PhishAIError):
-    """The scenario does not exist for this caller."""
+    """The scenario does not exist for this caller, or it has expired."""
 
 
 class NotAVoiceScenarioError(PhishAIError):
@@ -14,24 +16,26 @@ class NotAVoiceScenarioError(PhishAIError):
 
 
 class QuotaExceededError(PhishAIError):
-    """The caller used their daily allowance of model or speech calls."""
+    """A daily limit for this kind of paid call is used up. Nothing was counted."""
 
-    def __init__(self, retry_after_seconds: int) -> None:
-        super().__init__("daily quota exceeded")
+    def __init__(self, kind: QuotaKind, scope: QuotaScope, retry_after_seconds: int) -> None:
+        super().__init__(f"daily {kind} quota exceeded ({scope})")
+        self.kind = kind
+        self.scope = scope
         self.retry_after_seconds = retry_after_seconds
 
 
-class ModelError(PhishAIError):
-    """The model service failed to produce a usable answer."""
-
-
-class ModelUnavailableError(ModelError):
-    """The model service throttled or failed the request."""
-
-
-class ModelBlockedError(ModelError):
+class ContentBlockedError(PhishAIError):
     """A guardrail or content filter stopped the request or the answer."""
 
 
-class ModelOutputError(ModelError):
+class UpstreamError(PhishAIError):
+    """Bedrock or Polly did not produce a usable result."""
+
+
+class UpstreamUnavailableError(UpstreamError):
+    """The upstream service throttled, failed transiently, or did not answer in time."""
+
+
+class ModelOutputError(UpstreamError):
     """The model answered, but not with output that passes validation."""

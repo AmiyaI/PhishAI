@@ -10,6 +10,7 @@ from botocore.stub import Stubber
 from mypy_boto3_s3 import S3Client
 
 from phishai.adapters.audio import PollyAudioStore, audio_key
+from phishai.domain.errors import UpstreamUnavailableError
 from tests.conftest import BUCKET, REGION
 
 MP3 = b"ID3\x04fake-mp3-bytes"
@@ -57,22 +58,33 @@ def test_presigned_url_targets_the_object_with_the_configured_ttl(aws: None) -> 
     assert store.url_ttl_seconds == 300
 
 
-def test_polly_throttling_propagates_and_nothing_is_stored(s3: S3Client) -> None:
+@pytest.mark.parametrize(
+    "code", ["ThrottlingException", "ServiceFailureException", "TextLengthExceededException"]
+)
+def test_synthesis_failures_are_upstream_errors_and_nothing_is_stored(
+    s3: S3Client, code: str
+) -> None:
     store, stubber = _store(s3)
-    stubber.add_client_error(
-        "synthesize_speech", service_error_code="ThrottlingException", http_status_code=400
-    )
-    with pytest.raises(ClientError):
+    stubber.add_client_error("synthesize_speech", service_error_code=code, http_status_code=400)
+    with pytest.raises(UpstreamUnavailableError):
         store.synthesize("user-1", "scenario-2", "Hello there.")
     assert store.exists("user-1", "scenario-2") is False
 
 
-def test_exists_propagates_errors_other_than_not_found() -> None:
+@pytest.mark.parametrize("code", ["AccessDeniedException", "EngineNotSupportedException"])
+def test_polly_configuration_errors_propagate_for_a_500(s3: S3Client, code: str) -> None:
+    store, stubber = _store(s3)
+    stubber.add_client_error("synthesize_speech", service_error_code=code, http_status_code=403)
+    with pytest.raises(ClientError):
+        store.synthesize("user-1", "scenario-2", "Hello there.")
+
+
+def _stubbed_head(status: int) -> PollyAudioStore:
     s3 = boto3.client("s3", region_name=REGION)
     s3_stub = Stubber(s3)
-    s3_stub.add_client_error("head_object", service_error_code="403", http_status_code=403)
+    s3_stub.add_client_error("head_object", service_error_code=str(status), http_status_code=status)
     s3_stub.activate()
-    store = PollyAudioStore(
+    return PollyAudioStore(
         boto3.client("polly", region_name=REGION),
         s3,
         bucket=BUCKET,
@@ -80,5 +92,13 @@ def test_exists_propagates_errors_other_than_not_found() -> None:
         engine="generative",
         url_ttl_seconds=300,
     )
+
+
+def test_only_a_404_means_not_cached() -> None:
+    assert _stubbed_head(404).exists("x", "y") is False
+
+
+@pytest.mark.parametrize("status", [400, 403, 500, 503])
+def test_exists_propagates_every_other_error(status: int) -> None:
     with pytest.raises(ClientError):
-        store.exists("x", "y")
+        _stubbed_head(status).exists("x", "y")

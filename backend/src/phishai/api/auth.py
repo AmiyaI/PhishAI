@@ -2,10 +2,9 @@
 
 import re
 from collections.abc import Mapping
-from http import HTTPStatus
 from typing import Any
 
-from phishai.api.problems import ProblemError
+from phishai.api.problems import ProblemCode, ProblemError
 
 # Cognito subjects are UUIDs; the pattern also keeps the id safe inside keys and S3 paths.
 _SUBJECT = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
@@ -21,5 +20,5 @@ def user_id(event: Mapping[str, Any]) -> str:
     claims = _mapping(_mapping(_mapping(context.get("authorizer")).get("jwt")).get("claims"))
     subject = claims.get("sub")
     if not isinstance(subject, str) or not _SUBJECT.fullmatch(subject):
-        raise ProblemError(HTTPStatus.UNAUTHORIZED, "Sign in to use this operation.")
+        raise ProblemError(ProblemCode.UNAUTHENTICATED, "Sign in to use this operation.")
     return subject

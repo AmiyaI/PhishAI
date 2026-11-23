@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime, timedelta, timezone
 from random import Random
 
 import pytest
@@ -6,6 +7,7 @@ from pydantic import ValidationError
 
 from phishai.domain.generation import (
     GENERATION_SYSTEM_PROMPT,
+    SCENARIO_RETENTION,
     TYPE_INDICATORS,
     GeneratedScenario,
     GenerationPlan,
@@ -13,15 +15,15 @@ from phishai.domain.generation import (
     build_scenario,
     generation_schema,
     plan_generation,
+    scenario_expiry,
     target_indicators,
 )
-from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.models import CONTENT_MODELS, IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.profile import IndicatorStats, LearnerProfile, TypeProgress
 from tests.schema_rules import assert_structured_output_schema
 
 PHISHING_EMAIL = {
     "content": {
-        "kind": "email",
         "fromName": "Northwind Payroll",
         "fromAddress": "payroll@northwind-hr.test",
         "subject": "Update your direct deposit today",
@@ -116,8 +118,10 @@ def test_generation_schema_satisfies_structured_output_rules(scenario_type: Scen
     schema = generation_schema(scenario_type)
     assert_structured_output_schema(schema)
     content = schema["properties"]["content"]
-    assert content["properties"]["kind"] == {"type": "string", "enum": [scenario_type.value]}
+    assert "kind" not in content["properties"]
     assert "audioUrl" not in content["properties"]
+    aliases = {f.alias for f in CONTENT_MODELS[scenario_type].model_fields.values()}
+    assert set(content["properties"]) == aliases - {"audioUrl"}
 
 
 def test_build_scenario_sets_answer_difficulty_and_id() -> None:
@@ -127,9 +131,9 @@ def test_build_scenario_sets_answer_difficulty_and_id() -> None:
     assert scenario.id == "4b8e7c1e-2f7a-4d55-9c1b-5b7c3c0f9a10"
 
 
-def test_build_scenario_rejects_kind_mismatch() -> None:
+def test_build_scenario_rejects_content_of_another_type() -> None:
     plan = GenerationPlan(ScenarioType.WEB, 3, Verdict.PHISHING, PLAN.targets)
-    with pytest.raises(ValueError, match="content kind"):
+    with pytest.raises(ValueError, match="not web content"):
         build_scenario(_generated(), plan, "id-12345678")
 
 
@@ -153,12 +157,44 @@ def test_build_scenario_rejects_red_flags_on_legitimate_plan() -> None:
         {"body": "Your salary will be held unless you confirm your bank login at www.bank.co"},
         {"body": "Your salary will be held unless you confirm your bank login at bank.com/x"},
         {"body": "Your salary will be held unless you confirm your bank login at bank.com."},
+        {"linkUrl": "https://192.0.2.10/deposit"},
+        {
+            "body": "Your salary will be held unless you confirm your bank login at http://[2001:db8::1]/"
+        },
     ],
+    ids=["link", "address", "www", "bare-path", "bare-dot", "ipv4", "ipv6"],
 )
-def test_build_scenario_rejects_real_domains(field_value: dict[str, str]) -> None:
+def test_build_scenario_rejects_hosts_that_are_not_reserved_names(
+    field_value: dict[str, str],
+) -> None:
     content = {**PHISHING_EMAIL["content"], **field_value}  # type: ignore[dict-item]
     with pytest.raises(ValueError, match="reserved"):
         build_scenario(_generated(content=content), PLAN, "id-12345678")
+
+
+@pytest.mark.parametrize(
+    "field_value",
+    [
+        {"linkUrl": "ftp://northwind-hr.test/deposit"},
+        {"linkUrl": "northwind-hr.test/deposit"},
+        {"body": "Your salary will be held unless you confirm your bank login at ftp://a.test/"},
+    ],
+    ids=["ftp-link", "schemeless-link", "ftp-in-body"],
+)
+def test_build_scenario_rejects_urls_that_are_not_http_or_https(
+    field_value: dict[str, str],
+) -> None:
+    content = {**PHISHING_EMAIL["content"], **field_value}  # type: ignore[dict-item]
+    with pytest.raises(ValueError, match="http or https"):
+        build_scenario(_generated(content=content), PLAN, "id-12345678")
+
+
+def test_scenarios_expire_ninety_days_after_creation() -> None:
+    created = datetime(2026, 11, 23, 22, 0, tzinfo=timezone(timedelta(hours=-5)))
+    assert scenario_expiry(created) == datetime(2027, 2, 22, 3, 0, tzinfo=UTC)
+    assert timedelta(days=90) == SCENARIO_RETENTION
+    with pytest.raises(ValueError, match="timezone"):
+        scenario_expiry(datetime(2026, 11, 23))  # noqa: DTZ001
 
 
 def test_file_names_and_abbreviations_are_not_mistaken_for_domains() -> None:
@@ -188,7 +224,6 @@ def test_generated_voice_may_not_carry_audio() -> None:
     generated = GeneratedScenario.model_validate(
         {
             "content": {
-                "kind": "voice",
                 "callerId": "(503) 555-0129",
                 "claimedIdentity": "Clinic",
                 "transcript": "Reminder of your appointment tomorrow.",

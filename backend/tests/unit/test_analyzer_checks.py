@@ -1,8 +1,10 @@
 import pytest
 
+from phishai.domain.analysis import AnalysisIndicator, Level, MessageKind
+from phishai.domain.analyzer.checks import run_checks
 from phishai.domain.analyzer.headers import parse_email_headers
 from phishai.domain.analyzer.links import compare_link_text
-from phishai.domain.analyzer.tools import TOOL_SPECS, ToolInputError, run_tool
+from phishai.domain.models import IndicatorCategory
 
 HEADERS = """\
 Return-Path: <bounce@mailer.bulk-sender.test>
@@ -76,6 +78,7 @@ def test_parse_email_headers_matching_domains_and_passing_auth() -> None:
     assert not report.reply_to_mismatch
     assert not report.return_path_mismatch
     assert (report.spf, report.dkim, report.dmarc) == ("pass", "pass", "pass")
+    assert run_checks(MessageKind.EMAIL, text).findings == ()
 
 
 def test_display_name_spoofing_an_address_is_detected() -> None:
@@ -90,45 +93,83 @@ def test_parse_email_headers_without_headers() -> None:
     assert report.spf is None
 
 
-def test_tool_specs_are_closed_objects() -> None:
-    names = {spec.name for spec in TOOL_SPECS}
-    assert names == {"extract_urls", "parse_url", "compare_link_text", "parse_email_headers"}
-    for spec in TOOL_SPECS:
-        assert spec.input_schema["type"] == "object"
-        assert spec.input_schema["additionalProperties"] is False
-
-
-def test_run_tool_dispatches_against_the_submitted_content() -> None:
-    assert run_tool("extract_urls", {}, HEADERS) == {
-        "urls": ["https://fernhill-support.test/login"]
+def _found(content: str, kind: MessageKind = MessageKind.EMAIL) -> set[tuple[str, str, str]]:
+    return {
+        (f.category.value, f.evidence, f.severity.value) for f in run_checks(kind, content).findings
     }
-    parsed = run_tool("parse_url", {"url": "https://x.evil.test/"}, HEADERS)
-    assert parsed["registrableDomain"] == "evil.test"
-    assert run_tool("parse_email_headers", {}, HEADERS)["spf"] == "fail"
-    assert run_tool("compare_link_text", {}, "[a](https://b.test)") == {
-        "links": [
-            {
-                "text": "a",
-                "href": "https://b.test",
-                "textDomain": None,
-                "hrefDomain": "b.test",
-                "mismatch": False,
-            }
-        ]
+
+
+def test_every_check_runs_on_every_message() -> None:
+    report = run_checks(MessageKind.SMS, HEADERS)
+    assert [u.url for u in report.urls] == ["https://fernhill-support.test/login"]
+    assert report.headers.headers_found
+    assert report.links == ()
+    assert _found(HEADERS) == {
+        ("sender_mismatch", "dmarc=fail", "high"),
+        ("sender_mismatch", "spf=fail", "medium"),
+        ("sender_mismatch", "help@fernhill-support.test", "medium"),
+        ("sender_mismatch", "bounce@mailer.bulk-sender.test", "low"),
     }
 
 
 @pytest.mark.parametrize(
-    ("name", "tool_input"),
+    ("content", "expected"),
     [
-        ("fetch_url", {}),
-        ("parse_url", {}),
-        ("parse_url", {"url": 5}),
-        ("extract_urls", {"text": "smuggled"}),
+        ("Sign in: https://fernhill.example@evil.test/login", ("suspicious_link", "high")),
+        ("Pay at http://203.0.113.9/pay", ("suspicious_link", "high")),
+        ("Visit https://xn--frnhill-q2a.test/", ("lookalike_domain", "medium")),
+        ("Visit https://fernhill.com.secure-login.test/", ("lookalike_domain", "high")),
+        ("Visit https://\u0431\u0430\u043d\u043a.test/", ("lookalike_domain", "medium")),
+        ("Visit https://a.b.c.d.fernhill.test/", ("suspicious_link", "medium")),
+        ("Claim at https://prize.xyz/", ("suspicious_link", "medium")),
+        ("Plain http://fernhill.example/", ("suspicious_link", "low")),
+        (
+            '<a href="https://evil.test/x">https://fernhill.example</a>',
+            ("suspicious_link", "high"),
+        ),
+        ('From: "boss@fernhill.example" <x@evil.test>\n\nhi', ("sender_mismatch", "high")),
+    ],
+    ids=[
+        "userinfo",
+        "ip-literal",
+        "punycode",
+        "embedded-domain",
+        "non-ascii",
+        "deep-subdomains",
+        "abused-tld",
+        "plain-http",
+        "link-text-mismatch",
+        "display-name-spoof",
     ],
 )
-def test_run_tool_rejects_unknown_tools_and_bad_input(
-    name: str, tool_input: dict[str, object]
-) -> None:
-    with pytest.raises(ToolInputError):
-        run_tool(name, tool_input, "content")
+def test_findings_and_severities(content: str, expected: tuple[str, str]) -> None:
+    assert expected in {(c, s) for c, _, s in _found(content)}
+
+
+def test_mixed_script_host_is_high() -> None:
+    assert ("lookalike_domain", "high") in {
+        (c, s) for c, _, s in _found("Go to https://p\u0430ypal.test/")
+    }
+
+
+def test_one_finding_per_evidence_at_its_highest_severity() -> None:
+    findings = run_checks(MessageKind.SMS, "http://user@198.51.100.4/x").findings
+    assert findings == (
+        AnalysisIndicator(
+            category=IndicatorCategory.SUSPICIOUS_LINK,
+            evidence="http://user@198.51.100.4/x",
+            severity=Level.HIGH,
+        ),
+    )
+
+
+def test_a_bare_pasted_url_is_checked() -> None:
+    report = run_checks(MessageKind.URL, "  fernhill.com.verify-account.test/login  ")
+    assert [u.host for u in report.urls] == ["fernhill.com.verify-account.test"]
+    assert report.findings[0].severity is Level.HIGH
+    assert run_checks(MessageKind.URL, "not a url at all").urls == ()
+    assert run_checks(MessageKind.SMS, "fernhill.com.verify-account.test/login").urls == ()
+
+
+def test_clean_message_has_no_findings() -> None:
+    assert run_checks(MessageKind.SMS, "Lunch at noon? https://cafe.example/menu").findings == ()

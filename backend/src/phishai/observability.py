@@ -1,4 +1,4 @@
-"""The service's structured JSON logger. Log level comes from POWERTOOLS_LOG_LEVEL."""
+"""The service's structured JSON logger. The handler sets its level from LOG_LEVEL."""
 
 from aws_lambda_powertools import Logger
 

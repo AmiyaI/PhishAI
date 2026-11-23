@@ -10,7 +10,9 @@ from phishai.observability import logger
 from phishai.settings import Settings
 from phishai.wiring import build_app
 
-app = build_app(Settings.from_env(os.environ))
+settings = Settings.from_env(os.environ)
+logger.setLevel(settings.log_level)
+app = build_app(settings)
 
 
 @logger.inject_lambda_context(correlation_id_path=correlation_paths.API_GATEWAY_HTTP)

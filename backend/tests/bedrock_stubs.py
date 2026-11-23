@@ -10,10 +10,9 @@ from mypy_boto3_bedrock_runtime import BedrockRuntimeClient
 
 from tests.conftest import REGION
 
-MODEL_ID = "global.anthropic.claude-haiku-5-5"
+MODEL_ID = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
 GUARDRAIL_ID = "gr-test123"
 GUARDRAIL_VERSION = "3"
-MAX_TOKENS = 2048
 
 
 def bedrock_client() -> tuple[BedrockRuntimeClient, Stubber, list[dict[str, Any]]]:
@@ -44,11 +43,3 @@ def converse_response(
 def text_response(payload: object, stop_reason: str = "end_turn") -> dict[str, Any]:
     text = payload if isinstance(payload, str) else json.dumps(payload)
     return converse_response([{"text": text}], stop_reason)
-
-
-def tool_use_response(*uses: tuple[str, str, object]) -> dict[str, Any]:
-    blocks = [
-        {"toolUse": {"toolUseId": use_id, "name": name, "input": tool_input}}
-        for use_id, name, tool_input in uses
-    ]
-    return converse_response(blocks, "tool_use")

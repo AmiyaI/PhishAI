@@ -4,7 +4,6 @@
     "type": "email",
     "difficulty": 2,
     "content": {
-      "kind": "email",
       "fromName": "Brightbook Security",
       "fromAddress": "security@brightb00k.example",
       "subject": "Account Security Alert",
@@ -26,7 +25,6 @@
     "type": "email",
     "difficulty": 1,
     "content": {
-      "kind": "email",
       "fromName": "Lucky Draw International",
       "fromAddress": "prize@luckydraw-winner.test",
       "subject": "Congratulations! You've Won $1,000,000!",
@@ -49,7 +47,6 @@
     "type": "email",
     "difficulty": 5,
     "content": {
-      "kind": "email",
       "fromName": "Halvorsen Logistics IT Service Desk",
       "fromAddress": "helpdesk@halvorsen-logistics.example",
       "subject": "Mandatory password reset for all staff",
@@ -70,7 +67,6 @@
     "type": "email",
     "difficulty": 3,
     "content": {
-      "kind": "email",
       "fromName": "Tessera Cloud Billing",
       "fromAddress": "billing@tesseracloud.example",
       "subject": "Your Tessera Workspace receipt for January",
@@ -87,7 +83,6 @@
     "type": "email",
     "difficulty": 2,
     "content": {
-      "kind": "email",
       "fromName": "Craig Foster, People Team",
       "fromAddress": "craig.foster@quillfield.example",
       "subject": "Quarterly performance review meetings",
@@ -104,7 +99,6 @@
     "type": "voice",
     "difficulty": 1,
     "content": {
-      "kind": "voice",
       "callerId": "(202) 555-0117",
       "claimedIdentity": "Officer Moore, National Benefits Office",
       "transcript": "Hello, this is Officer Moore from the National Benefits Office. We have detected suspicious activity on your benefits account. To prevent your account from being suspended today, I need to confirm your full benefits number and your date of birth. If we cannot verify you on this call, a warrant may be issued in your name. Please stay on the line and read me your number now."
@@ -122,7 +116,6 @@
     "type": "voice",
     "difficulty": 2,
     "content": {
-      "kind": "voice",
       "callerId": "(415) 555-0163",
       "claimedIdentity": "Calder Systems Technical Support",
       "transcript": "Hi, I'm calling from Calder Systems Technical Support. Our network has detected a virus on your computer that is stealing your personal information right now. I can remove it for you, but first I need you to install our remote access tool so I can take control of your screen. There is a one-time security fee of $299, which you can pay with gift cards from any store."
@@ -141,7 +134,6 @@
     "type": "voice",
     "difficulty": 4,
     "content": {
-      "kind": "voice",
       "callerId": "FERNHILL SAVINGS (312) 555-0148",
       "claimedIdentity": "Fernhill Savings Bank fraud department",
       "transcript": "Good afternoon, this is Dana from the Fernhill Savings fraud department. We stopped a charge of $1,240 at an electronics store on your debit card. To reverse it, I need to verify your card number and the three-digit security code on the back. I'm also sending a six-digit code to your phone now; please read it back to me. We need to finish in the next ten minutes or the card will be frozen."
@@ -160,7 +152,6 @@
     "type": "voice",
     "difficulty": 3,
     "content": {
-      "kind": "voice",
       "callerId": "(312) 555-0100",
       "claimedIdentity": "Fernhill Savings Bank customer service",
       "transcript": "Hello, this is an automated message from Fernhill Savings Bank. We noticed unusual activity on your account ending in 2291. Please sign in to the Fernhill app or online banking to review your recent transactions, or call the number printed on the back of your card. We will never ask for your password, PIN or one-time codes by phone. Thank you."
@@ -174,7 +165,6 @@
     "type": "voice",
     "difficulty": 1,
     "content": {
-      "kind": "voice",
       "callerId": "(503) 555-0129",
       "claimedIdentity": "Maplewood Family Clinic",
       "transcript": "Hi, this is a reminder from Maplewood Family Clinic about your appointment with Dr. Patel tomorrow at 10 AM. Please arrive ten minutes early and bring your insurance card. If you need to reschedule, call us at 555-0129 during office hours. Thank you, and we'll see you tomorrow."
@@ -188,7 +178,6 @@
     "type": "web",
     "difficulty": 1,
     "content": {
-      "kind": "web",
       "url": "http://brightb00k.example/login",
       "pageTitle": "Brightbook - Log In",
       "brandName": "Brightbook",
@@ -209,7 +198,6 @@
     "type": "web",
     "difficulty": 3,
     "content": {
-      "kind": "web",
       "url": "https://secure-banking.fernhill-verify.test/login",
       "pageTitle": "Fernhill Savings Online Banking",
       "brandName": "Fernhill Savings Bank",
@@ -230,7 +218,6 @@
     "type": "web",
     "difficulty": 2,
     "content": {
-      "kind": "web",
       "url": "https://www.parcelly.example/signin",
       "pageTitle": "Sign in - Parcelly",
       "brandName": "Parcelly",
@@ -247,7 +234,6 @@
     "type": "web",
     "difficulty": 5,
     "content": {
-      "kind": "web",
       "url": "https://docs.tesseracloud.example-share.test/d/8f3k2",
       "pageTitle": "Tessera Docs - Shared with you",
       "brandName": "Tessera Docs",
@@ -268,7 +254,6 @@
     "type": "web",
     "difficulty": 4,
     "content": {
-      "kind": "web",
       "url": "https://login.tesseracloud.example/",
       "pageTitle": "Sign in to Tessera",
       "brandName": "Tessera",

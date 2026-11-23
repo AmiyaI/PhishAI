@@ -16,7 +16,9 @@ class Attempt(DomainModel):
 
 
 def grade(scenario: Scenario, verdict: Verdict) -> AttemptResult:
+    """Grade one verdict. The result echoes that verdict, so callers pass the recorded one."""
     return AttemptResult(
+        verdict=verdict,
         correct=verdict is scenario.answer,
         answer=scenario.answer,
         red_flags=scenario.red_flags,

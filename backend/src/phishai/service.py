@@ -5,14 +5,16 @@ from dataclasses import dataclass
 from datetime import datetime
 from random import Random
 
-from phishai.domain.analysis import Analysis, MessageKind
+from phishai.domain.analysis import Analysis, MessageKind, apply_verdict_floor
+from phishai.domain.analyzer.checks import run_checks
+from phishai.domain.demo import DemoPool
 from phishai.domain.errors import (
     ModelOutputError,
     NotAVoiceScenarioError,
     QuotaExceededError,
     ScenarioNotFoundError,
 )
-from phishai.domain.generation import build_scenario, plan_generation
+from phishai.domain.generation import build_scenario, plan_generation, scenario_expiry
 from phishai.domain.grading import Attempt, grade
 from phishai.domain.models import (
     AttemptResult,
@@ -23,7 +25,13 @@ from phishai.domain.models import (
     VoiceContent,
 )
 from phishai.domain.profile import Progress, apply_attempt, to_progress
-from phishai.domain.quota import quota_day, quota_expiry, seconds_until_reset
+from phishai.domain.quota import (
+    QuotaKind,
+    QuotaPolicy,
+    quota_day,
+    quota_expiry,
+    seconds_until_reset,
+)
 from phishai.observability import logger
 from phishai.ports import (
     AttemptAlreadyRecordedError,
@@ -51,55 +59,58 @@ class TrainingService:
     def __init__(
         self,
         *,
+        demo: DemoPool,
         repository: Repository,
         generator: ScenarioGenerator,
         analyzer: MessageAnalyzer,
         audio: AudioStore,
-        daily_quota: int,
+        quotas: QuotaPolicy,
         clock: Callable[[], datetime],
         rng: Random,
         new_id: Callable[[], str],
     ) -> None:
+        self._demo = demo
         self._repo = repository
         self._generator = generator
         self._analyzer = analyzer
         self._audio = audio
-        self._daily_quota = daily_quota
+        self._quotas = quotas
         self._clock = clock
         self._rng = rng
         self._new_id = new_id
 
-    # Public demo: no account, no model, no quota.
+    # Public demo: served from the package, graded in memory. No account, model or storage.
 
     def list_demo(self, scenario_type: ScenarioType) -> list[ScenarioView]:
-        scenarios = sorted(self._repo.list_demo(scenario_type), key=lambda s: s.id)
-        return [s.view() for s in scenarios]
+        return [s.view() for s in self._demo.of_type(scenario_type)]
 
     def grade_demo(self, scenario_id: str, verdict: Verdict) -> AttemptResult:
-        scenario = self._repo.get_demo(scenario_id)
+        scenario = self._demo.get(scenario_id)
         if scenario is None:
             raise ScenarioNotFoundError
         return grade(scenario, verdict)
 
     # Signed in learner.
 
-    def _consume_quota(self, user_id: str) -> None:
-        """Count one model or speech call. Storage errors propagate, so the call is refused."""
+    def _consume_quota(self, user_id: str, kind: QuotaKind) -> None:
+        """Count one paid call. Storage errors propagate, so the call is refused."""
         now = self._clock()
-        allowed = self._repo.consume_quota(
-            user_id, quota_day(now), self._daily_quota, quota_expiry(now)
+        exhausted = self._repo.consume_quota(
+            user_id, kind, quota_day(now), self._quotas.for_kind(kind), quota_expiry(now)
         )
-        if not allowed:
-            raise QuotaExceededError(seconds_until_reset(now))
+        if exhausted is not None:
+            logger.info("quota exhausted", extra={"quota_kind": kind, "quota_scope": exhausted})
+            raise QuotaExceededError(kind, exhausted, seconds_until_reset(now))
 
     def _scenario(self, user_id: str, scenario_id: str) -> Scenario:
-        scenario = self._repo.get_scenario(user_id, scenario_id)
-        if scenario is None:
+        stored = self._repo.get_scenario(user_id, scenario_id)
+        # TTL deletes expired items lazily, so an expired item may still be readable.
+        if stored is None or stored.expires_at <= self._clock():
             raise ScenarioNotFoundError
-        return scenario
+        return stored.scenario
 
     def generate(self, user_id: str, scenario_type: ScenarioType) -> ScenarioView:
-        self._consume_quota(user_id)
+        self._consume_quota(user_id, QuotaKind.MODEL)
         plan = plan_generation(self._repo.get_profile(user_id), scenario_type, self._rng)
         generated = self._generator.generate(plan)
         try:
@@ -107,7 +118,7 @@ class TrainingService:
         except ValueError as error:
             logger.warning("generated scenario rejected", extra={"reason": type(error).__name__})
             raise ModelOutputError("generated scenario failed validation") from error
-        self._repo.put_scenario(user_id, scenario)
+        self._repo.put_scenario(user_id, scenario, scenario_expiry(self._clock()))
         return scenario.view()
 
     def submit(self, user_id: str, scenario_id: str, verdict: Verdict) -> AttemptResult:
@@ -144,7 +155,7 @@ class TrainingService:
         if not isinstance(scenario.content, VoiceContent):
             raise NotAVoiceScenarioError
         if not self._audio.exists(user_id, scenario.id):
-            self._consume_quota(user_id)
+            self._consume_quota(user_id, QuotaKind.AUDIO)
             self._audio.synthesize(user_id, scenario.id, scenario.content.transcript)
         return AudioLink(
             url=self._audio.presign(user_id, scenario.id),
@@ -155,5 +166,8 @@ class TrainingService:
         return to_progress(self._repo.get_profile(user_id))
 
     def analyze(self, user_id: str, kind: MessageKind, content: str) -> Analysis:
-        self._consume_quota(user_id)
-        return self._analyzer.analyze(kind, content)
+        """Checks in code, one model call, then the floor. The content is never stored."""
+        self._consume_quota(user_id, QuotaKind.MODEL)
+        checks = run_checks(kind, content)
+        analysis = self._analyzer.analyze(kind, content, checks)
+        return apply_verdict_floor(analysis, checks.findings)

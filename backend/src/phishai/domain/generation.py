@@ -1,9 +1,9 @@
 """Planning, prompting and validating generated training scenarios. Pure logic."""
 
-import ipaddress
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from random import Random
 from typing import Any
 
@@ -26,6 +26,12 @@ from phishai.domain.profile import IndicatorStats, LearnerProfile
 
 TARGET_COUNT = 2
 PHISHING_SHARE = 0.7
+# Output budget for one generated scenario: the longest transcript plus red flags and an
+# explanation, with room to spare, while staying inside the Bedrock client's read timeout.
+GENERATION_MAX_TOKENS = 1200
+# Generated scenarios (with their answers) are deleted by DynamoDB TTL after this long.
+# Attempts and the learner profile are kept.
+SCENARIO_RETENTION = timedelta(days=90)
 
 _I = IndicatorCategory
 TYPE_INDICATORS: Mapping[ScenarioType, tuple[IndicatorCategory, ...]] = {
@@ -73,7 +79,7 @@ lookalike of a real brand.
 - Every domain, URL and email address must use a reserved name: example.com, \
 example.net, example.org, or a name ending in .example or .test. Lookalike \
 domains are built from your invented brands, for example northwind.example \
-and northw1nd-secure.test.
+and northw1nd-secure.test. URLs use http or https only.
 - Phone numbers use the fictional range 555-0100 to 555-0199, for example \
 (312) 555-0142.
 - No malware, working exploit, real payment details or instructions for \
@@ -160,12 +166,10 @@ def _object(properties: Mapping[str, Any], optional: tuple[str, ...] = ()) -> di
 
 
 def _content_schema(scenario_type: ScenarioType) -> dict[str, Any]:
-    kind = {"type": "string", "enum": [scenario_type.value]}
     match scenario_type:
         case ScenarioType.EMAIL:
             return _object(
                 {
-                    "kind": kind,
                     "fromName": _string(),
                     "fromAddress": _string(),
                     "subject": _string(),
@@ -178,7 +182,6 @@ def _content_schema(scenario_type: ScenarioType) -> dict[str, Any]:
         case ScenarioType.VOICE:
             return _object(
                 {
-                    "kind": kind,
                     "callerId": _string("What the phone displays."),
                     "claimedIdentity": _string("Who the caller says they are."),
                     "transcript": _string("Only the caller's words."),
@@ -187,7 +190,6 @@ def _content_schema(scenario_type: ScenarioType) -> dict[str, Any]:
         case ScenarioType.WEB:
             return _object(
                 {
-                    "kind": kind,
                     "url": _string("Full URL in the address bar."),
                     "pageTitle": _string(),
                     "brandName": _string(),
@@ -230,37 +232,51 @@ _BARE_HOST = re.compile(r"(?<![\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,63}(?![\w-])", re.
 _PHONE = re.compile(
     r"(?<![\w-])(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\d{3}[\s.-])?(\d{3})[\s.-](\d{4})(?![\w-])"
 )
+# Any "scheme://" in the text; only http and https may appear.
+_ANY_SCHEME = re.compile(r"\b([a-z][a-z0-9+.-]*)://", re.IGNORECASE)
+_WEB_SCHEMES = frozenset({"http", "https"})
+# docs/architecture.md, Security: the only hosts generated content may name.
 _RESERVED_DOMAINS = ("example.com", "example.net", "example.org")
 _RESERVED_TLDS = ("example", "test", "invalid")
-_DOCUMENTATION_NETWORKS = tuple(
-    ipaddress.ip_network(n)
-    for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")
-)
 _FICTIONAL_LINES = range(100, 200)
 
 
 def _is_reserved_host(host: str) -> bool:
+    """True for names under a reserved domain or TLD. IP literals are never reserved names."""
     host = host.lower().rstrip(".")
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        pass
-    else:
-        return any(address in net for net in _DOCUMENTATION_NETWORKS)
     if host.rpartition(".")[2] in _RESERVED_TLDS:
         return True
     return any(host == d or host.endswith(f".{d}") for d in _RESERVED_DOMAINS)
 
 
-def _raw_text(content: EmailContent | VoiceContent | WebContent) -> str:
-    values = content.model_dump(exclude={"kind"}).values()
+def _raw_text(content: Content) -> str:
+    values = content.model_dump().values()
     return "\n".join(" ".join(v) if isinstance(v, tuple) else str(v) for v in values if v)
 
 
-def _check_safe_content(content: EmailContent | VoiceContent | WebContent) -> None:
+def _absolute_urls(content: Content) -> list[str]:
+    """The fields that hold a URL on their own. Each must be a complete http(s) URL."""
+    match content:
+        case EmailContent(link_url=str(url)):
+            return [url]
+        case WebContent(url=url):
+            return [url]
+        case _:
+            return []
+
+
+def _check_safe_content(content: Content) -> None:
     text = _raw_text(content)
-    urls = extract_urls(text) + ([content.url] if isinstance(content, WebContent) else [])
-    hosts = [h for u in urls if (h := parse_url(u).host)] + _EMAIL.findall(text)
+    if any(m.lower() not in _WEB_SCHEMES for m in _ANY_SCHEME.findall(text)):
+        raise ValueError("generated URLs must use http or https")
+    fields = _absolute_urls(content)
+    if any(parse_url(u).scheme not in _WEB_SCHEMES for u in fields):
+        raise ValueError("generated link fields must be absolute http or https URLs")
+    urls = extract_urls(text) + fields
+    reports = [parse_url(u) for u in urls]
+    if any(r.valid and r.is_ip_literal for r in reports):
+        raise ValueError("generated content uses an IP address instead of a reserved domain")
+    hosts = [r.host for r in reports if r.host] + _EMAIL.findall(text)
     # Bare tokens only count when their suffix is a real TLD, so "report.xlsx" is not a host.
     # Addresses are removed first so a local part such as "help.support" is not read as one.
     bare = _BARE_HOST.findall(_EMAIL.sub(" ", text))
@@ -290,3 +306,10 @@ def build_scenario(
             "explanation": generated.explanation,
         }
     )
+
+
+def scenario_expiry(created_at: datetime) -> datetime:
+    """When a generated scenario stops being available and DynamoDB TTL may delete it."""
+    if created_at.tzinfo is None:
+        raise ValueError("scenario expiry needs a timezone aware datetime")
+    return created_at.astimezone(UTC) + SCENARIO_RETENTION

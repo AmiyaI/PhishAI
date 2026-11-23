@@ -15,25 +15,30 @@ from phishai.adapters.audio import PollyAudioStore
 from phishai.adapters.bedrock import BedrockMessageAnalyzer, BedrockModel, BedrockScenarioGenerator
 from phishai.adapters.dynamodb import DynamoRepository
 from phishai.api.app import create_app
-from phishai.domain.demo import load_demo_pool
-from phishai.seed import sync_demo_pool
+from phishai.domain.demo import DemoPool, load_demo_pool
+from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
 from phishai.service import TrainingService
 from phishai.wiring import S3_CONFIG
-from tests.bedrock_stubs import (
-    GUARDRAIL_ID,
-    GUARDRAIL_VERSION,
-    MAX_TOKENS,
-    MODEL_ID,
-    bedrock_client,
-)
+from tests.bedrock_stubs import GUARDRAIL_ID, GUARDRAIL_VERSION, MODEL_ID, bedrock_client
 from tests.conftest import BUCKET, REGION, TABLE
 from tests.contract.openapi import operations, validate_response
 
 USER = "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f"
 OTHER_USER = "6f1c2d3e-4b5a-4c7d-8e9f-000000000000"
 NOW = datetime(2026, 11, 23, 22, 0, tzinfo=UTC)
-DAILY_QUOTA = 3
+USER_MODEL_QUOTA = 3
+GLOBAL_MODEL_QUOTA = 5
+USER_AUDIO_QUOTA = 2
+GLOBAL_AUDIO_QUOTA = 3
+QUOTAS = QuotaPolicy(
+    {
+        QuotaKind.MODEL: QuotaLimits(per_user=USER_MODEL_QUOTA, global_=GLOBAL_MODEL_QUOTA),
+        QuotaKind.AUDIO: QuotaLimits(per_user=USER_AUDIO_QUOTA, global_=GLOBAL_AUDIO_QUOTA),
+    }
+)
 URL_TTL = 300
+# Every (operationId, status) that Api.call has seen in this test session.
+OBSERVED: set[tuple[str, int]] = set()
 
 
 @dataclass(frozen=True)
@@ -117,6 +122,7 @@ class Api:
     polly: Stubber
     dynamodb: DynamoDBClient
     bedrock_calls: list[dict[str, Any]]
+    clock: list[datetime]
 
     def call(
         self,
@@ -137,25 +143,32 @@ class Api:
             else (None if json_body is None else json.dumps(json_body))
         )
         response = invoke(self.app, http_event(method, path, body=body, query=query, user_id=user))
-        validate_response(operation_id, response.status, response.content_type, response.body)
+        validate_response(
+            operation_id, response.status, response.content_type, response.body, response.headers
+        )
+        OBSERVED.add((operation_id, response.status))
         if response.status >= 400:
             assert response.body["requestId"] == "req-abc123"
         return response
 
 
 def build_api(dynamodb: DynamoDBClient) -> Api:
-    """The app with real adapters: moto DynamoDB and S3, stubbed Bedrock and Polly."""
-    repo = DynamoRepository(dynamodb, TABLE)
-    sync_demo_pool(repo, load_demo_pool())
+    """The app with real adapters: moto DynamoDB and S3, stubbed Bedrock and Polly.
+
+    `Api.clock[0]` is the service's current time; tests move it to cross days or expiry.
+    """
+    repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
     s3 = boto3.client("s3", region_name=REGION, config=S3_CONFIG)
     s3.create_bucket(Bucket=BUCKET)
     bedrock, bedrock_stub, calls = bedrock_client()
     polly = boto3.client("polly", region_name=REGION)
     polly_stub = Stubber(polly)
     polly_stub.activate()
-    model = BedrockModel(bedrock, MODEL_ID, GUARDRAIL_ID, GUARDRAIL_VERSION, MAX_TOKENS)
+    model = BedrockModel(bedrock, MODEL_ID, GUARDRAIL_ID, GUARDRAIL_VERSION)
     ids = iter(f"5c0ffee0-0000-4000-8000-{n:012d}" for n in range(1, 1000))
+    clock = [NOW]
     service = TrainingService(
+        demo=DemoPool(load_demo_pool()),
         repository=repo,
         generator=BedrockScenarioGenerator(model),
         analyzer=BedrockMessageAnalyzer(model, nonce_factory=lambda: "n0nce"),
@@ -167,9 +180,9 @@ def build_api(dynamodb: DynamoDBClient) -> Api:
             engine="generative",
             url_ttl_seconds=URL_TTL,
         ),
-        daily_quota=DAILY_QUOTA,
-        clock=lambda: NOW,
+        quotas=QUOTAS,
+        clock=lambda: clock[0],
         rng=AlwaysPhishing(),
         new_id=lambda: next(ids),
     )
-    return Api(create_app(service), bedrock_stub, polly_stub, dynamodb, calls)
+    return Api(create_app(service), bedrock_stub, polly_stub, dynamodb, calls, clock)
