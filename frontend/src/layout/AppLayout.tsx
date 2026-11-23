@@ -2,6 +2,7 @@ import { SignOutIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { Outlet, ScrollRestoration } from 'react-router'
 import { useAuth } from '../auth/useAuth.ts'
+import { Footer } from './Footer.tsx'
 import { SiteHeader, type NavItem } from './SiteHeader.tsx'
 import { SkipLink } from './SkipLink.tsx'
 
@@ -46,10 +47,12 @@ export function AppLayout() {
           </button>
         )}
       />
-      <div inert={menuOpen} className="min-h-dvh">
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-4xl px-4 pb-24 mt-8 pt-24 focus:outline-none sm:px-6">
+      <div inert={menuOpen} className="flex min-h-dvh flex-col">
+        {/* The footer's own top padding spaces it from the page. */}
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-4xl flex-1 px-4 mt-8 pt-24 focus:outline-none sm:px-6">
           <Outlet />
         </main>
+        <Footer />
       </div>
       <ScrollRestoration />
     </>

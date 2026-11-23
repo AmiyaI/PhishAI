@@ -13,13 +13,15 @@ import {
 } from '@phosphor-icons/react'
 import { useId } from 'react'
 import { Link } from 'react-router'
+import { Artwork } from '../../components/Artwork.tsx'
 import { Reveal } from '../../components/Reveal.tsx'
 import { Canonical } from '../../site/Canonical.tsx'
 import { FlagList } from '../../scenario/FlagList.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
 import { DemoSection } from '../demo/DemoSection.tsx'
+import { channelsArt } from './art.ts'
 import { benefits, faq, finalCta, hero, steps, tagline } from './content.ts'
-import { heroFlags, heroScenario } from './heroSample.ts'
+import { heroFlags, heroScenario, heroSummary } from './heroSample.ts'
 import { TaglineReveal } from './TaglineReveal.tsx'
 
 const BENEFIT_ICONS = [MagnifyingGlassIcon, StackIcon, ChartLineUpIcon, ClipboardTextIcon] as const
@@ -60,14 +62,11 @@ function Hero() {
             <div className="flex items-center gap-3">
               <span className="rounded-full border border-danger px-3 py-1 caption-3 text-danger">Phishing</span>
               <h2 id={flagsHeading} className="title-3">
-                3 red flags found
+                {heroFlags.length} red flags found
               </h2>
             </div>
             <FlagList flags={heroFlags} labelledBy={flagsHeading} />
-            <p className="body-6 text-ink-muted">
-              The sender is not the payroll company, the deadline is there to rush you, and the link leads to a lookalike
-              address.
-            </p>
+            <p className="body-6 text-ink-muted">{heroSummary}</p>
           </div>
         </div>
       </Reveal>
@@ -78,11 +77,14 @@ function Hero() {
 function Benefits() {
   return (
     <section aria-labelledby="benefits-heading" className="mx-auto w-full max-w-6xl px-4 py-24 sm:px-6">
-      <Reveal>
-        <h2 id="benefits-heading" className="heading-4 max-w-[680px] sm:heading-3">
-          {benefits.heading}
-        </h2>
-      </Reveal>
+      <div className="grid items-center gap-12 lg:grid-cols-12">
+        <Reveal className="lg:col-span-4">
+          <h2 id="benefits-heading" className="heading-4 max-w-[680px] sm:heading-3">
+            {benefits.heading}
+          </h2>
+        </Reveal>
+        <Artwork art={channelsArt} className="lg:col-span-8" delay={80} />
+      </div>
       <ul className="mt-12 grid gap-3 sm:grid-cols-2">
         {benefits.items.map((item, index) => {
           const Icon = BENEFIT_ICONS[index] ?? MagnifyingGlassIcon

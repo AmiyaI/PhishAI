@@ -82,7 +82,9 @@ describe('landing page', () => {
     })
   })
 
-  it('makes no invented claims and no third party brand mentions', async () => {
+  // The hero example names a real company on purpose (heroSample.test.tsx); what is
+  // ruled out here is invented proof and leftover third party media.
+  it('makes no invented claims and embeds no third party media', async () => {
     renderApp('/', { auth: createFakeAuth() })
     await screen.findByRole('heading', { level: 1 })
     const text = document.body.textContent

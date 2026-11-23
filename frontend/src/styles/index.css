@@ -36,6 +36,12 @@
   --color-warning: var(--warning);
   --color-mark: var(--mark);
   --color-scrim: var(--scrim);
+  /*
+   * The ground the landing illustrations are drawn on, the same in both
+   * themes: it vanishes into the dark canvas and is a deliberate dark panel
+   * on the light one. One of the approved dark surfaces (B4).
+   */
+  --color-art: #000000;
 }
 
 /* Dark first. The inline script in index.html sets data-theme before paint. */

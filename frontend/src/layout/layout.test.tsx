@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { createFakeAuth } from '../test/fakeAuth.ts'
+import { footer } from '../features/landing/content.ts'
 import { renderApp } from '../test/render.tsx'
 
 describe('site header', () => {
@@ -87,5 +88,31 @@ describe('pages', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/app/train')
     })
+  })
+})
+
+describe('footer', () => {
+  it.each([
+    ['/', false],
+    ['/sign-in', false],
+    ['/privacy', false],
+    ['/terms', false],
+    ['/no-such-page', false],
+    ['/app/train', true],
+    ['/app/analyze', true],
+    ['/app/progress', true],
+  ])('on %s says the named companies are not affiliated and links the legal pages', async (path, signedIn) => {
+    renderApp(path, { auth: createFakeAuth({ signedIn }) })
+    await screen.findByRole('heading', { level: 1 })
+    const contentinfo = screen.getByRole('contentinfo')
+    expect(within(contentinfo).getByText(footer.notice)).toBeInTheDocument()
+    const legal = within(contentinfo).getByRole('navigation', { name: 'Legal' })
+    expect(within(legal).getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms')
+  })
+
+  it('states the notice plainly', () => {
+    expect(footer.notice).toMatch(/not affiliated with or endorsed by the companies named in its training scenarios/)
+    expect(footer.notice).toMatch(/names and logos belong to their owners/i)
+    expect(footer.notice).toMatch(/domains and addresses in examples are illustrative/i)
   })
 })

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { Artwork } from '../../components/Artwork.tsx'
+import { taglineArt } from './art.ts'
 import { activeWordCount } from './taglineProgress.ts'
 
 /**
@@ -38,8 +40,11 @@ export function TaglineReveal({ lines }: { lines: readonly string[] }) {
 
   const offsets = words.map((_, line) => words.slice(0, line).flat().length)
   return (
-    <section aria-label="What PhishAI teaches" className="mx-auto w-full max-w-6xl px-4 py-24 sm:px-6">
-      <h2 ref={headingRef} className="heading-4 max-w-[680px] sm:heading-3 lg:heading-2">
+    <section
+      aria-label="What PhishAI teaches"
+      className="mx-auto grid w-full max-w-6xl items-center gap-12 px-4 py-24 sm:px-6 lg:grid-cols-12"
+    >
+      <h2 ref={headingRef} className="heading-4 max-w-[680px] sm:heading-3 lg:col-span-5 lg:heading-2">
         {words.map((lineWords, line) => (
           <span key={line} className="block">
             {lineWords.map((word, position) => {
@@ -56,6 +61,7 @@ export function TaglineReveal({ lines }: { lines: readonly string[] }) {
           </span>
         ))}
       </h2>
+      <Artwork art={taglineArt} className="w-full max-w-[680px] lg:col-span-7" />
     </section>
   )
 }
