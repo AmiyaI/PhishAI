@@ -36,8 +36,9 @@ mock_provider "aws" {
 
   mock_resource "aws_s3_bucket" {
     defaults = {
-      arn = "arn:aws:s3:::phishai-prod-audio-111122223333"
-      id  = "phishai-prod-audio-111122223333"
+      arn                         = "arn:aws:s3:::phishai-prod-audio-111122223333"
+      id                          = "phishai-prod-audio-111122223333"
+      bucket_regional_domain_name = "phishai-prod-audio-111122223333.s3.us-east-1.amazonaws.com"
     }
   }
 
@@ -95,6 +96,12 @@ mock_provider "aws" {
     }
   }
 
+  mock_resource "aws_cognito_user_pool_client" {
+    defaults = {
+      id = "exampleclientid0123456789"
+    }
+  }
+
   mock_resource "aws_acm_certificate" {
     defaults = {
       arn = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
@@ -129,6 +136,11 @@ mock_provider "aws" {
 variables {
   alert_email     = "alerts@example.com"
   lambda_zip_path = "tests/fixtures/fake-lambda-package"
+  # A mocked provider cannot import, and an import whose configuration
+  # depends on values that are only known after apply (the Cognito ids)
+  # cannot be planned against it. So these runs take the "no app to adopt"
+  # path; the hosting app's arguments are identical on both paths.
+  amplify_app_id = null
 }
 
 run "every_non_demo_route_requires_the_jwt_authorizer" {
@@ -167,6 +179,18 @@ run "every_non_demo_route_requires_the_jwt_authorizer" {
   assert {
     condition     = aws_apigatewayv2_authorizer.cognito.authorizer_type == "JWT" && one(aws_apigatewayv2_authorizer.cognito.jwt_configuration).issuer == "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE"
     error_message = "The authorizer must validate tokens issued by this user pool."
+  }
+
+  # The SPA sends Cognito access tokens, which carry client_id and no aud.
+  # HTTP API matches client_id against the audience when aud is absent.
+  assert {
+    condition     = one(aws_apigatewayv2_authorizer.cognito.jwt_configuration).audience == toset(["exampleclientid0123456789"])
+    error_message = "The authorizer audience must be exactly the web app client id, so its access tokens (client_id claim) are accepted."
+  }
+
+  assert {
+    condition     = toset(aws_apigatewayv2_authorizer.cognito.identity_sources) == toset(["$request.header.Authorization"])
+    error_message = "The token must come from the Authorization header."
   }
 
   assert {
@@ -342,6 +366,31 @@ run "lambda_policy_is_least_privilege" {
   }
 
   assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : flatten([s.Action])
+      if startswith(flatten([s.Action])[0], "s3:")
+    ])) == toset(["s3:GetObject", "s3:PutObject", "s3:ListBucket"])
+    error_message = "Only GetObject, PutObject and ListBucket may be granted on S3."
+  }
+
+  # ListBucket makes HeadObject on a missing key a 404 instead of a 403, so
+  # the backend can tell "not cached" from a real failure. It is limited to
+  # the audio/ prefix of this bucket.
+  assert {
+    condition = one([
+      for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : s
+      if contains(flatten([s.Action]), "s3:ListBucket")
+      ]) == {
+      Sid       = "AudioCacheLookup"
+      Effect    = "Allow"
+      Action    = "s3:ListBucket"
+      Resource  = "arn:aws:s3:::phishai-prod-audio-111122223333"
+      Condition = { StringLike = { "s3:prefix" = ["audio/*"] } }
+    }
+    error_message = "ListBucket must be granted on this bucket only, restricted to the audio/ prefix."
+  }
+
+  assert {
     condition = one([
       for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : s
       if contains(flatten([s.Action]), "bedrock:ApplyGuardrail")
@@ -368,7 +417,7 @@ run "bedrock_policy_matches_the_global_inference_profile_shape" {
       Sid       = "InvokeGlobalInferenceProfile"
       Effect    = "Allow"
       Action    = "bedrock:InvokeModel"
-      Resource  = "arn:aws:bedrock:us-east-1:111122223333:inference-profile/global.anthropic.claude-haiku-5-5"
+      Resource  = "arn:aws:bedrock:us-east-1:111122223333:inference-profile/global.anthropic.claude-haiku-4-5-20251001-v1:0"
       Condition = { StringEquals = { "aws:RequestedRegion" = "us-east-1" } }
     }
     error_message = "The inference profile statement does not match the documented shape."
@@ -382,10 +431,10 @@ run "bedrock_policy_matches_the_global_inference_profile_shape" {
       Sid      = "InvokeInRegionFoundationModel"
       Effect   = "Allow"
       Action   = "bedrock:InvokeModel"
-      Resource = "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-haiku-5-5"
+      Resource = "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0"
       Condition = { StringEquals = {
         "aws:RequestedRegion"         = "us-east-1"
-        "bedrock:InferenceProfileArn" = "arn:aws:bedrock:us-east-1:111122223333:inference-profile/global.anthropic.claude-haiku-5-5"
+        "bedrock:InferenceProfileArn" = "arn:aws:bedrock:us-east-1:111122223333:inference-profile/global.anthropic.claude-haiku-4-5-20251001-v1:0"
       } }
     }
     error_message = "The in-region foundation model statement does not match the documented shape."
@@ -399,10 +448,10 @@ run "bedrock_policy_matches_the_global_inference_profile_shape" {
       Sid      = "InvokeGlobalFoundationModel"
       Effect   = "Allow"
       Action   = "bedrock:InvokeModel"
-      Resource = "arn:aws:bedrock:::foundation-model/anthropic.claude-haiku-5-5"
+      Resource = "arn:aws:bedrock:::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0"
       Condition = { StringEquals = {
         "aws:RequestedRegion"         = "unspecified"
-        "bedrock:InferenceProfileArn" = "arn:aws:bedrock:us-east-1:111122223333:inference-profile/global.anthropic.claude-haiku-5-5"
+        "bedrock:InferenceProfileArn" = "arn:aws:bedrock:us-east-1:111122223333:inference-profile/global.anthropic.claude-haiku-4-5-20251001-v1:0"
       } }
     }
     error_message = "The global foundation model statement does not match the documented shape."
@@ -423,7 +472,7 @@ run "lambda_is_bounded_and_configured" {
   }
 
   assert {
-    condition     = aws_lambda_function.api.handler == "phishai.handler.lambda_handler" && aws_lambda_function.api.memory_size == 512 && aws_lambda_function.api.timeout == 30
+    condition     = aws_lambda_function.api.handler == "phishai.handler.lambda_handler" && aws_lambda_function.api.memory_size == 512 && aws_lambda_function.api.timeout == 29
     error_message = "Handler, memory and timeout must match the architecture."
   }
 
@@ -439,16 +488,18 @@ run "lambda_is_bounded_and_configured" {
 
   assert {
     condition = one(aws_lambda_function.api.environment).variables == tomap({
-      TABLE_NAME         = aws_dynamodb_table.main.name
-      AUDIO_BUCKET       = aws_s3_bucket.audio.bucket
-      MODEL_ID           = "global.anthropic.claude-haiku-5-5"
-      GUARDRAIL_ID       = "gr0example"
-      GUARDRAIL_VERSION  = "1"
-      POLLY_VOICE_ID     = "Ruth"
-      POLLY_ENGINE       = "generative"
-      USER_DAILY_QUOTA   = "30"
-      GLOBAL_DAILY_QUOTA = "100"
-      LOG_LEVEL          = "INFO"
+      TABLE_NAME               = aws_dynamodb_table.main.name
+      AUDIO_BUCKET             = aws_s3_bucket.audio.bucket
+      MODEL_ID                 = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+      GUARDRAIL_ID             = "gr0example"
+      GUARDRAIL_VERSION        = "1"
+      POLLY_VOICE_ID           = "Ruth"
+      POLLY_ENGINE             = "generative"
+      USER_DAILY_QUOTA         = "20"
+      GLOBAL_DAILY_QUOTA       = "50"
+      USER_DAILY_AUDIO_QUOTA   = "5"
+      GLOBAL_DAILY_AUDIO_QUOTA = "10"
+      LOG_LEVEL                = "INFO"
     })
     error_message = "Function environment variables do not match the backend contract."
   }
@@ -566,6 +617,68 @@ run "alerts_reach_the_owner" {
   }
 }
 
+run "hosting_app_is_wired_to_the_stack" {
+  command = apply
+
+  # The existing app is adopted, never replaced: same id, name and repository.
+  assert {
+    condition     = aws_amplify_app.site.name == "PhishAI" && aws_amplify_app.site.repository == "https://github.com/AmiyaI/PhishAI" && aws_amplify_app.site.platform == "WEB"
+    error_message = "The hosting app must keep the existing app's name, repository and platform so the import is an in place update."
+  }
+
+  assert {
+    condition     = aws_amplify_app.site.description == null && aws_amplify_app.site.iam_service_role_arn == null
+    error_message = "description and iam_service_role_arn must stay unset: clearing either on the existing app forces a replacement."
+  }
+
+  assert {
+    condition = aws_amplify_app.site.environment_variables == tomap({
+      AMPLIFY_MONOREPO_APP_ROOT = "frontend"
+      VITE_API_URL              = "https://api.phishai.co"
+      VITE_COGNITO_USER_POOL_ID = "us-east-1_EXAMPLE"
+      VITE_COGNITO_CLIENT_ID    = "exampleclientid0123456789"
+      VITE_AWS_REGION           = "us-east-1"
+    })
+    error_message = "Build environment variables must be the monorepo app root and the API and Cognito settings from this stack."
+  }
+
+  assert {
+    condition = [for r in aws_amplify_app.site.custom_rule : { source = r.source, target = r.target, status = r.status }] == [
+      { source = "/<*>", target = "/index.html", status = "404-200" },
+    ]
+    error_message = "The only rewrite must serve index.html for paths with no file (single page app routing)."
+  }
+
+  assert {
+    condition     = !aws_amplify_app.site.enable_basic_auth && !aws_amplify_app.site.enable_auto_branch_creation
+    error_message = "Basic auth and automatic branch creation must stay off."
+  }
+
+  assert {
+    condition     = output.site_build_environment == aws_amplify_app.site.environment_variables
+    error_message = "The site build environment output must show what the hosting app builds with."
+  }
+
+  assert {
+    condition     = output.audio_bucket_origin == "https://phishai-prod-audio-111122223333.s3.us-east-1.amazonaws.com"
+    error_message = "The audio bucket origin (for the site's media-src) must be the bucket's regional virtual hosted origin."
+  }
+}
+
+run "quotas_default_to_the_agreed_limits" {
+  command = plan
+
+  assert {
+    condition     = var.user_daily_quota == 20 && var.global_daily_quota == 50 && var.user_daily_audio_quota == 5 && var.global_daily_audio_quota == 10
+    error_message = "Quota defaults must be 20 and 50 model calls, 5 and 10 speech syntheses."
+  }
+
+  assert {
+    condition     = var.model_id == "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+    error_message = "The default model must be the Claude Haiku 4.5 global inference profile."
+  }
+}
+
 run "rejects_wildcard_cors_origin" {
   command = plan
 
@@ -580,7 +693,7 @@ run "rejects_non_global_model_id" {
   command = plan
 
   variables {
-    model_id = "anthropic.claude-haiku-5-5"
+    model_id = "anthropic.claude-haiku-4-5-20251001-v1:0"
   }
 
   expect_failures = [var.model_id]
@@ -615,6 +728,37 @@ run "rejects_global_quota_below_user_quota" {
   }
 
   expect_failures = [var.global_daily_quota]
+}
+
+run "rejects_global_audio_quota_below_user_audio_quota" {
+  command = plan
+
+  variables {
+    user_daily_audio_quota   = 6
+    global_daily_audio_quota = 5
+  }
+
+  expect_failures = [var.global_daily_audio_quota]
+}
+
+run "rejects_fractional_audio_quota" {
+  command = plan
+
+  variables {
+    user_daily_audio_quota = 1.5
+  }
+
+  expect_failures = [var.user_daily_audio_quota]
+}
+
+run "rejects_malformed_amplify_app_id" {
+  command = plan
+
+  variables {
+    amplify_app_id = "not an app id"
+  }
+
+  expect_failures = [var.amplify_app_id]
 }
 
 run "rejects_invalid_alert_email" {

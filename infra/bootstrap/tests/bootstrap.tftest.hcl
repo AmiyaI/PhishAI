@@ -215,6 +215,55 @@ run "boundary_limits_the_function_role" {
     ])) == toset(["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"])
     error_message = "The boundary must allow exactly the DynamoDB item actions the function uses."
   }
+
+  assert {
+    condition = one([
+      for s in jsondecode(aws_iam_policy.lambda_boundary.policy).Statement : s
+      if contains(flatten([s.Action]), "s3:ListBucket")
+      ]) == {
+      Sid       = "AudioCacheLookup"
+      Effect    = "Allow"
+      Action    = "s3:ListBucket"
+      Resource  = "arn:aws:s3:::phishai-prod-audio-111122223333"
+      Condition = { StringLike = { "s3:prefix" = ["audio/*"] } }
+    }
+    error_message = "The boundary must allow ListBucket on the audio bucket only under the audio/ prefix, or a missing cached object reads as 403."
+  }
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_policy.lambda_boundary.policy).Statement : flatten([s.Action])
+      if startswith(flatten([s.Action])[0], "s3:")
+    ])) == toset(["s3:GetObject", "s3:PutObject", "s3:ListBucket"])
+    error_message = "The boundary must allow exactly the S3 actions the function uses."
+  }
+}
+
+run "apply_role_can_update_but_never_replace_the_hosting_app" {
+  command = apply
+
+  assert {
+    condition = one([
+      for s in jsondecode(aws_iam_role_policy.apply.policy).Statement : s
+      if anytrue([for a in flatten([s.Action]) : startswith(a, "amplify:")])
+      ]) == {
+      Sid      = "HostingAppSettings"
+      Effect   = "Allow"
+      Action   = ["amplify:UpdateApp", "amplify:TagResource", "amplify:UntagResource"]
+      Resource = "arn:aws:amplify:us-east-1:111122223333:apps/d1imywqnzklbx7"
+    }
+    error_message = "The apply role may only update and tag the existing hosting app; it must never create or delete an app."
+  }
+}
+
+run "rejects_malformed_amplify_app_id" {
+  command = plan
+
+  variables {
+    amplify_app_id = "apps/*"
+  }
+
+  expect_failures = [var.amplify_app_id]
 }
 
 run "rejects_malformed_repository" {
