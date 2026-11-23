@@ -1,4 +1,4 @@
-import type { components, operations } from './schema'
+import type { components, operations } from './schema.d.ts'
 
 type Schemas = components['schemas']
 

@@ -1,0 +1,136 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, type Page, type Route } from '@playwright/test'
+import type { AttemptResult, Scenario, ScenarioType } from '../src/api/types.ts'
+import {
+  analysis,
+  demoScenarios,
+  emailScenario,
+  legitimateResult,
+  missedResult,
+  phishingResult,
+  progress,
+} from '../src/test/fixtures.ts'
+import { E2E_API_URL, E2E_COGNITO } from './env.ts'
+
+type Handler = (route: Route) => Promise<void>
+
+export type ApiOverrides = Partial<{
+  generate: Handler
+  attempt: Handler
+  analyze: Handler
+  progress: Handler
+  audio: Handler
+}>
+
+export function json(route: Route, body: unknown, status = 200) {
+  return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+}
+
+export function problem(route: Route, status: number, title: string, requestId = 'req-e2e') {
+  return route.fulfill({
+    status,
+    contentType: 'application/problem+json',
+    body: JSON.stringify({ type: 'about:blank', title, status, requestId }),
+  })
+}
+
+const DEMO_RESULTS: AttemptResult[] = [phishingResult, missedResult, legitimateResult, phishingResult, phishingResult]
+
+/**
+ * Serves the contract's responses for every API route, and fails the test if
+ * the app calls Cognito: signed in tests use a stored session instead.
+ */
+export async function mockApi(page: Page, overrides: ApiOverrides = {}) {
+  let demoCall = 0
+  await page.route(`${E2E_API_URL}/**`, async (route) => {
+    const url = new URL(route.request().url())
+    const method = route.request().method()
+    const path = url.pathname
+
+    if (method === 'GET' && path === '/v1/demo/scenarios') {
+      const type = url.searchParams.get('type') as ScenarioType
+      return json(route, { scenarios: demoScenarios(type) })
+    }
+    if (method === 'POST' && /^\/v1\/demo\/scenarios\/[^/]+\/attempts$/.test(path)) {
+      return json(route, DEMO_RESULTS[demoCall++ % DEMO_RESULTS.length])
+    }
+    if (method === 'POST' && path === '/v1/scenarios') {
+      return overrides.generate ? overrides.generate(route) : json(route, emailScenario, 201)
+    }
+    if (method === 'POST' && /^\/v1\/scenarios\/[^/]+\/attempts$/.test(path)) {
+      return overrides.attempt ? overrides.attempt(route) : json(route, phishingResult)
+    }
+    if (method === 'GET' && /^\/v1\/scenarios\/[^/]+\/audio$/.test(path)) {
+      return overrides.audio ? overrides.audio(route) : problem(route, 409, 'Conflict')
+    }
+    if (method === 'GET' && path === '/v1/me/progress') {
+      return overrides.progress ? overrides.progress(route) : json(route, progress)
+    }
+    if (method === 'POST' && path === '/v1/analyses') {
+      return overrides.analyze ? overrides.analyze(route) : json(route, analysis)
+    }
+    return problem(route, 404, 'Not found')
+  })
+  await page.route(/cognito-idp\..*\.amazonaws\.com/, (route) =>
+    route.fulfill({ status: 400, contentType: 'application/json', body: '{"__type":"UnexpectedCall"}' }),
+  )
+}
+
+function base64Url(value: object): string {
+  return Buffer.from(JSON.stringify(value)).toString('base64url')
+}
+
+function fakeJwt(payload: object): string {
+  return `${base64Url({ alg: 'none', typ: 'JWT' })}.${base64Url(payload)}.signature`
+}
+
+/**
+ * Stores a session the way Amplify does, so the real Amplify code reads it.
+ * The tokens are unsigned; the API is mocked, so nothing verifies them.
+ */
+export async function signIn(page: Page) {
+  const username = 'e2e-user-sub'
+  const now = Math.floor(Date.now() / 1000)
+  const prefix = `CognitoIdentityServiceProvider.${E2E_COGNITO.clientId}`
+  const claims = { sub: username, iat: now, exp: now + 3600, iss: `https://cognito-idp.${E2E_COGNITO.region}.amazonaws.com/${E2E_COGNITO.userPoolId}` }
+  const entries: Record<string, string> = {
+    [`${prefix}.LastAuthUser`]: username,
+    [`${prefix}.${username}.accessToken`]: fakeJwt({ ...claims, token_use: 'access', client_id: E2E_COGNITO.clientId, username }),
+    [`${prefix}.${username}.idToken`]: fakeJwt({ ...claims, token_use: 'id', aud: E2E_COGNITO.clientId, email: 'dana@example.com' }),
+    [`${prefix}.${username}.clockDrift`]: '0',
+    [`${prefix}.${username}.signInDetails`]: JSON.stringify({ loginId: 'dana@example.com', authFlowType: 'USER_SRP_AUTH' }),
+  }
+  // Seed once per tab, so a reload after signing out behaves like a real browser.
+  await page.addInitScript((items) => {
+    if (window.sessionStorage.getItem('e2e-session-seeded')) return
+    window.sessionStorage.setItem('e2e-session-seeded', 'yes')
+    for (const [key, value] of Object.entries(items)) window.localStorage.setItem(key, value)
+  }, entries)
+}
+
+/** Scrolls through the page so every scroll reveal has played, then returns to the top. */
+export async function revealAll(page: Page) {
+  await page.evaluate(async () => {
+    const step = window.innerHeight / 2
+    for (let y = 0; y <= document.documentElement.scrollHeight; y += step) {
+      window.scrollTo({ top: y, behavior: 'instant' })
+      await new Promise((resolve) => setTimeout(resolve, 60))
+    }
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+    await new Promise((resolve) => setTimeout(resolve, 900))
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  })
+}
+
+export async function expectAccessible(page: Page) {
+  await revealAll(page)
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(results.violations.map((violation) => ({ id: violation.id, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
+}
+
+export async function expectNoHorizontalOverflow(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+}
+
+export const generatedScenario: Scenario = { ...emailScenario, id: 'gen-email-77f2c1' }

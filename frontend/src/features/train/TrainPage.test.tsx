@@ -1,0 +1,137 @@
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { HttpResponse, http } from 'msw/http'
+import { describe, expect, it } from 'vitest'
+import { createFakeAuth } from '../../test/fakeAuth.ts'
+import { API_URL, callScenario, emailScenario, missedResult, webScenario } from '../../test/fixtures.ts'
+import { renderApp } from '../../test/render.tsx'
+import { deferred } from '../../test/deferred.ts'
+import { problem, server } from '../../test/server.ts'
+
+function openTrain() {
+  return renderApp('/app/train', { auth: createFakeAuth({ signedIn: true }) })
+}
+
+const generatedVoice = callScenario('gen-voice-41c9e2')
+
+describe('adaptive training', () => {
+  it('generates a scenario, grades the answer, and moves to the next one', async () => {
+    const requested: unknown[] = []
+    let count = 0
+    server.use(
+      http.post(`${API_URL}/v1/scenarios`, async ({ request }) => {
+        requested.push(await request.json())
+        count += 1
+        return HttpResponse.json(count === 1 ? webScenario : { ...webScenario, id: 'gen-web-0002aa' }, { status: 201 })
+      }),
+    )
+    openTrain()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Train' })).toBeInTheDocument()
+    expect(screen.getByText('Pick a channel, then generate your first scenario.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Website' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Generate scenario' }))
+    expect(await screen.findByRole('article', { name: 'Website: Contoso Payroll sign in' })).toBeInTheDocument()
+    expect(requested).toEqual([{ type: 'web' }])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    expect(await screen.findByRole('heading', { name: 'Correct' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next scenario' }))
+    await waitFor(() => {
+      expect(requested).toHaveLength(2)
+    })
+    expect(await screen.findByRole('button', { name: 'Phishing' })).toBeEnabled()
+  })
+
+  it('shows a skeleton while the scenario is written', async () => {
+    const gate = deferred()
+    server.use(
+      http.post(`${API_URL}/v1/scenarios`, async () => {
+        await gate.promise
+        return HttpResponse.json(emailScenario, { status: 201 })
+      }),
+    )
+    openTrain()
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
+    expect(screen.getByRole('status', { name: 'Writing your scenario' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Generating' })).toBeDisabled()
+    gate.release()
+    expect(await screen.findByRole('article', { name: /Email:/ })).toBeInTheDocument()
+  })
+
+  it('fetches call audio on request for a generated voice scenario', async () => {
+    server.use(http.post(`${API_URL}/v1/scenarios`, () => HttpResponse.json(generatedVoice, { status: 201 })))
+    const { container } = openTrain()
+    await userEvent.click(await screen.findByRole('radio', { name: 'Phone call' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Generate scenario' }))
+    await screen.findByRole('article', { name: /Incoming call/ })
+    expect(container.querySelector('audio')).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Play the call' }))
+    await waitFor(() => {
+      expect(container.querySelector('audio')?.getAttribute('src')).toBe('https://audio.phishai.test/clip.mp3')
+    })
+  })
+
+  it('explains when call audio is not available', async () => {
+    server.use(
+      http.post(`${API_URL}/v1/scenarios`, () => HttpResponse.json(generatedVoice, { status: 201 })),
+      http.get(`${API_URL}/v1/scenarios/:id/audio`, () => problem(409, 'Conflict')),
+    )
+    openTrain()
+    await userEvent.click(await screen.findByRole('radio', { name: 'Phone call' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Generate scenario' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Play the call' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Audio is not ready for this call. Read the transcript instead.')
+  })
+
+  it('shows the daily limit state on 429', async () => {
+    server.use(http.post(`${API_URL}/v1/scenarios`, () => problem(429, 'Too many requests', { requestId: 'req-q1' })))
+    openTrain()
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
+    expect(await screen.findByRole('heading', { name: 'You have reached today’s limit' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'See your progress' })).toHaveAttribute('href', '/app/progress')
+  })
+
+  it('offers a retry when the model fails with 502', async () => {
+    let fail = true
+    server.use(
+      http.post(`${API_URL}/v1/scenarios`, () =>
+        fail ? problem(502, 'Bad gateway', { requestId: 'req-m9' }) : HttpResponse.json(emailScenario, { status: 201 }),
+      ),
+    )
+    openTrain()
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The model could not write a scenario this time. Try again.')
+    expect(alert).toHaveTextContent('Reference req-m9.')
+    fail = false
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('article', { name: /Email:/ })).toBeInTheDocument()
+  })
+
+  it('reports a failed grading and lets the learner answer again', async () => {
+    server.use(http.post(`${API_URL}/v1/scenarios/:id/attempts`, () => problem(404, 'Not found')))
+    openTrain()
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Legitimate' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This scenario is no longer available. Generate a new one.')
+  })
+
+  it('shows a missed answer', async () => {
+    server.use(http.post(`${API_URL}/v1/scenarios/:id/attempts`, () => HttpResponse.json(missedResult)))
+    openTrain()
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Legitimate' }))
+    expect(await screen.findByRole('heading', { name: 'Not quite' })).toBeInTheDocument()
+  })
+
+  it('sends the learner to sign in when the session is rejected', async () => {
+    server.use(http.post(`${API_URL}/v1/scenarios`, () => problem(401, 'Unauthorized')))
+    const { router } = openTrain()
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
+    expect(await screen.findByText('Your session ended. Sign in again to continue.')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/sign-in')
+  })
+})

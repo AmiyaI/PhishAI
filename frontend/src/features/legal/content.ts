@@ -1,0 +1,95 @@
+// Plain statements of how the product works, taken from docs/architecture.md.
+// {{contact}} marks a fact the owner still has to supply (design rules B8).
+
+export type LegalDocument = {
+  title: string
+  description: string
+  updated: string
+  intro: string
+  sections: readonly { heading: string; paragraphs: readonly string[] }[]
+}
+
+export const privacy: LegalDocument = {
+  title: 'Privacy',
+  description: 'What PhishAI keeps about you, why, and what it never stores.',
+  updated: '23 November 2026',
+  intro: 'PhishAI is a training tool. This page explains what it keeps about you and why.',
+  sections: [
+    {
+      heading: 'The demo',
+      paragraphs: [
+        'The demo on the home page keeps nothing. Your answers are graded and not recorded, and you do not need an account.',
+      ],
+    },
+    {
+      heading: 'Your account',
+      paragraphs: [
+        'Sign in is run by Amazon Cognito. It keeps your email address and handles your password, which PhishAI never sees.',
+        'When you train, each answer is recorded with the scenario it belongs to. Those records power your progress page and decide which warning signs your next scenarios focus on.',
+      ],
+    },
+    {
+      heading: 'The message analyzer',
+      paragraphs: [
+        'Content you paste is checked and then discarded. It is not stored and it is not written to logs.',
+        'The analyzer never opens links you paste. It only reads the text.',
+      ],
+    },
+    {
+      heading: 'Services that process your data',
+      paragraphs: [
+        'PhishAI runs on Amazon Web Services. Generated scenarios and analyses come from a language model on Amazon Bedrock, and phone call audio is made with Amazon Polly.',
+      ],
+    },
+    {
+      heading: 'Cookies and browser storage',
+      paragraphs: [
+        'PhishAI uses no advertising or analytics cookies. Your browser keeps your theme choice and, while you are signed in, the session that keeps you signed in.',
+      ],
+    },
+    {
+      heading: 'Questions',
+      paragraphs: ['For questions about your data, contact {{contact}}.'],
+    },
+  ],
+}
+
+export const terms: LegalDocument = {
+  title: 'Terms',
+  description: 'The rules for using PhishAI.',
+  updated: '23 November 2026',
+  intro: 'PhishAI exists to help people recognize phishing. By using it you agree to these terms.',
+  sections: [
+    {
+      heading: 'Acceptable use',
+      paragraphs: [
+        'Do not use scenarios, generated text or audio to deceive anyone.',
+        'Do not try to get around daily limits, and do not use PhishAI to probe or attack other systems.',
+      ],
+    },
+    {
+      heading: 'Your account',
+      paragraphs: ['Keep your password private. You are responsible for what happens under your account.'],
+    },
+    {
+      heading: 'Daily limits',
+      paragraphs: [
+        'Each account has a daily limit on generated scenarios, call audio and message checks. Limits may change.',
+      ],
+    },
+    {
+      heading: 'Assessments are guidance',
+      paragraphs: [
+        'The analyzer gives an assessment, not a guarantee. A message it rates as likely legitimate can still be harmful. When in doubt, contact the sender through a channel you already trust.',
+      ],
+    },
+    {
+      heading: 'The service',
+      paragraphs: ['PhishAI is provided as is, without warranties of any kind. It may change or stop at any time.'],
+    },
+    {
+      heading: 'Questions',
+      paragraphs: ['For questions about these terms, contact {{contact}}.'],
+    },
+  ],
+}

@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# End to end builds and reports
+.e2e/
+playwright-report/
+test-results/

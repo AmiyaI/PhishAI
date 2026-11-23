@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>PhishAI · Learn to spot phishing by email, phone and web</title>
+    <meta
+      name="description"
+      content="Practice on realistic emails, phone calls and login pages, then see the exact red flags that gave each one away. Free to try, no account needed."
+    />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PhishAI" />
+    <meta property="og:title" content="PhishAI · Learn to spot phishing by email, phone and web" />
+    <meta
+      property="og:description"
+      content="Practice on realistic emails, phone calls and login pages, then see the exact red flags that gave each one away."
+    />
+    <meta property="og:image" content="/brand/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The PhishAI fish logo beside the words: Spot phishing without learning it the hard way." />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <!-- Applies the saved or system theme before first paint. Mirrors src/theme/theme.tsx. -->
+    <script>
+      ;(function () {
+        var theme = null
+        try {
+          theme = localStorage.getItem('phishai-theme')
+        } catch (error) {}
+        if (theme !== 'light' && theme !== 'dark') {
+          theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+        }
+        document.documentElement.dataset.theme = theme
+        document.documentElement.style.colorScheme = theme
+      })()
+    </script>
+  </head>
+  <body>
+    <noscript>PhishAI needs JavaScript to run the training scenarios.</noscript>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

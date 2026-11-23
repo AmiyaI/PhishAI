@@ -1,0 +1,240 @@
+import { ArrowCounterClockwiseIcon, ArrowRightIcon } from '@phosphor-icons/react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useId, useReducer, useState, type Dispatch } from 'react'
+import { Link } from 'react-router'
+import { useApi } from '../../api/useApi.ts'
+import { describeError } from '../../api/errorMessage.ts'
+import { SCENARIO_TYPES, type Scenario, type ScenarioType, type Verdict } from '../../api/types.ts'
+import { useAuth } from '../../auth/useAuth.ts'
+import { ErrorMessage } from '../../components/ErrorMessage.tsx'
+import { Reveal } from '../../components/Reveal.tsx'
+import { panelId, tabId } from '../../scenario/channelIds.ts'
+import { ChannelTabs } from '../../scenario/ChannelTabs.tsx'
+import { CHANNEL_PLURALS } from '../../scenario/labels.ts'
+import { ResultPanel } from '../../scenario/ResultPanel.tsx'
+import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
+import { ScenarioView } from '../../scenario/ScenarioView.tsx'
+import { VerdictButtons } from '../../scenario/VerdictButtons.tsx'
+import { demo } from '../landing/content.ts'
+import { demoReducer, initialDemoState, score, type ChannelProgress, type DemoAction } from './demoProgress.ts'
+
+const LOAD_ERRORS = {
+  429: 'The demo is busy right now. Wait a minute, then try again.',
+  fallback: 'The scenarios did not load. Try again in a moment.',
+}
+
+const GRADE_ERRORS = {
+  404: 'This scenario is no longer available. Reload the page to get the current set.',
+  429: 'The demo is busy right now. Wait a minute, then answer again.',
+  fallback: 'Your answer was not graded. Try again.',
+}
+
+function StepMeter({ progress, total }: { progress: ChannelProgress; total: number }) {
+  return (
+    <div className="flex items-center gap-3">
+      <p className="caption-1 shrink-0 text-ink-muted">
+        Scenario {Math.min(progress.index + 1, total)} of {total}
+      </p>
+      <ol aria-hidden className="flex flex-1 gap-1">
+        {Array.from({ length: total }, (_, index) => {
+          const result = progress.results[index]
+          const tone = result ? (result.correct ? 'bg-success' : 'bg-danger') : index === progress.index ? 'bg-ink-muted' : 'bg-surface-3'
+          return <li key={index} className={`h-1 flex-1 rounded-full transition-colors duration-500 ease-base ${tone}`} />
+        })}
+      </ol>
+    </div>
+  )
+}
+
+function Finished({
+  channel,
+  progress,
+  total,
+  onRestart,
+  onSwitch,
+}: {
+  channel: ScenarioType
+  progress: ChannelProgress
+  total: number
+  onRestart: () => void
+  onSwitch: (type: ScenarioType) => void
+}) {
+  const { state } = useAuth()
+  const others = SCENARIO_TYPES.filter((type) => type !== channel)
+  return (
+    <div className="enter flex flex-col gap-6 rounded-2xl bg-surface-2 p-6 sm:p-8">
+      <div className="flex flex-col gap-2">
+        <h3 className="heading-4" tabIndex={-1}>
+          You spotted {score(progress)} of {total} {CHANNEL_PLURALS[channel]}
+        </h3>
+        <p className="body-3 text-ink-muted">
+          Real scams adapt to what works on you. An account gives you new scenarios aimed at the warning signs you
+          missed, and harder ones as you improve.
+        </p>
+      </div>
+      {state.status === 'unavailable' ? (
+        <p className="body-5">Sign in is not available right now, so adaptive training is switched off on this site.</p>
+      ) : (
+        <div>
+          <Link to={state.status === 'signed-in' ? '/app/train' : '/sign-up'} className="btn btn-primary">
+            {state.status === 'signed-in' ? 'Continue training' : 'Create a free account'}
+            <ArrowRightIcon aria-hidden size={18} weight="bold" />
+          </Link>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-3">
+        {others.map((type) => (
+          <button
+            key={type}
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              onSwitch(type)
+            }}
+          >
+            Try {CHANNEL_PLURALS[type]}
+          </button>
+        ))}
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onRestart}>
+          <ArrowCounterClockwiseIcon aria-hidden size={16} weight="bold" />
+          Start over
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function ChannelPanel({
+  channel,
+  progress,
+  dispatch,
+  onSwitch,
+}: {
+  channel: ScenarioType
+  progress: ChannelProgress
+  dispatch: Dispatch<DemoAction>
+  onSwitch: (type: ScenarioType) => void
+}) {
+  const api = useApi()
+  const scenarios = useQuery({
+    queryKey: ['demo-scenarios', channel],
+    queryFn: () => api.listDemoScenarios(channel),
+    staleTime: Infinity,
+  })
+  const grade = useMutation({
+    mutationFn: ({ scenario, verdict }: { scenario: Scenario; verdict: Verdict }) =>
+      api.submitDemoAttempt(scenario.id, verdict),
+    onSuccess: (result) => {
+      dispatch({ type: 'answered', channel, result })
+    },
+  })
+
+  if (scenarios.isPending) return <ScenarioSkeleton label="Loading scenarios" />
+  if (scenarios.isError) {
+    return (
+      <ErrorMessage
+        error={describeError(scenarios.error, LOAD_ERRORS)}
+        action={
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={scenarios.isFetching}
+            aria-busy={scenarios.isFetching}
+            onClick={() => void scenarios.refetch()}
+          >
+            Try again
+          </button>
+        }
+      />
+    )
+  }
+
+  const list = scenarios.data
+  const total = list.length
+  const scenario = list[progress.index]
+  if (!scenario) return <p className="body-3 text-ink-muted">There are no scenarios for this channel yet.</p>
+
+  if (progress.finished) {
+    return (
+      <Finished
+        channel={channel}
+        progress={progress}
+        total={total}
+        onSwitch={onSwitch}
+        onRestart={() => {
+          grade.reset()
+          dispatch({ type: 'restart', channel })
+        }}
+      />
+    )
+  }
+
+  const result = progress.results[progress.index]
+  const pending = grade.isPending ? grade.variables.verdict : null
+
+  return (
+    <div className="flex flex-col gap-4">
+      <StepMeter progress={progress} total={total} />
+      <div key={scenario.id} className="enter">
+        <ScenarioView scenario={scenario} evidence={result ? result.redFlags.map((flag) => flag.evidence) : []} />
+      </div>
+      {result ? (
+        <ResultPanel
+          result={result}
+          nextLabel={progress.index >= total - 1 ? 'See your score' : 'Next scenario'}
+          onNext={() => {
+            grade.reset()
+            dispatch({ type: 'next', channel, total })
+          }}
+        />
+      ) : (
+        <>
+          {grade.isError && <ErrorMessage error={describeError(grade.error, GRADE_ERRORS)} />}
+          <VerdictButtons
+            pending={pending}
+            onAnswer={(verdict) => {
+              grade.mutate({ scenario, verdict })
+            }}
+          />
+        </>
+      )}
+    </div>
+  )
+}
+
+/** The public demo: curated scenarios, graded by the API without a model call. */
+export function DemoSection() {
+  const headingId = useId()
+  const idPrefix = useId()
+  const [channel, setChannel] = useState<ScenarioType>('email')
+  const [state, dispatch] = useReducer(demoReducer, initialDemoState)
+
+  function switchTo(type: ScenarioType) {
+    setChannel(type)
+    if (state[type].finished) dispatch({ type: 'restart', channel: type })
+  }
+
+  return (
+    <section id="demo" aria-labelledby={headingId} className="mx-auto w-full max-w-6xl px-4 py-24 sm:px-6">
+      <div className="grid gap-12 lg:grid-cols-12">
+        <Reveal className="flex flex-col gap-4 lg:col-span-4">
+          <h2 id={headingId} className="heading-4 sm:heading-3">
+            {demo.heading}
+          </h2>
+          <p className="body-3 text-ink-muted">{demo.subheading}</p>
+        </Reveal>
+        <Reveal className="flex min-w-0 flex-col gap-6 lg:col-span-8" delay={80}>
+          <ChannelTabs idPrefix={idPrefix} selected={channel} onSelect={switchTo} />
+          <div
+            role="tabpanel"
+            id={panelId(idPrefix, channel)}
+            aria-labelledby={tabId(idPrefix, channel)}
+            className="min-w-0"
+          >
+            <ChannelPanel key={channel} channel={channel} progress={state[channel]} dispatch={dispatch} onSwitch={switchTo} />
+          </div>
+        </Reveal>
+      </div>
+    </section>
+  )
+}

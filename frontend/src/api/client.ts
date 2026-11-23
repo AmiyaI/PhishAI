@@ -1,6 +1,6 @@
 // A small fetch client whose paths, parameters, bodies and responses are all
 // typed from the generated contract in ./schema.d.ts.
-import type { paths } from './schema'
+import type { paths } from './schema.d.ts'
 import type { AnalysisRequest, Problem, ScenarioType, Verdict } from './types.ts'
 
 type Method = 'get' | 'post'

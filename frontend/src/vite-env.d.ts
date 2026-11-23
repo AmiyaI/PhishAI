@@ -1,0 +1,16 @@
+/// <reference types="vite/client" />
+
+// Declaration merging with Vite's types needs interfaces here.
+/* eslint-disable @typescript-eslint/consistent-type-definitions */
+interface ImportMetaEnv {
+  /** Base URL of the PhishAI API, for example https://api.example.com. Required. */
+  readonly VITE_API_URL?: string
+  /** Cognito settings. Set all three to enable accounts, or none to run the public demo only. */
+  readonly VITE_COGNITO_USER_POOL_ID?: string
+  readonly VITE_COGNITO_CLIENT_ID?: string
+  readonly VITE_AWS_REGION?: string
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv
+}

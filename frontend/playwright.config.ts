@@ -1,0 +1,61 @@
+import { defineConfig, devices } from '@playwright/test'
+import { E2E_API_URL, E2E_COGNITO } from './e2e/env.ts'
+
+const AUTH_PORT = 4173
+const PUBLIC_PORT = 4174
+
+/** Builds the app with the given environment into its own folder and serves it with vite preview. */
+function server(port: number, outDir: string, env: Record<string, string>) {
+  return {
+    command: `pnpm exec vite build --outDir ${outDir} --emptyOutDir && pnpm exec vite preview --outDir ${outDir} --port ${port} --strictPort`,
+    url: `http://localhost:${port}`,
+    reuseExistingServer: false,
+    timeout: 120_000,
+    env: { VITE_API_URL: E2E_API_URL, ...env },
+  }
+}
+
+const desktop = { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } }
+const phone = { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
+
+const looks = [
+  { name: 'desktop-dark', use: { ...desktop, colorScheme: 'dark' as const } },
+  { name: 'desktop-light', use: { ...desktop, colorScheme: 'light' as const } },
+  { name: 'phone-dark', use: { ...phone, colorScheme: 'dark' as const } },
+  { name: 'phone-light', use: { ...phone, colorScheme: 'light' as const } },
+]
+
+export default defineConfig({
+  testDir: './e2e',
+  fullyParallel: true,
+  forbidOnly: Boolean(process.env.CI),
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list']],
+  use: {
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  projects: [
+    // The site as deployed with accounts enabled.
+    ...looks.map((look) => ({
+      ...look,
+      testIgnore: /public-only\.spec\.ts/,
+      use: { ...look.use, baseURL: `http://localhost:${AUTH_PORT}` },
+    })),
+    // The same site built without Cognito: the demo must work and sign in must say it is unavailable.
+    ...looks.map((look) => ({
+      ...look,
+      name: `${look.name}-no-accounts`,
+      testMatch: /public-only\.spec\.ts/,
+      use: { ...look.use, baseURL: `http://localhost:${PUBLIC_PORT}` },
+    })),
+  ],
+  webServer: [
+    server(AUTH_PORT, '.e2e/accounts', {
+      VITE_COGNITO_USER_POOL_ID: E2E_COGNITO.userPoolId,
+      VITE_COGNITO_CLIENT_ID: E2E_COGNITO.clientId,
+      VITE_AWS_REGION: E2E_COGNITO.region,
+    }),
+    server(PUBLIC_PORT, '.e2e/public', {}),
+  ],
+})

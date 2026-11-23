@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import { API_TYPES_PATH, renderApiTypes } from './generate-api-types.ts'

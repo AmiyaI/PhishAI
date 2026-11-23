@@ -1,0 +1,108 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { HttpResponse, http } from 'msw/http'
+import { describe, expect, it } from 'vitest'
+import { createFakeAuth } from '../../test/fakeAuth.ts'
+import { API_URL, analysis } from '../../test/fixtures.ts'
+import { renderApp } from '../../test/render.tsx'
+import { problem, server } from '../../test/server.ts'
+
+function openAnalyze() {
+  return renderApp('/app/analyze', { auth: createFakeAuth({ signedIn: true }) })
+}
+
+describe('message analyzer', () => {
+  it('states that pasted content is not stored', async () => {
+    openAnalyze()
+    expect(await screen.findByText(/What you paste is checked and then discarded/)).toBeInTheDocument()
+  })
+
+  it('analyzes pasted content and shows the verdict, indicators and actions', async () => {
+    let body: unknown
+    server.use(
+      http.post(`${API_URL}/v1/analyses`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(analysis)
+      }),
+    )
+    openAnalyze()
+    await userEvent.click(await screen.findByRole('radio', { name: 'Link' }))
+    await userEvent.type(screen.getByLabelText('Message or link'), 'https://login.contoso-payroll.example.help')
+    await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+
+    const result = await screen.findByRole('region', { name: 'Likely phishing' })
+    expect(body).toEqual({ kind: 'url', content: 'https://login.contoso-payroll.example.help' })
+    expect(within(result).getByText('High confidence')).toBeInTheDocument()
+    expect(within(result).getByText(analysis.summary)).toBeInTheDocument()
+    const indicators = within(within(result).getByRole('list', { name: 'Warning signs' })).getAllByRole('listitem')
+    expect(indicators[0]).toHaveTextContent('Lookalike domain')
+    expect(indicators[0]).toHaveTextContent('High')
+    expect(indicators[0]).toHaveTextContent('contoso-payroll.example.help')
+    expect(within(within(result).getByRole('list', { name: 'What to do' })).getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  it('shows a calm result for a likely legitimate message', async () => {
+    server.use(
+      http.post(`${API_URL}/v1/analyses`, () =>
+        HttpResponse.json({
+          verdict: 'likely_legitimate',
+          confidence: 'medium',
+          summary: 'Nothing here asks for credentials or payment.',
+          indicators: [],
+          recommendedActions: [],
+        }),
+      ),
+    )
+    openAnalyze()
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'Lunch at noon?')
+    await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+    const result = await screen.findByRole('region', { name: 'Likely legitimate' })
+    expect(within(result).getByText('No warning signs found.')).toBeInTheDocument()
+  })
+
+  it('requires content before sending anything', async () => {
+    const seen: string[] = []
+    server.events.on('request:start', ({ request }) => {
+      seen.push(request.url)
+    })
+    openAnalyze()
+    await userEvent.click(await screen.findByRole('button', { name: 'Check it' }))
+    expect(screen.getByText('Paste the message or link you want checked.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Message or link')).toHaveFocus()
+    server.events.removeAllListeners()
+    expect(seen.filter((url) => url.includes('/v1/analyses'))).toEqual([])
+  })
+
+  it('counts characters against the limit', async () => {
+    openAnalyze()
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'Hello')
+    expect(screen.getByText('5 of 20,000 characters')).toBeInTheDocument()
+    expect(screen.getByLabelText('Message or link')).toHaveAttribute('maxLength', '20000')
+  })
+
+  it('explains the daily limit', async () => {
+    server.use(http.post(`${API_URL}/v1/analyses`, () => problem(429, 'Too many requests')))
+    openAnalyze()
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'Hello')
+    await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('You have used today’s message checks. Your limit resets tomorrow.')
+  })
+
+  it('explains a model error', async () => {
+    server.use(http.post(`${API_URL}/v1/analyses`, () => problem(502, 'Bad gateway', { requestId: 'req-a1' })))
+    openAnalyze()
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'Hello')
+    await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The model could not assess this message. Try again.')
+    expect(alert).toHaveTextContent('Reference req-a1.')
+  })
+
+  it('explains content the API rejects', async () => {
+    server.use(http.post(`${API_URL}/v1/analyses`, () => problem(400, 'Bad request')))
+    openAnalyze()
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'Hello')
+    await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('That content could not be checked.')
+  })
+})

@@ -9,10 +9,10 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --build && vite build",
+    "build": "pnpm typecheck && vite build",
     "preview": "vite preview",
     "generate:api": "node scripts/generate-api-types.ts",
-    "typecheck": "tsc --build",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",

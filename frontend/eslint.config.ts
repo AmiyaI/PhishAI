@@ -8,14 +8,14 @@ import tseslint from 'typescript-eslint'
 
 export default defineConfig(
   // .pnpmfile.cjs is a CommonJS install hook outside every TypeScript project.
-  globalIgnores(['dist', 'playwright-report', 'test-results', 'src/api/schema.d.ts', '.pnpmfile.cjs']),
+  globalIgnores(['dist', '.e2e', 'playwright-report', 'test-results', 'src/api/schema.d.ts', '.pnpmfile.cjs']),
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   tseslint.configs.stylisticTypeChecked,
   {
     languageOptions: {
       parserOptions: {
-        projectService: true,
+        project: ['./tsconfig.json', './tsconfig.node.json'],
         tsconfigRootDir: import.meta.dirname,
       },
     },

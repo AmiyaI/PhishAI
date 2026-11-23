@@ -1,0 +1,21 @@
+import type { RedFlag } from '../api/types.ts'
+import { INDICATOR_LABELS } from './labels.ts'
+
+/** Red flags numbered to match their highlights in the scenario. */
+export function FlagList({ flags, labelledBy }: { flags: readonly RedFlag[]; labelledBy: string }) {
+  return (
+    <ol aria-labelledby={labelledBy} className="flex flex-col gap-3">
+      {flags.map((flag, index) => (
+        <li key={`${flag.category}-${index}`} className="flex gap-3 rounded-xl bg-surface-3 p-3">
+          <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-accent caption-3 text-on-accent">
+            {index + 1}
+          </span>
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="title-4">{INDICATOR_LABELS[flag.category]}</span>
+            <q className="body-6 break-words text-ink-muted">{flag.evidence}</q>
+          </div>
+        </li>
+      ))}
+    </ol>
+  )
+}

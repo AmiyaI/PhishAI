@@ -1,12 +1,6 @@
 // Contract shaped sample data for tests. Brands are invented and every domain is
 // reserved for documentation (example.*, .test), matching docs/architecture.md.
-import type {
-  Analysis,
-  AttemptResult,
-  Progress,
-  Scenario,
-  ScenarioType,
-} from '../api/types.ts'
+import type { Analysis, AttemptResult, Progress, Scenario, ScenarioType, VoiceContent } from '../api/types.ts'
 
 export const API_URL = 'https://api.phishai.test'
 
@@ -25,18 +19,24 @@ export const emailScenario: Scenario = {
   },
 }
 
-export const voiceScenario: Scenario = {
-  id: 'demo-voice-0001',
-  type: 'voice',
-  difficulty: 2,
-  content: {
-    kind: 'VoiceContent',
-    callerId: '+1 555 0100',
-    claimedIdentity: 'Fraud team, Northwind Bank',
-    transcript: 'Hi, this is Dana from the Northwind fraud team. To stop the transfer I need the six digit code we just texted you.',
-    audioUrl: '/voiceovers/voice-1.mp3',
-  },
+const callContent: VoiceContent = {
+  kind: 'VoiceContent',
+  callerId: '+1 555 0100',
+  claimedIdentity: 'Fraud team, Northwind Bank',
+  transcript: 'Hi, this is Dana from the Northwind fraud team. To stop the transfer I need the six digit code we just texted you.',
 }
+
+/** A call scenario; demo calls ship with audio, generated ones fetch it separately. */
+export function callScenario(id: string, audioUrl?: string): Scenario {
+  return {
+    id,
+    type: 'voice',
+    difficulty: 2,
+    content: audioUrl === undefined ? callContent : { ...callContent, audioUrl },
+  }
+}
+
+export const voiceScenario: Scenario = callScenario('demo-voice-0001', '/voiceovers/voice-1.mp3')
 
 export const webScenario: Scenario = {
   id: 'demo-web-0001',
