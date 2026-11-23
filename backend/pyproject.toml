@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "PhishAI API: phishing awareness training on AWS Lambda"
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
-license = "MIT"
+license = "LicenseRef-PhishAI-Source-Available"
 dependencies = [
     "aws-lambda-powertools==3.41.0",
     "boto3==1.44.9",

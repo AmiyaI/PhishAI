@@ -82,6 +82,22 @@ def test_user_scenarios_are_isolated_per_user_and_carry_their_expiry(
     assert item[TTL_ATTRIBUTE] == {"N": str(int(expires_at.timestamp()))}
 
 
+def test_every_read_is_strongly_consistent(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """A submit or audio request right after generate must see the scenario it just wrote."""
+    reads: list[dict[str, Any]] = []
+    dynamodb.meta.events.register(
+        "provide-client-params.dynamodb.GetItem", lambda params, **_: reads.append(params)
+    )
+    repo.put_scenario(USER_ID, SCENARIO, NOW)
+    repo.get_scenario(USER_ID, SCENARIO.id)
+    repo.get_attempt(USER_ID, SCENARIO.id)
+    repo.get_profile(USER_ID)
+    assert len(reads) == 3
+    assert all(r.get("ConsistentRead") is True for r in reads), reads
+
+
 def test_put_scenario_never_overwrites(repo: DynamoRepository) -> None:
     repo.put_scenario(USER_ID, SCENARIO, NOW)
     with pytest.raises(ClientError, match="ConditionalCheckFailed"):

@@ -1,5 +1,6 @@
 """Drive the real HTTP app with API Gateway HTTP API v2 events, backed by moto and Stubber."""
 
+import base64
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -66,9 +67,11 @@ def http_event(
     path: str,
     *,
     body: str | None = None,
+    base64_encoded: bool = False,
     query: dict[str, str] | None = None,
     user_id: str | None = None,
 ) -> dict[str, Any]:
+    """An HTTP API v2 event. With base64_encoded, body is already the base64 text."""
     context: dict[str, Any] = {
         "accountId": "123456789012",
         "apiId": "api1234",
@@ -99,7 +102,7 @@ def http_event(
         "queryStringParameters": query,
         "requestContext": context,
         "body": body,
-        "isBase64Encoded": False,
+        "isBase64Encoded": base64_encoded,
     }
 
 
@@ -131,10 +134,15 @@ class Api:
         user: str | None = USER,
         json_body: object = None,
         raw_body: str | None = None,
+        binary_body: bytes | None = None,
         query: dict[str, str] | None = None,
         **path_params: str,
     ) -> ApiResponse:
-        """Invoke an operation by its contract id and check the response against the contract."""
+        """Invoke an operation by its contract id and check the response against the contract.
+
+        binary_body is sent the way API Gateway forwards a non text payload: base64 encoded,
+        with isBase64Encoded set.
+        """
         method, template = operations()[operation_id]
         path = template.format(**path_params)
         body = (
@@ -142,7 +150,17 @@ class Api:
             if raw_body is not None
             else (None if json_body is None else json.dumps(json_body))
         )
-        response = invoke(self.app, http_event(method, path, body=body, query=query, user_id=user))
+        if binary_body is not None:
+            body = base64.b64encode(binary_body).decode("ascii")
+        event = http_event(
+            method,
+            path,
+            body=body,
+            base64_encoded=binary_body is not None,
+            query=query,
+            user_id=user,
+        )
+        response = invoke(self.app, event)
         validate_response(
             operation_id, response.status, response.content_type, response.body, response.headers
         )
@@ -184,5 +202,6 @@ def build_api(dynamodb: DynamoDBClient) -> Api:
         clock=lambda: clock[0],
         rng=AlwaysPhishing(),
         new_id=lambda: next(ids),
+        sleep=lambda _: None,
     )
     return Api(create_app(service), bedrock_stub, polly_stub, dynamodb, calls, clock)

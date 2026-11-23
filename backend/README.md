@@ -107,9 +107,12 @@ presigned URL lifetime (`AUDIO_URL_TTL_SECONDS`, 300) and the client timeouts.
   inference profile and the foundation models it routes to,
   `bedrock:ApplyGuardrail` on the guardrail, `polly:SynthesizeSpeech`,
   `s3:GetObject` and `s3:PutObject` on `audio/*`, and `s3:ListBucket` on the
-  bucket limited by condition to the `audio/` prefix. Without ListBucket a
-  missing object reads as 403 instead of 404, and since only a 404 counts as
-  "not cached", every audio request would fail.
+  bucket with no `s3:prefix` condition. Without ListBucket a missing object
+  reads as 403 instead of 404, and since only a 404 counts as "not cached",
+  every audio request would fail. S3 evaluates that ListBucket check with the
+  HeadObject request's context, which carries no `s3:prefix` key, so a grant
+  conditioned on the `audio/` prefix never matches and has the same effect as
+  no grant.
 - **Lambda**: runtime `python3.14`, architecture `arm64`, timeout 29 seconds.
 - **API Gateway**: JWT authorizer (audience: the app client id; the SPA sends
   the Cognito access token) on every route except the two `/v1/demo/...`
@@ -123,8 +126,13 @@ presigned URL lifetime (`AUDIO_URL_TTL_SECONDS`, 300) and the client timeouts.
   request id. Each code has one status: `validation_error` 400,
   `unauthenticated` 401, `not_found` 404, `conflict` 409, `content_blocked`
   422, `quota_exceeded` 429, `upstream_error` 502, `internal_error` 500.
-  Unexpected exceptions are logged with a stack trace and returned as a generic
-  500; no internal text reaches the client.
+  Unexpected exceptions are returned as a generic 500, so no internal text
+  reaches the client, and logged with their type, AWS error code and stack
+  frames for the whole cause chain but never their message, which may hold
+  request content.
+- **Request bodies** may arrive base64 encoded (API Gateway does this for
+  payloads it does not treat as text). Decoding is part of validation: invalid
+  base64 or bytes that are not UTF-8 JSON are a 400 `validation_error`.
 - **Auth**: the user is the JWT `sub` claim from the authorizer context. A
   missing or malformed claim on a protected route is 401. Every read is keyed
   by that user, so one learner cannot read another's scenarios or audio.
@@ -154,13 +162,19 @@ presigned URL lifetime (`AUDIO_URL_TTL_SECONDS`, 300) and the client timeouts.
   absent plus the profile put if its version is unchanged. A repeat submission
   returns the first result, and `verdict` in the response is the recorded one.
   A concurrent attempt (version conflict or transaction conflict) re-reads the
-  profile and retries.
+  profile and retries after a jittered exponential backoff, up to 4 writes in
+  all; contention that outlasts them is a 500. Every DynamoDB read is strongly
+  consistent, so a request right after generate finds the new scenario.
 - **Generation** asks Bedrock for JSON matching a closed schema (no `kind`
   field; the scenario's `type` selects the content shape), validates it, and
   rejects output whose evidence does not quote the content, whose URLs are not
   http or https, whose hosts are not reserved names (`example.com`,
-  `example.net`, `example.org`, `.example`, `.test`, `.invalid`; IP addresses
-  are rejected) or whose phone numbers are outside 555-0100 to 555-0199.
+  `example.net`, `example.org`, `.example`, `.test`, `.invalid`) or whose
+  phone numbers are outside 555-0100 to 555-0199. Hosts are found in URLs,
+  addresses and bare mentions ("bank.com/login"), in any script (IDN names and
+  A-labels) and any notation: the text is NFKC folded and every IDNA label
+  separator ("。", "．", "｡") read as ".". IP addresses, bare or in URLs, and URLs
+  that do not parse are rejected.
   Rejected output is a 502 `upstream_error`; guardrail or content filter
   intervention is a 422 `content_blocked`.
 - **Analyzer** runs every deterministic check in code first (URL structure,

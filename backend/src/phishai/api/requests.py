@@ -1,5 +1,7 @@
 """Request bodies and parameters, validated exactly as the contract defines them."""
 
+import base64
+import binascii
 import re
 from typing import Annotated
 
@@ -16,19 +18,19 @@ ANALYSIS_CONTENT_PATTERN = r"\S"
 _MAX_REPORTED_ERRORS = 5
 
 
-class _Request(BaseModel):
+class RequestBody(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-class GenerateRequest(_Request):
+class GenerateRequest(RequestBody):
     type: ScenarioType
 
 
-class AttemptRequest(_Request):
+class AttemptRequest(RequestBody):
     verdict: Verdict
 
 
-class AnalyzeRequest(_Request):
+class AnalyzeRequest(RequestBody):
     kind: MessageKind
     content: Annotated[
         str,
@@ -38,8 +40,22 @@ class AnalyzeRequest(_Request):
     ]
 
 
-def parse_body[M: _Request](model: type[M], raw: str | None) -> M:
-    """Validate a JSON body. Error details name fields and rules, never submitted values."""
+def parse_body[M: RequestBody](model: type[M], body: str | None, *, base64_encoded: bool) -> M:
+    """Validate a JSON body as API Gateway delivers it, plain or base64 encoded.
+
+    API Gateway base64 encodes payloads it does not treat as text, so the body may be any
+    bytes. Undecodable base64 and bytes that are not UTF-8 JSON are client errors (400),
+    never a crash. Error details name fields and rules, never submitted values.
+    """
+    if not body:
+        raise ProblemError(ProblemCode.VALIDATION_ERROR, "A JSON request body is required.")
+    try:
+        # Bytes go to pydantic undecoded: it rejects invalid UTF-8 as invalid JSON.
+        raw: str | bytes = base64.b64decode(body, validate=True) if base64_encoded else body
+    except binascii.Error:
+        raise ProblemError(
+            ProblemCode.VALIDATION_ERROR, "The request body is not valid base64."
+        ) from None
     if not raw:
         raise ProblemError(ProblemCode.VALIDATION_ERROR, "A JSON request body is required.")
     try:

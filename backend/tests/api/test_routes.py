@@ -33,7 +33,7 @@ from tests.api.harness import (
 )
 from tests.bedrock_stubs import converse_response, text_response
 from tests.conftest import TABLE
-from tests.contract.openapi import validate_problem
+from tests.contract.openapi import operations, validate_problem
 from tests.contract.test_contract import LAMBDA_STATUSES
 
 THIRD_USER = "6f1c2d3e-4b5a-4c7d-8e9f-111111111111"
@@ -170,6 +170,67 @@ def test_demo_attempt_rejects_invalid_bodies(api: Api, raw_body: str) -> None:
         "submitDemoAttempt", user=None, scenarioId="demo-email-01", raw_body=raw_body
     )
     assert response.status == 400
+
+
+# Every route that reads a JSON body: its caller and the path parameters it needs.
+BODY_ROUTES = [
+    ("submitDemoAttempt", None, {"scenarioId": "demo-email-01"}),
+    ("generateScenario", USER, {}),
+    ("submitAttempt", USER, {"scenarioId": "5c0ffee0-0000-4000-8000"}),
+    ("analyzeMessage", USER, {}),
+]
+
+
+@pytest.mark.parametrize("route", BODY_ROUTES, ids=lambda r: r[0])
+@pytest.mark.parametrize(
+    "payload",
+    [b"\xff\xfe", b'{"verdict": "\xff"}', b"\x00\x01binary"],
+    ids=["not-utf8", "not-utf8-inside-json", "binary"],
+)
+def test_binary_bodies_are_a_400_not_a_crash(
+    api: Api,
+    log_records: list[str],
+    route: tuple[str, str | None, dict[str, str]],
+    payload: bytes,
+) -> None:
+    """API Gateway base64 encodes non text payloads; undecodable ones are client errors."""
+    operation_id, user, params = route
+    arguments: dict[str, Any] = {"user": user, "binary_body": payload, **params}
+    response = api.call(operation_id, **arguments)
+    assert response.status == 400
+    assert response.body["code"] == "validation_error"
+    assert not [r for r in log_records if "unhandled error" in r]
+    assert api.bedrock_calls == []
+
+
+@pytest.mark.parametrize(("operation_id", "user", "params"), BODY_ROUTES)
+def test_bodies_flagged_base64_that_are_not_base64_are_a_400(
+    api: Api,
+    log_records: list[str],
+    operation_id: str,
+    user: str | None,
+    params: dict[str, str],
+) -> None:
+    method, template = operations()[operation_id]
+    event = http_event(
+        method, template.format(**params), body="%%%not-base64", base64_encoded=True, user_id=user
+    )
+    response = invoke(api.app, event)
+    assert response.status == 400
+    validate_problem(response.body)
+    assert response.body["code"] == "validation_error"
+    assert not [r for r in log_records if "unhandled error" in r]
+
+
+def test_base64_encoded_json_bodies_are_accepted(api: Api) -> None:
+    response = api.call(
+        "submitDemoAttempt",
+        user=None,
+        scenarioId="demo-email-01",
+        binary_body=b'{"verdict": "phishing"}',
+    )
+    assert response.status == 200
+    assert response.body["verdict"] == "phishing"
 
 
 @pytest.mark.parametrize("scenario_id", ["short", "UPPER-CASE-ID", "a" * 65])
@@ -591,3 +652,24 @@ def test_every_documented_lambda_status_was_exercised_above(request: pytest.Fixt
         pytest.skip("only meaningful when the whole module runs")
     expected = {(op, status) for op, statuses in LAMBDA_STATUSES.items() for status in statuses}
     assert expected <= OBSERVED, sorted(expected - OBSERVED)
+
+
+def test_unexpected_errors_log_no_request_content(
+    api: Api, log_records: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """docs/architecture.md: pasted content never reaches application logs, even in a crash."""
+    marker = "PASTED-SECRET-4417"
+
+    def crash(_kind: object, content: str) -> None:
+        raise RuntimeError(f"could not check {content!r}")
+
+    monkeypatch.setattr("phishai.service.run_checks", crash)
+    response = api.call("analyzeMessage", json_body={"kind": "sms", "content": marker})
+    assert response.status == 500
+    assert response.body["code"] == "internal_error"
+    crash_logs = [r for r in log_records if "unhandled error" in r]
+    assert crash_logs
+    assert any(
+        "RuntimeError" in r and "Traceback" in r and "test_routes.py" in r for r in crash_logs
+    )
+    assert not [r for r in log_records if marker in r]

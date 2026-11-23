@@ -18,7 +18,7 @@ from phishai.domain.models import Scenario, ScenarioType, Verdict, VoiceContent
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy, QuotaScope
 from phishai.ports import AttemptAlreadyRecordedError, ProfileVersionConflictError, StoredScenario
-from phishai.service import MAX_SAVE_RETRIES, TrainingService
+from phishai.service import MAX_SAVE_RETRIES, SAVE_CONFLICT_BACKOFF_SECONDS, TrainingService
 
 POOL = {s.id: s for s in load_demo_pool()}
 NOW = datetime(2026, 11, 23, 23, 0, tzinfo=UTC)
@@ -148,6 +148,7 @@ class Harness:
         self.audio = FakeAudio()
         self.now = NOW
         self.ids = iter(f"1b0c6f0e-0000-4000-8000-{n:012d}" for n in range(1, 100))
+        self.sleeps: list[float] = []
         self.service = TrainingService(
             demo=DemoPool(POOL.values()),
             repository=self.repo,
@@ -163,6 +164,7 @@ class Harness:
             clock=lambda: self.now,
             rng=AlwaysPhishing(),
             new_id=lambda: next(self.ids),
+            sleep=self.sleeps.append,
         )
 
 
@@ -276,6 +278,19 @@ def test_submit_retries_profile_conflicts() -> None:
     scenario = _with_generated(h)
     h.repo.conflicts = MAX_SAVE_RETRIES - 1
     assert h.service.submit(USER, scenario.id, Verdict.PHISHING).correct
+    # Backs off (with jitter) before each retry, never before the first write.
+    assert len(h.sleeps) == MAX_SAVE_RETRIES - 1
+    assert all(
+        0 <= delay <= SAVE_CONFLICT_BACKOFF_SECONDS * 2**attempt
+        for attempt, delay in enumerate(h.sleeps, start=1)
+    )
+
+
+def test_submit_without_conflicts_does_not_wait() -> None:
+    h = Harness()
+    scenario = _with_generated(h)
+    assert h.service.submit(USER, scenario.id, Verdict.PHISHING).correct
+    assert h.sleeps == []
 
 
 def test_submit_gives_up_after_repeated_conflicts() -> None:

@@ -1,6 +1,9 @@
 """Planning, prompting and validating generated training scenarios. Pure logic."""
 
+import ipaddress
 import re
+import string
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -228,7 +231,18 @@ class GeneratedScenario(DomainModel):
 
 _EMAIL = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
 # Domain-like tokens anywhere in the text, including bare ones such as "bank.com/login".
-_BARE_HOST = re.compile(r"(?<![\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,63}(?![\w-])", re.IGNORECASE)
+# Labels are Unicode word characters, so IDN names (such as "paypal.com" spelled with
+# Cyrillic lookalike letters) are read whole; the last label is letters in any script,
+# or an A-label ("xn--p1ai").
+_BARE_HOST = re.compile(
+    r"(?<![\w.-])(?:[\w-]+\.)+(?:[^\W\d_]{2,63}|xn--[a-z0-9-]{1,59})(?![\w-])", re.IGNORECASE
+)
+# IP addresses written without a URL around them: "1.2.3.4/login", "[2001:db8::1]".
+_BARE_IPV4 = re.compile(r"(?<![\w.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?!\.?\w)")
+_BARE_IPV6 = re.compile(r"(?<![\w:.])[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?![\w:])", re.IGNORECASE)
+# Besides ".", IDNA (UTS 46) separates labels with these; NFKC folds the last two to the
+# first or to ".", and the first is mapped here.
+_LABEL_SEPARATORS = str.maketrans(dict.fromkeys("\u3002\uff0e\uff61", "."))
 _PHONE = re.compile(
     r"(?<![\w-])(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\d{3}[\s.-])?(\d{3})[\s.-](\d{4})(?![\w-])"
 )
@@ -249,9 +263,30 @@ def _is_reserved_host(host: str) -> bool:
     return any(host == d or host.endswith(f".{d}") for d in _RESERVED_DOMAINS)
 
 
-def _raw_text(content: Content) -> str:
+def _checked_text(content: Content) -> str:
+    """The content as a reader, browser or resolver sees names in it.
+
+    NFKC folds compatibility forms (fullwidth letters become ASCII ones) and every IDNA
+    label separator becomes ".", so "paypal\u3002com" is checked as "paypal.com". Only the
+    checks use this text; the stored content is unchanged.
+    """
     values = content.model_dump().values()
-    return "\n".join(" ".join(v) if isinstance(v, tuple) else str(v) for v in values if v)
+    text = "\n".join(" ".join(v) if isinstance(v, tuple) else str(v) for v in values if v)
+    return unicodedata.normalize("NFKC", text).translate(_LABEL_SEPARATORS)
+
+
+def _bare_ip_addresses(text: str) -> list[str]:
+    candidates = _BARE_IPV4.findall(text) + [
+        m for m in _BARE_IPV6.findall(text) if any(c in string.hexdigits for c in m)
+    ]
+    addresses = []
+    for candidate in candidates:
+        try:
+            ipaddress.ip_address(candidate)
+        except ValueError:
+            continue
+        addresses.append(candidate)
+    return addresses
 
 
 def _absolute_urls(content: Content) -> list[str]:
@@ -266,7 +301,7 @@ def _absolute_urls(content: Content) -> list[str]:
 
 
 def _check_safe_content(content: Content) -> None:
-    text = _raw_text(content)
+    text = _checked_text(content)
     if any(m.lower() not in _WEB_SCHEMES for m in _ANY_SCHEME.findall(text)):
         raise ValueError("generated URLs must use http or https")
     fields = _absolute_urls(content)
@@ -274,7 +309,9 @@ def _check_safe_content(content: Content) -> None:
         raise ValueError("generated link fields must be absolute http or https URLs")
     urls = extract_urls(text) + fields
     reports = [parse_url(u) for u in urls]
-    if any(r.valid and r.is_ip_literal for r in reports):
+    if not all(r.valid for r in reports):
+        raise ValueError("generated content has a URL whose host cannot be read as a reserved name")
+    if any(r.is_ip_literal for r in reports) or _bare_ip_addresses(text):
         raise ValueError("generated content uses an IP address instead of a reserved domain")
     hosts = [r.host for r in reports if r.host] + _EMAIL.findall(text)
     # Bare tokens only count when their suffix is a real TLD, so "report.xlsx" is not a host.

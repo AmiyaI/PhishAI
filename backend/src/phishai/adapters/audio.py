@@ -45,8 +45,9 @@ class PollyAudioStore:
     def exists(self, user_id: str, scenario_id: str) -> bool:
         """Only a 404 means "not cached". Any other error, such as a 403, fails the request.
 
-        HeadObject answers 404 for a missing key only when the caller may list the bucket
-        prefix; without s3:ListBucket it answers 403, which must not be read as a miss.
+        HeadObject answers 404 for a missing key only when the caller may list the bucket;
+        without s3:ListBucket it answers 403, which must not be read as a miss. That check
+        has no s3:prefix in its context, so the grant must not be conditioned on one.
         """
         try:
             self._s3.head_object(Bucket=self._bucket, Key=audio_key(user_id, scenario_id))

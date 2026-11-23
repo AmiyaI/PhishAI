@@ -13,6 +13,7 @@ from phishai.api.requests import (
     AnalyzeRequest,
     AttemptRequest,
     GenerateRequest,
+    RequestBody,
     parse_body,
     parse_scenario_id,
     parse_scenario_type,
@@ -27,7 +28,7 @@ from phishai.domain.errors import (
     UpstreamUnavailableError,
 )
 from phishai.domain.quota import QuotaKind, QuotaScope
-from phishai.observability import logger
+from phishai.observability import error_fields, logger
 from phishai.service import TrainingService
 
 
@@ -70,6 +71,12 @@ def create_app(service: TrainingService) -> APIGatewayHttpResolver:
     def caller() -> str:
         return user_id(app.current_event.raw_event)
 
+    def request_body[M: RequestBody](model: type[M]) -> M:
+        # The raw body, not Powertools' decoded_body: decoding is validation and must
+        # turn bad bytes into a 400 (see parse_body).
+        event = app.current_event
+        return parse_body(model, event.body, base64_encoded=event.is_base64_encoded is True)
+
     @app.get("/v1/demo/scenarios")
     def list_demo_scenarios() -> Response[str]:
         scenario_type = parse_scenario_type(app.current_event.get_query_string_value("type"))
@@ -79,20 +86,20 @@ def create_app(service: TrainingService) -> APIGatewayHttpResolver:
     @app.post("/v1/demo/scenarios/<scenario_id>/attempts")
     def submit_demo_attempt(scenario_id: str) -> Response[str]:
         scenario_id = parse_scenario_id(scenario_id)
-        body = parse_body(AttemptRequest, app.current_event.decoded_body)
+        body = request_body(AttemptRequest)
         return _json(HTTPStatus.OK, _dump(service.grade_demo(scenario_id, body.verdict)))
 
     @app.post("/v1/scenarios")
     def generate_scenario() -> Response[str]:
         user = caller()
-        body = parse_body(GenerateRequest, app.current_event.decoded_body)
+        body = request_body(GenerateRequest)
         return _json(HTTPStatus.CREATED, _dump(service.generate(user, body.type)))
 
     @app.post("/v1/scenarios/<scenario_id>/attempts")
     def submit_attempt(scenario_id: str) -> Response[str]:
         user = caller()
         scenario_id = parse_scenario_id(scenario_id)
-        body = parse_body(AttemptRequest, app.current_event.decoded_body)
+        body = request_body(AttemptRequest)
         return _json(HTTPStatus.OK, _dump(service.submit(user, scenario_id, body.verdict)))
 
     @app.post("/v1/scenarios/<scenario_id>/audio")
@@ -108,7 +115,7 @@ def create_app(service: TrainingService) -> APIGatewayHttpResolver:
     @app.post("/v1/analyses")
     def analyze_message() -> Response[str]:
         user = caller()
-        body = parse_body(AnalyzeRequest, app.current_event.decoded_body)
+        body = request_body(AnalyzeRequest)
         return _json(HTTPStatus.OK, _dump(service.analyze(user, body.kind, body.content)))
 
     def handle_problem(error: ProblemError) -> Response[str]:
@@ -142,7 +149,9 @@ def create_app(service: TrainingService) -> APIGatewayHttpResolver:
         return handle_unexpected(error)
 
     def handle_unexpected(error: Exception) -> Response[str]:
-        logger.exception("unhandled error", extra={"error": type(error).__name__})
+        # No exc_info: a traceback ends in the exception's message, which may hold request
+        # content. error_fields keeps the type, AWS error code and frames only.
+        logger.error("unhandled error", extra=error_fields(error))
         return problem(ProblemCode.INTERNAL_ERROR, "An unexpected error occurred.", request_id())
 
     def handle_not_found(_: NotFoundError) -> Response[str]:

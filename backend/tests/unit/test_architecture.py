@@ -1,6 +1,7 @@
 """Layering rules enforced on the source tree."""
 
 import ast
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -45,3 +46,12 @@ def test_domain_imports_no_aws_sdk_or_outer_layers(path: Path) -> None:
     source = path.read_text()
     for layer in ("phishai.adapters", "phishai.api", "phishai.service", "phishai.wiring"):
         assert layer not in source
+
+
+def test_package_metadata_names_the_repository_licence() -> None:
+    """The wheel's License-Expression must match the repository LICENSE, not a stock licence."""
+    backend = SRC.parents[1]
+    licence_title = (backend.parent / "LICENSE").read_text().splitlines()[0].strip()
+    declared = tomllib.loads((backend / "pyproject.toml").read_text())["project"]["license"]
+    assert licence_title == "PhishAI Source-Available License"
+    assert declared == "LicenseRef-" + licence_title.removesuffix(" License").replace(" ", "-")

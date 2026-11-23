@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from random import Random
 
+from phishai.backoff import full_jitter
 from phishai.domain.analysis import Analysis, MessageKind, apply_verdict_floor
 from phishai.domain.analyzer.checks import run_checks
 from phishai.domain.demo import DemoPool
@@ -42,7 +43,10 @@ from phishai.ports import (
     ScenarioGenerator,
 )
 
-MAX_SAVE_RETRIES = 3
+# Recording an attempt is a versioned profile write; a concurrent submit by the same
+# learner makes it fail and it is retried on a fresh read, after a jittered backoff.
+MAX_SAVE_RETRIES = 4
+SAVE_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
 
 
 class ConcurrentUpdateError(RuntimeError):
@@ -68,6 +72,7 @@ class TrainingService:
         clock: Callable[[], datetime],
         rng: Random,
         new_id: Callable[[], str],
+        sleep: Callable[[float], None],
     ) -> None:
         self._demo = demo
         self._repo = repository
@@ -78,6 +83,7 @@ class TrainingService:
         self._clock = clock
         self._rng = rng
         self._new_id = new_id
+        self._sleep = sleep
 
     # Public demo: served from the package, graded in memory. No account, model or storage.
 
@@ -126,7 +132,9 @@ class TrainingService:
         existing = self._repo.get_attempt(user_id, scenario_id)
         if existing is not None:
             return grade(scenario, existing.verdict)
-        for _ in range(MAX_SAVE_RETRIES):
+        for retry in range(MAX_SAVE_RETRIES):
+            if retry:
+                self._sleep(full_jitter(retry, SAVE_CONFLICT_BACKOFF_SECONDS, self._rng))
             profile = self._repo.get_profile(user_id)
             now = self._clock()
             correct = verdict is scenario.answer

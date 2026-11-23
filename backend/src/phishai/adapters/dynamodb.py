@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 from botocore.exceptions import ClientError
 
+from phishai.backoff import full_jitter
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario
 from phishai.domain.profile import LearnerProfile
@@ -32,7 +33,7 @@ GLOBAL_PK = "GLOBAL"
 # that collides with another one in flight. Such a cancellation changed nothing, so the
 # quota write is retried a few times before the request fails (closed).
 QUOTA_CONFLICT_RETRIES = 4
-QUOTA_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^attempt, with full jitter
+QUOTA_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
 
 _serializer = TypeSerializer()
 _deserializer = TypeDeserializer()
@@ -89,8 +90,12 @@ class DynamoRepository:
         self._jitter = secrets.SystemRandom()
 
     def get_scenario(self, user_id: str, scenario_id: str) -> StoredScenario | None:
+        # Consistent like every read here: a submit or audio request sent right after
+        # generate must find the scenario, not a stale "not found".
         response = self._client.get_item(
-            TableName=self._table, Key=_key(_user(user_id), f"SCENARIO#{scenario_id}")
+            TableName=self._table,
+            Key=_key(_user(user_id), f"SCENARIO#{scenario_id}"),
+            ConsistentRead=True,
         )
         item = response.get("Item")
         if not item:
@@ -213,8 +218,7 @@ class DynamoRepository:
         ]
         for attempt in range(QUOTA_CONFLICT_RETRIES):
             if attempt:
-                ceiling = QUOTA_CONFLICT_BACKOFF_SECONDS * 2**attempt
-                self._sleep(self._jitter.uniform(0, ceiling))
+                self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
             try:
                 self._client.transact_write_items(TransactItems=items)
             except ClientError as error:

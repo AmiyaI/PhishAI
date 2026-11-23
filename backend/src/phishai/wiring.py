@@ -1,6 +1,7 @@
 """Composition root: builds AWS clients, adapters and the HTTP app from validated settings."""
 
 import secrets
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast
@@ -88,6 +89,7 @@ def build_service(settings: Settings) -> TrainingService:
         clock=lambda: datetime.now(UTC),
         rng=secrets.SystemRandom(),
         new_id=lambda: str(uuid.uuid4()),
+        sleep=time.sleep,
     )
 
 

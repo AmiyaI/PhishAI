@@ -52,6 +52,11 @@ def _generated(**changes: object) -> GeneratedScenario:
     return GeneratedScenario.model_validate(data)
 
 
+def _fullwidth(text: str) -> str:
+    """The same ASCII letters as their fullwidth forms (U+FF01 to U+FF5E)."""
+    return "".join(chr(ord(c) + 0xFEE0) for c in text)
+
+
 def test_every_type_has_applicable_indicators() -> None:
     assert set(TYPE_INDICATORS) == set(ScenarioType)
     assert IndicatorCategory.UNEXPECTED_ATTACHMENT not in TYPE_INDICATORS[ScenarioType.VOICE]
@@ -170,6 +175,51 @@ def test_build_scenario_rejects_hosts_that_are_not_reserved_names(
     content = {**PHISHING_EMAIL["content"], **field_value}  # type: ignore[dict-item]
     with pytest.raises(ValueError, match="reserved"):
         build_scenario(_generated(content=content), PLAN, "id-12345678")
+
+
+@pytest.mark.parametrize(
+    "mention",
+    [
+        "\u0440\u0430ypal.com/login",  # Cyrillic er and a: an IDN lookalike under a real TLD
+        "visit \u0440\u0430ypal.com today",
+        "\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444",  # IDN name under an IDN TLD
+        "xn--e1afmkfd.xn--p1ai",  # the same name in punycode
+        "1.2.3.4/login",
+        "go to 192.0.2.10.",
+        "[2001:db8::1]/login",
+        "2001:db8::1",
+        "paypal\u3002com/login",  # ideographic full stop, a label separator under IDNA
+        "paypal\uff0ecom",  # fullwidth full stop
+        "paypal\uff61com",  # halfwidth ideographic full stop
+        f"{_fullwidth('paypal')}.{_fullwidth('com')}",
+        "https://paypal\u3002com/login",  # a URL whose host does not parse as written
+        "help@paypal\u3002com",
+        "https://bad^host.test/login",  # a URL that does not parse is not let through
+    ],
+)
+def test_bare_hosts_in_any_script_or_notation_must_be_reserved(mention: str) -> None:
+    body = f"Your salary will be held unless you confirm your bank login at {mention}"
+    content = {**PHISHING_EMAIL["content"], "body": body}  # type: ignore[dict-item]
+    with pytest.raises(ValueError, match="reserved"):
+        build_scenario(_generated(content=content), PLAN, "id-12345678")
+
+
+@pytest.mark.parametrize(
+    "mention",
+    [
+        "\u043f\u0440\u0438\u043c\u0435\u0440.test/login",
+        "northwind\u3002example",
+        f"{_fullwidth('northwind')}.{_fullwidth('example')}",
+        "meet at 10:30:00 today",
+        "version 2.0.1 notes",
+        "ticket 1.2.3",
+        "ratio 3:2",
+    ],
+)
+def test_reserved_names_and_non_hosts_in_any_notation_are_accepted(mention: str) -> None:
+    body = f"Your salary will be held unless you confirm your bank login at {mention}"
+    content = {**PHISHING_EMAIL["content"], "body": body}  # type: ignore[dict-item]
+    assert build_scenario(_generated(content=content), PLAN, "id-12345678")
 
 
 @pytest.mark.parametrize(
