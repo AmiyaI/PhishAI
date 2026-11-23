@@ -2,6 +2,10 @@
 
 `parse_url` is the one place a host is read from a URL, for the analyzer's checks and for
 validating generated scenarios alike, and it reads hosts the way a browser does.
+`parse_domain` reads a bare domain written in an email header (an address's domain, an
+Authentication-Results `header.from`) through the same host reader and the same bounds, so
+a header value can never take a path the URL checks do not. Every input is bounded: a
+value too long or malformed is reported as unreadable, never an exception.
 """
 
 import ipaddress
@@ -13,11 +17,13 @@ from functools import cache
 from urllib.parse import unquote_to_bytes
 
 from publicsuffixlist import PublicSuffixList
+from pydantic import Field
 
 from phishai.domain.models import DomainModel
 
 MAX_URL_LENGTH = 2048
 MAX_URLS = 50
+MAX_HOST_LENGTH = 253  # the longest DNS name (RFC 1035), without the trailing dot
 EXCESSIVE_SUBDOMAIN_DEPTH = 3
 
 # TLDs over-represented in phishing according to public abuse reports
@@ -71,6 +77,9 @@ _ASCII_HOST = re.compile(r"^[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$")
 _DECIMAL = re.compile(r"^[0-9]+$")
 _HEX = re.compile(r"^0x[0-9a-f]*$", re.IGNORECASE)
 _OCTAL = re.compile(r"^0[0-7]+$")
+# More decimal digits than this is above 2**32, so never an IPv4 part. Checked before
+# int(), whose conversion of long digit strings is refused (and slow) in Python.
+_MAX_DECIMAL_DIGITS = 10
 _MAX_PORT = 65535
 _IPV4_PARTS = 4
 _BYTE = 256
@@ -97,7 +106,11 @@ class UrlReport(DomainModel):
     registrable_domain: str | None = None
     tld: str | None = None
     port: int | None = None
-    path_and_query: str = ""  # everything after the host and port, as written
+    # Path, query and fragment as a browser reads them: backslashes are slashes in special
+    # schemes, "." and ".." segments (also written %2e) are resolved. Not sent to the model.
+    path: str = Field(default="/", exclude=True)
+    query: str | None = Field(default=None, exclude=True)
+    fragment: str | None = Field(default=None, exclude=True)
     uses_https: bool = False
     userinfo_present: bool = False
     userinfo: str | None = None
@@ -131,22 +144,42 @@ class UrlReport(DomainModel):
         return tuple(name for name, present in flags.items() if present)
 
 
-def extract_urls(text: str) -> list[str]:
-    """Distinct http(s), ftp and www. URLs in order of appearance, at most MAX_URLS."""
-    urls: list[str] = []
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def readable_text(text: str) -> str:
+    """The text as any UTF-8 reader sees it: a lone surrogate, which no encoder can write and
+    so no real message contains, is read as U+FFFD, the replacement character."""
+    return _SURROGATE.sub("\ufffd", text)
+
+
+@dataclass(frozen=True, slots=True)
+class UrlScan:
+    urls: tuple[str, ...]  # distinct, in order of appearance, at most MAX_URLS
+    truncated: bool  # the text holds more distinct URLs than were returned
+
+
+def scan_urls(text: str, limit: int = MAX_URLS) -> UrlScan:
+    """Distinct http(s), ftp and www. URLs in order of appearance, and whether any were left."""
+    urls: dict[str, None] = {}
     for match in _URL.finditer(text):
         url = match.group(0).rstrip(_TRAILING)
-        if url not in urls:
-            urls.append(url)
-            if len(urls) == MAX_URLS:
-                break
-    return urls
+        if url and url not in urls:
+            if len(urls) == limit:
+                return UrlScan(tuple(urls), truncated=True)
+            urls[url] = None
+    return UrlScan(tuple(urls), truncated=False)
+
+
+def extract_urls(text: str) -> list[str]:
+    """Distinct http(s), ftp and www. URLs in order of appearance, at most MAX_URLS."""
+    return list(scan_urls(text).urls)
 
 
 def registrable_domain(host: str) -> str | None:
     """The domain a person registered (eTLD+1), or None for IP literals and bare suffixes."""
     host = host.lower().rstrip(".")
-    if _is_ip_literal(host):
+    if not host or len(host) > MAX_HOST_LENGTH or _is_ip_literal(host):
         return None
     suffix = _psl().privatesuffix(host)
     return suffix if isinstance(suffix, str) else None
@@ -154,7 +187,19 @@ def registrable_domain(host: str) -> str | None:
 
 def has_known_public_suffix(host: str) -> bool:
     """True when the host ends in a suffix on the Public Suffix List, such as com or co.uk."""
-    return _psl().publicsuffix(host.lower().rstrip("."), accept_unknown=False) is not None
+    host = host.lower().rstrip(".")
+    if not host or len(host) > MAX_HOST_LENGTH:
+        return False
+    return _psl().publicsuffix(host, accept_unknown=False) is not None
+
+
+def public_suffix(host: str) -> str | None:
+    """The host's public suffix (com, co.uk), or None when it has none on the list."""
+    host = host.lower().rstrip(".")
+    if not host or len(host) > MAX_HOST_LENGTH:
+        return None
+    suffix = _psl().publicsuffix(host, accept_unknown=False)
+    return suffix if isinstance(suffix, str) else None
 
 
 def _ends_in_a_number(host: str) -> bool:
@@ -185,6 +230,8 @@ def _ipv4(host: str) -> str | None:
                 return None
             numbers.append(int(part, 8))
         elif _DECIMAL.fullmatch(part):
+            if len(part) > _MAX_DECIMAL_DIGITS:
+                return None
             numbers.append(int(part))
         else:
             return None
@@ -226,7 +273,8 @@ def _invalid(
 
 
 def _is_hidden(ch: str) -> bool:
-    return ch.isspace() or unicodedata.category(ch) in {"Cc", "Cf", "Zs", "Zl", "Zp"}
+    # Cs: a lone surrogate, which no real URL contains and no encoder can write out.
+    return ch.isspace() or unicodedata.category(ch) in {"Cc", "Cf", "Cs", "Zs", "Zl", "Zp"}
 
 
 class _UnreadableError(ValueError):
@@ -359,6 +407,56 @@ def _authority(candidate: str) -> tuple[str | None, str, bool, str]:
     return scheme, authority, special and "\\" in candidate, after
 
 
+_SINGLE_DOT = frozenset({".", "%2e"})
+_DOUBLE_DOT = frozenset({"..", ".%2e", "%2e.", "%2e%2e"})
+
+
+def _path_parts(rest: str, special: bool) -> tuple[str, str | None, str | None]:
+    """(path, query, fragment) of what follows the authority, as the URL Standard's path
+    parser reads it: in special schemes a backslash is a slash, and "." and ".." segments,
+    also percent encoded, are removed with the segment they undo."""
+    rest, hashed, fragment = rest.partition("#")
+    rest, marked, query = rest.partition("?")
+    if special:
+        rest = rest.replace("\\", "/")
+    parts = rest.split("/")
+    if parts and not parts[0]:
+        parts = parts[1:]
+    segments: list[str] = []
+    for index, segment in enumerate(parts):
+        last = index == len(parts) - 1
+        lowered = segment.lower()
+        if lowered in _DOUBLE_DOT:
+            if segments:
+                segments.pop()
+            if last:
+                segments.append("")
+        elif lowered in _SINGLE_DOT:
+            if last:
+                segments.append("")
+        else:
+            segments.append(segment)
+    return "/" + "/".join(segments), (query if marked else None), (fragment if hashed else None)
+
+
+def parse_domain(text: str) -> UrlReport | None:
+    """A bare domain written in a header, read by the URL host reader, or None if it is not.
+
+    Used for every domain an email header names, so the same bounds and the same reading
+    apply as for links: a value longer than a DNS name, with a path, port, userinfo,
+    escape or hidden character, or an IP address, is not a domain.
+    """
+    candidate = text.strip(_EDGE)
+    if not candidate or len(candidate) > MAX_HOST_LENGTH + 1:
+        return None
+    if any(ch in "/\\?#@:[]%" for ch in candidate):
+        return None
+    report = parse_url(candidate)
+    if not report.valid or report.ambiguities or report.is_ip_literal:
+        return None
+    return report
+
+
 def parse_url(url: str) -> UrlReport:
     """Break a URL into the parts that matter for phishing analysis, as a browser reads it.
 
@@ -373,6 +471,7 @@ def parse_url(url: str) -> UrlReport:
         return _invalid(url, "too long")
     hidden = any(_is_hidden(ch) for ch in candidate)
     scheme, authority, backslash, after = _authority(candidate.translate(_TAB_OR_NEWLINE))
+    special = scheme is None or scheme in _SPECIAL_SCHEMES
     try:
         userinfo, host_text, port_text = _split_authority(authority)
         port = _port(port_text)
@@ -380,6 +479,7 @@ def parse_url(url: str) -> UrlReport:
     except _UnreadableError as error:
         return _invalid(candidate, str(error), backslash=backslash, hidden_characters=hidden)
 
+    path, query, fragment = _path_parts(after, special)
     labels = [] if host.is_ip else host.ascii.split(".")
     unicode_labels = host.unicode.split(".")
     scripts: set[str] = set()
@@ -395,7 +495,9 @@ def parse_url(url: str) -> UrlReport:
         url=candidate,
         valid=True,
         scheme=scheme,
-        path_and_query=after,
+        path=path,
+        query=query,
+        fragment=fragment,
         host=host.ascii,
         unicode_host=host.unicode,
         registrable_domain=registrable,

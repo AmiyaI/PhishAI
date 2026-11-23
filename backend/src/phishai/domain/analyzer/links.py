@@ -1,14 +1,29 @@
-"""Compare what a link says with where it goes, for pasted HTML and Markdown."""
+"""Compare what a link says with where it goes, for pasted HTML and Markdown.
+
+The HTML parser decodes character references in attribute values, so an href written as
+`&#104;ttps://...` is read as the browser reads it. Every pattern here is bounded, so no
+input of the accepted size makes them super linear.
+"""
 
 import re
+from dataclasses import dataclass
 from html.parser import HTMLParser
 
-from phishai.domain.analyzer.urls import parse_url
+from phishai.domain.analyzer.urls import MAX_URL_LENGTH, parse_url
 from phishai.domain.models import DomainModel
 
 MAX_LINKS = 50
-_MARKDOWN_LINK = re.compile(r"\[([^\]\n]{1,500})\]\(\s*([^)\s]+)\s*\)")
-_DOMAIN_IN_TEXT = re.compile(r"(?:https?://)?(?:[\w-]+\.)+[^\W\d_]{2,}(?:[/:?#]\S*)?")
+# Label up to 500 characters, target up to a URL's length. The target stops at "[" too,
+# so a run of "[a](" cannot make each opening bracket scan the rest of the text.
+_MARKDOWN_LINK = re.compile(
+    r"\[([^\]\n]{1,500})\]\(\s*([^)\s\[]{1," + str(MAX_URL_LENGTH) + r"})\s*\)"
+)
+# A domain shown in a label, optionally after a scheme. It may only start where a run of
+# host characters starts, and its labels and their number are bounded, so a search is
+# linear in the label's length.
+_DOMAIN_IN_TEXT = re.compile(
+    r"(?<![\w.-])(?:https?://)?(?:[\w-]{1,63}\.){1,16}[^\W\d_]{2,63}(?![\w-])", re.IGNORECASE
+)
 
 
 class LinkReport(DomainModel):
@@ -17,6 +32,12 @@ class LinkReport(DomainModel):
     text_domain: str | None
     href_domain: str | None
     mismatch: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LinkScan:
+    links: tuple[LinkReport, ...]  # HTML anchors, then Markdown links, at most MAX_LINKS
+    truncated: bool  # the content holds more links than were read
 
 
 class _AnchorParser(HTMLParser):
@@ -45,11 +66,12 @@ class _AnchorParser(HTMLParser):
 
 
 def _domain_of_text(text: str) -> str | None:
+    """The registrable domain of the first domain the label shows."""
     match = _DOMAIN_IN_TEXT.search(text)
     return parse_url(match.group(0)).registrable_domain if match else None
 
 
-def compare_link_text(content: str) -> list[LinkReport]:
+def scan_links(content: str) -> LinkScan:
     """Each link with the domain its label shows and the domain its target really uses."""
     parser = _AnchorParser()
     parser.feed(content)
@@ -69,4 +91,9 @@ def compare_link_text(content: str) -> list[LinkReport]:
                 mismatch=text_domain is not None and text_domain != href_domain,
             )
         )
-    return reports
+    return LinkScan(tuple(reports), truncated=len(pairs) > MAX_LINKS)
+
+
+def compare_link_text(content: str) -> list[LinkReport]:
+    """The links of `scan_links`, as a list."""
+    return list(scan_links(content).links)

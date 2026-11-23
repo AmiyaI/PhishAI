@@ -1,243 +1,199 @@
-"""Facts a genuine message would also show, and why none of them may lower a verdict.
+"""Plain facts about each link and the sender, and the one summary that can speak for a message.
 
 The findings in `checks` are warning signs and set a floor under the verdict. Left with
 only those, the model has to recognise a genuine message by impression, and in practice it
-rated real one-time codes and receipts "suspicious". So code also establishes the facts
-that speak for a message, from the same parsers and the same list of companies the
-generator is held to (`phishai.domain.organizations`):
+rated real one-time codes and receipts "suspicious". So code also states facts, from the
+same parsers and the same list of companies the generator is held to
+(`phishai.domain.organizations`, looked up through `lookalikes.organization_of`):
 
-- for every link: which organization's true domains serve it ("official"), or why it is
-  not official although it is on a true domain: the page is one anyone can publish there
-  (a shared file, a form, a site, a payment or chat link, a short link, a profile), or the
-  link carries another URL to redirect to;
-- whether every link is official, or the message has no link at all;
-- for the sender: which organization's true domain the From address uses, and whether
-  the pasted Authentication-Results claim spf, dkim and dmarc all pass for exactly that
-  domain, with no header disagreeing;
-- the other way round, a company's brand inside a domain it does not own
-  (chase-account-review.com), which `checks` reports as a medium finding.
+- for every URL found by any path (raw text, decoded HTML anchor targets and labels,
+  Markdown targets and labels, URLs carried in another URL's query): whose domain it is on.
+  For a company whose domains host what its users publish (`hosts_user_content`: files,
+  forms, repositories, profiles, listings, payment links, meeting links, tenants), the fact
+  is only "on <company>'s domain, which also hosts content from its users", because the
+  page may be anyone's; for the rest it is "on <company>'s domain". No route list decides
+  which pages are the company's own: such a list can never be complete, so the attribute
+  is per company, and "when in doubt, it hosts user content".
+- the brand of a company in a host it does not own, with the structure used
+  (`lookalikes.imitation`). A structure the generator uses (brand joined to words, brand in
+  front of an unrelated domain, lookalike letters, digits for letters) is a lookalike and
+  `checks` reports it as a medium finding. The bare brand under another public suffix
+  (amazon.co.uk) is only "possibly a regional site of <company>, not verified": companies
+  own too many regional domains to list, so it is never a finding.
+- a URL inside another URL's query proves nothing by itself (a search for a URL, a return
+  address after sign in). It is reported as "contains another URL in its query" with that
+  URL's own facts and findings; `checks` says at what severity.
+- the one positive summary, `every_link_on_company_domain`: true only when the message has
+  at least one URL, every URL from every path is on the domain of a company that does not
+  host its users' content, and no cap cut the scan short (`truncated` says so when one did).
+- the sender: the company whose domain the single From address uses, with the same wording.
 
-These facts are given to the model with the check results, and the instructions say what
-each does and does not establish. Code does not use them to bound the verdict from above.
-A ceiling symmetrical to the floor ("these facts rule out likely_phishing") would let the
-pasted text, which the attacker wrote, lower the verdict, and every one of these facts can
-be produced by an attacker or does not imply safety:
+None of this lowers a verdict in code: there is no ceiling symmetrical to the floor, and
+the instructions say what each fact does not establish. Every fact here is about text the
+sender wrote: a From address on a true domain is what spoofing writes; the links in pasted
+text are not always the links in the message (copying a rendered email keeps a label and
+drops the href); a real company's service can deliver an attacker's words (a real PayPal
+invoice whose seller note is a fake renewal with a phone number to call); and gift card,
+callback and MFA fatigue messages have no link at all.
 
-- Headers are text. A learner who pastes only the body of an email pastes whatever the
-  attacker put at its top, so header-like lines there are parsed as headers; and an
-  attacker can add an Authentication-Results header to the mail they send, below the one
-  the receiving server writes. A pass in pasted headers is a claim, not a verification.
-- A From address at a company's true domain is exactly what spoofing writes; only the
-  receiving server's DMARC result vouches for it, and that result is pasted text too.
-- The links in pasted text are not always the links in the message: copying a rendered
-  email keeps a label that shows https://www.paypal.com and drops the href behind it.
-- A true domain hosts anyone's content. The list of such hosts here is necessarily
-  incomplete (a company runs hundreds of services), and some attacks run entirely on the
-  company's own systems: a real PayPal invoice, sent by PayPal and passing DMARC, whose
-  seller note is a fake renewal with a phone number to call.
-- No link at all is no reassurance either: gift card fraud, callback scams and MFA
-  fatigue messages have none.
-
-So the asymmetry is deliberate. Pasted text may raise the verdict (a finding, a failed
-check) but never lower it; positive facts only corroborate a message the model already
-finds clean of warning signs, and missing or incomplete positive facts never produce a
-finding. A gap in the lists below can therefore only make a link look official to the
-model, never move a verdict in code. The parsers keep to the same rule where text could
-be added to hide a warning sign: the worst authentication result in any header is the
-one reported, alignment is checked against every From address, a second From leaves no
-sender to vouch for, and a URL shown as a link's label is not counted as a link.
+Authentication-Results are not positive evidence either. They are attacker writable text
+(an upstream sender can prepend any, and a pasted body starts wherever the sender wanted),
+and the live evaluation of PR #8 showed a passing, aligned claim pulling the real PayPal
+invoice scam down to "suspicious". The genuine samples did not need it: without it the
+model still rates them on what they ask and where they link (docs/architecture.md, the
+evaluation results). So a pass is never summarised for the model; only failures,
+misalignment and unreadable results are, as findings (`checks`).
 """
 
-import re
-from urllib.parse import parse_qsl, unquote
-
-from phishai.domain.analyzer.headers import HeaderReport
-from phishai.domain.analyzer.links import LinkReport
-from phishai.domain.analyzer.urls import UrlReport, parse_url, registrable_domain
-from phishai.domain.lookalikes import HOMOGLYPHS
+from phishai.domain.analysis import AnalysisIndicator
+from phishai.domain.analyzer.urls import UrlReport
+from phishai.domain.lookalikes import Imitation, imitation, organization_of
 from phishai.domain.models import DomainModel
-from phishai.domain.organizations import ORGANIZATIONS, Organization
+from phishai.domain.organizations import Organization
 
-# Hosts on true domains where anyone can publish a page, with the path prefixes that are
-# theirs; an empty tuple means every path. Matched on the host, or on the registrable
-# domain when listed as one, ignoring a leading "www.".
-SHARED_CONTENT: dict[str, tuple[str, ...]] = {
-    # Files, forms and sites anyone can share
-    "docs.google.com": (),
-    "drive.google.com": (),
-    "sites.google.com": (),
-    "script.google.com": (),
-    "groups.google.com": (),
-    "forms.office.com": (),
-    "sway.office.com": (),
-    "dropboxusercontent.com": (),
-    "dropbox.com": ("/s/", "/scl/", "/sh/", "/t/", "/request/"),
-    "box.com": ("/s/", "/shared/"),
-    # Payment and chat links to any person or business
-    "paypal.me": (),
-    "cash.app": (),
-    "venmo.com": ("/u/", "/code"),
-    "wa.me": (),
-    # Short links that may lead anywhere
-    "lnkd.in": (),
-    "youtu.be": (),
-    # Profiles, posts and videos by anyone
-    "linkedin.com": ("/in/", "/posts/", "/pulse/"),
-    "youtube.com": ("/watch", "/shorts/", "/@", "/channel/", "/c/"),
+_IMITATION_FACT = {
+    Imitation.COMBO: "{name}'s brand joined to other words, on a domain {name} does not use",
+    Imitation.SUBDOMAIN: "{name}'s brand in front of a domain {name} does not use",
+    Imitation.HOMOGLYPH: "{name}'s brand spelled with letters of another script",
+    Imitation.DIGITS: "{name}'s brand with digits written for letters",
+    Imitation.OTHER_SUFFIX: "possibly a regional site of {name}, not verified",
 }
-# A URL carried in a query or fragment value: the page redirects there.
-_CARRIED_URL = re.compile(r"(?:https?:/{0,2}|www\.)[^\s&#]+", re.IGNORECASE)
-_SEPARATORS = re.compile(r"[.-]")
-_LATIN_FOR = {cyrillic: latin for latin, cyrillic in HOMOGLYPHS.items()}
-_BY_DOMAIN: dict[str, Organization] = {d: org for org in ORGANIZATIONS for d in org.domains}
 
 
-class LinkEvidence(DomainModel):
+class EmbeddedUrl(DomainModel):
+    """A URL carried in another URL's query or fragment, with its own check results."""
+
     url: str
-    organization: str | None = None  # the organization whose true domain serves the link
-    shared_content: bool = False  # a page on that domain that anyone can publish
-    redirects_to: str | None = None  # a URL the link carries, to another organization
-    official: bool = False  # on a true domain, the organization's own page, no redirect
-    brand_imitated: str | None = None  # a brand in a host its organization does not own
+    organization: str | None = None
+    hosts_user_content: bool = False
+    fact: str
+    findings: tuple[AnalysisIndicator, ...] = ()  # at their own severity
 
 
-class SenderEvidence(DomainModel):
+class LinkFact(DomainModel):
+    url: str
+    sources: tuple[str, ...]  # text, link target, link label
+    organization: str | None = None  # the company whose domain serves it
+    hosts_user_content: bool = False  # that company's domains also host its users' pages
+    imitated: str | None = None  # a company whose brand the host carries, not its own
+    imitation: Imitation | None = None
+    fact: str
+    redirect_endpoint: bool = False  # a known endpoint that sends the browser on
+    embedded: tuple[EmbeddedUrl, ...] = ()  # contains another URL in its query
+
+
+class SenderFact(DomainModel):
     address: str
-    organization: str | None = None  # the From domain is this organization's true domain
-    # The pasted Authentication-Results claim spf, dkim and dmarc pass, dmarc for a domain
-    # aligned with From, and no header disagrees. A claim, never proof (module docstring).
-    authentication_claims_pass: bool = False
+    organization: str | None = None
+    hosts_user_content: bool = False
+    fact: str
 
 
 class ImitatingAddress(DomainModel):
     address: str
     brand_imitated: str
+    imitation: Imitation
 
 
 class Evidence(DomainModel):
-    links: tuple[LinkEvidence, ...]
+    links: tuple[LinkFact, ...]
     no_links: bool
-    every_link_official: bool  # at least one link, and every one official
-    link_organizations: tuple[str, ...]  # the organizations serving official links
-    sender: SenderEvidence | None = None  # the From address, when there is exactly one
-    # From and Reply-To addresses on a domain that carries a brand it does not belong to.
+    truncated: bool  # a cap stopped the scan: more URLs or links than were read
+    every_link_on_company_domain: bool  # see the module docstring for when
+    companies: tuple[str, ...]  # the companies whose domains serve the links
+    sender: SenderFact | None = None  # the From address, when there is exactly one
+    # From, Reply-To, Sender and Return-Path addresses with a lookalike of a brand.
     imitating_addresses: tuple[ImitatingAddress, ...] = ()
 
 
-def _name(org: Organization | None) -> str | None:
-    return org.name if org else None
+def domain_fact(
+    host: str | None, unicode_host: str | None
+) -> tuple[Organization | None, tuple[Organization, Imitation] | None, str]:
+    """(owner, imitation, plain fact) for a host as the shared parser read it."""
+    if host is None:
+        return None, None, "not a readable address"
+    owner = organization_of(host)
+    if owner is not None:
+        suffix = ", which also hosts content from its users" if owner.hosts_user_content else ""
+        return owner, None, f"on {owner.name}'s domain{suffix}"
+    imitated = imitation(host, unicode_host)
+    if imitated is not None:
+        org, structure = imitated
+        return None, imitated, _IMITATION_FACT[structure].format(name=org.name)
+    return None, None, "on a domain the checks have no facts about"
 
 
-def organization_of(host: str | None) -> Organization | None:
-    """The organization whose true domains include the host's registrable domain."""
-    registrable = registrable_domain(host) if host else None
-    return _BY_DOMAIN.get(registrable) if registrable else None
+def url_fact(
+    report: UrlReport,
+) -> tuple[Organization | None, tuple[Organization, Imitation] | None, str]:
+    if not report.valid:
+        return None, None, "not a readable address"
+    if report.is_ip_literal:
+        return None, None, "an IP address instead of a domain"
+    if report.ambiguities:
+        return None, None, "written so that a person and a browser read different hosts"
+    return domain_fact(report.host, report.unicode_host)
 
 
-def brand_imitated(host: str | None, unicode_host: str | None = None) -> Organization | None:
-    """An organization whose brand is a word of the host, on a domain it does not own.
-
-    Words are the host's labels split at dots and hyphens, with Cyrillic lookalike
-    letters read as the Latin ones they imitate, so paypal-secure.com written with a
-    Cyrillic "a" is still PayPal's brand.
-    """
-    if not host or organization_of(host) is not None:
-        return None
-    words: set[str] = set()
-    for name in filter(None, (host, unicode_host)):
-        skeleton = "".join(_LATIN_FOR.get(ch, ch) for ch in name.lower())
-        words |= set(_SEPARATORS.split(skeleton))
-    return next((org for org in ORGANIZATIONS if org.brand_token in words), None)
-
-
-def _is_shared(report: UrlReport) -> bool:
-    host = (report.host or "").removeprefix("www.")
-    path = report.path_and_query.lower() or "/"
-    for listed, prefixes in SHARED_CONTENT.items():
-        if listed in (host, report.registrable_domain):
-            return not prefixes or path.startswith(prefixes)
-    return False
-
-
-def carried_url(report: UrlReport) -> str | None:
-    """A URL carried in the query or fragment (a redirect), percent escapes decoded."""
-    before, _, fragment = report.path_and_query.partition("#")
-    query = before.partition("?")[2]
-    values = [v for _, v in parse_qsl(query, keep_blank_values=True)] + [unquote(fragment)]
-    for value in values:
-        carried = _CARRIED_URL.search(unquote(value))
-        if carried:
-            return carried.group(0)
-    return None
-
-
-def link_evidence(report: UrlReport) -> LinkEvidence:
-    if not report.valid or report.ambiguities or report.is_ip_literal:
-        return LinkEvidence(url=report.url)
-    imitated = brand_imitated(report.host, report.unicode_host)
-    org = organization_of(report.host)
-    if org is None:
-        return LinkEvidence(url=report.url, brand_imitated=_name(imitated))
-    shared, redirect = _is_shared(report), carried_url(report)
-    if redirect is not None and organization_of(parse_url(redirect).host) is org:
-        redirect = None  # a return address on the same company's domains
-    return LinkEvidence(
+def link_fact(
+    report: UrlReport,
+    sources: tuple[str, ...],
+    embedded: tuple[EmbeddedUrl, ...] = (),
+    *,
+    redirect_endpoint: bool = False,
+) -> LinkFact:
+    owner, imitated, fact = url_fact(report)
+    return LinkFact(
         url=report.url,
-        organization=org.name,
-        shared_content=shared,
-        redirects_to=redirect,
-        official=not shared and redirect is None,
+        sources=sources,
+        organization=owner.name if owner else None,
+        hosts_user_content=owner.hosts_user_content if owner else False,
+        imitated=imitated[0].name if imitated else None,
+        imitation=imitated[1] if imitated else None,
+        fact=fact,
+        redirect_endpoint=redirect_endpoint,
+        embedded=embedded,
     )
 
 
-def _authentication_claims_pass(headers: HeaderReport) -> bool:
-    passed = headers.spf == headers.dkim == headers.dmarc == "pass"
-    aligned = headers.dmarc_domain is not None and not headers.misaligned_dmarc_domains
-    single = not headers.multiple_from and not headers.results_disagree
-    return passed and aligned and single
-
-
-def sender_evidence(headers: HeaderReport) -> SenderEvidence | None:
-    """The sender's facts. With more than one From there is no one sender to speak for."""
-    if len(headers.from_addresses) != 1 or headers.multiple_from:
-        return None
-    [address] = headers.from_addresses
-    return SenderEvidence(
-        address=address,
-        organization=_name(organization_of(address.rpartition("@")[2])),
-        authentication_claims_pass=_authentication_claims_pass(headers),
+def embedded_url(report: UrlReport, findings: tuple[AnalysisIndicator, ...]) -> EmbeddedUrl:
+    owner, _, fact = url_fact(report)
+    return EmbeddedUrl(
+        url=report.url,
+        organization=owner.name if owner else None,
+        hosts_user_content=owner.hosts_user_content if owner else False,
+        fact=fact,
+        findings=findings,
     )
 
 
-def _imitating(headers: HeaderReport) -> tuple[ImitatingAddress, ...]:
-    addresses = [*headers.from_addresses, headers.reply_to_address]
-    found = []
-    for address in dict.fromkeys(a for a in addresses if a):
-        brand = brand_imitated(address.rpartition("@")[2])
-        if brand is not None:
-            found.append(ImitatingAddress(address=address, brand_imitated=brand.name))
-    return tuple(found)
+def _on_company_domain(organization: str | None, hosts_user_content: bool) -> bool:
+    return organization is not None and not hosts_user_content
 
 
-def _only_a_label(url: str, anchors: tuple[LinkReport, ...]) -> bool:
-    """The URL is text shown on a link that goes somewhere else, not a link itself."""
-    return any(url in a.text for a in anchors) and all(url != a.href for a in anchors)
-
-
-def collect_evidence(
-    urls: tuple[UrlReport, ...], anchors: tuple[LinkReport, ...], headers: HeaderReport
+def summarize(
+    links: tuple[LinkFact, ...],
+    *,
+    truncated: bool,
+    sender: SenderFact | None,
+    imitating: tuple[ImitatingAddress, ...],
 ) -> Evidence:
-    """The positive facts for a message whose URLs, links and headers `checks` parsed."""
-    links = tuple(link_evidence(u) for u in urls if not _only_a_label(u.url, anchors))
+    """The facts and the summary. Every URL of every path must be in `links`."""
+    every = (
+        bool(links)
+        and not truncated
+        and all(
+            _on_company_domain(link.organization, link.hosts_user_content)
+            and all(_on_company_domain(e.organization, e.hosts_user_content) for e in link.embedded)
+            for link in links
+        )
+    )
     return Evidence(
         links=links,
-        no_links=not links,
-        every_link_official=bool(links) and all(link.official for link in links),
-        link_organizations=tuple(
-            dict.fromkeys(
-                link.organization for link in links if link.official and link.organization
-            )
-        ),
-        sender=sender_evidence(headers),
-        imitating_addresses=_imitating(headers),
+        no_links=not links and not truncated,
+        truncated=truncated,
+        every_link_on_company_domain=every,
+        companies=tuple(dict.fromkeys(link.organization for link in links if link.organization)),
+        sender=sender,
+        imitating_addresses=imitating,
     )

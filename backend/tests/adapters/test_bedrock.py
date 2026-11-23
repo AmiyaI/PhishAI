@@ -351,8 +351,11 @@ def test_analyzer_makes_one_call_with_guarded_content_and_check_results(bedrock:
         }
     }
     reported = json.loads(results["text"].split("\n", 1)[1])
-    assert reported["links"][0]["mismatch"] is True
-    assert reported["findings"][0]["severity"] == "high"
+    assert results["text"].split("\n", 1)[1] == checks.for_model()
+    assert reported["linkLabelsShowingADomain"][0]["mismatch"] is True
+    [link] = reported["urls"]
+    assert link["url"] == "https://evil.test/login"
+    assert link["findings"] == ["high suspicious_link"]
 
 
 def test_analyzer_rejects_a_tool_use_stop(bedrock: Bedrock) -> None:

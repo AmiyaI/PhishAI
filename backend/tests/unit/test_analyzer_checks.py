@@ -2,7 +2,7 @@ import pytest
 
 from phishai.domain.analysis import AnalysisIndicator, Level, MessageKind
 from phishai.domain.analyzer.checks import run_checks
-from phishai.domain.analyzer.headers import parse_email_headers
+from phishai.domain.analyzer.headers import HeaderReport, parse_email_headers
 from phishai.domain.analyzer.links import compare_link_text
 from phishai.domain.analyzer.urls import extract_urls
 from phishai.domain.models import IndicatorCategory
@@ -54,18 +54,23 @@ def test_compare_link_text_is_bounded() -> None:
     assert len(compare_link_text(md)) == 50
 
 
+def _results(report: HeaderReport, method: str) -> list[str]:
+    return [r.result for r in report.receiver_results(method)]
+
+
 def test_parse_email_headers_detects_mismatches_and_auth_failures() -> None:
     report = parse_email_headers(HEADERS)
     assert report.headers_found
     assert report.from_address == "alerts@fernhill.example"
     assert report.from_display_name == "Fernhill Savings"
-    assert report.reply_to_address == "help@fernhill-support.test"
-    assert report.return_path_address == "bounce@mailer.bulk-sender.test"
-    assert report.reply_to_mismatch
-    assert report.return_path_mismatch
-    assert report.spf == "fail"
-    assert report.dkim == "none"
-    assert report.dmarc == "fail"
+    assert [m.address for m in report.reply_to] == ["help@fernhill-support.test"]
+    assert [m.address for m in report.return_path] == ["bounce@mailer.bulk-sender.test"]
+    found = _found(HEADERS)
+    assert ("sender_mismatch", "help@fernhill-support.test", "medium") in found
+    assert ("sender_mismatch", "bounce@mailer.bulk-sender.test", "low") in found
+    assert _results(report, "spf") == ["fail"]
+    assert _results(report, "dkim") == ["none"]
+    assert _results(report, "dmarc") == ["fail"]
 
 
 def test_parse_email_headers_matching_domains_and_passing_auth() -> None:
@@ -76,22 +81,20 @@ def test_parse_email_headers_matching_domains_and_passing_auth() -> None:
         "Return-Path: <bounces@tesseracloud.example>\n\nHi"
     )
     report = parse_email_headers(text)
-    assert not report.reply_to_mismatch
-    assert not report.return_path_mismatch
-    assert (report.spf, report.dkim, report.dmarc) == ("pass", "pass", "pass")
+    assert [_results(report, m) for m in ("spf", "dkim", "dmarc")] == [["pass"]] * 3
     assert run_checks(MessageKind.EMAIL, text).findings == ()
 
 
 def test_display_name_spoofing_an_address_is_detected() -> None:
-    report = parse_email_headers('From: "billing@tesseracloud.example" <x@evil.test>\n\nhi')
-    assert report.display_name_address_mismatch
+    content = 'From: "billing@tesseracloud.example" <x@evil.test>\n\nhi'
+    assert ("sender_mismatch", "billing@tesseracloud.example", "high") in _found(content)
 
 
 def test_parse_email_headers_without_headers() -> None:
     report = parse_email_headers("Hi Sam, are we still on for lunch?")
     assert not report.headers_found
     assert report.from_address is None
-    assert report.spf is None
+    assert report.receiver is None
 
 
 def _found(content: str, kind: MessageKind = MessageKind.EMAIL) -> set[tuple[str, str, str]]:
