@@ -1,12 +1,15 @@
 // Captures every page for review into docs/screenshots. Skipped unless
 // SCREENSHOTS=1, so the regular suite never rewrites the committed images.
 import { expect, test, type Page } from '@playwright/test'
-import { generatedScenario, json, mockApi, revealAll, signIn } from './support.ts'
+import { generatedScenario, json, mockApi, quotaExceeded, revealAll, signIn } from './support.ts'
 
 test.skip(!process.env.SCREENSHOTS, 'Set SCREENSHOTS=1 to capture screenshots.')
 
-/** Element shots scroll the page, so the floating header would cover them. */
-const HIDE_HEADER = 'header { visibility: hidden; }'
+/**
+ * Element shots scroll the page, so the floating site header would cover them.
+ * Only that header is hidden: scenario cards have header elements of their own.
+ */
+const HIDE_HEADER = 'body > header, #root > header, header.fixed { visibility: hidden; }'
 
 async function capture(page: Page, name: string, project: string) {
   await revealAll(page)
@@ -26,7 +29,7 @@ test('public pages', async ({ page }, testInfo) => {
   await demo.screenshot({ path: `docs/screenshots/${project}/demo-email-result.png`, animations: 'disabled', style: HIDE_HEADER })
 
   await demo.getByRole('tab', { name: 'Phone call' }).click()
-  await expect(demo.locator('audio')).toBeVisible()
+  await expect(demo.getByText('Transcript')).toBeVisible()
   await demo.screenshot({ path: `docs/screenshots/${project}/demo-call.png`, animations: 'disabled', style: HIDE_HEADER })
 
   await demo.getByRole('tab', { name: 'Website' }).click()
@@ -66,6 +69,15 @@ test('signed in pages', async ({ page }, testInfo) => {
   await page.goto('/app/progress')
   await expect(page.getByRole('region', { name: 'Totals' })).toBeVisible()
   await capture(page, 'progress', project)
+})
+
+test('daily limit', async ({ page }, testInfo) => {
+  await signIn(page)
+  await mockApi(page, { generate: (route) => quotaExceeded(route) })
+  await page.goto('/app/train')
+  await page.getByRole('button', { name: 'Generate scenario' }).click()
+  await expect(page.getByRole('region', { name: 'You have reached today’s limit' })).toBeVisible()
+  await capture(page, 'train-limit', testInfo.project.name)
 })
 
 test('phone menu', async ({ page }, testInfo) => {

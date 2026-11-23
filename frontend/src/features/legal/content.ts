@@ -1,16 +1,26 @@
 // Plain statements of how the product works, taken from docs/architecture.md.
-// {{contact}} marks a fact the owner still has to supply (design rules B8).
+
+/** Questions go to the repository's public issue tracker. */
+export const ISSUES_URL = 'https://github.com/AmiyaI/PhishAI/issues'
+
+/** Text, or a run of text and links. */
+export type Paragraph = string | readonly (string | { text: string; href: string })[]
 
 export type LegalDocument = {
   title: string
+  /** Route of the page, for its canonical URL. */
+  path: string
   description: string
   updated: string
   intro: string
-  sections: readonly { heading: string; paragraphs: readonly string[] }[]
+  sections: readonly { heading: string; paragraphs: readonly Paragraph[] }[]
 }
+
+const ISSUES_LINK = { text: 'open an issue on GitHub', href: ISSUES_URL }
 
 export const privacy: LegalDocument = {
   title: 'Privacy',
+  path: '/privacy',
   description: 'What PhishAI keeps about you, why, and what it never stores.',
   updated: '23 November 2026',
   intro: 'PhishAI is a training tool. This page explains what it keeps about you and why.',
@@ -49,13 +59,16 @@ export const privacy: LegalDocument = {
     },
     {
       heading: 'Questions',
-      paragraphs: ['For questions about your data, contact {{contact}}.'],
+      paragraphs: [
+        ['For questions about your data, ', ISSUES_LINK, '. Issues are public, so do not include your email address or other personal details.'],
+      ],
     },
   ],
 }
 
 export const terms: LegalDocument = {
   title: 'Terms',
+  path: '/terms',
   description: 'The rules for using PhishAI.',
   updated: '23 November 2026',
   intro: 'PhishAI exists to help people recognize phishing. By using it you agree to these terms.',
@@ -89,7 +102,7 @@ export const terms: LegalDocument = {
     },
     {
       heading: 'Questions',
-      paragraphs: ['For questions about these terms, contact {{contact}}.'],
+      paragraphs: [['For questions about these terms, ', ISSUES_LINK, '.']],
     },
   ],
 }
