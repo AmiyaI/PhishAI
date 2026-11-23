@@ -43,6 +43,7 @@ running app shows a configuration error page instead of a half working site.
 |---|---|---|
 | `VITE_API_URL` | Yes | Base URL of the API, no trailing slash. Must be https unless it points at localhost. |
 | `VITE_SITE_URL` | Yes | Public origin of the site, for example `https://phishai.co`, with no path. Builds the absolute `og:image` and canonical URLs. |
+| `VITE_AUDIO_MEDIA_ORIGINS` | Yes | Origins the presigned call audio URLs can have, separated by spaces: Terraform's `audio_media_origins` output. The build writes a Content-Security-Policy meta element that limits media to the site and exactly these origins. |
 | `VITE_COGNITO_USER_POOL_ID` | No | Cognito user pool id, for example `us-east-1_AbC123`. |
 | `VITE_COGNITO_CLIENT_ID` | No | App client id. The client must have no secret and allow `USER_SRP_AUTH` and refresh tokens. |
 | `VITE_AWS_REGION` | No | Region of the user pool. Must match the region in the pool id. |
@@ -59,10 +60,13 @@ Amplify Hosting builds this folder with `../amplify.yml` (monorepo app root
 Response headers come from `../customHttp.yml`: HSTS, `nosniff`, a strict
 referrer policy, a Permissions-Policy that turns off unused device APIs, and a
 Content-Security-Policy that allows scripts, styles and fonts from the site
-only, connections to the API and Cognito only, and media from the site and the
-audio bucket. The policy names those origins, so it changes when the API
-domain, the region or the audio bucket does (Terraform outputs `api_url`,
-`region` and `audio_bucket_name`).
+only, connections to the API and Cognito only, and media from the site and S3
+in the stack's region. It names the API origin and the region, so it changes
+when the API domain or the region does (Terraform outputs `api_url` and
+`region`). It holds no bucket name or account id: the build adds a second
+policy to `index.html`, a meta element that pins `media-src` to the site and
+the exact origins in `VITE_AUDIO_MEDIA_ORIGINS`. Browsers enforce both
+policies, so call audio plays from that bucket only.
 
 There is no inline script: the theme is applied before first paint by
 `public/theme-init.js`. `scripts/hosting.test.ts` fails if `index.html` gains

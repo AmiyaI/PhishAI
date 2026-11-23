@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { ConfigError, parseEnv } from './env.ts'
 
-const site = { VITE_SITE_URL: 'https://phishai.example' }
+const AUDIO_ORIGINS = 'https://phishai-prod-audio-1.s3.amazonaws.com https://phishai-prod-audio-1.s3.us-east-1.amazonaws.com'
+const site = { VITE_SITE_URL: 'https://phishai.example', VITE_AUDIO_MEDIA_ORIGINS: AUDIO_ORIGINS }
 
 const cognito = {
   VITE_COGNITO_USER_POOL_ID: 'us-east-1_AbC123xyz',
@@ -15,6 +16,10 @@ describe('parseEnv', () => {
     expect(config).toEqual({
       apiUrl: 'https://api.example.test',
       siteUrl: 'https://phishai.example',
+      audioMediaOrigins: [
+        'https://phishai-prod-audio-1.s3.amazonaws.com',
+        'https://phishai-prod-audio-1.s3.us-east-1.amazonaws.com',
+      ],
       auth: {
         userPoolId: 'us-east-1_AbC123xyz',
         userPoolClientId: '1example23456789abcdefghij',
@@ -81,7 +86,7 @@ describe('parseEnv', () => {
   })
 
   it('reads the site URL as an origin', () => {
-    const env = { VITE_API_URL: 'https://api.example.test' }
+    const env = { VITE_API_URL: 'https://api.example.test', VITE_AUDIO_MEDIA_ORIGINS: AUDIO_ORIGINS }
     expect(parseEnv({ ...env, VITE_SITE_URL: 'https://phishai.example/' }).siteUrl).toBe('https://phishai.example')
     expect(parseEnv({ ...env, VITE_SITE_URL: 'http://localhost:4173' }).siteUrl).toBe('http://localhost:4173')
   })
@@ -99,5 +104,35 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ VITE_API_URL: 'https://api.example.test', VITE_SITE_URL: 'http://phishai.example' })).toThrow(
       new ConfigError('VITE_SITE_URL must use https unless it points at localhost.'),
     )
+  })
+
+  describe('audio media origins', () => {
+    const base = { VITE_API_URL: 'https://api.example.test', VITE_SITE_URL: 'https://phishai.example' }
+
+    it('are required: the Content-Security-Policy is built from them', () => {
+      expect(() => parseEnv(base)).toThrow(new ConfigError('VITE_AUDIO_MEDIA_ORIGINS is required.'))
+      expect(() => parseEnv({ ...base, VITE_AUDIO_MEDIA_ORIGINS: '  ' })).toThrow(
+        new ConfigError('VITE_AUDIO_MEDIA_ORIGINS is required.'),
+      )
+    })
+
+    it('read a list separated by spaces, commas or new lines, without repeats', () => {
+      const config = parseEnv({
+        ...base,
+        VITE_AUDIO_MEDIA_ORIGINS: 'https://a.s3.amazonaws.com,https://a.s3.us-east-1.amazonaws.com\nhttps://a.s3.amazonaws.com/',
+      })
+      expect(config.audioMediaOrigins).toEqual(['https://a.s3.amazonaws.com', 'https://a.s3.us-east-1.amazonaws.com'])
+    })
+
+    it.each([
+      ['https://a.s3.amazonaws.com/audio/', 'must be an origin only, such as https://bucket.s3.amazonaws.com, with no path.'],
+      ['https://*.s3.amazonaws.com', 'must name one host, without wildcards.'],
+      ['http://a.s3.amazonaws.com', 'must use https unless it points at localhost.'],
+      ["'self'", 'must be an absolute URL.'],
+    ])('reject %s', (value, problem) => {
+      expect(() => parseEnv({ ...base, VITE_AUDIO_MEDIA_ORIGINS: value })).toThrow(
+        new ConfigError(`VITE_AUDIO_MEDIA_ORIGINS entry ${value} ${problem}`),
+      )
+    })
   })
 })

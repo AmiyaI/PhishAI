@@ -4,8 +4,10 @@
 //
 // The policy is the deployed one with two test only additions: the e2e API
 // host joins connect-src and the e2e audio host joins media-src (production
-// lists api.phishai.co and the audio bucket instead). upgrade-insecure-requests
-// is dropped because vite preview serves plain http on localhost.
+// lists api.phishai.co and S3 instead). upgrade-insecure-requests is dropped
+// because vite preview serves plain http on localhost. The page's own media
+// policy (a meta element the build writes from VITE_AUDIO_MEDIA_ORIGINS) is
+// left exactly as built.
 import { expect, test, type Page } from '@playwright/test'
 import { callScenario, scenarioAudio } from '../src/test/fixtures.ts'
 import { parseCsp, readSiteHeaders, serializeCsp, siteAppRoot } from '../scripts/hosting.ts'
@@ -119,4 +121,32 @@ test('the policy really is enforced: an inline script is blocked and reported', 
   })
   expect(ran).toBe(false)
   await expect.poll(async () => (await violations(page)).map((violation) => violation.directive)).toContain('script-src-elem')
+})
+
+test('the page pins media to the configured audio origins, not every bucket the header admits', async ({ page }) => {
+  // Another bucket in the same region: customHttp.yml admits it, the page's own policy must not.
+  const otherBucket = 'https://another-bucket.s3.amazonaws.com/audio/clip.mp3'
+  let reached = false
+  await page.route(otherBucket, async (route) => {
+    reached = true
+    await route.abort()
+  })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.locator('head > meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute(
+    'content',
+    `media-src 'self' ${E2E_AUDIO_ORIGIN}`,
+  )
+  await page.evaluate((src) => {
+    const audio = document.createElement('audio')
+    audio.preload = 'auto'
+    audio.src = src
+    document.body.append(audio)
+  }, otherBucket)
+  await expect
+    .poll(async () => (await violations(page)).filter((violation) => violation.directive === 'media-src').map((violation) => violation.blocked))
+    .toEqual([otherBucket])
+  expect(reached).toBe(false)
+  // The header alone would have allowed it.
+  expect(parseCsp(POLICY).get('media-src')).toContain('https://*.s3.amazonaws.com')
 })

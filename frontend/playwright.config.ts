@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { E2E_API_URL, E2E_COGNITO } from './e2e/env.ts'
+import { E2E_API_URL, E2E_AUDIO_ORIGIN, E2E_COGNITO } from './e2e/env.ts'
 
 const AUTH_PORT = 4173
 const PUBLIC_PORT = 4174
@@ -12,7 +12,7 @@ function server(port: number, outDir: string, env: Record<string, string>) {
     url: origin,
     reuseExistingServer: false,
     timeout: 120_000,
-    env: { VITE_API_URL: E2E_API_URL, VITE_SITE_URL: origin, ...env },
+    env: { VITE_API_URL: E2E_API_URL, VITE_SITE_URL: origin, VITE_AUDIO_MEDIA_ORIGINS: E2E_AUDIO_ORIGIN, ...env },
   }
 }
 

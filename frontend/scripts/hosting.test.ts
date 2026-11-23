@@ -2,7 +2,16 @@
 // headers in customHttp.yml carry a Content-Security-Policy that would block one.
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { INDEX_HTML, parseCsp, readAmplifyBuild, readSiteHeaders, scriptPolicyProblems, siteAppRoot } from './hosting.ts'
+import viteConfig from '../vite.config.ts'
+import {
+  CUSTOM_HTTP_YML,
+  INDEX_HTML,
+  parseCsp,
+  readAmplifyBuild,
+  readSiteHeaders,
+  scriptPolicyProblems,
+  siteAppRoot,
+} from './hosting.ts'
 
 const html = readFileSync(INDEX_HTML, 'utf8')
 const appRoot = siteAppRoot()
@@ -69,20 +78,27 @@ describe('Content-Security-Policy in customHttp.yml', () => {
     expect(csp.get('img-src')).toEqual(["'self'", 'data:'])
   })
 
+  const COGNITO = /^https:\/\/cognito-idp\.([a-z]{2}(?:-[a-z]+)+-\d)\.amazonaws\.com$/
+
   it('connects only to the API and Cognito, over https', () => {
     const sources = csp.get('connect-src') ?? []
-    const cognito = sources.filter((source) => /^https:\/\/cognito-idp\.[a-z]{2}(-[a-z]+)+-\d\.amazonaws\.com$/.test(source))
+    const cognito = sources.filter((source) => COGNITO.test(source))
     const others = sources.filter((source) => !cognito.includes(source))
     expect(cognito).toHaveLength(1)
     expect(others).toHaveLength(1)
     expect(others[0]).toMatch(/^https:\/\/[a-z0-9.-]+$/)
   })
 
-  it('plays media from the site and the audio bucket only', () => {
-    const [self, ...bucket] = csp.get('media-src') ?? []
-    expect(self).toBe("'self'")
-    expect(bucket.length).toBeGreaterThan(0)
-    for (const host of bucket) expect(host).toMatch(/^https:\/\/[a-z0-9.-]+\.s3(\.[a-z0-9-]+)?\.amazonaws\.com$/)
+  it('admits media from the site and S3 in the stack region; the build pins the exact bucket', () => {
+    const region = (csp.get('connect-src') ?? []).map((source) => COGNITO.exec(source)?.[1]).find(Boolean)
+    expect(region).toBeDefined()
+    expect(csp.get('media-src')).toEqual(["'self'", 'https://*.s3.amazonaws.com', `https://*.s3.${region ?? ''}.amazonaws.com`])
+  })
+
+  it('holds no deployment specific value such as an AWS account id or a bucket name', () => {
+    const file = readFileSync(CUSTOM_HTTP_YML, 'utf8')
+    expect(file).not.toMatch(/\b\d{12}\b/)
+    expect(file).not.toMatch(/audio-/)
   })
 })
 
@@ -99,6 +115,12 @@ describe('security headers in customHttp.yml', () => {
     expect(headers.get('x-frame-options')).toBe('DENY')
     const permissions = headers.get('permissions-policy') ?? ''
     for (const feature of ['camera', 'microphone', 'geolocation', 'payment']) expect(permissions).toContain(`${feature}=()`)
+  })
+})
+
+describe('production build', () => {
+  it('publishes no source maps', () => {
+    expect(viteConfig.build?.sourcemap).toBe(false)
   })
 })
 
