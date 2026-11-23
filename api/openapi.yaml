@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: PhishAI API
   license: { name: PhishAI Source-Available License, url: 'https://github.com/AmiyaI/PhishAI/blob/main/LICENSE' }
-  version: 1.1.0
+  version: 1.2.0
   description: >
     Source of truth for the contract between the web app and the backend.
     Frontend types are generated from this file and backend responses are
@@ -14,6 +14,10 @@ info:
     (401), stage throttling (429) and integration failures (5xx). Those bodies
     are `application/json` and match `GatewayError`. Clients must branch on the
     HTTP status, not on the body shape.
+
+    Operations that write answer 503 `service_unavailable` with `Retry-After`
+    when storage stays contended through the server's retries. Nothing was
+    saved or counted, so the client can retry after that many seconds.
 servers:
   - url: https://api.phishai.co
 security:
@@ -92,6 +96,7 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '422': { $ref: '#/components/responses/Problem' }
         '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/Problem' }
   /v1/scenarios/{scenarioId}/attempts:
     post:
@@ -116,6 +121,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/Problem' }
   /v1/scenarios/{scenarioId}/audio:
     post:
@@ -136,7 +142,12 @@ paths:
                 required: [url, expiresInSeconds]
                 properties:
                   url: { type: string, format: uri }
-                  expiresInSeconds: { type: integer }
+                  expiresInSeconds:
+                    type: integer
+                    description: >
+                      Upper bound on how long the URL works. It can stop working
+                      sooner (when the credentials that signed it expire), so a
+                      client that gets 403 from it requests a new one.
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/Problem' }
         '409':
@@ -146,6 +157,7 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/Problem' }
   /v1/me/progress:
     get:
@@ -174,7 +186,7 @@ paths:
               required: [kind, content]
               properties:
                 kind: { type: string, enum: [email, sms, url] }
-                content: { type: string, minLength: 1, maxLength: 20000, pattern: '\\S' }
+                content: { type: string, minLength: 1, maxLength: 20000, pattern: '\S' }
       responses:
         '200':
           description: Assessment. The submitted content is not stored.
@@ -186,10 +198,14 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/Problem' }
 components:
   securitySchemes:
     cognitoJwt:
+      description: >
+        The Cognito access token of the signed in user. Routes require its
+        `aws.cognito.signin.user.admin` scope, so an ID token is rejected.
       type: http
       scheme: bearer
       bearerFormat: JWT
@@ -220,6 +236,21 @@ components:
       headers:
         Retry-After:
           description: Seconds until the quota resets. Present for `quota_exceeded`.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
+    ServiceUnavailable:
+      description: >
+        Either storage stayed busy through the server's retries (problem details
+        with code `service_unavailable` and a `Retry-After` header; nothing was
+        saved or counted) or API Gateway could not reach the application
+        (`GatewayError`).
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying. Present for `service_unavailable`.
           schema: { type: integer, minimum: 1 }
       content:
         application/problem+json:
@@ -451,6 +482,7 @@ components:
             - quota_exceeded
             - upstream_error
             - internal_error
+            - service_unavailable
         detail: { type: string }
         requestId: { type: string }
     GatewayError:
