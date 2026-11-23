@@ -169,10 +169,10 @@ excluding domain registration.
   actions, audio URL origin, the failed model call record). The Terraform tests
   and the backend tests both check against it.
 - CORS allows the site origins only.
-- Generated scenarios name real companies (Generated scenarios, below); the
-  curated public demo uses invented brands and reserved domains. The
-  product has no ability to send email, place calls or host pages, and
-  shows every link as text that cannot be clicked.
+- Scenarios name real companies, generated (Generated scenarios, below) and
+  curated demo alike (Demo pool, below). The product has no ability to send
+  email, place calls or host pages, and shows every link as text that cannot
+  be clicked.
 
 ## Generated scenarios
 
@@ -230,6 +230,23 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   second answer also fails, the request is a 502 and an `upstream model
   failure` record is written, so a model that keeps producing unusable
   scenarios raises the same alarm as one that is unreachable.
+
+## Demo pool
+
+The fifteen curated demo scenarios (`backend/src/phishai/data/demo_scenarios.json`)
+are about real companies too, held to the same rules as generated ones.
+
+- A legitimate scenario names only the company's true domains, and a phishing
+  one names lookalikes made of the brand plus other words (or the brand in the
+  path of an unrelated domain), never a one character typo or a TLD swap,
+  which the company often owns itself, and never a free mailbox
+  (`backend/tests/unit/test_demo_pool.py`).
+- The demo's call recordings are MP3 files shipped with the site
+  (`frontend/public/voiceovers`), rendered once by
+  `backend/scripts/generate_demo_audio.py`; a test fails when a transcript,
+  voice or engine changes without them being rendered again. The single page
+  app rewrite (`infra/hosting.tf`) serves them, and every other static file
+  type the site ships, as files.
 
 ## Data model
 

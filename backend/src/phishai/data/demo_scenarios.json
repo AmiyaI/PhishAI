@@ -5,17 +5,17 @@
     "difficulty": 2,
     "content": {
       "fromName": "PayPal Security",
-      "fromAddress": "security@paypa1.com",
+      "fromAddress": "security@paypal-security-verify.com",
       "subject": "Account Security Alert",
-      "body": "We have detected suspicious activity on your PayPal account. To protect your information, verify your identity using the link below.\n\nFailure to verify within 24 hours will result in your account being suspended.\n\nQuestions? Contact our agent at paypal.service.help@gmail.com\n\nSincerely,\nPayPal Security Team",
+      "body": "We have detected suspicious activity on your PayPal account. To protect your information, verify your identity using the link below.\n\nFailure to verify within 24 hours will result in your account being suspended.\n\nSincerely,\nPayPal Security Team",
       "linkText": "Verify my account",
-      "linkUrl": "https://paypa1.com/account/verify?id=12345&token=abc123"
+      "linkUrl": "https://paypal-security-verify.com/account/verify?id=12345&token=abc123"
     },
     "answer": "phishing",
     "redFlags": [
       {
         "category": "lookalike_domain",
-        "evidence": "security@paypa1.com"
+        "evidence": "security@paypal-security-verify.com"
       },
       {
         "category": "urgency_or_threat",
@@ -23,14 +23,10 @@
       },
       {
         "category": "suspicious_link",
-        "evidence": "https://paypa1.com/account/verify?id=12345&token=abc123"
-      },
-      {
-        "category": "sender_mismatch",
-        "evidence": "paypal.service.help@gmail.com"
+        "evidence": "https://paypal-security-verify.com/account/verify?id=12345&token=abc123"
       }
     ],
-    "explanation": "PayPal's real domain is paypal.com, but this message comes from paypa1.com, with the number 1 in place of the letter l. It threatens suspension to rush you, links to the lookalike domain, and asks you to contact a personal Gmail address. A real security team sends you to the site you already use and never hands you off to a private mailbox."
+    "explanation": "PayPal's real domain is paypal.com, but this message comes from paypal-security-verify.com, a different site that only has PayPal's name in it. Anyone can register a name like that. The message threatens suspension to rush you and its link goes to the same lookalike site. A real security alert asks you to sign in through the app or a site you already use, never through a link in the message."
   },
   {
     "id": "demo-email-02",
@@ -83,13 +79,13 @@
       "subject": "Mandatory password reset for all Apple IDs",
       "body": "Hello,\n\nFollowing this weekend's security update, all Apple ID users must reset their password. Accounts that are not updated by 5 PM today will be locked.\n\nOpen the reset page below, then enter your current password and choose a new one.\n\nThank you,\nApple ID Support",
       "linkText": "https://appleid.apple.com/reset",
-      "linkUrl": "https://appleid.apple.com.password-reset-portal.net/login"
+      "linkUrl": "https://appleid.apple.com.apple-password-reset.net/login"
     },
     "answer": "phishing",
     "redFlags": [
       {
         "category": "suspicious_link",
-        "evidence": "https://appleid.apple.com.password-reset-portal.net/login"
+        "evidence": "https://appleid.apple.com.apple-password-reset.net/login"
       },
       {
         "category": "urgency_or_threat",
@@ -104,7 +100,7 @@
         "evidence": "helpdesk@apple-id-support-desk.com"
       }
     ],
-    "explanation": "The visible link text shows appleid.apple.com, which is a real Apple address, but the actual address is a subdomain of password-reset-portal.net, a different site. Read a web address from the right, starting just before the first single slash: the last two parts there, password-reset-portal.net, name the site you will actually reach. The sender is not on an Apple domain either. Combined with a same-day lockout threat and a request for your current password, this is credential phishing. Report it to IT through a channel you already know."
+    "explanation": "The visible link text shows appleid.apple.com, which is a real Apple address, but the actual address is a subdomain of apple-password-reset.net, a different site that only borrows Apple's name. Read a web address from the right, starting just before the first single slash: the last two parts there, apple-password-reset.net, name the site you will actually reach. The sender is not on an Apple domain either. Combined with a same-day lockout threat and a request for your current password, this is credential phishing. Report it to IT through a channel you already know."
   },
   {
     "id": "demo-email-04",
@@ -209,6 +205,10 @@
     "answer": "phishing",
     "redFlags": [
       {
+        "category": "impersonation",
+        "evidence": "Dana from the Chase fraud department"
+      },
+      {
         "category": "credential_request",
         "evidence": "verify your card number and the three-digit security code on the back"
       },
@@ -219,13 +219,9 @@
       {
         "category": "urgency_or_threat",
         "evidence": "in the next ten minutes or the card will be frozen"
-      },
-      {
-        "category": "sender_mismatch",
-        "evidence": "CHASE BANK (312) 555-0148"
       }
     ],
-    "explanation": "Caller ID can be spoofed to show a bank's name, so it proves nothing. A real fraud team already knows your card number and will never ask for the security code or for a one-time code sent to your phone; that code is what lets the caller sign in as you. The ten-minute deadline is pressure. Hang up and call the number printed on the back of your card."
+    "explanation": "The caller ID shows CHASE BANK, but caller ID can be spoofed to show any name, so it proves nothing. A real fraud team already knows your card number and will never ask for the security code or for a one-time code sent to your phone; that code is what lets the caller sign in as you. The ten-minute deadline is pressure. Hang up and call the number printed on the back of your card."
   },
   {
     "id": "demo-voice-04",
@@ -261,7 +257,7 @@
     "difficulty": 1,
     "content": {
       "url": "http://netflix-account-update.com/login",
-      "pageTitle": "Netflix - Sign In",
+      "pageTitle": "Sign in to Netflix",
       "brandName": "Netflix",
       "formFields": [
         "Email or phone number",
@@ -292,7 +288,7 @@
     "type": "web",
     "difficulty": 3,
     "content": {
-      "url": "https://secure-banking.bankofamerica-verify.com/login",
+      "url": "https://secure-banking.bankofamerica-signin-verify.com/login",
       "pageTitle": "Bank of America Online Banking",
       "brandName": "Bank of America",
       "formFields": [
@@ -308,7 +304,7 @@
     "redFlags": [
       {
         "category": "lookalike_domain",
-        "evidence": "bankofamerica-verify.com"
+        "evidence": "bankofamerica-signin-verify.com"
       },
       {
         "category": "credential_request",
@@ -319,7 +315,7 @@
         "evidence": "Confirm your identity within 30 minutes"
       }
     ],
-    "explanation": "The site you would actually reach is bankofamerica-verify.com, not the bank's own domain, bankofamerica.com; words like secure-banking at the front are decoration. No bank sign-in page asks for your card PIN or security answers all at once. The deadline is there to stop you from checking."
+    "explanation": "The site you would actually reach is bankofamerica-signin-verify.com, not the bank's own domain, bankofamerica.com; a name that contains the bank's is still someone else's site, and words like secure-banking at the front are decoration. No bank sign-in page asks for your card PIN or security answers all at once. The deadline is there to stop you from checking."
   },
   {
     "id": "demo-web-03",
@@ -344,8 +340,8 @@
     "type": "web",
     "difficulty": 5,
     "content": {
-      "url": "https://www.dropbox.com.shared-files-view.net/s/8f3k2",
-      "pageTitle": "Dropbox - Shared with you",
+      "url": "https://www.dropbox.com.dropbox-shared-files.net/s/8f3k2",
+      "pageTitle": "Shared with you | Dropbox",
       "brandName": "Dropbox",
       "formFields": [
         "Work email",
@@ -358,7 +354,7 @@
     "redFlags": [
       {
         "category": "lookalike_domain",
-        "evidence": "www.dropbox.com.shared-files-view.net"
+        "evidence": "www.dropbox.com.dropbox-shared-files.net"
       },
       {
         "category": "unexpected_attachment",
@@ -369,7 +365,7 @@
         "evidence": "Mia Chen shared"
       }
     ],
-    "explanation": "The address starts with www.dropbox.com, which looks right, but the registered site is shared-files-view.net because everything before it is just a subdomain. An unexpected shared file from a colleague is a common lure for stealing work passwords. If you were not expecting the file, ask the colleague through another channel before signing in anywhere."
+    "explanation": "The address starts with www.dropbox.com, which looks right, but the registered site is dropbox-shared-files.net, because everything before it is just a subdomain. That name contains Dropbox, yet it is not Dropbox's domain, dropbox.com. An unexpected shared file from a colleague is a common lure for stealing work passwords. If you were not expecting the file, ask the colleague through another channel before signing in anywhere."
   },
   {
     "id": "demo-web-05",
@@ -377,7 +373,7 @@
     "difficulty": 4,
     "content": {
       "url": "https://accounts.google.com/",
-      "pageTitle": "Sign in - Google Accounts",
+      "pageTitle": "Sign in | Google Accounts",
       "brandName": "Google",
       "formFields": [
         "Email or phone"

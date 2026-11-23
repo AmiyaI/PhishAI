@@ -17,8 +17,7 @@
     "company": "Apple",
     "slug": "apple",
     "trueDomains": [
-      "apple.com",
-      "icloud.com"
+      "apple.com"
     ]
   },
   "demo-email-04": {
@@ -46,8 +45,7 @@
     "company": "Apple",
     "slug": "apple",
     "trueDomains": [
-      "apple.com",
-      "icloud.com"
+      "apple.com"
     ]
   },
   "demo-voice-03": {
