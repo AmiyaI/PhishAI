@@ -1,11 +1,19 @@
 openapi: 3.1.0
 info:
   title: PhishAI API
-  version: 1.0.0
+  license: { name: PhishAI Source-Available License, url: 'https://github.com/AmiyaI/PhishAI/blob/main/LICENSE' }
+  version: 1.1.0
   description: >
     Source of truth for the contract between the web app and the backend.
     Frontend types are generated from this file and backend responses are
     validated against it in tests. Change this file first, then the code.
+
+    Errors produced by the application use RFC 9457 problem details
+    (`application/problem+json`, schema `Problem`). API Gateway answers some
+    requests itself before the application runs: a missing or invalid token
+    (401), stage throttling (429) and integration failures (5xx). Those bodies
+    are `application/json` and match `GatewayError`. Clients must branch on the
+    HTTP status, not on the body shape.
 servers:
   - url: https://api.phishai.co
 security:
@@ -35,7 +43,8 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/Scenario' }
         '400': { $ref: '#/components/responses/Problem' }
-        '429': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
   /v1/demo/scenarios/{scenarioId}/attempts:
     post:
       operationId: submitDemoAttempt
@@ -56,7 +65,8 @@ paths:
               schema: { $ref: '#/components/schemas/AttemptResult' }
         '400': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
-        '429': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
   /v1/scenarios:
     post:
       operationId: generateScenario
@@ -78,9 +88,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Scenario' }
         '400': { $ref: '#/components/responses/Problem' }
-        '401': { $ref: '#/components/responses/Problem' }
-        '429': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '422': { $ref: '#/components/responses/Problem' }
         '502': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
   /v1/scenarios/{scenarioId}/attempts:
     post:
       operationId: submitAttempt
@@ -94,17 +106,23 @@ paths:
             schema: { $ref: '#/components/schemas/AttemptRequest' }
       responses:
         '200':
-          description: Graded result. A repeat submission returns the first result.
+          description: >
+            Graded result. Only the first submission is recorded; a repeat
+            returns that first result, whose `verdict` shows what was recorded.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AttemptResult' }
         '400': { $ref: '#/components/responses/Problem' }
-        '401': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
   /v1/scenarios/{scenarioId}/audio:
-    get:
-      operationId: getScenarioAudio
-      summary: Short lived URL for the synthesized audio of a voice scenario.
+    post:
+      operationId: createScenarioAudio
+      summary: >
+        Synthesize (once) and return a short lived URL for the audio of a voice
+        scenario. Counts against the daily quota only when synthesis runs.
       parameters:
         - $ref: '#/components/parameters/ScenarioId'
       responses:
@@ -119,10 +137,16 @@ paths:
                 properties:
                   url: { type: string, format: uri }
                   expiresInSeconds: { type: integer }
-        '401': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
-        '429': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: The scenario is not a voice scenario.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
   /v1/me/progress:
     get:
       operationId: getProgress
@@ -133,7 +157,9 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Progress' }
-        '401': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
   /v1/analyses:
     post:
       operationId: analyzeMessage
@@ -148,7 +174,7 @@ paths:
               required: [kind, content]
               properties:
                 kind: { type: string, enum: [email, sms, url] }
-                content: { type: string, minLength: 1, maxLength: 20000 }
+                content: { type: string, minLength: 1, maxLength: 20000, pattern: '\\S' }
       responses:
         '200':
           description: Assessment. The submitted content is not stored.
@@ -156,9 +182,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Analysis' }
         '400': { $ref: '#/components/responses/Problem' }
-        '401': { $ref: '#/components/responses/Problem' }
-        '429': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '502': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
 components:
   securitySchemes:
     cognitoJwt:
@@ -170,13 +198,34 @@ components:
       name: scenarioId
       in: path
       required: true
-      schema: { type: string, pattern: '^[a-z0-9-]{8,64}$' }
+      schema: { $ref: '#/components/schemas/ScenarioId' }
   responses:
     Problem:
-      description: RFC 9457 problem details. Never contains internal error text.
+      description: RFC 9457 problem details. Never contains internal error text or request content.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Produced by the API Gateway JWT authorizer, or by the application if the token has no subject.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyRequests:
+      description: >
+        Either the daily quota is used up (problem details with code
+        `quota_exceeded` and a `Retry-After` header) or API Gateway throttled
+        the request (`GatewayError`).
+      headers:
+        Retry-After:
+          description: Seconds until the quota resets. Present for `quota_exceeded`.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
   schemas:
     ScenarioType:
       type: string
@@ -202,52 +251,83 @@ components:
       type: integer
       minimum: 1
       maximum: 5
+    ScenarioId:
+      type: string
+      pattern: '^[a-z0-9-]{8,64}$'
     Scenario:
+      description: A scenario with the answer withheld. `type` selects the content shape.
+      oneOf:
+        - $ref: '#/components/schemas/EmailScenario'
+        - $ref: '#/components/schemas/VoiceScenario'
+        - $ref: '#/components/schemas/WebScenario'
+      discriminator:
+        propertyName: type
+        mapping:
+          email: '#/components/schemas/EmailScenario'
+          voice: '#/components/schemas/VoiceScenario'
+          web: '#/components/schemas/WebScenario'
+    EmailScenario:
       type: object
       additionalProperties: false
       required: [id, type, difficulty, content]
       properties:
-        id: { type: string }
-        type: { $ref: '#/components/schemas/ScenarioType' }
+        id: { $ref: '#/components/schemas/ScenarioId' }
+        type: { const: email }
         difficulty: { $ref: '#/components/schemas/Difficulty' }
-        content:
-          oneOf:
-            - $ref: '#/components/schemas/EmailContent'
-            - $ref: '#/components/schemas/VoiceContent'
-            - $ref: '#/components/schemas/WebContent'
-          discriminator:
-            propertyName: kind
-    EmailContent:
+        content: { $ref: '#/components/schemas/EmailContent' }
+    VoiceScenario:
       type: object
       additionalProperties: false
-      required: [kind, fromName, fromAddress, subject, body]
+      required: [id, type, difficulty, content]
       properties:
-        kind: { const: email }
+        id: { $ref: '#/components/schemas/ScenarioId' }
+        type: { const: voice }
+        difficulty: { $ref: '#/components/schemas/Difficulty' }
+        content: { $ref: '#/components/schemas/VoiceContent' }
+    WebScenario:
+      type: object
+      additionalProperties: false
+      required: [id, type, difficulty, content]
+      properties:
+        id: { $ref: '#/components/schemas/ScenarioId' }
+        type: { const: web }
+        difficulty: { $ref: '#/components/schemas/Difficulty' }
+        content: { $ref: '#/components/schemas/WebContent' }
+    EmailContent:
+      description: >
+        Every string in scenario content is untrusted text. Clients render it
+        as text, never as HTML, and never turn it into a navigable link.
+      type: object
+      additionalProperties: false
+      required: [fromName, fromAddress, subject, body]
+      properties:
         fromName: { type: string }
         fromAddress: { type: string }
         subject: { type: string }
-        body: { type: string, description: Plain text. Rendered as text, never as HTML. }
+        body: { type: string }
         linkText: { type: string }
-        linkUrl: { type: string, description: Displayed only. The app never navigates to it. }
+        linkUrl:
+          type: string
+          description: Displayed only. Hosts are limited to reserved example domains.
     VoiceContent:
       type: object
       additionalProperties: false
-      required: [kind, callerId, claimedIdentity, transcript]
+      required: [callerId, claimedIdentity, transcript]
       properties:
-        kind: { const: voice }
         callerId: { type: string }
         claimedIdentity: { type: string }
         transcript: { type: string, maxLength: 2800 }
         audioUrl:
           type: string
-          description: Present for demo scenarios, which ship with pre-rendered audio.
+          description: Present only for demo scenarios that ship with pre-rendered audio.
     WebContent:
       type: object
       additionalProperties: false
-      required: [kind, url, pageTitle, brandName, formFields, submitLabel]
+      required: [url, pageTitle, brandName, formFields, submitLabel]
       properties:
-        kind: { const: web }
-        url: { type: string }
+        url:
+          type: string
+          description: Displayed only. Hosts are limited to reserved example domains.
         pageTitle: { type: string }
         brandName: { type: string }
         formFields:
@@ -271,8 +351,11 @@ components:
     AttemptResult:
       type: object
       additionalProperties: false
-      required: [correct, answer, redFlags, explanation]
+      required: [verdict, correct, answer, redFlags, explanation]
       properties:
+        verdict:
+          $ref: '#/components/schemas/Verdict'
+          description: The verdict that was recorded for this scenario.
         correct: { type: boolean }
         answer: { $ref: '#/components/schemas/Verdict' }
         redFlags:
@@ -284,9 +367,9 @@ components:
       additionalProperties: false
       required: [totalAttempts, correctAttempts, currentStreak, byType, weakestIndicators, recent]
       properties:
-        totalAttempts: { type: integer }
-        correctAttempts: { type: integer }
-        currentStreak: { type: integer }
+        totalAttempts: { type: integer, minimum: 0 }
+        correctAttempts: { type: integer, minimum: 0 }
+        currentStreak: { type: integer, minimum: 0 }
         byType:
           type: object
           additionalProperties: false
@@ -297,15 +380,18 @@ components:
             web: { $ref: '#/components/schemas/TypeStats' }
         weakestIndicators:
           type: array
-          description: Indicators present in scenarios the learner got wrong, most missed first.
+          description: >
+            Per indicator, `seen` counts attempted scenarios that contained it
+            and `missed` counts those the learner answered incorrectly. Sorted
+            by missed, highest first.
           items:
             type: object
             additionalProperties: false
             required: [category, missed, seen]
             properties:
               category: { $ref: '#/components/schemas/IndicatorCategory' }
-              missed: { type: integer }
-              seen: { type: integer }
+              missed: { type: integer, minimum: 0 }
+              seen: { type: integer, minimum: 0 }
         recent:
           type: array
           maxItems: 20
@@ -314,7 +400,7 @@ components:
             additionalProperties: false
             required: [scenarioId, type, correct, attemptedAt]
             properties:
-              scenarioId: { type: string }
+              scenarioId: { $ref: '#/components/schemas/ScenarioId' }
               type: { $ref: '#/components/schemas/ScenarioType' }
               correct: { type: boolean }
               attemptedAt: { type: string, format: date-time }
@@ -323,8 +409,8 @@ components:
       additionalProperties: false
       required: [attempts, correct, difficulty]
       properties:
-        attempts: { type: integer }
-        correct: { type: integer }
+        attempts: { type: integer, minimum: 0 }
+        correct: { type: integer, minimum: 0 }
         difficulty: { $ref: '#/components/schemas/Difficulty' }
     Analysis:
       type: object
@@ -349,10 +435,26 @@ components:
           items: { type: string }
     Problem:
       type: object
-      required: [type, title, status]
+      required: [type, title, status, code]
       properties:
-        type: { type: string }
+        type: { type: string, description: 'URN of the form urn:phishai:problem:<code>.' }
         title: { type: string }
         status: { type: integer }
+        code:
+          type: string
+          enum:
+            - validation_error
+            - unauthenticated
+            - not_found
+            - conflict
+            - content_blocked
+            - quota_exceeded
+            - upstream_error
+            - internal_error
         detail: { type: string }
         requestId: { type: string }
+    GatewayError:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }

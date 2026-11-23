@@ -30,3 +30,6 @@ test-results/
 !.env.example
 .DS_Store
 *.swp
+
+# Agent worktrees
+.claude/

@@ -45,7 +45,7 @@ own; splitting into several functions later is a packaging change.
 |---|---|---|
 | Bedrock AgentCore | Not used | Every request is short request/response. Nothing needs long sessions, code sandboxes, a browser tool or managed memory. AgentCore has no minimum fee, so this is about complexity, not cost. |
 | Lambda durable functions, MicroVMs, Managed Instances | Not used | Durable functions are for multi step workflows, MicroVMs for running untrusted code, Managed Instances for steady high traffic. None applies. |
-| Agent framework | Bedrock Converse tool use in a small bounded loop, no framework | The analyzer is the only tool using flow and its tools are pure functions. The Strands Lambda layer supports Python 3.10 to 3.13 only, which would hold the runtime back. |
+| Analyzer design | Deterministic checks first, then one Converse call that explains them. No tool loop, no agent framework | The checks (URL structure, lookalike and mixed script hosts, link text against target, header mismatches) are pure functions, so there is nothing for a model to decide about running them. Running them unconditionally is cheaper, and their result sets a floor on the verdict that text in the pasted message cannot talk the model out of. |
 | Learner "memory" | DynamoDB profile item updated on each attempt | The adaptive behaviour needs counts per indicator, not conversational memory. |
 | Runtime | `python3.14`, arm64 | Newest generally available Lambda Python runtime. `python3.9` (current) is deprecated. |
 | Model | Claude Haiku 5.5 through the `global.` inference profile, set by a Terraform variable | Cheapest current Claude model; quality is ample for these tasks. In us-east-1 current Claude models are only reachable through inference profiles. |
@@ -63,11 +63,20 @@ own; splitting into several functions later is a packaging change.
 
 The only components that can produce a meaningful bill are Bedrock and Polly.
 
-- Public routes never call a model. Demo scenarios and their audio are static.
-- Every model or speech call requires a signed in user and is counted against
-  a per user daily quota stored in DynamoDB (with TTL). Over quota returns 429.
-- The quota check fails closed: if the counter cannot be read, the call is refused.
-- Lambda reserved concurrency and HTTP API stage throttling bound the request rate.
+- Public routes never call a model. Demo scenarios ship inside the Lambda
+  package and are graded in memory, so the demo touches no other service.
+- Every model or speech call requires a signed in user. Cognito only issues
+  tokens to accounts with a confirmed email address.
+- Each paid call atomically increments two DynamoDB counters before it runs: a
+  per user daily counter and a global daily counter. Either one over its limit
+  returns 429. The global counter is the ceiling on spend, because creating
+  more accounts does not raise it. A call that then fails upstream still counts.
+- The quota check fails closed: if a counter cannot be updated, the call is refused.
+- Lambda reserved concurrency bounds parallel work. HTTP API throttling is set
+  per route so a flood on the public demo routes cannot use up the allowance
+  of the signed in routes.
+- Cognito's built in email sender is limited to about 50 messages a day, which
+  also limits how fast accounts can be created. Moving to SES lifts this when needed.
 - `max_tokens` is set on every model call and input length is validated.
 - An AWS Budget alerts by email at a monthly threshold.
 
@@ -77,14 +86,27 @@ excluding domain registration.
 ## Security
 
 - Answers (`isPhishing`, red flags) stay on the server until an attempt is submitted.
-- Scenario text is rendered as text. Generated links are displayed, never followed.
+- All scenario text is rendered as text. Links are displayed, never followed.
+- Generated scenarios are validated after the model returns: every URL and
+  address must use http or https and a host under a reserved name
+  (`example.com`, `example.net`, `example.org`, `.example`, `.test`,
+  `.invalid`). Anything else is rejected as an upstream error.
+- The site is served with a Content Security Policy that allows scripts and
+  connections only from its own origin, the API and Cognito.
 - The analyzer never fetches a submitted URL. Its tools only parse and compare
   strings, so pasted content cannot cause outbound requests.
-- Submitted analyzer content is not stored and is not logged.
+- Submitted analyzer content is not written to DynamoDB, S3 or application
+  logs, and validation errors do not echo it. API Gateway access logs record
+  no bodies. Bedrock model invocation logging is an account level setting and
+  must stay off; the deploy checks this and fails if it is on.
+- The analyzer verdict cannot be lower than what the deterministic checks
+  support: a high severity finding rules out "likely legitimate".
 - Errors are returned as RFC 9457 problem details with a request id and no
   internal text.
-- IAM is scoped to the one table, the one bucket prefix, the configured
-  inference profile and the one guardrail.
+- IAM is scoped to the one table, the one bucket prefix, the one guardrail,
+  and for Bedrock the configured inference profile plus the foundation model
+  resources it routes to, conditioned on `bedrock:InferenceProfileArn` as the
+  AWS inference profile prerequisites require.
 - CORS allows the site origins only.
 - Generated scenarios use invented brands and reserved example domains. The
   product has no ability to send email, place calls or host pages.
@@ -93,16 +115,21 @@ excluding domain registration.
 
 One DynamoDB table, on demand, keys `pk` and `sk`.
 
-| Item | pk | sk |
-|---|---|---|
-| Demo scenario | `POOL#<type>` | `SCENARIO#<id>` |
-| Generated scenario | `USER#<sub>` | `SCENARIO#<id>` |
-| Attempt | `USER#<sub>` | `ATTEMPT#<scenarioId>` |
-| Learner profile | `USER#<sub>` | `PROFILE` |
-| Daily quota | `USER#<sub>` | `QUOTA#<yyyy-mm-dd>` (TTL) |
+| Item | pk | sk | Notes |
+|---|---|---|---|
+| Generated scenario | `USER#<sub>` | `SCENARIO#<id>` | Full scenario with answer. Expires 90 days after creation. |
+| Attempt | `USER#<sub>` | `ATTEMPT#<scenarioId>` | Snapshot of verdict, result, type, difficulty, indicators, time. |
+| Learner profile | `USER#<sub>` | `PROFILE` | Totals, streak, stats by type, per indicator seen and missed, last 20 attempts, version. |
+| User daily quota | `USER#<sub>` | `QUOTA#<yyyy-mm-dd>` | TTL. |
+| Global daily quota | `GLOBAL` | `QUOTA#<yyyy-mm-dd>` | TTL. |
 
-Keying attempts by scenario id makes submission idempotent: a conditional put
-records the first answer and a retry returns it unchanged.
+Recording an attempt is one DynamoDB transaction: put the attempt if it does
+not exist, and put the new profile if its version is unchanged. The new
+profile is computed by a pure function from the old profile and the attempt.
+A repeat submission fails the first condition and returns the stored attempt;
+a concurrent attempt on another scenario fails the second and is retried. So
+progress can be neither inflated by retries nor lost to races, and
+`GET /v1/me/progress` is a single read of the profile item.
 
 ## Repository layout
 
