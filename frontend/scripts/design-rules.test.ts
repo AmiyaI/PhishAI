@@ -73,8 +73,18 @@ describe('design rules', () => {
   })
 
   it('uses Phosphor icons only (B6)', () => {
-    const imports = files.flatMap((file) => [...file.text.matchAll(/from '([^']*icon[^']*)'/gi)].map((match) => match[1]))
-    expect(imports.every((name) => name === '@phosphor-icons/react')).toBe(true)
+    // Company logos are not interface icons: they are part of the simulated message, which
+    // shows the impersonated company's own design, and come only from Simple Icons, only
+    // in the brand folder (src/scenario/brand/logos.ts and the store that loads it).
+    const BRAND = /^scenario\/brand\/[^/]+\.ts$/
+    const imports = files.flatMap((file) =>
+      [...file.text.matchAll(/from '([^']*icon[^']*)'/gi)].map((match) => ({ path: file.path, name: match[1] })),
+    )
+    const offenders = imports.filter(
+      ({ path, name }) => name !== '@phosphor-icons/react' && !(name === 'simple-icons' && BRAND.test(path)),
+    )
+    expect(offenders).toEqual([])
+    expect(imports.some(({ name }) => name === 'simple-icons'), 'the logos are found by this check').toBe(true)
   })
 
   it('never injects HTML', () => {
