@@ -33,6 +33,30 @@ for (const [id, section] of [
     const viewport = page.viewportSize()
     expect(box && viewport && box.x >= 0 && box.x + box.width <= viewport.width).toBe(true)
   })
+
+  test(`the ${id} illustration's sizes hint matches the width it renders at`, async ({ page }) => {
+    await page.goto('/')
+    const panel = page.getByRole('region', { name: section }).locator(`[data-art="${id}"]`)
+    await panel.scrollIntoViewIfNeeded()
+    const { hinted, rendered } = await panel.locator('img').evaluate((image: HTMLImageElement) => {
+      // The browser's own reading of the hint: the first entry whose media
+      // condition matches, its length resolved by laying out a probe.
+      const entries = image.sizes.split(',').map((entry) => entry.trim())
+      const chosen = entries.find((entry) => !entry.startsWith('(') || matchMedia(entry.slice(0, entry.indexOf(')') + 1)).matches)
+      if (chosen === undefined) throw new Error(`No entry of "${image.sizes}" applies.`)
+      const length = chosen.startsWith('(') ? chosen.slice(chosen.indexOf(')') + 1).trim() : chosen
+      const probe = document.createElement('div')
+      probe.style.cssText = `position:absolute;visibility:hidden;width:${length}`
+      document.body.append(probe)
+      const width = probe.getBoundingClientRect().width
+      probe.remove()
+      return { hinted: width, rendered: image.getBoundingClientRect().width }
+    })
+    // Never smaller (the picture would be soft), and at most a classic
+    // scrollbar wider (100vw counts it) so the smaller file is not skipped.
+    expect(hinted).toBeGreaterThanOrEqual(rendered - 0.5)
+    expect(hinted - rendered).toBeLessThanOrEqual(16)
+  })
 }
 
 test('the landing page stays accessible and never scrolls sideways with the illustrations loaded', async ({ page }) => {

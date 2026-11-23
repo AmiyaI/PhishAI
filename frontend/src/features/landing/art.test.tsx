@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Art, ArtFormat } from '../../components/Artwork.tsx'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { renderApp } from '../../test/render.tsx'
-import { channelsArt, taglineArt } from './art.ts'
+import { channelsArt, gridSizes, taglineArt } from './art.ts'
 import { benefits } from './content.ts'
 
 const FORMATS: readonly ArtFormat[] = ['avif', 'webp', 'jpg']
@@ -73,10 +73,30 @@ describe('landing illustrations', () => {
     }
   })
 
+  it('keeps no file in the art folder that the page does not use', () => {
+    const used = ART.flatMap((art) => art.renditions.flatMap((rendition) => FORMATS.map((format) => rendition[format])))
+    const names = used.map((url) => url.slice(url.lastIndexOf('/') + 1)).sort()
+    // Compared by name, so a stray or missing file is named in the failure.
+    expect([...FILES.keys()].sort()).toEqual(names)
+  })
+
   it('adds less than 250 KB in total', () => {
-    expect(FILES.size).toBe(ART.length * 2 * FORMATS.length)
-    const bytes = [...FILES.values()].reduce((sum, file) => sum + file.byteLength, 0)
+    const used = ART.flatMap((art) => art.renditions.flatMap((rendition) => FORMATS.map((format) => bytesOf(rendition[format]))))
+    const bytes = used.reduce((sum, file) => sum + file.byteLength, 0)
     expect(bytes).toBeLessThan(250 * 1024)
+  })
+
+  it('derives each sizes hint from the grid the art sits in', () => {
+    // At the widest (1152px less two 24px gutters is 1104px), a column is
+    // (1104 - 11 * 48) / 12 = 48px: seven columns and six gaps are 624px,
+    // eight and seven are 720px. Between lg and the widest the columns flex.
+    expect(taglineArt.sizes).toBe(
+      '(min-width: 1152px) 624px, (min-width: 1024px) calc((100vw - 576px) * 7 / 12 + 288px), (min-width: 728px) 680px, (min-width: 640px) calc(100vw - 48px), calc(100vw - 32px)',
+    )
+    expect(channelsArt.sizes).toBe(
+      '(min-width: 1152px) 720px, (min-width: 1024px) calc((100vw - 576px) * 8 / 12 + 336px), (min-width: 640px) calc(100vw - 48px), calc(100vw - 32px)',
+    )
+    expect(() => gridSizes(4, 400)).toThrow(/narrower than the content/)
   })
 
   it.each([
