@@ -12,6 +12,8 @@ export type WebScenario = Schemas['WebScenario']
 export type EmailContent = Schemas['EmailContent']
 export type VoiceContent = Schemas['VoiceContent']
 export type WebContent = Schemas['WebContent']
+/** The company a scenario is about, the same for its phishing and legitimate scenarios. */
+export type Organization = Schemas['Organization']
 export type RedFlag = Schemas['RedFlag']
 export type AttemptResult = Schemas['AttemptResult']
 export type Progress = Schemas['Progress']

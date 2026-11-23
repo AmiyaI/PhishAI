@@ -5,6 +5,7 @@ import type {
   AttemptResult,
   EmailScenario,
   GatewayError,
+  Organization,
   Problem,
   ProblemCode,
   Progress,
@@ -19,10 +20,19 @@ import { problemType } from '../api/types.ts'
 export const API_URL = 'https://api.phishai.test'
 export const SITE_URL = 'https://phishai.test'
 
+/**
+ * The invented companies, shaped like the API's organization. Invented brands have no
+ * logo, so their views show the name as a wordmark; tests that need a drawn logo use a
+ * real organization from backend/tests/fixtures/organizations.json.
+ */
+export const northwind: Organization = { id: 'northwind', name: 'Northwind Bank', logo: null, color: '#1A5F9E' }
+export const contoso: Organization = { id: 'contoso', name: 'Contoso Payroll', logo: null, color: '#0F6CBD' }
+
 export const emailScenario: EmailScenario = {
   id: 'demo-email-0001',
   type: 'email',
   difficulty: 2,
+  organization: northwind,
   content: {
     fromName: 'Northwind Bank Security',
     fromAddress: 'alerts@northwind-bank-secure.example',
@@ -45,6 +55,7 @@ export function callScenario(id: string, audioUrl?: string): VoiceScenario {
     id,
     type: 'voice',
     difficulty: 2,
+    organization: northwind,
     content: audioUrl === undefined ? callContent : { ...callContent, audioUrl },
   }
 }
@@ -65,6 +76,7 @@ export const webScenario: WebScenario = {
   id: 'demo-web-0001',
   type: 'web',
   difficulty: 3,
+  organization: contoso,
   content: {
     url: 'https://login.contoso-payroll.example.help/session',
     pageTitle: 'Contoso Payroll sign in',
