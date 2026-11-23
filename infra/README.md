@@ -39,25 +39,46 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
   `GLOBAL_DAILY_AUDIO_QUOTA`). A monthly AWS Budget emails at 50, 80 and 100
   percent actual and 100 percent forecast.
 - **Least privilege.** The function role may touch only this table, the
-  `audio/` prefix of this bucket (listing included, limited to that prefix),
-  this guardrail, the configured global
+  `audio/` prefix of this bucket (plus listing this one bucket, so a cache
+  miss is a 404), this guardrail, the configured global
   inference profile and the foundation model ARNs it routes to (the
   three-statement shape from the
   [Bedrock docs](https://docs.aws.amazon.com/bedrock/latest/userguide/global-cross-region-inference.html)),
   and Polly. It also carries a permissions boundary created by bootstrap.
 - **Deploy roles.** GitHub Actions assumes a role through OIDC; there are no
-  stored AWS keys. The plan role is read-only and trusts only `main`. The
-  apply role trusts only the `production` environment, can write only
-  resources named for this stack, can only create roles that carry the
+  stored AWS keys. Both roles trust only `.github/workflows/deploy.yml` as
+  committed on `main` of this repository, matched by name and numeric id (the
+  repository's OIDC subject claim template carries the id and the workflow,
+  see [Bootstrap](#bootstrap-once-by-the-owner)). The plan role is read-only.
+  The apply role additionally requires the `production` environment, can
+  write only resources named for this stack or, for the user pool,
+  guardrail, HTTP API, its domain and its certificate (which have random
+  ids), exactly the ids bootstrap is given; it never relies on tags for
+  ownership, because Cognito, Bedrock and ACM authorize tag-on-create through
+  their tagging action, so a role allowed to create tagged resources could
+  also tag another application's. It can only create roles that carry the
   boundary, can change only the `api.<domain>` records in the hosted zone,
   and can update and tag (never create or delete) the one hosting app.
-  Both read through `ReadOnlyAccess` with an explicit deny on application data
-  (DynamoDB items, S3 objects, logs, Cognito users) and secrets.
+  Creating or deleting the pool, guardrail, API, domain or certificate is an
+  owner action. Both read through `ReadOnlyAccess` with an explicit deny on
+  application data (DynamoDB items, S3 objects, logs, Cognito users) and
+  secrets.
 - **Invocation logging guard.** Pasted analyzer content must never be logged,
   so the deploy refuses to run while Bedrock model invocation logging is
   configured in the region.
+- **Reviewed plan.** The plan job publishes the list of resources it would
+  change and how (no attribute values). The apply job plans again and stops
+  without applying if its list differs, so changes that appeared after the
+  plan was shown are never applied unseen.
 
 ## Function contract with the backend
+
+[`function-contract.json`](function-contract.json) is the machine-readable
+version of this section: `tests/security.tftest.hcl` asserts the Terraform
+against it, and the backend's tests assert its settings, table attributes and
+AWS calls against the same file, so a rename on either side fails CI instead
+of the first cold start. Change the file, the Terraform and the backend in
+the same change.
 
 The deploy builds `backend/dist/lambda.zip` with the backend's own
 `backend/scripts/build_lambda.sh` (locked, hash-checked dependencies as
@@ -89,10 +110,14 @@ Permissions:
 - DynamoDB: exactly `GetItem`, `PutItem` and `UpdateItem` on the table. The
   attempt transaction (`TransactWriteItems`) is authorized per item action.
   No `Query`.
-- S3: `GetObject` and `PutObject` on `audio/*`, and `ListBucket` on the bucket
-  with the condition `s3:prefix` like `audio/*`. The backend checks the cache
-  with `HeadObject` and treats only 404 as "not cached"; S3 answers a missing
-  key with 404 only to callers that may list the bucket (403 otherwise).
+- S3: `GetObject` and `PutObject` on `audio/*`, and `ListBucket` on the
+  bucket. The backend checks the cache with `HeadObject` and treats only 404
+  as "not cached"; S3 answers a missing key with 404 only to callers that may
+  list the bucket (403 otherwise). `ListBucket` carries no `s3:prefix`
+  condition: S3 evaluates that check with the HeadObject request's context,
+  which has no prefix, so such a condition never matches and every miss would
+  read as 403 (the IAM policy simulator confirms an `s3:prefix` condition is
+  an implicit deny when the key is absent). The bucket holds only `audio/`.
 - Bedrock: `InvokeModel` on the global inference profile and the two
   foundation model ARNs it routes to, in the
   [documented three-statement shape](https://docs.aws.amazon.com/bedrock/latest/userguide/global-cross-region-inference.html),
@@ -124,14 +149,17 @@ files are git-ignored for the same reason.
 | `monthly_budget_usd` | `10` | Account-wide monthly cost budget. |
 | `log_level`, `log_retention_days` | `INFO`, `30` | |
 | `lambda_zip_path`, `openapi_spec_path` | `../backend/dist/lambda.zip`, `../api/openapi.yaml` | Relative to `infra/`. |
-| `amplify_app_id` | `d1imywqnzklbx7` | Existing hosting app to adopt. `null` plans a new app instead, which the production apply role cannot create. |
+| `amplify_app_id` | none (required) | Existing hosting app to adopt; account specific, so the deploy passes the `AMPLIFY_APP_ID` repository variable. `null` plans a new app instead, which the production apply role cannot create. |
 | `amplify_app_name`, `amplify_app_repository` | `PhishAI`, `https://github.com/AmiyaI/PhishAI` | Must equal the live app's values, so adopting it changes nothing else. |
 | `frontend_app_root` | `frontend` | Monorepo app root; must equal `appRoot` in `amplify.yml`. |
 
-Bootstrap takes `github_repository` (required, `owner/name`) and optionally
-`github_deploy_branch` (`main`), `github_environment` (`production`),
-`project`, `environment`, `region`, `domain_name` and `amplify_app_id`
-(`d1imywqnzklbx7`, the only app the apply role may update).
+Bootstrap takes `github_repository` (`owner/name`), `github_repository_id`
+(its numeric id) and `amplify_app_id` (the only app the apply role may
+update), all required, and optionally `stack_resources` (the main stack's
+`apply_role_scope` output; `null` until the owner's first apply),
+`github_deploy_branch` (`main`), `github_deploy_workflow`
+(`.github/workflows/deploy.yml`), `github_environment` (`production`),
+`project`, `environment`, `region` and `domain_name`.
 
 ## Bootstrap (once, by the owner)
 
@@ -140,11 +168,16 @@ starts local because the bucket it stores state in does not exist yet.
 
 ```sh
 cd infra/bootstrap
+REPO=<owner>/<name>
+APP_ID=$(aws amplify list-apps --query "apps[?repository=='https://github.com/$REPO'].appId" --output text)
+export TF_VAR_github_repository=$REPO
+export TF_VAR_github_repository_id=$(gh api "repos/$REPO" --jq .id)
+export TF_VAR_amplify_app_id=$APP_ID
 
 # 1. First apply with a local backend (backend_override.tf is git-ignored).
 printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf
 terraform init
-terraform apply -var github_repository=AmiyaI/PhishAI
+terraform apply
 STATE_BUCKET=$(terraform output -raw state_bucket)
 
 # 2. Move bootstrap's state into the bucket it just created.
@@ -156,16 +189,25 @@ rm -f terraform.tfstate terraform.tfstate.backup
 
 # 3. Values for GitHub.
 terraform output
+
+# 4. Make the OIDC subject carry what the trust policies check. This changes
+#    the sub claim of every workflow in the repository; only deploy.yml uses
+#    OIDC.
+terraform output -json github_oidc_subject_claim_keys \
+  | jq '{use_default: false, include_claim_keys: .}' \
+  | gh api -X PUT "repos/$REPO/actions/oidc/customization/sub" --input -
 ```
 
 Then in the GitHub repository settings:
 
 1. **Variables:** `TF_STATE_BUCKET` (= `state_bucket`), `AWS_PLAN_ROLE_ARN`
-   (= `plan_role_arn`), `AWS_APPLY_ROLE_ARN` (= `apply_role_arn`).
+   (= `plan_role_arn`), `AWS_APPLY_ROLE_ARN` (= `apply_role_arn`),
+   `AMPLIFY_APP_ID` (= `$APP_ID`).
 2. **Secret:** `ALERT_EMAIL`.
 3. **Environment `production`:** set *Deployment branches* to `main` only
-   (the apply role trusts this environment, so this rule is what keeps other
-   branches out). Add required reviewers if applies should wait for approval.
+   and add required reviewers if applies should wait for approval. The trust
+   policy already requires `deploy.yml` on `main`; this rule is a second,
+   independent layer.
 4. **Branch protection** on `dev` and `main`: require the `ci-ok` check.
 
 In the AWS account, make sure the Anthropic model is enabled for Bedrock in
@@ -175,6 +217,30 @@ the region and that model invocation logging is **off**:
 aws bedrock get-model-invocation-logging-configuration --region us-east-1
 # Must print {} (no loggingConfig). The deploy fails otherwise.
 ```
+
+## First deploy (once, by the owner)
+
+The apply role cannot create the user pool, guardrail, HTTP API, its domain
+or its certificate (see Deploy roles), so the first apply of the stack runs
+with owner credentials, then bootstrap is re-applied to pin the apply role
+to what it created:
+
+```sh
+(cd backend && ./scripts/build_lambda.sh)
+cd infra
+export TF_VAR_alert_email='you@example.com' TF_VAR_amplify_app_id=$APP_ID
+terraform init -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"
+terraform apply
+SCOPE=$(terraform output -json apply_role_scope)
+
+cd bootstrap   # same TF_VAR_* exports as in Bootstrap
+terraform apply -var "stack_resources=$SCOPE"
+```
+
+Until bootstrap is re-applied, a deploy from GitHub fails closed with
+AccessDenied. Replacing any of those five resources later (for example a new
+certificate after a domain change) is again an owner apply followed by a
+bootstrap re-apply.
 
 ## Deploy
 
@@ -189,7 +255,7 @@ To run the same thing locally (owner credentials):
 # Build backend/dist/lambda.zip exactly as the workflow does.
 (cd backend && ./scripts/build_lambda.sh)
 cd infra
-export TF_VAR_alert_email='you@example.com'
+export TF_VAR_alert_email='you@example.com' TF_VAR_amplify_app_id=<app id>
 terraform init \
   -backend-config=backend/prod.s3.tfbackend \
   -backend-config="bucket=$STATE_BUCKET"
@@ -203,10 +269,11 @@ writes the API and Cognito values into the hosting app's build environment
 of `main` (push to `main`, or Amplify console, Redeploy this version).
 
 **Upgrading an existing deployment.** Re-apply `infra/bootstrap` (owner
-credentials) before the first deploy of this version: it adds the function
-boundary's `s3:ListBucket` and the apply role's grant on the hosting app.
-Until then the deploy fails closed at the hosting app update, and a missing
-cached clip would read as 403.
+credentials, with `stack_resources` from `terraform output -json
+apply_role_scope`) before the first deploy of this version, and set the
+repository's OIDC subject claim template (Bootstrap, step 4). Until then the
+deploy fails closed: the roles cannot be assumed, or AccessDenied on the
+pinned resources, and a missing cached clip would read as 403.
 
 After deploying, check that a missing cached clip reads as 404 for the
 function role (the backend fails the request on any other answer): request
@@ -215,14 +282,18 @@ audio for a voice scenario that has not been synthesized yet and confirm a
 
 ## Hosting
 
-The site is served by the existing Amplify Hosting app `d1imywqnzklbx7`
-(`phishai.co` and `www.phishai.co`, branch `main`). `hosting.tf` adopts it with
-an `import` block and manages only:
+The site is served by the existing Amplify Hosting app (`amplify_app_id`;
+`phishai.co` and `www.phishai.co`, branch `main`). `hosting.tf` adopts it with
+an `import` block and manages only the settings below. Before this stack was
+written the live app had no environment variables and exactly the one
+rewrite below (read on 2026-11-23), so adopting it removes nothing; the
+plan shows the adoption and its changes as an import with in place updates.
 
 | Setting | Value |
 |---|---|
 | `AMPLIFY_MONOREPO_APP_ROOT` | `frontend` (equals `appRoot` in `amplify.yml`) |
 | `VITE_API_URL` | `https://api.<domain_name>` (output `api_url`) |
+| `VITE_SITE_URL` | `https://<domain_name>` (the web build requires it) |
 | `VITE_COGNITO_USER_POOL_ID` | output `user_pool_id` |
 | `VITE_COGNITO_CLIENT_ID` | output `user_pool_client_id` |
 | `VITE_AWS_REGION` | output `region` |
@@ -238,15 +309,16 @@ that would destroy it, and the apply role has no `amplify:CreateApp` or
 Not managed here, and why:
 
 - **Build spec.** `amplify.yml` at the repository root (monorepo format,
-  `appRoot: frontend`, pnpm, Node 24) overrides the build settings saved on
-  the app. It must reach `main` together with or before this stack, because
-  the monorepo app root variable needs the monorepo build spec.
-- **Security headers.** `customHttp.yml` sets them, including the
-  Content-Security-Policy. Its origins come from this stack: `connect-src`
-  needs `api_url` and `https://cognito-idp.<region>.amazonaws.com`;
-  `media-src` needs `'self'` and the presigned audio host, output
-  `audio_bucket_origin` (regional virtual hosted style, which the backend's S3
-  client must use when presigning).
+  `appRoot: frontend`, pnpm, Node 24; it comes with the web app's change)
+  overrides the build settings saved on the app. It must reach `main`
+  together with or before this stack, because the monorepo app root variable
+  needs the monorepo build spec.
+- **Security headers.** `customHttp.yml` (also part of the web app's change)
+  sets them, including the Content-Security-Policy. Its origins come from
+  this stack: `connect-src` needs `api_url` and
+  `https://cognito-idp.<region>.amazonaws.com`; `media-src` needs `'self'`
+  and the presigned audio hosts, output `audio_media_origins` (the bucket is
+  `<project>-<environment>-audio-<account id>`, output `audio_bucket_name`).
 - **GitHub connection, the `main` branch and the domain association.** They
   work today and carry credentials or certificates Terraform does not need.
 
@@ -265,7 +337,7 @@ terraform fmt -check -recursive
 terraform init -backend=false && terraform validate && terraform test
 (cd bootstrap && terraform init -backend=false && terraform validate && terraform test)
 tflint --init --config "$PWD/.tflint.hcl" && tflint --recursive --config "$PWD/.tflint.hcl"
-uvx checkov@3.4.7 --config-file .checkov.yaml
+uvx --exclude-newer 2026-11-09T00:00:00Z checkov@3.4.3 --config-file .checkov.yaml
 ```
 
 Every checkov suppression is an inline `#checkov:skip=<id>:<reason>` on the
@@ -299,7 +371,7 @@ after the new API is live and the web app no longer calls the old one.
 |---|---|---|
 | Lambda function (python3.9) | `phishai-dev-backend` | `aws lambda delete-function --function-name phishai-dev-backend` |
 | Its log group | `/aws/lambda/phishai-dev-backend` | `aws logs delete-log-group --log-group-name /aws/lambda/phishai-dev-backend` |
-| API Gateway REST API | `gml3dcqdwk` (`phishai-dev-api`) | `aws apigateway delete-rest-api --rest-api-id gml3dcqdwk` |
+| API Gateway REST API | `phishai-dev-api` | `aws apigateway delete-rest-api --rest-api-id "$(aws apigateway get-rest-apis --query "items[?name=='phishai-dev-api'].id" --output text)"` |
 | IAM role | `phishai-dev-lambda-role` | Detach `phishai-dev-lambda-custom` and `AWSLambdaBasicExecutionRole`, then `aws iam delete-role --role-name phishai-dev-lambda-role` |
 | IAM policy | `phishai-dev-lambda-custom` | `aws iam delete-policy --policy-arn arn:aws:iam::<account>:policy/phishai-dev-lambda-custom` |
 | DynamoDB table | `phishai-dev-interactions` | `aws dynamodb delete-table --table-name phishai-dev-interactions` |
