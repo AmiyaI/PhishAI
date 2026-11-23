@@ -29,6 +29,8 @@ class HeaderReport(DomainModel):
     reply_to_mismatch: bool = False
     return_path_mismatch: bool = False
     display_name_address_mismatch: bool = False
+    # The display name, in any From, that shows an address other than its own.
+    spoofing_display_name: str | None = None
     # A message has exactly one From header (RFC 5322); more means added or pasted text.
     multiple_from: bool = False
     # The worst result each method has in any Authentication-Results header: a failure
@@ -62,16 +64,14 @@ def _misaligned(address: str | None, senders: list[str]) -> bool:
     return address is not None and any(_domain(address) != _domain(s) for s in senders)
 
 
-def _from_headers(message: Message) -> tuple[str | None, list[str], list[str]]:
-    """(first display name, every From address, every display name)."""
-    names: list[str] = []
-    addresses: list[str] = []
-    for value in message.get_all("From") or []:
-        name, address = _first_address(str(value))
-        names += [name] if name else []
-        addresses += [address] if address else []
-    first_name, _ = _first_address(message.get("From"))
-    return first_name, addresses, names
+def _from_headers(message: Message) -> list[tuple[str | None, str | None]]:
+    """(display name, address) of every From header, in order."""
+    return [_first_address(str(value)) for value in message.get_all("From") or []]
+
+
+def _names_another_address(name: str | None, address: str | None) -> bool:
+    """A display name that shows an address other than the one it is sent from."""
+    return any(a.lower() != address for a in _ADDRESS_IN_TEXT.findall(name or ""))
 
 
 def _worse(current: str | None, result: str) -> bool:
@@ -84,11 +84,13 @@ def parse_email_headers(content: str) -> HeaderReport:
     if not any(message.get(h) is not None for h in _SENDER_HEADERS):
         return HeaderReport(headers_found=False)
 
-    display_name, senders, names = _from_headers(message)
-    sender = senders[0] if senders else None
+    froms = _from_headers(message)
+    display_name = froms[0][0] if froms else None
+    senders = [address for _, address in froms if address]
+    sender = froms[0][1] if froms else None
+    spoofing = next((n for n, a in froms if _names_another_address(n, a)), None)
     _, reply_to = _first_address(message.get("Reply-To"))
     _, return_path = _first_address(message.get("Return-Path"))
-    named = [a.lower() for n in names for a in _ADDRESS_IN_TEXT.findall(n)]
 
     results: dict[str, str] = {}
     seen: dict[str, set[str]] = {}
@@ -115,7 +117,8 @@ def parse_email_headers(content: str) -> HeaderReport:
         from_addresses=tuple(senders),
         reply_to_mismatch=_misaligned(reply_to, senders),
         return_path_mismatch=_misaligned(return_path, senders),
-        display_name_address_mismatch=any(a not in senders for a in named),
+        display_name_address_mismatch=spoofing is not None,
+        spoofing_display_name=spoofing,
         multiple_from=len(message.get_all("From") or []) > 1,
         spf=results.get("spf"),
         dkim=results.get("dkim"),

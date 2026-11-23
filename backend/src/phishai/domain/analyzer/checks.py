@@ -66,7 +66,7 @@ def _header_findings(headers: HeaderReport) -> Iterator[AnalysisIndicator]:
     if not headers.headers_found:
         return
     if headers.display_name_address_mismatch:
-        yield from _finding(_I.SENDER_MISMATCH, headers.from_display_name, Level.HIGH)
+        yield from _finding(_I.SENDER_MISMATCH, headers.spoofing_display_name, Level.HIGH)
     if headers.multiple_from:
         yield from _finding(_I.SENDER_MISMATCH, "more than one From header", Level.MEDIUM)
     if headers.dmarc in FAILED_RESULTS:

@@ -404,8 +404,14 @@ def test_a_second_from_header_cannot_realign_the_sender() -> None:
 
 
 def test_a_display_name_naming_another_address_in_any_from_is_reported() -> None:
-    content = (
-        "From: IT <fixture-only@desk.example>\n"
-        'From: "fixture-only@chase.com" <fixture-only@evil.example>\n\nHi'
-    )
-    assert parse_email_headers(content).display_name_address_mismatch
+    spoof = 'From: "fixture-only@chase.com" <fixture-only@evil.example>\n'
+    for content in (
+        "From: <fixture-only@desk.example>\n" + spoof + "\nHi",
+        # A second From with the shown address must not make the display name "true".
+        spoof + "From: <fixture-only@chase.com>\n\nHi",
+    ):
+        report = parse_email_headers(content)
+        assert report.display_name_address_mismatch
+        assert report.spoofing_display_name == "fixture-only@chase.com"
+        found = _found(content, MessageKind.EMAIL)
+        assert ("sender_mismatch", "fixture-only@chase.com", "high") in found
