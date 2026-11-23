@@ -1,0 +1,3 @@
+# See .pnpmfile.cjs for how typescript-eslint and openapi-typescript get the
+# TypeScript 6 API while the project compiles with TypeScript 7.
+pnpmfile: .pnpmfile.cjs
