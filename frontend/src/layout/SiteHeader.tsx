@@ -5,7 +5,7 @@ import { ThemeToggle } from '../theme/theme.tsx'
 import { Logo } from './Logo.tsx'
 
 /** Where header actions render: small in the bar, full size in the mobile menu. */
-export type ActionPlace = 'bar' | 'menu'
+type ActionPlace = 'bar' | 'menu'
 
 /** `section` items jump to a part of a page, so they never show as the current page. */
 export type NavItem = { label: string; to: string; section?: boolean }

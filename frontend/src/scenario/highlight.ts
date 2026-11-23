@@ -46,8 +46,3 @@ export function splitByEvidence(text: string, evidence: readonly string[]): Segm
   if (cursor < text.length || segments.length === 0) segments.push({ text: text.slice(cursor), flag: null })
   return segments
 }
-
-export function containsEvidence(fields: readonly string[], evidence: string): boolean {
-  const needle = evidence.trim().toLowerCase()
-  return needle !== '' && fields.some((field) => field.toLowerCase().includes(needle))
-}

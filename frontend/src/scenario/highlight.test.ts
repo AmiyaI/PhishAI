@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { containsEvidence, splitByEvidence } from './highlight.ts'
+import { splitByEvidence } from './highlight.ts'
 
 describe('splitByEvidence', () => {
   it('returns the whole text when there is no evidence', () => {
@@ -49,9 +49,3 @@ describe('splitByEvidence', () => {
   })
 })
 
-describe('containsEvidence', () => {
-  it('reports whether any field shows the evidence', () => {
-    expect(containsEvidence(['From: a', 'Subject: Reset'], 'reset')).toBe(true)
-    expect(containsEvidence(['From: a'], 'missing')).toBe(false)
-  })
-})

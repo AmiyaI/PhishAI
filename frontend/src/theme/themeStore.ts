@@ -33,7 +33,7 @@ export function resolveInitialTheme(): Theme {
   return readStoredTheme() ?? systemTheme()
 }
 
-export type ThemeState = { theme: Theme; toggle: () => void }
+type ThemeState = { theme: Theme; toggle: () => void }
 export const ThemeContext = createContext<ThemeState | null>(null)
 
 export function useTheme(): ThemeState {
