@@ -14,10 +14,13 @@ concurrency:
 env:
   TERRAFORM_VERSION: 1.17.2
   TFLINT_VERSION: v0.66.0
+  # backend/pyproject.toml requires uv >= 0.13.9 and Python 3.14.
   UV_VERSION: 0.13.9
+  PYTHON_VERSION: "3.14"
   CHECKOV_VERSION: 3.4.7
   OPENAPI_SPEC_VALIDATOR_VERSION: 0.9.0
-  NODE_VERSION: "26"
+  # frontend/package.json requires Node >= 24; Amplify Hosting builds with 24.
+  NODE_VERSION: "24"
 
 jobs:
   changes:
@@ -78,7 +81,7 @@ jobs:
             echo "$name=$run" >> "$GITHUB_OUTPUT"
           done <<'COMPONENTS'
           backend|backend/uv.lock|backend/ api/openapi.yaml .github/workflows/ci.yml
-          frontend|frontend/pnpm-lock.yaml|frontend/ api/openapi.yaml .github/workflows/ci.yml
+          frontend|frontend/pnpm-lock.yaml|frontend/ amplify.yml customHttp.yml api/openapi.yaml .github/workflows/ci.yml
           infra|infra/versions.tf|infra/ api/openapi.yaml .github/workflows/ci.yml
           api|api/openapi.yaml|api/ .github/workflows/ci.yml
           COMPONENTS
@@ -119,6 +122,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - name: Install
@@ -128,7 +132,7 @@ jobs:
       - name: Format
         run: uv run ruff format --check .
       - name: Type check
-        run: uv run pyright
+        run: uv run mypy
       # Coverage options and thresholds live in backend/pyproject.toml.
       - name: Test
         run: uv run pytest
@@ -170,7 +174,7 @@ jobs:
       - name: Install Playwright browsers
         run: pnpm exec playwright install --with-deps
       - name: End-to-end tests
-        run: pnpm e2e
+        run: pnpm test:e2e
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

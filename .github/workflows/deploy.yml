@@ -17,6 +17,7 @@ env:
   TF_VAR_region: us-east-1
   TERRAFORM_VERSION: 1.17.2
   UV_VERSION: 0.13.9
+  PYTHON_VERSION: "3.14"
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
 
@@ -37,28 +38,16 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
-      # Locked, hash-checked dependencies as manylinux arm64 wheels for the
-      # python3.14 runtime, plus the project's own wheel. Timestamps and file
-      # order are fixed so an unchanged backend produces an identical zip and
-      # Terraform does not redeploy the function.
+          python-version: ${{ env.PYTHON_VERSION }}
+      # The backend owns its package build (backend/README.md): locked,
+      # hash-checked dependencies as manylinux aarch64 CPython 3.14 wheels plus
+      # the phishai package, zipped reproducibly so an unchanged backend gives
+      # an identical zip and Terraform does not redeploy the function.
       - name: Build dist/lambda.zip
         run: |
           set -euo pipefail
-          work="$RUNNER_TEMP/lambda-build"
-          rm -rf dist "$work"
-          mkdir -p "$work"
-          uv export --frozen --no-dev --no-emit-project --format requirements.txt -o "$work/requirements.txt" --quiet
-          uv build --wheel --out-dir "$work/wheel" --quiet
-          uv pip install --quiet --no-deps --require-hashes --target dist/package \
-            --python-platform aarch64-manylinux_2_34 --python-version 3.14 --only-binary :all: \
-            -r "$work/requirements.txt"
-          unzip -q -o "$work"/wheel/*.whl -d dist/package
-          cd dist/package
-          find . -name '__pycache__' -type d -prune -exec rm -rf {} +
-          find . -exec touch -h -t 198001010000 {} +
-          find . -type f | LC_ALL=C sort | zip -X -q -@ ../lambda.zip
-          test -f phishai/handler.py || { echo "::error::phishai/handler.py is missing from the package."; exit 1; }
-          sha256sum ../lambda.zip
+          ./scripts/build_lambda.sh
+          unzip -Z1 dist/lambda.zip | grep -x 'phishai/handler.py' >/dev/null || { echo "::error::phishai/handler.py is missing from the package."; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lambda-package
