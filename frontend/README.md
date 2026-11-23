@@ -1,8 +1,112 @@
-# React + Vite
+# PhishAI frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The website and web app: the landing page with the public demo, sign up and
+sign in, adaptive training, the message analyzer and progress. React 19,
+TypeScript 7, Vite 8, Tailwind CSS 4, React Router 8, TanStack Query 5 and
+Amplify Auth (Cognito). Design decisions follow `../docs/design-rules.md`; the
+API contract is `../api/openapi.yaml`.
 
-Currently, two official plugins are available:
+## Requirements
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- Node 24 or newer
+- pnpm 11 (`corepack enable` picks up the version in `package.json`)
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `pnpm install` | Install dependencies from the committed lockfile |
+| `pnpm dev` | Start the dev server on http://localhost:5173 |
+| `pnpm build` | Type check, then build to `dist/` |
+| `pnpm preview` | Serve the production build |
+| `pnpm typecheck` | Type check the app and the tooling with TypeScript 7 |
+| `pnpm lint` | ESLint with typescript-eslint (strict, type checked) and jsx-a11y |
+| `pnpm test` | Unit and integration tests (Vitest, Testing Library, MSW) |
+| `pnpm test:e2e` | End to end tests (Playwright with axe) against two production builds |
+| `pnpm check` | All of the above, in that order |
+| `pnpm generate:api` | Regenerate `src/api/schema.d.ts` from `../api/openapi.yaml` |
+
+Run `pnpm exec playwright install chromium` once before the end to end tests.
+
+`SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts` refreshes the
+review screenshots in `docs/screenshots/` for every page in both themes at
+390px and 1280px.
+
+## Configuration
+
+Set these in `.env.local` for development, or in the hosting build settings.
+`.env.example` lists them. They are read at build time and validated twice: a
+production build (`pnpm build`) fails on a missing or invalid value, and the
+running app shows a configuration error page instead of a half working site.
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `VITE_API_URL` | Yes | Base URL of the API, no trailing slash. Must be https unless it points at localhost. |
+| `VITE_SITE_URL` | Yes | Public origin of the site, for example `https://phishai.co`, with no path. Builds the absolute `og:image` and canonical URLs. |
+| `VITE_AUDIO_MEDIA_ORIGINS` | Yes | Origins the presigned call audio URLs can have, separated by spaces: Terraform's `audio_media_origins` output. The build writes a Content-Security-Policy meta element that limits media to the site and exactly these origins. |
+| `VITE_COGNITO_USER_POOL_ID` | No | Cognito user pool id, for example `us-east-1_AbC123`. |
+| `VITE_COGNITO_CLIENT_ID` | No | App client id. The client must have no secret and allow `USER_SRP_AUTH` and refresh tokens. |
+| `VITE_AWS_REGION` | No | Region of the user pool. Must match the region in the pool id. |
+
+Set all three Cognito values or none. With none, the public demo works fully
+and every sign in entry point says sign in is not available.
+
+## Hosting
+
+Amplify Hosting builds this folder with `../amplify.yml` (monorepo app root
+`frontend`, Node 24, pnpm from `packageManager`). The Amplify app needs
+`AMPLIFY_MONOREPO_APP_ROOT=frontend` and the variables above.
+
+Response headers come from `../customHttp.yml`: HSTS, `nosniff`, a strict
+referrer policy, a Permissions-Policy that turns off unused device APIs, and a
+Content-Security-Policy that allows scripts, styles and fonts from the site
+only, connections to the API and Cognito only, and media from the site and S3
+in the stack's region. It names the API origin and the region, so it changes
+when the API domain or the region does (Terraform outputs `api_url` and
+`region`). It holds no bucket name or account id: the build adds a second
+policy to `index.html`, a meta element that pins `media-src` to the site and
+the exact origins in `VITE_AUDIO_MEDIA_ORIGINS`. Browsers enforce both
+policies, so call audio plays from that bucket only.
+
+There is no inline script: the theme is applied before first paint by
+`public/theme-init.js`. `scripts/hosting.test.ts` fails if `index.html` gains
+an inline script, event handler or style, or if the policy allows
+`'unsafe-inline'` or `'unsafe-eval'` for scripts; `e2e/csp.spec.ts` loads the
+built site under the deployed policy and fails on any violation.
+
+## How it is put together
+
+```
+src/
+  api/          generated contract types, typed fetch client, error copy
+  auth/         Amplify adapter behind a small AuthService interface
+  app/          providers, routes, query client
+  config/       environment validation
+  features/     landing, demo, auth, train, analyze, progress, legal, not found
+  layout/       header, mobile menu, footer
+  scenario/     email, call and web scenario views, red flags, answer buttons
+  site/         site URL and canonical links
+  styles/       design tokens and named text styles (Tailwind CSS first config)
+  theme/        light and dark themes, system preference, saved choice
+scripts/        API type generation, staleness, design rule and hosting tests
+public/         static files, including the theme bootstrap
+e2e/            Playwright specs and API mocks
+```
+
+- **Contract first.** `src/api/schema.d.ts` is generated, and a test fails when
+  it no longer matches `../api/openapi.yaml`. The client takes its paths,
+  parameters, bodies and responses from those types, and scenario views are
+  chosen by the `type` discriminator.
+- **Errors branch on status, then code.** Problem details from the application
+  carry a `code`; API Gateway's own 401, 429 and 5xx bodies do not. A
+  `quota_exceeded` 429 shows when the limit resets, from `Retry-After`; a
+  throttled 429 says to wait a few seconds. `src/api/errorMessage.ts` holds the
+  shared copy and each screen adds its own.
+- **Text stays text.** Scenario and model output is never rendered as HTML.
+  Scenario links are shown as text, call audio plays only from this site or
+  over https, and web scenarios show a picture of a form with no inputs.
+- **Accounts are optional at build time.** Amplify is only downloaded when
+  Cognito is configured, and the API client sends the Cognito access token.
+- **Design rules are tested.** `scripts/design-rules.test.ts` fails on off
+  scale spacing, loose font sizes, gradients, one sided borders, color
+  literals, other icon sets and default motion curves.

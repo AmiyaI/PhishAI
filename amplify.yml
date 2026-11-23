@@ -1,0 +1,33 @@
+# Amplify Hosting build for the monorepo. Only frontend/ is built here; the
+# backend and infrastructure deploy through GitHub Actions.
+#
+# The Amplify app needs AMPLIFY_MONOREPO_APP_ROOT=frontend and these build
+# environment variables (see frontend/.env.example): VITE_API_URL,
+# VITE_SITE_URL, VITE_AUDIO_MEDIA_ORIGINS, VITE_COGNITO_USER_POOL_ID,
+# VITE_COGNITO_CLIENT_ID and VITE_AWS_REGION. The build fails if any is
+# missing or invalid.
+# Response headers, including the Content-Security-Policy, are in customHttp.yml.
+version: 1
+applications:
+  - appRoot: frontend
+    frontend:
+      phases:
+        preBuild:
+          commands:
+            - nvm install 24
+            - nvm use 24
+            # Corepack installs the pnpm version pinned in package.json's packageManager field.
+            - corepack enable
+            - COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm --version
+            - pnpm config set store-dir .pnpm-store
+            - pnpm install --frozen-lockfile
+        build:
+          commands:
+            - pnpm build
+      artifacts:
+        baseDirectory: dist
+        files:
+          - '**/*'
+      cache:
+        paths:
+          - .pnpm-store/**/*

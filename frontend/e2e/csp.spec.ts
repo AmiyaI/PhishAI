@@ -1,0 +1,152 @@
+// Loads the built site under the Content-Security-Policy from customHttp.yml
+// and fails on any violation, so an inline script or style, an eval, or a
+// resource from an unlisted origin is caught before it ships.
+//
+// The policy is the deployed one with two test only additions: the e2e API
+// host joins connect-src and the e2e audio host joins media-src (production
+// lists api.phishai.co and S3 instead). upgrade-insecure-requests is dropped
+// because vite preview serves plain http on localhost. The page's own media
+// policy (a meta element the build writes from VITE_AUDIO_MEDIA_ORIGINS) is
+// left exactly as built.
+import { expect, test, type Page } from '@playwright/test'
+import { callScenario, scenarioAudio } from '../src/test/fixtures.ts'
+import { parseCsp, readSiteHeaders, serializeCsp, siteAppRoot } from '../scripts/hosting.ts'
+import { E2E_API_URL, E2E_AUDIO_ORIGIN } from './env.ts'
+import { json, mockApi, signIn } from './support.ts'
+
+function testPolicy(): string {
+  const deployed = readSiteHeaders(siteAppRoot()).get('content-security-policy')
+  if (!deployed) throw new Error('customHttp.yml has no Content-Security-Policy.')
+  const csp = parseCsp(deployed)
+  csp.set('connect-src', [...(csp.get('connect-src') ?? []), new URL(E2E_API_URL).origin])
+  csp.set('media-src', [...(csp.get('media-src') ?? []), E2E_AUDIO_ORIGIN])
+  csp.delete('upgrade-insecure-requests')
+  return serializeCsp(csp)
+}
+
+const POLICY = testPolicy()
+
+type Violation = { directive: string; blocked: string; sample: string }
+
+declare global {
+  // Filled by the init script below.
+  var cspViolations: Violation[] | undefined
+}
+
+/** Serves every page of the site with the policy and records violations from the first byte. */
+async function enforcePolicy(page: Page, baseURL: string) {
+  await page.addInitScript(() => {
+    globalThis.cspViolations = []
+    document.addEventListener('securitypolicyviolation', (event) => {
+      globalThis.cspViolations?.push({ directive: event.effectiveDirective, blocked: event.blockedURI, sample: event.sample })
+    })
+  })
+  await page.route(
+    (url) => url.origin === new URL(baseURL).origin,
+    async (route) => {
+      if (route.request().resourceType() !== 'document') return route.fallback()
+      const response = await route.fetch()
+      await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': POLICY } })
+    },
+  )
+}
+
+async function violations(page: Page): Promise<Violation[]> {
+  return page.evaluate(() => globalThis.cspViolations ?? [])
+}
+
+/** CSP reports and uncaught errors the browser logs, which also cover reports from before a navigation. */
+let browserErrors: string[] = []
+
+test.beforeEach(async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error('baseURL is not set.')
+  browserErrors = []
+  page.on('console', (message) => {
+    if (message.type() === 'error' && /Content Security Policy/i.test(message.text())) browserErrors.push(message.text())
+  })
+  page.on('pageerror', (error) => browserErrors.push(error.message))
+  await mockApi(page, {
+    generate: (route) => json(route, callScenario('gen-voice-77f2c1'), 201),
+    audio: (route) => json(route, scenarioAudio),
+  })
+  await signIn(page)
+  await enforcePolicy(page, baseURL)
+})
+
+test('the public site runs under the deployed policy', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  // The theme bootstrap ran (it sets color-scheme) even though inline script is blocked.
+  expect(await page.evaluate(() => document.documentElement.style.colorScheme)).toMatch(/^(light|dark)$/)
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
+  await demo.getByRole('button', { name: 'Phishing' }).click()
+  await expect(demo.getByRole('heading', { name: 'Correct' })).toBeVisible()
+  await demo.getByRole('tab', { name: 'Phone call' }).click()
+  await demo.getByRole('tab', { name: 'Website' }).click()
+  await page.getByRole('button', { name: /^Switch to (light|dark) theme$/ }).click()
+  expect(await violations(page)).toEqual([])
+  await page.goto('/privacy')
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible()
+  expect(await violations(page)).toEqual([])
+  expect(browserErrors).toEqual([])
+})
+
+test('the signed in app runs under the deployed policy, including call audio', async ({ page }) => {
+  await page.goto('/app/train')
+  await page.getByRole('radio', { name: 'Phone call' }).check()
+  await page.getByRole('button', { name: 'Generate scenario' }).click()
+  await page.getByRole('button', { name: 'Play the call' }).click()
+  const audio = page.locator('audio')
+  await expect(audio).toHaveAttribute('src', scenarioAudio.url)
+  await page.getByRole('button', { name: 'Phishing' }).click()
+  await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
+  expect(await violations(page)).toEqual([])
+  await page.goto('/app/analyze')
+  await expect(page.getByRole('heading', { level: 1, name: 'Analyze' })).toBeVisible()
+  expect(await violations(page)).toEqual([])
+  await page.goto('/app/progress')
+  await expect(page.getByRole('region', { name: 'Totals' })).toBeVisible()
+  expect(await violations(page)).toEqual([])
+  expect(browserErrors).toEqual([])
+})
+
+test('the policy really is enforced: an inline script is blocked and reported', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  const ran = await page.evaluate(() => {
+    const script = document.createElement('script')
+    script.textContent = 'window.inlineRan = true'
+    document.head.append(script)
+    return (window as unknown as { inlineRan?: boolean }).inlineRan === true
+  })
+  expect(ran).toBe(false)
+  await expect.poll(async () => (await violations(page)).map((violation) => violation.directive)).toContain('script-src-elem')
+})
+
+test('the page pins media to the configured audio origins, not every bucket the header admits', async ({ page }) => {
+  // Another bucket in the same region: customHttp.yml admits it, the page's own policy must not.
+  const otherBucket = 'https://another-bucket.s3.amazonaws.com/audio/clip.mp3'
+  let reached = false
+  await page.route(otherBucket, async (route) => {
+    reached = true
+    await route.abort()
+  })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.locator('head > meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute(
+    'content',
+    `media-src 'self' ${E2E_AUDIO_ORIGIN}`,
+  )
+  await page.evaluate((src) => {
+    const audio = document.createElement('audio')
+    audio.preload = 'auto'
+    audio.src = src
+    document.body.append(audio)
+  }, otherBucket)
+  await expect
+    .poll(async () => (await violations(page)).filter((violation) => violation.directive === 'media-src').map((violation) => violation.blocked))
+    .toEqual([otherBucket])
+  expect(reached).toBe(false)
+  // The header alone would have allowed it.
+  expect(parseCsp(POLICY).get('media-src')).toContain('https://*.s3.amazonaws.com')
+})

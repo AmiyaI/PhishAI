@@ -1,0 +1,66 @@
+import { AuthError } from '../auth/errors.ts'
+import { ApiError, NetworkError } from './client.ts'
+import { describeReset } from './resetTime.ts'
+import type { ProblemCode } from './types.ts'
+
+/**
+ * What to say for a failed call. A problem `code` is the most specific signal,
+ * then the HTTP status (the only signal for responses API Gateway produced
+ * itself), then the fallback.
+ */
+export type ErrorCopy = {
+  fallback: string
+  code?: Partial<Record<ProblemCode, string>>
+  status?: Partial<Record<number, string>>
+}
+
+export type ErrorDescription = { message: string; reference: string | null }
+
+/** Messages that mean the same thing on every screen. A screen's own copy wins. */
+const SHARED_CODE_COPY: Partial<Record<ProblemCode, string>> = {
+  quota_exceeded: 'You have reached today’s limit.',
+  content_blocked: 'The safety filter stopped this request. Change what you sent and try again.',
+  upstream_error: 'The AI service did not answer properly. Try again in a moment.',
+}
+
+/** Statuses API Gateway answers itself, with a GatewayError body and no code. */
+const SHARED_STATUS_COPY: Partial<Record<number, string>> = {
+  401: 'Your session ended. Sign in again to continue.',
+  429: 'Too many requests right now. Wait a few seconds, then try again.',
+}
+
+/** The sentence that says when a daily quota resets, or null when the response did not say. */
+export function quotaResetMessage(error: unknown, timeZone?: string): string | null {
+  if (!(error instanceof ApiError) || error.code !== 'quota_exceeded' || error.retryAfterSeconds === null) return null
+  return describeReset(error.retryAfterSeconds, { now: error.receivedAt, timeZone })
+}
+
+export function isQuotaExceeded(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.code === 'quota_exceeded'
+}
+
+function apiMessage(error: ApiError, copy: ErrorCopy): string {
+  const code = error.code
+  if (code) {
+    const byCode = copy.code?.[code] ?? SHARED_CODE_COPY[code]
+    if (byCode) {
+      const reset = quotaResetMessage(error)
+      return reset ? `${byCode} ${reset}` : byCode
+    }
+  }
+  return copy.status?.[error.status] ?? SHARED_STATUS_COPY[error.status] ?? copy.fallback
+}
+
+/** Turns a failed call into a specific message: what failed and what to do next. */
+export function describeError(error: unknown, copy: ErrorCopy): ErrorDescription {
+  if (error instanceof NetworkError) {
+    const message =
+      error.message === 'The request timed out.'
+        ? 'The request took too long. Try again.'
+        : 'Could not reach PhishAI. Check your connection and try again.'
+    return { message, reference: null }
+  }
+  if (error instanceof AuthError) return { message: error.message, reference: null }
+  if (error instanceof ApiError) return { message: apiMessage(error, copy), reference: error.requestId ?? null }
+  return { message: copy.fallback, reference: null }
+}

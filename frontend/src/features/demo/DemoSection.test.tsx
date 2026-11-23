@@ -1,0 +1,171 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { HttpResponse, http } from 'msw/http'
+import { describe, expect, it } from 'vitest'
+import type { AttemptResult } from '../../api/types.ts'
+import { createFakeAuth } from '../../test/fakeAuth.ts'
+import { API_URL, demoScenarios, legitimateResult, missedResult, phishingResult } from '../../test/fixtures.ts'
+import { renderApp } from '../../test/render.tsx'
+import { deferred } from '../../test/deferred.ts'
+import { gatewayError, problem, server } from '../../test/server.ts'
+
+async function openDemo(options: Parameters<typeof renderApp>[1] = { auth: createFakeAuth() }) {
+  renderApp('/', options)
+  return screen.findByRole('region', { name: 'Phishing or legitimate?' })
+}
+
+async function answer(demo: HTMLElement, verdict: 'Phishing' | 'Legitimate') {
+  await userEvent.click(await within(demo).findByRole('button', { name: verdict }))
+}
+
+describe('public demo', () => {
+  it('grades an email and highlights the red flags with their evidence', async () => {
+    const demo = await openDemo()
+    expect(await within(demo).findByRole('article', { name: 'Email: Unusual sign in attempt blocked' })).toBeInTheDocument()
+    expect(within(demo).getByText('Scenario 1 of 5')).toBeInTheDocument()
+    expect(demo.querySelectorAll('mark')).toHaveLength(0)
+
+    await answer(demo, 'Phishing')
+
+    expect(await within(demo).findByRole('heading', { name: 'Correct' })).toHaveFocus()
+    expect(within(demo).getByText(phishingResult.explanation)).toBeInTheDocument()
+    const marks = [...demo.querySelectorAll('mark')].map((mark) => mark.textContent)
+    expect(marks).toEqual(['northwind-bank-secure.example', 'within 24 hours or your account will be suspended'])
+    expect(within(demo).queryByRole('button', { name: 'Phishing' })).toBeNull()
+
+    await userEvent.click(within(demo).getByRole('button', { name: 'Next scenario' }))
+    expect(within(demo).getByText('Scenario 2 of 5')).toBeInTheDocument()
+    expect(demo.querySelectorAll('mark')).toHaveLength(0)
+  })
+
+  it('sends the chosen verdict to the demo endpoint', async () => {
+    let received: unknown
+    server.use(
+      http.post(`${API_URL}/v1/demo/scenarios/:id/attempts`, async ({ request, params }) => {
+        received = { id: params['id'], body: await request.json() }
+        return HttpResponse.json(legitimateResult)
+      }),
+    )
+    const demo = await openDemo()
+    await answer(demo, 'Legitimate')
+    expect(await within(demo).findByText(/This one was legitimate\./)).toHaveTextContent('You answered legitimate.')
+    expect(received).toEqual({ id: 'demo-email-0001', body: { verdict: 'legitimate' } })
+  })
+
+  it('progresses through five scenarios to a score and an invitation to sign up', async () => {
+    const results: AttemptResult[] = [phishingResult, missedResult, phishingResult, legitimateResult, missedResult]
+    let call = 0
+    server.use(
+      http.post(`${API_URL}/v1/demo/scenarios/:id/attempts`, () => HttpResponse.json(results[call++ % results.length])),
+    )
+    const demo = await openDemo()
+    for (let index = 0; index < 5; index++) {
+      await answer(demo, 'Phishing')
+      await within(demo).findByRole('heading', { name: /Correct|Not quite/ })
+      const next = index === 4 ? 'See your score' : 'Next scenario'
+      await userEvent.click(within(demo).getByRole('button', { name: next }))
+    }
+    expect(await within(demo).findByRole('heading', { name: 'You spotted 3 of 5 emails' })).toBeInTheDocument()
+    expect(within(demo).getByRole('link', { name: 'Create a free account' })).toHaveAttribute('href', '/sign-up')
+
+    await userEvent.click(within(demo).getByRole('button', { name: 'Try phone calls' }))
+    expect(await within(demo).findByRole('article', { name: 'Incoming call from +1 555 0100' })).toBeInTheDocument()
+    expect(within(demo).getByRole('tab', { name: 'Phone call' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('says sign in is not available at the end when Cognito is off', async () => {
+    const demo = await openDemo({ auth: null })
+    for (let index = 0; index < 5; index++) {
+      await answer(demo, 'Phishing')
+      await userEvent.click(
+        await within(demo).findByRole('button', { name: index === 4 ? 'See your score' : 'Next scenario' }),
+      )
+    }
+    expect(await within(demo).findByText(/Sign in is not available right now/)).toBeInTheDocument()
+    expect(within(demo).queryByRole('link', { name: 'Create a free account' })).toBeNull()
+    await userEvent.click(within(demo).getByRole('button', { name: 'Start over' }))
+    expect(within(demo).getByText('Scenario 1 of 5')).toBeInTheDocument()
+  })
+
+  it('switches channel with the keyboard and keeps each channel’s place', async () => {
+    const demo = await openDemo()
+    await answer(demo, 'Phishing')
+    await userEvent.click(await within(demo).findByRole('button', { name: 'Next scenario' }))
+
+    const emailTab = within(demo).getByRole('tab', { name: 'Email' })
+    emailTab.focus()
+    await userEvent.keyboard('{ArrowRight}')
+    const voiceTab = within(demo).getByRole('tab', { name: 'Phone call' })
+    expect(voiceTab).toHaveFocus()
+    expect(voiceTab).toHaveAttribute('aria-selected', 'true')
+    expect(await within(demo).findByRole('article', { name: 'Incoming call from +1 555 0100' })).toBeInTheDocument()
+    // The demo pool ships no pre-rendered audio: a demo call is its transcript.
+    expect(demo.querySelector('audio')).toBeNull()
+
+    await userEvent.keyboard('{End}')
+    expect(within(demo).getByRole('tab', { name: 'Website' })).toHaveFocus()
+    expect(await within(demo).findByRole('article', { name: 'Website: Contoso Payroll sign in' })).toBeInTheDocument()
+
+    await userEvent.keyboard('{Home}')
+    expect(within(demo).getByText('Scenario 2 of 5')).toBeInTheDocument()
+  })
+
+  it('shows skeletons while scenarios load', async () => {
+    const gate = deferred()
+    server.use(
+      http.get(`${API_URL}/v1/demo/scenarios`, async () => {
+        await gate.promise
+        return HttpResponse.json({ scenarios: demoScenarios('email') })
+      }),
+    )
+    const demo = await openDemo()
+    expect(within(demo).getByRole('status', { name: 'Loading scenarios' })).toBeInTheDocument()
+    gate.release()
+    expect(await within(demo).findByRole('article', { name: /Email:/ })).toBeInTheDocument()
+  })
+
+  it('explains a failed load and retries', async () => {
+    let fail = true
+    server.use(
+      http.get(`${API_URL}/v1/demo/scenarios`, () =>
+        fail ? problem(500, 'internal_error') : HttpResponse.json({ scenarios: demoScenarios('email') }),
+      ),
+    )
+    const demo = await openDemo()
+    expect(await within(demo).findByRole('alert')).toHaveTextContent('The scenarios did not load.')
+    fail = false
+    await userEvent.click(within(demo).getByRole('button', { name: 'Try again' }))
+    expect(await within(demo).findByRole('article', { name: /Email:/ })).toBeInTheDocument()
+  })
+
+  it('explains when the demo is rate limited', async () => {
+    server.use(http.get(`${API_URL}/v1/demo/scenarios`, () => gatewayError(429, 'Too Many Requests')))
+    const demo = await openDemo()
+    expect(await within(demo).findByRole('alert')).toHaveTextContent('The demo is busy right now. Wait a minute, then try again.')
+  })
+
+  it('handles an empty channel', async () => {
+    server.use(http.get(`${API_URL}/v1/demo/scenarios`, () => HttpResponse.json({ scenarios: [] })))
+    const demo = await openDemo()
+    expect(await within(demo).findByText('There are no scenarios for this channel yet.')).toBeInTheDocument()
+  })
+
+  it('keeps the answer buttons usable after grading fails', async () => {
+    server.use(http.post(`${API_URL}/v1/demo/scenarios/:id/attempts`, () => problem(500, 'internal_error')))
+    const demo = await openDemo()
+    await answer(demo, 'Phishing')
+    expect(await within(demo).findByRole('alert')).toHaveTextContent('Your answer was not graded.')
+    await waitFor(() => {
+      expect(within(demo).getByRole('button', { name: 'Phishing' })).toBeEnabled()
+    })
+  })
+})
+
+describe('demo network failures', () => {
+  it('says the API could not be reached', async () => {
+    server.use(http.post(`${API_URL}/v1/demo/scenarios/:id/attempts`, () => HttpResponse.error()))
+    const demo = await openDemo()
+    await answer(demo, 'Phishing')
+    expect(await within(demo).findByRole('alert')).toHaveTextContent('Could not reach PhishAI. Check your connection and try again.')
+  })
+})

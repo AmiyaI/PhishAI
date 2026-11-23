@@ -1,143 +1,56 @@
- # 🛡️ PhishAI - AI-Powered Phishing Detection & Training 🧠🎯  
+# PhishAI
 
-🔮 **Website:** [PhishAI.co](https://phishai.co/) 
+PhishAI is a phishing awareness trainer. It teaches people to recognize
+phishing in email, phone calls and fake sign in pages by letting them make the
+call on realistic scenarios and then showing the exact red flags that gave
+each one away.
 
----
-## 🚀 Introduction  
-Phishing is one of the most **dangerous and deceptive** cyber threats today. Attackers use emails, websites, and messages to trick individuals into revealing sensitive information like passwords, banking details, and personal data. The consequences? **Financial losses, identity theft, and corporate data breaches.**  
+Live site: [phishai.co](https://phishai.co/)
 
-**Introducing PhishAI** – an **AI-driven, interactive phishing detection and training platform** that helps individuals and businesses **identify, analyze, and defend against phishing attacks**.  
+## What it does
 
----
+1. **Public demo.** Anyone can classify curated email, call and website
+   scenarios as phishing or legitimate and see the red flags, marked inside
+   the scenario. No account and no model call.
+2. **Adaptive training.** Signed in learners get generated scenarios aimed at
+   the warning signs they miss most, at a difficulty that follows their
+   accuracy.
+3. **Message analyzer.** Signed in learners paste a suspicious email, text
+   message or link and get a verdict with the evidence behind it. Pasted
+   content is not stored, and links are never opened.
+4. **Progress.** Totals, accuracy by channel, the weakest warning signs and
+   recent attempts, computed from recorded answers.
 
-## 🔥 Why PhishAI?  
-### The Problem:  
-📌 90% of data breaches are caused by phishing.  
-📌 Social engineering attacks are becoming more sophisticated.  
-📌 Employees and individuals lack proper phishing awareness training.  
+Scenarios use invented brands and domains reserved for examples. PhishAI
+cannot send email, place calls or host pages.
 
-### The Solution:  
-✅ **AI-Powered Phishing Detection:** Uses **AWS Bedrock, Amazon Polly, and SageMaker** to **analyze emails and links** in real-time.  
-✅ **Real-World Phishing Training:** Interactive scenarios that **simulate phishing emails, calls, and websites**.  
-✅ **Gamified Learning Experience:** Score points, level up, and become a phishing expert!  
-✅ **Enterprise-Grade Security Training:** Helps businesses **train employees and reduce cybersecurity risks**.  
+## How it is built
 
----
+A React single page app on AWS Amplify Hosting talks to an API Gateway HTTP
+API backed by one Python Lambda function. Accounts use Amazon Cognito. Scenarios
+and analyses come from Claude on Amazon Bedrock, call audio from Amazon Polly,
+and data lives in one DynamoDB table. Every model or speech call needs a signed
+in user and counts against a daily quota. The reasoning behind each choice is
+in [docs/architecture.md](docs/architecture.md).
 
-## 🏗️ Project Structure  
-```plaintext
-📦 PhishAI
-├── 📜 LICENSE
-├── 📜 README.md
-├── 🏢 app
-│   ├── 🛠️ handlers
-│   │   ├── scenario_handler.py         # Handles different phishing training scenarios
-│   │   └── user_response_handler.py    # Processes user responses in training sessions
-│   ├── 🏗️ lambda
-│   │   ├── main.py                     # AWS Lambda function for processing phishing detections
-│   │   └── requirements.txt            # Dependencies for Lambda
-│   └── 🛠️ utils
-│       ├── bedrock_client.py           # AWS Bedrock API integration for AI analysis
-│       ├── polly_client.py             # AWS Polly for voice-based phishing training
-│       └── sagemaker_client.py         # AWS SageMaker for ML-powered phishing detection
-├── 📖 docs
-│   ├── 🖼️ architecture_diagram.png     # System architecture overview
-│   ├── 📜 design_decisions.md          # Explanation of tech stack and decisions
-│   └── 🚀 roadmap.md                   # Future improvements and features
-├── 🌐 frontend
-│   ├── 📜 README.md                     # Frontend documentation
-│   ├── 📜 eslint.config.js              # Linter configuration
-│   ├── 📜 index.html                     # Main entry point for the frontend
-│   ├── 📜 package.json                   # Frontend dependencies
-│   ├── 🎨 postcss.config.js              # CSS processing setup
-│   ├── 🖼️ public/
-│   │   ├── favicon1.png                  # App favicon
-│   │   ├── images/
-│   │   │   └── facebook-logo.png          # Example phishing email logo
-│   │   └── vite.svg                       # Vite logo for UI
-│   ├── 🖌️ src/
-│   │   ├── 🖥️ App.jsx                    # Main React component
-│   │   ├── 🖼️ assets/
-│   │   │   └── react.svg                  # React logo asset
-│   │   ├── 🛠️ components/
-│   │   │   ├── 🔐 AuthForm.jsx            # Authentication form (future feature)
-│   │   │   ├── ✉️ ContactForm.jsx         # Contact support form
-│   │   │   ├── 📧 ScenarioDisplay.jsx     # Displays phishing training scenarios
-│   │   │   └── 🛠️ ui/
-│   │   │       ├── 🚨 alert.jsx           # Custom alert component
-│   │   │       └── 📝 card.jsx            # Reusable UI card component
-│   │   ├── ⚙️ config/
-│   │   │   └── 📜 scenarios.js           # Phishing training scenarios
-│   │   ├── 🎨 index.css                   # Global CSS styles
-│   │   └── 🚀 main.jsx                    # React app entry point
-│   ├── 🎨 tailwind.config.js              # Tailwind CSS configuration
-│   └── 🛠️ vite.config.js                  # Vite build configuration
-├── ☁️ infrastructure
-│   ├── 📦 lambda_package.zip             # Packaged Lambda function for AWS
-│   ├── 📜 main.tf                         # Terraform infrastructure definition
-│   ├── 📜 outputs.tf                      # Terraform output variables
-│   ├── 📜 providers.tf                    # Terraform provider configurations
-│   ├── 📜 terraform.tfstate               # Terraform state file
-│   └── 📜 variables.tf                    # Terraform variables
-├── 🤖 models
-│   └── 🧠 model_configs/
-│       └── stable_diffusion_config.json   # AI model configuration
-├── 📜 package-lock.json                    # Dependency lockfile
-├── 🎭 scenarios
-│   └── 📜 prompts/
-│       ├── 📜 Lvl 1 scam.txt              # Beginner phishing scenario
-│       ├── 📜 Lvl 2 RealEmail.txt         # Legitimate email scenario
-│       ├── 📜 Lvl 3 scam2.txt             # Intermediate phishing scenario
-│       ├── 📜 Lvl 4 ScamEmail.txt         # Advanced phishing scenario
-│       ├── 📜 Lvl 5 RealEmail.txt         # Another legitimate email example
-│       └── 📜 scam_call2.txt              # Phone call phishing script
-└── 🛠️ test
-│   ├── 🔍 integration/
-│   │   └── 🧪 test_api_calls.py           # Tests for API calls
-│   └── 🧪 unit/
-│       └── 🧪 test_scenario_logic.py      # Tests for phishing scenario logic
-``` 
----
+## Repository
 
-## 🛠️ How PhishAI Works  
+| Path | Contents |
+|---|---|
+| [`api/openapi.yaml`](api/openapi.yaml) | The API contract. Change it before the code. |
+| [`docs/`](docs) | Architecture decisions and the design rules the site follows |
+| [`frontend/`](frontend) | The website and web app ([README](frontend/README.md)) |
+| `backend/` | The Python API (in progress) |
+| `infra/` | Terraform for the AWS resources (in progress) |
 
-1️⃣ **Real-Time Phishing Detection**  
-🔹 Uses **AWS Bedrock** to analyze emails & URLs for phishing indicators.  
-🔹 Flags **suspicious content, bad links, and social engineering tactics**.  
+The folders `app/`, `infrastructure/` and `scenarios/` hold the earlier
+prototype and are being replaced by `backend/` and `infra/`.
 
-2️⃣ **AI-Powered Phishing Simulations**  
-🔹 Provides **interactive email & call-based phishing scenarios**.  
-🔹 Uses **AWS Polly** to generate **realistic voice phishing** attacks.  
+## Branches
 
-3️⃣ **Machine Learning-Based Threat Analysis**  
-🔹 Uses **AWS SageMaker** for advanced **phishing detection models**.  
-🔹 Learns from user behavior to **improve security awareness**.  
+`main` is production and deploys the site. Work lands in `dev` through
+reviewed pull requests, and `dev` is promoted to `main`.
 
-4️⃣ **Gamified Training Experience**  
-🔹 Users **earn points & progress through levels** to become cybersecurity experts!  
-🔹 Features **real-world phishing examples** to test your skills.  
+## License
 
----
-
-## 🔮 Future Roadmap  
-✔️ **Multi-Language Support** 🌍  
-✔️ **AI Chatbot for Phishing Queries** 🤖  
-✔️ **Integration with Security Awareness Platforms** 🔐  
-
----
-
-## 📢 Stay Secure!  
-Phishing attacks are **constantly evolving** – but with PhishAI, you and your team can stay **one step ahead**. Whether you’re an **individual, business, or security professional**, PhishAI **empowers you** with the tools needed to **identify, prevent, and educate** against phishing threats.  
-
-🔹 **Ready to start your AI-driven security training?** Contact us today! 📩  
-
----
-## 📩 Contact & Support  
-
-📧 **Email (not set up yet):** support@phishai.co  
-📞 **Phone (not set up yet):** +1-800-PHISH-AI  
-🌐 **Website:** [PhishAI.co](https://phishai.co/)  
-🔗 **LinkedIn (not set up yet):** [linkedin.com/company/PHISHAI](https://www.linkedin.com/in/amiya-islam-devopsengineer/)  
-
----
-## 💡 Stay Secure. Stay Ahead. Choose **PhishAI**. 🛡️🔍  
+See [LICENSE](LICENSE).

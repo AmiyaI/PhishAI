@@ -1,0 +1,530 @@
+/**
+ * Generated from api/openapi.yaml by `pnpm generate:api`.
+ * Do not edit by hand: change the contract, then regenerate.
+ */
+
+export interface paths {
+    "/v1/demo/scenarios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Curated scenarios for the public demo. No model call is made. */
+        get: operations["listDemoScenarios"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/demo/scenarios/{scenarioId}/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Grade a demo answer. Stateless and never calls a model. */
+        post: operations["submitDemoAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scenarios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate a scenario targeted at the learner's weakest indicators. */
+        post: operations["generateScenario"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scenarios/{scenarioId}/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Grade an answer, record it, and return coaching. */
+        post: operations["submitAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scenarios/{scenarioId}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Synthesize (once) and return a short lived URL for the audio of a voice scenario. Counts against the daily quota only when synthesis runs. */
+        post: operations["createScenarioAudio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The learner's totals, accuracy by channel and weakest indicators. */
+        get: operations["getProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/analyses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assess a pasted message or URL for phishing indicators. */
+        post: operations["analyzeMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
+export type webhooks = Record<string, never>;
+export interface components {
+    schemas: {
+        /** @enum {string} */
+        ScenarioType: "email" | "voice" | "web";
+        /** @enum {string} */
+        Verdict: "phishing" | "legitimate";
+        /**
+         * @description The taxonomy used for red flags, coaching and adaptive targeting.
+         * @enum {string}
+         */
+        IndicatorCategory: "lookalike_domain" | "suspicious_link" | "urgency_or_threat" | "credential_request" | "payment_or_gift_card_request" | "sender_mismatch" | "impersonation" | "unexpected_attachment" | "too_good_to_be_true" | "poor_grammar_or_formatting";
+        Difficulty: number;
+        ScenarioId: string;
+        /** @description A scenario with the answer withheld. `type` selects the content shape. */
+        Scenario: components["schemas"]["EmailScenario"] | components["schemas"]["VoiceScenario"] | components["schemas"]["WebScenario"];
+        EmailScenario: {
+            id: components["schemas"]["ScenarioId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "email";
+            difficulty: components["schemas"]["Difficulty"];
+            content: components["schemas"]["EmailContent"];
+        };
+        VoiceScenario: {
+            id: components["schemas"]["ScenarioId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "voice";
+            difficulty: components["schemas"]["Difficulty"];
+            content: components["schemas"]["VoiceContent"];
+        };
+        WebScenario: {
+            id: components["schemas"]["ScenarioId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "web";
+            difficulty: components["schemas"]["Difficulty"];
+            content: components["schemas"]["WebContent"];
+        };
+        /** @description Every string in scenario content is untrusted text. Clients render it as text, never as HTML, and never turn it into a navigable link. */
+        EmailContent: {
+            fromName: string;
+            fromAddress: string;
+            subject: string;
+            body: string;
+            linkText?: string;
+            /** @description Displayed only. Hosts are limited to reserved example domains. */
+            linkUrl?: string;
+        };
+        VoiceContent: {
+            callerId: string;
+            claimedIdentity: string;
+            transcript: string;
+            /** @description Present only for demo scenarios that ship with pre-rendered audio. */
+            audioUrl?: string;
+        };
+        WebContent: {
+            /** @description Displayed only. Hosts are limited to reserved example domains. */
+            url: string;
+            pageTitle: string;
+            brandName: string;
+            formFields: string[];
+            submitLabel: string;
+            notice?: string;
+        };
+        AttemptRequest: {
+            verdict: components["schemas"]["Verdict"];
+        };
+        RedFlag: {
+            category: components["schemas"]["IndicatorCategory"];
+            /** @description The exact part of the scenario that shows it. */
+            evidence: string;
+        };
+        AttemptResult: {
+            /** @description The verdict that was recorded for this scenario. */
+            verdict: components["schemas"]["Verdict"];
+            correct: boolean;
+            answer: components["schemas"]["Verdict"];
+            redFlags: components["schemas"]["RedFlag"][];
+            explanation: string;
+        };
+        Progress: {
+            totalAttempts: number;
+            correctAttempts: number;
+            currentStreak: number;
+            byType: {
+                email: components["schemas"]["TypeStats"];
+                voice: components["schemas"]["TypeStats"];
+                web: components["schemas"]["TypeStats"];
+            };
+            /** @description Per indicator, `seen` counts attempted scenarios that contained it and `missed` counts those the learner answered incorrectly. Sorted by missed, highest first. */
+            weakestIndicators: {
+                category: components["schemas"]["IndicatorCategory"];
+                missed: number;
+                seen: number;
+            }[];
+            recent: {
+                scenarioId: components["schemas"]["ScenarioId"];
+                type: components["schemas"]["ScenarioType"];
+                correct: boolean;
+                /** Format: date-time */
+                attemptedAt: string;
+            }[];
+        };
+        TypeStats: {
+            attempts: number;
+            correct: number;
+            difficulty: components["schemas"]["Difficulty"];
+        };
+        Analysis: {
+            /** @enum {string} */
+            verdict: "likely_phishing" | "suspicious" | "likely_legitimate";
+            /** @enum {string} */
+            confidence: "low" | "medium" | "high";
+            summary: string;
+            indicators: {
+                category: components["schemas"]["IndicatorCategory"];
+                evidence: string;
+                /** @enum {string} */
+                severity: "low" | "medium" | "high";
+            }[];
+            recommendedActions: string[];
+        };
+        Problem: {
+            /** @description URN of the form urn:phishai:problem:<code>. */
+            type: string;
+            title: string;
+            status: number;
+            /** @enum {string} */
+            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error";
+            detail?: string;
+            requestId?: string;
+        };
+        GatewayError: {
+            message: string;
+        };
+    };
+    responses: {
+        /** @description RFC 9457 problem details. Never contains internal error text or request content. */
+        Problem: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Produced by the API Gateway JWT authorizer, or by the application if the token has no subject. */
+        Unauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["GatewayError"];
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Either the daily quota is used up (problem details with code `quota_exceeded` and a `Retry-After` header) or API Gateway throttled the request (`GatewayError`). */
+        TooManyRequests: {
+            headers: {
+                /** @description Seconds until the quota resets. Present for `quota_exceeded`. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+                "application/json": components["schemas"]["GatewayError"];
+            };
+        };
+    };
+    parameters: {
+        ScenarioId: components["schemas"]["ScenarioId"];
+    };
+    requestBodies: never;
+    headers: never;
+    pathItems: never;
+}
+export type $defs = Record<string, never>;
+export interface operations {
+    listDemoScenarios: {
+        parameters: {
+            query: {
+                type: components["schemas"]["ScenarioType"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scenarios with the answer withheld. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        scenarios: components["schemas"]["Scenario"][];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    submitDemoAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scenarioId: components["parameters"]["ScenarioId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Graded result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    generateScenario: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    type: components["schemas"]["ScenarioType"];
+                };
+            };
+        };
+        responses: {
+            /** @description New scenario with the answer withheld. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scenario"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    submitAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scenarioId: components["parameters"]["ScenarioId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Graded result. Only the first submission is recorded; a repeat returns that first result, whose `verdict` shows what was recorded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createScenarioAudio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scenarioId: components["parameters"]["ScenarioId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audio location. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        url: string;
+                        expiresInSeconds: number;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            /** @description The scenario is not a voice scenario. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Progress computed from recorded attempts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Progress"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    analyzeMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "email" | "sms" | "url";
+                    content: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Assessment. The submitted content is not stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Analysis"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+}

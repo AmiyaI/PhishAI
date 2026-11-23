@@ -1,0 +1,113 @@
+// Landing page copy, kept in one place so a test can check it against the
+// copy rules in docs/design-rules.md (no hyphens, no exclamation marks, no
+// filler words, sentence case). Every claim here is a fact about the product.
+
+export const hero = {
+  headingLines: ['Spot phishing without', 'learning it the hard way'],
+  subheading:
+    'Practice on realistic emails, phone calls and login pages. Make the call, then see the exact red flags that gave each one away.',
+  cta: 'Try the demo',
+  reassurance: 'Free to try. No account needed.',
+}
+
+export const demo = {
+  heading: 'Phishing or legitimate?',
+  subheading: 'Make the call on five scenarios for each channel, written for training. Answers you give here are not saved.',
+}
+
+export const benefits = {
+  heading: 'Training that shows its work',
+  items: [
+    {
+      title: 'See exactly what gave it away',
+      body: 'Every answer comes back with the red flags marked inside the message and a plain explanation of why they matter.',
+    },
+    {
+      title: 'Practice where attacks happen',
+      body: 'Scams arrive by email, by phone and through fake sign in pages. You practice on all three, not only your inbox.',
+    },
+    {
+      title: 'Aimed at your blind spots',
+      body: 'Sign in and new scenarios target the warning signs you miss most, at a difficulty that follows your accuracy.',
+    },
+    {
+      title: 'Check a message before you click',
+      body: 'Paste a suspicious email, text or link and get a verdict with the evidence behind it. Nothing you paste is stored.',
+    },
+  ],
+} as const
+
+export const steps = {
+  heading: 'How it works',
+  items: [
+    {
+      title: 'Read the scenario',
+      body: 'An email, a phone call or a sign in page, built from the tricks real scams rely on.',
+    },
+    {
+      title: 'Make the call',
+      body: 'Decide whether it is phishing or legitimate. Take your time. There is no timer.',
+    },
+    {
+      title: 'Learn the tells',
+      body: 'See each red flag marked in place, with an explanation you can use on the next message.',
+    },
+  ],
+} as const
+
+export const tagline = ['Every scam leaves a trace.', 'Learn to see it before you click.']
+
+export const faq = {
+  heading: 'Questions, answered',
+  items: [
+    {
+      question: 'Is PhishAI free?',
+      answer:
+        'Yes. The demo needs no account and creating an account costs nothing. Each account has a daily limit on generated scenarios and message checks.',
+    },
+    {
+      question: 'Do I need an account to try it?',
+      answer:
+        'No. The demo on this page works without signing in. An account adds adaptive training, the message analyzer and a record of your progress.',
+    },
+    {
+      question: 'Are these real phishing messages?',
+      answer:
+        'No. Every scenario is written for training. The brands are invented and addresses use domains reserved for examples, so nothing in a scenario leads anywhere.',
+    },
+    {
+      question: 'Can I click the links in a scenario?',
+      answer:
+        'No. Links are shown as text so you can inspect them, and sign in pages are pictures of forms. Nothing can be opened or submitted.',
+    },
+    {
+      question: 'What happens to a message I paste into the analyzer?',
+      answer:
+        'It is checked and then discarded. PhishAI does not store or log what you paste, and it never opens a link you paste.',
+    },
+    {
+      question: 'How does adaptive training choose scenarios?',
+      answer:
+        'It counts the red flags you miss. New scenarios focus on those warning signs and get harder as your accuracy improves.',
+    },
+    {
+      question: 'Does PhishAI send emails or make calls?',
+      answer: 'No. It cannot send email, place calls or host pages. Everything happens on this site.',
+    },
+    {
+      question: 'What do you keep about me?',
+      answer:
+        'Your email address so you can sign in, and your training answers so your progress can be shown. The privacy page has the details.',
+    },
+  ],
+} as const
+
+export const finalCta = {
+  heading: 'Ready to test your instincts?',
+  body: 'Start with the demo. It takes a few minutes and needs no account.',
+  cta: hero.cta,
+}
+
+export const footer = {
+  blurb: 'A phishing awareness trainer for email, phone and the web.',
+}

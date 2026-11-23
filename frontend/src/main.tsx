@@ -1,0 +1,42 @@
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { createBrowserRouter } from 'react-router'
+import { RouterProvider } from 'react-router/dom'
+import { AppProviders } from './app/AppProviders.tsx'
+import { ConfigErrorScreen } from './app/ConfigErrorScreen.tsx'
+import { createQueryClient } from './app/queryClient.ts'
+import { routes } from './app/routes.tsx'
+import { ConfigError, parseEnv, type AppConfig } from './config/env.ts'
+import './styles/index.css'
+
+const container = document.getElementById('root')
+if (!container) throw new Error('index.html is missing the #root element.')
+const root = createRoot(container)
+
+let config: AppConfig | null = null
+try {
+  config = parseEnv(import.meta.env)
+} catch (error) {
+  if (!(error instanceof ConfigError)) throw error
+  // Fail closed: show what is misconfigured instead of running half configured.
+  console.error(error)
+  root.render(<ConfigErrorScreen message={error.message} />)
+}
+
+if (config) {
+  // Amplify is only downloaded when accounts are configured.
+  const auth = config.auth ? (await import('./auth/amplify.ts')).createAmplifyAuth(config.auth) : null
+  const router = createBrowserRouter(routes)
+  root.render(
+    <StrictMode>
+      <AppProviders
+        apiUrl={config.apiUrl}
+        siteUrl={config.siteUrl}
+        auth={auth}
+        queryClient={createQueryClient()}
+      >
+        <RouterProvider router={router} />
+      </AppProviders>
+    </StrictMode>,
+  )
+}

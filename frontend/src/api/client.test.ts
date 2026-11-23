@@ -1,0 +1,249 @@
+import { HttpResponse, http } from 'msw/http'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  API_URL,
+  QUOTA_RETRY_AFTER_SECONDS,
+  analysis,
+  demoScenarios,
+  emailScenario,
+  phishingResult,
+  progress,
+  scenarioAudio,
+} from '../test/fixtures.ts'
+import { TEST_ACCESS_TOKEN, gatewayError, problem, quotaExceeded, server } from '../test/server.ts'
+import { AuthError } from '../auth/errors.ts'
+import { ApiError, NetworkError, createApiClient } from './client.ts'
+
+function makeClient(overrides: Partial<Parameters<typeof createApiClient>[0]> = {}) {
+  return createApiClient({
+    baseUrl: API_URL,
+    getAccessToken: () => Promise.resolve(TEST_ACCESS_TOKEN),
+    onUnauthorized: vi.fn(),
+    ...overrides,
+  })
+}
+
+describe('public demo calls', () => {
+  it('lists demo scenarios for a channel without sending a token', async () => {
+    const getAccessToken = vi.fn(() => Promise.resolve(TEST_ACCESS_TOKEN))
+    let authHeader: string | null = 'unset'
+    server.use(
+      http.get(`${API_URL}/v1/demo/scenarios`, ({ request }) => {
+        authHeader = request.headers.get('Authorization')
+        return HttpResponse.json({ scenarios: demoScenarios('voice') })
+      }),
+    )
+    const scenarios = await makeClient({ getAccessToken }).listDemoScenarios('voice')
+    expect(scenarios).toHaveLength(5)
+    expect(authHeader).toBeNull()
+    expect(getAccessToken).not.toHaveBeenCalled()
+  })
+
+  it('submits a demo answer', async () => {
+    let body: unknown
+    server.use(
+      http.post(`${API_URL}/v1/demo/scenarios/:id/attempts`, async ({ request, params }) => {
+        body = await request.json()
+        expect(params['id']).toBe('demo-email-0001')
+        return HttpResponse.json(phishingResult)
+      }),
+    )
+    await expect(makeClient().submitDemoAttempt('demo-email-0001', 'phishing')).resolves.toEqual(phishingResult)
+    expect(body).toEqual({ verdict: 'phishing' })
+  })
+
+  it('refuses a scenario id that does not match the contract pattern', async () => {
+    await expect(makeClient().submitDemoAttempt('../me/progress', 'phishing')).rejects.toThrow(
+      'Scenario id does not match the API contract.',
+    )
+  })
+})
+
+describe('signed in calls', () => {
+  it('generates a scenario with the bearer token', async () => {
+    await expect(makeClient().generateScenario('email')).resolves.toEqual(emailScenario)
+  })
+
+  it('submits an attempt, reads progress, creates audio and analyzes a message', async () => {
+    const client = makeClient()
+    await expect(client.submitAttempt('demo-email-0001', 'legitimate')).resolves.toEqual(phishingResult)
+    await expect(client.getProgress()).resolves.toEqual(progress)
+    await expect(client.createScenarioAudio('gen-voice-0001')).resolves.toEqual(scenarioAudio)
+    await expect(client.analyzeMessage({ kind: 'email', content: 'Hello' })).resolves.toEqual(analysis)
+  })
+
+  it('creates scenario audio with POST and no body (createScenarioAudio)', async () => {
+    let seen: { method: string; body: string; auth: string | null } | null = null
+    server.use(
+      http.all(`${API_URL}/v1/scenarios/:id/audio`, async ({ request }) => {
+        seen = { method: request.method, body: await request.text(), auth: request.headers.get('Authorization') }
+        return HttpResponse.json(scenarioAudio)
+      }),
+    )
+    await makeClient().createScenarioAudio('gen-voice-0001')
+    expect(seen).toEqual({ method: 'POST', body: '', auth: `Bearer ${TEST_ACCESS_TOKEN}` })
+  })
+
+  it('fails without calling the API when there is no session', async () => {
+    const getAccessToken = () => Promise.reject(new Error('No session'))
+    const spy = vi.fn()
+    server.events.on('request:start', spy)
+    await expect(makeClient({ getAccessToken }).getProgress()).rejects.toThrow('No session')
+    server.events.removeAllListeners()
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('ends the session when the token cannot be read because the session is over', async () => {
+    const onUnauthorized = vi.fn()
+    const getAccessToken = () => Promise.reject(new AuthError('signed-out', 'Your session has ended. Sign in again.'))
+    const spy = vi.fn()
+    server.events.on('request:start', spy)
+    await expect(makeClient({ getAccessToken, onUnauthorized }).getProgress()).rejects.toMatchObject({ code: 'signed-out' })
+    server.events.removeAllListeners()
+    expect(spy).not.toHaveBeenCalled()
+    expect(onUnauthorized).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the session when the token cannot be read for a transient reason', async () => {
+    const onUnauthorized = vi.fn()
+    const getAccessToken = () => Promise.reject(new AuthError('network', 'Could not reach the sign in service.'))
+    await expect(makeClient({ getAccessToken, onUnauthorized }).getProgress()).rejects.toMatchObject({ code: 'network' })
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('reports a gateway 401 to onUnauthorized and keeps its message', async () => {
+    const onUnauthorized = vi.fn()
+    server.use(http.get(`${API_URL}/v1/me/progress`, () => gatewayError(401, 'Unauthorized')))
+    const error = (await makeClient({ onUnauthorized }).getProgress().catch((e: unknown) => e)) as ApiError
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(401)
+    expect(error.problem).toBeNull()
+    expect(error.code).toBeNull()
+    expect(error.gateway).toEqual({ message: 'Unauthorized' })
+    expect(onUnauthorized).toHaveBeenCalledOnce()
+  })
+
+  it('also treats an application 401 (unauthenticated problem) as an ended session', async () => {
+    const onUnauthorized = vi.fn()
+    server.use(http.get(`${API_URL}/v1/me/progress`, () => problem(401, 'unauthenticated')))
+    const error = (await makeClient({ onUnauthorized }).getProgress().catch((e: unknown) => e)) as ApiError
+    expect(error.code).toBe('unauthenticated')
+    expect(onUnauthorized).toHaveBeenCalledOnce()
+  })
+})
+
+describe('errors', () => {
+  it('parses RFC 9457 problem details with their code', async () => {
+    server.use(
+      http.post(`${API_URL}/v1/scenarios`, () =>
+        problem(422, 'content_blocked', { detail: 'The request was blocked.', requestId: 'req-7f3a' }),
+      ),
+    )
+    const error = (await makeClient().generateScenario('web').catch((e: unknown) => e)) as ApiError
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(422)
+    expect(error.code).toBe('content_blocked')
+    expect(error.problem).toEqual({
+      type: 'urn:phishai:problem:content_blocked',
+      title: 'Content blocked',
+      status: 422,
+      code: 'content_blocked',
+      detail: 'The request was blocked.',
+      requestId: 'req-7f3a',
+    })
+    expect(error.requestId).toBe('req-7f3a')
+    expect(error.retryAfterSeconds).toBeNull()
+  })
+
+  it('reads Retry-After on quota_exceeded', async () => {
+    server.use(http.post(`${API_URL}/v1/analyses`, () => quotaExceeded('req-q')))
+    const error = (await makeClient()
+      .analyzeMessage({ kind: 'sms', content: 'Hi' })
+      .catch((e: unknown) => e)) as ApiError
+    expect(error.status).toBe(429)
+    expect(error.code).toBe('quota_exceeded')
+    expect(error.retryAfterSeconds).toBe(QUOTA_RETRY_AFTER_SECONDS)
+    expect(error.receivedAt).toBeInstanceOf(Date)
+  })
+
+  it.each([
+    ['missing', undefined],
+    ['zero', '0'],
+    ['negative', '-5'],
+    ['fractional', '1.5'],
+    ['an HTTP date', 'Wed, 21 Oct 2026 07:28:00 GMT'],
+  ])('leaves retryAfterSeconds null when Retry-After is %s', async (_, header) => {
+    server.use(
+      http.post(`${API_URL}/v1/analyses`, () =>
+        problem(429, 'quota_exceeded', {}, header === undefined ? {} : { 'Retry-After': header }),
+      ),
+    )
+    const error = (await makeClient()
+      .analyzeMessage({ kind: 'sms', content: 'Hi' })
+      .catch((e: unknown) => e)) as ApiError
+    expect(error.code).toBe('quota_exceeded')
+    expect(error.retryAfterSeconds).toBeNull()
+  })
+
+  it('treats a gateway 429 as throttling, not as the daily quota', async () => {
+    server.use(http.post(`${API_URL}/v1/scenarios`, () => gatewayError(429, 'Too Many Requests')))
+    const error = (await makeClient().generateScenario('email').catch((e: unknown) => e)) as ApiError
+    expect(error.status).toBe(429)
+    expect(error.code).toBeNull()
+    expect(error.gateway).toEqual({ message: 'Too Many Requests' })
+    expect(error.retryAfterSeconds).toBeNull()
+  })
+
+  it.each([
+    ['an unknown code', { type: 'urn:phishai:problem:teapot', title: 'Teapot', status: 418, code: 'teapot' }],
+    ['no code', { type: 'about:blank', title: 'Bad', status: 418 }],
+    ['a type that does not match the code', { type: 'about:blank', title: 'Bad', status: 418, code: 'conflict' }],
+    ['a status that differs from the response', { type: 'urn:phishai:problem:conflict', title: 'Bad', status: 409, code: 'conflict' }],
+  ])('does not trust a problem body with %s', async (_, body) => {
+    server.use(
+      http.get(`${API_URL}/v1/me/progress`, () =>
+        HttpResponse.json(body, { status: 418, headers: { 'Content-Type': 'application/problem+json' } }),
+      ),
+    )
+    const error = (await makeClient().getProgress().catch((e: unknown) => e)) as ApiError
+    expect(error.status).toBe(418)
+    expect(error.problem).toBeNull()
+    expect(error.code).toBeNull()
+  })
+
+  it('keeps the status when the error body is not a problem document', async () => {
+    server.use(http.post(`${API_URL}/v1/analyses`, () => new HttpResponse('Bad gateway', { status: 502 })))
+    const error = (await makeClient()
+      .analyzeMessage({ kind: 'url', content: 'https://example.com' })
+      .catch((e: unknown) => e)) as ApiError
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(502)
+    expect(error.problem).toBeNull()
+  })
+
+  it('rejects a success response that is not JSON', async () => {
+    server.use(http.get(`${API_URL}/v1/me/progress`, () => new HttpResponse('<html></html>', { status: 200 })))
+    const error = (await makeClient().getProgress().catch((e: unknown) => e)) as ApiError
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.message).toBe('The API returned a response that is not JSON.')
+  })
+
+  it('wraps network failures in a NetworkError', async () => {
+    server.use(http.get(`${API_URL}/v1/demo/scenarios`, () => HttpResponse.error()))
+    await expect(makeClient().listDemoScenarios('email')).rejects.toBeInstanceOf(NetworkError)
+  })
+
+  it('times out slow requests', async () => {
+    server.use(
+      http.get(`${API_URL}/v1/demo/scenarios`, async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        return HttpResponse.json({ scenarios: [] })
+      }),
+    )
+    const error = await makeClient({ timeoutMs: 20 })
+      .listDemoScenarios('email')
+      .catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(NetworkError)
+    expect((error as NetworkError).message).toBe('The request timed out.')
+  })
+})
