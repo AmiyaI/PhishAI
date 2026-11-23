@@ -4,6 +4,7 @@ from phishai.domain.analysis import AnalysisIndicator, Level, MessageKind
 from phishai.domain.analyzer.checks import run_checks
 from phishai.domain.analyzer.headers import parse_email_headers
 from phishai.domain.analyzer.links import compare_link_text
+from phishai.domain.analyzer.urls import extract_urls
 from phishai.domain.models import IndicatorCategory
 
 HEADERS = """\
@@ -181,3 +182,11 @@ def test_a_bare_pasted_url_is_checked() -> None:
 
 def test_clean_message_has_no_findings() -> None:
     assert run_checks(MessageKind.SMS, "Lunch at noon? https://cafe.example/menu").findings == ()
+
+
+def test_a_markdown_label_and_its_target_are_two_urls() -> None:
+    text = "[https://www.paypal.com/signin](https://paypal-secure-login.example/x)"
+    assert extract_urls(text) == [
+        "https://www.paypal.com/signin",
+        "https://paypal-secure-login.example/x",
+    ]

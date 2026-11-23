@@ -58,7 +58,9 @@ _LEGACY_TLDS = frozenset({"com", "net", "org", "edu", "gov", "mil", "int", "info
 RESERVED_TLDS = frozenset({"example", "test", "invalid", "localhost"})
 _CCTLD_LENGTH = 2
 
-_URL = re.compile(r"(?:\b(?:https?|ftp)://|\bwww\.)[^\s<>\"'`]+", re.IGNORECASE)
+# A URL ends at whitespace, quotes and angle brackets, and before "](", where a Markdown
+# link's label ends and its target begins: [https://bank.example](https://evil.test).
+_URL = re.compile(r"(?:\b(?:https?|ftp)://|\bwww\.)(?:(?!\]\()[^\s<>\"'`])+", re.IGNORECASE)
 _TRAILING = ".,;:!?)]}'\""
 _SCHEME = re.compile(r"^([a-z][a-z0-9+.-]*):", re.IGNORECASE)
 # Schemes the URL Standard calls special: in them a backslash is a path separator, exactly
@@ -95,6 +97,7 @@ class UrlReport(DomainModel):
     registrable_domain: str | None = None
     tld: str | None = None
     port: int | None = None
+    path_and_query: str = ""  # everything after the host and port, as written
     uses_https: bool = False
     userinfo_present: bool = False
     userinfo: str | None = None
@@ -333,8 +336,10 @@ def _read_host(text: str) -> _Host:
     )
 
 
-def _authority(candidate: str) -> tuple[str | None, str, bool]:
-    """(scheme, authority, backslash) the way a browser splits them.
+def _authority(candidate: str) -> tuple[str | None, str, bool, str]:
+    """(scheme, authority, backslash, rest) the way a browser splits them.
+
+    The rest is what follows the authority: path, query and fragment, as written.
 
     A scheme is read only when it is a special one or is followed by "//"; otherwise the
     text is a bare host and path ("bank-login.example/verify", "localhost:8080").
@@ -350,7 +355,8 @@ def _authority(candidate: str) -> tuple[str | None, str, bool]:
         rest = candidate.removeprefix("//")
     end = _AUTHORITY_END.search(rest) if special else re.search(r"[/?#]", rest)
     authority = rest[: end.start()] if end else rest
-    return scheme, authority, special and "\\" in candidate
+    after = rest[end.start() :] if end else ""
+    return scheme, authority, special and "\\" in candidate, after
 
 
 def parse_url(url: str) -> UrlReport:
@@ -366,7 +372,7 @@ def parse_url(url: str) -> UrlReport:
     if len(candidate) > MAX_URL_LENGTH:
         return _invalid(url, "too long")
     hidden = any(_is_hidden(ch) for ch in candidate)
-    scheme, authority, backslash = _authority(candidate.translate(_TAB_OR_NEWLINE))
+    scheme, authority, backslash, after = _authority(candidate.translate(_TAB_OR_NEWLINE))
     try:
         userinfo, host_text, port_text = _split_authority(authority)
         port = _port(port_text)
@@ -389,6 +395,7 @@ def parse_url(url: str) -> UrlReport:
         url=candidate,
         valid=True,
         scheme=scheme,
+        path_and_query=after,
         host=host.ascii,
         unicode_host=host.unicode,
         registrable_domain=registrable,

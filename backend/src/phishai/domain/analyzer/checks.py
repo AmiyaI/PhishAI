@@ -1,21 +1,23 @@
 """Deterministic checks over a pasted message. Every check runs on every message.
 
-The checks are pure string parsing (`urls`, `links`, `headers`): nothing is fetched or
-resolved, so pasted content cannot cause outbound requests. Their facts are given to the
-model to explain, and their findings set the verdict floor (`apply_verdict_floor`).
+The checks are pure string parsing (`urls`, `links`, `headers`, `evidence`): nothing is
+fetched or resolved, so pasted content cannot cause outbound requests. Their facts are
+given to the model to explain, and their findings set the verdict floor
+(`apply_verdict_floor`). The positive facts in `evidence` only inform the model; why they
+never lower a verdict is in that module's docstring.
 """
 
 from collections.abc import Iterator
 
 from phishai.domain.analysis import AnalysisIndicator, Level, MessageKind
-from phishai.domain.analyzer.headers import HeaderReport, parse_email_headers
+from phishai.domain.analyzer.evidence import Evidence, carried_url, collect_evidence
+from phishai.domain.analyzer.headers import FAILED_RESULTS, HeaderReport, parse_email_headers
 from phishai.domain.analyzer.links import LinkReport, compare_link_text
 from phishai.domain.analyzer.urls import MAX_URL_LENGTH, UrlReport, extract_urls, parse_url
 from phishai.domain.models import DomainModel, IndicatorCategory
 
 _I = IndicatorCategory
 _SEVERITY_ORDER = (Level.LOW, Level.MEDIUM, Level.HIGH)
-_FAILED_AUTH = frozenset({"fail", "softfail", "permerror"})
 
 
 class CheckReport(DomainModel):
@@ -24,6 +26,7 @@ class CheckReport(DomainModel):
     urls: tuple[UrlReport, ...]
     links: tuple[LinkReport, ...]
     headers: HeaderReport
+    evidence: Evidence
     findings: tuple[AnalysisIndicator, ...]
 
 
@@ -64,16 +67,29 @@ def _header_findings(headers: HeaderReport) -> Iterator[AnalysisIndicator]:
         return
     if headers.display_name_address_mismatch:
         yield from _finding(_I.SENDER_MISMATCH, headers.from_display_name, Level.HIGH)
-    if headers.dmarc in _FAILED_AUTH:
+    if headers.multiple_from:
+        yield from _finding(_I.SENDER_MISMATCH, "more than one From header", Level.MEDIUM)
+    if headers.dmarc in FAILED_RESULTS:
         yield from _finding(_I.SENDER_MISMATCH, f"dmarc={headers.dmarc}", Level.HIGH)
-    if headers.spf in _FAILED_AUTH:
+    for domain in headers.misaligned_dmarc_domains:  # written for another sender: forged
+        yield from _finding(_I.SENDER_MISMATCH, f"header.from={domain}", Level.HIGH)
+    if headers.spf in FAILED_RESULTS:
         yield from _finding(_I.SENDER_MISMATCH, f"spf={headers.spf}", Level.MEDIUM)
-    if headers.dkim in _FAILED_AUTH:
+    if headers.dkim in FAILED_RESULTS:
         yield from _finding(_I.SENDER_MISMATCH, f"dkim={headers.dkim}", Level.MEDIUM)
     if headers.reply_to_mismatch:
         yield from _finding(_I.SENDER_MISMATCH, headers.reply_to_address, Level.MEDIUM)
     if headers.return_path_mismatch:  # common for bulk senders, so weak on its own
         yield from _finding(_I.SENDER_MISMATCH, headers.return_path_address, Level.LOW)
+
+
+def _evidence_findings(evidence: Evidence) -> Iterator[AnalysisIndicator]:
+    """A company's brand inside a domain it does not own, in a link or a sender address."""
+    for link in evidence.links:
+        if link.brand_imitated:
+            yield from _finding(_I.LOOKALIKE_DOMAIN, link.url, Level.MEDIUM)
+    for imitating in evidence.imitating_addresses:
+        yield from _finding(_I.LOOKALIKE_DOMAIN, imitating.address, Level.MEDIUM)
 
 
 def _strongest(findings: Iterator[AnalysisIndicator]) -> tuple[AnalysisIndicator, ...]:
@@ -103,12 +119,24 @@ def run_checks(kind: MessageKind, content: str) -> CheckReport:
     urls = tuple(parse_url(u) for u in _urls(kind, content))
     links = tuple(compare_link_text(content))
     headers = parse_email_headers(content)
+    evidence = collect_evidence(urls, links, headers)
 
     def all_findings() -> Iterator[AnalysisIndicator]:
         for url in urls:
             yield from _url_findings(url)
+            # A redirect leads where the URL it carries leads, so that URL is checked too.
+            carried = carried_url(url) if url.valid else None
+            if carried is not None:
+                yield from _url_findings(parse_url(carried))
         for link in links:
             yield from _link_findings(link)
         yield from _header_findings(headers)
+        yield from _evidence_findings(evidence)
 
-    return CheckReport(urls=urls, links=links, headers=headers, findings=_strongest(all_findings()))
+    return CheckReport(
+        urls=urls,
+        links=links,
+        headers=headers,
+        evidence=evidence,
+        findings=_strongest(all_findings()),
+    )

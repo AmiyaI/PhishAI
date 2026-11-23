@@ -2,6 +2,7 @@
 
 import re
 from email import policy
+from email.message import Message
 from email.parser import HeaderParser
 from email.utils import getaddresses
 
@@ -9,22 +10,38 @@ from phishai.domain.analyzer.urls import registrable_domain
 from phishai.domain.models import DomainModel
 
 _AUTH_RESULT = re.compile(r"\b(spf|dkim|dmarc)\s*=\s*([a-z]+)", re.IGNORECASE)
+# The domain DMARC was evaluated for (RFC 8601 "header.from"), within the dmarc result.
+_DMARC_DOMAIN = re.compile(r"\bdmarc\s*=\s*[a-z]+\b[^;]*?\bheader\.from\s*=\s*([^\s;()]+)", re.I)
 _ADDRESS_IN_TEXT = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _SENDER_HEADERS = ("From", "Reply-To", "Return-Path", "Authentication-Results")
+FAILED_RESULTS = frozenset({"fail", "softfail", "permerror"})
 
 
 class HeaderReport(DomainModel):
     headers_found: bool
     from_display_name: str | None = None
     from_address: str | None = None
+    # Every From address, in order. Alignment is checked against each, so a From added
+    # above or below the real one cannot hide a mismatch.
+    from_addresses: tuple[str, ...] = ()
     reply_to_address: str | None = None
     return_path_address: str | None = None
     reply_to_mismatch: bool = False
     return_path_mismatch: bool = False
     display_name_address_mismatch: bool = False
+    # A message has exactly one From header (RFC 5322); more means added or pasted text.
+    multiple_from: bool = False
+    # The worst result each method has in any Authentication-Results header: a failure
+    # anywhere is reported, so a pass written above or below it cannot hide it.
     spf: str | None = None
     dkim: str | None = None
     dmarc: str | None = None
+    # The domain a DMARC result was evaluated for (header.from). DMARC is always evaluated
+    # for the From domain, so a result naming another one was not written for this From.
+    dmarc_domain: str | None = None
+    misaligned_dmarc_domains: tuple[str, ...] = ()
+    # Some method has different results in different Authentication-Results headers.
+    results_disagree: bool = False
 
 
 def _first_address(value: str | None) -> tuple[str | None, str | None]:
@@ -40,8 +57,25 @@ def _domain(address: str) -> str | None:
     return registrable_domain(address.rpartition("@")[2])
 
 
-def _misaligned(address: str | None, sender: str | None) -> bool:
-    return address is not None and sender is not None and _domain(address) != _domain(sender)
+def _misaligned(address: str | None, senders: list[str]) -> bool:
+    """True when the address's domain differs from any From address's domain."""
+    return address is not None and any(_domain(address) != _domain(s) for s in senders)
+
+
+def _from_headers(message: Message) -> tuple[str | None, list[str], list[str]]:
+    """(first display name, every From address, every display name)."""
+    names: list[str] = []
+    addresses: list[str] = []
+    for value in message.get_all("From") or []:
+        name, address = _first_address(str(value))
+        names += [name] if name else []
+        addresses += [address] if address else []
+    first_name, _ = _first_address(message.get("From"))
+    return first_name, addresses, names
+
+
+def _worse(current: str | None, result: str) -> bool:
+    return current is None or (result in FAILED_RESULTS and current not in FAILED_RESULTS)
 
 
 def parse_email_headers(content: str) -> HeaderReport:
@@ -50,15 +84,27 @@ def parse_email_headers(content: str) -> HeaderReport:
     if not any(message.get(h) is not None for h in _SENDER_HEADERS):
         return HeaderReport(headers_found=False)
 
-    display_name, sender = _first_address(message.get("From"))
+    display_name, senders, names = _from_headers(message)
+    sender = senders[0] if senders else None
     _, reply_to = _first_address(message.get("Reply-To"))
     _, return_path = _first_address(message.get("Return-Path"))
-    named = [a.lower() for a in _ADDRESS_IN_TEXT.findall(display_name or "")]
+    named = [a.lower() for n in names for a in _ADDRESS_IN_TEXT.findall(n)]
 
     results: dict[str, str] = {}
-    for header in message.get_all("Authentication-Results") or []:
-        for method, result in _AUTH_RESULT.findall(str(header)):
-            results.setdefault(method.lower(), result.lower())
+    seen: dict[str, set[str]] = {}
+    dmarc_domains: list[str] = []
+    dmarc_domain: str | None = None
+    for header in map(str, message.get_all("Authentication-Results") or []):
+        evaluated = _DMARC_DOMAIN.search(header)
+        domain = evaluated.group(1).lower().rstrip(".") if evaluated else None
+        dmarc_domains += [domain] if domain else []
+        for name, value in _AUTH_RESULT.findall(header):
+            method, result = name.lower(), value.lower()
+            seen.setdefault(method, set()).add(result)
+            if _worse(results.get(method), result):
+                results[method] = result
+                if method == "dmarc":
+                    dmarc_domain = domain
 
     return HeaderReport(
         headers_found=True,
@@ -66,10 +112,21 @@ def parse_email_headers(content: str) -> HeaderReport:
         from_address=sender,
         reply_to_address=reply_to,
         return_path_address=return_path,
-        reply_to_mismatch=_misaligned(reply_to, sender),
-        return_path_mismatch=_misaligned(return_path, sender),
-        display_name_address_mismatch=any(a != sender for a in named),
+        from_addresses=tuple(senders),
+        reply_to_mismatch=_misaligned(reply_to, senders),
+        return_path_mismatch=_misaligned(return_path, senders),
+        display_name_address_mismatch=any(a not in senders for a in named),
+        multiple_from=len(message.get_all("From") or []) > 1,
         spf=results.get("spf"),
         dkim=results.get("dkim"),
         dmarc=results.get("dmarc"),
+        dmarc_domain=dmarc_domain,
+        misaligned_dmarc_domains=tuple(
+            dict.fromkeys(
+                d
+                for d in dmarc_domains
+                if any(_domain(f) != registrable_domain(d) for f in senders)
+            )
+        ),
+        results_disagree=any(len(values) > 1 for values in seen.values()),
     )
