@@ -263,6 +263,19 @@ export interface components {
             code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable";
             detail?: string;
             requestId?: string;
+            /** @description Present exactly when `code` is `quota_exceeded`: which daily limit refused the call. Nothing was counted. */
+            quota?: {
+                /**
+                 * @description `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free).
+                 * @enum {string}
+                 */
+                kind: "model" | "audio";
+                /**
+                 * @description `user`: this account used its own limit. `global`: all accounts together used the shared limit, whatever this account used.
+                 * @enum {string}
+                 */
+                scope: "user" | "global";
+            };
         };
         GatewayError: {
             message: string;
@@ -288,7 +301,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Either the daily quota is used up (problem details with code `quota_exceeded` and a `Retry-After` header) or API Gateway throttled the request (`GatewayError`). */
+        /** @description Either a daily quota is used up (problem details with code `quota_exceeded`, a `quota` member saying which limit refused the call, and a `Retry-After` header) or API Gateway throttled the request (`GatewayError`). */
         TooManyRequests: {
             headers: {
                 /** @description Seconds until the quota resets. Present for `quota_exceeded`. */

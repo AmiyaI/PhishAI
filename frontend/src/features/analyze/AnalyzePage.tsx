@@ -33,8 +33,11 @@ const PLACEHOLDERS: Record<AnalysisKind, string> = {
 }
 
 const ERRORS: ErrorCopy = {
+  quota: {
+    user: 'You have used today’s AI requests, which checking messages shares with generating scenarios.',
+    global: 'PhishAI has reached today’s limit for everyone.',
+  },
   code: {
-    quota_exceeded: 'You have used today’s message checks.',
     content_blocked: 'The safety filter would not process this message. Paste only the message itself and try again.',
     upstream_error: 'The model could not assess this message. Try again.',
   },

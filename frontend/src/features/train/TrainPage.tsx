@@ -13,7 +13,7 @@ import { queryKeys } from '../../api/queryKeys.ts'
 import { useApi } from '../../api/useApi.ts'
 import { useSignedInUser } from '../../auth/useAuth.ts'
 import { describeError, isQuotaExceeded, quotaResetMessage, type ErrorCopy } from '../../api/errorMessage.ts'
-import type { AttemptResult, Scenario, ScenarioAudio, ScenarioType, Verdict } from '../../api/types.ts'
+import type { AttemptResult, QuotaScope, Scenario, ScenarioAudio, ScenarioType, Verdict } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { SegmentedRadio, type SegmentOption } from '../../components/SegmentedRadio.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
@@ -43,8 +43,12 @@ const GRADE_ERRORS: ErrorCopy = {
 }
 
 const AUDIO_ERRORS: ErrorCopy = {
+  quota: {
+    user: 'You have used today’s call audio. Read the transcript instead.',
+    global: 'Call audio has reached today’s limit for everyone. Read the transcript instead.',
+  },
   code: {
-    quota_exceeded: 'You have used today’s call audio. Read the transcript instead.',
+    quota_exceeded: 'Call audio has reached its daily limit. Read the transcript instead.',
     upstream_error: 'The call audio could not be made this time. Read the transcript, or try again.',
   },
   status: {
@@ -54,16 +58,29 @@ const AUDIO_ERRORS: ErrorCopy = {
   fallback: 'The call audio did not load. Try again.',
 }
 
-function QuotaReached({ reset }: { reset: string | null }) {
+/** Whose limit stopped generation (the problem's quota.scope), or neither when the response did not say. */
+const QUOTA_REACHED: Record<QuotaScope | 'unknown', { heading: string; reason: string }> = {
+  user: {
+    heading: 'You have reached today’s limit',
+    reason: 'Your account gets a set number of AI requests a day, shared by generating scenarios and checking messages.',
+  },
+  global: {
+    heading: 'PhishAI has reached today’s limit',
+    reason: 'All accounts share one daily allowance of AI requests, and it is used up for today.',
+  },
+  unknown: { heading: 'Today’s limit is reached', reason: 'No more scenarios can be generated today.' },
+}
+
+function QuotaReached({ scope, reset }: { scope: QuotaScope | null; reset: string | null }) {
+  const { heading, reason } = QUOTA_REACHED[scope ?? 'unknown']
   return (
     <section aria-labelledby="quota-heading" className="enter flex flex-col items-start gap-4 rounded-2xl bg-surface p-6 sm:p-8">
       <HourglassMediumIcon aria-hidden size={32} weight="duotone" className="text-warning" />
       <h2 id="quota-heading" className="heading-5">
-        You have reached today’s limit
+        {heading}
       </h2>
       <p className="body-3 text-ink-muted">
-        Each account gets a set number of generated scenarios a day. {reset ?? 'Try again later.'} Your progress so far
-        is saved.
+        {reason} {reset ?? 'Try again later.'} Your progress so far is saved.
       </p>
       <div className="flex flex-wrap gap-3">
         <Link to="/app/progress" className="btn btn-primary">
@@ -206,7 +223,7 @@ export function TrainPage() {
       {generate.isPending ? (
         <ScenarioSkeleton label="Writing your scenario" />
       ) : generate.isError && isQuotaExceeded(generate.error) ? (
-        <QuotaReached reset={quotaResetMessage(generate.error)} />
+        <QuotaReached scope={generate.error.quota?.scope ?? null} reset={quotaResetMessage(generate.error)} />
       ) : generate.isError ? (
         <ErrorMessage
           error={describeError(generate.error, GENERATE_ERRORS)}

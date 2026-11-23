@@ -166,9 +166,17 @@ const PROBLEM_TITLES: Record<ProblemCode, string> = {
   service_unavailable: 'Service Unavailable',
 }
 
-/** An RFC 9457 body exactly as the backend writes it. */
-export function problemBody(status: number, code: ProblemCode, extra: Pick<Partial<Problem>, 'detail' | 'requestId'> = {}): Problem {
-  return { type: problemType(code), title: PROBLEM_TITLES[code], status, code, ...extra }
+/** The limit a quota refusal names when a test does not say: the learner's own model calls. */
+export const DEFAULT_QUOTA: NonNullable<Problem['quota']> = { kind: 'model', scope: 'user' }
+
+/** An RFC 9457 body exactly as the backend writes it: quota_exceeded always names its limit. */
+export function problemBody(
+  status: number,
+  code: ProblemCode,
+  extra: Pick<Partial<Problem>, 'detail' | 'requestId' | 'quota'> = {},
+): Problem {
+  const quota = code === 'quota_exceeded' ? { quota: DEFAULT_QUOTA } : {}
+  return { type: problemType(code), title: PROBLEM_TITLES[code], status, code, ...quota, ...extra }
 }
 
 /** A body API Gateway writes itself (401 from the authorizer, 429 throttling, 5xx integration failures). */

@@ -2,7 +2,7 @@
 
 One AWS Lambda function (Python 3.14, arm64) behind an API Gateway HTTP API.
 It implements every operation in [`api/openapi.yaml`](../api/openapi.yaml)
-(contract version 1.2.0); the design is in
+(contract version 1.3.0); the design is in
 [`docs/architecture.md`](../docs/architecture.md).
 
 Handler: `phishai.handler.lambda_handler`
@@ -170,7 +170,8 @@ it; the Terraform tests check the stack against the same file.
   allowance or push the global counter past its limit, and a learner under
   their own limit is still refused once the global limit is reached. The answer
   is 429 `quota_exceeded` with `Retry-After` set to the seconds until the UTC
-  day rolls over. A transaction cancelled only by contention (another one in
+  day rolls over, and a `quota` member naming the limit that refused it
+  (`kind` `model` or `audio`, `scope` `user` or `global`). A transaction cancelled only by contention (another one in
   flight on the same counter, or throttling while the table scales) is retried
   a few times with jittered backoff; contention that outlasts the retries, or a
   transaction throttled past the SDK's own retries, is a 503
@@ -222,10 +223,13 @@ it; the Terraform tests check the stack against the same file.
   the client asks for a new one on a 403. Polly throttling,
   service failure or refusing the text is a 502. Two concurrent first requests
   for the same scenario may both synthesize; both are counted.
-- **Timeouts**: the Bedrock and Polly clients make one attempt plus at most one
-  retry (`total_max_attempts` 2) with a 2 second connect and 10 second read
-  timeout, so their worst case including backoff is 25 seconds inside the 29
-  second function timeout. Throttling, transient faults, timeouts and dropped
+- **Timeouts**: the Bedrock and Polly clients make exactly one attempt
+  (`total_max_attempts` 1) with a 2 second connect and 22 second read timeout,
+  24 seconds inside the 29 second function timeout. They are never retried by
+  the SDK: Converse and SynthesizeSpeech are not idempotent and are billed once
+  the service has processed the request, even if the answer times out, so a
+  retry would pay twice for one counted call and double the spend ceiling the
+  global quotas set. Throttling, transient faults, timeouts and dropped
   connections are a 502; access or validation errors are a 500 and are logged.
   The first request for a new structured output schema can take Bedrock much
   longer while it compiles the grammar (cached for 24 hours); such a request

@@ -8,6 +8,7 @@ import {
   demoScenarios,
   emailScenario,
   phishingResult,
+  problemBody,
   progress,
   scenarioAudio,
 } from '../test/fixtures.ts'
@@ -165,6 +166,37 @@ describe('errors', () => {
     expect(error.code).toBe('quota_exceeded')
     expect(error.retryAfterSeconds).toBe(QUOTA_RETRY_AFTER_SECONDS)
     expect(error.receivedAt).toBeInstanceOf(Date)
+    expect(error.quota).toEqual({ kind: 'model', scope: 'user' })
+  })
+
+  it('reads which limit refused the call', async () => {
+    server.use(http.post(`${API_URL}/v1/analyses`, () => quotaExceeded('req-q', { kind: 'model', scope: 'global' })))
+    const error = (await makeClient()
+      .analyzeMessage({ kind: 'sms', content: 'Hi' })
+      .catch((e: unknown) => e)) as ApiError
+    expect(error.quota).toEqual({ kind: 'model', scope: 'global' })
+    expect(error.problem?.quota).toEqual({ kind: 'model', scope: 'global' })
+  })
+
+  it.each([
+    ['an unknown scope', { kind: 'model', scope: 'team' }],
+    ['an unknown kind', { kind: 'video', scope: 'user' }],
+    ['a missing scope', { kind: 'model' }],
+    ['not an object', 'user'],
+  ])('does not trust a problem whose quota has %s', async (_, quota) => {
+    server.use(
+      http.post(`${API_URL}/v1/analyses`, () =>
+        HttpResponse.json(
+          { ...problemBody(429, 'quota_exceeded'), quota },
+          { status: 429, headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '60' } },
+        ),
+      ),
+    )
+    const error = (await makeClient()
+      .analyzeMessage({ kind: 'sms', content: 'Hi' })
+      .catch((e: unknown) => e)) as ApiError
+    expect(error.problem).toBeNull()
+    expect(error.quota).toBeNull()
   })
 
   it('reads Retry-After on service_unavailable', async () => {

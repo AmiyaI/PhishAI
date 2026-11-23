@@ -99,8 +99,20 @@ describe('message analyzer', () => {
     await userEvent.type(await screen.findByLabelText('Message or link'), 'Hello')
     await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('You have used today’s message checks. It resets in 3 hours and 12 minutes, at')
+    expect(alert).toHaveTextContent(
+      'You have used today’s AI requests, which checking messages shares with generating scenarios. It resets in 3 hours and 12 minutes, at',
+    )
     expect(alert).toHaveTextContent('Reference req-q2.')
+  })
+
+  it('says when the shared limit for everyone is reached', async () => {
+    server.use(http.post(`${API_URL}/v1/analyses`, () => quotaExceeded('req-q4', { kind: 'model', scope: 'global' })))
+    openAnalyze()
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'Hello')
+    await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'PhishAI has reached today’s limit for everyone. It resets in 3 hours and 12 minutes, at',
+    )
   })
 
   it('explains a message the safety filter blocked (422)', async () => {

@@ -1,8 +1,8 @@
 // A small fetch client whose paths, parameters, bodies and responses are all
 // typed from the generated contract in ./schema.d.ts.
 import type { paths } from './schema.d.ts'
-import type { AnalysisRequest, GatewayError, Problem, ProblemCode, ScenarioType, Verdict } from './types.ts'
-import { isProblemCode, problemType } from './types.ts'
+import type { AnalysisRequest, GatewayError, Problem, ProblemCode, ProblemQuota, ScenarioType, Verdict } from './types.ts'
+import { isProblemCode, isQuotaKind, isQuotaScope, problemType } from './types.ts'
 import { isSessionEnded } from '../auth/errors.ts'
 
 type Method = 'get' | 'post'
@@ -67,6 +67,11 @@ export class ApiError extends Error {
   get requestId(): string | undefined {
     return this.problem?.requestId
   }
+
+  /** Which daily limit refused the call, on `quota_exceeded`. */
+  get quota(): ProblemQuota | null {
+    return this.problem?.quota ?? null
+  }
 }
 
 export class NetworkError extends Error {
@@ -90,14 +95,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
+function asQuota(value: unknown): ProblemQuota | null {
+  if (!isRecord(value)) return null
+  const { kind, scope } = value
+  return isQuotaKind(kind) && isQuotaScope(scope) ? { kind, scope } : null
+}
+
 /** A problem document as the contract defines it; anything else is not trusted as one. */
 function asProblem(value: unknown, status: number): Problem | null {
   if (!isRecord(value)) return null
-  const { type, title, status: bodyStatus, code, detail, requestId } = value
+  const { type, title, status: bodyStatus, code, detail, requestId, quota: rawQuota } = value
   if (!isProblemCode(code) || type !== problemType(code)) return null
   if (typeof title !== 'string' || bodyStatus !== status) return null
   if (detail !== undefined && typeof detail !== 'string') return null
   if (requestId !== undefined && typeof requestId !== 'string') return null
+  const quota = rawQuota === undefined ? undefined : asQuota(rawQuota)
+  if (quota === null) return null
   return {
     type,
     title,
@@ -105,6 +118,7 @@ function asProblem(value: unknown, status: number): Problem | null {
     code,
     ...(detail === undefined ? {} : { detail }),
     ...(requestId === undefined ? {} : { requestId }),
+    ...(quota === undefined ? {} : { quota }),
   }
 }
 

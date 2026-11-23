@@ -1,7 +1,7 @@
 import { AuthError } from '../auth/errors.ts'
 import { ApiError, NetworkError } from './client.ts'
 import { describeReset, describeWait } from './resetTime.ts'
-import type { ProblemCode } from './types.ts'
+import type { ProblemCode, QuotaScope } from './types.ts'
 
 /**
  * What to say for a failed call. A problem `code` is the most specific signal,
@@ -12,6 +12,12 @@ export type ErrorCopy = {
   fallback: string
   code?: Partial<Record<ProblemCode, string>>
   status?: Partial<Record<number, string>>
+  /**
+   * A refused paid call, by whose limit refused it (the problem's quota.scope):
+   * the learner's own, or the one all accounts share. Wins over
+   * code.quota_exceeded, which is only used when the response did not say.
+   */
+  quota?: Record<QuotaScope, string>
 }
 
 export type ErrorDescription = { message: string; reference: string | null }
@@ -23,6 +29,12 @@ const SHARED_CODE_COPY: Partial<Record<ProblemCode, string>> = {
   upstream_error: 'The AI service did not answer properly. Try again in a moment.',
   // Nothing was saved or counted, so trying again is safe; the wait is appended.
   service_unavailable: 'PhishAI is busy right now and nothing was saved.',
+}
+
+/** A quota refusal by whose limit it was, when the screen has no copy of its own. */
+const SHARED_QUOTA_COPY: Record<QuotaScope, string> = {
+  user: 'You have used your daily limit.',
+  global: 'PhishAI has reached today’s limit for everyone.',
 }
 
 /** Statuses API Gateway answers itself, with a GatewayError body and no code. */
@@ -48,10 +60,16 @@ export function isQuotaExceeded(error: unknown): error is ApiError {
   return error instanceof ApiError && error.code === 'quota_exceeded'
 }
 
+function codeMessage(error: ApiError, code: ProblemCode, copy: ErrorCopy): string | undefined {
+  const scope = code === 'quota_exceeded' ? error.quota?.scope : undefined
+  if (scope) return copy.quota?.[scope] ?? SHARED_QUOTA_COPY[scope]
+  return copy.code?.[code] ?? SHARED_CODE_COPY[code]
+}
+
 function apiMessage(error: ApiError, copy: ErrorCopy): string {
   const code = error.code
   if (code) {
-    const byCode = copy.code?.[code] ?? SHARED_CODE_COPY[code]
+    const byCode = codeMessage(error, code, copy)
     if (byCode) {
       const when =
         code === 'service_unavailable' ? (retryWaitMessage(error) ?? 'Try again in a moment.') : quotaResetMessage(error)

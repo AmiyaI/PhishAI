@@ -55,7 +55,10 @@ def problem(
     detail: str,
     request_id: str | None,
     headers: Mapping[str, str] | None = None,
+    extensions: Mapping[str, object] | None = None,
 ) -> Response[str]:
+    """A problem response. `extensions` are the contract's extension members for the code,
+    such as `quota` on quota_exceeded; they never override the standard members."""
     status = STATUS[code]
     body: dict[str, object] = {
         "type": f"{PROBLEM_TYPE_PREFIX}{code.value}",
@@ -64,6 +67,11 @@ def problem(
         "code": code.value,
         "detail": detail,
     }
+    if extensions:
+        clash = body.keys() & extensions.keys()
+        if clash or "requestId" in extensions:
+            raise ValueError(f"extension members may not replace standard ones: {sorted(clash)}")
+        body.update(extensions)
     if request_id:
         body["requestId"] = request_id
     return Response(

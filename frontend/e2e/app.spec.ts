@@ -54,6 +54,17 @@ test.describe('train', () => {
     await expectAccessible(page)
   })
 
+  test('says the limit everyone shares is reached when the global quota refuses', async ({ page }) => {
+    await mockApi(page, { generate: (route) => quotaExceeded(route, 'req-e2e', { kind: 'model', scope: 'global' }) })
+    await page.goto('/app/train')
+    await page.getByRole('button', { name: 'Generate scenario' }).click()
+    const limit = page.getByRole('region', { name: 'PhishAI has reached today’s limit' })
+    await expect(limit).toBeVisible()
+    await expect(limit).toContainText('All accounts share one daily allowance of AI requests')
+    await expectAccessible(page)
+    await expectNoHorizontalOverflow(page)
+  })
+
   test('says the service is busy, and when to retry, on service_unavailable', async ({ page }) => {
     let attempts = 0
     await mockApi(page, {

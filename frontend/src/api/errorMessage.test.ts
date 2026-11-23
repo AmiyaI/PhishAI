@@ -5,7 +5,8 @@ import { ApiError, NetworkError } from './client.ts'
 import { describeError, isQuotaExceeded, quotaResetMessage, retryWaitMessage, type ErrorCopy } from './errorMessage.ts'
 
 const COPY: ErrorCopy = {
-  code: { upstream_error: 'The model failed.', quota_exceeded: 'You used today’s checks.' },
+  code: { upstream_error: 'The model failed.', quota_exceeded: 'Today’s checks are used up.' },
+  quota: { user: 'You used today’s checks.', global: 'Everyone’s checks are used up for today.' },
   status: { 404: 'Gone.', 502: 'Screen specific 502.' },
   fallback: 'Something failed.',
 }
@@ -41,6 +42,26 @@ describe('describeError', () => {
     expect(isQuotaExceeded(error)).toBe(true)
     expect(words(quotaResetMessage(error, 'UTC') ?? '')).toBe('It resets in 3 hours and 12 minutes, at 7:00 PM.')
     expect(describeError(error, COPY).message).toMatch(/^You used today’s checks\. It resets in 3 hours and 12 minutes, at /)
+  })
+
+  it('says whose limit it is from the quota scope', () => {
+    const global = new ApiError(429, {
+      problem: problemBody(429, 'quota_exceeded', { quota: { kind: 'model', scope: 'global' } }),
+      receivedAt,
+    })
+    expect(describeError(global, COPY).message).toBe('Everyone’s checks are used up for today.')
+    // Without screen copy, the shared copy still tells the two apart.
+    expect(describeError(global, { fallback: 'Failed.' }).message).toBe('PhishAI has reached today’s limit for everyone.')
+    const own = new ApiError(429, { problem: problemBody(429, 'quota_exceeded'), receivedAt })
+    expect(describeError(own, { fallback: 'Failed.' }).message).toBe('You have used your daily limit.')
+  })
+
+  it('makes no claim about whose limit it is when the scope is missing', () => {
+    const withoutScope = problemBody(429, 'quota_exceeded')
+    delete withoutScope.quota
+    const error = new ApiError(429, { problem: withoutScope, receivedAt })
+    expect(describeError(error, COPY).message).toBe('Today’s checks are used up.')
+    expect(describeError(error, { fallback: 'Failed.' }).message).toBe('You have reached today’s limit.')
   })
 
   it('does not invent a reset time when Retry-After was missing', () => {

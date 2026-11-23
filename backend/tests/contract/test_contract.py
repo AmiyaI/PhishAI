@@ -21,6 +21,7 @@ from phishai.domain.models import (
     Verdict,
 )
 from phishai.domain.profile import MAX_RECENT
+from phishai.domain.quota import QuotaKind, QuotaScope
 from tests.api.harness import build_api, http_event, invoke
 from tests.contract.openapi import (
     CONTRACT_VERSION,
@@ -93,6 +94,13 @@ def test_problem_codes_match_the_contract() -> None:
     assert set(STATUS) == set(ProblemCode)
     assert SCHEMAS["Problem"]["required"] == ["type", "title", "status", "code"]
     assert PROBLEM_TYPE_PREFIX == "urn:phishai:problem:"
+
+
+def test_quota_member_enums_match_the_domain() -> None:
+    quota = SCHEMAS["Problem"]["properties"]["quota"]
+    assert quota["required"] == ["kind", "scope"]
+    assert quota["properties"]["kind"]["enum"] == [k.value for k in QuotaKind]
+    assert quota["properties"]["scope"]["enum"] == [s.value for s in QuotaScope]
 
 
 def test_scenario_is_discriminated_on_type_with_one_shape_per_type() -> None:
@@ -209,6 +217,18 @@ def test_the_validator_rejects_responses_that_break_the_contract() -> None:
     }
     with pytest.raises(AssertionError, match="Retry-After"):
         validate_response("generateScenario", 429, "application/problem+json", quota)
+    with pytest.raises(AssertionError, match="quota"):  # quota_exceeded names its limit
+        validate_response(
+            "generateScenario", 429, "application/problem+json", quota, {"Retry-After": "60"}
+        )
+    with pytest.raises(ValidationError):  # only the documented kinds and scopes
+        validate_response(
+            "generateScenario",
+            429,
+            "application/problem+json",
+            quota | {"quota": {"kind": "model", "scope": "team"}},
+            {"Retry-After": "60"},
+        )
     with pytest.raises(ValidationError):  # Retry-After is a positive integer
         validate_response(
             "generateScenario", 429, "application/problem+json", quota, {"Retry-After": "0"}
@@ -221,6 +241,14 @@ def test_the_validator_rejects_responses_that_break_the_contract() -> None:
     }
     with pytest.raises(AssertionError, match="Retry-After"):
         validate_response("submitAttempt", 503, "application/problem+json", busy)
+    with pytest.raises(AssertionError, match="quota"):  # no other code carries it
+        validate_response(
+            "submitAttempt",
+            503,
+            "application/problem+json",
+            busy | {"quota": {"kind": "model", "scope": "user"}},
+            {"Retry-After": "2"},
+        )
     validate_response("submitAttempt", 503, "application/problem+json", busy, {"Retry-After": "2"})
     with pytest.raises(AssertionError, match="not documented"):
         validate_response("getProgress", 200, "text/plain", {})

@@ -1,8 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page, type Route } from '@playwright/test'
-import type { AttemptResult, ProblemCode, Scenario, ScenarioType } from '../src/api/types.ts'
+import type { AttemptResult, ProblemCode, ProblemQuota, Scenario, ScenarioType } from '../src/api/types.ts'
 import {
   BUSY_RETRY_AFTER_SECONDS,
+  DEFAULT_QUOTA,
   QUOTA_RETRY_AFTER_SECONDS,
   analysis,
   demoScenarios,
@@ -50,9 +51,14 @@ export function problem(route: Route, status: number, code: ProblemCode, request
   })
 }
 
-/** A daily quota refusal with its Retry-After header. */
-export function quotaExceeded(route: Route, requestId = 'req-e2e') {
-  return problem(route, 429, 'quota_exceeded', requestId, { 'Retry-After': String(QUOTA_RETRY_AFTER_SECONDS) })
+/** A daily quota refusal naming its limit, with its Retry-After header. */
+export function quotaExceeded(route: Route, requestId = 'req-e2e', quota: ProblemQuota = DEFAULT_QUOTA) {
+  return route.fulfill({
+    status: 429,
+    contentType: 'application/problem+json',
+    headers: { ...cors(route), 'Retry-After': String(QUOTA_RETRY_AFTER_SECONDS) },
+    body: JSON.stringify(problemBody(429, 'quota_exceeded', { requestId, quota })),
+  })
 }
 
 /** Storage stayed busy: nothing was saved or counted, retry after Retry-After seconds. */

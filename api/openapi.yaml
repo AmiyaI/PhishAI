@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: PhishAI API
   license: { name: PhishAI Source-Available License, url: 'https://github.com/AmiyaI/PhishAI/blob/main/LICENSE' }
-  version: 1.2.0
+  version: 1.3.0
   description: >
     Source of truth for the contract between the web app and the backend.
     Frontend types are generated from this file and backend responses are
@@ -230,9 +230,10 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
     TooManyRequests:
       description: >
-        Either the daily quota is used up (problem details with code
-        `quota_exceeded` and a `Retry-After` header) or API Gateway throttled
-        the request (`GatewayError`).
+        Either a daily quota is used up (problem details with code
+        `quota_exceeded`, a `quota` member saying which limit refused the call,
+        and a `Retry-After` header) or API Gateway throttled the request
+        (`GatewayError`).
       headers:
         Retry-After:
           description: Seconds until the quota resets. Present for `quota_exceeded`.
@@ -485,6 +486,26 @@ components:
             - service_unavailable
         detail: { type: string }
         requestId: { type: string }
+        quota:
+          description: >
+            Present exactly when `code` is `quota_exceeded`: which daily limit
+            refused the call. Nothing was counted.
+          type: object
+          additionalProperties: false
+          required: [kind, scope]
+          properties:
+            kind:
+              type: string
+              enum: [model, audio]
+              description: >
+                `model` counts generateScenario and analyzeMessage together;
+                `audio` counts speech synthesis that runs (cached audio is free).
+            scope:
+              type: string
+              enum: [user, global]
+              description: >
+                `user`: this account used its own limit. `global`: all accounts
+                together used the shared limit, whatever this account used.
     GatewayError:
       type: object
       required: [message]

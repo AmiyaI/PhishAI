@@ -16,6 +16,7 @@ from botocore.stub import Stubber
 from mypy_boto3_dynamodb import DynamoDBClient
 
 from phishai.adapters.dynamodb import GLOBAL_PK, QUOTA_CONFLICT_RETRIES, TTL_ATTRIBUTE
+from phishai.api.problems import ProblemCode, problem
 from phishai.domain.analysis import FLOOR_NOTE
 from phishai.domain.errors import BUSY_RETRY_AFTER_SECONDS
 from phishai.domain.generation import SCENARIO_RETENTION
@@ -318,6 +319,7 @@ def test_generate_over_the_learners_quota_is_429_with_retry_after(api: Api) -> N
     assert response.body["code"] == "quota_exceeded"
     assert response.headers["Retry-After"] == "7200"  # NOW is 22:00 UTC
     assert "You have used" in response.body["detail"]
+    assert response.body["quota"] == {"kind": "model", "scope": "user"}
     assert len(api.bedrock_calls) == USER_MODEL_QUOTA
 
 
@@ -344,6 +346,8 @@ def test_global_quota_caps_all_learners_and_refusals_inflate_no_counter(api: Api
     assert _counter(api, f"USER#{THIRD_USER}", "model") == 0
     refused = api.call("generateScenario", user=THIRD_USER, json_body={"type": "voice"})
     assert "for everyone" in refused.body["detail"]
+    # The client can tell a shared limit from the learner's own without parsing detail.
+    assert refused.body["quota"] == {"kind": "model", "scope": "global"}
 
     # A new UTC day starts fresh counters.
     api.clock[0] = NOW + timedelta(hours=3)
@@ -462,6 +466,7 @@ def test_audio_has_its_own_quota_separate_from_the_model_quota(api: Api) -> None
     assert response.status == 429
     assert response.body["code"] == "quota_exceeded"
     assert "audio" in response.body["detail"]
+    assert response.body["quota"] == {"kind": "audio", "scope": "user"}
     assert int(response.headers["Retry-After"]) == 7200
     # Already synthesized audio stays available without quota.
     assert api.call("createScenarioAudio", scenarioId=ids[0]).status == 200
@@ -595,6 +600,7 @@ def test_analyze_shares_the_model_quota_with_generation(api: Api) -> None:
     response = _analyze(api)
     assert response.status == 429
     assert response.headers["Retry-After"] == "7200"
+    assert response.body["quota"] == {"kind": "model", "scope": "user"}
 
 
 def test_analyze_blocked_by_the_guardrail_is_422(api: Api) -> None:
@@ -723,6 +729,12 @@ def test_unknown_route_is_a_404_problem(api: Api) -> None:
     assert response.content_type == "application/problem+json"
     validate_problem(response.body)
     assert response.body["type"] == "urn:phishai:problem:not_found"
+
+
+@pytest.mark.parametrize("member", ["code", "status", "requestId"])
+def test_problem_extensions_cannot_replace_standard_members(member: str) -> None:
+    with pytest.raises(ValueError, match="extension members"):
+        problem(ProblemCode.QUOTA_EXCEEDED, "d", "req", extensions={member: "x"})
 
 
 def test_every_documented_lambda_status_was_exercised_above(request: pytest.FixtureRequest) -> None:

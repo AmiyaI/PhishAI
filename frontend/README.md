@@ -115,7 +115,9 @@ e2e/            Playwright specs and API mocks
   chosen by the `type` discriminator.
 - **Errors branch on status, then code.** Problem details from the application
   carry a `code`; API Gateway's own 401, 429 and 5xx bodies do not. A
-  `quota_exceeded` 429 shows when the limit resets, from `Retry-After`; a
+  `quota_exceeded` 429 shows when the limit resets, from `Retry-After`, and
+  says whose limit it is from the problem's `quota.scope` (this account's own,
+  shared by generating and analyzing, or the one everyone shares); a
   throttled 429 says to wait a few seconds; a `service_unavailable` 503 says
   PhishAI is busy, that nothing was saved, and how many seconds to wait, from
   `Retry-After`. `src/api/errorMessage.ts` holds the

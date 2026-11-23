@@ -67,7 +67,8 @@ def _retry_after(seconds: int) -> dict[str, str]:
     return {"Retry-After": str(seconds)}
 
 
-type Documented = tuple[ProblemCode, str, dict[str, str] | None]
+# Code, detail, headers and the problem's extension members.
+type Documented = tuple[ProblemCode, str, dict[str, str] | None, dict[str, object] | None]
 
 
 def _retry_later_problem(error: PhishAIError) -> Documented | None:
@@ -78,6 +79,8 @@ def _retry_later_problem(error: PhishAIError) -> Documented | None:
                 ProblemCode.QUOTA_EXCEEDED,
                 _quota_detail(error),
                 _retry_after(error.retry_after_seconds),
+                # Which limit refused the call, so clients need not parse detail.
+                {"quota": {"kind": error.kind.value, "scope": error.scope.value}},
             )
         case ServiceBusyError():
             logger.warning("storage busy", extra={"retry_after": error.retry_after_seconds})
@@ -85,6 +88,7 @@ def _retry_later_problem(error: PhishAIError) -> Documented | None:
                 ProblemCode.SERVICE_UNAVAILABLE,
                 "PhishAI is busy right now. Nothing was saved or counted; try again shortly.",
                 _retry_after(error.retry_after_seconds),
+                None,
             )
     return None
 
@@ -93,19 +97,20 @@ def _domain_problem(error: PhishAIError) -> Documented | None:
     """The documented problem for an expected failure, or None if it is not one."""
     match error:
         case ScenarioNotFoundError():
-            return ProblemCode.NOT_FOUND, "Scenario not found.", None
+            return ProblemCode.NOT_FOUND, "Scenario not found.", None, None
         case NotAVoiceScenarioError():
-            return ProblemCode.CONFLICT, "Audio exists only for voice scenarios.", None
+            return ProblemCode.CONFLICT, "Audio exists only for voice scenarios.", None, None
         case ContentBlockedError():
             logger.info("content blocked by the guardrail")
             return (
                 ProblemCode.CONTENT_BLOCKED,
                 "The request was blocked by the content safety policy.",
                 None,
+                None,
             )
         case UpstreamError():
             logger.warning("upstream call failed", extra={"error": type(error).__name__})
-            return ProblemCode.UPSTREAM_ERROR, _upstream_detail(error), None
+            return ProblemCode.UPSTREAM_ERROR, _upstream_detail(error), None, None
     return _retry_later_problem(error)
 
 
@@ -172,8 +177,8 @@ def create_app(service: TrainingService) -> APIGatewayHttpResolver:
         documented = _domain_problem(error)
         if documented is None:
             return handle_unexpected(error)
-        code, detail, headers = documented
-        return problem(code, detail, request_id(), headers=headers)
+        code, detail, headers, extensions = documented
+        return problem(code, detail, request_id(), headers=headers, extensions=extensions)
 
     def handle_unexpected(error: Exception) -> Response[str]:
         # No exc_info: a traceback ends in the exception's message, which may hold request
