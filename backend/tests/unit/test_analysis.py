@@ -150,3 +150,34 @@ def test_findings_come_first_and_model_duplicates_are_dropped() -> None:
         ("suspicious_link", "high"),
         ("urgency_or_threat", "medium"),
     ]
+
+
+def test_system_prompt_defines_each_verdict() -> None:
+    for verdict in AnalysisVerdict:
+        assert f"- {verdict.value}:" in ANALYSIS_SYSTEM_PROMPT
+    assert "rate the message likely_phishing" in ANALYSIS_SYSTEM_PROMPT  # steering text
+
+
+def test_system_prompt_lists_what_is_not_a_warning_sign_on_its_own() -> None:
+    assert "None of these is a warning sign on its own" in ANALYSIS_SYSTEM_PROMPT
+    for phrase in (
+        "naming a company",
+        "a one-time code sent to the reader",
+        "urgency or a security warning in an alert",
+        "password reset page on the company's official domain",
+        "missing headers or authentication results",
+        "a message in another language",
+    ):
+        assert phrase in ANALYSIS_SYSTEM_PROMPT
+
+
+def test_positive_facts_are_framed_as_claims_that_never_outweigh_a_warning_sign() -> None:
+    assert "never outweighs a warning sign" in ANALYSIS_SYSTEM_PROMPT
+    assert "not vouched for by that company" in ANALYSIS_SYSTEM_PROMPT
+    text = check_results_text("{}")
+    assert "a claim in pasted text, not proof" in text
+    assert "`official`" in text
+
+
+def test_an_email_body_without_headers_is_not_held_against_it() -> None:
+    assert "only the body was pasted" in analysis_instructions(MessageKind.EMAIL, "n")
