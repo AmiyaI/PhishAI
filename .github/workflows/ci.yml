@@ -17,8 +17,15 @@ env:
   # backend/pyproject.toml requires uv >= 0.13.9 and Python 3.14.
   UV_VERSION: 0.13.9
   PYTHON_VERSION: "3.14"
-  CHECKOV_VERSION: 3.4.7
+  CHECKOV_VERSION: 3.4.3
   OPENAPI_SPEC_VALIDATOR_VERSION: 0.9.0
+  ZIZMOR_VERSION: 1.32.0
+  ACTIONLINT_VERSION: 1.7.12
+  ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+  # Python tools run with uvx resolve their dependencies as of this time, so
+  # a new release of a transitive dependency cannot change what CI runs.
+  # Move it forward together with the tool versions above.
+  TOOL_DEPENDENCY_CUTOFF: "2026-11-09T00:00:00Z"
   # frontend/package.json requires Node >= 24; Amplify Hosting builds with 24.
   NODE_VERSION: "24"
 
@@ -34,15 +41,19 @@ jobs:
       frontend: ${{ steps.detect.outputs.frontend }}
       infra: ${{ steps.detect.outputs.infra }}
       api: ${{ steps.detect.outputs.api }}
+      workflows: ${{ steps.detect.outputs.workflows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      # A component runs when its folder exists (marker file present) and a
-      # file it depends on changed. If the change set cannot be computed (new
-      # branch, force push) every present component runs.
+      # A component runs when its marker file exists and a file it depends on
+      # changed. If the change set cannot be computed (new branch, force push)
+      # every present component runs. A change inside a component's own
+      # folder while its marker is missing (for example the lockfile was
+      # deleted) fails the run: its checks could not run, so it is not
+      # reported as skipped.
       - name: Detect changed components
         id: detect
         env:
@@ -65,26 +76,38 @@ jobs:
             changed=""
           fi
 
-          # component|marker file|path prefixes that trigger it
-          while IFS='|' read -r name marker prefixes; do
+          changed_under() {
+            printf '%s\n' "$changed" | awk -v p="$1" 'index($0, p) == 1 { found = 1 } END { exit !found }'
+          }
+
+          failed=false
+          # component|marker file|own folder|other path prefixes that trigger it
+          while IFS='|' read -r name marker own prefixes; do
             present=false
             [ -f "$marker" ] && present=true
-            hit=$all
+            own_changed=false
+            if changed_under "$own" || { [ "$all" = true ] && [ -d "$own" ]; }; then own_changed=true; fi
+            hit=$own_changed
+            [ "$all" = true ] && hit=true
             for prefix in $prefixes; do
-              if printf '%s\n' "$changed" | awk -v p="$prefix" 'index($0, p) == 1 { found = 1 } END { exit !found }'; then
-                hit=true
-              fi
+              if changed_under "$prefix"; then hit=true; fi
             done
             run=false
             if [ "$present" = true ] && [ "$hit" = true ]; then run=true; fi
+            if [ "$present" = false ] && [ "$own_changed" = true ]; then
+              echo "::error::$own changed but $marker is missing, so the $name checks cannot run."
+              failed=true
+            fi
             echo "$name: present=$present changed=$hit run=$run"
             echo "$name=$run" >> "$GITHUB_OUTPUT"
           done <<'COMPONENTS'
-          backend|backend/uv.lock|backend/ api/openapi.yaml .github/workflows/ci.yml
-          frontend|frontend/pnpm-lock.yaml|frontend/ amplify.yml customHttp.yml api/openapi.yaml .github/workflows/ci.yml
-          infra|infra/versions.tf|infra/ api/openapi.yaml .github/workflows/ci.yml
-          api|api/openapi.yaml|api/ .github/workflows/ci.yml
+          backend|backend/uv.lock|backend/|api/openapi.yaml infra/function-contract.json .github/workflows/ci.yml
+          frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml .github/workflows/ci.yml
+          infra|infra/versions.tf|infra/|api/openapi.yaml .github/workflows/ci.yml
+          api|api/openapi.yaml|api/|.github/workflows/ci.yml
+          workflows|.github/workflows/ci.yml|.github/|
           COMPONENTS
+          [ "$failed" = false ]
 
   api:
     name: OpenAPI contract
@@ -102,7 +125,7 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - name: Validate api/openapi.yaml
-        run: uvx "openapi-spec-validator@${OPENAPI_SPEC_VALIDATOR_VERSION}" api/openapi.yaml
+        run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" "openapi-spec-validator@${OPENAPI_SPEC_VALIDATOR_VERSION}" api/openapi.yaml
 
   backend:
     name: Backend
@@ -230,11 +253,42 @@ jobs:
           tflint --init --config "$PWD/.tflint.hcl"
           tflint --recursive --config "$PWD/.tflint.hcl" --format compact
       - name: Security scan
-        run: uvx "checkov@${CHECKOV_VERSION}" --config-file .checkov.yaml
+        run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" "checkov@${CHECKOV_VERSION}" --config-file .checkov.yaml
+
+  workflows:
+    name: Workflows
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Install actionlint
+        run: |
+          set -euo pipefail
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$archive"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
+      - name: actionlint
+        run: '"$RUNNER_TEMP/actionlint" -color'
+      # Template injection, excessive permissions, credential persistence,
+      # unpinned or impostor actions, cache poisoning in release workflows.
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" "zizmor@${ZIZMOR_VERSION}" --format=github .
 
   ci-ok:
     name: ci-ok
-    needs: [changes, api, backend, frontend, infra]
+    needs: [changes, api, backend, frontend, infra, workflows]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
