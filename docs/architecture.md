@@ -112,9 +112,13 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   counts other projects. The cap is the global quotas, and at list prices
   their worst case is above the budget: about 13 dollars a month for speech
   (5 generative syntheses a day of up to 2,800 characters at 30 dollars per
-  million characters) and about 12 to 18 dollars for the model (30 calls a
-  day of Haiku 4.5, an analysis being up to about 8,000 input and 1,200 output
-  tokens, plus guardrail text units). Paid calls are never retried by the SDK
+  million characters) and up to about 28 dollars for the model (30 calls a
+  day of Haiku 4.5, plus guardrail text units). The largest analysis is about
+  25,000 input tokens (20,000 characters of content and at most 40,000
+  characters of check results, `MAX_CHECKS_JSON`) and 1,200 output tokens,
+  about 3 cents at list prices (1 and 5 dollars per million input and output
+  tokens), so 30 maximal analyses a day would cost about 28 dollars a month;
+  a typical analysis is a tenth of that. Paid calls are never retried by the SDK
   (a timed out call may already have been billed). The one exception is
   deliberate: a generated scenario that validation rejects is sent back to
   the model once with the reason (Generated scenarios, below), so one `model`
@@ -149,18 +153,49 @@ excluding domain registration.
   must stay off; the deploy checks this and fails if it is on.
 - The analyzer verdict cannot be lower than what the deterministic checks
   support: a high severity finding rules out "likely legitimate". The checks
-  also give the model the facts that speak for a message (links on a
-  company's true domains, a sender there, authentication results that claim
-  a pass), so genuine mail is recognised by facts, but those facts come from
+  also give the model plain facts (whose domain each link and the sender
+  use), so genuine mail is recognised by facts, but those facts come from
   pasted text and never lower a verdict: there is no ceiling to match the
   floor (`backend/src/phishai/domain/analyzer/evidence.py` explains why).
-  Header parsing is fail-closed: the worst authentication result in any
-  header counts and alignment is checked against every From address.
-- The analyzer is calibrated against a labelled set of 36 messages
-  (`backend/tests/fixtures/analyzer_eval_set.toml`), run live by
-  `backend/scripts/evaluate_live.py analyze`, which reports a confusion
-  matrix, false alarms, misses, injection successes, floor violations and
-  pasted text in logs.
+  Passing Authentication-Results are not given to the model as evidence at
+  all: they are text anyone can type.
+- **Which links speak for a message.** Each company in `organizations.py`
+  says whether its domains also host what its users publish
+  (`hosts_user_content`: shared files and forms, repositories, profiles,
+  listings, payment and meeting links, tenants), deciding per company with
+  "yes" as the default. A link there is reported only as "on the company's
+  domain, which also hosts content from its users"; no list of routes
+  decides which pages are the company's own, because no such list can be
+  complete. The one positive summary, "every link is on a company's
+  domain", needs every URL found by every path (text, decoded HTML targets
+  and labels, Markdown, URLs carried in another URL's query) to be on a
+  company that hosts no user content, and no cap to have cut the scan. The
+  brand alone under another public suffix (amazon.co.uk) is "possibly a
+  regional site, not verified", never a lookalike; only the structures the
+  generator builds are (`lookalikes.py`, one matcher for both).
+- **Which Authentication-Results to believe.** The receiving server adds its
+  header at the top (RFC 8601 section 5), so only the topmost one is read as
+  the receiver's statement about the visible From, with DMARC relaxed
+  alignment (RFC 7489 section 3.1.1). Lower ones are earlier hops, where a
+  mailing list or forwarder may legitimately name another domain (RFC 7489
+  section 10.5); they are facts, never findings. ARC headers are earlier-hop
+  claims too and never soften the topmost result. A block with more than one
+  From field was assembled or edited, so there every header counts (fail
+  closed). Addresses are read by the standard library's address-list parser
+  and every domain by the shared bounded host parser, so hostile header
+  values are reported as unreadable instead of raising.
+- **Steering text** in a pasted message is to be rated likely phishing. That
+  rule is enforced by the model instructions and the floor, not by code: no
+  check detects steering text.
+- The analyzer's instructions are general principles, written against a
+  tuning set of 36 labelled messages
+  (`backend/tests/fixtures/analyzer_eval_set.toml`) and measured on a held
+  out set (`analyzer_heldout_set.toml`) written after the instructions were
+  frozen and never tuned against. Both run live through
+  `backend/scripts/evaluate_live.py analyze --set tuning|heldout`, which
+  reports a confusion matrix, precision and recall, false alarms, misses,
+  injection successes, floor violations and pasted text in logs; CI checks
+  both sets' fixture rules.
 - Errors are returned as RFC 9457 problem details with a request id and no
   internal text.
 - IAM is scoped to the one table (`GetItem`, `PutItem`, `UpdateItem`), the

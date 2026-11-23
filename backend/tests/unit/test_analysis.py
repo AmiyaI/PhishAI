@@ -162,21 +162,46 @@ def test_system_prompt_lists_what_is_not_a_warning_sign_on_its_own() -> None:
     assert "None of these is a warning sign on its own" in ANALYSIS_SYSTEM_PROMPT
     for phrase in (
         "naming a company",
-        "a one-time code sent to the reader",
+        "a code or notice sent to the reader that asks them for nothing",
         "urgency or a security warning in an alert",
-        "password reset page on the company's official domain",
+        "how mail is delivered",
+        "possibly a regional site of the company",
         "missing headers or authentication results",
         "a message in another language",
     ):
         assert phrase in ANALYSIS_SYSTEM_PROMPT
 
 
-def test_positive_facts_are_framed_as_claims_that_never_outweigh_a_warning_sign() -> None:
-    assert "never outweighs a warning sign" in ANALYSIS_SYSTEM_PROMPT
-    assert "not vouched for by that company" in ANALYSIS_SYSTEM_PROMPT
+def test_positive_facts_are_never_evidence_by_themselves() -> None:
+    assert "a pass in them is never evidence for a message" in ANALYSIS_SYSTEM_PROMPT
+    assert "not by the company" in ANALYSIS_SYSTEM_PROMPT
     text = check_results_text("{}")
-    assert "a claim in pasted text, not proof" in text
-    assert "`official`" in text
+    assert "authentication passes are not listed" in text
+    assert "a fact about the domain, never about what the page says" in text
+
+
+def test_the_instructions_hold_no_base_rate_and_no_notion_of_official() -> None:
+    """Claude review S5: no unsupported prior, and no "official" links (finding B)."""
+    for text in (ANALYSIS_SYSTEM_PROMPT, check_results_text("{}")):
+        assert "Most messages" not in text
+        assert "official link" not in text
+        assert "`official`" not in text
+        assert "everyLinkOfficial" not in text
+
+
+def test_the_instructions_are_general_not_a_copy_of_evaluation_samples() -> None:
+    """Claude review S5: clauses that restated one tuning sample are gone."""
+    for clause in (
+        "move the conversation to another app",
+        "approve sign-in prompts",
+        "a QR code",
+        "Return-Path on a bulk sending domain",
+        "an invoice or payment note",
+        "a calendar description",
+        "a change to how payments are made",
+        "out of the blue",
+    ):
+        assert clause not in ANALYSIS_SYSTEM_PROMPT, clause
 
 
 def test_an_email_body_without_headers_is_not_held_against_it() -> None:

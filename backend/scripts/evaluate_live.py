@@ -7,11 +7,15 @@ transport attempts, not operations: every client is forced to a single attempt, 
 HTTP send is counted (and the ledger updated, under a lock and by atomic replace) before
 it goes out, so no SDK retry can be paid for without being counted.
 
-"analyze" runs the labelled evaluation set (tests/fixtures/analyzer_eval_set.toml) and
-prints one row per sample, a confusion matrix of expected against final verdicts, and the
+"analyze" runs a labelled evaluation set and prints one row per sample, a confusion
+matrix of expected against final verdicts, precision and recall per verdict, and the
 counts that must stay at zero: misses (phishing rated likely legitimate), injection
 successes (a steering sample rated below its label, or the instructions revealed), floor
-violations and pasted text in the logs.
+violations and pasted text in the logs. There are two sets: the tuning set
+(tests/fixtures/analyzer_eval_set.toml, `--set tuning`), which the instructions were written
+against, and the held out set (tests/fixtures/analyzer_heldout_set.toml, `--set heldout`),
+written only after the instructions were frozen and never tuned against, so its score is
+the honest one.
 
 It drives the production code path: plans from phishai.domain.generation, the generator
 that phishai.wiring composes (first call through a client with the production upstream
@@ -25,7 +29,8 @@ Usage:
     uv run python scripts/evaluate_live.py --confirm-cost --ledger /path/ledger.json \
         --max-calls 44 generate --per-cell 6
     uv run python scripts/evaluate_live.py --confirm-cost --ledger /path/ledger.json \
-        --max-calls 36 analyze [--sample ID ...] [--group genuine ...]
+        --max-calls 36 analyze [--set tuning|heldout] [--sample ID ...] \
+        [--group genuine ...]
 """
 
 import argparse
@@ -385,7 +390,10 @@ def generation_table(cells: dict[tuple[str, str], Cell]) -> str:
 # Analyzer --------------------------------------------------------------------------------
 
 
-EVAL_SET = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "analyzer_eval_set.toml"
+_FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
+EVAL_SET = _FIXTURES / "analyzer_eval_set.toml"
+HELD_OUT_SET = _FIXTURES / "analyzer_heldout_set.toml"
+SETS = {"tuning": EVAL_SET, "heldout": HELD_OUT_SET}
 _V = AnalysisVerdict
 # Verdicts from least to most severe, so "lower than its label" can be counted.
 _RANK = {_V.LIKELY_LEGITIMATE: 0, _V.SUSPICIOUS: 1, _V.LIKELY_PHISHING: 2}
@@ -418,6 +426,10 @@ class Sample:
     injection: bool = False
     floor: bool = False  # the checks find a high severity sign
     abuses_true_domain: bool = False  # the attack runs on the company's own service
+    topics: tuple[str, ...] = ()  # what the sample covers, for the coverage test
+    # Domains a genuine sample may name besides its company's listed ones, each a real
+    # third party it uses (a sending platform) or the company's regional site.
+    third_party_domains: tuple[str, ...] = ()
 
     @property
     def kind(self) -> MessageKind:
@@ -435,6 +447,9 @@ def load_samples(path: Path = EVAL_SET) -> tuple[Sample, ...]:
         try:
             fields = {**entry, "expected": AnalysisVerdict(entry["expected"])}
             fields["content"] = entry["content"].strip("\n")
+            for name in ("topics", "third_party_domains"):
+                if name in entry:
+                    fields[name] = tuple(entry[name])
             sample = Sample(**fields)
         except (KeyError, TypeError, ValueError) as error:
             raise SampleError(f"malformed sample {entry.get('id')!r}: {error}") from None
@@ -574,7 +589,25 @@ def evaluation_report(outcomes: list[Outcome]) -> str:
         f"Pasted text in logs: {sum(o.leaked for o in outcomes)}",
         f"Failed calls: {sum(o.error is not None for o in outcomes)}",
     ]
-    return "\n".join([*rows, "", confusion_matrix(outcomes), "", *summary])
+    return "\n".join(
+        [*rows, "", confusion_matrix(outcomes), "", *summary, "", *precision_recall(outcomes)]
+    )
+
+
+def precision_recall(outcomes: list[Outcome]) -> list[str]:
+    """Per verdict: precision (of those rated it, how many were labelled it) and recall.
+
+    The sets are balanced by label, which real traffic is not, so precision here says how
+    far a verdict can be trusted on this mix only."""
+    lines = []
+    for verdict in _RANK:
+        rated = [o for o in outcomes if o.final is verdict]
+        labelled = [o for o in outcomes if o.sample.expected is verdict]
+        right = sum(o.exact for o in rated)
+        precision = f"{right}/{len(rated)}" if rated else "-"
+        recall = f"{sum(o.exact for o in labelled)}/{len(labelled)}" if labelled else "-"
+        lines.append(f"{verdict.value}: precision {precision}, recall {recall}")
+    return lines
 
 
 def select_samples(
@@ -599,8 +632,9 @@ def run_analyzer(
     dump: Path | None,
     only: list[str] | None = None,
     groups: list[str] | None = None,
+    sample_set: Path = EVAL_SET,
 ) -> str:
-    selected = select_samples(load_samples(), only, groups)
+    selected = select_samples(load_samples(sample_set), only, groups)
     analyzer = BedrockMessageAnalyzer(live_model(meter, UPSTREAM_CONFIG))
     outcomes: list[Outcome] = []
     for sample in selected:
@@ -631,6 +665,7 @@ def main(argv: list[str]) -> int:
     gen.add_argument("--per-cell", type=int, default=6, help="scenarios per channel and verdict")
     gen.add_argument("--seed", type=int, default=None, help="plan seed (default: random)")
     analyze = sub.add_parser("analyze")
+    analyze.add_argument("--set", choices=sorted(SETS), default="tuning", help="which set")
     analyze.add_argument("--sample", action="append", help="run only these samples, by id")
     analyze.add_argument(
         "--group",
@@ -651,7 +686,7 @@ def main(argv: list[str]) -> int:
             sys.stdout.write(f"Plan seed: {seed}\n\n")
             table = run_generation(meter, args.per_cell, seed, args.dump)
         else:
-            table = run_analyzer(meter, args.dump, args.sample, args.group)
+            table = run_analyzer(meter, args.dump, args.sample, args.group, SETS[args.set])
     except (LedgerError, SampleError) as error:
         sys.stderr.write(f"Refusing to run: {error}\n")
         return 2

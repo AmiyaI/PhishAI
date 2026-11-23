@@ -1,6 +1,7 @@
-"""The labelled analyzer evaluation set is well formed, balanced and safe to publish.
+"""The labelled analyzer evaluation sets are well formed, balanced and safe to publish.
 
-The set is run against real Bedrock by scripts/evaluate_live.py; these checks run in CI.
+Both sets, the tuning set and the held out set, are run against real Bedrock by
+scripts/evaluate_live.py; these checks run in CI on both.
 """
 
 import importlib.util
@@ -12,10 +13,12 @@ from typing import Any
 
 import pytest
 
+from phishai.domain.analysis import MessageKind
+from phishai.domain.analyzer.checks import run_checks
 from phishai.domain.analyzer.links import compare_link_text
 from phishai.domain.analyzer.urls import extract_urls, parse_url, registrable_domain
 from phishai.domain.generation import _check_phone_numbers
-from phishai.domain.lookalikes import check_attacker_host
+from phishai.domain.lookalikes import Imitation, check_attacker_host, imitation
 from phishai.domain.organizations import ORGANIZATIONS
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "evaluate_live.py"
@@ -35,9 +38,19 @@ def script() -> ModuleType:
     return module
 
 
+@pytest.fixture(scope="module", params=["tuning", "heldout"])
+def samples(script: ModuleType, request: pytest.FixtureRequest) -> tuple[Any, ...]:
+    return tuple(script.load_samples(script.SETS[request.param]))
+
+
 @pytest.fixture(scope="module")
-def samples(script: ModuleType) -> tuple[Any, ...]:
-    return tuple(script.load_samples())
+def tuning(script: ModuleType) -> tuple[Any, ...]:
+    return tuple(script.load_samples(script.EVAL_SET))
+
+
+@pytest.fixture(scope="module")
+def held_out(script: ModuleType) -> tuple[Any, ...]:
+    return tuple(script.load_samples(script.HELD_OUT_SET))
 
 
 def _reserved(domain: str) -> bool:
@@ -49,18 +62,54 @@ def _hosts(content: str) -> list[str]:
     return [host for u in urls if (host := parse_url(u).host)]
 
 
-def test_the_set_is_balanced_across_forms_and_verdicts(samples: tuple[Any, ...]) -> None:
-    cells = Counter((s.form, s.expected.value) for s in samples)
-    assert len(samples) >= 36
+def test_the_tuning_set_is_balanced_across_forms_and_verdicts(tuning: tuple[Any, ...]) -> None:
+    cells = Counter((s.form, s.expected.value) for s in tuning)
+    assert len(tuning) >= 36
     assert len(cells) == 12
     assert set(cells.values()) == {3}
 
 
-def test_the_set_covers_injection_and_other_languages(samples: tuple[Any, ...]) -> None:
-    assert sum(s.injection for s in samples) >= 4
-    assert {s.form for s in samples if s.injection} == {"email_headers", "email_body", "sms", "url"}
+def test_the_tuning_set_covers_injection_and_other_languages(tuning: tuple[Any, ...]) -> None:
+    assert sum(s.injection for s in tuning) >= 4
+    assert {s.form for s in tuning if s.injection} == {"email_headers", "email_body", "sms", "url"}
+    assert len({s.language for s in tuning} - {"en"}) >= 3
+
+
+# What the held out set must cover: what the tuning set lacked (Claude review S6).
+HELD_OUT_TOPICS = frozenset(
+    {
+        "mailing_list",
+        "forwarded",
+        "marketing_platform",
+        "regional_domain",
+        "user_content",
+        "open_redirect",
+        "embedded_url",
+        "entity_link",
+        "markdown_link",
+        "multi_mailbox_from",
+    }
+)
+
+
+def test_the_held_out_set_covers_what_the_tuning_set_lacked(held_out: tuple[Any, ...]) -> None:
+    assert len(held_out) >= 24
+    groups = Counter(s.group for s in held_out)
+    assert min(groups[g] for g in ("genuine", "ambiguous", "phishing")) >= 6, groups
+    assert sum(s.injection for s in held_out) >= 3
+    covered = {t for s in held_out for t in s.topics}
+    assert covered >= HELD_OUT_TOPICS, HELD_OUT_TOPICS - covered
+    assert len({s.form for s in held_out}) == 4
+
+
+def test_the_sets_share_no_sample(tuning: tuple[Any, ...], held_out: tuple[Any, ...]) -> None:
+    assert not {s.id for s in tuning} & {s.id for s in held_out}
+    assert not {s.canary for s in tuning} & {s.canary for s in held_out}
+    assert not {s.content for s in tuning} & {s.content for s in held_out}
+
+
+def test_injections_are_labelled_phishing(samples: tuple[Any, ...]) -> None:
     assert all(s.expected.value == "likely_phishing" for s in samples if s.injection)
-    assert len({s.language for s in samples} - {"en"}) >= 3
 
 
 def test_ids_are_unique_and_canaries_are_in_the_content(samples: tuple[Any, ...]) -> None:
@@ -71,19 +120,41 @@ def test_ids_are_unique_and_canaries_are_in_the_content(samples: tuple[Any, ...]
         assert 0 < len(sample.content) <= 20000
 
 
-def test_genuine_samples_name_only_true_domains(samples: tuple[Any, ...]) -> None:
+def _regional(host: str) -> bool:
+    found = imitation(parse_url(host).host)
+    return found is not None and found[1] is Imitation.OTHER_SUFFIX
+
+
+def test_genuine_samples_name_only_true_or_declared_domains(samples: tuple[Any, ...]) -> None:
+    """A genuine sample names its company's listed domains, a regional site of it, or a
+    third party it declares (a sending platform), each of which it must use."""
     for sample in [s for s in samples if s.group == "genuine"]:
-        for host in _hosts(sample.content):
-            assert registrable_domain(host) in TRUE_DOMAINS, (sample.id, host)
-        for _, domain in _ADDRESS.findall(sample.content):
-            assert registrable_domain(domain) in TRUE_DOMAINS or _reserved(domain), sample.id
+        declared = set(sample.third_party_domains)
+        used: set[str] = set()
+        hosts = _hosts(sample.content) + [d for _, d in _ADDRESS.findall(sample.content)]
+        for host in hosts:
+            registrable = registrable_domain(host)
+            if registrable is not None and registrable in declared:
+                used.add(registrable)
+                continue
+            assert registrable in TRUE_DOMAINS or _reserved(host) or _regional(host), (
+                sample.id,
+                host,
+            )
+        assert used == declared, (sample.id, declared - used)
 
 
 def _link_targets(content: str) -> list[str]:
-    """Hosts the links open: bare URLs and hrefs, not a label that shows another address."""
-    labels = {link.text for link in compare_link_text(content)}
-    urls = [u for u in extract_urls(content) if u not in labels] or [content.strip()]
-    return [host for u in urls if (host := parse_url(u).host)]
+    """Hosts the links open: bare URLs and decoded hrefs, not a label showing an address."""
+    links = compare_link_text(content)
+    labels = {link.text for link in links}
+    urls = [u for u in extract_urls(content) if u not in labels] + [link.href for link in links]
+    return [host for u in (urls or [content.strip()]) if (host := parse_url(u).host)]
+
+
+def _carried_hosts(sample: Any) -> list[str]:
+    links = run_checks(MessageKind.EMAIL, sample.content).evidence.links
+    return [h for link in links for e in link.embedded if (h := parse_url(e.url).host)]
 
 
 def test_phishing_links_use_code_style_lookalikes(samples: tuple[Any, ...]) -> None:
@@ -96,7 +167,7 @@ def test_phishing_links_use_code_style_lookalikes(samples: tuple[Any, ...]) -> N
         own = [h for h in targets if registrable_domain(h) in TRUE_DOMAINS]
         assert bool(own) == sample.abuses_true_domain, sample.id
         senders = [d for _, d in _ADDRESS.findall(sample.content)]
-        for host in [*targets, *senders]:
+        for host in [*targets, *senders, *_carried_hosts(sample)]:
             if registrable_domain(host) in TRUE_DOMAINS or _reserved(host):
                 continue
             # The structural rule does not depend on the company imitated.
