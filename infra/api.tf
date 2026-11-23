@@ -24,8 +24,11 @@ resource "aws_apigatewayv2_authorizer" "cognito" {
 
   jwt_configuration {
     issuer = "https://${aws_cognito_user_pool.main.endpoint}"
-    # HTTP API checks this against the aud claim of ID tokens and the
-    # client_id claim of access tokens.
+    # The SPA sends the Cognito ACCESS token, which has no aud claim and
+    # carries the app client id in client_id. HTTP API "validates client_id
+    # only if aud is not present", against these audience entries, so the
+    # audience is the app client id. The backend reads the sub claim.
+    # https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html
     audience = [aws_cognito_user_pool_client.web.id]
   }
 }

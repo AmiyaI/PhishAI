@@ -19,7 +19,11 @@ resource "aws_lambda_function" "api" {
   architectures = ["arm64"]
   handler       = "phishai.handler.lambda_handler"
   memory_size   = 512
-  timeout       = 30
+  # One second under the HTTP API's 30 second integration limit, so the
+  # function, not the gateway, reports a timeout. The backend keeps each
+  # Bedrock or Polly call (read timeout plus at most one retry) within 25
+  # seconds.
+  timeout = 29
 
   filename         = var.lambda_zip_path
   source_code_hash = filebase64sha256(var.lambda_zip_path)
@@ -33,16 +37,18 @@ resource "aws_lambda_function" "api" {
 
   environment {
     variables = {
-      TABLE_NAME         = aws_dynamodb_table.main.name
-      AUDIO_BUCKET       = aws_s3_bucket.audio.bucket
-      MODEL_ID           = var.model_id
-      GUARDRAIL_ID       = aws_bedrock_guardrail.main.guardrail_id
-      GUARDRAIL_VERSION  = aws_bedrock_guardrail_version.main.version
-      POLLY_VOICE_ID     = var.polly_voice_id
-      POLLY_ENGINE       = var.polly_engine
-      USER_DAILY_QUOTA   = tostring(var.user_daily_quota)
-      GLOBAL_DAILY_QUOTA = tostring(var.global_daily_quota)
-      LOG_LEVEL          = var.log_level
+      TABLE_NAME               = aws_dynamodb_table.main.name
+      AUDIO_BUCKET             = aws_s3_bucket.audio.bucket
+      MODEL_ID                 = var.model_id
+      GUARDRAIL_ID             = aws_bedrock_guardrail.main.guardrail_id
+      GUARDRAIL_VERSION        = aws_bedrock_guardrail_version.main.version
+      POLLY_VOICE_ID           = var.polly_voice_id
+      POLLY_ENGINE             = var.polly_engine
+      USER_DAILY_QUOTA         = tostring(var.user_daily_quota)
+      GLOBAL_DAILY_QUOTA       = tostring(var.global_daily_quota)
+      USER_DAILY_AUDIO_QUOTA   = tostring(var.user_daily_audio_quota)
+      GLOBAL_DAILY_AUDIO_QUOTA = tostring(var.global_daily_audio_quota)
+      LOG_LEVEL                = var.log_level
     }
   }
 

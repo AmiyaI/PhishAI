@@ -19,6 +19,17 @@ locals {
   partition  = data.aws_partition.current.partition
 
   api_domain_name = "api.${var.domain_name}"
+  api_url         = "https://${local.api_domain_name}"
+
+  # Build environment of the web app (frontend/.env.example). Amplify needs
+  # AMPLIFY_MONOREPO_APP_ROOT to equal appRoot in amplify.yml.
+  site_build_environment = {
+    AMPLIFY_MONOREPO_APP_ROOT = var.frontend_app_root
+    VITE_API_URL              = local.api_url
+    VITE_COGNITO_USER_POOL_ID = aws_cognito_user_pool.main.id
+    VITE_COGNITO_CLIENT_ID    = aws_cognito_user_pool_client.web.id
+    VITE_AWS_REGION           = var.region
+  }
 
   # One API route per operation in the OpenAPI contract.
   openapi      = yamldecode(file(var.openapi_spec_path))

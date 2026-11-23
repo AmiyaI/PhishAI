@@ -93,6 +93,14 @@ resource "aws_iam_policy" "lambda_boundary" {
         Action   = ["s3:GetObject", "s3:PutObject"]
         Resource = "arn:${local.p}:s3:::${local.audio_bucket_name}/audio/*"
       },
+      # Lets HeadObject on a missing cached clip return 404 instead of 403.
+      {
+        Sid       = "AudioCacheLookup"
+        Effect    = "Allow"
+        Action    = "s3:ListBucket"
+        Resource  = "arn:${local.p}:s3:::${local.audio_bucket_name}"
+        Condition = { StringLike = { "s3:prefix" = ["audio/*"] } }
+      },
       {
         Sid    = "InvokeGlobalProfiles"
         Effect = "Allow"
@@ -437,6 +445,15 @@ resource "aws_iam_role_policy" "apply" {
           "bedrock:UntagResource",
         ]
         Resource = "arn:${local.p}:bedrock:${local.r}:${local.a}:guardrail/*"
+      },
+      # The stack adopts the existing hosting app and only changes its
+      # settings and tags. No CreateApp or DeleteApp: a plan that would
+      # replace the app cannot be applied.
+      {
+        Sid      = "HostingAppSettings"
+        Effect   = "Allow"
+        Action   = ["amplify:UpdateApp", "amplify:TagResource", "amplify:UntagResource"]
+        Resource = "arn:${local.p}:amplify:${local.r}:${local.a}:apps/${var.amplify_app_id}"
       },
       {
         Sid      = "Budget"

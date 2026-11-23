@@ -73,3 +73,14 @@ variable "github_environment" {
     error_message = "github_environment must be a single environment name without wildcards."
   }
 }
+
+variable "amplify_app_id" {
+  description = "Id of the existing Amplify Hosting app the stack adopts. The apply role may update only this app. Must match the main stack."
+  type        = string
+  default     = "d1imywqnzklbx7"
+
+  validation {
+    condition     = can(regex("^d[a-z0-9]{1,20}$", var.amplify_app_id))
+    error_message = "amplify_app_id must be an Amplify app id such as d1imywqnzklbx7."
+  }
+}

@@ -87,9 +87,9 @@ variable "lambda_reserved_concurrency" {
 }
 
 variable "model_id" {
-  description = "Bedrock global cross-Region inference profile id used for every model call."
+  description = "Bedrock global cross-Region inference profile id used for every model call. The default is Claude Haiku 4.5, which this account can invoke and which supports Converse structured output (outputConfig.textFormat json_schema)."
   type        = string
-  default     = "global.anthropic.claude-haiku-5-5"
+  default     = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
 
   validation {
     condition     = can(regex("^global\\.[a-z0-9-]+\\.[a-z0-9.:-]+$", var.model_id))
@@ -119,10 +119,15 @@ variable "polly_engine" {
   }
 }
 
+# Daily quotas are counted per kind (docs/architecture.md, Cost controls):
+# "model" counts generateScenario and analyzeMessage, "audio" counts speech
+# synthesis that actually runs (a cached clip is free). Each kind has a per
+# learner and a global counter; the global one is the spend ceiling, because
+# new accounts do not raise it.
 variable "user_daily_quota" {
-  description = "Paid calls (model or speech) allowed per learner per UTC day."
+  description = "Model calls (scenario generation and message analysis) allowed per learner per UTC day."
   type        = number
-  default     = 30
+  default     = 20
 
   validation {
     condition     = var.user_daily_quota >= 1 && floor(var.user_daily_quota) == var.user_daily_quota
@@ -131,13 +136,35 @@ variable "user_daily_quota" {
 }
 
 variable "global_daily_quota" {
-  description = "Paid calls (model or speech) allowed across all learners per UTC day. The ceiling on Bedrock and Polly spend, since new accounts do not raise it."
+  description = "Model calls allowed across all learners per UTC day. The ceiling on Bedrock spend."
   type        = number
-  default     = 100
+  default     = 50
 
   validation {
     condition     = floor(var.global_daily_quota) == var.global_daily_quota && var.global_daily_quota >= var.user_daily_quota
     error_message = "global_daily_quota must be a whole number no smaller than user_daily_quota."
+  }
+}
+
+variable "user_daily_audio_quota" {
+  description = "Speech syntheses allowed per learner per UTC day. Serving an already cached clip does not count."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.user_daily_audio_quota >= 1 && floor(var.user_daily_audio_quota) == var.user_daily_audio_quota
+    error_message = "user_daily_audio_quota must be a whole number of at least 1."
+  }
+}
+
+variable "global_daily_audio_quota" {
+  description = "Speech syntheses allowed across all learners per UTC day. The ceiling on Polly spend."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = floor(var.global_daily_audio_quota) == var.global_daily_audio_quota && var.global_daily_audio_quota >= var.user_daily_audio_quota
+    error_message = "global_daily_audio_quota must be a whole number no smaller than user_daily_audio_quota."
   }
 }
 
@@ -226,5 +253,50 @@ variable "alert_email" {
   validation {
     condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alert_email))
     error_message = "alert_email must be an email address."
+  }
+}
+
+variable "amplify_app_id" {
+  description = "Id of the existing Amplify Hosting app that serves the site. Terraform adopts it with an import block and then only updates its settings. null means there is no app to adopt, so the plan creates one; the production deploy role has no amplify:CreateApp, so that plan cannot be applied there."
+  type        = string
+  default     = "d1imywqnzklbx7"
+  nullable    = true
+
+  validation {
+    condition     = var.amplify_app_id == null || can(regex("^d[a-z0-9]{1,20}$", var.amplify_app_id))
+    error_message = "amplify_app_id must be an Amplify app id such as d1imywqnzklbx7, or null."
+  }
+}
+
+variable "amplify_app_name" {
+  description = "Name of the existing Amplify app. Kept as it is so adopting the app changes nothing but its build settings."
+  type        = string
+  default     = "PhishAI"
+
+  validation {
+    condition     = length(var.amplify_app_name) >= 1 && length(var.amplify_app_name) <= 255
+    error_message = "amplify_app_name must be 1 to 255 characters."
+  }
+}
+
+variable "amplify_app_repository" {
+  description = "Repository URL the existing Amplify app is connected to. Must match the app exactly; a different value would disconnect it."
+  type        = string
+  default     = "https://github.com/AmiyaI/PhishAI"
+
+  validation {
+    condition     = can(regex("^https://github\\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+$", var.amplify_app_repository))
+    error_message = "amplify_app_repository must be an https://github.com/<owner>/<name> URL."
+  }
+}
+
+variable "frontend_app_root" {
+  description = "Folder of the web app inside the repository (the monorepo app root). Must equal appRoot in amplify.yml."
+  type        = string
+  default     = "frontend"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$", var.frontend_app_root))
+    error_message = "frontend_app_root must be a relative folder path without leading or trailing slashes."
   }
 }

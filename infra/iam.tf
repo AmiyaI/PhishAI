@@ -46,6 +46,18 @@ resource "aws_iam_role_policy" "lambda" {
         Action   = ["s3:GetObject", "s3:PutObject"]
         Resource = "${aws_s3_bucket.audio.arn}/audio/*"
       },
+      # The backend checks the cache with HeadObject and treats only 404 as
+      # "not cached". S3 answers 404 for a missing key only when the caller
+      # may list the bucket (403 otherwise), so listing is granted, limited
+      # to the audio/ prefix.
+      # https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html
+      {
+        Sid       = "AudioCacheLookup"
+        Effect    = "Allow"
+        Action    = "s3:ListBucket"
+        Resource  = aws_s3_bucket.audio.arn
+        Condition = { StringLike = { "s3:prefix" = ["audio/*"] } }
+      },
       # Global cross-Region inference needs three grants: the inference profile
       # in the requesting region, the foundation model in that region, and the
       # region-less foundation model ARN that the service evaluates (with
