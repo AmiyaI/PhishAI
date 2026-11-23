@@ -10,8 +10,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useApi } from '../../api/useApi.ts'
-import { ApiError } from '../../api/client.ts'
-import { describeError } from '../../api/errorMessage.ts'
+import { describeError, isQuotaExceeded, quotaResetMessage, type ErrorCopy } from '../../api/errorMessage.ts'
 import type { AttemptResult, Scenario, ScenarioType, Verdict } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { SegmentedRadio, type SegmentOption } from '../../components/SegmentedRadio.tsx'
@@ -28,28 +27,32 @@ const CHANNELS: readonly SegmentOption<ScenarioType>[] = [
   { value: 'web', label: CHANNEL_LABELS.web, icon: BrowserIcon },
 ]
 
-const GENERATE_ERRORS = {
-  502: 'The model could not write a scenario this time. Try again.',
+const GENERATE_ERRORS: ErrorCopy = {
+  code: {
+    upstream_error: 'The model could not write a scenario this time. Try again.',
+    content_blocked: 'The safety filter stopped this scenario. Generate a new one.',
+  },
   fallback: 'The scenario was not created. Try again in a moment.',
 }
 
-const GRADE_ERRORS = {
-  404: 'This scenario is no longer available. Generate a new one.',
+const GRADE_ERRORS: ErrorCopy = {
+  status: { 404: 'This scenario is no longer available. Generate a new one.' },
   fallback: 'Your answer was not graded. Try again.',
 }
 
-const AUDIO_ERRORS = {
-  409: 'Audio is not ready for this call. Read the transcript instead.',
-  429: 'You have used today’s audio. Read the transcript instead.',
-  404: 'This scenario is no longer available. Generate a new one.',
+const AUDIO_ERRORS: ErrorCopy = {
+  code: {
+    quota_exceeded: 'You have used today’s call audio. Read the transcript instead.',
+    upstream_error: 'The call audio could not be made this time. Read the transcript, or try again.',
+  },
+  status: {
+    404: 'This scenario is no longer available. Generate a new one.',
+    409: 'This scenario has no call audio. Read the transcript instead.',
+  },
   fallback: 'The call audio did not load. Try again.',
 }
 
-function isQuotaError(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 429
-}
-
-function QuotaReached() {
+function QuotaReached({ reset }: { reset: string | null }) {
   return (
     <section aria-labelledby="quota-heading" className="enter flex flex-col items-start gap-4 rounded-2xl bg-surface p-6 sm:p-8">
       <HourglassMediumIcon aria-hidden size={32} weight="duotone" className="text-warning" />
@@ -57,8 +60,8 @@ function QuotaReached() {
         You have reached today’s limit
       </h2>
       <p className="body-3 text-ink-muted">
-        Each account gets a set number of generated scenarios a day. Your limit resets tomorrow. Your progress so far is
-        saved.
+        Each account gets a set number of generated scenarios a day. {reset ?? 'Try again later.'} Your progress so far
+        is saved.
       </p>
       <div className="flex flex-wrap gap-3">
         <Link to="/app/progress" className="btn btn-primary">
@@ -84,7 +87,7 @@ function EmptyState() {
   )
 }
 
-type Round = { scenario: Scenario; result: AttemptResult | null; audioUrl: string | null }
+type Round = { scenario: Scenario; result: AttemptResult | null; submitted?: Verdict; audioUrl: string | null }
 
 export function TrainPage() {
   const api = useApi()
@@ -104,14 +107,14 @@ export function TrainPage() {
 
   const grade = useMutation({
     mutationFn: ({ scenario, verdict }: { scenario: Scenario; verdict: Verdict }) => api.submitAttempt(scenario.id, verdict),
-    onSuccess: (result) => {
-      setRound((current) => (current ? { ...current, result } : current))
+    onSuccess: (result, { verdict }) => {
+      setRound((current) => (current ? { ...current, result, submitted: verdict } : current))
       void queryClient.invalidateQueries({ queryKey: ['progress'] })
     },
   })
 
   const audio = useMutation({
-    mutationFn: (scenario: Scenario) => api.getScenarioAudio(scenario.id),
+    mutationFn: (scenario: Scenario) => api.createScenarioAudio(scenario.id),
     onSuccess: ({ url }) => {
       setRound((current) => (current ? { ...current, audioUrl: url } : current))
     },
@@ -124,7 +127,7 @@ export function TrainPage() {
   }
 
   const scenario = round?.scenario
-  const needsAudio = scenario !== undefined && 'transcript' in scenario.content && !scenario.content.audioUrl && !round?.audioUrl
+  const needsAudio = scenario?.type === 'voice' && !scenario.content.audioUrl && !round?.audioUrl
 
   return (
     <div className="flex flex-col gap-8">
@@ -146,8 +149,8 @@ export function TrainPage() {
 
       {generate.isPending ? (
         <ScenarioSkeleton label="Writing your scenario" />
-      ) : generate.isError && isQuotaError(generate.error) ? (
-        <QuotaReached />
+      ) : generate.isError && isQuotaExceeded(generate.error) ? (
+        <QuotaReached reset={quotaResetMessage(generate.error)} />
       ) : generate.isError ? (
         <ErrorMessage
           error={describeError(generate.error, GENERATE_ERRORS)}
@@ -184,7 +187,7 @@ export function TrainPage() {
             </div>
           )}
           {round.result ? (
-            <ResultPanel result={round.result} nextLabel="Next scenario" onNext={start} />
+            <ResultPanel result={round.result} submitted={round.submitted} nextLabel="Next scenario" onNext={start} />
           ) : (
             <>
               {grade.isError && <ErrorMessage error={describeError(grade.error, GRADE_ERRORS)} />}

@@ -45,11 +45,13 @@ test('demo highlights the evidence for each red flag', async ({ page }) => {
   await expect(demo.getByRole('list', { name: 'Red flags' }).getByRole('listitem')).toHaveCount(2)
 })
 
-test('demo plays the recorded call', async ({ page }) => {
+test('demo calls show the transcript (the demo pool ships no audio)', async ({ page }) => {
   await page.goto('/#demo')
   const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
   await demo.getByRole('tab', { name: 'Phone call' }).click()
-  await expect(demo.locator('audio')).toHaveAttribute('src', '/voiceovers/voice-1.mp3')
+  const call = demo.getByRole('article', { name: /^Incoming call from/ })
+  await expect(call.getByText('Transcript')).toBeVisible()
+  await expect(call.locator('audio')).toHaveCount(0)
 })
 
 test('demo state is accessible after answering', async ({ page }) => {

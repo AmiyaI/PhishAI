@@ -3,10 +3,10 @@ import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it } from 'vitest'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
-import { API_URL, callScenario, emailScenario, missedResult, webScenario } from '../../test/fixtures.ts'
+import { API_URL, callScenario, emailScenario, missedResult, phishingResult, scenarioAudio, webScenario } from '../../test/fixtures.ts'
 import { renderApp } from '../../test/render.tsx'
 import { deferred } from '../../test/deferred.ts'
-import { problem, server } from '../../test/server.ts'
+import { gatewayError, problem, quotaExceeded, server } from '../../test/server.ts'
 
 function openTrain() {
   return renderApp('/app/train', { auth: createFakeAuth({ signedIn: true }) })
@@ -70,35 +70,72 @@ describe('adaptive training', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Play the call' }))
     await waitFor(() => {
-      expect(container.querySelector('audio')?.getAttribute('src')).toBe('https://audio.phishai.test/clip.mp3')
+      expect(container.querySelector('audio')?.getAttribute('src')).toBe(scenarioAudio.url)
     })
   })
 
-  it('explains when call audio is not available', async () => {
-    server.use(
-      http.post(`${API_URL}/v1/scenarios`, () => HttpResponse.json(generatedVoice, { status: 201 })),
-      http.get(`${API_URL}/v1/scenarios/:id/audio`, () => problem(409, 'Conflict')),
-    )
+  async function requestAudio() {
     openTrain()
     await userEvent.click(await screen.findByRole('radio', { name: 'Phone call' }))
     await userEvent.click(screen.getByRole('button', { name: 'Generate scenario' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Play the call' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Audio is not ready for this call. Read the transcript instead.')
+    return screen.findByRole('alert')
+  }
+
+  it.each([
+    ['not a voice scenario (409)', () => problem(409, 'conflict'), 'This scenario has no call audio. Read the transcript instead.'],
+    ['synthesis failed (502)', () => problem(502, 'upstream_error'), 'The call audio could not be made this time. Read the transcript, or try again.'],
+    ['the audio quota is used up (429)', () => quotaExceeded(), 'You have used today’s call audio. Read the transcript instead. It resets in 3 hours and 12 minutes, at'],
+  ])('explains when call audio is not available: %s', async (_, respond, message) => {
+    server.use(
+      http.post(`${API_URL}/v1/scenarios`, () => HttpResponse.json(generatedVoice, { status: 201 })),
+      http.post(`${API_URL}/v1/scenarios/:id/audio`, respond),
+    )
+    expect(await requestAudio()).toHaveTextContent(message)
   })
 
-  it('shows the daily limit state on 429', async () => {
-    server.use(http.post(`${API_URL}/v1/scenarios`, () => problem(429, 'Too many requests', { requestId: 'req-q1' })))
+  it('shows the daily limit state with the reset time on quota_exceeded', async () => {
+    server.use(http.post(`${API_URL}/v1/scenarios`, () => quotaExceeded('req-q1')))
     openTrain()
     await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
-    expect(await screen.findByRole('heading', { name: 'You have reached today’s limit' })).toBeInTheDocument()
+    const region = await screen.findByRole('region', { name: 'You have reached today’s limit' })
+    expect(region).toHaveTextContent(/It resets in 3 hours and 12 minutes, at \d{1,2}:\d{2}\s(?:AM|PM)/)
     expect(screen.getByRole('link', { name: 'See your progress' })).toHaveAttribute('href', '/app/progress')
+  })
+
+  it('treats gateway throttling as a retryable error, not as the daily limit', async () => {
+    server.use(http.post(`${API_URL}/v1/scenarios`, () => gatewayError(429, 'Too Many Requests')))
+    openTrain()
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests right now. Wait a few seconds, then try again.')
+    expect(screen.queryByRole('heading', { name: 'You have reached today’s limit' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled()
+  })
+
+  it('explains a scenario the safety filter blocked (422)', async () => {
+    server.use(http.post(`${API_URL}/v1/scenarios`, () => problem(422, 'content_blocked', { requestId: 'req-g1' })))
+    openTrain()
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The safety filter stopped this scenario. Generate a new one.')
+    expect(alert).toHaveTextContent('Reference req-g1.')
+  })
+
+  it('shows the recorded verdict when an earlier answer was kept', async () => {
+    // The learner answers legitimate, but the scenario already has a recorded phishing answer.
+    server.use(http.post(`${API_URL}/v1/scenarios/:id/attempts`, () => HttpResponse.json(phishingResult)))
+    openTrain()
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Legitimate' }))
+    expect(await screen.findByText(/You already answered this scenario/)).toBeInTheDocument()
+    expect(screen.getByText(/This was phishing\./)).toHaveTextContent('You answered phishing.')
   })
 
   it('offers a retry when the model fails with 502', async () => {
     let fail = true
     server.use(
       http.post(`${API_URL}/v1/scenarios`, () =>
-        fail ? problem(502, 'Bad gateway', { requestId: 'req-m9' }) : HttpResponse.json(emailScenario, { status: 201 }),
+        fail ? problem(502, 'upstream_error', { requestId: 'req-m9' }) : HttpResponse.json(emailScenario, { status: 201 }),
       ),
     )
     openTrain()
@@ -112,7 +149,7 @@ describe('adaptive training', () => {
   })
 
   it('reports a failed grading and lets the learner answer again', async () => {
-    server.use(http.post(`${API_URL}/v1/scenarios/:id/attempts`, () => problem(404, 'Not found')))
+    server.use(http.post(`${API_URL}/v1/scenarios/:id/attempts`, () => problem(404, 'not_found')))
     openTrain()
     await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Legitimate' }))
@@ -128,7 +165,7 @@ describe('adaptive training', () => {
   })
 
   it('sends the learner to sign in when the session is rejected', async () => {
-    server.use(http.post(`${API_URL}/v1/scenarios`, () => problem(401, 'Unauthorized')))
+    server.use(http.post(`${API_URL}/v1/scenarios`, () => gatewayError(401, 'Unauthorized')))
     const { router } = openTrain()
     await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
     expect(await screen.findByText('Your session ended. Sign in again to continue.')).toBeInTheDocument()

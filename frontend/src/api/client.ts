@@ -1,7 +1,8 @@
 // A small fetch client whose paths, parameters, bodies and responses are all
 // typed from the generated contract in ./schema.d.ts.
 import type { paths } from './schema.d.ts'
-import type { AnalysisRequest, Problem, ScenarioType, Verdict } from './types.ts'
+import type { AnalysisRequest, GatewayError, Problem, ProblemCode, ScenarioType, Verdict } from './types.ts'
+import { isProblemCode, problemType } from './types.ts'
 
 type Method = 'get' | 'post'
 type PathsWith<M extends Method> = { [P in keyof paths]: paths[P][M] extends object ? P : never }[keyof paths]
@@ -21,16 +22,42 @@ type RequestOptions<O> = { auth: boolean } & ([PathParams<O>] extends [never] ? 
 
 const SCENARIO_ID = /^[a-z0-9-]{8,64}$/
 const DEFAULT_TIMEOUT_MS = 30_000
+const DELTA_SECONDS = /^\d+$/
 
+type ErrorDetails = {
+  problem?: Problem | null
+  gateway?: GatewayError | null
+  retryAfterSeconds?: number | null
+  receivedAt?: Date
+  message?: string
+}
+
+/**
+ * A response outside 2xx. The contract says to branch on `status`: the
+ * application answers with problem details (`problem`, with a `code`), while
+ * API Gateway answers some 401, 429 and 5xx responses itself (`gateway`).
+ */
 export class ApiError extends Error {
   override name = 'ApiError'
   readonly status: number
   readonly problem: Problem | null
+  readonly gateway: GatewayError | null
+  /** Seconds until the daily quota resets, from Retry-After on a `quota_exceeded` problem. */
+  readonly retryAfterSeconds: number | null
+  readonly receivedAt: Date
 
-  constructor(status: number, problem: Problem | null, message?: string) {
-    super(message ?? problem?.title ?? `The API responded with status ${status}.`)
+  constructor(status: number, details: ErrorDetails = {}) {
+    const { problem = null, gateway = null, retryAfterSeconds = null, receivedAt = new Date(), message } = details
+    super(message ?? problem?.title ?? gateway?.message ?? `The API responded with status ${status}.`)
     this.status = status
     this.problem = problem
+    this.gateway = gateway
+    this.retryAfterSeconds = retryAfterSeconds
+    this.receivedAt = receivedAt
+  }
+
+  get code(): ProblemCode | null {
+    return this.problem?.code ?? null
   }
 
   get requestId(): string | undefined {
@@ -51,15 +78,58 @@ export type ApiClientOptions = {
   timeoutMs?: number
 }
 
-function isProblem(value: unknown): value is Problem {
-  if (typeof value !== 'object' || value === null) return false
-  const record = value as Record<string, unknown>
-  return typeof record['title'] === 'string' && typeof record['status'] === 'number' && typeof record['type'] === 'string'
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+/** A problem document as the contract defines it; anything else is not trusted as one. */
+function asProblem(value: unknown, status: number): Problem | null {
+  if (!isRecord(value)) return null
+  const { type, title, status: bodyStatus, code, detail, requestId } = value
+  if (!isProblemCode(code) || type !== problemType(code)) return null
+  if (typeof title !== 'string' || bodyStatus !== status) return null
+  if (detail !== undefined && typeof detail !== 'string') return null
+  if (requestId !== undefined && typeof requestId !== 'string') return null
+  return {
+    type,
+    title,
+    status,
+    code,
+    ...(detail === undefined ? {} : { detail }),
+    ...(requestId === undefined ? {} : { requestId }),
+  }
+}
+
+function asGatewayError(value: unknown): GatewayError | null {
+  return isRecord(value) && typeof value['message'] === 'string' ? { message: value['message'] } : null
+}
+
+function mediaType(response: Response): string {
+  return (response.headers.get('Content-Type') ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
 }
 
 function isJson(response: Response): boolean {
-  const type = response.headers.get('Content-Type') ?? ''
-  return /^application\/(?:[\w.+-]+\+)?json\b/i.test(type)
+  return /^application\/(?:[\w.+-]+\+)?json$/.test(mediaType(response))
+}
+
+/** Retry-After as delta seconds (the only form the contract uses); null when absent or malformed. */
+function retryAfter(response: Response): number | null {
+  const raw = response.headers.get('Retry-After')?.trim()
+  if (!raw || !DELTA_SECONDS.test(raw)) return null
+  const seconds = Number(raw)
+  return Number.isSafeInteger(seconds) && seconds >= 1 ? seconds : null
+}
+
+async function toApiError(response: Response): Promise<ApiError> {
+  const receivedAt = new Date()
+  const type = mediaType(response)
+  const body: unknown = isJson(response) ? await response.json().catch(() => null) : null
+  if (type === 'application/problem+json') {
+    const problem = asProblem(body, response.status)
+    const retryAfterSeconds = problem?.code === 'quota_exceeded' ? retryAfter(response) : null
+    return new ApiError(response.status, { problem, retryAfterSeconds, receivedAt })
+  }
+  return new ApiError(response.status, { gateway: asGatewayError(body), receivedAt })
 }
 
 function scenarioPath(scenarioId: string): { scenarioId: string } {
@@ -114,12 +184,12 @@ export function createApiClient(options: ApiClientOptions) {
     })
 
     if (!response.ok) {
-      const parsed: unknown = isJson(response) ? await response.json().catch(() => null) : null
+      const error = await toApiError(response)
       if (response.status === 401 && auth) options.onUnauthorized()
-      throw new ApiError(response.status, isProblem(parsed) ? parsed : null)
+      throw error
     }
-    if (!isJson(response)) {
-      throw new ApiError(response.status, null, 'The API returned a response that is not JSON.')
+    if (mediaType(response) !== 'application/json') {
+      throw new ApiError(response.status, { message: 'The API returned a response that is not JSON.' })
     }
     return (await response.json()) as SuccessBody<Operation<P, M>>
   }
@@ -146,8 +216,8 @@ export function createApiClient(options: ApiClientOptions) {
         body: { verdict },
       })
     },
-    async getScenarioAudio(scenarioId: string) {
-      return request('get', '/v1/scenarios/{scenarioId}/audio', { auth: true, path: scenarioPath(scenarioId) })
+    async createScenarioAudio(scenarioId: string) {
+      return request('post', '/v1/scenarios/{scenarioId}/audio', { auth: true, path: scenarioPath(scenarioId) })
     },
     async getProgress() {
       return request('get', '/v1/me/progress', { auth: true })

@@ -79,10 +79,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Short lived URL for the synthesized audio of a voice scenario. */
-        get: operations["getScenarioAudio"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Synthesize (once) and return a short lived URL for the audio of a voice scenario. Counts against the daily quota only when synthesis runs. */
+        post: operations["createScenarioAudio"];
         delete?: never;
         options?: never;
         head?: never;
@@ -137,45 +137,58 @@ export interface components {
          */
         IndicatorCategory: "lookalike_domain" | "suspicious_link" | "urgency_or_threat" | "credential_request" | "payment_or_gift_card_request" | "sender_mismatch" | "impersonation" | "unexpected_attachment" | "too_good_to_be_true" | "poor_grammar_or_formatting";
         Difficulty: number;
-        Scenario: {
-            id: string;
-            type: components["schemas"]["ScenarioType"];
-            difficulty: components["schemas"]["Difficulty"];
-            content: components["schemas"]["EmailContent"] | components["schemas"]["VoiceContent"] | components["schemas"]["WebContent"];
-        };
-        EmailContent: {
+        ScenarioId: string;
+        /** @description A scenario with the answer withheld. `type` selects the content shape. */
+        Scenario: components["schemas"]["EmailScenario"] | components["schemas"]["VoiceScenario"] | components["schemas"]["WebScenario"];
+        EmailScenario: {
+            id: components["schemas"]["ScenarioId"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            kind: "EmailContent";
+            type: "email";
+            difficulty: components["schemas"]["Difficulty"];
+            content: components["schemas"]["EmailContent"];
+        };
+        VoiceScenario: {
+            id: components["schemas"]["ScenarioId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "voice";
+            difficulty: components["schemas"]["Difficulty"];
+            content: components["schemas"]["VoiceContent"];
+        };
+        WebScenario: {
+            id: components["schemas"]["ScenarioId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "web";
+            difficulty: components["schemas"]["Difficulty"];
+            content: components["schemas"]["WebContent"];
+        };
+        /** @description Every string in scenario content is untrusted text. Clients render it as text, never as HTML, and never turn it into a navigable link. */
+        EmailContent: {
             fromName: string;
             fromAddress: string;
             subject: string;
-            /** @description Plain text. Rendered as text */
             body: string;
             linkText?: string;
-            /** @description Displayed only. The app never navigates to it. */
+            /** @description Displayed only. Hosts are limited to reserved example domains. */
             linkUrl?: string;
         };
         VoiceContent: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "VoiceContent";
             callerId: string;
             claimedIdentity: string;
             transcript: string;
-            /** @description Present for demo scenarios, which ship with pre-rendered audio. */
+            /** @description Present only for demo scenarios that ship with pre-rendered audio. */
             audioUrl?: string;
         };
         WebContent: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "WebContent";
+            /** @description Displayed only. Hosts are limited to reserved example domains. */
             url: string;
             pageTitle: string;
             brandName: string;
@@ -192,6 +205,8 @@ export interface components {
             evidence: string;
         };
         AttemptResult: {
+            /** @description The verdict that was recorded for this scenario. */
+            verdict: components["schemas"]["Verdict"];
             correct: boolean;
             answer: components["schemas"]["Verdict"];
             redFlags: components["schemas"]["RedFlag"][];
@@ -206,14 +221,14 @@ export interface components {
                 voice: components["schemas"]["TypeStats"];
                 web: components["schemas"]["TypeStats"];
             };
-            /** @description Indicators present in scenarios the learner got wrong, most missed first. */
+            /** @description Per indicator, `seen` counts attempted scenarios that contained it and `missed` counts those the learner answered incorrectly. Sorted by missed, highest first. */
             weakestIndicators: {
                 category: components["schemas"]["IndicatorCategory"];
                 missed: number;
                 seen: number;
             }[];
             recent: {
-                scenarioId: string;
+                scenarioId: components["schemas"]["ScenarioId"];
                 type: components["schemas"]["ScenarioType"];
                 correct: boolean;
                 /** Format: date-time */
@@ -240,15 +255,21 @@ export interface components {
             recommendedActions: string[];
         };
         Problem: {
+            /** @description URN of the form urn:phishai:problem:<code>. */
             type: string;
             title: string;
             status: number;
+            /** @enum {string} */
+            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error";
             detail?: string;
             requestId?: string;
         };
+        GatewayError: {
+            message: string;
+        };
     };
     responses: {
-        /** @description RFC 9457 problem details. Never contains internal error text. */
+        /** @description RFC 9457 problem details. Never contains internal error text or request content. */
         Problem: {
             headers: {
                 [name: string]: unknown;
@@ -257,9 +278,31 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Produced by the API Gateway JWT authorizer, or by the application if the token has no subject. */
+        Unauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["GatewayError"];
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Either the daily quota is used up (problem details with code `quota_exceeded` and a `Retry-After` header) or API Gateway throttled the request (`GatewayError`). */
+        TooManyRequests: {
+            headers: {
+                /** @description Seconds until the quota resets. Present for `quota_exceeded`. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+                "application/json": components["schemas"]["GatewayError"];
+            };
+        };
     };
     parameters: {
-        ScenarioId: string;
+        ScenarioId: components["schemas"]["ScenarioId"];
     };
     requestBodies: never;
     headers: never;
@@ -290,7 +333,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["Problem"];
-            429: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
         };
     };
     submitDemoAttempt: {
@@ -319,7 +363,8 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
-            429: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
         };
     };
     generateScenario: {
@@ -347,9 +392,11 @@ export interface operations {
                 };
             };
             400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            429: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
             502: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
         };
     };
     submitAttempt: {
@@ -367,7 +414,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Graded result. A repeat submission returns the first result. */
+            /** @description Graded result. Only the first submission is recorded; a repeat returns that first result, whose `verdict` shows what was recorded. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -377,11 +424,13 @@ export interface operations {
                 };
             };
             400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
         };
     };
-    getScenarioAudio: {
+    createScenarioAudio: {
         parameters: {
             query?: never;
             header?: never;
@@ -405,10 +454,20 @@ export interface operations {
                     };
                 };
             };
-            401: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            429: components["responses"]["Problem"];
+            /** @description The scenario is not a voice scenario. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
         };
     };
     getProgress: {
@@ -429,7 +488,9 @@ export interface operations {
                     "application/json": components["schemas"]["Progress"];
                 };
             };
-            401: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
         };
     };
     analyzeMessage: {
@@ -459,9 +520,11 @@ export interface operations {
                 };
             };
             400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            429: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
             502: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
         };
     };
 }

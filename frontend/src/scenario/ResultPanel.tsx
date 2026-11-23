@@ -1,15 +1,21 @@
 import { ArrowRightIcon, CheckCircleIcon, XCircleIcon } from '@phosphor-icons/react'
 import { useEffect, useId, useRef } from 'react'
-import type { AttemptResult } from '../api/types.ts'
+import type { AttemptResult, Verdict } from '../api/types.ts'
 import { FlagList } from './FlagList.tsx'
 
 type Props = {
   result: AttemptResult
+  /** The answer just sent. When it differs from the recorded `result.verdict`, an earlier answer was kept. */
+  submitted?: Verdict | undefined
   nextLabel: string
   onNext: () => void
 }
 
-export function ResultPanel({ result, nextLabel, onNext }: Props) {
+const VERDICT_WORDS: Record<Verdict, string> = { phishing: 'phishing', legitimate: 'legitimate' }
+
+export function ResultPanel({ result, submitted, nextLabel, onNext }: Props) {
+  const earlierAnswerKept = submitted !== undefined && submitted !== result.verdict
+
   const headingRef = useRef<HTMLHeadingElement>(null)
   const flagsId = useId()
 
@@ -31,10 +37,17 @@ export function ResultPanel({ result, nextLabel, onNext }: Props) {
             {result.correct ? 'Correct' : 'Not quite'}
           </h3>
           <p className="body-3 text-ink-muted">
+            You answered {VERDICT_WORDS[result.verdict]}.{' '}
             {result.answer === 'phishing' ? 'This was phishing.' : 'This one was legitimate.'}
           </p>
         </div>
       </div>
+
+      {earlierAnswerKept && (
+        <p className="rounded-xl border border-line px-4 py-3 body-5">
+          You already answered this scenario. Only your first answer counts, so that is the one shown and recorded.
+        </p>
+      )}
 
       {result.redFlags.length > 0 ? (
         <div className="flex flex-col gap-3">

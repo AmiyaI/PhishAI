@@ -66,7 +66,7 @@ describe('progress', () => {
   it('explains a failed load and retries', async () => {
     let fail = true
     server.use(
-      http.get(`${API_URL}/v1/me/progress`, () => (fail ? problem(500, 'Internal error') : HttpResponse.json(emptyProgress))),
+      http.get(`${API_URL}/v1/me/progress`, () => (fail ? problem(500, 'internal_error') : HttpResponse.json(emptyProgress))),
     )
     openProgress()
     expect(await screen.findByRole('alert')).toHaveTextContent('Your progress did not load.')

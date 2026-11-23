@@ -1,6 +1,16 @@
 import { expect, test } from '@playwright/test'
-import { emptyProgress } from '../src/test/fixtures.ts'
-import { expectAccessible, expectNoHorizontalOverflow, generatedScenario, json, mockApi, problem, signIn } from './support.ts'
+import { callScenario, emptyProgress, scenarioAudio } from '../src/test/fixtures.ts'
+import {
+  expectAccessible,
+  expectNoHorizontalOverflow,
+  gatewayError,
+  generatedScenario,
+  json,
+  mockApi,
+  problem,
+  quotaExceeded,
+  signIn,
+} from './support.ts'
 
 test.beforeEach(async ({ page }) => {
   await signIn(page)
@@ -33,16 +43,51 @@ test.describe('train', () => {
     await expectNoHorizontalOverflow(page)
   })
 
-  test('shows the daily limit on 429', async ({ page }) => {
-    await mockApi(page, { generate: (route) => problem(route, 429, 'Too many requests') })
+  test('shows the daily limit and when it resets on quota_exceeded', async ({ page }) => {
+    await mockApi(page, { generate: (route) => quotaExceeded(route) })
     await page.goto('/app/train')
     await page.getByRole('button', { name: 'Generate scenario' }).click()
-    await expect(page.getByRole('heading', { name: 'You have reached today’s limit' })).toBeVisible()
+    const limit = page.getByRole('region', { name: 'You have reached today’s limit' })
+    await expect(limit).toBeVisible()
+    await expect(limit).toContainText(/It resets in 3 hours and 12 minutes, at \d{1,2}:\d{2}\s(?:AM|PM)/)
     await expectAccessible(page)
   })
 
+  test('treats gateway throttling as retryable', async ({ page }) => {
+    await mockApi(page, { generate: (route) => gatewayError(route, 429, 'Too Many Requests') })
+    await page.goto('/app/train')
+    await page.getByRole('button', { name: 'Generate scenario' }).click()
+    await expect(page.getByRole('alert')).toContainText('Too many requests right now.')
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+  })
+
+  test('creates call audio with POST and plays it', async ({ page }) => {
+    let method: string | null = null
+    await mockApi(page, {
+      generate: (route) => json(route, callScenario('gen-voice-77f2c1'), 201),
+      audio: async (route) => {
+        method = route.request().method()
+        await json(route, scenarioAudio)
+      },
+    })
+    await page.goto('/app/train')
+    await page.getByRole('radio', { name: 'Phone call' }).check()
+    await page.getByRole('button', { name: 'Generate scenario' }).click()
+    await page.getByRole('button', { name: 'Play the call' }).click()
+    await expect(page.locator('audio')).toHaveAttribute('src', scenarioAudio.url)
+    expect(method).toBe('POST')
+  })
+
+  test('explains a scenario the safety filter blocked', async ({ page }) => {
+    await mockApi(page, { generate: (route) => problem(route, 422, 'content_blocked', 'req-422') })
+    await page.goto('/app/train')
+    await page.getByRole('button', { name: 'Generate scenario' }).click()
+    await expect(page.getByRole('alert')).toContainText('The safety filter stopped this scenario.')
+    await expect(page.getByRole('alert')).toContainText('Reference req-422.')
+  })
+
   test('explains a model error on 502', async ({ page }) => {
-    await mockApi(page, { generate: (route) => problem(route, 502, 'Bad gateway', 'req-502') })
+    await mockApi(page, { generate: (route) => problem(route, 502, 'upstream_error', 'req-502') })
     await page.goto('/app/train')
     await page.getByRole('button', { name: 'Generate scenario' }).click()
     await expect(page.getByRole('alert')).toContainText('The model could not write a scenario this time.')

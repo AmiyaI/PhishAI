@@ -1,15 +1,29 @@
 // Contract shaped sample data for tests. Brands are invented and every domain is
 // reserved for documentation (example.*, .test), matching docs/architecture.md.
-import type { Analysis, AttemptResult, Progress, Scenario, ScenarioType, VoiceContent } from '../api/types.ts'
+import type {
+  Analysis,
+  AttemptResult,
+  EmailScenario,
+  GatewayError,
+  Problem,
+  ProblemCode,
+  Progress,
+  Scenario,
+  ScenarioType,
+  VoiceContent,
+  VoiceScenario,
+  WebScenario,
+} from '../api/types.ts'
+import { problemType } from '../api/types.ts'
 
 export const API_URL = 'https://api.phishai.test'
+export const SITE_URL = 'https://phishai.test'
 
-export const emailScenario: Scenario = {
+export const emailScenario: EmailScenario = {
   id: 'demo-email-0001',
   type: 'email',
   difficulty: 2,
   content: {
-    kind: 'EmailContent',
     fromName: 'Northwind Bank Security',
     fromAddress: 'alerts@northwind-bank-secure.example',
     subject: 'Unusual sign in attempt blocked',
@@ -20,14 +34,13 @@ export const emailScenario: Scenario = {
 }
 
 const callContent: VoiceContent = {
-  kind: 'VoiceContent',
   callerId: '+1 555 0100',
   claimedIdentity: 'Fraud team, Northwind Bank',
   transcript: 'Hi, this is Dana from the Northwind fraud team. To stop the transfer I need the six digit code we just texted you.',
 }
 
-/** A call scenario; demo calls ship with audio, generated ones fetch it separately. */
-export function callScenario(id: string, audioUrl?: string): Scenario {
+/** A call scenario. Generated calls fetch audio separately; a demo call may ship with an audioUrl. */
+export function callScenario(id: string, audioUrl?: string): VoiceScenario {
   return {
     id,
     type: 'voice',
@@ -36,14 +49,20 @@ export function callScenario(id: string, audioUrl?: string): Scenario {
   }
 }
 
-export const voiceScenario: Scenario = callScenario('demo-voice-0001', '/voiceovers/voice-1.mp3')
+/** The demo pool ships no pre-rendered audio, so demo calls are transcript only. */
+export const voiceScenario: VoiceScenario = callScenario('demo-voice-0001')
 
-export const webScenario: Scenario = {
+/** Where a scenario's own audioUrl points in tests: an https host that is not the site. */
+export const SHIPPED_AUDIO_URL = 'https://audio.phishai.test/demo/voice-1.mp3'
+
+/** What POST /v1/scenarios/{id}/audio returns in tests. */
+export const scenarioAudio = { url: 'https://audio.phishai.test/clip.mp3', expiresInSeconds: 300 }
+
+export const webScenario: WebScenario = {
   id: 'demo-web-0001',
   type: 'web',
   difficulty: 3,
   content: {
-    kind: 'WebContent',
     url: 'https://login.contoso-payroll.example.help/session',
     pageTitle: 'Contoso Payroll sign in',
     brandName: 'Contoso Payroll',
@@ -66,6 +85,7 @@ export function demoScenarios(type: ScenarioType): Scenario[] {
 }
 
 export const phishingResult: AttemptResult = {
+  verdict: 'phishing',
   correct: true,
   answer: 'phishing',
   redFlags: [
@@ -76,6 +96,7 @@ export const phishingResult: AttemptResult = {
 }
 
 export const missedResult: AttemptResult = {
+  verdict: 'legitimate',
   correct: false,
   answer: 'phishing',
   redFlags: [{ category: 'credential_request', evidence: 'six digit code' }],
@@ -83,6 +104,7 @@ export const missedResult: AttemptResult = {
 }
 
 export const legitimateResult: AttemptResult = {
+  verdict: 'legitimate',
   correct: true,
   answer: 'legitimate',
   redFlags: [],
@@ -131,3 +153,27 @@ export const analysis: Analysis = {
   ],
   recommendedActions: ['Do not click the link.', 'Report the message to your IT team.'],
 }
+
+const PROBLEM_TITLES: Record<ProblemCode, string> = {
+  validation_error: 'Invalid request',
+  unauthenticated: 'Not signed in',
+  not_found: 'Not found',
+  conflict: 'Conflict',
+  content_blocked: 'Content blocked',
+  quota_exceeded: 'Daily limit reached',
+  upstream_error: 'Upstream service failed',
+  internal_error: 'Internal error',
+}
+
+/** An RFC 9457 body exactly as the backend writes it. */
+export function problemBody(status: number, code: ProblemCode, extra: Pick<Partial<Problem>, 'detail' | 'requestId'> = {}): Problem {
+  return { type: problemType(code), title: PROBLEM_TITLES[code], status, code, ...extra }
+}
+
+/** A body API Gateway writes itself (401 from the authorizer, 429 throttling, 5xx integration failures). */
+export function gatewayBody(message: string): GatewayError {
+  return { message }
+}
+
+/** Retry-After for quota responses in tests: 3 hours and 12 minutes. */
+export const QUOTA_RETRY_AFTER_SECONDS = 3 * 3600 + 12 * 60

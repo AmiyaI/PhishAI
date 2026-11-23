@@ -176,13 +176,21 @@ function WebView({ content, evidence }: { content: WebContent; evidence: readonl
   )
 }
 
-/**
- * Picks the view by the fields present, so rendering does not depend on the
- * discriminator value (see the openIssues note on the contract's `kind`).
- */
+/** Picks the view by the contract's discriminator, `type`. */
 export function ScenarioView({ scenario, evidence, audioUrl }: Props) {
-  const { content } = scenario
-  if ('subject' in content) return <EmailView content={content} evidence={evidence} />
-  if ('transcript' in content) return <VoiceView content={content} evidence={evidence} audioUrl={audioUrl} />
-  return <WebView content={content} evidence={evidence} />
+  switch (scenario.type) {
+    case 'email':
+      return <EmailView content={scenario.content} evidence={evidence} />
+    case 'voice':
+      return <VoiceView content={scenario.content} evidence={evidence} audioUrl={audioUrl} />
+    case 'web':
+      return <WebView content={scenario.content} evidence={evidence} />
+    default:
+      return unknownScenario(scenario)
+  }
+}
+
+/** Unreachable for contract shaped data; fails loudly rather than guessing a view. */
+function unknownScenario(scenario: never): never {
+  throw new Error(`Unknown scenario type: ${String((scenario as { type?: unknown }).type)}`)
 }

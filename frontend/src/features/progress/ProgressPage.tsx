@@ -3,13 +3,13 @@ import { useQuery } from '@tanstack/react-query'
 import { useId, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useApi } from '../../api/useApi.ts'
-import { describeError } from '../../api/errorMessage.ts'
+import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import { SCENARIO_TYPES, type Progress } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
 import { CHANNEL_LABELS, INDICATOR_LABELS } from '../../scenario/labels.ts'
 
-const ERRORS = { fallback: 'Your progress did not load. Try again in a moment.' }
+const ERRORS: ErrorCopy = { fallback: 'Your progress did not load. Try again in a moment.' }
 const DATE = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' })
 
 function percent(part: number, whole: number): number {

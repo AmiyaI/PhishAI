@@ -1,13 +1,16 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page, type Route } from '@playwright/test'
-import type { AttemptResult, Scenario, ScenarioType } from '../src/api/types.ts'
+import type { AttemptResult, ProblemCode, Scenario, ScenarioType } from '../src/api/types.ts'
 import {
+  QUOTA_RETRY_AFTER_SECONDS,
   analysis,
   demoScenarios,
   emailScenario,
+  gatewayBody,
   legitimateResult,
   missedResult,
   phishingResult,
+  problemBody,
   progress,
 } from '../src/test/fixtures.ts'
 import { E2E_API_URL, E2E_COGNITO } from './env.ts'
@@ -22,16 +25,38 @@ export type ApiOverrides = Partial<{
   audio: Handler
 }>
 
-export function json(route: Route, body: unknown, status = 200) {
-  return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+/**
+ * The CORS headers the HTTP API sends (infra/api.tf cors_configuration). The
+ * browser hides every response header not listed in expose-headers from a
+ * cross-origin page, so Retry-After is only readable because it is exposed.
+ */
+function cors(route: Route): Record<string, string> {
+  const origin = route.request().headers().origin
+  return origin ? { 'access-control-allow-origin': origin, 'access-control-expose-headers': 'retry-after' } : {}
 }
 
-export function problem(route: Route, status: number, title: string, requestId = 'req-e2e') {
+export function json(route: Route, body: unknown, status = 200) {
+  return route.fulfill({ status, contentType: 'application/json', headers: cors(route), body: JSON.stringify(body) })
+}
+
+/** A problem details response from the application. */
+export function problem(route: Route, status: number, code: ProblemCode, requestId = 'req-e2e', headers: Record<string, string> = {}) {
   return route.fulfill({
     status,
     contentType: 'application/problem+json',
-    body: JSON.stringify({ type: 'about:blank', title, status, requestId }),
+    headers: { ...cors(route), ...headers },
+    body: JSON.stringify(problemBody(status, code, { requestId })),
   })
+}
+
+/** A daily quota refusal with its Retry-After header. */
+export function quotaExceeded(route: Route, requestId = 'req-e2e') {
+  return problem(route, 429, 'quota_exceeded', requestId, { 'Retry-After': String(QUOTA_RETRY_AFTER_SECONDS) })
+}
+
+/** A response API Gateway produced itself. */
+export function gatewayError(route: Route, status: number, message: string) {
+  return json(route, gatewayBody(message), status)
 }
 
 const DEMO_RESULTS: AttemptResult[] = [phishingResult, missedResult, legitimateResult, phishingResult, phishingResult]
@@ -60,8 +85,8 @@ export async function mockApi(page: Page, overrides: ApiOverrides = {}) {
     if (method === 'POST' && /^\/v1\/scenarios\/[^/]+\/attempts$/.test(path)) {
       return overrides.attempt ? overrides.attempt(route) : json(route, phishingResult)
     }
-    if (method === 'GET' && /^\/v1\/scenarios\/[^/]+\/audio$/.test(path)) {
-      return overrides.audio ? overrides.audio(route) : problem(route, 409, 'Conflict')
+    if (method === 'POST' && /^\/v1\/scenarios\/[^/]+\/audio$/.test(path)) {
+      return overrides.audio ? overrides.audio(route) : problem(route, 409, 'conflict')
     }
     if (method === 'GET' && path === '/v1/me/progress') {
       return overrides.progress ? overrides.progress(route) : json(route, progress)
@@ -69,7 +94,7 @@ export async function mockApi(page: Page, overrides: ApiOverrides = {}) {
     if (method === 'POST' && path === '/v1/analyses') {
       return overrides.analyze ? overrides.analyze(route) : json(route, analysis)
     }
-    return problem(route, 404, 'Not found')
+    return problem(route, 404, 'not_found')
   })
   await page.route(/cognito-idp\..*\.amazonaws\.com/, (route) =>
     route.fulfill({ status: 400, contentType: 'application/json', body: '{"__type":"UnexpectedCall"}' }),

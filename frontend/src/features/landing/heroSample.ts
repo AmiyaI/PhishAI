@@ -1,13 +1,12 @@
 // The example shown in the hero. The brand is invented and every domain is
 // reserved for documentation, like the scenarios the API serves.
-import type { RedFlag, Scenario } from '../../api/types.ts'
+import type { EmailScenario, RedFlag } from '../../api/types.ts'
 
-export const heroScenario: Scenario = {
+export const heroScenario: EmailScenario = {
   id: 'hero-sample-email',
   type: 'email',
   difficulty: 3,
   content: {
-    kind: 'EmailContent',
     fromName: 'Ledgerline Payroll',
     fromAddress: 'payroll@ledgerline-hr.example.net',
     subject: 'Action needed: confirm your direct deposit',

@@ -10,7 +10,7 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import { useId, useRef, useState, type SubmitEvent } from 'react'
 import { useApi } from '../../api/useApi.ts'
-import { describeError } from '../../api/errorMessage.ts'
+import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import type { Analysis, AnalysisKind, AnalysisRequest } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { SegmentedRadio, type SegmentOption } from '../../components/SegmentedRadio.tsx'
@@ -32,10 +32,13 @@ const PLACEHOLDERS: Record<AnalysisKind, string> = {
   url: 'Paste the link exactly as you received it.',
 }
 
-const ERRORS = {
-  400: 'That content could not be checked. Make sure it is text and under 20,000 characters.',
-  429: 'You have used today’s message checks. Your limit resets tomorrow.',
-  502: 'The model could not assess this message. Try again.',
+const ERRORS: ErrorCopy = {
+  code: {
+    quota_exceeded: 'You have used today’s message checks.',
+    content_blocked: 'The safety filter would not process this message. Paste only the message itself and try again.',
+    upstream_error: 'The model could not assess this message. Try again.',
+  },
+  status: { 400: 'That content could not be checked. Make sure it is text and under 20,000 characters.' },
   fallback: 'The check did not finish. Try again in a moment.',
 }
 

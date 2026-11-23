@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useReducer, useState, type Dispatch } from 'react'
 import { Link } from 'react-router'
 import { useApi } from '../../api/useApi.ts'
-import { describeError } from '../../api/errorMessage.ts'
+import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import { SCENARIO_TYPES, type Scenario, type ScenarioType, type Verdict } from '../../api/types.ts'
 import { useAuth } from '../../auth/useAuth.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
@@ -18,14 +18,16 @@ import { VerdictButtons } from '../../scenario/VerdictButtons.tsx'
 import { demo } from '../landing/content.ts'
 import { demoReducer, initialDemoState, score, type ChannelProgress, type DemoAction } from './demoProgress.ts'
 
-const LOAD_ERRORS = {
-  429: 'The demo is busy right now. Wait a minute, then try again.',
+const LOAD_ERRORS: ErrorCopy = {
+  status: { 429: 'The demo is busy right now. Wait a minute, then try again.' },
   fallback: 'The scenarios did not load. Try again in a moment.',
 }
 
-const GRADE_ERRORS = {
-  404: 'This scenario is no longer available. Reload the page to get the current set.',
-  429: 'The demo is busy right now. Wait a minute, then answer again.',
+const GRADE_ERRORS: ErrorCopy = {
+  status: {
+    404: 'This scenario is no longer available. Reload the page to get the current set.',
+    429: 'The demo is busy right now. Wait a minute, then answer again.',
+  },
   fallback: 'Your answer was not graded. Try again.',
 }
 

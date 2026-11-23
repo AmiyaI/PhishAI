@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Scenario } from '../api/types.ts'
-import { callScenario, emailScenario, voiceScenario, webScenario } from '../test/fixtures.ts'
+import { SHIPPED_AUDIO_URL, callScenario, emailScenario, voiceScenario, webScenario } from '../test/fixtures.ts'
 import { ScenarioView } from './ScenarioView.tsx'
 
 function renderScenario(scenario: Scenario, evidence: string[] = []) {
@@ -21,14 +21,36 @@ describe('ScenarioView', () => {
     expect(screen.queryByRole('link')).toBeNull()
   })
 
-  it('renders a call with the caller, a transcript and an audio player', () => {
-    const { container } = renderScenario(voiceScenario)
+  it('renders a call with the caller and a transcript', () => {
+    renderScenario(voiceScenario)
     const call = screen.getByRole('article', { name: 'Incoming call from +1 555 0100' })
     expect(within(call).getByText('Fraud team, Northwind Bank')).toBeInTheDocument()
     expect(within(call).getByText(/six digit code/)).toBeInTheDocument()
-    const audio = container.querySelector('audio')
-    expect(audio).not.toBeNull()
-    expect(audio?.getAttribute('src')).toBe('/voiceovers/voice-1.mp3')
+  })
+
+  it('plays audio that ships with the scenario', () => {
+    const { container } = renderScenario(callScenario('demo-voice-0009', SHIPPED_AUDIO_URL))
+    expect(container.querySelector('audio')?.getAttribute('src')).toBe(SHIPPED_AUDIO_URL)
+  })
+
+  it('plays audio fetched separately for a generated call', () => {
+    const { container } = render(
+      <ScenarioView scenario={callScenario('gen-voice-0003')} evidence={[]} audioUrl="https://audio.phishai.test/clip.mp3" />,
+    )
+    expect(container.querySelector('audio')?.getAttribute('src')).toBe('https://audio.phishai.test/clip.mp3')
+  })
+
+  it('selects the view by type, not by which fields are present', () => {
+    // A call whose content also carries a subject field is still a call.
+    const odd = { ...voiceScenario, content: { ...voiceScenario.content, subject: 'not an email' } } as unknown as Scenario
+    renderScenario(odd)
+    expect(screen.getByRole('article', { name: 'Incoming call from +1 555 0100' })).toBeInTheDocument()
+  })
+
+  it('refuses to guess a view for an unknown type', () => {
+    const unknown = { ...emailScenario, type: 'sms' } as unknown as Scenario
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    expect(() => renderScenario(unknown)).toThrow('Unknown scenario type: sms')
   })
 
   it('leaves the audio player out when there is no audio', () => {
@@ -67,9 +89,7 @@ describe('ScenarioView', () => {
   })
 
   it('renders model text as text, never as markup', () => {
-    const content = emailScenario.content
-    if (!('subject' in content)) throw new Error('fixture is not an email')
-    const { container } = renderScenario({ ...emailScenario, content: { ...content, body: '<img src=x onerror="alert(1)"> Hello' } })
+    const { container } = renderScenario({ ...emailScenario, content: { ...emailScenario.content, body: '<img src=x onerror="alert(1)"> Hello' } })
     expect(container.querySelector('img')).toBeNull()
     expect(screen.getByText(/<img src=x onerror="alert\(1\)"> Hello/)).toBeInTheDocument()
   })

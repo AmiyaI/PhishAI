@@ -7,7 +7,7 @@ import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { API_URL, demoScenarios, legitimateResult, missedResult, phishingResult } from '../../test/fixtures.ts'
 import { renderApp } from '../../test/render.tsx'
 import { deferred } from '../../test/deferred.ts'
-import { problem, server } from '../../test/server.ts'
+import { gatewayError, problem, server } from '../../test/server.ts'
 
 async function openDemo(options: Parameters<typeof renderApp>[1] = { auth: createFakeAuth() }) {
   renderApp('/', options)
@@ -48,7 +48,7 @@ describe('public demo', () => {
     )
     const demo = await openDemo()
     await answer(demo, 'Legitimate')
-    await within(demo).findByText('This one was legitimate.')
+    expect(await within(demo).findByText(/This one was legitimate\./)).toHaveTextContent('You answered legitimate.')
     expect(received).toEqual({ id: 'demo-email-0001', body: { verdict: 'legitimate' } })
   })
 
@@ -99,7 +99,8 @@ describe('public demo', () => {
     expect(voiceTab).toHaveFocus()
     expect(voiceTab).toHaveAttribute('aria-selected', 'true')
     expect(await within(demo).findByRole('article', { name: 'Incoming call from +1 555 0100' })).toBeInTheDocument()
-    expect(demo.querySelector('audio')).not.toBeNull()
+    // The demo pool ships no pre-rendered audio: a demo call is its transcript.
+    expect(demo.querySelector('audio')).toBeNull()
 
     await userEvent.keyboard('{End}')
     expect(within(demo).getByRole('tab', { name: 'Website' })).toHaveFocus()
@@ -127,7 +128,7 @@ describe('public demo', () => {
     let fail = true
     server.use(
       http.get(`${API_URL}/v1/demo/scenarios`, () =>
-        fail ? problem(500, 'Internal error') : HttpResponse.json({ scenarios: demoScenarios('email') }),
+        fail ? problem(500, 'internal_error') : HttpResponse.json({ scenarios: demoScenarios('email') }),
       ),
     )
     const demo = await openDemo()
@@ -138,7 +139,7 @@ describe('public demo', () => {
   })
 
   it('explains when the demo is rate limited', async () => {
-    server.use(http.get(`${API_URL}/v1/demo/scenarios`, () => problem(429, 'Too many requests')))
+    server.use(http.get(`${API_URL}/v1/demo/scenarios`, () => gatewayError(429, 'Too Many Requests')))
     const demo = await openDemo()
     expect(await within(demo).findByRole('alert')).toHaveTextContent('The demo is busy right now. Wait a minute, then try again.')
   })
@@ -150,7 +151,7 @@ describe('public demo', () => {
   })
 
   it('keeps the answer buttons usable after grading fails', async () => {
-    server.use(http.post(`${API_URL}/v1/demo/scenarios/:id/attempts`, () => problem(500, 'Internal error')))
+    server.use(http.post(`${API_URL}/v1/demo/scenarios/:id/attempts`, () => problem(500, 'internal_error')))
     const demo = await openDemo()
     await answer(demo, 'Phishing')
     expect(await within(demo).findByRole('alert')).toHaveTextContent('Your answer was not graded.')
