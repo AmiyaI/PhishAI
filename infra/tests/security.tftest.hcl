@@ -141,6 +141,7 @@ variables {
   # cannot be planned against it. So these runs take the "no app to adopt"
   # path; the hosting app's arguments are identical on both paths.
   amplify_app_id = null
+  release_commit = "0123456789abcdef0123456789abcdef01234567"
 }
 
 run "every_non_demo_route_requires_the_jwt_authorizer" {
@@ -868,11 +869,29 @@ run "site_is_built_only_after_the_apply" {
       aws_amplify_branch.site.enable_notification == false &&
       aws_amplify_branch.site.enable_performance_mode == false &&
       aws_amplify_branch.site.enable_pull_request_preview == false &&
-      aws_amplify_branch.site.environment_variables == null &&
       aws_amplify_branch.site.description == null
     )
     error_message = "The adopted branch must keep the live branch's settings; only enable_auto_build changes."
   }
+
+  # A RELEASE job builds whatever the branch points to when it starts, so the
+  # branch names the one commit the deploy applied, and amplify.yml refuses
+  # to build any other (.github/scripts/test_release_guard.py). The branch
+  # carries nothing else, so no branch value can override the app's VITE_*.
+  assert {
+    condition     = aws_amplify_branch.site.environment_variables == tomap({ PHISHAI_RELEASE_COMMIT = "0123456789abcdef0123456789abcdef01234567" })
+    error_message = "The site branch must carry exactly the released commit (PHISHAI_RELEASE_COMMIT), which the build checks."
+  }
+}
+
+run "rejects_a_release_that_is_not_a_full_commit_id" {
+  command = plan
+
+  variables {
+    release_commit = "main"
+  }
+
+  expect_failures = [var.release_commit]
 }
 
 run "rejects_wildcard_amplify_branch" {

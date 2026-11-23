@@ -61,7 +61,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lambda-package
-          path: backend/dist/lambda.zip
+          path: ${{ github.workspace }}/backend/dist/lambda.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -79,6 +79,8 @@ jobs:
     env:
       TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
       TF_VAR_amplify_app_id: ${{ vars.AMPLIFY_APP_ID }}
+      # The one commit the site build may publish (infra/hosting.tf).
+      TF_VAR_release_commit: ${{ github.sha }}
       TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
       ROLE_ARN: ${{ vars.AWS_PLAN_ROLE_ARN }}
     steps:
@@ -97,7 +99,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: lambda-package
-          path: backend/dist
+          path: ${{ github.workspace }}/backend/dist
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
@@ -138,7 +140,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plan-changes
-          path: infra/plan-changes.json
+          path: ${{ github.workspace }}/infra/plan-changes.json
           if-no-files-found: error
           retention-days: 7
 
@@ -161,6 +163,8 @@ jobs:
     env:
       TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
       TF_VAR_amplify_app_id: ${{ vars.AMPLIFY_APP_ID }}
+      # The one commit the site build may publish (infra/hosting.tf).
+      TF_VAR_release_commit: ${{ github.sha }}
       TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
       ROLE_ARN: ${{ vars.AWS_APPLY_ROLE_ARN }}
     steps:
@@ -179,7 +183,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: lambda-package
-          path: backend/dist
+          path: ${{ github.workspace }}/backend/dist
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
@@ -205,7 +209,9 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: plan-changes
-          path: reviewed
+          # Outside the checkout and absolute: the next steps run in infra/
+          # (.github/scripts/check_workflows.py enforces absolute artifact paths).
+          path: ${{ runner.temp }}/reviewed-plan
       # The saved plan never leaves this job, so the sensitive values it
       # contains are not uploaded anywhere.
       - name: Plan
@@ -214,7 +220,7 @@ jobs:
         run: |
           set -euo pipefail
           terraform show -json tfplan | jq -S "$PLAN_CHANGES_FILTER" > plan-changes.json
-          if ! diff -u reviewed/plan-changes.json plan-changes.json; then
+          if ! diff -u "$RUNNER_TEMP/reviewed-plan/plan-changes.json" plan-changes.json; then
             echo "::error::The changes differ from the ones the plan job showed (state or AWS changed in between). Nothing was applied; run the deploy again and review the new plan."
             exit 1
           fi
@@ -224,9 +230,13 @@ jobs:
       # infra/hosting.tf): the site is built here, from the commit just
       # applied, once the API, the function and the VITE_* build settings it
       # depends on are live, and the deploy fails unless that build publishes.
-      # A RELEASE job builds the branch head, so a run whose commit is no
-      # longer the head leaves publishing to the newer commit's run, which
-      # the concurrency group always runs after this one.
+      # A RELEASE job builds "the latest change from the specified branch"
+      # (Amplify StartJob API), not a commit of our choosing, so the apply has
+      # written this commit to the branch (PHISHAI_RELEASE_COMMIT) and the
+      # build's first command (amplify.yml) fails for any other commit. If
+      # main moves on before the job starts, that build fails, nothing is
+      # published, and the newer commit's deploy (always run after this one by
+      # the concurrency group) applies and publishes it.
       - name: Build and publish the site
         env:
           BUILD_DEADLINE_SECONDS: "1500"
@@ -238,29 +248,31 @@ jobs:
             echo "::error::The site branch ($branch) is not the deploy branch ($GITHUB_REF_NAME); set amplify_branch_name to match."
             exit 1
           fi
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$branch" --jq .sha)
+          head_of_branch() { gh api "repos/$GITHUB_REPOSITORY/commits/$branch" --jq .sha; }
+          head=$(head_of_branch)
           if [ "$head" != "$GITHUB_SHA" ]; then
             echo "::notice::$branch has moved on to $head; that commit's deploy applies and publishes it."
             exit 0
           fi
           job=$(aws amplify start-job --app-id "$TF_VAR_amplify_app_id" --branch-name "$branch" \
-            --job-type RELEASE --commit-id "$GITHUB_SHA" --commit-message "deploy run $GITHUB_RUN_ID" \
+            --job-type RELEASE --job-reason "deploy run $GITHUB_RUN_ID releases $GITHUB_SHA" \
             --query jobSummary.jobId --output text)
-          echo "Amplify job $job building $GITHUB_SHA on $branch."
+          echo "Amplify job $job building $branch; it publishes only $GITHUB_SHA."
           deadline=$((SECONDS + BUILD_DEADLINE_SECONDS))
           while :; do
-            read -r status commit < <(aws amplify get-job --app-id "$TF_VAR_amplify_app_id" --branch-name "$branch" \
-              --job-id "$job" --query '[job.summary.status, job.summary.commitId]' --output text)
+            status=$(aws amplify get-job --app-id "$TF_VAR_amplify_app_id" --branch-name "$branch" \
+              --job-id "$job" --query job.summary.status --output text)
             case "$status" in
               SUCCEED)
-                if [ "$commit" != "$GITHUB_SHA" ]; then
-                  echo "::error::Amplify job $job built $commit, not the applied commit $GITHUB_SHA."
-                  exit 1
-                fi
                 echo "Site published from $GITHUB_SHA."
                 break
                 ;;
               FAILED | CANCELLED)
+                head=$(head_of_branch)
+                if [ "$head" != "$GITHUB_SHA" ]; then
+                  echo "::notice::Amplify job $job ended $status and $branch has moved on to $head, so the job built (and the release guard refused) the newer commit. Nothing was published; that commit's deploy applies and publishes it."
+                  exit 0
+                fi
                 echo "::error::Amplify job $job ended $status. The stack is applied but the site was not published; see the job in the Amplify console, then run the deploy again."
                 exit 1
                 ;;

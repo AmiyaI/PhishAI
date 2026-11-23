@@ -11,12 +11,14 @@
 # - the deploy role may update and tag this one app but has no
 #   amplify:CreateApp or amplify:DeleteApp (infra/bootstrap/iam.tf).
 #
-# The site branch (main) is adopted the same way, only to turn off Amplify's
+# The site branch (main) is adopted the same way, to turn off Amplify's
 # build on push: that build would put a new site live before the production
 # approval applies the API, the function and the VITE_* values it is built
 # with, and nothing would rebuild it after an apply changed them. The deploy
 # workflow builds the applied commit once the apply has succeeded
-# (.github/workflows/deploy.yml).
+# (.github/workflows/deploy.yml). A RELEASE job builds the branch's latest
+# commit, so the branch also records the applied commit and the build
+# refuses any other (variable release_commit, amplify.yml).
 #
 # Not managed here: the build spec (amplify.yml at the repository root takes
 # precedence over the app's saved build settings), the security headers
@@ -69,6 +71,14 @@ resource "aws_amplify_branch" "site" {
 
   # Built by the deploy workflow after the apply, never on push.
   enable_auto_build = false
+
+  # The one commit the build may publish (variable release_commit). The
+  # first build command in amplify.yml compares it with the checked out
+  # commit. Nothing else is set on the branch, so no branch value overrides
+  # the app's build environment.
+  environment_variables = {
+    PHISHAI_RELEASE_COMMIT = var.release_commit
+  }
 
   # As the live branch has them (read on 2026-11-23), so adopting it changes
   # nothing else. enable_performance_mode forces a new branch when changed.

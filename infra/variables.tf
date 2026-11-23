@@ -326,6 +326,20 @@ variable "amplify_branch_name" {
   }
 }
 
+# A RELEASE job builds the branch's latest commit, which may be newer than the
+# one applied. The branch records the commit this apply releases and
+# amplify.yml refuses to build any other, so only an applied (and approved)
+# commit is ever published.
+variable "release_commit" {
+  description = "Full commit id this apply releases (the deploy passes github.sha). Written to the site branch as PHISHAI_RELEASE_COMMIT; the site build fails for any other commit."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{40}$", var.release_commit))
+    error_message = "release_commit must be a full 40 character commit id (git rev-parse HEAD)."
+  }
+}
+
 variable "frontend_app_root" {
   description = "Folder of the web app inside the repository (the monorepo app root). Must equal appRoot in amplify.yml."
   type        = string

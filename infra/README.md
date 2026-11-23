@@ -202,6 +202,7 @@ files are git-ignored for the same reason.
 | `amplify_app_name`, `amplify_app_repository` | `PhishAI`, `https://github.com/AmiyaI/PhishAI` | Must equal the live app's values, so adopting it changes nothing else. |
 | `frontend_app_root` | `frontend` | Monorepo app root; must equal `appRoot` in `amplify.yml`. |
 | `amplify_branch_name` | `main` | Site branch of the hosting app; the deploy builds it after each apply. Must equal bootstrap's `amplify_branch_name` and the deploy branch. |
+| `release_commit` | none (required) | Full commit id this apply releases; the deploy passes `github.sha`, a local apply `$(git rev-parse HEAD)`. Written to the site branch as `PHISHAI_RELEASE_COMMIT`; the site build (`amplify.yml`) fails for any other commit. |
 
 Bootstrap takes `github_repository` (`owner/name`), `github_repository_id`
 (its numeric id) and `amplify_app_id` (the only app the apply role may
@@ -279,7 +280,7 @@ to what it created:
 ```sh
 (cd backend && ./scripts/build_lambda.sh)
 cd infra
-export TF_VAR_alert_email='you@example.com' TF_VAR_amplify_app_id=$APP_ID
+export TF_VAR_alert_email='you@example.com' TF_VAR_amplify_app_id=$APP_ID TF_VAR_release_commit=$(git rev-parse HEAD)
 terraform init -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"
 terraform apply
 SCOPE=$(terraform output -json apply_role_scope)
@@ -302,12 +303,19 @@ started by hand (Actions, deploy, Run workflow) on `main`.
 
 Amplify does not build `main` on push (`enable_auto_build` is off on the
 adopted branch, `hosting.tf`). The apply job starts an Amplify build of
-`main` after the apply succeeds and fails unless it publishes the applied
-commit, so the site never goes live before the API, the function and the
-`VITE_*` values it is built with (a replaced app client id, for example),
-and every apply that changes those values is followed by a rebuild. If `main`
-has moved on by then, that run leaves publishing to the newer commit's
-deploy, which the `deploy-production` concurrency group always runs next.
+`main` after the apply succeeds and fails unless it publishes, so the site
+never goes live before the API, the function and the `VITE_*` values it is
+built with (a replaced app client id, for example), and every apply that
+changes those values is followed by a rebuild. A `RELEASE` job builds
+["the latest change from the specified branch"](https://docs.aws.amazon.com/amplify/latest/APIReference/API_StartJob.html),
+not a commit the caller picks, so the apply also writes the commit it
+released to the branch (`PHISHAI_RELEASE_COMMIT`, variable `release_commit`)
+and the first build command in `amplify.yml` fails the build for any other
+commit. If `main` moves on before the build starts, that build fails and
+publishes nothing, and the newer commit's deploy, which the
+`deploy-production` concurrency group always runs next, applies and
+publishes it. A commit whose infrastructure was not applied, or whose
+production approval was refused, is never published.
 Between the apply and the end of the build the previous site talks to the
 new backend, so contract changes stay backward compatible for one release
 (add before remove).
@@ -318,7 +326,7 @@ To run the same thing locally (owner credentials):
 # Build backend/dist/lambda.zip exactly as the workflow does.
 (cd backend && ./scripts/build_lambda.sh)
 cd infra
-export TF_VAR_alert_email='you@example.com' TF_VAR_amplify_app_id=<app id>
+export TF_VAR_alert_email='you@example.com' TF_VAR_amplify_app_id=<app id> TF_VAR_release_commit=$(git rev-parse HEAD)
 terraform init \
   -backend-config=backend/prod.s3.tfbackend \
   -backend-config="bucket=$STATE_BUCKET"
@@ -330,7 +338,8 @@ After the first apply, confirm the SNS subscription email. The apply also
 writes the API and Cognito values into the hosting app's build environment
 (output `site_build_environment`); the deploy workflow builds the site with
 them. After a local apply, start that build yourself:
-`aws amplify start-job --app-id "$TF_VAR_amplify_app_id" --branch-name main --job-type RELEASE`.
+`aws amplify start-job --app-id "$TF_VAR_amplify_app_id" --branch-name main --job-type RELEASE`;
+it publishes only if `main` is still at `$TF_VAR_release_commit`.
 
 **Upgrading an existing deployment.** Re-apply `infra/bootstrap` (owner
 credentials, with `stack_resources` from `terraform output -json
@@ -374,6 +383,7 @@ plan shows the adoption and its changes as an import with in place updates.
 | Rewrite | source `/<*>`, target `/index.html`, type `404-200` (any path with no file serves the app) |
 | Basic auth, automatic branch creation | off |
 | Branch `main` (`amplify_branch_name`) | adopted with an `import` block; build on push off, everything else as the live branch has it (stage `PRODUCTION`, framework `Web`, TTL 5, no basic auth, notifications, performance mode or previews; read on 2026-11-23) |
+| Branch environment variable `PHISHAI_RELEASE_COMMIT` | `release_commit`, the one commit the build may publish (the only branch level variable, so none overrides the app's `VITE_*`) |
 
 The app is never recreated: name and repository are kept, `description` and
 `iam_service_role_arn` stay unset (clearing either is the only change that
@@ -400,8 +410,9 @@ Not managed here, and why:
 If the app ever has to be configured by hand (for example while this stack
 cannot be applied), set exactly the values in the table above under Hosting,
 Environment variables (all branches) and Hosting, Rewrites and redirects, turn
-off automatic builds on `main` (App settings, Branch settings), then redeploy
-`main`.
+off automatic builds on `main` (App settings, Branch settings), set
+`PHISHAI_RELEASE_COMMIT` on `main` to the commit to publish (Environment
+variables, branch override), then redeploy `main`.
 
 ## Checks
 

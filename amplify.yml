@@ -14,6 +14,12 @@ applications:
       phases:
         preBuild:
           commands:
+            # Publish only the commit the deploy applied. A RELEASE job builds
+            # whatever the branch points to when it starts, which can be a
+            # newer commit whose infrastructure is not applied or approved yet;
+            # the deploy sets PHISHAI_RELEASE_COMMIT on the branch
+            # (infra/hosting.tf). Tested by .github/scripts/test_release_guard.py.
+            - 'built=$(git rev-parse HEAD) && if [ "$built" != "${PHISHAI_RELEASE_COMMIT:-unset}" ]; then echo "Refusing to build $built; the deploy released ${PHISHAI_RELEASE_COMMIT:-no commit}. Only the deploy workflow publishes the site (infra/README.md, Deploy)."; exit 1; fi'
             - nvm install 24
             - nvm use 24
             # Corepack installs the pnpm version pinned in package.json's packageManager field.
