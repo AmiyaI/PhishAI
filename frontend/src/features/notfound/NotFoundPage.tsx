@@ -13,7 +13,7 @@ export function NotFoundPage() {
       <div className="flex flex-col gap-4">
         <h1 className="heading-3 sm:heading-2">This link leads nowhere</h1>
         <p className="body-3 text-ink-muted">
-          There is no page at <span className="break-all text-ink">{pathname}</span>. Unexpected links are worth a second
+          There is no page at <span className="wrap-anywhere text-ink">{pathname}</span>. Unexpected links are worth a second
           look, even here.
         </p>
       </div>

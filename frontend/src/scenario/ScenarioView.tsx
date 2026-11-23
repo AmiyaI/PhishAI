@@ -42,7 +42,7 @@ function EmailView({ content, evidence }: { content: EmailContent; evidence: rea
             <span className="title-4 break-words">
               <Highlighted text={content.fromName} evidence={evidence} />
             </span>
-            <span className="caption-2 break-all text-ink-muted">
+            <span data-address className="caption-2 wrap-anywhere text-ink-muted">
               <Highlighted text={content.fromAddress} evidence={evidence} />
             </span>
           </p>
@@ -64,7 +64,7 @@ function EmailView({ content, evidence }: { content: EmailContent; evidence: rea
                 <LinkSimpleIcon aria-hidden size={16} className="mt-0.5 shrink-0" />
                 <span className="flex min-w-0 flex-col">
                   <span>Link goes to</span>
-                  <span className="break-all text-ink">
+                  <span data-address className="wrap-anywhere text-ink">
                     <Highlighted text={content.linkUrl} evidence={evidence} />
                   </span>
                 </span>
@@ -144,7 +144,7 @@ function WebView({ content, evidence }: { content: WebContent; evidence: readonl
         <p className="flex min-w-0 flex-1 items-center gap-2 rounded-full bg-surface-3 px-3 py-2 caption-2">
           <GlobeSimpleIcon aria-hidden size={16} className="shrink-0 text-ink-muted" />
           <span className="sr-only">Address: </span>
-          <span className="min-w-0 break-all">
+          <span data-address className="min-w-0 wrap-anywhere">
             <Highlighted text={content.url} evidence={evidence} />
           </span>
         </p>
