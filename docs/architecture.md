@@ -210,6 +210,7 @@ docs/              architecture, roadmap, design rules
 amplify.yml        Amplify Hosting build (monorepo format)
 customHttp.yml     site response headers (monorepo format)
 .github/workflows  CI and deploy
+.github/scripts    workflow path checks and the site release guard test (run by CI)
 ```
 
 ## Branches and environments
