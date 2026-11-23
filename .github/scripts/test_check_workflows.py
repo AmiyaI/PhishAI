@@ -157,3 +157,46 @@ def test_missing_working_directories_and_files_are_caught() -> None:
         """
     )
     assert len(found) == 4, found
+
+
+def test_a_job_left_out_of_the_ci_ok_gate_is_caught() -> None:
+    found = problems(
+        """
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            steps:
+              - run: "true"
+          secrets:
+            runs-on: ubuntu-latest
+            steps:
+              - run: "true"
+          ci-ok:
+            needs: [build]
+            if: always()
+            runs-on: ubuntu-latest
+            steps:
+              - run: "true"
+        """
+    )
+    assert found == ["test.yml: job ci-ok: needs does not list 'secrets', so its result never gates a merge"]
+
+
+def test_a_ci_ok_gate_that_skips_after_a_failure_is_caught() -> None:
+    found = problems(
+        """
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            steps:
+              - run: "true"
+          ci-ok:
+            needs: build
+            runs-on: ubuntu-latest
+            steps:
+              - run: "true"
+        """
+    )
+    assert found == [
+        "test.yml: job ci-ok: runs only when every needed job succeeded; it needs if: always() so a failure fails it"
+    ]

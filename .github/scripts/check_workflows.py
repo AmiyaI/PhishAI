@@ -16,6 +16,10 @@ real deploy would notice. So, for every workflow under .github/workflows:
 3. Every `working-directory` (workflow, job and step) is a directory in the
    repository, and every file named by `cache-dependency-path`,
    `cache-dependency-glob` or `package_json_file` exists.
+4. A workflow's `ci-ok` job, the one required status check, needs every
+   other job in the workflow and runs with `if: always()`. A job missing from
+   its `needs` can fail without blocking a merge; without `always()` a failed
+   job makes the gate skip, and a skipped required check counts as passing.
 
 Run from the repository root: python .github/scripts/check_workflows.py
 """
@@ -39,6 +43,7 @@ ABSOLUTE_ROOTS = {
     "${{ runner.temp }}": "$RUNNER_TEMP",
 }
 FILE_INPUTS = ("cache-dependency-path", "cache-dependency-glob", "package_json_file")
+GATE_JOB = "ci-ok"
 WORKSPACE = "$GITHUB_WORKSPACE"
 
 
@@ -98,8 +103,26 @@ def _resolves_to(token: str, working_directory: str, target: str) -> bool:
     return resolved == target or resolved.startswith(target + "/")
 
 
+def _gate_problems(workflow: Mapping[str, Any], name: str) -> list[str]:
+    jobs = workflow.get("jobs") or {}
+    gate = jobs.get(GATE_JOB)
+    if not isinstance(gate, Mapping):
+        return []
+    where = f"{name}: job {GATE_JOB}"
+    needs = gate.get("needs") or []
+    needed = {needs} if isinstance(needs, str) else set(needs)
+    found = [
+        f"{where}: needs does not list {job_id!r}, so its result never gates a merge"
+        for job_id in jobs
+        if job_id != GATE_JOB and job_id not in needed
+    ]
+    if "always()" not in str(gate.get("if") or ""):
+        found.append(f"{where}: runs only when every needed job succeeded; it needs if: always() so a failure fails it")
+    return found
+
+
 def problems_in(workflow: Mapping[str, Any], name: str, repo_root: Path) -> list[str]:
-    found: list[str] = []
+    found: list[str] = _gate_problems(workflow, name)
     for directory in [((workflow.get("defaults") or {}).get("run") or {}).get("working-directory")]:
         if directory and not (repo_root / str(directory)).is_dir():
             found.append(f"{name}: defaults.run.working-directory {directory!r} is not a directory in the repository")
