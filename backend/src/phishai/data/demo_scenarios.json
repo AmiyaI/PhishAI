@@ -1,0 +1,283 @@
+[
+  {
+    "id": "demo-email-01",
+    "type": "email",
+    "difficulty": 2,
+    "content": {
+      "kind": "email",
+      "fromName": "Brightbook Security",
+      "fromAddress": "security@brightb00k.example",
+      "subject": "Account Security Alert",
+      "body": "We have detected suspicious activity on your Brightbook account. To protect your information, verify your identity using the link below.\n\nFailure to verify within 24 hours will result in your account being suspended.\n\nQuestions? Contact our agent at dave.bunson.support@mailbox.test\n\nSincerely,\nBrightbook Security Team",
+      "linkText": "Verify my account",
+      "linkUrl": "https://brightb00k.example/account/verify?id=12345&token=abc123"
+    },
+    "answer": "phishing",
+    "redFlags": [
+      { "category": "lookalike_domain", "evidence": "security@brightb00k.example" },
+      { "category": "urgency_or_threat", "evidence": "Failure to verify within 24 hours will result in your account being suspended." },
+      { "category": "suspicious_link", "evidence": "https://brightb00k.example/account/verify?id=12345&token=abc123" },
+      { "category": "sender_mismatch", "evidence": "dave.bunson.support@mailbox.test" }
+    ],
+    "explanation": "Brightbook's real domain is brightbook.example, but this message comes from brightb00k.example, with zeros in place of the letter o. It threatens suspension to rush you, links to the lookalike domain, and asks you to contact a personal address on an unrelated mail service. A real security team sends you to the site you already use and never hands you off to a private mailbox."
+  },
+  {
+    "id": "demo-email-02",
+    "type": "email",
+    "difficulty": 1,
+    "content": {
+      "kind": "email",
+      "fromName": "Lucky Draw International",
+      "fromAddress": "prize@luckydraw-winner.test",
+      "subject": "Congratulations! You've Won $1,000,000!",
+      "body": "Dear Lucky User,\n\nYou has been randomly selected to receive a prize of $1,000,000! To claim your prize, kindly reply with your full name, bank account number and routing number.\n\nA $49 processing fee must be paid in gift cards before the transfer can be released.\n\nReply within 24 hours to claim your prize!\n\nLucky Draw International",
+      "linkText": "Claim my prize",
+      "linkUrl": "https://luckydraw-winner.test/claim-prize"
+    },
+    "answer": "phishing",
+    "redFlags": [
+      { "category": "too_good_to_be_true", "evidence": "randomly selected to receive a prize of $1,000,000" },
+      { "category": "credential_request", "evidence": "bank account number and routing number" },
+      { "category": "payment_or_gift_card_request", "evidence": "A $49 processing fee must be paid in gift cards" },
+      { "category": "urgency_or_threat", "evidence": "Reply within 24 hours to claim your prize!" },
+      { "category": "poor_grammar_or_formatting", "evidence": "You has been randomly selected" }
+    ],
+    "explanation": "You cannot win a contest you never entered. The message offers an unrealistic prize, asks for your bank details, demands a fee paid in gift cards, and sets a short deadline. Gift card payment is a strong signal on its own: legitimate organizations do not collect fees that way. The broken grammar and the generic greeting are further warning signs."
+  },
+  {
+    "id": "demo-email-03",
+    "type": "email",
+    "difficulty": 5,
+    "content": {
+      "kind": "email",
+      "fromName": "Halvorsen Logistics IT Service Desk",
+      "fromAddress": "helpdesk@halvorsen-logistics.example",
+      "subject": "Mandatory password reset for all staff",
+      "body": "Hello,\n\nFollowing this weekend's security update, all employees must reset their network password. Accounts that are not updated by 5 PM today will be locked.\n\nOpen the reset page below, then enter your current password and choose a new one.\n\nThank you,\nIT Service Desk\nHalvorsen Logistics",
+      "linkText": "https://halvorsen-logistics.example/password",
+      "linkUrl": "https://halvorsen-logistics.example.password-reset.test/login"
+    },
+    "answer": "phishing",
+    "redFlags": [
+      { "category": "suspicious_link", "evidence": "https://halvorsen-logistics.example.password-reset.test/login" },
+      { "category": "urgency_or_threat", "evidence": "Accounts that are not updated by 5 PM today will be locked." },
+      { "category": "credential_request", "evidence": "enter your current password" }
+    ],
+    "explanation": "The sender address looks internal, and sender addresses are easy to forge. The real clue is the link: the visible text shows halvorsen-logistics.example, but the actual address is a subdomain of password-reset.test, a different site. Read a web address from the right, starting just before the first single slash: the last two parts there, password-reset.test, name the site you will actually reach. Combined with a same-day lockout threat and a request for your current password, this is credential phishing. Report it to IT through a channel you already know."
+  },
+  {
+    "id": "demo-email-04",
+    "type": "email",
+    "difficulty": 3,
+    "content": {
+      "kind": "email",
+      "fromName": "Tessera Cloud Billing",
+      "fromAddress": "billing@tesseracloud.example",
+      "subject": "Your Tessera Workspace receipt for January",
+      "body": "Hi Jordan,\n\nThanks for your payment. This is a receipt for your Tessera Workspace subscription; no action is needed.\n\nPlan: Tessera Workspace Business\nAmount charged: $12.50 to the card ending 4417\nBilling period: January 15 to February 14\n\nYou can review past receipts at any time by signing in to tesseracloud.example from your browser or the Tessera app.\n\nTessera Cloud Billing",
+      "linkText": "View billing history",
+      "linkUrl": "https://tesseracloud.example/account/billing"
+    },
+    "answer": "legitimate",
+    "redFlags": [],
+    "explanation": "The sender and the link both use Tessera's real domain, tesseracloud.example. The message greets you by name, matches a subscription you would recognize, shows only the last four digits of the card, and says no action is needed. It asks for nothing and invites you to check your account by going to the site yourself, which is exactly what a safe receipt looks like."
+  },
+  {
+    "id": "demo-email-05",
+    "type": "email",
+    "difficulty": 2,
+    "content": {
+      "kind": "email",
+      "fromName": "Craig Foster, People Team",
+      "fromAddress": "craig.foster@quillfield.example",
+      "subject": "Quarterly performance review meetings",
+      "body": "Dear team,\n\nAs we approach the end of the quarter, we would like to schedule a performance review with each of you. These meetings are a chance to discuss your achievements, areas for growth and goals for next quarter.\n\nPlease book a slot that suits you on the people portal by the end of next week. If you have questions, reply to this email or visit the People Team desk on the second floor.\n\nBest regards,\nCraig Foster\nPeople Team, Quillfield Analytics",
+      "linkText": "Book a review slot",
+      "linkUrl": "https://people.quillfield.example/reviews/book"
+    },
+    "answer": "legitimate",
+    "redFlags": [],
+    "explanation": "The sender and the booking link both sit on the company's own domain, quillfield.example, and people.quillfield.example is a subdomain of it. The deadline is relaxed, nothing sensitive is requested, and you are offered an in-person way to ask questions. A routine, expected internal message with matching domains is a good sign of legitimacy."
+  },
+  {
+    "id": "demo-voice-01",
+    "type": "voice",
+    "difficulty": 1,
+    "content": {
+      "kind": "voice",
+      "callerId": "(202) 555-0117",
+      "claimedIdentity": "Officer Moore, National Benefits Office",
+      "transcript": "Hello, this is Officer Moore from the National Benefits Office. We have detected suspicious activity on your benefits account. To prevent your account from being suspended today, I need to confirm your full benefits number and your date of birth. If we cannot verify you on this call, a warrant may be issued in your name. Please stay on the line and read me your number now."
+    },
+    "answer": "phishing",
+    "redFlags": [
+      { "category": "impersonation", "evidence": "Officer Moore from the National Benefits Office" },
+      { "category": "urgency_or_threat", "evidence": "a warrant may be issued in your name" },
+      { "category": "credential_request", "evidence": "confirm your full benefits number and your date of birth" }
+    ],
+    "explanation": "Government agencies do not call to threaten suspension or arrest, and they do not ask you to read out identity numbers on an unexpected call. The caller uses authority and fear so you act before thinking. Hang up and contact the agency using the number on its official correspondence."
+  },
+  {
+    "id": "demo-voice-02",
+    "type": "voice",
+    "difficulty": 2,
+    "content": {
+      "kind": "voice",
+      "callerId": "(415) 555-0163",
+      "claimedIdentity": "Calder Systems Technical Support",
+      "transcript": "Hi, I'm calling from Calder Systems Technical Support. Our network has detected a virus on your computer that is stealing your personal information right now. I can remove it for you, but first I need you to install our remote access tool so I can take control of your screen. There is a one-time security fee of $299, which you can pay with gift cards from any store."
+    },
+    "answer": "phishing",
+    "redFlags": [
+      { "category": "impersonation", "evidence": "calling from Calder Systems Technical Support" },
+      { "category": "urgency_or_threat", "evidence": "stealing your personal information right now" },
+      { "category": "credential_request", "evidence": "install our remote access tool so I can take control of your screen" },
+      { "category": "payment_or_gift_card_request", "evidence": "pay with gift cards" }
+    ],
+    "explanation": "Software companies do not monitor your computer and call you about viruses. This caller wants remote control of your device, which gives them access to everything on it, and then asks for payment in gift cards, which no real support desk accepts. Hang up and do not install anything."
+  },
+  {
+    "id": "demo-voice-03",
+    "type": "voice",
+    "difficulty": 4,
+    "content": {
+      "kind": "voice",
+      "callerId": "FERNHILL SAVINGS (312) 555-0148",
+      "claimedIdentity": "Fernhill Savings Bank fraud department",
+      "transcript": "Good afternoon, this is Dana from the Fernhill Savings fraud department. We stopped a charge of $1,240 at an electronics store on your debit card. To reverse it, I need to verify your card number and the three-digit security code on the back. I'm also sending a six-digit code to your phone now; please read it back to me. We need to finish in the next ten minutes or the card will be frozen."
+    },
+    "answer": "phishing",
+    "redFlags": [
+      { "category": "credential_request", "evidence": "verify your card number and the three-digit security code on the back" },
+      { "category": "credential_request", "evidence": "please read it back to me" },
+      { "category": "urgency_or_threat", "evidence": "in the next ten minutes or the card will be frozen" },
+      { "category": "sender_mismatch", "evidence": "FERNHILL SAVINGS (312) 555-0148" }
+    ],
+    "explanation": "Caller ID can be spoofed to show a bank's name, so it proves nothing. A real fraud team already knows your card number and will never ask for the security code or for a one-time code sent to your phone; that code is what lets the caller sign in as you. The ten-minute deadline is pressure. Hang up and call the number printed on the back of your card."
+  },
+  {
+    "id": "demo-voice-04",
+    "type": "voice",
+    "difficulty": 3,
+    "content": {
+      "kind": "voice",
+      "callerId": "(312) 555-0100",
+      "claimedIdentity": "Fernhill Savings Bank customer service",
+      "transcript": "Hello, this is an automated message from Fernhill Savings Bank. We noticed unusual activity on your account ending in 2291. Please sign in to the Fernhill app or online banking to review your recent transactions, or call the number printed on the back of your card. We will never ask for your password, PIN or one-time codes by phone. Thank you."
+    },
+    "answer": "legitimate",
+    "redFlags": [],
+    "explanation": "This message tells you about activity but asks for nothing. It points you to channels you already trust, the official app or the number on your card, and states plainly that the bank never asks for passwords or codes by phone. Even so, the safe habit is to follow its advice and contact the bank yourself rather than responding to the call."
+  },
+  {
+    "id": "demo-voice-05",
+    "type": "voice",
+    "difficulty": 1,
+    "content": {
+      "kind": "voice",
+      "callerId": "(503) 555-0129",
+      "claimedIdentity": "Maplewood Family Clinic",
+      "transcript": "Hi, this is a reminder from Maplewood Family Clinic about your appointment with Dr. Patel tomorrow at 10 AM. Please arrive ten minutes early and bring your insurance card. If you need to reschedule, call us at 555-0129 during office hours. Thank you, and we'll see you tomorrow."
+    },
+    "answer": "legitimate",
+    "redFlags": [],
+    "explanation": "An appointment reminder that matches a visit you booked, gives a callback number that matches the caller ID, and asks for nothing sensitive is a normal call. There is no pressure and no request for payment or personal details."
+  },
+  {
+    "id": "demo-web-01",
+    "type": "web",
+    "difficulty": 1,
+    "content": {
+      "kind": "web",
+      "url": "http://brightb00k.example/login",
+      "pageTitle": "Brightbook - Log In",
+      "brandName": "Brightbook",
+      "formFields": ["Email or phone", "Password"],
+      "submitLabel": "Log In",
+      "notice": "Your session has expired. Log in again within 15 minutes to avoid losing access to your account."
+    },
+    "answer": "phishing",
+    "redFlags": [
+      { "category": "lookalike_domain", "evidence": "brightb00k.example" },
+      { "category": "suspicious_link", "evidence": "http://brightb00k.example/login" },
+      { "category": "urgency_or_threat", "evidence": "within 15 minutes to avoid losing access" }
+    ],
+    "explanation": "The address uses zeros instead of the letter o and is not brightbook.example. It is also served over plain http, so anything you type travels unencrypted. A copied logo and layout prove nothing; the address bar is what tells you where you are."
+  },
+  {
+    "id": "demo-web-02",
+    "type": "web",
+    "difficulty": 3,
+    "content": {
+      "kind": "web",
+      "url": "https://secure-banking.fernhill-verify.test/login",
+      "pageTitle": "Fernhill Savings Online Banking",
+      "brandName": "Fernhill Savings Bank",
+      "formFields": ["Username", "Password", "Mother's maiden name", "Card PIN"],
+      "submitLabel": "Secure Login",
+      "notice": "Unusual sign-in detected. Confirm your identity within 30 minutes to keep online banking active."
+    },
+    "answer": "phishing",
+    "redFlags": [
+      { "category": "lookalike_domain", "evidence": "fernhill-verify.test" },
+      { "category": "credential_request", "evidence": "Card PIN" },
+      { "category": "urgency_or_threat", "evidence": "Confirm your identity within 30 minutes" }
+    ],
+    "explanation": "The site you would actually reach is fernhill-verify.test, not the bank's own domain; words like secure-banking at the front are decoration. No bank sign-in page asks for your card PIN or security answers all at once. The deadline is there to stop you from checking."
+  },
+  {
+    "id": "demo-web-03",
+    "type": "web",
+    "difficulty": 2,
+    "content": {
+      "kind": "web",
+      "url": "https://www.parcelly.example/signin",
+      "pageTitle": "Sign in - Parcelly",
+      "brandName": "Parcelly",
+      "formFields": ["Email", "Password"],
+      "submitLabel": "Sign in",
+      "notice": "New to Parcelly? Create an account."
+    },
+    "answer": "legitimate",
+    "redFlags": [],
+    "explanation": "The page is served over https on parcelly.example, the shop's real domain, and asks only for the email and password you use there. There is no countdown or threat. Reaching a sign-in page by typing the address or using a bookmark, rather than following a link from a message, is the safest way to sign in."
+  },
+  {
+    "id": "demo-web-04",
+    "type": "web",
+    "difficulty": 5,
+    "content": {
+      "kind": "web",
+      "url": "https://docs.tesseracloud.example-share.test/d/8f3k2",
+      "pageTitle": "Tessera Docs - Shared with you",
+      "brandName": "Tessera Docs",
+      "formFields": ["Work email", "Password"],
+      "submitLabel": "Sign in to view",
+      "notice": "Mia Chen shared 'Q3 budget final.xlsx' with you. Sign in to open the file."
+    },
+    "answer": "phishing",
+    "redFlags": [
+      { "category": "lookalike_domain", "evidence": "docs.tesseracloud.example-share.test" },
+      { "category": "unexpected_attachment", "evidence": "shared 'Q3 budget final.xlsx' with you" },
+      { "category": "impersonation", "evidence": "Mia Chen shared" }
+    ],
+    "explanation": "The address starts with docs.tesseracloud.example, which looks right, but the registered site is example-share.test because everything before it is just a subdomain. An unexpected shared file from a colleague is a common lure for stealing work passwords. If you were not expecting the file, ask the colleague through another channel before signing in anywhere."
+  },
+  {
+    "id": "demo-web-05",
+    "type": "web",
+    "difficulty": 4,
+    "content": {
+      "kind": "web",
+      "url": "https://login.tesseracloud.example/",
+      "pageTitle": "Sign in to Tessera",
+      "brandName": "Tessera",
+      "formFields": ["Work email"],
+      "submitLabel": "Next",
+      "notice": "After you enter your email you will be asked for your password or passkey on the next screen."
+    },
+    "answer": "legitimate",
+    "redFlags": [],
+    "explanation": "login.tesseracloud.example is a subdomain of tesseracloud.example, Tessera's real domain, so this is the genuine sign-in page. Reading from the right, the registered domain is what matters, and here it matches. Asking for the email first and the password on the next step is a normal sign-in flow."
+  }
+]
