@@ -42,7 +42,9 @@ mock_provider "aws" {
 }
 
 variables {
-  github_repository = "example-owner/example-repo"
+  github_repository    = "example-owner/example-repo"
+  github_repository_id = 123456789
+  amplify_app_id       = "d0example0app"
 }
 
 run "state_bucket_is_versioned_private_and_tls_only" {
@@ -88,24 +90,34 @@ run "deploy_roles_trust_only_this_repository" {
     error_message = "The OIDC provider must be GitHub Actions with the STS audience."
   }
 
+  # AWS cannot evaluate GitHub's other claims, so the repository's subject
+  # claim template carries them (output github_oidc_subject_claim_keys): the
+  # repository id survives a rename or a re-created repository of the same
+  # name, and job_workflow_ref pins the deploy workflow on main, so neither
+  # role depends on a GitHub setting alone.
   assert {
     condition = one(jsondecode(aws_iam_role.plan.assume_role_policy).Statement).Condition == {
       StringEquals = {
         "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-        "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:ref:refs/heads/main"
+        "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:repository_id:123456789:ref:refs/heads/main:job_workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/main"
       }
     }
-    error_message = "The plan role must be assumable only from the main branch of this repository."
+    error_message = "The plan role must be assumable only by the deploy workflow on main of this repository (by name and id)."
   }
 
   assert {
     condition = one(jsondecode(aws_iam_role.apply.assume_role_policy).Statement).Condition == {
       StringEquals = {
         "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-        "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:environment:production"
+        "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:repository_id:123456789:environment:production:job_workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/main"
       }
     }
-    error_message = "The apply role must be assumable only from the production environment of this repository."
+    error_message = "The apply role must be assumable only by the deploy workflow on main, in the production environment of this repository (by name and id)."
+  }
+
+  assert {
+    condition     = output.github_oidc_subject_claim_keys == ["repo", "repository_id", "context", "job_workflow_ref"]
+    error_message = "The subject claim template must produce exactly the subjects the trust policies expect."
   }
 }
 
@@ -221,13 +233,12 @@ run "boundary_limits_the_function_role" {
       for s in jsondecode(aws_iam_policy.lambda_boundary.policy).Statement : s
       if contains(flatten([s.Action]), "s3:ListBucket")
       ]) == {
-      Sid       = "AudioCacheLookup"
-      Effect    = "Allow"
-      Action    = "s3:ListBucket"
-      Resource  = "arn:aws:s3:::phishai-prod-audio-111122223333"
-      Condition = { StringLike = { "s3:prefix" = ["audio/*"] } }
+      Sid      = "AudioCacheLookup"
+      Effect   = "Allow"
+      Action   = "s3:ListBucket"
+      Resource = "arn:aws:s3:::phishai-prod-audio-111122223333"
     }
-    error_message = "The boundary must allow ListBucket on the audio bucket only under the audio/ prefix, or a missing cached object reads as 403."
+    error_message = "The boundary must allow ListBucket on the audio bucket, without an s3:prefix condition (HeadObject carries no prefix), or a missing cached object reads as 403."
   }
 
   assert {
@@ -250,7 +261,7 @@ run "apply_role_can_update_but_never_replace_the_hosting_app" {
       Sid      = "HostingAppSettings"
       Effect   = "Allow"
       Action   = ["amplify:UpdateApp", "amplify:TagResource", "amplify:UntagResource"]
-      Resource = "arn:aws:amplify:us-east-1:111122223333:apps/d1imywqnzklbx7"
+      Resource = "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app"
     }
     error_message = "The apply role may only update and tag the existing hosting app; it must never create or delete an app."
   }
@@ -274,4 +285,132 @@ run "rejects_malformed_repository" {
   }
 
   expect_failures = [var.github_repository]
+}
+
+# Tags cannot mark ownership for the apply role: Cognito, Bedrock and ACM
+# authorize tag-on-create through their TagResource action, so a role that may
+# create tagged resources may also put the stack's tags on anyone's resource.
+# The apply role is therefore never given anything conditioned on resource
+# tags, and never a tagging action on every resource.
+run "apply_role_ownership_never_rests_on_tags" {
+  command = apply
+
+  variables {
+    stack_resources = {
+      user_pool_id        = "us-east-1_EXAMPLE"
+      guardrail_id        = "gr0example"
+      http_api_id         = "api0example"
+      api_certificate_arn = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+    }
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for p in [aws_iam_role_policy.apply.policy, one(aws_iam_policy.apply_stack_resources).policy] : [
+        for s in jsondecode(p).Statement :
+        !strcontains(jsonencode(try(s.Condition, {})), "aws:ResourceTag/")
+      ]
+    ]))
+    error_message = "No apply role permission may rest on resource tags, which the role could forge."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for p in [aws_iam_role_policy.apply.policy, one(aws_iam_policy.apply_stack_resources).policy] : [
+        for s in jsondecode(p).Statement : [
+          for r in flatten([s.Resource]) : r != "*"
+        ]
+        if s.Effect == "Allow" && anytrue([for a in flatten([s.Action]) : can(regex("(?i)(tagresource|addtags|tagrole|taglog)", a))])
+      ]
+    ]))
+    error_message = "Tagging actions must name the stack's own resources, never \"*\"."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for p in [aws_iam_role_policy.apply.policy, one(aws_iam_policy.apply_stack_resources).policy] : [
+        for s in jsondecode(p).Statement : [
+          for a in flatten([s.Action]) : !contains(["cognito-idp:CreateUserPool", "cognito-idp:DeleteUserPool", "bedrock:CreateGuardrail", "acm:RequestCertificate", "acm:DeleteCertificate"], a)
+        ]
+        if s.Effect == "Allow"
+      ]
+    ]))
+    error_message = "The apply role must not create or delete user pools, guardrails or certificates; the owner's first apply creates them."
+  }
+
+  assert {
+    condition = jsonencode({ for s in jsondecode(one(aws_iam_policy.apply_stack_resources).policy).Statement : s.Sid => sort(flatten([s.Resource])) }) == jsonencode({
+      UserPool = ["arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_EXAMPLE"]
+      Guardrail = sort([
+        "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0example",
+        "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0example:*",
+      ])
+      HttpApi = sort([
+        "arn:aws:apigateway:us-east-1::/apis/api0example",
+        "arn:aws:apigateway:us-east-1::/apis/api0example/*",
+        "arn:aws:apigateway:us-east-1::/domainnames/api.phishai.co",
+        "arn:aws:apigateway:us-east-1::/domainnames/api.phishai.co/*",
+        "arn:aws:apigateway:us-east-1::/tags/*apis*api0example*",
+        "arn:aws:apigateway:us-east-1::/tags/*domainnames*api.phishai.co",
+      ])
+      ApiCertificate = ["arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"]
+    })
+    error_message = "User pool, guardrail, HTTP API, custom domain and certificate permissions must name exactly the stack's resources."
+  }
+
+  assert {
+    condition     = aws_iam_role_policy_attachment.apply_stack_resources[0].role == aws_iam_role.apply.name
+    error_message = "The pinned permissions must be attached to the apply role."
+  }
+}
+
+# Before the owner's first apply of the stack there is nothing to pin to, so
+# the apply role gets no permission on those resource types at all.
+run "apply_role_has_no_access_to_unpinned_resource_types" {
+  command = apply
+
+  assert {
+    condition     = length(aws_iam_policy.apply_stack_resources) == 0 && length(aws_iam_role_policy_attachment.apply_stack_resources) == 0
+    error_message = "Without stack_resources the apply role must have no user pool, guardrail, HTTP API or certificate permissions."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for s in jsondecode(aws_iam_role_policy.apply.policy).Statement : [
+        for a in flatten([s.Action]) : !contains(["cognito-idp", "apigateway", "acm"], split(":", a)[0]) && !strcontains(a, "Guardrail")
+      ]
+      if s.Effect == "Allow"
+    ]))
+    error_message = "The base apply policy must not touch user pools, guardrails, HTTP APIs or certificates."
+  }
+}
+
+run "rejects_malformed_stack_resources" {
+  command = plan
+
+  variables {
+    stack_resources = {
+      user_pool_id        = "*"
+      guardrail_id        = "gr0example"
+      http_api_id         = "api0example"
+      api_certificate_arn = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+    }
+  }
+
+  expect_failures = [var.stack_resources]
+}
+
+run "rejects_wildcard_api_id" {
+  command = plan
+
+  variables {
+    stack_resources = {
+      user_pool_id        = "us-east-1_EXAMPLE"
+      guardrail_id        = "gr0example"
+      http_api_id         = "*"
+      api_certificate_arn = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+    }
+  }
+
+  expect_failures = [var.stack_resources]
 }

@@ -1,0 +1,38 @@
+{
+  "description": "What the infrastructure provides to the API function and what the backend may rely on. infra/tests/security.tftest.hcl asserts the Terraform against this file; the backend's tests assert its settings, table attributes and AWS calls against the same file. Change it, the Terraform and the backend together.",
+  "function": {
+    "handler": "phishai.handler.lambda_handler",
+    "runtime": "python3.14",
+    "architecture": "arm64",
+    "timeoutSeconds": 29
+  },
+  "environment": [
+    "TABLE_NAME",
+    "AUDIO_BUCKET",
+    "MODEL_ID",
+    "GUARDRAIL_ID",
+    "GUARDRAIL_VERSION",
+    "POLLY_VOICE_ID",
+    "POLLY_ENGINE",
+    "USER_DAILY_QUOTA",
+    "GLOBAL_DAILY_QUOTA",
+    "USER_DAILY_AUDIO_QUOTA",
+    "GLOBAL_DAILY_AUDIO_QUOTA",
+    "LOG_LEVEL"
+  ],
+  "table": {
+    "partitionKey": "pk",
+    "sortKey": "sk",
+    "ttlAttribute": "expiresAt",
+    "quotaSortKey": "QUOTA#<kind>#<yyyy-mm-dd>",
+    "quotaKinds": ["model", "audio"]
+  },
+  "permissions": {
+    "dynamodbTable": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"],
+    "audioObjects": ["s3:GetObject", "s3:PutObject"],
+    "audioObjectPrefix": "audio/",
+    "audioBucket": ["s3:ListBucket"],
+    "bedrock": ["bedrock:InvokeModel", "bedrock:ApplyGuardrail"],
+    "polly": ["polly:SynthesizeSpeech"]
+  }
+}

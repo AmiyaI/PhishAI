@@ -374,20 +374,21 @@ run "lambda_policy_is_least_privilege" {
   }
 
   # ListBucket makes HeadObject on a missing key a 404 instead of a 403, so
-  # the backend can tell "not cached" from a real failure. It is limited to
-  # the audio/ prefix of this bucket.
+  # the backend can tell "not cached" from a real failure. S3 evaluates that
+  # implicit ListBucket check with the HeadObject request's context, which
+  # has no s3:prefix, so any s3:prefix condition turns the 404 back into a
+  # 403. The grant is therefore unconditioned, on this one bucket only.
   assert {
     condition = one([
       for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : s
       if contains(flatten([s.Action]), "s3:ListBucket")
       ]) == {
-      Sid       = "AudioCacheLookup"
-      Effect    = "Allow"
-      Action    = "s3:ListBucket"
-      Resource  = "arn:aws:s3:::phishai-prod-audio-111122223333"
-      Condition = { StringLike = { "s3:prefix" = ["audio/*"] } }
+      Sid      = "AudioCacheLookup"
+      Effect   = "Allow"
+      Action   = "s3:ListBucket"
+      Resource = "arn:aws:s3:::phishai-prod-audio-111122223333"
     }
-    error_message = "ListBucket must be granted on this bucket only, restricted to the audio/ prefix."
+    error_message = "ListBucket must be granted on this bucket only and without conditions (an s3:prefix condition never matches HeadObject, so a missing clip would read as 403)."
   }
 
   assert {
@@ -507,6 +508,70 @@ run "lambda_is_bounded_and_configured" {
   assert {
     condition     = aws_lambda_permission.api_gateway.principal == "apigateway.amazonaws.com" && aws_lambda_permission.api_gateway.source_arn == "arn:aws:execute-api:us-east-1:111122223333:api0example/*/*"
     error_message = "Only this API may invoke the function."
+  }
+}
+
+# infra/function-contract.json is the agreement with the backend: the backend's
+# tests read the same file. These asserts keep the Terraform side honest, so a
+# renamed variable, TTL attribute or IAM action fails here instead of at the
+# first cold start in production.
+run "function_matches_the_shared_backend_contract" {
+  command = apply
+
+  assert {
+    condition     = toset(keys(one(aws_lambda_function.api.environment).variables)) == toset(jsondecode(file("function-contract.json")).environment)
+    error_message = "The function's environment variable names must be exactly those in infra/function-contract.json."
+  }
+
+  assert {
+    condition = alltrue([
+      aws_lambda_function.api.handler == jsondecode(file("function-contract.json")).function.handler,
+      aws_lambda_function.api.runtime == jsondecode(file("function-contract.json")).function.runtime,
+      toset(aws_lambda_function.api.architectures) == toset([jsondecode(file("function-contract.json")).function.architecture]),
+      aws_lambda_function.api.timeout == jsondecode(file("function-contract.json")).function.timeoutSeconds,
+    ])
+    error_message = "Handler, runtime, architecture and timeout must match infra/function-contract.json."
+  }
+
+  assert {
+    condition = alltrue([
+      aws_dynamodb_table.main.hash_key == jsondecode(file("function-contract.json")).table.partitionKey,
+      aws_dynamodb_table.main.range_key == jsondecode(file("function-contract.json")).table.sortKey,
+      one(aws_dynamodb_table.main.ttl).attribute_name == jsondecode(file("function-contract.json")).table.ttlAttribute,
+      one(aws_dynamodb_table.main.ttl).enabled,
+    ])
+    error_message = "Table keys and the TTL attribute must match infra/function-contract.json."
+  }
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : flatten([s.Action])
+      if s.Resource == aws_dynamodb_table.main.arn
+    ])) == toset(jsondecode(file("function-contract.json")).permissions.dynamodbTable)
+    error_message = "The function's table actions must be exactly those in infra/function-contract.json."
+  }
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : flatten([s.Action])
+      if s.Resource == "${aws_s3_bucket.audio.arn}/${jsondecode(file("function-contract.json")).permissions.audioObjectPrefix}*"
+    ])) == toset(jsondecode(file("function-contract.json")).permissions.audioObjects)
+    error_message = "The function's object actions must be exactly those in infra/function-contract.json, on its audio prefix."
+  }
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : flatten([s.Action])
+      if s.Resource == aws_s3_bucket.audio.arn
+    ])) == toset(jsondecode(file("function-contract.json")).permissions.audioBucket)
+    error_message = "The function's bucket actions must be exactly those in infra/function-contract.json."
+  }
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : flatten([s.Action])
+    ])) == toset(concat(["logs:CreateLogStream", "logs:PutLogEvents"], flatten(values({ for k, v in jsondecode(file("function-contract.json")).permissions : k => v if k != "audioObjectPrefix" }))))
+    error_message = "The function may be granted only the actions in infra/function-contract.json (plus writing its own logs)."
   }
 }
 
@@ -635,11 +700,12 @@ run "hosting_app_is_wired_to_the_stack" {
     condition = aws_amplify_app.site.environment_variables == tomap({
       AMPLIFY_MONOREPO_APP_ROOT = "frontend"
       VITE_API_URL              = "https://api.phishai.co"
+      VITE_SITE_URL             = "https://phishai.co"
       VITE_COGNITO_USER_POOL_ID = "us-east-1_EXAMPLE"
       VITE_COGNITO_CLIENT_ID    = "exampleclientid0123456789"
       VITE_AWS_REGION           = "us-east-1"
     })
-    error_message = "Build environment variables must be the monorepo app root and the API and Cognito settings from this stack."
+    error_message = "Build environment variables must be the monorepo app root, the site origin and the API and Cognito settings from this stack; the web build (amplify.yml) fails if any is missing."
   }
 
   assert {
@@ -659,9 +725,29 @@ run "hosting_app_is_wired_to_the_stack" {
     error_message = "The site build environment output must show what the hosting app builds with."
   }
 
+  # The backend presigns with boto3's default S3 endpoint, which in us-east-1
+  # is the global virtual hosted one; the regional one is listed too so the
+  # policy does not depend on that SDK default.
   assert {
-    condition     = output.audio_bucket_origin == "https://phishai-prod-audio-111122223333.s3.us-east-1.amazonaws.com"
-    error_message = "The audio bucket origin (for the site's media-src) must be the bucket's regional virtual hosted origin."
+    condition = output.audio_media_origins == [
+      "https://phishai-prod-audio-111122223333.s3.amazonaws.com",
+      "https://phishai-prod-audio-111122223333.s3.us-east-1.amazonaws.com",
+    ]
+    error_message = "The audio media origins (for the site's media-src) must be the bucket's global and regional virtual hosted origins."
+  }
+}
+
+run "outputs_name_every_resource_the_apply_role_is_pinned_to" {
+  command = apply
+
+  assert {
+    condition = output.apply_role_scope == {
+      user_pool_id        = "us-east-1_EXAMPLE"
+      guardrail_id        = "gr0example"
+      http_api_id         = "api0example"
+      api_certificate_arn = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+    }
+    error_message = "apply_role_scope must hold the ids infra/bootstrap pins the apply role to (variable stack_resources)."
   }
 }
 
