@@ -135,7 +135,8 @@ def test_function_handler_runtime_and_architecture() -> None:
     major, minor = version.split(".")
     assert project["requires-python"] == f">={version},<{major}.{int(minor) + 1}"
     assert function["architecture"] == "arm64"  # the package is built for manylinux aarch64
-    assert 'PLATFORMS=("manylinux_2_28_aarch64" ' in (BACKEND / "scripts/build_lambda.sh").read_text()
+    build_script = (BACKEND / "scripts/build_lambda.sh").read_text()
+    assert 'PLATFORMS=("manylinux_2_28_aarch64" ' in build_script
 
 
 def test_table_keys_and_ttl_attribute() -> None:
