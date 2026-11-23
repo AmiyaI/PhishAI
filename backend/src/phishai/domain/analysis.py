@@ -102,12 +102,19 @@ already trusts before acting.
 - likely_legitimate: the message is consistent with what the company it names sends, \
 asks for nothing beyond what that company's own site or app would ask (often nothing at \
 all), its links, if any, are on that company's domain, and no check found a warning \
-sign. A link on a company domain that also hosts its users' content fits a notification \
-from that company, but says nothing about a page someone else published there.
+sign.
+
+A company domain that also hosts its users' content still serves the company's own \
+pages: sign in, password reset, account settings, orders, receipts and notifications \
+about the reader's own account are the company's, and a link to them is no warning \
+sign. What the domain cannot vouch for is a page or text someone else published there: \
+a shared file, a form, a profile, a listing, or an invoice or note written by a seller.
 
 None of these is a warning sign on its own:
 - naming a company or using its usual wording: impersonation needs evidence that the \
 sender or a link is not that company's;
+- a link on the company's own domain, including a domain that also hosts its users' \
+content, when it leads to the company's own pages;
 - a code or notice sent to the reader that asks them for nothing;
 - urgency or a security warning in an alert that sends the reader only to the \
 company's own site or app, or says nothing is needed if it was them;
@@ -167,7 +174,8 @@ def check_results_text(checks_json: str) -> str:
         "the `findings` of each URL, are warning signs with a severity; a high one means "
         "the verdict cannot be likely_legitimate. Each URL in `urls` appears once, "
         "shortened, with `fact` saying whose domain it is on (a fact about the domain, "
-        "never about what the page says), its structural `flags`, and "
+        "never about what the page says; that a company's domain also hosts its users' "
+        "content is no warning sign), its structural `flags`, and "
         "`containsAnotherUrlInItsQuery` with the checks of any URL carried inside it. "
         "`linkLabelsShowingADomain` compares a link's text with its target. "
         "`summary.everyLinkOnCompanyDomain` is true only when every URL is on the domain "
