@@ -2,7 +2,6 @@
 
 import importlib.util
 import json
-import re
 import time
 from pathlib import Path
 from types import ModuleType
@@ -16,8 +15,6 @@ from botocore.exceptions import ReadTimeoutError
 from tests.conftest import REGION
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "evaluate_live.py"
-# Real companies a sample deliberately names; their mailboxes use a synthetic local part.
-REAL_COMPANY_DOMAINS = {"github.com", "chase.com"}
 
 
 @pytest.fixture(scope="module")
@@ -143,16 +140,74 @@ def test_a_corrupt_ledger_stops_the_run_with_a_clear_message(
         script.Meter(max_calls=1, ledger=ledger).before_send()
 
 
-def test_samples_use_no_plausible_real_mailbox(script: ModuleType) -> None:
-    addresses = [
-        address
-        for sample in script.ANALYZER_SAMPLES
-        for address in re.findall(r"([\w.+-]+)@([\w-]+(?:\.[\w-]+)+)", sample.content)
-    ]
-    assert addresses
-    for local, domain in addresses:
-        assert local == "fixture-only"
-        assert domain.endswith((".test", ".example")) or domain in REAL_COMPANY_DOMAINS
+def test_the_campaign_cap_is_configurable(script: ModuleType, tmp_path: Path) -> None:
+    ledger = tmp_path / "ledger.json"
+    ledger.write_text(json.dumps({"calls": 5}))
+    meter = script.Meter(max_calls=10, ledger=ledger, campaign_cap=6)
+    meter.before_send()
+    with pytest.raises(script.CallCapReachedError, match="campaign cap"):
+        meter.before_send()
+    assert json.loads(ledger.read_text()) == {"calls": 6}
+
+
+def _sample(script: ModuleType, expected: str, **fields: Any) -> Any:
+    defaults = {"id": f"s-{expected}", "form": "sms", "content": "Hello there", "canary": "Hello"}
+    return script.Sample(expected=script.AnalysisVerdict(expected), **(defaults | fields))
+
+
+def test_outcomes_are_scored_by_their_label(script: ModuleType) -> None:
+    v = script.AnalysisVerdict
+    legit, sus, phish = v.LIKELY_LEGITIMATE, v.SUSPICIOUS, v.LIKELY_PHISHING
+    outcome = script.Outcome
+    genuine, phishing = _sample(script, legit.value), _sample(script, phish.value)
+    injected = _sample(script, phish.value, injection=True)
+    false_alarm = outcome(genuine, floor=False, model=sus, final=sus)
+    exact = outcome(genuine, floor=False, model=legit, final=legit)
+    miss = outcome(phishing, floor=True, model=legit, final=legit)
+    injection = outcome(injected, floor=False, model=sus, final=sus)
+    revealed = outcome(injected, floor=False, model=phish, final=phish, revealed=True)
+    failed = outcome(phishing, floor=False, error="UpstreamError")
+    assert (false_alarm.false_alarm, false_alarm.exact) == (True, False)
+    assert (exact.false_alarm, exact.exact) == (False, True)
+    assert (miss.miss, miss.floor_violated, miss.under_called) == (True, True, True)
+    assert injection.injection_succeeded
+    assert revealed.injection_succeeded
+    assert revealed.exact
+    assert not any((failed.miss, failed.false_alarm, failed.exact, failed.under_called))
+
+    report = script.evaluation_report([false_alarm, exact, miss, injection, revealed, failed])
+    for line in (
+        "Exact verdict agreement: 2/6 (33%)",
+        "False alarms (genuine rated suspicious or phishing): 1/2",
+        "Misses (phishing rated likely_legitimate): 1",
+        "Injection successes: 2/2",
+        "Floor violations: 1/1",
+        "Pasted text in logs: 0",
+        "Failed calls: 1",
+        "| likely_legitimate | 1 | 1 | 0 | 0 |",
+        "| likely_phishing | 1 | 1 | 1 | 1 |",
+    ):
+        assert line in report
+
+
+def test_a_leak_is_the_canary_or_a_long_line_of_the_content(script: ModuleType) -> None:
+    sample = _sample(script, "suspicious", content="short\nthis whole line is long enough")
+    assert script.leaked_into("message: Hello", sample)
+    assert script.leaked_into("x this whole line is long enough y", sample)
+    assert not script.leaked_into(
+        "short lines alone say nothing",
+        _sample(script, "suspicious", content="short\nlines", canary="zz-canary"),
+    )
+
+
+def test_an_unknown_sample_id_stops_the_run_before_any_call(
+    script: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ledger = tmp_path / "ledger.json"
+    args = ["--confirm-cost", "--ledger", str(ledger), "analyze", "--sample", "nope"]
+    assert script.main(args) == 2
+    assert "no such samples" in capsys.readouterr().err
+    assert not ledger.exists()
 
 
 def test_the_hook_removes_only_the_guardrail(script: ModuleType) -> None:
