@@ -1,0 +1,358 @@
+openapi: 3.1.0
+info:
+  title: PhishAI API
+  version: 1.0.0
+  description: >
+    Source of truth for the contract between the web app and the backend.
+    Frontend types are generated from this file and backend responses are
+    validated against it in tests. Change this file first, then the code.
+servers:
+  - url: https://api.phishai.co
+security:
+  - cognitoJwt: []
+paths:
+  /v1/demo/scenarios:
+    get:
+      operationId: listDemoScenarios
+      summary: Curated scenarios for the public demo. No model call is made.
+      security: []
+      parameters:
+        - name: type
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/ScenarioType' }
+      responses:
+        '200':
+          description: Scenarios with the answer withheld.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [scenarios]
+                properties:
+                  scenarios:
+                    type: array
+                    items: { $ref: '#/components/schemas/Scenario' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /v1/demo/scenarios/{scenarioId}/attempts:
+    post:
+      operationId: submitDemoAttempt
+      summary: Grade a demo answer. Stateless and never calls a model.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ScenarioId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AttemptRequest' }
+      responses:
+        '200':
+          description: Graded result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /v1/scenarios:
+    post:
+      operationId: generateScenario
+      summary: Generate a scenario targeted at the learner's weakest indicators.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [type]
+              properties:
+                type: { $ref: '#/components/schemas/ScenarioType' }
+      responses:
+        '201':
+          description: New scenario with the answer withheld.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Scenario' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+  /v1/scenarios/{scenarioId}/attempts:
+    post:
+      operationId: submitAttempt
+      summary: Grade an answer, record it, and return coaching.
+      parameters:
+        - $ref: '#/components/parameters/ScenarioId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AttemptRequest' }
+      responses:
+        '200':
+          description: Graded result. A repeat submission returns the first result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/scenarios/{scenarioId}/audio:
+    get:
+      operationId: getScenarioAudio
+      summary: Short lived URL for the synthesized audio of a voice scenario.
+      parameters:
+        - $ref: '#/components/parameters/ScenarioId'
+      responses:
+        '200':
+          description: Audio location.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [url, expiresInSeconds]
+                properties:
+                  url: { type: string, format: uri }
+                  expiresInSeconds: { type: integer }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /v1/me/progress:
+    get:
+      operationId: getProgress
+      summary: The learner's totals, accuracy by channel and weakest indicators.
+      responses:
+        '200':
+          description: Progress computed from recorded attempts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Progress' }
+        '401': { $ref: '#/components/responses/Problem' }
+  /v1/analyses:
+    post:
+      operationId: analyzeMessage
+      summary: Assess a pasted message or URL for phishing indicators.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, content]
+              properties:
+                kind: { type: string, enum: [email, sms, url] }
+                content: { type: string, minLength: 1, maxLength: 20000 }
+      responses:
+        '200':
+          description: Assessment. The submitted content is not stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Analysis' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        '502': { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ScenarioId:
+      name: scenarioId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[a-z0-9-]{8,64}$' }
+  responses:
+    Problem:
+      description: RFC 9457 problem details. Never contains internal error text.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    ScenarioType:
+      type: string
+      enum: [email, voice, web]
+    Verdict:
+      type: string
+      enum: [phishing, legitimate]
+    IndicatorCategory:
+      type: string
+      description: The taxonomy used for red flags, coaching and adaptive targeting.
+      enum:
+        - lookalike_domain
+        - suspicious_link
+        - urgency_or_threat
+        - credential_request
+        - payment_or_gift_card_request
+        - sender_mismatch
+        - impersonation
+        - unexpected_attachment
+        - too_good_to_be_true
+        - poor_grammar_or_formatting
+    Difficulty:
+      type: integer
+      minimum: 1
+      maximum: 5
+    Scenario:
+      type: object
+      additionalProperties: false
+      required: [id, type, difficulty, content]
+      properties:
+        id: { type: string }
+        type: { $ref: '#/components/schemas/ScenarioType' }
+        difficulty: { $ref: '#/components/schemas/Difficulty' }
+        content:
+          oneOf:
+            - $ref: '#/components/schemas/EmailContent'
+            - $ref: '#/components/schemas/VoiceContent'
+            - $ref: '#/components/schemas/WebContent'
+          discriminator:
+            propertyName: kind
+    EmailContent:
+      type: object
+      additionalProperties: false
+      required: [kind, fromName, fromAddress, subject, body]
+      properties:
+        kind: { const: email }
+        fromName: { type: string }
+        fromAddress: { type: string }
+        subject: { type: string }
+        body: { type: string, description: Plain text. Rendered as text, never as HTML. }
+        linkText: { type: string }
+        linkUrl: { type: string, description: Displayed only. The app never navigates to it. }
+    VoiceContent:
+      type: object
+      additionalProperties: false
+      required: [kind, callerId, claimedIdentity, transcript]
+      properties:
+        kind: { const: voice }
+        callerId: { type: string }
+        claimedIdentity: { type: string }
+        transcript: { type: string, maxLength: 2800 }
+        audioUrl:
+          type: string
+          description: Present for demo scenarios, which ship with pre-rendered audio.
+    WebContent:
+      type: object
+      additionalProperties: false
+      required: [kind, url, pageTitle, brandName, formFields, submitLabel]
+      properties:
+        kind: { const: web }
+        url: { type: string }
+        pageTitle: { type: string }
+        brandName: { type: string }
+        formFields:
+          type: array
+          items: { type: string }
+        submitLabel: { type: string }
+        notice: { type: string }
+    AttemptRequest:
+      type: object
+      additionalProperties: false
+      required: [verdict]
+      properties:
+        verdict: { $ref: '#/components/schemas/Verdict' }
+    RedFlag:
+      type: object
+      additionalProperties: false
+      required: [category, evidence]
+      properties:
+        category: { $ref: '#/components/schemas/IndicatorCategory' }
+        evidence: { type: string, description: The exact part of the scenario that shows it. }
+    AttemptResult:
+      type: object
+      additionalProperties: false
+      required: [correct, answer, redFlags, explanation]
+      properties:
+        correct: { type: boolean }
+        answer: { $ref: '#/components/schemas/Verdict' }
+        redFlags:
+          type: array
+          items: { $ref: '#/components/schemas/RedFlag' }
+        explanation: { type: string }
+    Progress:
+      type: object
+      additionalProperties: false
+      required: [totalAttempts, correctAttempts, currentStreak, byType, weakestIndicators, recent]
+      properties:
+        totalAttempts: { type: integer }
+        correctAttempts: { type: integer }
+        currentStreak: { type: integer }
+        byType:
+          type: object
+          additionalProperties: false
+          required: [email, voice, web]
+          properties:
+            email: { $ref: '#/components/schemas/TypeStats' }
+            voice: { $ref: '#/components/schemas/TypeStats' }
+            web: { $ref: '#/components/schemas/TypeStats' }
+        weakestIndicators:
+          type: array
+          description: Indicators present in scenarios the learner got wrong, most missed first.
+          items:
+            type: object
+            additionalProperties: false
+            required: [category, missed, seen]
+            properties:
+              category: { $ref: '#/components/schemas/IndicatorCategory' }
+              missed: { type: integer }
+              seen: { type: integer }
+        recent:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [scenarioId, type, correct, attemptedAt]
+            properties:
+              scenarioId: { type: string }
+              type: { $ref: '#/components/schemas/ScenarioType' }
+              correct: { type: boolean }
+              attemptedAt: { type: string, format: date-time }
+    TypeStats:
+      type: object
+      additionalProperties: false
+      required: [attempts, correct, difficulty]
+      properties:
+        attempts: { type: integer }
+        correct: { type: integer }
+        difficulty: { $ref: '#/components/schemas/Difficulty' }
+    Analysis:
+      type: object
+      additionalProperties: false
+      required: [verdict, confidence, summary, indicators, recommendedActions]
+      properties:
+        verdict: { type: string, enum: [likely_phishing, suspicious, likely_legitimate] }
+        confidence: { type: string, enum: [low, medium, high] }
+        summary: { type: string }
+        indicators:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [category, evidence, severity]
+            properties:
+              category: { $ref: '#/components/schemas/IndicatorCategory' }
+              evidence: { type: string }
+              severity: { type: string, enum: [low, medium, high] }
+        recommendedActions:
+          type: array
+          items: { type: string }
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        requestId: { type: string }
