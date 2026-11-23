@@ -173,6 +173,21 @@ run "deploy_policies_do_not_escalate" {
   }
 }
 
+run "deploy_roles_can_verify_bedrock_invocation_logging_is_off" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      for p in [aws_iam_role_policy.plan.policy, aws_iam_role_policy.apply.policy] :
+      anytrue([
+        for s in jsondecode(p).Statement :
+        s.Effect == "Allow" && contains(flatten([s.Action]), "bedrock:GetModelInvocationLoggingConfiguration")
+      ])
+    ])
+    error_message = "Both deploy roles must be able to read the Bedrock invocation logging setting the deploy checks."
+  }
+}
+
 run "boundary_limits_the_function_role" {
   command = apply
 
@@ -191,6 +206,14 @@ run "boundary_limits_the_function_role" {
       alltrue([for r in flatten([s.Resource]) : r != "*"]) || toset(flatten([s.Action])) == toset(["polly:SynthesizeSpeech"])
     ])
     error_message = "Only polly:SynthesizeSpeech may use Resource \"*\" in the boundary."
+  }
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_policy.lambda_boundary.policy).Statement : flatten([s.Action])
+      if startswith(flatten([s.Action])[0], "dynamodb:")
+    ])) == toset(["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"])
+    error_message = "The boundary must allow exactly the DynamoDB item actions the function uses."
   }
 }
 

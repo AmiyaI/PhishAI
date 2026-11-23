@@ -140,7 +140,7 @@ run "every_non_demo_route_requires_the_jwt_authorizer" {
       "POST /v1/demo/scenarios/{scenarioId}/attempts",
       "POST /v1/scenarios",
       "POST /v1/scenarios/{scenarioId}/attempts",
-      "GET /v1/scenarios/{scenarioId}/audio",
+      "POST /v1/scenarios/{scenarioId}/audio",
       "GET /v1/me/progress",
       "POST /v1/analyses",
     ])
@@ -183,6 +183,21 @@ run "stage_is_throttled_and_access_logged" {
     error_message = "Default route throttling must be set from the variables."
   }
 
+  # Each route gets its own bucket so a flood on the public demo routes cannot
+  # use up the allowance of the signed in routes.
+  assert {
+    condition     = toset([for s in aws_apigatewayv2_stage.default.route_settings : s.route_key]) == toset(keys(aws_apigatewayv2_route.operation))
+    error_message = "Every route must have its own throttling settings."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in aws_apigatewayv2_stage.default.route_settings :
+      s.throttling_burst_limit == 10 && s.throttling_rate_limit == 5
+    ])
+    error_message = "Route throttling must be set from the variables."
+  }
+
   assert {
     condition     = aws_apigatewayv2_stage.default.name == "$default" && aws_apigatewayv2_stage.default.auto_deploy
     error_message = "The $default stage must auto deploy."
@@ -210,6 +225,11 @@ run "cors_allows_only_site_origins" {
   assert {
     condition     = toset(one(aws_apigatewayv2_api.main.cors_configuration).allow_methods) == toset(["GET", "POST"]) && toset(one(aws_apigatewayv2_api.main.cors_configuration).allow_headers) == toset(["authorization", "content-type"])
     error_message = "API CORS must allow only GET and POST with the authorization and content-type headers."
+  }
+
+  assert {
+    condition     = toset(one(aws_apigatewayv2_api.main.cors_configuration).expose_headers) == toset(["retry-after"])
+    error_message = "The browser must be able to read Retry-After on quota responses."
   }
 
   assert {
@@ -300,7 +320,7 @@ run "lambda_policy_is_least_privilege" {
   assert {
     condition = one([
       for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : s
-      if contains(flatten([s.Action]), "dynamodb:Query")
+      if contains(flatten([s.Action]), "dynamodb:GetItem")
     ]).Resource == "arn:aws:dynamodb:us-east-1:111122223333:table/phishai-prod"
     error_message = "DynamoDB access must be limited to this table."
   }
@@ -309,7 +329,7 @@ run "lambda_policy_is_least_privilege" {
     condition = toset(flatten([
       for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : flatten([s.Action])
       if startswith(flatten([s.Action])[0], "dynamodb:")
-    ])) == toset(["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"])
+    ])) == toset(["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"])
     error_message = "Only the DynamoDB item actions the API uses may be granted."
   }
 
@@ -419,15 +439,16 @@ run "lambda_is_bounded_and_configured" {
 
   assert {
     condition = one(aws_lambda_function.api.environment).variables == tomap({
-      TABLE_NAME        = aws_dynamodb_table.main.name
-      AUDIO_BUCKET      = aws_s3_bucket.audio.bucket
-      MODEL_ID          = "global.anthropic.claude-haiku-5-5"
-      GUARDRAIL_ID      = "gr0example"
-      GUARDRAIL_VERSION = "1"
-      POLLY_VOICE_ID    = "Ruth"
-      POLLY_ENGINE      = "generative"
-      DAILY_QUOTA       = "30"
-      LOG_LEVEL         = "INFO"
+      TABLE_NAME         = aws_dynamodb_table.main.name
+      AUDIO_BUCKET       = aws_s3_bucket.audio.bucket
+      MODEL_ID           = "global.anthropic.claude-haiku-5-5"
+      GUARDRAIL_ID       = "gr0example"
+      GUARDRAIL_VERSION  = "1"
+      POLLY_VOICE_ID     = "Ruth"
+      POLLY_ENGINE       = "generative"
+      USER_DAILY_QUOTA   = "30"
+      GLOBAL_DAILY_QUOTA = "100"
+      LOG_LEVEL          = "INFO"
     })
     error_message = "Function environment variables do not match the backend contract."
   }
@@ -583,6 +604,17 @@ run "rejects_missing_lambda_package" {
   }
 
   expect_failures = [var.lambda_zip_path]
+}
+
+run "rejects_global_quota_below_user_quota" {
+  command = plan
+
+  variables {
+    user_daily_quota   = 30
+    global_daily_quota = 10
+  }
+
+  expect_failures = [var.global_daily_quota]
 }
 
 run "rejects_invalid_alert_email" {
