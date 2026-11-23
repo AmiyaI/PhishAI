@@ -32,17 +32,18 @@ const GRADE_ERRORS: ErrorCopy = {
   fallback: 'Your answer was not graded. Try again.',
 }
 
-function StepMeter({ progress, total }: { progress: ChannelProgress; total: number }) {
+function StepMeter({ progress, scenarios }: { progress: ChannelProgress; scenarios: readonly Scenario[] }) {
+  const total = scenarios.length
   return (
     <div className="flex items-center gap-3">
       <p className="caption-1 shrink-0 text-ink-muted">
         Scenario {Math.min(progress.index + 1, total)} of {total}
       </p>
       <ol aria-hidden className="flex flex-1 gap-1">
-        {Array.from({ length: total }, (_, index) => {
-          const result = progress.results[index]
+        {scenarios.map((scenario, index) => {
+          const result = progress.results[scenario.id]
           const tone = result ? (result.correct ? 'bg-success' : 'bg-danger') : index === progress.index ? 'bg-ink-muted' : 'bg-surface-3'
-          return <li key={index} className={`h-1 flex-1 rounded-full transition-colors duration-500 ease-base ${tone}`} />
+          return <li key={scenario.id} className={`h-1 flex-1 rounded-full transition-colors duration-500 ease-base ${tone}`} />
         })}
       </ol>
     </div>
@@ -125,10 +126,11 @@ function ChannelPanel({
     staleTime: Infinity,
   })
   const grade = useMutation({
-    mutationFn: ({ scenario, verdict }: { scenario: Scenario; verdict: Verdict }) =>
+    mutationFn: ({ scenario, verdict }: { scenario: Scenario; verdict: Verdict; round: number }) =>
       api.submitDemoAttempt(scenario.id, verdict),
-    onSuccess: (result) => {
-      dispatch({ type: 'answered', channel, result })
+    // The panel can be gone (another channel) or on another scenario by now: the answer carries what it graded.
+    onSuccess: (result, { scenario, round }) => {
+      dispatch({ type: 'answered', channel, scenarioId: scenario.id, round, result })
     },
   })
 
@@ -172,12 +174,12 @@ function ChannelPanel({
     )
   }
 
-  const result = progress.results[progress.index]
+  const result = progress.results[scenario.id]
   const pending = grade.isPending ? grade.variables.verdict : null
 
   return (
     <div className="flex flex-col gap-4">
-      <StepMeter progress={progress} total={total} />
+      <StepMeter progress={progress} scenarios={list} />
       <div key={scenario.id} className="enter">
         <ScenarioView scenario={scenario} evidence={result ? result.redFlags.map((flag) => flag.evidence) : []} />
       </div>
@@ -196,7 +198,7 @@ function ChannelPanel({
           <VerdictButtons
             pending={pending}
             onAnswer={(verdict) => {
-              grade.mutate({ scenario, verdict })
+              grade.mutate({ scenario, verdict, round: progress.round })
             }}
           />
         </>

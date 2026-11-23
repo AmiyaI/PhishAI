@@ -24,6 +24,7 @@ from phishai.domain.errors import (
     PhishAIError,
     QuotaExceededError,
     ScenarioNotFoundError,
+    ServiceBusyError,
     UpstreamError,
     UpstreamUnavailableError,
 )
@@ -60,6 +61,57 @@ def _upstream_detail(error: UpstreamError) -> str:
     if isinstance(error, UpstreamUnavailableError):
         return "A service PhishAI depends on is busy or did not answer. Try again shortly."
     return "The model did not return a usable answer. Try again."
+
+
+def _retry_after(seconds: int) -> dict[str, str]:
+    return {"Retry-After": str(seconds)}
+
+
+# Code, detail, headers and the problem's extension members.
+type Documented = tuple[ProblemCode, str, dict[str, str] | None, dict[str, object] | None]
+
+
+def _retry_later_problem(error: PhishAIError) -> Documented | None:
+    """Refusals that tell the client when to try again (Retry-After)."""
+    match error:
+        case QuotaExceededError():
+            return (
+                ProblemCode.QUOTA_EXCEEDED,
+                _quota_detail(error),
+                _retry_after(error.retry_after_seconds),
+                # Which limit refused the call, so clients need not parse detail.
+                {"quota": {"kind": error.kind.value, "scope": error.scope.value}},
+            )
+        case ServiceBusyError():
+            logger.warning("storage busy", extra={"retry_after": error.retry_after_seconds})
+            return (
+                ProblemCode.SERVICE_UNAVAILABLE,
+                "PhishAI is busy right now. Nothing was saved or counted; try again shortly.",
+                _retry_after(error.retry_after_seconds),
+                None,
+            )
+    return None
+
+
+def _domain_problem(error: PhishAIError) -> Documented | None:
+    """The documented problem for an expected failure, or None if it is not one."""
+    match error:
+        case ScenarioNotFoundError():
+            return ProblemCode.NOT_FOUND, "Scenario not found.", None, None
+        case NotAVoiceScenarioError():
+            return ProblemCode.CONFLICT, "Audio exists only for voice scenarios.", None, None
+        case ContentBlockedError():
+            logger.info("content blocked by the guardrail")
+            return (
+                ProblemCode.CONTENT_BLOCKED,
+                "The request was blocked by the content safety policy.",
+                None,
+                None,
+            )
+        case UpstreamError():
+            logger.warning("upstream call failed", extra={"error": type(error).__name__})
+            return ProblemCode.UPSTREAM_ERROR, _upstream_detail(error), None, None
+    return _retry_later_problem(error)
 
 
 def create_app(service: TrainingService) -> APIGatewayHttpResolver:
@@ -122,31 +174,11 @@ def create_app(service: TrainingService) -> APIGatewayHttpResolver:
         return problem(error.code, error.detail, request_id())
 
     def handle_domain_error(error: PhishAIError) -> Response[str]:
-        match error:
-            case ScenarioNotFoundError():
-                return problem(ProblemCode.NOT_FOUND, "Scenario not found.", request_id())
-            case NotAVoiceScenarioError():
-                return problem(
-                    ProblemCode.CONFLICT, "Audio exists only for voice scenarios.", request_id()
-                )
-            case QuotaExceededError():
-                return problem(
-                    ProblemCode.QUOTA_EXCEEDED,
-                    _quota_detail(error),
-                    request_id(),
-                    headers={"Retry-After": str(error.retry_after_seconds)},
-                )
-            case ContentBlockedError():
-                logger.info("content blocked by the guardrail")
-                return problem(
-                    ProblemCode.CONTENT_BLOCKED,
-                    "The request was blocked by the content safety policy.",
-                    request_id(),
-                )
-            case UpstreamError():
-                logger.warning("upstream call failed", extra={"error": type(error).__name__})
-                return problem(ProblemCode.UPSTREAM_ERROR, _upstream_detail(error), request_id())
-        return handle_unexpected(error)
+        documented = _domain_problem(error)
+        if documented is None:
+            return handle_unexpected(error)
+        code, detail, headers, extensions = documented
+        return problem(code, detail, request_id(), headers=headers, extensions=extensions)
 
     def handle_unexpected(error: Exception) -> Response[str]:
         # No exc_info: a traceback ends in the exception's message, which may hold request

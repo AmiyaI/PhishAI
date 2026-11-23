@@ -19,19 +19,40 @@ function userIdOf(state: AuthState): string | null {
   return state.status === 'signed-in' ? state.user.userId : null
 }
 
+/** Amplify keeps its tokens in localStorage under this prefix, shared by every tab of the site. */
+const AMPLIFY_STORAGE_PREFIX = 'CognitoIdentityServiceProvider.'
+
+/**
+ * Amplify writes a session as several keys, one after another, and other tabs
+ * hear each write. Reading on the first event could catch a half written
+ * session (tokens gone, or a new user with no tokens yet) and sign the visitor
+ * out, so a burst of events is read once, after it has settled.
+ */
+const STORAGE_SETTLE_MS = 150
+
+/** True for a `storage` event that may mean another tab signed in, out, or refreshed the tokens. */
+function isSessionStorageEvent(event: StorageEvent): boolean {
+  // `key` is null when the whole storage was cleared.
+  return event.key === null || event.key.startsWith(AMPLIFY_STORAGE_PREFIX)
+}
+
 export function AuthProvider({ service, children }: { service: AuthService | null; children: ReactNode }) {
   const queryClient = useQueryClient()
   const [state, setState] = useState<AuthState>(service ? { status: 'loading' } : { status: 'unavailable' })
   const userId = useRef<string | null>(null)
+  /** Bumped by every applied session, so a read that started earlier cannot overwrite a newer one. */
+  const generation = useRef(0)
 
   /**
    * Every session change goes through here. When the account changes (signed
    * out, expired, or another account signed in), whatever the previous one
    * left in the query and mutation caches is dropped before anything renders
-   * with the new session, and its pending reads are cancelled.
+   * with the new session, and its pending reads are cancelled. The signed in
+   * routes are keyed by the user id (ProtectedRoute), so page state goes too.
    */
   const applySession = useCallback(
     (next: AuthState) => {
+      generation.current += 1
       const nextUserId = userIdOf(next)
       if (nextUserId !== userId.current) {
         void queryClient.cancelQueries({ queryKey: queryKeys.allAccounts })
@@ -39,25 +60,66 @@ export function AuthProvider({ service, children }: { service: AuthService | nul
         queryClient.getMutationCache().clear()
         userId.current = nextUserId
       }
-      setState(next)
+      // The same account read again changes nothing, so nothing re-renders.
+      setState((previous) =>
+        nextUserId !== null && userIdOf(previous) === nextUserId && previous.status === 'signed-in' && next.status === 'signed-in' && previous.user.email === next.user.email
+          ? previous
+          : next,
+      )
     },
     [queryClient],
   )
 
-  const refresh = useCallback(async () => {
-    if (service) applySession(await readSession(service))
-  }, [service, applySession])
+  /** Reads the session and applies it, unless another change was applied while the read was in flight. */
+  const read = useCallback(
+    async (onlyIfChanged: boolean) => {
+      if (!service) return
+      const started = generation.current
+      const next = await readSession(service)
+      if (generation.current !== started) return
+      if (onlyIfChanged && userIdOf(next) === userId.current) return
+      // Another tab ended the session (or this one's tokens are gone): the visitor chose that, so go home.
+      applySession(
+        next.status === 'signed-out' && userId.current !== null ? { status: 'signed-out', reason: 'signed-out' } : next,
+      )
+    },
+    [service, applySession],
+  )
+
+  const refresh = useCallback(() => read(false), [read])
 
   useEffect(() => {
-    if (!service) return
-    let current = true
-    void readSession(service).then((next) => {
-      if (current) applySession(next)
-    })
+    void read(false)
     return () => {
-      current = false
+      generation.current += 1
     }
-  }, [service, applySession])
+  }, [read])
+
+  // Amplify's own events fire only in the tab that caused them. Another tab
+  // changes the shared localStorage (a `storage` event here) and a tab that was
+  // hidden may have missed it, so the session is re-read on both, and on any
+  // change of account this tab starts over.
+  useEffect(() => {
+    if (!service) return
+    let settle: ReturnType<typeof setTimeout> | undefined
+    const onStorage = (event: StorageEvent) => {
+      if (!isSessionStorageEvent(event)) return
+      clearTimeout(settle)
+      settle = setTimeout(() => {
+        void read(true)
+      }, STORAGE_SETTLE_MS)
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void read(true)
+    }
+    window.addEventListener('storage', onStorage)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      document.removeEventListener('visibilitychange', onVisibility)
+      clearTimeout(settle)
+    }
+  }, [service, read])
 
   const signOut = useCallback(async () => {
     if (!service) return
@@ -79,9 +141,11 @@ export function AuthProvider({ service, children }: { service: AuthService | nul
     })
   }, [service, applySession])
 
+  const currentUserId = useCallback(() => userId.current, [])
+
   const value = useMemo(
-    () => ({ state, service, refresh, signOut, expireSession }),
-    [state, service, refresh, signOut, expireSession],
+    () => ({ state, service, refresh, signOut, expireSession, currentUserId }),
+    [state, service, refresh, signOut, expireSession, currentUserId],
   )
   return <AuthContext value={value}>{children}</AuthContext>
 }

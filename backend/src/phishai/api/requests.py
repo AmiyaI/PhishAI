@@ -6,6 +6,7 @@ import re
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
+from pydantic_core import ErrorDetails
 
 from phishai.api.problems import ProblemCode, ProblemError
 from phishai.domain.analysis import MessageKind
@@ -40,6 +41,15 @@ class AnalyzeRequest(RequestBody):
     ]
 
 
+def _describe(error: ErrorDetails) -> str:
+    """One validation error as text without request content. Locations are our own field
+    names, except for an unknown property, whose name is the client's: it is not repeated."""
+    if error["type"] == "extra_forbidden":
+        parent = ".".join(str(p) for p in error["loc"][:-1]) or "body"
+        return f"{parent}: unknown property"
+    return f"{'.'.join(str(p) for p in error['loc']) or 'body'}: {error['msg']}"
+
+
 def parse_body[M: RequestBody](model: type[M], body: str | None, *, base64_encoded: bool) -> M:
     """Validate a JSON body as API Gateway delivers it, plain or base64 encoded.
 
@@ -61,10 +71,7 @@ def parse_body[M: RequestBody](model: type[M], body: str | None, *, base64_encod
     try:
         return model.model_validate_json(raw)
     except ValidationError as error:
-        problems = [
-            f"{'.'.join(str(p) for p in e['loc']) or 'body'}: {e['msg']}"
-            for e in error.errors(include_input=False, include_url=False)
-        ]
+        problems = [_describe(e) for e in error.errors(include_input=False, include_url=False)]
         detail = "; ".join(problems[:_MAX_REPORTED_ERRORS])
         raise ProblemError(
             ProblemCode.VALIDATION_ERROR, f"Invalid request body. {detail}"

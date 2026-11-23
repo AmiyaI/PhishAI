@@ -1,0 +1,285 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# Never cancel a deploy half way; queue the next one instead.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  # Region of the stack; also passed to Terraform as var.region.
+  TF_VAR_region: us-east-1
+  TERRAFORM_VERSION: 1.17.2
+  UV_VERSION: 0.13.9
+  PYTHON_VERSION: "3.14"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  # Changed managed resources and their actions (no attribute values), used
+  # to make sure the apply job applies the changes the plan job showed.
+  PLAN_CHANGES_FILTER: >-
+    [.resource_changes[]? | select(.mode == "managed")
+    | select(.change.actions != ["no-op"] or .change.importing != null)
+    | {address, actions: .change.actions, importing: (.change.importing != null)}]
+    | sort_by(.address)
+
+jobs:
+  build:
+    name: Build Lambda package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No cache: the production package is built from the lockfile's hashed,
+      # freshly downloaded inputs, never from a restored cache.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      # The backend owns its package build (backend/README.md): locked,
+      # hash-checked dependencies as manylinux aarch64 CPython 3.14 wheels plus
+      # the phishai package, zipped reproducibly so an unchanged backend gives
+      # an identical zip and Terraform does not redeploy the function.
+      - name: Build dist/lambda.zip
+        run: |
+          set -euo pipefail
+          ./scripts/build_lambda.sh
+          unzip -Z1 dist/lambda.zip | grep -x 'phishai/handler.py' >/dev/null || { echo "::error::phishai/handler.py is missing from the package."; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lambda-package
+          path: ${{ github.workspace }}/backend/dist/lambda.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  plan:
+    name: Plan
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # OIDC token to assume the AWS deploy role
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_VAR_amplify_app_id: ${{ vars.AMPLIFY_APP_ID }}
+      # The one commit the site build may publish (infra/hosting.tf).
+      TF_VAR_release_commit: ${{ github.sha }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      ROLE_ARN: ${{ vars.AWS_PLAN_ROLE_ARN }}
+    steps:
+      - name: Check deploy configuration
+        run: |
+          missing=""
+          [ -n "$ROLE_ARN" ] || missing="$missing AWS_PLAN_ROLE_ARN (variable)"
+          [ -n "$TF_STATE_BUCKET" ] || missing="$missing TF_STATE_BUCKET (variable)"
+          [ -n "$TF_VAR_amplify_app_id" ] || missing="$missing AMPLIFY_APP_ID (variable)"
+          [ -n "$TF_VAR_alert_email" ] || missing="$missing ALERT_EMAIL (secret)"
+          if [ -n "$missing" ]; then echo "::error::Missing repository settings:$missing. See infra/README.md."; exit 1; fi
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lambda-package
+          path: ${{ github.workspace }}/backend/dist
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          role-session-name: phishai-plan-${{ github.run_id }}
+          aws-region: ${{ env.TF_VAR_region }}
+      # Pasted analyzer content must never be logged. Model invocation logging
+      # is an account setting outside this stack, so refuse to deploy while
+      # it is configured (docs/architecture.md, Security).
+      - name: Require Bedrock model invocation logging to be off
+        run: |
+          set -euo pipefail
+          config=$(aws bedrock get-model-invocation-logging-configuration --region "$TF_VAR_region" --query loggingConfig --output json)
+          if [ "$config" != "null" ]; then
+            echo "::error::Bedrock model invocation logging is configured in $TF_VAR_region. Delete it (aws bedrock delete-model-invocation-logging-configuration) before deploying."
+            exit 1
+          fi
+      - name: Init
+        run: terraform init -lockfile=readonly -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$TF_STATE_BUCKET"
+      # The plan file holds sensitive values, so only the list of changed
+      # resources and their actions leaves this job. The apply job plans again
+      # and refuses to apply unless that list is identical, so what reaches
+      # AWS is what was shown here (and at the production approval gate).
+      - name: Plan
+        run: |
+          set -euo pipefail
+          terraform plan -lock-timeout=5m -no-color -out=tfplan
+          terraform show -json tfplan | jq -S "$PLAN_CHANGES_FILTER" > plan-changes.json
+          {
+            echo "### Planned changes"
+            echo '```json'
+            cat plan-changes.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan-changes
+          path: ${{ github.workspace }}/infra/plan-changes.json
+          if-no-files-found: error
+          retention-days: 7
+
+  apply:
+    name: Apply
+    needs: [build, plan]
+    # The production environment must restrict deployments to main (see
+    # infra/README.md); the apply role trusts only this environment.
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    # Plan and apply, then the site build (at most 25 minutes).
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write # OIDC token to assume the AWS deploy role
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_VAR_amplify_app_id: ${{ vars.AMPLIFY_APP_ID }}
+      # The one commit the site build may publish (infra/hosting.tf).
+      TF_VAR_release_commit: ${{ github.sha }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      ROLE_ARN: ${{ vars.AWS_APPLY_ROLE_ARN }}
+    steps:
+      - name: Check deploy configuration
+        run: |
+          missing=""
+          [ -n "$ROLE_ARN" ] || missing="$missing AWS_APPLY_ROLE_ARN (variable)"
+          [ -n "$TF_STATE_BUCKET" ] || missing="$missing TF_STATE_BUCKET (variable)"
+          [ -n "$TF_VAR_amplify_app_id" ] || missing="$missing AMPLIFY_APP_ID (variable)"
+          [ -n "$TF_VAR_alert_email" ] || missing="$missing ALERT_EMAIL (secret)"
+          if [ -n "$missing" ]; then echo "::error::Missing repository settings:$missing. See infra/README.md."; exit 1; fi
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lambda-package
+          path: ${{ github.workspace }}/backend/dist
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          role-session-name: phishai-apply-${{ github.run_id }}
+          aws-region: ${{ env.TF_VAR_region }}
+      # Pasted analyzer content must never be logged. Model invocation logging
+      # is an account setting outside this stack, so refuse to deploy while
+      # it is configured (docs/architecture.md, Security).
+      - name: Require Bedrock model invocation logging to be off
+        run: |
+          set -euo pipefail
+          config=$(aws bedrock get-model-invocation-logging-configuration --region "$TF_VAR_region" --query loggingConfig --output json)
+          if [ "$config" != "null" ]; then
+            echo "::error::Bedrock model invocation logging is configured in $TF_VAR_region. Delete it (aws bedrock delete-model-invocation-logging-configuration) before deploying."
+            exit 1
+          fi
+      - name: Init
+        run: terraform init -lockfile=readonly -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$TF_STATE_BUCKET"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan-changes
+          # Outside the checkout and absolute: the next steps run in infra/
+          # (.github/scripts/check_workflows.py enforces absolute artifact paths).
+          path: ${{ runner.temp }}/reviewed-plan
+      # The saved plan never leaves this job, so the sensitive values it
+      # contains are not uploaded anywhere.
+      - name: Plan
+        run: terraform plan -lock-timeout=5m -no-color -out=tfplan
+      - name: Require the plan that was reviewed
+        run: |
+          set -euo pipefail
+          terraform show -json tfplan | jq -S "$PLAN_CHANGES_FILTER" > plan-changes.json
+          if ! diff -u "$RUNNER_TEMP/reviewed-plan/plan-changes.json" plan-changes.json; then
+            echo "::error::The changes differ from the ones the plan job showed (state or AWS changed in between). Nothing was applied; run the deploy again and review the new plan."
+            exit 1
+          fi
+      - name: Apply
+        run: terraform apply -lock-timeout=5m -no-color tfplan
+      # Amplify does not build the site on push (enable_auto_build is off,
+      # infra/hosting.tf): the site is built here, from the commit just
+      # applied, once the API, the function and the VITE_* build settings it
+      # depends on are live, and the deploy fails unless that build publishes.
+      # A RELEASE job builds "the latest change from the specified branch"
+      # (Amplify StartJob API), not a commit of our choosing, so the apply has
+      # written this commit to the branch (PHISHAI_RELEASE_COMMIT) and the
+      # build's first command (amplify.yml) fails for any other commit. If
+      # main moves on before the job starts, that build fails, nothing is
+      # published, and the newer commit's deploy (always run after this one by
+      # the concurrency group) applies and publishes it.
+      - name: Build and publish the site
+        env:
+          BUILD_DEADLINE_SECONDS: "1500"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch=$(terraform output -raw site_branch_name)
+          if [ "$branch" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The site branch ($branch) is not the deploy branch ($GITHUB_REF_NAME); set amplify_branch_name to match."
+            exit 1
+          fi
+          head_of_branch() { gh api "repos/$GITHUB_REPOSITORY/commits/$branch" --jq .sha; }
+          head=$(head_of_branch)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::$branch has moved on to $head; that commit's deploy applies and publishes it."
+            exit 0
+          fi
+          job=$(aws amplify start-job --app-id "$TF_VAR_amplify_app_id" --branch-name "$branch" \
+            --job-type RELEASE --job-reason "deploy run $GITHUB_RUN_ID releases $GITHUB_SHA" \
+            --query jobSummary.jobId --output text)
+          echo "Amplify job $job building $branch; it publishes only $GITHUB_SHA."
+          deadline=$((SECONDS + BUILD_DEADLINE_SECONDS))
+          while :; do
+            status=$(aws amplify get-job --app-id "$TF_VAR_amplify_app_id" --branch-name "$branch" \
+              --job-id "$job" --query job.summary.status --output text)
+            case "$status" in
+              SUCCEED)
+                echo "Site published from $GITHUB_SHA."
+                break
+                ;;
+              FAILED | CANCELLED)
+                head=$(head_of_branch)
+                if [ "$head" != "$GITHUB_SHA" ]; then
+                  echo "::notice::Amplify job $job ended $status and $branch has moved on to $head, so the job built (and the release guard refused) the newer commit. Nothing was published; that commit's deploy applies and publishes it."
+                  exit 0
+                fi
+                echo "::error::Amplify job $job ended $status. The stack is applied but the site was not published; see the job in the Amplify console, then run the deploy again."
+                exit 1
+                ;;
+            esac
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::Amplify job $job did not finish within $BUILD_DEADLINE_SECONDS seconds (status $status)."
+              exit 1
+            fi
+            sleep 15
+          done

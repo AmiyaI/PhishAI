@@ -2,11 +2,13 @@ import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it, vi } from 'vitest'
 import {
   API_URL,
+  BUSY_RETRY_AFTER_SECONDS,
   QUOTA_RETRY_AFTER_SECONDS,
   analysis,
   demoScenarios,
   emailScenario,
   phishingResult,
+  problemBody,
   progress,
   scenarioAudio,
 } from '../test/fixtures.ts'
@@ -19,6 +21,7 @@ function makeClient(overrides: Partial<Parameters<typeof createApiClient>[0]> = 
     baseUrl: API_URL,
     getAccessToken: () => Promise.resolve(TEST_ACCESS_TOKEN),
     onUnauthorized: vi.fn(),
+    sessionId: () => 'user-a',
     ...overrides,
   })
 }
@@ -132,6 +135,42 @@ describe('signed in calls', () => {
   })
 })
 
+describe('a response that belongs to a previous session', () => {
+  it('does not end the current session when a delayed 401 comes from the session that sent it', async () => {
+    const onUnauthorized = vi.fn()
+    let current = 'user-a'
+    server.use(
+      http.get(`${API_URL}/v1/me/progress`, () => {
+        current = 'user-b' // the account changes while the request is in flight
+        return gatewayError(401, 'Unauthorized')
+      }),
+    )
+    const error = (await makeClient({ onUnauthorized, sessionId: () => current }).getProgress().catch((e: unknown) => e)) as ApiError
+    expect(error.status).toBe(401)
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('does not end the current session when the old session fails to read its token after the account changed', async () => {
+    const onUnauthorized = vi.fn()
+    let current = 'user-a'
+    const getAccessToken = () => {
+      current = 'user-b'
+      return Promise.reject(new AuthError('signed-out', 'Your session has ended. Sign in again.'))
+    }
+    await expect(makeClient({ getAccessToken, onUnauthorized, sessionId: () => current }).getProgress()).rejects.toMatchObject({
+      code: 'signed-out',
+    })
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('still ends the session when the 401 answers a request sent under the current one', async () => {
+    const onUnauthorized = vi.fn()
+    server.use(http.get(`${API_URL}/v1/me/progress`, () => gatewayError(401, 'Unauthorized')))
+    await makeClient({ onUnauthorized, sessionId: () => 'user-b' }).getProgress().catch(() => undefined)
+    expect(onUnauthorized).toHaveBeenCalledOnce()
+  })
+})
+
 describe('errors', () => {
   it('parses RFC 9457 problem details with their code', async () => {
     server.use(
@@ -164,6 +203,60 @@ describe('errors', () => {
     expect(error.code).toBe('quota_exceeded')
     expect(error.retryAfterSeconds).toBe(QUOTA_RETRY_AFTER_SECONDS)
     expect(error.receivedAt).toBeInstanceOf(Date)
+    expect(error.quota).toEqual({ kind: 'model', scope: 'user' })
+  })
+
+  it('reads which limit refused the call', async () => {
+    server.use(http.post(`${API_URL}/v1/analyses`, () => quotaExceeded('req-q', { kind: 'model', scope: 'global' })))
+    const error = (await makeClient()
+      .analyzeMessage({ kind: 'sms', content: 'Hi' })
+      .catch((e: unknown) => e)) as ApiError
+    expect(error.quota).toEqual({ kind: 'model', scope: 'global' })
+    expect(error.problem?.quota).toEqual({ kind: 'model', scope: 'global' })
+  })
+
+  it.each([
+    ['an unknown scope', { kind: 'model', scope: 'team' }],
+    ['an unknown kind', { kind: 'video', scope: 'user' }],
+    ['a missing scope', { kind: 'model' }],
+    ['not an object', 'user'],
+  ])('does not trust a problem whose quota has %s', async (_, quota) => {
+    server.use(
+      http.post(`${API_URL}/v1/analyses`, () =>
+        HttpResponse.json(
+          { ...problemBody(429, 'quota_exceeded'), quota },
+          { status: 429, headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '60' } },
+        ),
+      ),
+    )
+    const error = (await makeClient()
+      .analyzeMessage({ kind: 'sms', content: 'Hi' })
+      .catch((e: unknown) => e)) as ApiError
+    expect(error.problem).toBeNull()
+    expect(error.quota).toBeNull()
+  })
+
+  it('reads Retry-After on service_unavailable', async () => {
+    server.use(
+      http.post(`${API_URL}/v1/scenarios/:id/attempts`, () =>
+        problem(503, 'service_unavailable', { requestId: 'req-busy' }, { 'Retry-After': String(BUSY_RETRY_AFTER_SECONDS) }),
+      ),
+    )
+    const error = (await makeClient()
+      .submitAttempt('gen-email-4c1d2e', 'phishing')
+      .catch((e: unknown) => e)) as ApiError
+    expect(error.status).toBe(503)
+    expect(error.code).toBe('service_unavailable')
+    expect(error.retryAfterSeconds).toBe(BUSY_RETRY_AFTER_SECONDS)
+  })
+
+  it('ignores Retry-After on codes that do not define it', async () => {
+    server.use(http.post(`${API_URL}/v1/analyses`, () => problem(502, 'upstream_error', {}, { 'Retry-After': '30' })))
+    const error = (await makeClient()
+      .analyzeMessage({ kind: 'sms', content: 'Hi' })
+      .catch((e: unknown) => e)) as ApiError
+    expect(error.code).toBe('upstream_error')
+    expect(error.retryAfterSeconds).toBeNull()
   })
 
   it.each([

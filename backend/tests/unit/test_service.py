@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from random import Random
 
@@ -7,10 +8,12 @@ from phishai.domain.analysis import FLOOR_NOTE, Analysis, AnalysisVerdict, Messa
 from phishai.domain.analyzer.checks import CheckReport
 from phishai.domain.demo import DemoPool, load_demo_pool
 from phishai.domain.errors import (
+    BUSY_RETRY_AFTER_SECONDS,
     ModelOutputError,
     NotAVoiceScenarioError,
     QuotaExceededError,
     ScenarioNotFoundError,
+    ServiceBusyError,
 )
 from phishai.domain.generation import SCENARIO_RETENTION, GeneratedScenario, GenerationPlan
 from phishai.domain.grading import Attempt
@@ -18,7 +21,13 @@ from phishai.domain.models import Scenario, ScenarioType, Verdict, VoiceContent
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy, QuotaScope
 from phishai.ports import AttemptAlreadyRecordedError, ProfileVersionConflictError, StoredScenario
-from phishai.service import MAX_SAVE_RETRIES, SAVE_CONFLICT_BACKOFF_SECONDS, TrainingService
+from phishai.service import (
+    AUDIO_CLAIM_SECONDS,
+    AUDIO_RETRY_AFTER_SECONDS,
+    MAX_SAVE_RETRIES,
+    SAVE_CONFLICT_BACKOFF_SECONDS,
+    TrainingService,
+)
 
 POOL = {s.id: s for s in load_demo_pool()}
 NOW = datetime(2026, 11, 23, 23, 0, tzinfo=UTC)
@@ -36,6 +45,9 @@ class FakeRepo:
         self.quota: dict[tuple[str, str, str], int] = {}
         self.conflicts = 0
         self.race_attempt: Attempt | None = None
+        # (user, scenario) -> (token, expires_at): the same semantics as the DynamoDB claim.
+        self.claims: dict[tuple[str, str], tuple[str, datetime]] = {}
+        self.claim_calls = 0
 
     def get_scenario(self, user_id: str, scenario_id: str) -> StoredScenario | None:
         return self.scenarios.get((user_id, scenario_id))
@@ -61,6 +73,23 @@ class FakeRepo:
         assert self.get_profile(user_id).version == expected_version
         self.attempts[(user_id, attempt.scenario_id)] = attempt
         self.profiles[user_id] = profile
+
+    def claim_audio(
+        self, user_id: str, scenario_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        self.claim_calls += 1
+        held = self.claims.get((user_id, scenario_id))
+        if held is not None and held[1] > now:
+            return False
+        self.claims[(user_id, scenario_id)] = (token, expires_at)
+        return True
+
+    def release_audio_claim(
+        self, user_id: str, scenario_id: str, token: str, now: datetime
+    ) -> None:
+        held = self.claims.get((user_id, scenario_id))
+        if held is not None and held[0] == token:
+            self.claims[(user_id, scenario_id)] = (token, now)
 
     def consume_quota(
         self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
@@ -149,6 +178,7 @@ class Harness:
         self.now = NOW
         self.ids = iter(f"1b0c6f0e-0000-4000-8000-{n:012d}" for n in range(1, 100))
         self.sleeps: list[float] = []
+        self.on_sleep: list[Callable[[], None]] = []  # run, in order, on each wait
         self.service = TrainingService(
             demo=DemoPool(POOL.values()),
             repository=self.repo,
@@ -164,8 +194,13 @@ class Harness:
             clock=lambda: self.now,
             rng=AlwaysPhishing(),
             new_id=lambda: next(self.ids),
-            sleep=self.sleeps.append,
+            sleep=self._sleep,
         )
+
+    def _sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        if self.on_sleep:
+            self.on_sleep.pop(0)()
 
 
 def test_demo_list_is_sorted_and_hides_answers() -> None:
@@ -297,8 +332,10 @@ def test_submit_gives_up_after_repeated_conflicts() -> None:
     h = Harness()
     scenario = _with_generated(h)
     h.repo.conflicts = MAX_SAVE_RETRIES
-    with pytest.raises(RuntimeError, match="concurrent"):
+    with pytest.raises(ServiceBusyError) as raised:
         h.service.submit(USER, scenario.id, Verdict.PHISHING)
+    assert raised.value.retry_after_seconds == BUSY_RETRY_AFTER_SECONDS
+    assert len(h.sleeps) == MAX_SAVE_RETRIES - 1
 
 
 def test_submit_unknown_or_other_users_scenario_is_not_found() -> None:
@@ -335,6 +372,129 @@ def test_audio_over_its_quota_does_not_synthesize() -> None:
         h.service.audio(USER, "second-scenario")
     assert raised.value.kind is QuotaKind.AUDIO
     assert list(h.audio.objects) == [f"{USER}/{first.id}"]
+
+
+def _audio_quota(h: Harness) -> int:
+    return h.repo.quota.get((USER, QuotaKind.AUDIO, "2026-11-23"), 0)
+
+
+def test_audio_winner_holds_a_claim_that_outlives_the_function_timeout() -> None:
+    h = Harness()
+    scenario = _with_generated(h)
+    h.service.audio(USER, scenario.id)
+    _, expires_at = h.repo.claims[(USER, scenario.id)]
+    assert expires_at == NOW + timedelta(seconds=AUDIO_CLAIM_SECONDS)
+    assert AUDIO_CLAIM_SECONDS > 29  # a live synthesis is never taken over
+    assert _audio_quota(h) == 1
+
+
+def test_a_request_during_synthesis_does_not_synthesize_or_get_charged_twice() -> None:
+    h = Harness()
+    scenario = _with_generated(h)
+    inner: list[BaseException] = []
+    synthesize = h.audio.synthesize
+
+    def synthesize_with_a_concurrent_request(user_id: str, scenario_id: str, text: str) -> None:
+        try:
+            h.service.audio(USER, scenario.id)  # arrives while the winner is in Polly
+        except ServiceBusyError as error:
+            inner.append(error)
+        synthesize(user_id, scenario_id, text)
+
+    h.audio.synthesize = synthesize_with_a_concurrent_request  # type: ignore[method-assign]
+    h.service.audio(USER, scenario.id)
+    assert len(inner) == 1
+    assert len(h.audio.objects) == 1
+    assert _audio_quota(h) == 1
+
+
+def test_audio_loser_returns_the_url_if_the_clip_landed_after_it_lost_the_claim() -> None:
+    h = Harness()
+    scenario = _with_generated(h)
+    h.repo.claims[(USER, scenario.id)] = ("someone-else", NOW + timedelta(seconds=30))
+    exists = h.audio.exists
+    checks = []
+
+    def landed_meanwhile(user_id: str, scenario_id: str) -> bool:
+        checks.append(1)
+        if len(checks) == 2:  # the recheck after losing the claim
+            h.audio.objects[f"{user_id}/{scenario_id}"] = "x"
+        return exists(user_id, scenario_id)
+
+    h.audio.exists = landed_meanwhile  # type: ignore[method-assign]
+    link = h.service.audio(USER, scenario.id)
+    assert link.url == f"https://bucket.example/{USER}/{scenario.id}?sig=1"
+    assert _audio_quota(h) == 0
+    assert h.sleeps == []
+
+
+def test_audio_loser_never_waits_and_is_a_503_with_retry_after_and_not_charged() -> None:
+    h = Harness()
+    scenario = _with_generated(h)
+    h.repo.claims[(USER, scenario.id)] = ("someone-else", NOW + timedelta(seconds=30))
+    with pytest.raises(ServiceBusyError) as raised:
+        h.service.audio(USER, scenario.id)
+    assert raised.value.retry_after_seconds == AUDIO_RETRY_AFTER_SECONDS
+    assert h.sleeps == []
+    assert h.audio.objects == {}
+    assert _audio_quota(h) == 0
+    assert h.repo.claims[(USER, scenario.id)][0] == "someone-else"
+
+
+def test_an_expired_claim_is_taken_over() -> None:
+    h = Harness()
+    scenario = _with_generated(h)
+    h.repo.claims[(USER, scenario.id)] = ("crashed", NOW - timedelta(seconds=1))
+    h.service.audio(USER, scenario.id)
+    assert h.repo.claims[(USER, scenario.id)][0] != "crashed"
+    assert len(h.audio.objects) == 1
+    assert _audio_quota(h) == 1
+
+
+def test_quota_refusal_releases_the_claim() -> None:
+    h = Harness(quota=1, audio_quota=1)
+    scenario = _with_generated(h)
+    h.repo.quota[(USER, QuotaKind.AUDIO, "2026-11-23")] = 1  # already at the limit
+    with pytest.raises(QuotaExceededError):
+        h.service.audio(USER, scenario.id)
+    _, expires_at = h.repo.claims[(USER, scenario.id)]
+    assert expires_at <= h.now  # free again at once
+    assert h.audio.objects == {}
+
+
+def test_a_failed_synthesis_releases_the_claim() -> None:
+    h = Harness()
+    scenario = _with_generated(h)
+
+    def fail(*_: object) -> None:
+        raise RuntimeError("polly down")
+
+    h.audio.synthesize = fail  # type: ignore[method-assign,assignment]
+    with pytest.raises(RuntimeError):
+        h.service.audio(USER, scenario.id)
+    assert h.repo.claims[(USER, scenario.id)][1] <= h.now
+
+
+def test_a_failing_release_does_not_hide_the_original_error() -> None:
+    h = Harness(quota=1, audio_quota=1)
+    scenario = _with_generated(h)
+    h.repo.quota[(USER, QuotaKind.AUDIO, "2026-11-23")] = 1
+
+    def broken(*_: object) -> None:
+        raise OSError("storage down")
+
+    h.repo.release_audio_claim = broken  # type: ignore[method-assign,assignment]
+    with pytest.raises(QuotaExceededError):
+        h.service.audio(USER, scenario.id)
+
+
+def test_cached_audio_never_touches_the_claim() -> None:
+    h = Harness()
+    scenario = _with_generated(h)
+    h.service.audio(USER, scenario.id)
+    calls = h.repo.claim_calls
+    h.service.audio(USER, scenario.id)
+    assert h.repo.claim_calls == calls
 
 
 def test_audio_for_non_voice_scenario_is_a_conflict() -> None:

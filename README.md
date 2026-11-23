@@ -31,20 +31,20 @@ API backed by one Python Lambda function. Accounts use Amazon Cognito. Scenarios
 and analyses come from Claude on Amazon Bedrock, call audio from Amazon Polly,
 and data lives in one DynamoDB table. Every model or speech call needs a signed
 in user and counts against a daily quota. The reasoning behind each choice is
-in [docs/architecture.md](docs/architecture.md).
+in [docs/architecture.md](docs/architecture.md), and what comes next in
+[docs/roadmap.md](docs/roadmap.md).
 
 ## Repository
 
 | Path | Contents |
 |---|---|
 | [`api/openapi.yaml`](api/openapi.yaml) | The API contract. Change it before the code. |
-| [`docs/`](docs) | Architecture decisions and the design rules the site follows |
+| [`docs/`](docs) | Architecture decisions, the roadmap and the design rules the site follows |
 | [`frontend/`](frontend) | The website and web app ([README](frontend/README.md)) |
-| `backend/` | The Python API (in progress) |
-| `infra/` | Terraform for the AWS resources (in progress) |
-
-The folders `app/`, `infrastructure/` and `scenarios/` hold the earlier
-prototype and are being replaced by `backend/` and `infra/`.
+| [`backend/`](backend) | The Python API on AWS Lambda ([README](backend/README.md)) |
+| [`infra/`](infra) | Terraform for the AWS resources, and the deploy setup ([README](infra/README.md)) |
+| `amplify.yml`, `customHttp.yml` | Amplify Hosting build and response headers (monorepo format) |
+| [`.github/workflows/`](.github/workflows) | CI for every component and the production deploy |
 
 ## Branches
 

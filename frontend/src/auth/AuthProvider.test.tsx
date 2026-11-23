@@ -1,0 +1,107 @@
+import { act, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { HttpResponse, http } from 'msw/http'
+import { describe, expect, it } from 'vitest'
+import { accessTokenFor, createFakeAuth, TEST_USER } from '../test/fakeAuth.ts'
+import { API_URL, analysis, emptyProgress, progress } from '../test/fixtures.ts'
+import { renderApp } from '../test/render.tsx'
+import { server } from '../test/server.ts'
+import type { AuthUser } from './service.ts'
+
+const BOB: AuthUser = { userId: 'sub-bob', email: 'bob@example.com' }
+
+/** Each account sees its own progress: Dana has attempts, Bob has none. */
+function dataPerAccount() {
+  server.use(
+    http.get(`${API_URL}/v1/me/progress`, ({ request }) =>
+      request.headers.get('Authorization') === `Bearer ${accessTokenFor(BOB)}`
+        ? HttpResponse.json(emptyProgress)
+        : HttpResponse.json(progress),
+    ),
+    http.post(`${API_URL}/v1/analyses`, () => HttpResponse.json(analysis)),
+  )
+}
+
+/** What another tab signing in or out looks like to this one: a storage event for Amplify's keys. */
+function otherTabChangedStorage() {
+  act(() => {
+    window.dispatchEvent(new StorageEvent('storage', { key: 'CognitoIdentityServiceProvider.client.LastAuthUser' }))
+  })
+}
+
+describe('a session changed in another tab', () => {
+  it('drops the first account’s cache and page state when another account signs in', async () => {
+    dataPerAccount()
+    const auth = createFakeAuth({ signedIn: true })
+    const { router, queryClient } = renderApp('/app/analyze', { auth })
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'Dear Dana, your parcel is held')
+    await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+    expect(await screen.findByRole('region', { name: 'Likely phishing' })).toBeInTheDocument()
+    await router.navigate('/app/progress')
+    expect(await screen.findByRole('region', { name: 'Totals' })).toBeInTheDocument()
+    await router.navigate('/app/analyze')
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'Dana draft')
+
+    auth.switchUser(BOB)
+    otherTabChangedStorage()
+
+    await waitFor(() => {
+      expect(queryClient.getQueryCache().findAll({ queryKey: ['account', TEST_USER.userId] })).toHaveLength(0)
+    })
+    // The analyzer was remounted: nothing the first account typed or received is left.
+    await waitFor(() => {
+      expect(screen.getByLabelText('Message or link')).toHaveValue('')
+    })
+    expect(screen.queryByRole('region', { name: 'Likely phishing' })).toBeNull()
+
+    await router.navigate('/app/progress')
+    expect(await screen.findByRole('heading', { name: 'No attempts yet' })).toBeInTheDocument()
+    expect(queryClient.getQueryCache().findAll({ queryKey: ['account', TEST_USER.userId] })).toHaveLength(0)
+  })
+
+  it('sends the visitor home when the account signs out in another tab', async () => {
+    const auth = createFakeAuth({ signedIn: true })
+    const { router, queryClient } = renderApp('/app/progress', { auth })
+    expect(await screen.findByRole('region', { name: 'Totals' })).toBeInTheDocument()
+
+    auth.switchUser(null)
+    otherTabChangedStorage()
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/')
+    })
+    expect(queryClient.getQueryCache().findAll({ queryKey: ['account'] })).toHaveLength(0)
+  })
+
+  it('re-checks the session when the tab becomes visible again', async () => {
+    dataPerAccount()
+    const auth = createFakeAuth({ signedIn: true })
+    const { queryClient } = renderApp('/app/progress', { auth })
+    expect(await screen.findByRole('region', { name: 'Totals' })).toBeInTheDocument()
+
+    auth.switchUser(BOB)
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+
+    expect(await screen.findByRole('heading', { name: 'No attempts yet' })).toBeInTheDocument()
+    expect(queryClient.getQueryCache().findAll({ queryKey: ['account', TEST_USER.userId] })).toHaveLength(0)
+  })
+
+  it('keeps the page as it is when storage changes for the same account or for something else', async () => {
+    const auth = createFakeAuth({ signedIn: true })
+    renderApp('/app/analyze', { auth })
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'Keep this')
+    const reads = auth.getCurrentUser.mock.calls.length
+
+    otherTabChangedStorage() // same account: a token refresh in the other tab
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'phishai-theme' }))
+    })
+
+    await waitFor(() => {
+      expect(auth.getCurrentUser.mock.calls.length).toBe(reads + 1)
+    })
+    expect(screen.getByLabelText('Message or link')).toHaveValue('Keep this')
+  })
+})

@@ -1,8 +1,8 @@
 // A small fetch client whose paths, parameters, bodies and responses are all
 // typed from the generated contract in ./schema.d.ts.
 import type { paths } from './schema.d.ts'
-import type { AnalysisRequest, GatewayError, Problem, ProblemCode, ScenarioType, Verdict } from './types.ts'
-import { isProblemCode, problemType } from './types.ts'
+import type { AnalysisRequest, GatewayError, Problem, ProblemCode, ProblemQuota, ScenarioType, Verdict } from './types.ts'
+import { isProblemCode, isQuotaKind, isQuotaScope, problemType } from './types.ts'
 import { isSessionEnded } from '../auth/errors.ts'
 
 type Method = 'get' | 'post'
@@ -43,7 +43,10 @@ export class ApiError extends Error {
   readonly status: number
   readonly problem: Problem | null
   readonly gateway: GatewayError | null
-  /** Seconds until the daily quota resets, from Retry-After on a `quota_exceeded` problem. */
+  /**
+   * Seconds to wait before retrying, from Retry-After on the problems that carry it:
+   * `quota_exceeded` (until the daily quota resets) and `service_unavailable`.
+   */
   readonly retryAfterSeconds: number | null
   readonly receivedAt: Date
 
@@ -64,6 +67,11 @@ export class ApiError extends Error {
   get requestId(): string | undefined {
     return this.problem?.requestId
   }
+
+  /** Which daily limit refused the call, on `quota_exceeded`. */
+  get quota(): ProblemQuota | null {
+    return this.problem?.quota ?? null
+  }
 }
 
 export class NetworkError extends Error {
@@ -78,7 +86,17 @@ export type ApiClientOptions = {
    * failure is transient.
    */
   getAccessToken: () => Promise<string>
-  /** Called when the session is over: a signed in call got 401, or the token could not be read. */
+  /**
+   * Who is signed in right now (the user id), or null. Read when a request
+   * starts and again when it fails, so a failure that belongs to a previous
+   * session is never held against the current one.
+   */
+  sessionId: () => string | null
+  /**
+   * Called when the session is over: a signed in call got 401, or the token
+   * could not be read. Only called when the session that sent the request is
+   * still the current one.
+   */
   onUnauthorized: () => void
   timeoutMs?: number
 }
@@ -87,14 +105,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
+function asQuota(value: unknown): ProblemQuota | null {
+  if (!isRecord(value)) return null
+  const { kind, scope } = value
+  return isQuotaKind(kind) && isQuotaScope(scope) ? { kind, scope } : null
+}
+
 /** A problem document as the contract defines it; anything else is not trusted as one. */
 function asProblem(value: unknown, status: number): Problem | null {
   if (!isRecord(value)) return null
-  const { type, title, status: bodyStatus, code, detail, requestId } = value
+  const { type, title, status: bodyStatus, code, detail, requestId, quota: rawQuota } = value
   if (!isProblemCode(code) || type !== problemType(code)) return null
   if (typeof title !== 'string' || bodyStatus !== status) return null
   if (detail !== undefined && typeof detail !== 'string') return null
   if (requestId !== undefined && typeof requestId !== 'string') return null
+  const quota = rawQuota === undefined ? undefined : asQuota(rawQuota)
+  if (quota === null) return null
   return {
     type,
     title,
@@ -102,6 +128,7 @@ function asProblem(value: unknown, status: number): Problem | null {
     code,
     ...(detail === undefined ? {} : { detail }),
     ...(requestId === undefined ? {} : { requestId }),
+    ...(quota === undefined ? {} : { quota }),
   }
 }
 
@@ -117,6 +144,9 @@ function isJson(response: Response): boolean {
   return /^application\/(?:[\w.+-]+\+)?json$/.test(mediaType(response))
 }
 
+/** Problem codes whose responses say when to retry (api/openapi.yaml). */
+const RETRY_AFTER_CODES: ReadonlySet<ProblemCode> = new Set<ProblemCode>(['quota_exceeded', 'service_unavailable'])
+
 /** Retry-After as delta seconds (the only form the contract uses); null when absent or malformed. */
 function retryAfter(response: Response): number | null {
   const raw = response.headers.get('Retry-After')?.trim()
@@ -131,7 +161,7 @@ async function toApiError(response: Response): Promise<ApiError> {
   const body: unknown = isJson(response) ? await response.json().catch(() => null) : null
   if (type === 'application/problem+json') {
     const problem = asProblem(body, response.status)
-    const retryAfterSeconds = problem?.code === 'quota_exceeded' ? retryAfter(response) : null
+    const retryAfterSeconds = problem && RETRY_AFTER_CODES.has(problem.code) ? retryAfter(response) : null
     return new ApiError(response.status, { problem, retryAfterSeconds, receivedAt })
   }
   return new ApiError(response.status, { gateway: asGatewayError(body), receivedAt })
@@ -168,13 +198,18 @@ export function createApiClient(options: ApiClientOptions) {
   }
 
   /** The bearer token. A session that has ended is reported like a 401, so the app signs the visitor out. */
-  async function accessToken(): Promise<string> {
+  async function accessToken(sentUnder: string | null): Promise<string> {
     try {
       return await options.getAccessToken()
     } catch (error) {
-      if (isSessionEnded(error)) options.onUnauthorized()
+      if (isSessionEnded(error)) endSession(sentUnder)
       throw error
     }
+  }
+
+  /** Ends the current session, unless the failing request was sent under an earlier one (another account). */
+  function endSession(sentUnder: string | null) {
+    if (options.sessionId() === sentUnder) options.onUnauthorized()
   }
 
   async function request<M extends Method, P extends PathsWith<M>>(
@@ -188,8 +223,9 @@ export function createApiClient(options: ApiClientOptions) {
       query?: Record<string, string>
       body?: unknown
     }
+    const sentUnder = options.sessionId()
     const headers = new Headers({ Accept: 'application/json' })
-    if (auth) headers.set('Authorization', `Bearer ${await accessToken()}`)
+    if (auth) headers.set('Authorization', `Bearer ${await accessToken(sentUnder)}`)
     if (body !== undefined) headers.set('Content-Type', 'application/json')
 
     const response = await send(buildUrl(template, path, query), {
@@ -200,7 +236,7 @@ export function createApiClient(options: ApiClientOptions) {
 
     if (!response.ok) {
       const error = await toApiError(response)
-      if (response.status === 401 && auth) options.onUnauthorized()
+      if (response.status === 401 && auth) endSession(sentUnder)
       throw error
     }
     if (mediaType(response) !== 'application/json') {

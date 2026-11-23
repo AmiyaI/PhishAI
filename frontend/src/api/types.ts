@@ -18,6 +18,10 @@ export type Progress = Schemas['Progress']
 export type Analysis = Schemas['Analysis']
 export type Problem = Schemas['Problem']
 export type ProblemCode = Problem['code']
+/** Which daily limit refused a call (Problem.quota, on quota_exceeded only). */
+export type ProblemQuota = NonNullable<Problem['quota']>
+export type QuotaKind = ProblemQuota['kind']
+export type QuotaScope = ProblemQuota['scope']
 export type GatewayError = Schemas['GatewayError']
 export type ScenarioAudio = operations['createScenarioAudio']['responses'][200]['content']['application/json']
 export type AnalysisRequest = operations['analyzeMessage']['requestBody']['content']['application/json']
@@ -36,6 +40,19 @@ const PROBLEM_CODE_SET: Record<ProblemCode, true> = {
   quota_exceeded: true,
   upstream_error: true,
   internal_error: true,
+  service_unavailable: true,
+}
+
+// Records keyed by the generated unions, as for PROBLEM_CODE_SET.
+const QUOTA_KIND_SET: Record<QuotaKind, true> = { model: true, audio: true }
+const QUOTA_SCOPE_SET: Record<QuotaScope, true> = { user: true, global: true }
+
+export function isQuotaKind(value: unknown): value is QuotaKind {
+  return typeof value === 'string' && Object.hasOwn(QUOTA_KIND_SET, value)
+}
+
+export function isQuotaScope(value: unknown): value is QuotaScope {
+  return typeof value === 'string' && Object.hasOwn(QUOTA_SCOPE_SET, value)
 }
 
 export function isProblemCode(value: unknown): value is ProblemCode {

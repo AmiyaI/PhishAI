@@ -1,0 +1,89 @@
+data "aws_caller_identity" "current" {}
+
+data "aws_partition" "current" {}
+
+data "aws_route53_zone" "main" {
+  name         = var.domain_name
+  private_zone = false
+}
+
+# Created by infra/bootstrap. The deploy role may only create roles that carry
+# this boundary, so the function role can never exceed it.
+data "aws_iam_policy" "lambda_boundary" {
+  name = "${local.name}-lambda-boundary"
+}
+
+locals {
+  name       = "${var.project}-${var.environment}"
+  account_id = data.aws_caller_identity.current.account_id
+  partition  = data.aws_partition.current.partition
+
+  api_domain_name = "api.${var.domain_name}"
+  api_url         = "https://${local.api_domain_name}"
+  site_url        = "https://${var.domain_name}"
+
+  # What the function may rely on, shared with the backend's tests
+  # (function-contract.json).
+  function_contract      = jsondecode(file("${path.module}/function-contract.json"))
+  upstream_model_failure = local.function_contract.logMetrics.upstreamModelFailure
+  metrics_namespace      = "${var.project}/${var.environment}"
+
+  # The one origin presigned audio URLs have: the bucket's regional virtual
+  # hosted origin, the form the backend signs (function-contract.json).
+  audio_media_origins = [
+    replace(replace(local.function_contract.audioUrlOrigin, "<AUDIO_BUCKET>", aws_s3_bucket.audio.bucket), "<AWS_REGION>", var.region),
+  ]
+
+  # Build environment of the web app (frontend/.env.example); the web build
+  # (amplify.yml) fails if any of these is missing. Amplify needs
+  # AMPLIFY_MONOREPO_APP_ROOT to equal appRoot in amplify.yml.
+  site_build_environment = {
+    AMPLIFY_MONOREPO_APP_ROOT = var.frontend_app_root
+    VITE_API_URL              = local.api_url
+    VITE_SITE_URL             = local.site_url
+    VITE_AUDIO_MEDIA_ORIGINS  = join(" ", local.audio_media_origins)
+    VITE_COGNITO_USER_POOL_ID = aws_cognito_user_pool.main.id
+    VITE_COGNITO_CLIENT_ID    = aws_cognito_user_pool_client.web.id
+    VITE_AWS_REGION           = var.region
+  }
+
+  # Every signed-in route requires this access token scope. A token from
+  # Cognito API sign-in (SRP, what the site uses) carries exactly it, and an ID
+  # token has no scope claim, so ID tokens are rejected.
+  access_token_scope = "aws.cognito.signin.user.admin"
+
+  # The guardrail's cross-Region profile (Standard tier), in the stack's Region
+  # and in each Region it routes to.
+  guardrail_profile_arn = "arn:${local.partition}:bedrock:${var.region}:${local.account_id}:guardrail-profile/${var.guardrail_profile_id}"
+  guardrail_profile_destination_arns = [
+    for r in var.guardrail_profile_destination_regions :
+    "arn:${local.partition}:bedrock:${r}:${local.account_id}:guardrail-profile/${var.guardrail_profile_id}"
+  ]
+
+  # One API route per operation in the OpenAPI contract.
+  openapi      = yamldecode(file(var.openapi_spec_path))
+  http_methods = ["get", "put", "post", "delete", "patch", "head", "options"]
+  operations = merge([
+    for path, item in local.openapi.paths : {
+      for method, operation in item : "${upper(method)} ${path}" => {
+        path = path
+        # An operation is public in the contract when it overrides the global
+        # security requirement with an empty list.
+        contract_public = try(length(operation.security) == 0, false)
+      } if contains(local.http_methods, method)
+    }
+  ]...)
+
+  # Public routes are decided here, not by the contract: only the demo routes
+  # skip the authorizer. A plan fails if the contract disagrees.
+  public_path_prefix = "/v1/demo/"
+  public_route_keys  = toset([for key, op in local.operations : key if startswith(op.path, local.public_path_prefix)])
+  contract_public_route_keys = toset([
+    for key, op in local.operations : key if op.contract_public
+  ])
+
+  # Foundation model behind the global inference profile: the profile id
+  # without its "global." prefix.
+  foundation_model_id   = trimprefix(var.model_id, "global.")
+  inference_profile_arn = "arn:${local.partition}:bedrock:${var.region}:${local.account_id}:inference-profile/${var.model_id}"
+}

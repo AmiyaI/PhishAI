@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { AuthError } from '../auth/errors.ts'
 import { problemBody } from '../test/fixtures.ts'
 import { ApiError, NetworkError } from './client.ts'
-import { describeError, isQuotaExceeded, quotaResetMessage, type ErrorCopy } from './errorMessage.ts'
+import { describeError, isQuotaExceeded, quotaResetMessage, retryWaitMessage, type ErrorCopy } from './errorMessage.ts'
 
 const COPY: ErrorCopy = {
-  code: { upstream_error: 'The model failed.', quota_exceeded: 'You used today’s checks.' },
+  code: { upstream_error: 'The model failed.', quota_exceeded: 'Today’s checks are used up.' },
+  quota: { user: 'You used today’s checks.', global: 'Everyone’s checks are used up for today.' },
   status: { 404: 'Gone.', 502: 'Screen specific 502.' },
   fallback: 'Something failed.',
 }
@@ -43,10 +44,57 @@ describe('describeError', () => {
     expect(describeError(error, COPY).message).toMatch(/^You used today’s checks\. It resets in 3 hours and 12 minutes, at /)
   })
 
+  it('says whose limit it is from the quota scope', () => {
+    const global = new ApiError(429, {
+      problem: problemBody(429, 'quota_exceeded', { quota: { kind: 'model', scope: 'global' } }),
+      receivedAt,
+    })
+    expect(describeError(global, COPY).message).toBe('Everyone’s checks are used up for today.')
+    // Without screen copy, the shared copy still tells the two apart.
+    expect(describeError(global, { fallback: 'Failed.' }).message).toBe('PhishAI has reached today’s limit for everyone.')
+    const own = new ApiError(429, { problem: problemBody(429, 'quota_exceeded'), receivedAt })
+    expect(describeError(own, { fallback: 'Failed.' }).message).toBe('You have used your daily limit.')
+  })
+
+  it('makes no claim about whose limit it is when the scope is missing', () => {
+    const withoutScope = problemBody(429, 'quota_exceeded')
+    delete withoutScope.quota
+    const error = new ApiError(429, { problem: withoutScope, receivedAt })
+    expect(describeError(error, COPY).message).toBe('Today’s checks are used up.')
+    expect(describeError(error, { fallback: 'Failed.' }).message).toBe('You have reached today’s limit.')
+  })
+
   it('does not invent a reset time when Retry-After was missing', () => {
     const error = new ApiError(429, { problem: problemBody(429, 'quota_exceeded'), receivedAt })
     expect(quotaResetMessage(error)).toBeNull()
     expect(describeError(error, COPY).message).toBe('You used today’s checks.')
+  })
+
+  it('says the service is busy and when to try again on service_unavailable', () => {
+    const error = new ApiError(503, {
+      problem: problemBody(503, 'service_unavailable', { requestId: 'req-busy' }),
+      retryAfterSeconds: 2,
+      receivedAt,
+    })
+    expect(retryWaitMessage(error)).toBe('Try again in 2 seconds.')
+    expect(describeError(error, { fallback: 'Failed.' })).toEqual({
+      message: 'PhishAI is busy right now and nothing was saved. Try again in 2 seconds.',
+      reference: 'req-busy',
+    })
+    expect(isQuotaExceeded(error)).toBe(false)
+  })
+
+  it('still says busy, without a time, when service_unavailable has no Retry-After', () => {
+    const error = new ApiError(503, { problem: problemBody(503, 'service_unavailable') })
+    expect(retryWaitMessage(error)).toBeNull()
+    expect(describeError(error, { fallback: 'Failed.' }).message).toBe(
+      'PhishAI is busy right now and nothing was saved. Try again in a moment.',
+    )
+  })
+
+  it('treats a gateway 503 as busy too', () => {
+    const error = new ApiError(503, { gateway: { message: 'Service Unavailable' } })
+    expect(describeError(error, { fallback: 'Failed.' }).message).toBe('PhishAI is busy right now. Try again in a moment.')
   })
 
   it('tells gateway throttling apart from the daily quota', () => {

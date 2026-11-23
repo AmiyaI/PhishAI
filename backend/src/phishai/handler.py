@@ -15,6 +15,10 @@ logger.setLevel(settings.log_level)
 app = build_app(settings)
 
 
-@logger.inject_lambda_context(correlation_id_path=correlation_paths.API_GATEWAY_HTTP)
+# clear_state: the logger is module global and survives warm starts, so keys appended
+# during one request must not reach the next one's records.
+@logger.inject_lambda_context(
+    correlation_id_path=correlation_paths.API_GATEWAY_HTTP, clear_state=True
+)
 def lambda_handler(event: dict[str, Any], context: LambdaContext) -> dict[str, Any]:
     return app.resolve(event, context)

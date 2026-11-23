@@ -6,6 +6,7 @@ import type { AnalysisRequest, AttemptResult, Problem, ProblemCode, ScenarioType
 import { SCENARIO_TYPES } from '../api/types.ts'
 import {
   API_URL,
+  DEFAULT_QUOTA,
   QUOTA_RETRY_AFTER_SECONDS,
   analysis,
   demoScenarios,
@@ -23,7 +24,7 @@ export const TEST_ACCESS_TOKEN = 'test-access-token'
 export function problem(
   status: number,
   code: ProblemCode,
-  extra: Pick<Partial<Problem>, 'detail' | 'requestId'> = {},
+  extra: Pick<Partial<Problem>, 'detail' | 'requestId' | 'quota'> = {},
   headers: Record<string, string> = {},
 ): Response {
   return HttpResponse.json(problemBody(status, code, extra), {
@@ -32,9 +33,13 @@ export function problem(
   })
 }
 
-/** A daily quota refusal with its Retry-After header. */
-export function quotaExceeded(requestId?: string, retryAfterSeconds = QUOTA_RETRY_AFTER_SECONDS): Response {
-  return problem(429, 'quota_exceeded', requestId === undefined ? {} : { requestId }, {
+/** A daily quota refusal naming its limit, with its Retry-After header. */
+export function quotaExceeded(
+  requestId?: string,
+  quota: NonNullable<Problem['quota']> = DEFAULT_QUOTA,
+  retryAfterSeconds = QUOTA_RETRY_AFTER_SECONDS,
+): Response {
+  return problem(429, 'quota_exceeded', { quota, ...(requestId === undefined ? {} : { requestId }) }, {
     'Retry-After': String(retryAfterSeconds),
   })
 }

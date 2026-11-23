@@ -1,3 +1,4 @@
+import contextlib
 import json
 from typing import Any
 
@@ -7,7 +8,12 @@ from botocore.config import Config
 from botocore.exceptions import ClientError, ReadTimeoutError
 from botocore.stub import Stubber
 
-from phishai.adapters.bedrock import BedrockMessageAnalyzer, BedrockModel, BedrockScenarioGenerator
+from phishai.adapters.bedrock import (
+    UPSTREAM_MODEL_FAILURE,
+    BedrockMessageAnalyzer,
+    BedrockModel,
+    BedrockScenarioGenerator,
+)
 from phishai.domain.analysis import (
     ANALYSIS_MAX_TOKENS,
     ANALYSIS_SYSTEM_PROMPT,
@@ -243,3 +249,77 @@ def test_pasted_content_is_never_logged(bedrock: Bedrock, log_records: list[str]
         _analyzer(model).analyze(MessageKind.EMAIL, PASTED, run_checks(MessageKind.EMAIL, PASTED))
     assert log_records  # usage and the validation failure are logged...
     assert not [r for r in log_records if "SECRET-MARKER-7731" in r]  # ...the content is not
+
+
+# Every failed model call writes one structured "upstream model failure" record. The stack
+# counts those records with a log metric filter and alarms on them (infra/monitoring.tf,
+# infra/function-contract.json), so a retired, renamed or inaccessible model is noticed
+# whether it surfaces as a 502 (transient, unusable output) or a 500 (access, validation).
+
+
+def _failure_records(records: list[str]) -> list[str]:
+    return [r for r in records if r.startswith(f"{UPSTREAM_MODEL_FAILURE} ")]
+
+
+@pytest.mark.parametrize(
+    ("code", "status", "raised"),
+    [
+        ("ThrottlingException", 429, UpstreamUnavailableError),
+        ("ModelTimeoutException", 408, UpstreamUnavailableError),
+        ("ResourceNotFoundException", 404, ClientError),  # a model past its end of life
+        ("AccessDeniedException", 403, ClientError),  # model access not granted
+        ("ValidationException", 400, ClientError),  # an invalid model id
+    ],
+)
+def test_failed_model_calls_are_reported_for_the_alarm(
+    bedrock: Bedrock, log_records: list[str], code: str, status: int, raised: type[Exception]
+) -> None:
+    model, stubber, _ = bedrock
+    stubber.add_client_error("converse", service_error_code=code, http_status_code=status)
+    with pytest.raises(raised):
+        BedrockScenarioGenerator(model).generate(PLAN)
+    [record] = _failure_records(log_records)
+    assert f"'error_code': '{code}'" in record
+    assert f"'model_id': '{MODEL_ID}'" in record
+
+
+def test_a_timed_out_model_call_is_reported_for_the_alarm(log_records: list[str]) -> None:
+    client = boto3.client(
+        "bedrock-runtime", region_name=REGION, config=Config(retries={"total_max_attempts": 1})
+    )
+
+    def time_out(**_: Any) -> None:
+        raise ReadTimeoutError(endpoint_url="https://bedrock-runtime.us-east-1.amazonaws.com")
+
+    client.meta.events.register("before-send.bedrock-runtime.Converse", time_out)
+    model = BedrockModel(client, MODEL_ID, GUARDRAIL_ID, GUARDRAIL_VERSION)
+    with pytest.raises(UpstreamUnavailableError):
+        BedrockScenarioGenerator(model).generate(PLAN)
+    [record] = _failure_records(log_records)
+    assert "'error': 'ReadTimeoutError'" in record
+
+
+def test_unusable_model_output_is_reported_for_the_alarm(
+    bedrock: Bedrock, log_records: list[str]
+) -> None:
+    model, stubber, _ = bedrock
+    stubber.add_response("converse", text_response("{not json"))
+    with pytest.raises(ModelOutputError):
+        BedrockScenarioGenerator(model).generate(PLAN)
+    [record] = _failure_records(log_records)
+    assert "'error': 'ModelOutputError'" in record
+
+
+@pytest.mark.parametrize(
+    "response",
+    [text_response(GENERATED), text_response("Sorry.", "guardrail_intervened")],
+    ids=["answered", "guardrail"],
+)
+def test_answered_or_blocked_calls_are_not_failures(
+    bedrock: Bedrock, log_records: list[str], response: dict[str, Any]
+) -> None:
+    model, stubber, _ = bedrock
+    stubber.add_response("converse", response)
+    with contextlib.suppress(ContentBlockedError):
+        BedrockScenarioGenerator(model).generate(PLAN)
+    assert _failure_records(log_records) == []

@@ -1,0 +1,87 @@
+# Roadmap
+
+Phase 1 is described in `architecture.md`. This file records what comes after
+it and the AWS facts each choice rests on. Facts were read from official AWS
+documentation on 2026-11-23; items marked "unconfirmed" could not be verified
+there and must be tested before the feature is designed in detail.
+
+Rules that hold for every phase: signed in users only, pay per use, counted
+against the per user and global daily quotas, and the product never sends
+email, places calls or hosts pages for anyone.
+
+## 2a. More attack types, campaigns waitlist
+
+New scenario kinds on the existing pipeline: QR code phishing, text message
+scams, MFA fatigue prompts, invoice fraud, deepfake voice awareness. No new
+infrastructure.
+
+Simulated campaigns to a team's real inboxes are a premium feature that is not
+built. A Campaigns page explains it and records waitlist requests. Building it
+later requires verified domain ownership, recipient consent, and AWS's
+Simulated Events approval, which its testing policy requires for simulated
+phishing campaigns.
+
+## 2b. Conversations
+
+**Text social engineering chat.** Existing Lambda, conversation turns in
+DynamoDB, Converse with history. AgentCore is not needed for this.
+
+**Live scam call.** Amazon Nova 2.5 Sonic (speech to speech) hosted on
+AgentCore Runtime, which accepts a browser WebSocket authenticated with the
+Cognito token. This is the first feature that needs AgentCore: the session
+lasts minutes and streams audio both ways, which an HTTP API cannot do.
+
+- Runtime has no idle charge; a five minute session is about one cent of
+  compute. Nova Sonic speech pricing is unconfirmed.
+- One model connection lasts 8 minutes; calls are capped below that.
+- Bedrock Guardrails do not apply to Nova Sonic. The persona prompt and a
+  filter on the transcript events carry the safety rules.
+- The Python SDK for bidirectional streaming is a developer preview. Use the
+  JavaScript SDK on the Node runtime unless the Python one has gone stable.
+- Account limit of 20 concurrent sessions.
+
+## 2c. Sandboxes
+
+**Link detonation.** AgentCore Browser: each session is a dedicated microVM
+that is wiped on stop. Open the URL, follow redirects, capture the final
+address, a screenshot and the forms on the page. About one cent per use.
+
+- Policy position (AWS Acceptable Use Policy and security testing policy,
+  read 2026-11-23): loading a page the way a visitor would is not prohibited
+  and needs no prior approval. Probing, scanning, submitting forms or
+  credentials, flooding a host, or deliberately running a downloaded payload
+  is prohibited or needs AWS's Simulated Events form. The testing policy lists
+  AgentCore under services barred from *outbound penetration testing*; a page
+  load is not that, but confirm the reading with AWS Support before launch.
+- Required guardrails: navigation only, no form submission or credential
+  entry, downloads blocked; http and https on standard ports only; resolve
+  DNS and refuse private, loopback, link local and metadata addresses on every
+  redirect; caps on redirects, page size and session time; rate limits per
+  target host and per user with a result cache; an honest user agent with an
+  abuse contact and no evasion of bot defences; screenshots stored privately.
+- Run the sandbox in its own AWS account. An abuse report can suspend an
+  account, and this one also hosts unrelated sites.
+- Filtering the browser's outbound traffic needs a NAT gateway and Network
+  Firewall, which bill while idle. Public network mode keeps the session
+  isolated from this account's resources without them and is the default plan.
+
+**Attachment analysis.** AgentCore Code Interpreter in `SANDBOX` network mode
+for static inspection of an uploaded file. One to four cents per use.
+
+## 2d. Report a phish inbox
+
+SES receipt rule to S3 to Lambda, feeding the existing analyzer. SES supplies
+spam, virus, SPF, DKIM and DMARC verdicts. Results appear in the app; nothing
+is emailed back. About ten cents per thousand messages. Whether a sandboxed
+SES account can receive is unconfirmed.
+
+## 2e. Hands on labs
+
+Lambda MicroVMs: a full OS per learner session with its own authenticated
+endpoint and suspend and resume. About four cents for twenty minutes, plus
+image storage of roughly eight cents per GB a month.
+
+## 2f. Team mode
+
+One Cognito user pool with groups for organisations and roles. The Lite tier
+can add claims to the ID token; customising access tokens needs Essentials.

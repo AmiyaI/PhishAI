@@ -43,7 +43,15 @@ export function createFakeAuth({ signedIn = false } = {}) {
     ),
   } satisfies AuthService
 
-  return service
+  return Object.assign(service, {
+    /**
+     * Changes who the shared storage says is signed in, as another browser tab
+     * would: this tab hears nothing until it re-reads the session.
+     */
+    switchUser: (next: AuthUser | null) => {
+      user = next
+    },
+  })
 }
 
 export type FakeAuth = ReturnType<typeof createFakeAuth>

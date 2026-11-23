@@ -3,7 +3,6 @@ from urllib.parse import parse_qs, urlsplit
 
 import boto3
 import pytest
-from botocore.config import Config
 from botocore.exceptions import ClientError
 from botocore.response import StreamingBody
 from botocore.stub import Stubber
@@ -11,10 +10,10 @@ from mypy_boto3_s3 import S3Client
 
 from phishai.adapters.audio import PollyAudioStore, audio_key
 from phishai.domain.errors import UpstreamUnavailableError
+from phishai.wiring import S3_CONFIG
 from tests.conftest import BUCKET, REGION
 
 MP3 = b"ID3\x04fake-mp3-bytes"
-S3_CONFIG = Config(signature_version="s3v4")
 
 
 def _store(s3: S3Client) -> tuple[PollyAudioStore, Stubber]:
@@ -48,12 +47,19 @@ def test_exists_is_false_until_synthesized(s3: S3Client) -> None:
     assert stored["ContentType"] == "audio/mpeg"
 
 
-def test_presigned_url_targets_the_object_with_the_configured_ttl(aws: None) -> None:
-    store, _ = _store(boto3.client("s3", region_name=REGION, config=S3_CONFIG))
+@pytest.mark.parametrize("region", [REGION, "us-west-2"])
+def test_presigned_url_uses_the_regional_virtual_hosted_endpoint_and_the_ttl(
+    aws: None, region: str
+) -> None:
+    """The site's media-src allows exactly the bucket's regional origin (Terraform output
+    audio_media_origins, infra/function-contract.json), so the URL must use it in every
+    region, including us-east-1 where boto3 otherwise signs for the global endpoint."""
+    store, _ = _store(boto3.client("s3", region_name=region, config=S3_CONFIG))
     url = store.presign("user-1", "scenario-1")
     parts = urlsplit(url)
     assert parts.scheme == "https"
-    assert parts.path.endswith("/audio/user-1/scenario-1.mp3")
+    assert parts.netloc == f"{BUCKET}.s3.{region}.amazonaws.com"
+    assert parts.path == "/audio/user-1/scenario-1.mp3"
     assert parse_qs(parts.query)["X-Amz-Expires"] == ["300"]
     assert store.url_ttl_seconds == 300
 

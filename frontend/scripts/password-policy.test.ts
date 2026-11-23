@@ -1,7 +1,7 @@
 // The sign up form checks the user pool's password policy before calling
 // Cognito. This keeps the two in step: it reads password_policy from the
 // Terraform that creates the pool and compares it with the app's copy.
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { PASSWORD_POLICY } from '../src/features/auth/validation.ts'
 
@@ -14,9 +14,9 @@ function terraformPasswordPolicy(source: string): Record<string, string> {
   return Object.fromEntries([...block.matchAll(/^\s*(\w+)\s*=\s*(\S+)\s*$/gm)].map(([, key = '', value = '']) => [key, value]))
 }
 
-// infra/cognito.tf arrives with the infrastructure change; until both are on
-// the same branch this suite reports as skipped rather than passing.
-describe.skipIf(!existsSync(COGNITO_TF))('password policy', () => {
+// infra/ is part of this repository, so the suite always runs: a missing or
+// moved infra/cognito.tf fails it instead of skipping it.
+describe('password policy', () => {
   it('matches the user pool in infra/cognito.tf', () => {
     const policy = terraformPasswordPolicy(readFileSync(COGNITO_TF, 'utf8'))
     expect({

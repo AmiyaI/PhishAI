@@ -169,3 +169,34 @@ describe('demo network failures', () => {
     expect(await within(demo).findByRole('alert')).toHaveTextContent('Could not reach PhishAI. Check your connection and try again.')
   })
 })
+
+describe('a graded answer belongs to the scenario it was sent for', () => {
+  it('does not mark a later scenario when an earlier answer arrives after switching channels', async () => {
+    const gate = deferred()
+    let call = 0
+    server.use(
+      http.post(`${API_URL}/v1/demo/scenarios/:id/attempts`, async ({ params }) => {
+        if (call++ === 0) {
+          await gate.promise
+          return HttpResponse.json(phishingResult)
+        }
+        return HttpResponse.json({ ...legitimateResult, explanation: `Graded ${String(params['id'])}.` })
+      }),
+    )
+    const demo = await openDemo()
+    await answer(demo, 'Phishing') // held: its response is late
+    await userEvent.click(within(demo).getByRole('tab', { name: 'Phone call' }))
+    await within(demo).findByRole('article', { name: /Incoming call/ })
+    await userEvent.click(within(demo).getByRole('tab', { name: 'Email' }))
+    await answer(demo, 'Phishing')
+    await userEvent.click(await within(demo).findByRole('button', { name: 'Next scenario' }))
+    expect(within(demo).getByText('Scenario 2 of 5')).toBeInTheDocument()
+
+    gate.release()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    // Scenario 2 was never answered: it still asks, and nothing is graded on it.
+    expect(within(demo).getByRole('button', { name: 'Phishing' })).toBeEnabled()
+    expect(within(demo).queryByRole('heading', { name: /Correct|Not quite/ })).toBeNull()
+  })
+})

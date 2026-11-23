@@ -18,7 +18,7 @@ class AttemptAlreadyRecordedError(Exception):
 
 
 class ProfileVersionConflictError(Exception):
-    """The profile changed since it was read; re-read and retry."""
+    """The profile changed since it was read, or the write met contention; re-read and retry."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,13 +42,31 @@ class Repository(Protocol):
         self, user_id: str, attempt: Attempt, profile: LearnerProfile, expected_version: int
     ) -> None: ...
 
+    def claim_audio(
+        self, user_id: str, scenario_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        """Atomically claim the right to synthesize one scenario's audio until expires_at.
+
+        True for exactly one of several concurrent callers; False while another live claim
+        exists. A claim whose expiry has passed can be taken over, so a crashed synthesis
+        never blocks forever. Storage errors raise, so callers fail closed.
+        """
+        ...
+
+    def release_audio_claim(
+        self, user_id: str, scenario_id: str, token: str, now: datetime
+    ) -> None:
+        """Free the claim at once if token still owns it; otherwise do nothing."""
+        ...
+
     def consume_quota(
         self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
     ) -> QuotaScope | None:
         """Count one call against the learner's and the global counter, atomically.
 
         Returns None when both were incremented, or the scope whose limit is reached, in
-        which case neither was. Storage errors raise, so callers fail closed.
+        which case neither was. Contention that outlasts the retries raises
+        ServiceBusyError and other storage errors raise too, so callers fail closed.
         """
         ...
 

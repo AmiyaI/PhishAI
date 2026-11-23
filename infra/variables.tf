@@ -1,0 +1,352 @@
+variable "project" {
+  description = "Project name. Prefixes every resource name together with the environment."
+  type        = string
+  default     = "phishai"
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{1,20}$", var.project))
+    error_message = "project must be 2 to 21 lowercase letters, digits or hyphens, starting with a letter."
+  }
+}
+
+variable "environment" {
+  description = "Deployment environment name, for example prod."
+  type        = string
+  default     = "prod"
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{1,10}$", var.environment))
+    error_message = "environment must be 2 to 11 lowercase letters, digits or hyphens, starting with a letter."
+  }
+}
+
+variable "region" {
+  description = "AWS region for every regional resource."
+  type        = string
+  default     = "us-east-1"
+
+  validation {
+    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]$", var.region))
+    error_message = "region must be an AWS region name such as us-east-1."
+  }
+}
+
+variable "domain_name" {
+  description = "Apex domain of the existing public Route 53 hosted zone. The API is served at api.<domain_name>."
+  type        = string
+  default     = "phishai.co"
+
+  validation {
+    condition     = can(regex("^([a-z0-9-]+\\.)+[a-z]{2,}$", var.domain_name))
+    error_message = "domain_name must be a lowercase DNS name without a trailing dot."
+  }
+}
+
+variable "site_origins" {
+  description = "Browser origins allowed by CORS on the API and the audio bucket."
+  type        = list(string)
+  default     = ["https://phishai.co", "https://www.phishai.co", "http://localhost:5173"]
+
+  validation {
+    condition     = length(var.site_origins) > 0 && alltrue([for o in var.site_origins : can(regex("^https?://[a-z0-9.-]+(:[0-9]{1,5})?$", o))])
+    error_message = "site_origins must be a non-empty list of exact origins (scheme://host[:port]); wildcards and paths are not allowed."
+  }
+}
+
+variable "openapi_spec_path" {
+  description = "Path to the OpenAPI contract, relative to the Terraform working directory. One API route is created per operation."
+  type        = string
+  default     = "../api/openapi.yaml"
+
+  validation {
+    condition     = fileexists(var.openapi_spec_path)
+    error_message = "openapi_spec_path does not point to an existing file."
+  }
+}
+
+variable "lambda_zip_path" {
+  description = "Path to the built Lambda deployment package, relative to the Terraform working directory."
+  type        = string
+  default     = "../backend/dist/lambda.zip"
+
+  validation {
+    condition     = fileexists(var.lambda_zip_path)
+    error_message = "lambda_zip_path does not exist. Build the backend package first (see README.md)."
+  }
+}
+
+variable "lambda_reserved_concurrency" {
+  description = "Reserved concurrent executions for the API function, shared by every route. Must exceed twice global_daily_quota plus global_daily_audio_quota: paid calls are the slow ones (up to the 29 second timeout), the global quotas cap how many can start in a UTC day, and calls started just before midnight overlap the next day's, so at most twice the global quotas run at once and they can never hold every slot and throttle the demo and the other routes. Reserving costs nothing; the account must keep 100 unreserved. Cost is bounded by the quotas, request rate by the route throttles."
+  type        = number
+  default     = 80
+
+  validation {
+    condition     = floor(var.lambda_reserved_concurrency) == var.lambda_reserved_concurrency && var.lambda_reserved_concurrency > 2 * (var.global_daily_quota + var.global_daily_audio_quota)
+    error_message = "lambda_reserved_concurrency must be a whole number greater than twice global_daily_quota plus global_daily_audio_quota (two UTC days of paid calls overlap at midnight). Unreserved (-1) and zero are not allowed."
+  }
+}
+
+variable "model_id" {
+  description = "Bedrock global cross-Region inference profile id used for every model call. The default is Claude Haiku 4.5, which this account can invoke and which supports Converse structured output (outputConfig.textFormat json_schema)."
+  type        = string
+  default     = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+
+  validation {
+    condition     = can(regex("^global\\.[a-z0-9-]+\\.[a-z0-9.:-]+$", var.model_id))
+    error_message = "model_id must be a global inference profile id (global.<provider>.<model>). The IAM policy is written for the global profile shape."
+  }
+}
+
+# The guardrail uses the Standard safeguard tier, which evaluates through a
+# cross-Region guardrail profile. Profiles and their destination Regions per
+# source Region are listed at
+# https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-cross-region-support.html
+variable "guardrail_profile_id" {
+  description = "System defined guardrail profile the Standard tier guardrail routes through. Must be available in var.region; us.guardrail.v1:0 serves the US Regions."
+  type        = string
+  default     = "us.guardrail.v1:0"
+
+  validation {
+    condition     = can(regex("^[a-z]+(-[a-z]+)?\\.guardrail\\.v[0-9]+:[0-9]+$", var.guardrail_profile_id))
+    error_message = "guardrail_profile_id must be a guardrail profile id such as us.guardrail.v1:0, not an ARN or a wildcard."
+  }
+}
+
+variable "guardrail_profile_destination_regions" {
+  description = "Destination Regions of guardrail_profile_id for requests from var.region, as AWS lists them. The function may apply the guardrail through the profile in each of these Regions."
+  type        = list(string)
+  default     = ["us-east-1", "us-east-2", "us-west-2"]
+
+  validation {
+    condition     = length(var.guardrail_profile_destination_regions) > 0 && alltrue([for r in var.guardrail_profile_destination_regions : can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]$", r))]) && contains(var.guardrail_profile_destination_regions, var.region)
+    error_message = "guardrail_profile_destination_regions must be Region names and include var.region (every guardrail profile serves its own source Region)."
+  }
+}
+
+variable "polly_voice_id" {
+  description = "Amazon Polly voice used for voice scenarios. Must support the chosen engine."
+  type        = string
+  default     = "Ruth"
+
+  validation {
+    condition     = can(regex("^[A-Z][A-Za-z]+$", var.polly_voice_id))
+    error_message = "polly_voice_id must be a Polly voice id such as Ruth."
+  }
+}
+
+variable "polly_engine" {
+  description = "Amazon Polly engine."
+  type        = string
+  default     = "generative"
+
+  validation {
+    condition     = contains(["standard", "neural", "long-form", "generative"], var.polly_engine)
+    error_message = "polly_engine must be one of standard, neural, long-form or generative."
+  }
+}
+
+# Daily quotas are counted per kind (docs/architecture.md, Cost controls):
+# "model" counts generateScenario and analyzeMessage, "audio" counts speech
+# synthesis that actually runs (a cached clip is free). Each kind has a per
+# learner and a global counter; the global one is the spend ceiling, because
+# new accounts do not raise it.
+variable "user_daily_quota" {
+  description = "Model calls (scenario generation and message analysis) allowed per learner per UTC day."
+  type        = number
+  default     = 20
+
+  validation {
+    condition     = var.user_daily_quota >= 1 && floor(var.user_daily_quota) == var.user_daily_quota
+    error_message = "user_daily_quota must be a whole number of at least 1."
+  }
+}
+
+variable "global_daily_quota" {
+  description = "Model calls allowed across all learners per UTC day. The ceiling on Bedrock spend."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = floor(var.global_daily_quota) == var.global_daily_quota && var.global_daily_quota >= var.user_daily_quota
+    error_message = "global_daily_quota must be a whole number no smaller than user_daily_quota."
+  }
+}
+
+variable "user_daily_audio_quota" {
+  description = "Speech syntheses allowed per learner per UTC day. Serving an already cached clip does not count."
+  type        = number
+  default     = 3
+
+  validation {
+    condition     = var.user_daily_audio_quota >= 1 && floor(var.user_daily_audio_quota) == var.user_daily_audio_quota
+    error_message = "user_daily_audio_quota must be a whole number of at least 1."
+  }
+}
+
+variable "global_daily_audio_quota" {
+  description = "Speech syntheses allowed across all learners per UTC day. The ceiling on Polly spend."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = floor(var.global_daily_audio_quota) == var.global_daily_audio_quota && var.global_daily_audio_quota >= var.user_daily_audio_quota
+    error_message = "global_daily_audio_quota must be a whole number no smaller than user_daily_audio_quota."
+  }
+}
+
+variable "log_level" {
+  description = "Application log level passed to the function."
+  type        = string
+  default     = "INFO"
+
+  validation {
+    condition     = contains(["DEBUG", "INFO", "WARNING", "ERROR"], var.log_level)
+    error_message = "log_level must be one of DEBUG, INFO, WARNING or ERROR."
+  }
+}
+
+variable "log_retention_days" {
+  description = "Retention for the function and API access log groups."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365], var.log_retention_days)
+    error_message = "log_retention_days must be a CloudWatch Logs retention value between 1 and 365."
+  }
+}
+
+variable "api_throttling_burst_limit" {
+  description = "Burst limit for each signed-in route, and the stage default."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.api_throttling_burst_limit >= 1
+    error_message = "api_throttling_burst_limit must be at least 1."
+  }
+}
+
+variable "api_throttling_rate_limit" {
+  description = "Steady-state requests per second for each signed-in route, and the stage default."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.api_throttling_rate_limit > 0
+    error_message = "api_throttling_rate_limit must be greater than 0."
+  }
+}
+
+variable "demo_throttling_burst_limit" {
+  description = "Burst limit for each public demo route."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.demo_throttling_burst_limit >= 1
+    error_message = "demo_throttling_burst_limit must be at least 1."
+  }
+}
+
+variable "demo_throttling_rate_limit" {
+  description = "Steady-state requests per second for each public demo route."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.demo_throttling_rate_limit > 0
+    error_message = "demo_throttling_rate_limit must be greater than 0."
+  }
+}
+
+variable "monthly_budget_usd" {
+  description = "Monthly AWS cost budget in US dollars. Alerts at 50, 80 and 100 percent actual and 100 percent forecast."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.monthly_budget_usd > 0
+    error_message = "monthly_budget_usd must be greater than 0."
+  }
+}
+
+variable "alert_email" {
+  description = "Email address for budget and alarm notifications. Required; supply it at plan time and never commit it."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alert_email))
+    error_message = "alert_email must be an email address."
+  }
+}
+
+variable "amplify_app_id" {
+  description = "Id of the existing Amplify Hosting app that serves the site (account specific, so no default: the deploy passes the AMPLIFY_APP_ID repository variable). Terraform adopts it with an import block and then only updates its settings. null means there is no app to adopt, so the plan creates one; the production deploy role has no amplify:CreateApp, so that plan cannot be applied there."
+  type        = string
+  nullable    = true
+
+  validation {
+    condition     = var.amplify_app_id == null || can(regex("^d[a-z0-9]{1,20}$", var.amplify_app_id))
+    error_message = "amplify_app_id must be an Amplify app id (d followed by lowercase letters and digits), or null."
+  }
+}
+
+variable "amplify_app_name" {
+  description = "Name of the existing Amplify app. Kept as it is so adopting the app changes nothing but its build settings."
+  type        = string
+  default     = "PhishAI"
+
+  validation {
+    condition     = length(var.amplify_app_name) >= 1 && length(var.amplify_app_name) <= 255
+    error_message = "amplify_app_name must be 1 to 255 characters."
+  }
+}
+
+variable "amplify_app_repository" {
+  description = "Repository URL the existing Amplify app is connected to. Must match the app exactly; a different value would disconnect it."
+  type        = string
+  default     = "https://github.com/AmiyaI/PhishAI"
+
+  validation {
+    condition     = can(regex("^https://github\\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+$", var.amplify_app_repository))
+    error_message = "amplify_app_repository must be an https://github.com/<owner>/<name> URL."
+  }
+}
+
+variable "amplify_branch_name" {
+  description = "Branch of the hosting app that serves the site, and that the deploy builds after each apply. Must match infra/bootstrap's amplify_branch_name."
+  type        = string
+  default     = "main"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._/-]{1,255}$", var.amplify_branch_name))
+    error_message = "amplify_branch_name must be a single branch name (letters, digits, ., _, / and -), no wildcards."
+  }
+}
+
+# A RELEASE job builds the branch's latest commit, which may be newer than the
+# one applied. The branch records the commit this apply releases and
+# amplify.yml refuses to build any other, so only an applied (and approved)
+# commit is ever published.
+variable "release_commit" {
+  description = "Full commit id this apply releases (the deploy passes github.sha). Written to the site branch as PHISHAI_RELEASE_COMMIT; the site build fails for any other commit."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{40}$", var.release_commit))
+    error_message = "release_commit must be a full 40 character commit id (git rev-parse HEAD)."
+  }
+}
+
+variable "frontend_app_root" {
+  description = "Folder of the web app inside the repository (the monorepo app root). Must equal appRoot in amplify.yml."
+  type        = string
+  default     = "frontend"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$", var.frontend_app_root))
+    error_message = "frontend_app_root must be a relative folder path without leading or trailing slashes."
+  }
+}

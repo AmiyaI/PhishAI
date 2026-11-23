@@ -2,7 +2,7 @@
 
 One AWS Lambda function (Python 3.14, arm64) behind an API Gateway HTTP API.
 It implements every operation in [`api/openapi.yaml`](../api/openapi.yaml)
-(contract version 1.1.0); the design is in
+(contract version 1.3.0); the design is in
 [`docs/architecture.md`](../docs/architecture.md).
 
 Handler: `phishai.handler.lambda_handler`
@@ -58,14 +58,19 @@ clears AWS profile variables and points the SDK at empty config files.
 
 `./scripts/build_lambda.sh` writes `dist/lambda.zip` and
 `dist/lambda.zip.sha256`. It exports the locked runtime dependencies with
-hashes (`uv export`), installs them as `manylinux2014_aarch64` CPython 3.14
-wheels only (`pip install --platform ... --only-binary=:all:`), unpacks the
+hashes (`uv export`), installs them as CPython 3.14 manylinux aarch64 wheels
+only (`pip install --platform ... --only-binary=:all:`), unpacks the
 project's own wheel (`uv build --wheel`, so only packaged files ship), and zips
 with sorted entries, fixed timestamps and fixed permissions. Console scripts,
 which embed the build interpreter's path, are dropped, and the build fails if
 any packaged file mentions the build directory or the home directory. The same
 lockfile and source produce the same bytes on any machine and from any
-checkout path. boto3 is packaged at the locked version instead of relying on
+checkout path. The platform tags are `manylinux_2_28_aarch64`, which AWS
+documents for the Python 3.12 and later runtimes (Amazon Linux 2023, glibc
+2.34), then `manylinux2014_aarch64`: pip does not fall back to older tags on
+its own, and some locked packages (pydantic-core) ship only manylinux2014
+aarch64 wheels, which run on glibc 2.34 too. The deploy workflow builds the
+package with this script and nothing else. boto3 is packaged at the locked version instead of relying on
 the copy in the Lambda runtime.
 
 ## Configuration
@@ -116,8 +121,24 @@ presigned URL lifetime (`AUDIO_URL_TTL_SECONDS`, 300) and the client timeouts.
 - **Lambda**: runtime `python3.14`, architecture `arm64`, timeout 29 seconds.
 - **API Gateway**: JWT authorizer (audience: the app client id; the SPA sends
   the Cognito access token) on every route except the two `/v1/demo/...`
-  routes, CORS, and per route stage throttling. The documented 401 and 429
-  `GatewayError` bodies come from the gateway, not from the function.
+  routes, each of those routes requiring the scope
+  `aws.cognito.signin.user.admin` so ID tokens are rejected, CORS, and per
+  route stage throttling. The documented 401 and 429 `GatewayError` bodies come
+  from the gateway, not from the function.
+- **Guardrail**: on the Standard tier, which routes evaluation through a cross
+  Region guardrail profile, so `bedrock:ApplyGuardrail` is also granted on that
+  profile in each of its destination Regions.
+- **Site**: the Content-Security-Policy `media-src` allows the audio bucket's
+  regional virtual hosted origin, `https://<bucket>.s3.<region>.amazonaws.com`.
+  The function presigns on exactly that origin (`S3_CONFIG` in `wiring.py`).
+- **Monitoring**: a log metric filter counts the `upstream model failure`
+  records and an alarm notifies on them.
+
+`../infra/function-contract.json` records all of this, and
+`tests/contract/test_function_contract.py` checks the settings, table keys and
+TTL attribute, quota sort key, the AWS calls the adapters make against the
+granted IAM actions, the audio URL origin and the alarm's log record against
+it; the Terraform tests check the stack against the same file.
 
 ## Behaviour notes
 
@@ -125,7 +146,8 @@ presigned URL lifetime (`AUDIO_URL_TTL_SECONDS`, 300) and the client timeouts.
   contract's enum, `type` `urn:phishai:problem:<code>`, and the API Gateway
   request id. Each code has one status: `validation_error` 400,
   `unauthenticated` 401, `not_found` 404, `conflict` 409, `content_blocked`
-  422, `quota_exceeded` 429, `upstream_error` 502, `internal_error` 500.
+  422, `quota_exceeded` 429, `upstream_error` 502, `internal_error` 500,
+  `service_unavailable` 503 (with `Retry-After`).
   Unexpected exceptions are returned as a generic 500, so no internal text
   reaches the client, and logged with their type, AWS error code and stack
   frames for the whole cause chain but never their message, which may hold
@@ -148,11 +170,15 @@ presigned URL lifetime (`AUDIO_URL_TTL_SECONDS`, 300) and the client timeouts.
   allowance or push the global counter past its limit, and a learner under
   their own limit is still refused once the global limit is reached. The answer
   is 429 `quota_exceeded` with `Retry-After` set to the seconds until the UTC
-  day rolls over. A transaction cancelled only because another one was in
-  flight on the same counter is retried a few times with jittered backoff. Any
-  other storage failure, or persistent contention, refuses the call with a 500:
-  the quota check fails closed and never falls through to Bedrock or Polly. A
-  call that fails upstream after it was counted still counts.
+  day rolls over, and a `quota` member naming the limit that refused it
+  (`kind` `model` or `audio`, `scope` `user` or `global`). A transaction cancelled only by contention (another one in
+  flight on the same counter, or throttling while the table scales) is retried
+  a few times with jittered backoff; contention that outlasts the retries, or a
+  transaction throttled past the SDK's own retries, is a 503
+  `service_unavailable` with `Retry-After` and nothing counted. Any other
+  storage failure refuses the call with a 500. Either way the quota check fails
+  closed and never falls through to Bedrock or Polly. A call that fails
+  upstream after it was counted still counts.
 - **Retention**: generated scenarios (which hold the answer) carry
   `expiresAt` 90 days after creation and are not served after that moment even
   if TTL has not deleted them yet. Attempts and the learner profile (totals,
@@ -161,9 +187,10 @@ presigned URL lifetime (`AUDIO_URL_TTL_SECONDS`, 300) and the client timeouts.
 - **Attempts**: recording an attempt is one transaction, the attempt put if
   absent plus the profile put if its version is unchanged. A repeat submission
   returns the first result, and `verdict` in the response is the recorded one.
-  A concurrent attempt (version conflict or transaction conflict) re-reads the
-  profile and retries after a jittered exponential backoff, up to 4 writes in
-  all; contention that outlasts them is a 500. Every DynamoDB read is strongly
+  A concurrent attempt (version conflict, transaction conflict or throttling)
+  re-reads the profile and retries after a jittered exponential backoff, up to
+  4 writes in all; contention that outlasts them is a 503
+  `service_unavailable` with `Retry-After`, and nothing is recorded. Every DynamoDB read is strongly
   consistent, so a request right after generate finds the new scenario.
 - **Generation** asks Bedrock for JSON matching a closed schema (no `kind`
   field; the scenario's `type` selects the content shape), validates it, and
@@ -189,11 +216,26 @@ presigned URL lifetime (`AUDIO_URL_TTL_SECONDS`, 300) and the client timeouts.
   character, and it is never logged or stored.
 - **Audio** is `POST /v1/scenarios/{scenarioId}/audio`: 409 for a scenario that
   is not a voice scenario. The cache check is `HeadObject`, where only a 404
-  means "not cached"; any other S3 error fails the request. Polly throttling,
+  means "not cached"; any other S3 error fails the request. The URL is
+  presigned on the bucket's regional virtual hosted origin, the one the site's
+  `media-src` allows, and `expiresInSeconds` is an upper bound: a URL signed
+  with the function's temporary credentials stops working when they expire, so
+  the client asks for a new one on a 403. Polly throttling,
   service failure or refusing the text is a 502. Two concurrent first requests
   for the same scenario may both synthesize; both are counted.
-- **Timeouts**: the Bedrock and Polly clients make one attempt plus at most one
-  retry (`total_max_attempts` 2) with a 2 second connect and 10 second read
-  timeout, so their worst case including backoff is 25 seconds inside the 29
-  second function timeout. Throttling, transient faults, timeouts and dropped
+- **Timeouts**: the Bedrock and Polly clients make exactly one attempt
+  (`total_max_attempts` 1) with a 2 second connect and 22 second read timeout,
+  24 seconds inside the 29 second function timeout. They are never retried by
+  the SDK: Converse and SynthesizeSpeech are not idempotent and are billed once
+  the service has processed the request, even if the answer times out, so a
+  retry would pay twice for one counted call and double the spend ceiling the
+  global quotas set. Throttling, transient faults, timeouts and dropped
   connections are a 502; access or validation errors are a 500 and are logged.
+  The first request for a new structured output schema can take Bedrock much
+  longer while it compiles the grammar (cached for 24 hours); such a request
+  times out and is a 502 `upstream_error` the client may retry, never a 500.
+- **Model failures**: every failed Converse call, whether a 502 (throttling,
+  timeout, unusable output) or a 500 (access denied, an invalid or retired
+  model id), writes one `upstream model failure` record with the model id, the
+  error type and AWS's error code. The stack counts those records and alarms,
+  so a retired or inaccessible model is noticed.

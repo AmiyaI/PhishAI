@@ -7,9 +7,9 @@ import {
   QuestionIcon,
   WarningOctagonIcon,
 } from '@phosphor-icons/react'
-import { useMutation } from '@tanstack/react-query'
 import { useId, useRef, useState, type SubmitEvent } from 'react'
 import { useApi } from '../../api/useApi.ts'
+import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import type { Analysis, AnalysisKind, AnalysisRequest } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
@@ -33,8 +33,11 @@ const PLACEHOLDERS: Record<AnalysisKind, string> = {
 }
 
 const ERRORS: ErrorCopy = {
+  quota: {
+    user: 'You have used today’s AI requests, which checking messages shares with generating scenarios.',
+    global: 'PhishAI has reached today’s limit for everyone.',
+  },
   code: {
-    quota_exceeded: 'You have used today’s message checks.',
     content_blocked: 'The safety filter would not process this message. Paste only the message itself and try again.',
     upstream_error: 'The model could not assess this message. Try again.',
   },
@@ -122,7 +125,11 @@ export function AnalyzePage() {
   const [fieldError, setFieldError] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
-  const analyze = useMutation({ mutationFn: (request: AnalysisRequest) => api.analyzeMessage(request) })
+  // A verdict is about the exact text that was sent: editing it, or changing its kind, clears the verdict.
+  const analyze = useScopedMutation({
+    mutationFn: (request: AnalysisRequest) => api.analyzeMessage(request),
+    scope: JSON.stringify([kind, content]),
+  })
 
   function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()

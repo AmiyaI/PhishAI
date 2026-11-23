@@ -1,0 +1,8 @@
+# Backend settings for the prod environment. The bucket is created by
+# infra/bootstrap and passed at init time so no account id is committed:
+#   terraform init -backend-config=backend/prod.s3.tfbackend \
+#                  -backend-config="bucket=<state bucket>"
+key          = "phishai/prod/terraform.tfstate"
+region       = "us-east-1"
+encrypt      = true
+use_lockfile = true

@@ -14,6 +14,7 @@ from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 from botocore.exceptions import ClientError
 
 from phishai.backoff import full_jitter
+from phishai.domain.errors import ServiceBusyError
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario
 from phishai.domain.profile import LearnerProfile
@@ -26,20 +27,29 @@ if TYPE_CHECKING:
 
 type Item = dict[str, AttributeValueTypeDef]
 
-# The table's TTL attribute (epoch seconds), shared with the infrastructure.
+# The table's key attributes and TTL attribute (epoch seconds), shared with the
+# infrastructure (infra/function-contract.json).
+PARTITION_KEY = "pk"
+SORT_KEY = "sk"
 TTL_ATTRIBUTE = "expiresAt"
 GLOBAL_PK = "GLOBAL"
 # Concurrent paid calls all touch the global counter, and DynamoDB cancels a transaction
 # that collides with another one in flight. Such a cancellation changed nothing, so the
-# quota write is retried a few times before the request fails (closed).
+# quota write is retried a few times before the request is refused (closed) as busy.
 QUOTA_CONFLICT_RETRIES = 4
 QUOTA_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
 
 _serializer = TypeSerializer()
 _deserializer = TypeDeserializer()
 _CONDITION_FAILED = "ConditionalCheckFailed"
-_TRANSACTION_CONFLICT = "TransactionConflict"
+# The error code of a single conditional write (a transaction reports the shorter form).
+_CONDITION_FAILED_EXCEPTION = "ConditionalCheckFailedException"
 _CANCELED = "TransactionCanceledException"
+# Cancellation reasons of a transaction that changed nothing and may succeed when retried:
+# another transaction was in flight on an item, or the table was scaling.
+_CONTENTION = frozenset({"TransactionConflict", "ThrottlingError", "ProvisionedThroughputExceeded"})
+# Errors of the whole request that the SDK already retried (standard retry mode).
+_THROTTLED = frozenset({"ProvisionedThroughputExceededException", "ThrottlingException"})
 
 
 def _user(user_id: str) -> str:
@@ -50,8 +60,12 @@ def quota_sort_key(kind: QuotaKind, day: str) -> str:
     return f"QUOTA#{kind.value}#{day}"
 
 
+def audio_claim_sort_key(scenario_id: str) -> str:
+    return f"AUDIOCLAIM#{scenario_id}"
+
+
 def _key(pk: str, sk: str) -> Item:
-    return {"pk": {"S": pk}, "sk": {"S": sk}}
+    return {PARTITION_KEY: {"S": pk}, SORT_KEY: {"S": sk}}
 
 
 def _serialize(values: Mapping[str, Any]) -> Item:
@@ -66,15 +80,21 @@ def _json(model: Scenario | Attempt | LearnerProfile) -> dict[str, Any]:
     return model.model_dump(mode="json", exclude_none=True)
 
 
+def _error_code(error: ClientError) -> str:
+    return error.response.get("Error", {}).get("Code", "")
+
+
 def _cancellation_reasons(error: ClientError) -> list[str] | None:
-    """Per item reason codes of a canceled transaction, or None for any other error."""
-    if error.response.get("Error", {}).get("Code") != _CANCELED:
+    """Per item reason codes of a canceled transaction, or None for any other error.
+
+    A transaction throttled as a whole (after the SDK's retries) is busy, never a defect.
+    """
+    code = _error_code(error)
+    if code in _THROTTLED:
+        raise ServiceBusyError from error
+    if code != _CANCELED:
         return None
     return [r.get("Code", "") for r in error.response.get("CancellationReasons", [])]
-
-
-class QuotaConflictError(RuntimeError):
-    """The quota counters stayed contended through every retry. The call is refused."""
 
 
 class DynamoRepository:
@@ -142,8 +162,9 @@ class DynamoRepository:
 
         Raises AttemptAlreadyRecordedError when an attempt for the scenario exists, and
         ProfileVersionConflictError when the stored profile is not at expected_version or
-        another transaction on these items was in flight; the caller re-reads and retries.
-        Attempts carry no TTL: they are kept with the profile.
+        the transaction met contention (another transaction in flight, or throttling); the
+        caller re-reads and retries. A transaction throttled past the SDK's retries raises
+        ServiceBusyError. Attempts carry no TTL: they are kept with the profile.
         """
         attempt_item = _key(_user(user_id), f"ATTEMPT#{attempt.scenario_id}")
         attempt_item |= _serialize({"attempt": _json(attempt)})
@@ -182,9 +203,61 @@ class DynamoRepository:
                 raise
             if reasons[:1] == [_CONDITION_FAILED]:
                 raise AttemptAlreadyRecordedError from error
-            if reasons[1:2] == [_CONDITION_FAILED] or _TRANSACTION_CONFLICT in reasons:
+            if reasons[1:2] == [_CONDITION_FAILED] or _CONTENTION.intersection(reasons):
                 raise ProfileVersionConflictError from error
             raise
+
+    def claim_audio(
+        self, user_id: str, scenario_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        """Take the right to synthesize this scenario's audio, once, for a limited time.
+
+        One conditional PutItem: it succeeds when no claim exists or the existing one has
+        expired. DynamoDB deletes expired items lazily, so expiry is checked in the condition
+        and not left to TTL; the TTL attribute only cleans the item up afterwards. Returns
+        False when another request holds a live claim. Throttling past the SDK's retries is
+        ServiceBusyError; any other error propagates (fail closed).
+        """
+        item = _key(_user(user_id), audio_claim_sort_key(scenario_id))
+        item |= _serialize({"claimedBy": token, TTL_ATTRIBUTE: int(expires_at.timestamp())})
+        try:
+            self._client.put_item(
+                TableName=self._table,
+                Item=item,
+                ConditionExpression="attribute_not_exists(pk) OR #ttl <= :now",
+                ExpressionAttributeNames={"#ttl": TTL_ATTRIBUTE},
+                ExpressionAttributeValues={":now": {"N": str(int(now.timestamp()))}},
+            )
+        except ClientError as error:
+            code = _error_code(error)
+            if code in _THROTTLED:
+                raise ServiceBusyError from error
+            if code == _CONDITION_FAILED_EXCEPTION:
+                return False
+            raise
+        return True
+
+    def release_audio_claim(
+        self, user_id: str, scenario_id: str, token: str, now: datetime
+    ) -> None:
+        """Expire the claim now, if this token still owns it. A claim another request took
+        over, or one that is gone, is left alone. (The function may not DeleteItem; an
+        expiry in the past frees the claim and TTL removes the item.)"""
+        try:
+            self._client.update_item(
+                TableName=self._table,
+                Key=_key(_user(user_id), audio_claim_sort_key(scenario_id)),
+                UpdateExpression="SET #ttl = :now",
+                ConditionExpression="claimedBy = :token",
+                ExpressionAttributeNames={"#ttl": TTL_ATTRIBUTE},
+                ExpressionAttributeValues={
+                    ":now": {"N": str(int(now.timestamp()))},
+                    ":token": {"S": token},
+                },
+            )
+        except ClientError as error:
+            if _error_code(error) != _CONDITION_FAILED_EXCEPTION:
+                raise
 
     def _counter(self, pk: str, sk: str, limit: int, expires_at: int) -> TransactWriteItemTypeDef:
         return {
@@ -209,7 +282,8 @@ class DynamoRepository:
 
         One transaction holds both conditional increments, so a refusal by either counter
         leaves both untouched: a refused call never consumes allowance, and repeated
-        refusals cannot inflate a counter. Errors other than a refusal propagate.
+        refusals cannot inflate a counter. Contention is retried with jittered backoff and
+        raises ServiceBusyError when it persists; any other error propagates.
         """
         sk = quota_sort_key(kind, day)
         items = [
@@ -229,8 +303,8 @@ class DynamoRepository:
                     return QuotaScope.USER
                 if reasons[1] == _CONDITION_FAILED:
                     return QuotaScope.GLOBAL
-                if _TRANSACTION_CONFLICT in reasons:
+                if _CONTENTION.intersection(reasons):
                     continue
                 raise
             return None
-        raise QuotaConflictError("quota counters stayed contended")
+        raise ServiceBusyError

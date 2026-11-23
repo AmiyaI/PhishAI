@@ -2,6 +2,7 @@
 
 Decided 2026-11-23. Facts about AWS services were checked against official AWS
 documentation on that date; versions were read from the package registries.
+What comes after phase 1 is in [roadmap.md](roadmap.md).
 
 ## Goal
 
@@ -25,14 +26,16 @@ authentication, least privilege, tests, infrastructure as code, CI.
 
 ```
 Browser (React SPA, Amplify Hosting, phishai.co)
-   |  Cognito user pool: sign in, JWT
+   |  Cognito user pool: sign in, access token
    v
-API Gateway HTTP API (api.phishai.co, JWT authorizer, stage throttling)
+API Gateway HTTP API (api.phishai.co, JWT authorizer + scope, stage throttling)
    v
 Lambda "api" (Python, arm64, reserved concurrency)
    |-- DynamoDB single table: scenarios, attempts, profiles, daily quotas
-   |-- Bedrock Converse: Claude via global inference profile + Guardrail
+   |-- Bedrock Converse: Claude Haiku 4.5 via global inference profile
+   |     + Guardrail (Standard tier, cross-Region guardrail profile)
    |-- Polly generative voice -> S3 audio cache -> presigned URL
+   '-- CloudWatch: alarms on errors, throttles, 5xx and failed model calls
 ```
 
 One Lambda serves every route. The code is layered so that the HTTP handler,
@@ -48,16 +51,18 @@ own; splitting into several functions later is a packaging change.
 | Analyzer design | Deterministic checks first, then one Converse call that explains them. No tool loop, no agent framework | The checks (URL structure, lookalike and mixed script hosts, link text against target, header mismatches) are pure functions, so there is nothing for a model to decide about running them. Running them unconditionally is cheaper, and their result sets a floor on the verdict that text in the pasted message cannot talk the model out of. |
 | Learner "memory" | DynamoDB profile item updated on each attempt | The adaptive behaviour needs counts per indicator, not conversational memory. |
 | Runtime | `python3.14`, arm64 | Newest generally available Lambda Python runtime. `python3.9` (current) is deprecated. |
-| Model | Claude Haiku 5.5 through the `global.` inference profile, set by a Terraform variable | Cheapest current Claude model; quality is ample for these tasks. In us-east-1 current Claude models are only reachable through inference profiles. |
+| Model | Claude Haiku 4.5 (`global.anthropic.claude-haiku-4-5-20251001-v1:0`) through the global cross-Region inference profile. The id is the Terraform variable `model_id`, so changing models is a variable change plus a test run | The account cannot invoke the Claude 5 family yet; the owner has to request that access before moving to Claude Haiku 5.5. Haiku 4.5 supports Converse structured output and guardrails, and quality is ample for these tasks. In us-east-1 current Claude models are only reachable through inference profiles. Its model card says end of life no sooner than 2026-10-16, followed by a legacy period of at least six months; the failed model call alarm (Monitoring) reports a retired model. |
 | Structured output | Converse `outputConfig.textFormat` with a JSON schema, then Pydantic validation | Current Claude models on Bedrock accept `tool_choice` auto and none only, so forcing a tool to get JSON is not available. |
-| Guardrails | Bedrock Guardrail on Converse; pasted user content wrapped in `guardContent` | Blocks misuse of the generator and prompt injection through pasted messages. |
+| Guardrails | Bedrock Guardrail on Converse, content filters on the Standard tier through the US cross-Region guardrail profile (`us.guardrail.v1:0`); pasted user content wrapped in `guardContent` | Blocks misuse of the generator and prompt injection through pasted messages. The Classic tier supports English, French and Spanish only, while pasted phishing arrives in any language, and Standard detects prompt attacks more reliably. Standard evaluates through a guardrail profile, so prompts may be evaluated in us-east-1, us-east-2 or us-west-2; the guardrail itself stays in us-east-1. No extra cost. |
 | API front door | HTTP API | A third of the price of REST APIs with a built in JWT authorizer. It cannot attach AWS WAF, which is accepted because of the cost controls below. |
-| Auth | Cognito Lite tier, email and password | 10,000 monthly users free. Passkeys need the Essentials tier and can be added later. |
+| Auth | Cognito Lite tier, email and password. The SPA sends the access token; every signed in route requires its scope `aws.cognito.signin.user.admin` | 10,000 monthly users free. Passkeys need the Essentials tier and can be added later. API Gateway cannot tell an access token from an ID token and both carry the app client id; only access tokens have a scope claim, so requiring the scope rejects ID tokens, as AWS recommends. |
 | Voice | Polly generative voice, synchronous `SynthesizeSpeech`, cached in S3 | The old asynchronous task returned a URL before the file existed. Transcripts are capped below Polly's 3,000 billed character limit. |
 | SageMaker, Stable Diffusion | Removed | Never implemented, and a SageMaker endpoint bills while idle. |
-| Hosting | Amplify Hosting (existing app and domain) | Already serving phishai.co. |
+| Hosting | Amplify Hosting (existing app and domain), adopted by Terraform for its build settings; `amplify.yml` and `customHttp.yml` at the repository root in the monorepo format. Amplify does not build on push: the deploy builds the applied commit after the apply, and the build fails unless it is that commit (`PHISHAI_RELEASE_COMMIT` on the branch) | Already serving phishai.co. Building after the apply means the site never goes live before the API, the function and the build values it depends on. A `RELEASE` job builds the branch's latest commit, not a chosen one, so the commit check keeps a newer, unapplied or unapproved commit from being published. |
+| Web app | React 19, TypeScript 6, Vite 8 | typescript-eslint supports TypeScript up to 6.0 and openapi-typescript does not work with TypeScript 7, so the project stays on 6.0 until both do. |
 | IaC | Terraform, AWS provider 6, S3 backend with `use_lockfile` | DynamoDB state locking is deprecated. |
-| CI/CD | GitHub Actions with OIDC into AWS | No long lived AWS keys in GitHub. |
+| CI/CD | GitHub Actions with OIDC into AWS. CI runs each component's own commands; the deploy builds the Lambda package with `backend/scripts/build_lambda.sh` only, applies, then starts the site build | No long lived AWS keys in GitHub. The account is shared, so the deploy roles have no AWS managed read policy: they read through the exact actions Terraform needs on the stack's own resources, and a deny on data plane reads backs that up (infra/README.md, Deploy roles). |
+| Deploy permissions | The owner runs the first apply of the stack with their own credentials. The apply role is then pinned by id to the stack's user pool, guardrail (and its guardrail profile), HTTP API, API domain and certificate (bootstrap variable `stack_resources`, from the stack output `apply_role_scope`) | Those resources have random ids, and ownership cannot rest on tags: a role that may create tagged resources may also tag someone else's. So the apply role can change exactly these and can never create or delete them. |
 
 ## Cost controls
 
@@ -67,18 +72,51 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   package and are graded in memory, so the demo touches no other service.
 - Every model or speech call requires a signed in user. Cognito only issues
   tokens to accounts with a confirmed email address.
-- Each paid call atomically increments two DynamoDB counters before it runs: a
-  per user daily counter and a global daily counter. Either one over its limit
-  returns 429. The global counter is the ceiling on spend, because creating
-  more accounts does not raise it. A call that then fails upstream still counts.
-- The quota check fails closed: if a counter cannot be updated, the call is refused.
-- Lambda reserved concurrency bounds parallel work. HTTP API throttling is set
-  per route so a flood on the public demo routes cannot use up the allowance
-  of the signed in routes.
-- Cognito's built in email sender is limited to about 50 messages a day, which
-  also limits how fast accounts can be created. Moving to SES lifts this when needed.
+- Quotas are counted per kind: `model` (scenario generation and message
+  analysis) and `audio` (speech synthesis that actually runs; a cached clip is
+  free). Each paid call atomically increments two DynamoDB counters of its kind
+  before it runs, a per user daily counter and a global daily counter, in one
+  transaction. Either one at its limit returns 429 with `Retry-After` and a
+  `quota` member naming which limit (kind, and user or global), and
+  increments neither. The four limits are Terraform variables: 20 model calls
+  per learner and 30 across all learners per UTC day, 3 syntheses per learner
+  and 5 across all learners per UTC day. The global counters are the ceiling
+  on spend, because creating more accounts does not raise them. A call that
+  then fails upstream still counts.
+- The quota check fails closed: if a counter cannot be updated, the call is
+  refused. Contention that outlasts the retries is a 503 `service_unavailable`
+  with `Retry-After` (nothing counted, safe to retry); any other storage
+  failure is a 500. Neither reaches Bedrock or Polly.
+- Every route runs on one function whose reserved concurrency (80) is shared
+  by all of them. Paid calls are the slow ones (up to the 29 second
+  timeout), and the global quotas cap how many can start in a UTC day (35).
+  Calls started just before midnight are still running when the next day's
+  quota starts, so at most twice that (70) can be in flight at once, and the
+  reserved concurrency is kept above twice the global quotas (Terraform
+  refuses a smaller value): parallel paid calls, from one account or many,
+  can never hold every slot and throttle the public demo or the other signed
+  in routes. A request that finds another one synthesizing the same clip
+  answers 503 at once instead of waiting, so it never holds a slot. Reserved
+  concurrency costs nothing; the account must keep 100 unreserved. HTTP API
+  throttling is set per route so a flood on the public demo routes cannot use
+  up the request rate of the signed in routes.
+- Cognito's built in email sender sends at most 50 messages a day per AWS
+  account (not adjustable, resets at 09:00 UTC), which also limits how fast
+  accounts can be created. That is accepted at this scale; moving to SES
+  lifts it when needed.
 - `max_tokens` is set on every model call and input length is validated.
-- An AWS Budget alerts by email at a monthly threshold.
+- An AWS Budget alerts by email at a monthly threshold (`monthly_budget_usd`,
+  10 US dollars). It is an alert, not a cap, and it is account wide: Bedrock
+  and Polly on-demand calls carry no resource tags, so a tag-filtered budget
+  would miss the stack's main spend, and in a shared account the budget also
+  counts other projects. The cap is the global quotas, and at list prices
+  their worst case is above the budget: about 13 dollars a month for speech
+  (5 generative syntheses a day of up to 2,800 characters at 30 dollars per
+  million characters) and about 12 to 18 dollars for the model (30 calls a
+  day of Haiku 4.5, an analysis being up to about 8,000 input and 1,200 output
+  tokens, plus guardrail text units). Paid calls are never retried, so the
+  quotas are the exact number of billed calls. Lowering the global quotas or
+  raising the budget brings the two in line; that is the owner's call.
 
 Expected idle cost: under one US dollar a month plus the Route 53 hosted zone,
 excluding domain registration.
@@ -92,7 +130,11 @@ excluding domain registration.
   (`example.com`, `example.net`, `example.org`, `.example`, `.test`,
   `.invalid`). Anything else is rejected as an upstream error.
 - The site is served with a Content Security Policy that allows scripts and
-  connections only from its own origin, the API and Cognito.
+  connections only from its own origin, the API and Cognito, and media only
+  from the site and the audio bucket's regional origin, the one the API
+  presigns on.
+- Signed in routes accept only Cognito access tokens: each requires the scope
+  `aws.cognito.signin.user.admin`, which ID tokens lack.
 - The analyzer never fetches a submitted URL. Its tools only parse and compare
   strings, so pasted content cannot cause outbound requests.
 - Submitted analyzer content is not written to DynamoDB, S3 or application
@@ -103,10 +145,23 @@ excluding domain registration.
   support: a high severity finding rules out "likely legitimate".
 - Errors are returned as RFC 9457 problem details with a request id and no
   internal text.
-- IAM is scoped to the one table, the one bucket prefix, the one guardrail,
-  and for Bedrock the configured inference profile plus the foundation model
-  resources it routes to, conditioned on `bedrock:InferenceProfileArn` as the
-  AWS inference profile prerequisites require.
+- IAM is scoped to the one table (`GetItem`, `PutItem`, `UpdateItem`), the
+  bucket's `audio/` prefix (`GetObject`, `PutObject`), the one guardrail and
+  its guardrail profile in each destination Region, and for Bedrock the
+  configured inference profile plus the foundation model resources it routes
+  to, conditioned on `bedrock:InferenceProfileArn` as the AWS inference
+  profile prerequisites require. The function also has `s3:ListBucket` on the
+  audio bucket with no `s3:prefix` condition: the audio cache check is
+  `HeadObject`, where only a 404 means "not cached", and S3 answers 404 for a
+  missing key only to a caller that may list the bucket (403 otherwise). S3
+  evaluates that check with the HeadObject request's authorization context,
+  which has no `s3:prefix` key, so a grant conditioned on the prefix never
+  matches and would turn every cache miss into a 403. The bucket holds only
+  `audio/`.
+- `infra/function-contract.json` records what the stack provides to the
+  function (environment, table keys and TTL attribute, quota sort key, IAM
+  actions, audio URL origin, the failed model call record). The Terraform tests
+  and the backend tests both check against it.
 - CORS allows the site origins only.
 - Generated scenarios use invented brands and reserved example domains. The
   product has no ability to send email, place calls or host pages.
@@ -120,16 +175,29 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Generated scenario | `USER#<sub>` | `SCENARIO#<id>` | Full scenario with answer. Expires 90 days after creation. |
 | Attempt | `USER#<sub>` | `ATTEMPT#<scenarioId>` | Snapshot of verdict, result, type, difficulty, indicators, time. |
 | Learner profile | `USER#<sub>` | `PROFILE` | Totals, streak, stats by type, per indicator seen and missed, last 20 attempts, version. |
-| User daily quota | `USER#<sub>` | `QUOTA#<yyyy-mm-dd>` | TTL. |
-| Global daily quota | `GLOBAL` | `QUOTA#<yyyy-mm-dd>` | TTL. |
+| User daily quota | `USER#<sub>` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`). TTL a day after the UTC day ends. |
+| Audio claim | `USER#<sub>` | `AUDIOCLAIM#<scenarioId>` | Held by the one request synthesizing that scenario's audio (`claimedBy` token). `expiresAt` is 30 s after the claim, checked in the condition expression because TTL deletion is lazy, and also the TTL attribute that cleans the item up. Released (expiry set to now) if the quota refuses or synthesis fails. |
+| Global daily quota | `GLOBAL` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`). TTL a day after the UTC day ends. |
 
 Recording an attempt is one DynamoDB transaction: put the attempt if it does
 not exist, and put the new profile if its version is unchanged. The new
 profile is computed by a pure function from the old profile and the attempt.
 A repeat submission fails the first condition and returns the stored attempt;
-a concurrent attempt on another scenario fails the second and is retried. So
-progress can be neither inflated by retries nor lost to races, and
-`GET /v1/me/progress` is a single read of the profile item.
+a concurrent attempt on another scenario fails the second and is retried after
+a jittered backoff, and contention that outlasts the retries is a 503
+`service_unavailable` with `Retry-After` that recorded nothing. So progress can
+be neither inflated by retries nor lost to races, and `GET /v1/me/progress` is
+a single read of the profile item.
+
+## Monitoring
+
+CloudWatch alarms notify the owner by email (SNS) on function errors, function
+throttles, API 5xx responses and failed model calls. The backend writes one
+structured `upstream model failure` record for every failed Converse call,
+whether it surfaced as a 502 (throttling, timeout, unusable output) or a 500
+(access denied, an invalid or retired model id). A log metric filter counts
+those records and the alarm fires on the first one, so a retired or
+inaccessible model, which caused the original outage, is noticed at once.
 
 ## Repository layout
 
@@ -137,8 +205,12 @@ progress can be neither inflated by retries nor lost to races, and
 api/openapi.yaml   contract; change it before the code
 backend/           Python package, unit and contract tests
 frontend/          React, TypeScript, Vite, Tailwind
-infra/             Terraform
+infra/             Terraform (stack, bootstrap, shared function contract)
+docs/              architecture, roadmap, design rules
+amplify.yml        Amplify Hosting build (monorepo format)
+customHttp.yml     site response headers (monorepo format)
 .github/workflows  CI and deploy
+.github/scripts    workflow path checks and the site release guard test (run by CI)
 ```
 
 ## Branches and environments

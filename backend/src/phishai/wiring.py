@@ -24,16 +24,19 @@ if TYPE_CHECKING:
     from mypy_boto3_polly.literals import VoiceIdType
 
 # Time budget. The function times out at 29 seconds and API Gateway HTTP APIs end every
-# integration at 30. A paid upstream call (Bedrock or Polly) is one attempt plus at most
-# one retry, and its worst case, (connect + read) * 2 plus the standard retry mode's first
-# backoff of at most one second, is 25 seconds. That leaves time for the DynamoDB and S3
-# calls around it. botocore's `max_attempts` counts retries only (it becomes
-# total_max_attempts = max_attempts + 1), so attempts are set with `total_max_attempts`.
+# integration at 30. A paid upstream call (Bedrock Converse or Polly SynthesizeSpeech) is
+# made exactly once: neither is idempotent, and both bill a request they processed even when
+# the answer never arrives, so botocore's standard retry of a read timeout (an
+# HTTPClientError) would pay twice for one counted quota unit and double the spend ceiling.
+# The one attempt gets the whole budget, connect plus read, 24 of 25 seconds. That leaves
+# time for the DynamoDB and S3 calls around it. A throttled or failed call is a 502 the
+# client may retry, which counts again. botocore's `max_attempts` counts retries only (it
+# becomes total_max_attempts = max_attempts + 1), so attempts are set with
+# `total_max_attempts`.
 UPSTREAM_BUDGET_SECONDS = 25
-UPSTREAM_MAX_ATTEMPTS = 2
+UPSTREAM_MAX_ATTEMPTS = 1
 UPSTREAM_CONNECT_TIMEOUT = 2
-UPSTREAM_READ_TIMEOUT = 10
-STANDARD_MODE_FIRST_BACKOFF_MAX = 1
+UPSTREAM_READ_TIMEOUT = 22
 # How long a presigned audio URL stays valid.
 AUDIO_URL_TTL_SECONDS = 300
 
@@ -45,11 +48,16 @@ UPSTREAM_CONFIG = Config(
 AWS_CONFIG = Config(
     retries={"mode": "standard", "total_max_attempts": 3}, connect_timeout=2, read_timeout=5
 )
+# Presigned audio URLs must use the bucket's regional virtual hosted origin
+# (https://<bucket>.s3.<region>.amazonaws.com), the one origin the site's media-src allows
+# (Terraform output audio_media_origins, infra/function-contract.json). Without these two
+# settings boto3 presigns for the global s3.amazonaws.com endpoint.
 S3_CONFIG = Config(
     retries={"mode": "standard", "total_max_attempts": 3},
     connect_timeout=2,
     read_timeout=5,
     signature_version="s3v4",
+    s3={"addressing_style": "virtual", "us_east_1_regional_endpoint": "regional"},
 )
 
 

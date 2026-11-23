@@ -86,7 +86,8 @@ describe('adaptive training', () => {
   it.each([
     ['not a voice scenario (409)', () => problem(409, 'conflict'), 'This scenario has no call audio. Read the transcript instead.'],
     ['synthesis failed (502)', () => problem(502, 'upstream_error'), 'The call audio could not be made this time. Read the transcript, or try again.'],
-    ['the audio quota is used up (429)', () => quotaExceeded(), 'You have used today’s call audio. Read the transcript instead. It resets in 3 hours and 12 minutes, at'],
+    ['the audio quota is used up (429)', () => quotaExceeded(undefined, { kind: 'audio', scope: 'user' }), 'You have used today’s call audio. Read the transcript instead. It resets in 3 hours and 12 minutes, at'],
+    ['everyone’s audio quota is used up (429)', () => quotaExceeded(undefined, { kind: 'audio', scope: 'global' }), 'Call audio has reached today’s limit for everyone. Read the transcript instead. It resets in 3 hours and 12 minutes, at'],
   ])('explains when call audio is not available: %s', async (_, respond, message) => {
     server.use(
       http.post(`${API_URL}/v1/scenarios`, () => HttpResponse.json(generatedVoice, { status: 201 })),
@@ -101,7 +102,19 @@ describe('adaptive training', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
     const region = await screen.findByRole('region', { name: 'You have reached today’s limit' })
     expect(region).toHaveTextContent(/It resets in 3 hours and 12 minutes, at \d{1,2}:\d{2}\s(?:AM|PM)/)
+    // The learner's own model calls are shared by generating and analyzing.
+    expect(region).toHaveTextContent('shared by generating scenarios and checking messages')
     expect(screen.getByRole('link', { name: 'See your progress' })).toHaveAttribute('href', '/app/progress')
+  })
+
+  it('says the shared limit for everyone is reached, not the learner’s own', async () => {
+    server.use(http.post(`${API_URL}/v1/scenarios`, () => quotaExceeded('req-q3', { kind: 'model', scope: 'global' })))
+    openTrain()
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate scenario' }))
+    const region = await screen.findByRole('region', { name: 'PhishAI has reached today’s limit' })
+    expect(region).toHaveTextContent('All accounts share one daily allowance of AI requests')
+    expect(region).not.toHaveTextContent('Each account')
+    expect(region).toHaveTextContent(/It resets in 3 hours and 12 minutes/)
   })
 
   it('treats gateway throttling as a retryable error, not as the daily limit', async () => {

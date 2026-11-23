@@ -2,9 +2,13 @@
 # Build the Lambda deployment package for python3.14 on arm64.
 #
 # Output: backend/dist/lambda.zip, plus dist/lambda.zip.sha256.
-# Dependencies come from the committed uv.lock with hashes enforced, as
-# manylinux2014 aarch64 wheels only, so the package matches the Lambda runtime
-# regardless of the machine that builds it. The phishai package goes in from its
+# Dependencies come from the committed uv.lock with hashes enforced, as manylinux aarch64
+# wheels only, so the package matches the Lambda runtime regardless of the machine that
+# builds it. The Python 3.12 and later runtimes run on Amazon Linux 2023 (glibc 2.34), and
+# AWS documents the manylinux_2_28 tag for them, so it comes first and wins when a package
+# ships both. pip does not fall back to older tags by itself, and some locked packages
+# (pydantic-core 2.50.5) ship only manylinux2014 (glibc 2.17) aarch64 wheels, which also
+# run on glibc 2.34, so that tag is listed second. The phishai package goes in from its
 # built wheel, so only files the package declares are shipped (no stray local
 # files). The zip is reproducible: same lockfile and source give the same bytes,
 # and the build fails if any file in it mentions the build machine's paths.
@@ -12,7 +16,7 @@ set -euo pipefail
 
 PIP_VERSION="26.3"
 PYTHON_VERSION="3.14"
-PLATFORM="manylinux2014_aarch64"
+PLATFORMS=("manylinux_2_28_aarch64" "manylinux2014_aarch64")
 
 backend_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 build_root="${backend_dir}/build"
@@ -25,6 +29,11 @@ cd "${backend_dir}"
 rm -rf "${build_root}" "${dist_dir}"
 mkdir -p "${build_dir}" "${wheel_dir}" "${dist_dir}"
 
+platform_args=()
+for platform in "${PLATFORMS[@]}"; do
+  platform_args+=(--platform "${platform}")
+done
+
 uv export --frozen --no-dev --no-emit-project --format requirements.txt \
   --output-file "${requirements}" >/dev/null
 
@@ -36,7 +45,7 @@ uv run --isolated --no-project --python "${PYTHON_VERSION}" --with "pip==${PIP_V
     --no-deps \
     --require-hashes \
     --only-binary=:all: \
-    --platform "${PLATFORM}" \
+    "${platform_args[@]}" \
     --implementation cp \
     --python-version "${PYTHON_VERSION}" \
     --target "${build_dir}" \

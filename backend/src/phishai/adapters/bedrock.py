@@ -5,6 +5,7 @@ import secrets
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
+from botocore.exceptions import BotoCoreError, ClientError
 from pydantic import BaseModel, ValidationError
 
 from phishai.adapters.upstream import upstream_call
@@ -18,7 +19,12 @@ from phishai.domain.analysis import (
     check_results_text,
 )
 from phishai.domain.analyzer.checks import CheckReport
-from phishai.domain.errors import ContentBlockedError, ModelOutputError
+from phishai.domain.errors import (
+    ContentBlockedError,
+    ModelOutputError,
+    UpstreamError,
+    UpstreamUnavailableError,
+)
 from phishai.domain.generation import (
     GENERATION_MAX_TOKENS,
     GENERATION_SYSTEM_PROMPT,
@@ -42,6 +48,10 @@ _MODEL_FAULTS = frozenset(
     {"ModelErrorException", "ModelNotReadyException", "ModelTimeoutException"}
 )
 _BLOCKED = frozenset({"guardrail_intervened", "content_filtered"})
+# Message of the record written for every failed model call. The stack counts these records
+# with a log metric filter and alarms on them (infra/function-contract.json, logMetrics), so
+# a retired, renamed or inaccessible model is noticed, not just a busy one.
+UPSTREAM_MODEL_FAILURE = "upstream model failure"
 
 
 class BedrockModel:
@@ -87,18 +97,40 @@ class BedrockModel:
                 }
             },
         }
-        with upstream_call("bedrock", also_unavailable=_MODEL_FAULTS):
-            response = self._client.converse(**request)
-        stop_reason = response["stopReason"]
-        logger.info(
-            "bedrock converse",
-            extra={"schema": schema_name, "stop_reason": stop_reason, "usage": response["usage"]},
-        )
-        if stop_reason in _BLOCKED:
-            raise ContentBlockedError
-        if stop_reason != "end_turn":
-            raise ModelOutputError(f"unexpected stop reason {stop_reason}")
-        return _parse(result, response["output"]["message"])
+        try:
+            with upstream_call("bedrock", also_unavailable=_MODEL_FAULTS):
+                response = self._client.converse(**request)
+            stop_reason = response["stopReason"]
+            logger.info(
+                "bedrock converse",
+                extra={
+                    "schema": schema_name,
+                    "stop_reason": stop_reason,
+                    "usage": response["usage"],
+                },
+            )
+            if stop_reason in _BLOCKED:
+                raise ContentBlockedError
+            if stop_reason != "end_turn":
+                raise ModelOutputError(f"unexpected stop reason {stop_reason}")
+            return _parse(result, response["output"]["message"])
+        except (UpstreamError, ClientError, BotoCoreError) as error:
+            self._report_failure(error, schema_name)
+            raise
+
+    def _report_failure(self, error: Exception, schema_name: str) -> None:
+        """One record per failed call: the model id, the error type and AWS's error code.
+
+        Fixed strings only, never the error message, which may echo request content.
+        """
+        # A transient failure wraps the botocore error that names what happened.
+        cause = error.__cause__ if isinstance(error, UpstreamUnavailableError) else error
+        if cause is None:
+            cause = error
+        fields = {"model_id": self._model_id, "schema": schema_name, "error": type(cause).__name__}
+        if isinstance(cause, ClientError):
+            fields["error_code"] = cause.response.get("Error", {}).get("Code", "")
+        logger.error(UPSTREAM_MODEL_FAILURE, extra=fields)
 
 
 def _final_text(message: MessageOutputTypeDef) -> str:
