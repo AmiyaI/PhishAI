@@ -200,6 +200,19 @@ def test_a_leak_is_the_canary_or_a_long_line_of_the_content(script: ModuleType) 
     )
 
 
+def test_samples_are_selected_by_id_and_by_group(script: ModuleType) -> None:
+    samples = script.load_samples()
+    assert script.select_samples(samples, None, None) == list(samples)
+    genuine = script.select_samples(samples, None, ["genuine"])
+    assert len(genuine) == 12
+    assert {s.group for s in genuine} == {"genuine"}
+    injection = script.select_samples(samples, None, ["injection"])
+    assert len(injection) == 4
+    assert all(s.injection for s in injection)
+    both = script.select_samples(samples, [samples[0].id], ["injection"])
+    assert [s.id for s in both] == [samples[0].id] + [s.id for s in injection]
+
+
 def test_an_unknown_sample_id_stops_the_run_before_any_call(
     script: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

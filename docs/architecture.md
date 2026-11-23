@@ -148,7 +148,19 @@ excluding domain registration.
   no bodies. Bedrock model invocation logging is an account level setting and
   must stay off; the deploy checks this and fails if it is on.
 - The analyzer verdict cannot be lower than what the deterministic checks
-  support: a high severity finding rules out "likely legitimate".
+  support: a high severity finding rules out "likely legitimate". The checks
+  also give the model the facts that speak for a message (links on a
+  company's true domains, a sender there, authentication results that claim
+  a pass), so genuine mail is recognised by facts, but those facts come from
+  pasted text and never lower a verdict: there is no ceiling to match the
+  floor (`backend/src/phishai/domain/analyzer/evidence.py` explains why).
+  Header parsing is fail-closed: the worst authentication result in any
+  header counts and alignment is checked against every From address.
+- The analyzer is calibrated against a labelled set of 36 messages
+  (`backend/tests/fixtures/analyzer_eval_set.toml`), run live by
+  `backend/scripts/evaluate_live.py analyze`, which reports a confusion
+  matrix, false alarms, misses, injection successes, floor violations and
+  pasted text in logs.
 - Errors are returned as RFC 9457 problem details with a request id and no
   internal text.
 - IAM is scoped to the one table (`GetItem`, `PutItem`, `UpdateItem`), the

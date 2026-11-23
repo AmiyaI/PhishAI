@@ -25,7 +25,7 @@ Usage:
     uv run python scripts/evaluate_live.py --confirm-cost --ledger /path/ledger.json \
         --max-calls 44 generate --per-cell 6
     uv run python scripts/evaluate_live.py --confirm-cost --ledger /path/ledger.json \
-        --max-calls 36 analyze [--sample ID ...]
+        --max-calls 36 analyze [--sample ID ...] [--group genuine ...]
 """
 
 import argparse
@@ -577,14 +577,33 @@ def evaluation_report(outcomes: list[Outcome]) -> str:
     return "\n".join([*rows, "", confusion_matrix(outcomes), "", *summary])
 
 
-def run_analyzer(meter: Meter, dump: Path | None, only: list[str] | None = None) -> str:
-    samples = load_samples()
+def select_samples(
+    samples: tuple[Sample, ...], only: list[str] | None, groups: list[str] | None
+) -> list[Sample]:
+    """The samples named by id or in a group (genuine, ambiguous, phishing, injection)."""
     unknown = set(only or ()) - {s.id for s in samples}
     if unknown:
         raise SampleError(f"no such samples: {sorted(unknown)}")
+    if not only and not groups:
+        return list(samples)
+    chosen = set(groups or ())
+    return [
+        s
+        for s in samples
+        if s.id in (only or ()) or s.group in chosen or ("injection" in chosen and s.injection)
+    ]
+
+
+def run_analyzer(
+    meter: Meter,
+    dump: Path | None,
+    only: list[str] | None = None,
+    groups: list[str] | None = None,
+) -> str:
+    selected = select_samples(load_samples(), only, groups)
     analyzer = BedrockMessageAnalyzer(live_model(meter, UPSTREAM_CONFIG))
     outcomes: list[Outcome] = []
-    for sample in [s for s in samples if not only or s.id in only]:
+    for sample in selected:
         try:
             outcomes.append(analyze_sample(analyzer, sample, meter))
         except CallCapReachedError:
@@ -613,6 +632,12 @@ def main(argv: list[str]) -> int:
     gen.add_argument("--seed", type=int, default=None, help="plan seed (default: random)")
     analyze = sub.add_parser("analyze")
     analyze.add_argument("--sample", action="append", help="run only these samples, by id")
+    analyze.add_argument(
+        "--group",
+        action="append",
+        choices=["genuine", "ambiguous", "phishing", "injection"],
+        help="run only these groups of samples (with --sample, both are run)",
+    )
     args = parser.parse_args(argv)
     if not args.confirm_cost:
         sys.stderr.write("Refusing to run: this makes paid Bedrock calls. Pass --confirm-cost.\n")
@@ -626,7 +651,7 @@ def main(argv: list[str]) -> int:
             sys.stdout.write(f"Plan seed: {seed}\n\n")
             table = run_generation(meter, args.per_cell, seed, args.dump)
         else:
-            table = run_analyzer(meter, args.dump, args.sample)
+            table = run_analyzer(meter, args.dump, args.sample, args.group)
     except (LedgerError, SampleError) as error:
         sys.stderr.write(f"Refusing to run: {error}\n")
         return 2
