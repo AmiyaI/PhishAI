@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it } from 'vitest'
+import { deferred } from '../../test/deferred.ts'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { API_URL, analysis } from '../../test/fixtures.ts'
 import { renderApp } from '../../test/render.tsx'
@@ -141,5 +142,76 @@ describe('message analyzer', () => {
     await userEvent.type(await screen.findByLabelText('Message or link'), 'Hello')
     await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('That content could not be checked.')
+  })
+})
+
+describe('a result belongs to the text that was checked', () => {
+  it('clears the result as soon as the text changes', async () => {
+    openAnalyze()
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'Pay now')
+    await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+    expect(await screen.findByRole('region', { name: 'Likely phishing' })).toBeInTheDocument()
+
+    await userEvent.type(screen.getByLabelText('Message or link'), '!')
+
+    expect(screen.queryByRole('region', { name: 'Likely phishing' })).toBeNull()
+  })
+
+  it('clears the result when the kind changes', async () => {
+    openAnalyze()
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'Pay now')
+    await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+    expect(await screen.findByRole('region', { name: 'Likely phishing' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Text message' }))
+
+    expect(screen.queryByRole('region', { name: 'Likely phishing' })).toBeNull()
+  })
+
+  it('ignores a late response for text that was edited while it was checked', async () => {
+    const gate = deferred()
+    server.use(
+      http.post(`${API_URL}/v1/analyses`, async () => {
+        await gate.promise
+        return HttpResponse.json(analysis)
+      }),
+    )
+    openAnalyze()
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'Pay now')
+    await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+    expect(await screen.findByRole('status', { name: 'Checking the message' })).toBeInTheDocument()
+
+    await userEvent.type(screen.getByLabelText('Message or link'), ' please')
+    gate.release()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    expect(screen.queryByRole('region', { name: 'Likely phishing' })).toBeNull()
+    expect(screen.queryByRole('status', { name: 'Checking the message' })).toBeNull()
+  })
+
+  it('shows the result of the latest check when an earlier one answers last', async () => {
+    const first = deferred()
+    let call = 0
+    server.use(
+      http.post(`${API_URL}/v1/analyses`, async () => {
+        if (call++ === 0) {
+          await first.promise
+          return HttpResponse.json({ ...analysis, summary: 'Answer for the first text.' })
+        }
+        return HttpResponse.json({ ...analysis, summary: 'Answer for the second text.' })
+      }),
+    )
+    openAnalyze()
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'one')
+    await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+    await userEvent.type(screen.getByLabelText('Message or link'), ' two')
+    await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+    expect(await screen.findByText('Answer for the second text.')).toBeInTheDocument()
+
+    first.release()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    expect(screen.getByText('Answer for the second text.')).toBeInTheDocument()
+    expect(screen.queryByText('Answer for the first text.')).toBeNull()
   })
 })

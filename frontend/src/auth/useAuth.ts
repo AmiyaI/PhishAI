@@ -17,6 +17,8 @@ type AuthContextValue = {
   signOut: () => Promise<void>
   /** Clears a session the API rejected, so protected pages send the visitor to sign in. */
   expireSession: () => void
+  /** The signed in user id right now, read at call time (not a render snapshot), or null. */
+  currentUserId: () => string | null
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

@@ -86,7 +86,17 @@ export type ApiClientOptions = {
    * failure is transient.
    */
   getAccessToken: () => Promise<string>
-  /** Called when the session is over: a signed in call got 401, or the token could not be read. */
+  /**
+   * Who is signed in right now (the user id), or null. Read when a request
+   * starts and again when it fails, so a failure that belongs to a previous
+   * session is never held against the current one.
+   */
+  sessionId: () => string | null
+  /**
+   * Called when the session is over: a signed in call got 401, or the token
+   * could not be read. Only called when the session that sent the request is
+   * still the current one.
+   */
   onUnauthorized: () => void
   timeoutMs?: number
 }
@@ -188,13 +198,18 @@ export function createApiClient(options: ApiClientOptions) {
   }
 
   /** The bearer token. A session that has ended is reported like a 401, so the app signs the visitor out. */
-  async function accessToken(): Promise<string> {
+  async function accessToken(sentUnder: string | null): Promise<string> {
     try {
       return await options.getAccessToken()
     } catch (error) {
-      if (isSessionEnded(error)) options.onUnauthorized()
+      if (isSessionEnded(error)) endSession(sentUnder)
       throw error
     }
+  }
+
+  /** Ends the current session, unless the failing request was sent under an earlier one (another account). */
+  function endSession(sentUnder: string | null) {
+    if (options.sessionId() === sentUnder) options.onUnauthorized()
   }
 
   async function request<M extends Method, P extends PathsWith<M>>(
@@ -208,8 +223,9 @@ export function createApiClient(options: ApiClientOptions) {
       query?: Record<string, string>
       body?: unknown
     }
+    const sentUnder = options.sessionId()
     const headers = new Headers({ Accept: 'application/json' })
-    if (auth) headers.set('Authorization', `Bearer ${await accessToken()}`)
+    if (auth) headers.set('Authorization', `Bearer ${await accessToken(sentUnder)}`)
     if (body !== undefined) headers.set('Content-Type', 'application/json')
 
     const response = await send(buildUrl(template, path, query), {
@@ -220,7 +236,7 @@ export function createApiClient(options: ApiClientOptions) {
 
     if (!response.ok) {
       const error = await toApiError(response)
-      if (response.status === 401 && auth) options.onUnauthorized()
+      if (response.status === 401 && auth) endSession(sentUnder)
       throw error
     }
     if (mediaType(response) !== 'application/json') {

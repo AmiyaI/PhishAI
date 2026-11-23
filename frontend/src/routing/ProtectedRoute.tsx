@@ -21,5 +21,6 @@ export function ProtectedRoute() {
     return <Navigate to="/sign-in" replace state={redirect} />
   }
 
-  return <Outlet />
+  // Keyed by account: a different user (another tab signed in) gets a fresh tree, with none of the last one's page state.
+  return <Outlet key={state.user.userId} />
 }

@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { queryKeys } from '../../api/queryKeys.ts'
 import { useApi } from '../../api/useApi.ts'
+import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { useSignedInUser } from '../../auth/useAuth.ts'
 import { describeError, isQuotaExceeded, quotaResetMessage, type ErrorCopy } from '../../api/errorMessage.ts'
 import type { AttemptResult, QuotaScope, Scenario, ScenarioAudio, ScenarioType, Verdict } from '../../api/types.ts'
@@ -157,16 +158,24 @@ export function TrainPage() {
     },
   })
 
-  const grade = useMutation({
-    mutationFn: ({ scenario, verdict }: { scenario: Scenario; verdict: Verdict }) => api.submitAttempt(scenario.id, verdict),
+  // Answers and call audio belong to the scenario on screen: once the learner moves on, their outcome is dropped.
+  const scope = round?.scenario.id ?? ''
+
+  const grade = useScopedMutation({
+    scope,
+    mutationFn: async ({ scenario, verdict }: { scenario: Scenario; verdict: Verdict }) => {
+      const result = await api.submitAttempt(scenario.id, verdict)
+      // The attempt is recorded even when the learner has moved on and the answer is dropped, so progress is stale either way.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.progress(userId) })
+      return result
+    },
     onSuccess: (result, { scenario, verdict }) => {
       setRound(forScenario(scenario.id, (current) => ({ ...current, result, submitted: verdict })))
-      // The attempt was recorded even when the learner has moved on, so progress is stale either way.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.progress(userId) })
     },
   })
 
-  const audio = useMutation({
+  const audio = useScopedMutation({
+    scope,
     mutationFn: (scenario: Scenario) => api.createScenarioAudio(scenario.id),
     onSuccess: (response, scenario) => {
       const next = callAudio(response, Date.now())
@@ -270,7 +279,7 @@ export function TrainPage() {
             <>
               {grade.isError && <ErrorMessage error={describeError(grade.error, GRADE_ERRORS)} />}
               <VerdictButtons
-                pending={grade.isPending ? grade.variables.verdict : null}
+                pending={grade.isPending ? (grade.input?.verdict ?? null) : null}
                 onAnswer={(verdict) => {
                   grade.mutate({ scenario: round.scenario, verdict })
                 }}

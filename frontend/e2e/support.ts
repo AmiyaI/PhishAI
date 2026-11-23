@@ -121,28 +121,57 @@ function fakeJwt(payload: object): string {
   return `${base64Url({ alg: 'none', typ: 'JWT' })}.${base64Url(payload)}.signature`
 }
 
+export type E2eUser = { sub: string; email: string }
+export const DANA: E2eUser = { sub: 'e2e-user-sub', email: 'dana@example.com' }
+
+const COGNITO_PREFIX = `CognitoIdentityServiceProvider.${E2E_COGNITO.clientId}`
+
+/** The localStorage entries Amplify writes for a signed in user, so the real Amplify code reads them. */
+function sessionEntries({ sub: username, email }: E2eUser): Record<string, string> {
+  const now = Math.floor(Date.now() / 1000)
+  const claims = { sub: username, iat: now, exp: now + 3600, iss: `https://cognito-idp.${E2E_COGNITO.region}.amazonaws.com/${E2E_COGNITO.userPoolId}` }
+  return {
+    [`${COGNITO_PREFIX}.LastAuthUser`]: username,
+    [`${COGNITO_PREFIX}.${username}.accessToken`]: fakeJwt({ ...claims, token_use: 'access', client_id: E2E_COGNITO.clientId, username }),
+    [`${COGNITO_PREFIX}.${username}.idToken`]: fakeJwt({ ...claims, token_use: 'id', aud: E2E_COGNITO.clientId, email }),
+    [`${COGNITO_PREFIX}.${username}.clockDrift`]: '0',
+    [`${COGNITO_PREFIX}.${username}.signInDetails`]: JSON.stringify({ loginId: email, authFlowType: 'USER_SRP_AUTH' }),
+  }
+}
+
 /**
  * Stores a session the way Amplify does, so the real Amplify code reads it.
  * The tokens are unsigned; the API is mocked, so nothing verifies them.
  */
-export async function signIn(page: Page) {
-  const username = 'e2e-user-sub'
-  const now = Math.floor(Date.now() / 1000)
-  const prefix = `CognitoIdentityServiceProvider.${E2E_COGNITO.clientId}`
-  const claims = { sub: username, iat: now, exp: now + 3600, iss: `https://cognito-idp.${E2E_COGNITO.region}.amazonaws.com/${E2E_COGNITO.userPoolId}` }
-  const entries: Record<string, string> = {
-    [`${prefix}.LastAuthUser`]: username,
-    [`${prefix}.${username}.accessToken`]: fakeJwt({ ...claims, token_use: 'access', client_id: E2E_COGNITO.clientId, username }),
-    [`${prefix}.${username}.idToken`]: fakeJwt({ ...claims, token_use: 'id', aud: E2E_COGNITO.clientId, email: 'dana@example.com' }),
-    [`${prefix}.${username}.clockDrift`]: '0',
-    [`${prefix}.${username}.signInDetails`]: JSON.stringify({ loginId: 'dana@example.com', authFlowType: 'USER_SRP_AUTH' }),
-  }
+export async function signIn(page: Page, user: E2eUser = DANA) {
   // Seed once per tab, so a reload after signing out behaves like a real browser.
   await page.addInitScript((items) => {
     if (window.sessionStorage.getItem('e2e-session-seeded')) return
     window.sessionStorage.setItem('e2e-session-seeded', 'yes')
     for (const [key, value] of Object.entries(items)) window.localStorage.setItem(key, value)
-  }, entries)
+  }, sessionEntries(user))
+}
+
+/**
+ * Signs another account in from this page, as a second tab of the same browser
+ * would: the shared localStorage changes, and every other page of the context
+ * gets a `storage` event.
+ */
+export async function switchAccount(page: Page, user: E2eUser) {
+  await page.evaluate(
+    ({ prefix, items }) => {
+      for (const key of Object.keys(window.localStorage)) if (key.startsWith(prefix)) window.localStorage.removeItem(key)
+      for (const [key, value] of Object.entries(items)) window.localStorage.setItem(key, value)
+    },
+    { prefix: COGNITO_PREFIX, items: sessionEntries(user) },
+  )
+}
+
+/** Who a request's bearer token says is calling (the unsigned test tokens carry the user in `sub`). */
+export function callerOf(route: Route): string | null {
+  const token = route.request().headers().authorization?.replace(/^Bearer /, '')
+  const payload = token?.split('.')[1]
+  return payload ? (JSON.parse(Buffer.from(payload, 'base64url').toString()) as { sub?: string }).sub ?? null : null
 }
 
 /** Scrolls through the page so every scroll reveal has played, then returns to the top. */

@@ -21,6 +21,7 @@ function makeClient(overrides: Partial<Parameters<typeof createApiClient>[0]> = 
     baseUrl: API_URL,
     getAccessToken: () => Promise.resolve(TEST_ACCESS_TOKEN),
     onUnauthorized: vi.fn(),
+    sessionId: () => 'user-a',
     ...overrides,
   })
 }
@@ -130,6 +131,42 @@ describe('signed in calls', () => {
     server.use(http.get(`${API_URL}/v1/me/progress`, () => problem(401, 'unauthenticated')))
     const error = (await makeClient({ onUnauthorized }).getProgress().catch((e: unknown) => e)) as ApiError
     expect(error.code).toBe('unauthenticated')
+    expect(onUnauthorized).toHaveBeenCalledOnce()
+  })
+})
+
+describe('a response that belongs to a previous session', () => {
+  it('does not end the current session when a delayed 401 comes from the session that sent it', async () => {
+    const onUnauthorized = vi.fn()
+    let current = 'user-a'
+    server.use(
+      http.get(`${API_URL}/v1/me/progress`, () => {
+        current = 'user-b' // the account changes while the request is in flight
+        return gatewayError(401, 'Unauthorized')
+      }),
+    )
+    const error = (await makeClient({ onUnauthorized, sessionId: () => current }).getProgress().catch((e: unknown) => e)) as ApiError
+    expect(error.status).toBe(401)
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('does not end the current session when the old session fails to read its token after the account changed', async () => {
+    const onUnauthorized = vi.fn()
+    let current = 'user-a'
+    const getAccessToken = () => {
+      current = 'user-b'
+      return Promise.reject(new AuthError('signed-out', 'Your session has ended. Sign in again.'))
+    }
+    await expect(makeClient({ getAccessToken, onUnauthorized, sessionId: () => current }).getProgress()).rejects.toMatchObject({
+      code: 'signed-out',
+    })
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('still ends the session when the 401 answers a request sent under the current one', async () => {
+    const onUnauthorized = vi.fn()
+    server.use(http.get(`${API_URL}/v1/me/progress`, () => gatewayError(401, 'Unauthorized')))
+    await makeClient({ onUnauthorized, sessionId: () => 'user-b' }).getProgress().catch(() => undefined)
     expect(onUnauthorized).toHaveBeenCalledOnce()
   })
 })
