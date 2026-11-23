@@ -20,9 +20,9 @@ resource "aws_lambda_function" "api" {
   handler       = "phishai.handler.lambda_handler"
   memory_size   = 512
   # One second under the HTTP API's 30 second integration limit, so the
-  # function, not the gateway, reports a timeout. The backend keeps each
-  # Bedrock or Polly call (read timeout plus at most one retry) within 25
-  # seconds.
+  # function, not the gateway, reports a timeout. The backend makes each
+  # Bedrock or Polly call once, never retried (a timed out call may still be
+  # billed), within 25 seconds.
   timeout = 29
 
   filename         = var.lambda_zip_path

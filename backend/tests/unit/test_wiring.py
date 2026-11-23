@@ -1,6 +1,7 @@
-"""Client timeouts and retries fit the function's time budget."""
+"""Client timeouts and retries fit the function's time budget and never pay twice."""
 
 import time
+from collections.abc import Callable
 from typing import Any
 
 import boto3
@@ -11,10 +12,8 @@ from botocore.exceptions import ReadTimeoutError
 from phishai.wiring import (
     AWS_CONFIG,
     S3_CONFIG,
-    STANDARD_MODE_FIRST_BACKOFF_MAX,
     UPSTREAM_BUDGET_SECONDS,
     UPSTREAM_CONFIG,
-    UPSTREAM_MAX_ATTEMPTS,
 )
 
 LAMBDA_TIMEOUT_SECONDS = 29
@@ -24,14 +23,14 @@ def _option(config: Config, name: str) -> Any:
     return vars(config)[name]
 
 
-def test_an_upstream_call_with_one_retry_fits_inside_its_budget() -> None:
-    retries = _option(UPSTREAM_CONFIG, "retries")
-    assert retries == {"mode": "standard", "total_max_attempts": 2}  # one attempt, one retry
-    per_attempt = _option(UPSTREAM_CONFIG, "connect_timeout") + _option(
+def test_one_paid_upstream_attempt_fits_inside_its_budget() -> None:
+    # Bedrock and Polly bill a request they processed even when the answer never arrives,
+    # so a paid call is made exactly once and gets the whole budget for that one attempt.
+    assert _option(UPSTREAM_CONFIG, "retries") == {"mode": "standard", "total_max_attempts": 1}
+    one_attempt = _option(UPSTREAM_CONFIG, "connect_timeout") + _option(
         UPSTREAM_CONFIG, "read_timeout"
     )
-    worst_case = retries["total_max_attempts"] * per_attempt + STANDARD_MODE_FIRST_BACKOFF_MAX
-    assert worst_case <= UPSTREAM_BUDGET_SECONDS < LAMBDA_TIMEOUT_SECONDS
+    assert one_attempt <= UPSTREAM_BUDGET_SECONDS < LAMBDA_TIMEOUT_SECONDS
 
 
 def test_storage_clients_use_standard_retries_and_short_timeouts() -> None:
@@ -41,21 +40,47 @@ def test_storage_clients_use_standard_retries_and_short_timeouts() -> None:
     assert _option(S3_CONFIG, "signature_version") == "s3v4"
 
 
-def test_a_client_built_from_the_upstream_config_makes_at_most_two_attempts(
+def _converse() -> tuple[Any, str, Callable[[], object]]:
+    client = boto3.client("bedrock-runtime", region_name="us-east-1", config=UPSTREAM_CONFIG)
+    return (
+        client,
+        "before-send.bedrock-runtime.Converse",
+        lambda: client.converse(
+            modelId="m", messages=[{"role": "user", "content": [{"text": "x"}]}]
+        ),
+    )
+
+
+def _synthesize() -> tuple[Any, str, Callable[[], object]]:
+    client = boto3.client("polly", region_name="us-east-1", config=UPSTREAM_CONFIG)
+    return (
+        client,
+        "before-send.polly.SynthesizeSpeech",
+        lambda: client.synthesize_speech(
+            Engine="generative", VoiceId="Ruth", OutputFormat="mp3", Text="x"
+        ),
+    )
+
+
+@pytest.mark.parametrize("paid_call", [_converse, _synthesize], ids=["bedrock", "polly"])
+def test_a_paid_call_whose_answer_timed_out_is_not_sent_again(
+    paid_call: Callable[[], tuple[Any, str, Callable[[], object]]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    delays: list[float] = []
-    monkeypatch.setattr(time, "sleep", delays.append)  # botocore sleeps between attempts
-    client = boto3.client("bedrock-runtime", region_name="us-east-1", config=UPSTREAM_CONFIG)
+    """A read timeout means the upstream may have run, and billed, the request.
+
+    botocore's standard mode retries ReadTimeoutError (an HTTPClientError), which would pay
+    for the abandoned invocation and a second one while the quota counts one call.
+    """
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    client, event, call = paid_call()
     attempts: list[int] = []
 
     def time_out(**_: Any) -> None:
         attempts.append(1)
-        raise ReadTimeoutError(endpoint_url="https://bedrock-runtime.us-east-1.amazonaws.com")
+        raise ReadTimeoutError(endpoint_url=client.meta.endpoint_url)
 
-    client.meta.events.register("before-send.bedrock-runtime.Converse", time_out)
+    client.meta.events.register(event, time_out)
     with pytest.raises(ReadTimeoutError):
-        client.converse(modelId="m", messages=[{"role": "user", "content": [{"text": "x"}]}])
-    assert len(attempts) == UPSTREAM_MAX_ATTEMPTS
-    assert len(delays) == 1
-    assert delays[0] <= STANDARD_MODE_FIRST_BACKOFF_MAX
+        call()
+    assert len(attempts) == 1
