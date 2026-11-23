@@ -2,13 +2,10 @@
 // every channel, theme and width, with the red flag marks still on top and nothing a
 // visitor could click, type into or submit.
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import * as simpleIcons from 'simple-icons'
-import type { SimpleIcon } from 'simple-icons'
 import type { Scenario } from '../src/api/types.ts'
-import { pathBounds } from '../src/scenario/brand/pathBounds.ts'
 import { BRAND_CASES } from './brands.ts'
 import { E2E_API_URL } from './env.ts'
-import { ORGANIZATIONS, expectAccessible, expectNoHorizontalOverflow, json, mockApi } from './support.ts'
+import { expectAccessible, expectNoHorizontalOverflow, json, mockApi } from './support.ts'
 
 const CHANNELS = [
   { tab: 'Email', article: /^Email:/, logo: 'paypal' },
@@ -114,30 +111,4 @@ test('the logos load from this site, only once a scenario needs one, and move no
   release()
   await expect(article.locator('svg[data-logo] path').first()).toBeAttached()
   expect(await layout()).toEqual(before)
-})
-
-test('every logo is cropped to the box the browser measures for it', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop-light', 'The geometry is the same in every project.')
-  const icons = Object.values(simpleIcons as unknown as Record<string, unknown>).filter(
-    (value): value is SimpleIcon => typeof value === 'object' && value !== null && 'path' in value && 'slug' in value,
-  )
-  const slugs = [...ORGANIZATIONS.values()].map((organization) => organization.logo).filter((slug) => slug !== null)
-  await page.goto('/privacy')
-  for (const slug of slugs) {
-    const icon = icons.find((candidate) => candidate.slug === slug)
-    if (!icon) throw new Error(`No icon for ${slug}`)
-    const measured = await page.evaluate((d) => {
-      const namespace = 'http://www.w3.org/2000/svg'
-      const svg = document.createElementNS(namespace, 'svg')
-      const path = document.createElementNS(namespace, 'path')
-      path.setAttribute('d', d)
-      svg.append(path)
-      document.body.append(svg)
-      const box = path.getBBox()
-      svg.remove()
-      return { x: box.x, y: box.y, width: box.width, height: box.height }
-    }, icon.path)
-    const computed = pathBounds(icon.path)
-    for (const key of ['x', 'y', 'width', 'height'] as const) expect(computed[key], `${slug} ${key}`).toBeCloseTo(measured[key], 1)
-  }
 })

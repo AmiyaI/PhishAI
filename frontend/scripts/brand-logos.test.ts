@@ -2,18 +2,18 @@
 // backend is the one owner of company facts (organizations.py); its tests keep
 // backend/tests/fixtures/organizations.json equal to it, with the simple-icons version its
 // slugs were checked against. This reads that file and the installed package.
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import * as simpleIcons from 'simple-icons'
 import type { SimpleIcon } from 'simple-icons'
 import { describe, expect, it } from 'vitest'
 import type { Organization } from '../src/api/types.ts'
-import { LOGO_ASPECT, WIDE_LOGO } from '../src/scenario/brand/logoShapes.ts'
+import { LOGO_BOXES } from '../src/scenario/brand/logoBoxes.ts'
+import { WIDE_LOGO, logoShape } from '../src/scenario/brand/logoShapes.ts'
 import { LOGOS } from '../src/scenario/brand/logos.ts'
-import { pathBounds } from '../src/scenario/brand/pathBounds.ts'
+import { LOGO_BOXES_PATH, renderLogoBoxes } from './logo-boxes.ts'
 import type { OrganizationsFixture } from '../src/test/served.ts'
 
 const FRONTEND = new URL('../', import.meta.url).pathname
-const SHAPES_FILE = `${FRONTEND}src/scenario/brand/logoShapes.ts`
 const organizationsFixture = JSON.parse(
   readFileSync(new URL('../../backend/tests/fixtures/organizations.json', import.meta.url), 'utf8'),
 ) as OrganizationsFixture
@@ -58,27 +58,26 @@ describe('company logos', () => {
     expect(withoutLogo.map((organization) => organization.id).sort()).toEqual(['amazon', 'linkedin', 'microsoft'])
   })
 
-  it('records every logo shape the layouts size them by', () => {
-    const measured = Object.fromEntries(
-      Object.keys(LOGOS)
-        .sort()
-        .map((slug) => {
-          const box = pathBounds(LOGOS[slug]?.path ?? '')
-          return [slug, Math.round((box.width / box.height) * 100) / 100]
-        }),
-    )
-    if (process.env.UPDATE_LOGO_SHAPES) writeShapes(measured)
-    expect(LOGO_ASPECT).toEqual(measured)
+  it('has a box for exactly the logos it ships, each one a usable view box in the 24 by 24 grid', () => {
+    expect(Object.keys(LOGO_BOXES).sort()).toEqual(Object.keys(LOGOS).sort())
+    for (const [slug, box] of Object.entries(LOGO_BOXES)) {
+      const [x, y, width, height] = box
+      expect(box.every((value) => Number.isFinite(value)), slug).toBe(true)
+      expect(width > 0 && height > 0, slug).toBe(true)
+      for (const [start, size] of [[x, width], [y, height]] as const) {
+        expect(start, slug).toBeGreaterThanOrEqual(-0.01)
+        expect(start + size, slug).toBeLessThanOrEqual(24.01)
+      }
+      expect(logoShape(slug), slug).toEqual({ viewBox: box.join(' '), aspect: width / height })
+    }
+    // The browser measured them (e2e/logo-boxes.spec.ts); the file is exactly what the generator writes.
+    expect(readFileSync(LOGO_BOXES_PATH, 'utf8')).toBe(renderLogoBoxes(LOGO_BOXES))
+  })
+
+  it('tells wordmarks from compact symbols by their shape', () => {
+    const aspect = (slug: string) => logoShape(slug)?.aspect ?? 0
     // Wordmarks such as FedEx, DHL and Uber are found as wide; symbols such as Apple's are not.
-    expect(['fedex', 'dhl', 'uber', 'ticketmaster'].every((slug) => (measured[slug] ?? 0) >= WIDE_LOGO)).toBe(true)
-    expect(['apple', 'paypal', 'chase', 'netflix'].every((slug) => (measured[slug] ?? 0) < WIDE_LOGO)).toBe(true)
+    expect(['fedex', 'dhl', 'uber', 'ticketmaster'].every((slug) => aspect(slug) >= WIDE_LOGO)).toBe(true)
+    expect(['apple', 'paypal', 'chase', 'netflix'].every((slug) => aspect(slug) < WIDE_LOGO)).toBe(true)
   })
 })
-
-function writeShapes(measured: Record<string, number>) {
-  const current = readFileSync(SHAPES_FILE, 'utf8')
-  const head = current.slice(0, current.indexOf('export const LOGO_ASPECT'))
-  const tail = current.slice(current.indexOf('}\n', current.indexOf('export const LOGO_ASPECT')) + 2)
-  const rows = Object.entries(measured).map(([slug, ratio]) => `  ${slug}: ${String(ratio)},`)
-  writeFileSync(SHAPES_FILE, `${head}export const LOGO_ASPECT: Readonly<Record<string, number>> = {\n${rows.join('\n')}\n}\n${tail}`)
-}

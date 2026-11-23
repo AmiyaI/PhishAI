@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import organizationsFixture from '../../../../backend/tests/fixtures/organizations.json'
 import type { Organization } from '../../api/types.ts'
 import { BrandBadge, BrandBand } from './Brand.tsx'
+import { LOGO_BOXES } from './logoBoxes.ts'
 import { LOGOS } from './logos.ts'
 
 const byId = (id: string): Organization => {
@@ -22,9 +23,9 @@ describe('brand band', () => {
     const svg = container.querySelector('svg[data-logo="paypal"]')
     expect(svg?.getAttribute('aria-hidden')).toBe('true')
     expect(svg?.querySelector('path')?.getAttribute('d')).toBe(LOGOS['paypal']?.path)
-    // Cropped to the ink, and sized by its shape before the path arrives.
-    expect(svg?.getAttribute('viewBox')).not.toBe('0 0 24 24')
-    expect(style(svg).aspectRatio).toMatch(/^0\.85( \/ 1)?$/)
+    // Cropped to the ink as measured when the table was generated, sized by its shape.
+    expect(svg?.getAttribute('viewBox')).toBe(LOGO_BOXES['paypal']?.join(' '))
+    expect(Number.parseFloat(style(svg).aspectRatio)).toBeCloseTo(20.358 / 24, 3)
     expect(screen.getByText('PayPal')).toBeVisible()
     expect(screen.getByText('PayPal')).not.toHaveClass('sr-only')
     // Nothing is fetched: no image, no link, no foreign markup.

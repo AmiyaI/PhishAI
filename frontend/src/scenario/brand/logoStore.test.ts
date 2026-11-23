@@ -16,41 +16,46 @@ afterEach(() => {
 })
 
 describe('logo store', () => {
-  it('starts empty, loads the logos when a slug is asked for, then draws them', async () => {
-    const { useLogo } = await freshStore()
-    const { result } = renderHook(() => useLogo('paypal'))
-    expect(result.current).toBeNull()
+  it('starts loading, loads the logos when a slug is asked for, then has its path', async () => {
+    const { useLogoPath } = await freshStore()
+    const { result } = renderHook(() => useLogoPath('paypal'))
+    expect(result.current).toEqual({ status: 'loading' })
     await waitFor(() => {
-      expect(result.current?.slug).toBe('paypal')
+      expect(result.current.status).toBe('ready')
     })
   })
 
   it('loads nothing for a company without a logo', async () => {
-    const { useLogo } = await freshStore()
-    const { result } = renderHook(() => useLogo(null))
-    expect(result.current).toBeNull()
+    const { useLogoPath } = await freshStore()
+    const { result } = renderHook(() => useLogoPath(null))
+    expect(result.current).toEqual({ status: 'missing' })
   })
 
-  it('answers null for a slug this build has no logo for', async () => {
-    const { loadLogos, useLogo } = await freshStore()
+  it('answers missing for a slug this build has no logo for', async () => {
+    const { loadLogos, useLogoPath } = await freshStore()
     await act(() => loadLogos())
-    const { result } = renderHook(() => useLogo('notacompany'))
-    expect(result.current).toBeNull()
+    const { result } = renderHook(() => useLogoPath('notacompany'))
+    expect(result.current).toEqual({ status: 'missing' })
   })
 
-  it('tries again after the chunk failed to load', async () => {
+  it('answers missing after the chunk failed to load, and tries again for the next scenario', async () => {
     vi.resetModules()
     vi.doMock('./logos.ts', () => {
       throw new Error('chunk failed')
     })
-    const { loadLogos, useLogo } = await import('./logoStore.ts')
+    const { loadLogos, useLogoPath } = await import('./logoStore.ts')
     await expect(loadLogos()).resolves.toBeUndefined()
-    const { result, rerender } = renderHook(() => useLogo('apple'))
-    expect(result.current).toBeNull()
-    // A second call starts a new load rather than reusing the failed one.
+    const first = renderHook(() => useLogoPath('apple'))
+    // Mounting retries once; while the mock keeps failing it ends missing.
+    await waitFor(() => {
+      expect(first.result.current).toEqual({ status: 'missing' })
+    })
+    first.unmount()
+    // The next scenario that needs a logo starts a new load rather than reusing the failed one.
     vi.doUnmock('./logos.ts')
-    await act(() => loadLogos())
-    rerender()
-    expect(result.current?.slug).toBe('apple')
+    const next = renderHook(() => useLogoPath('apple'))
+    await waitFor(() => {
+      expect(next.result.current.status).toBe('ready')
+    })
   })
 })

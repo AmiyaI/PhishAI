@@ -139,8 +139,12 @@ e2e/            Playwright specs and API mocks
   stay their owners' trademarks, which the footer and the terms say.
   `scripts/brand-logos.test.ts` fails on drift from the backend's list or the
   installed package, and `scripts/brand-contrast.test.ts` checks every
-  company's colours against WCAG AA in both themes. After a simple-icons
-  upgrade, run `UPDATE_LOGO_SHAPES=1 pnpm exec vitest run scripts/brand-logos.test.ts`.
+  company's colours against WCAG AA in both themes. Each logo's view box is
+  measured by the browser when the table is generated
+  (`src/scenario/brand/logoBoxes.ts`), so nothing parses path data at run
+  time, and a missing or unusable entry shows the company's name instead.
+  After a simple-icons upgrade, run
+  `UPDATE_LOGO_BOXES=1 pnpm exec playwright test e2e/logo-boxes.spec.ts --project=desktop-light`.
 - **Design rules are tested.** `scripts/design-rules.test.ts` fails on off
   scale spacing, loose font sizes, gradients, one sided borders, color
   literals, other icon sets and default motion curves.
