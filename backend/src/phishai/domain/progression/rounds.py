@@ -6,9 +6,10 @@ assume, but never a fixed split a learner could count on to work out the last an
 Within each class:
 - about half the slots (weak_focus_share, rounded up) go to items carrying the learner's
   weakest red flag categories, taking the categories in turn from the weakest, so a round
-  practises what the learner misses without becoming a round about one thing;
+  practices what the learner misses without becoming a round about one thing;
 - every item is at the tier the skill estimate chooses for its channel, or as near to it
-  as the pool allows;
+  as the pool allows (for the weak category slots: as near as the pool has items with
+  that category, so targeting a weakness can take an item a tier away);
 - recently seen items are never used and no item appears twice.
 The items are then shuffled.
 

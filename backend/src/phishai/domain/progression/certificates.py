@@ -4,7 +4,7 @@ passing without skill.
 These are assessment-based certificates: a record that a learner passed a PhishAI
 assessment. They are never called a certification, which implies an accredited
 certification body (ISO/IEC 17024, against ASTM E2659 for assessment-based certificate
-programmes), and every certificate carries CERTIFICATE_DISCLAIMER.
+programs), and every certificate carries CERTIFICATE_DISCLAIMER.
 
 An assessment is separate from practice: a fixed form of items the learner has not seen,
 no feedback until the end, a time limit, and a 24 hour wait before a retake with a fresh

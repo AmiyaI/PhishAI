@@ -58,7 +58,7 @@ class XpRules:
     # Balanced accuracy is judged per class; with fewer items than this in either class a
     # round cannot show it (one lucky guess would decide it), so no completion bonus.
     min_class_items_for_bonus: int = 2
-    # Answering a past miss correctly on review, and analysing a real message, each with a
+    # Answering a past miss correctly on review, and analyzing a real message, each with a
     # daily limit so neither becomes the cheap way to level up.
     review_xp: int = 5
     review_daily_limit: int = 3
@@ -233,7 +233,7 @@ def review_xp(
 
 
 def analysis_xp(*, analyses_rewarded_today: int, rules: XpRules = DEFAULT_XP_RULES) -> int:
-    """XP for analysing a real message: the reporting habit the evidence supports."""
+    """XP for analyzing a real message: the reporting habit the evidence supports."""
     if not _within_daily_limit(analyses_rewarded_today, rules.analysis_daily_limit):
         return 0
     return rules.analysis_xp
