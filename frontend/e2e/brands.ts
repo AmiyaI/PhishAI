@@ -1,5 +1,6 @@
 // Scenarios for real companies whose colours stress the branded layouts: a very light
-// brand colour, a black one, and companies Simple Icons has no icon for (wordmark). The
+// brand colour, a black one, companies Simple Icons has no icon for (wordmark), and
+// companies with a presentation of their own (src/scenario/brand/presentation.ts). The
 // shipped demo pool covers the rest. Like every example, the addresses and links use the
 // reserved .test TLD and the phone numbers are in the fictional 555-01xx range.
 import type { Organization, Scenario } from '../src/api/types.ts'
@@ -52,7 +53,7 @@ export const BRAND_CASES: BrandCase[] = [
   },
   {
     name: 'voice-dhl',
-    why: 'very light brand colour (yellow), badge on the black ground',
+    why: 'its own red logo on yellow, in a wide caller picture so the wordmark reads',
     scenario: {
       id: 'case-voice-dhl',
       type: 'voice',
@@ -68,7 +69,7 @@ export const BRAND_CASES: BrandCase[] = [
   },
   {
     name: 'voice-microsoft',
-    why: 'no icon in Simple Icons, the badge shows the initial',
+    why: 'no icon in Simple Icons, the caller picture is the neutral one a phone shows',
     scenario: {
       id: 'case-voice-microsoft',
       type: 'voice',
@@ -102,7 +103,7 @@ export const BRAND_CASES: BrandCase[] = [
   },
   {
     name: 'web-amazon',
-    why: 'no icon, orange wordmark that fails on white, so on the black ground',
+    why: 'no icon; its own navy header with the white wordmark and its yellow button',
     scenario: {
       id: 'case-web-amazon',
       type: 'web',
@@ -120,7 +121,7 @@ export const BRAND_CASES: BrandCase[] = [
   },
   {
     name: 'web-snapchat',
-    why: 'very light brand colour (yellow) on a sign in page, black label on the yellow button',
+    why: 'very light brand colour (yellow) on a sign in page, black label and edge on the yellow button',
     scenario: {
       id: 'case-web-snapchat',
       type: 'web',
@@ -133,6 +134,60 @@ export const BRAND_CASES: BrandCase[] = [
         formFields: ['Username or email', 'Password'],
         submitLabel: 'Log in',
         notice: 'Your account was locked after a sign in from a new device.',
+      },
+    },
+  },
+  {
+    name: 'email-amazon',
+    why: 'its own navy header with the white wordmark and its yellow button, in an email',
+    scenario: {
+      id: 'case-email-amazon',
+      type: 'email',
+      difficulty: 3,
+      organization: organization('amazon'),
+      content: {
+        fromName: 'Amazon',
+        fromAddress: 'order-update@amazon-delivery-notice.test',
+        subject: 'Your package could not be delivered',
+        body: 'Hello,\n\nWe attempted to deliver order 113-4820917 today. Confirm your address within 48 hours or the package will be returned.',
+        linkText: 'Confirm address',
+        linkUrl: 'https://amazon-delivery-notice.test/address',
+      },
+    },
+  },
+  {
+    name: 'web-microsoft',
+    why: 'no icon; the grey wordmark and the blue sign in button of its own page',
+    scenario: {
+      id: 'case-web-microsoft',
+      type: 'web',
+      difficulty: 3,
+      organization: organization('microsoft'),
+      content: {
+        url: 'https://microsoft-account-verify.test/login',
+        pageTitle: 'Sign in',
+        brandName: 'Microsoft',
+        formFields: ['Email, phone or Skype'],
+        submitLabel: 'Next',
+        notice: 'Your password expires today. Sign in to keep it.',
+      },
+    },
+  },
+  {
+    name: 'web-spotify',
+    why: 'a dark sign in page, its green logo on black and its green button with a black label',
+    scenario: {
+      id: 'case-web-spotify',
+      type: 'web',
+      difficulty: 2,
+      organization: organization('spotify'),
+      content: {
+        url: 'https://spotify-premium-billing.test/login',
+        pageTitle: 'Log in to Spotify',
+        brandName: 'Spotify',
+        formFields: ['Email or username', 'Password'],
+        submitLabel: 'Log In',
+        notice: 'Your Premium payment failed. Log in to update your card.',
       },
     },
   },

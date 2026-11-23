@@ -32,7 +32,7 @@ describe('adaptive training', () => {
 
     await userEvent.click(screen.getByRole('radio', { name: 'Website' }))
     await userEvent.click(screen.getByRole('button', { name: 'Generate scenario' }))
-    expect(await screen.findByRole('article', { name: 'Website: Contoso Payroll sign in' })).toBeInTheDocument()
+    expect(await screen.findByRole('article', { name: 'Website: ADP sign in' })).toBeInTheDocument()
     expect(requested).toEqual([{ type: 'web' }])
 
     await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))

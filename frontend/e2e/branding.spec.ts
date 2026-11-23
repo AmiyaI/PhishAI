@@ -2,17 +2,14 @@
 // every channel, theme and width, with the red flag marks still on top and nothing a
 // visitor could click, type into or submit.
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import type { Scenario } from '../src/api/types.ts'
 import { BRAND_CASES } from './brands.ts'
-import { E2E_API_URL } from './env.ts'
-import { expectAccessible, expectNoHorizontalOverflow, json, mockApi } from './support.ts'
+import { expectAccessible, expectNoHorizontalOverflow, mockApi, showDemoScenario } from './support.ts'
 
 const CHANNELS = [
   { tab: 'Email', article: /^Email:/, logo: 'paypal' },
   { tab: 'Phone call', article: /^Incoming call from/, logo: 'fedex' },
   { tab: 'Website', article: /^Website:/, logo: 'netflix' },
 ] as const
-const TAB = { email: 'Email', voice: 'Phone call', web: 'Website' } as const
 
 function demoRegion(page: Page): Locator {
   return page.getByRole('region', { name: 'Phishing or legitimate?' })
@@ -47,22 +44,10 @@ for (const channel of CHANNELS) {
   })
 }
 
-async function showScenario(page: Page, scenario: Scenario): Promise<Locator> {
-  await page.route(`${E2E_API_URL}/v1/demo/scenarios?type=${scenario.type}`, (route) => json(route, { scenarios: [scenario] }))
-  // A fresh document: the demo caches what it listed.
-  await page.goto('about:blank')
-  await page.goto('/#demo')
-  const demo = demoRegion(page)
-  await demo.getByRole('tab', { name: TAB[scenario.type] }).click()
-  const article = demo.getByRole('article')
-  await expect(article).toBeVisible()
-  return article
-}
-
 for (const { name, why, scenario } of BRAND_CASES) {
   test(`${name}: ${why}`, async ({ page }) => {
     await mockApi(page)
-    const article = await showScenario(page, scenario)
+    const article = await showDemoScenario(page, scenario)
     const { logo } = scenario.organization
     if (logo === null) {
       // Simple Icons has no logo for it: no logo is drawn anywhere, the name stands in.
@@ -75,7 +60,20 @@ for (const { name, why, scenario } of BRAND_CASES) {
   })
 }
 
-test('the logos load from this site, only once a scenario needs one, and move nothing when they arrive', async ({ page }) => {
+test('pages without a scenario never request the logos', async ({ page }) => {
+  const logoChunks: string[] = []
+  page.on('request', (request) => {
+    if (/\/assets\/logos-[\w-]+\.js$/.test(request.url())) logoChunks.push(request.url())
+  })
+  await mockApi(page, { demo: 'shipped' })
+  for (const path of ['/privacy', '/terms', '/sign-in', '/missing-page']) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  }
+  expect(logoChunks).toEqual([])
+})
+
+test('the logos never block rendering: the landing page and its branded demo render first, and nothing moves when they arrive', async ({ page }) => {
   const logoChunks: string[] = []
   let release: () => void = () => undefined
   const arrived = new Promise<void>((resolve) => {
@@ -86,29 +84,40 @@ test('the logos load from this site, only once a scenario needs one, and move no
     await arrived
     await route.fallback()
   })
-  // The invented demo companies have no logo, and the hero's Microsoft is a wordmark.
-  await mockApi(page)
+  // The demo as it ships: real companies with logos, PayPal first.
+  await mockApi(page, { demo: 'shipped' })
   await page.goto('/')
-  await expect(demoRegion(page).getByRole('article')).toBeVisible()
-  expect(logoChunks).toEqual([])
+  // Not preloaded by the page itself.
+  const preloaded = await page.locator('link[rel="modulepreload"]').evaluateAll((links) => links.map((link) => link.getAttribute('href') ?? ''))
+  expect(preloaded.filter((href) => href.includes('logos-'))).toEqual([])
 
-  const robinhood = BRAND_CASES.find((brandCase) => brandCase.name === 'email-robinhood')
-  if (!robinhood) throw new Error('The Robinhood case is missing.')
-  const article = await showScenario(page, robinhood.scenario)
+  // With the chunk held back, the page renders completely: the hero and the branded demo,
+  // each logo an empty box of its final size.
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.getByRole('article', { name: /^Email: Your Microsoft account/ })).toBeVisible()
+  const article = demoRegion(page).getByRole('article')
+  await expect(article).toBeVisible()
   await expect.poll(() => logoChunks.length).toBe(1)
   expect(new URL(logoChunks[0] ?? '').origin).toBe(new URL(page.url()).origin)
+  const logo = article.locator('svg[data-logo="paypal"]')
+  await expect(logo).toHaveCount(1)
+  await expect(logo.locator('path')).toHaveCount(0)
+  const box = await logo.boundingBox()
+  expect(box?.width ?? 0).toBeGreaterThan(10)
+  expect(box?.height ?? 0).toBeGreaterThan(10)
+
   // Where everything in the scenario sits, relative to the scenario (the page may still be scrolling).
   const layout = () =>
     article.evaluate((root) => {
       const origin = root.getBoundingClientRect()
       return [root, ...root.querySelectorAll('svg, h3, p, span')].map((element) => {
-        const box = element.getBoundingClientRect()
-        return [Math.round(box.left - origin.left), Math.round(box.top - origin.top), Math.round(box.width), Math.round(box.height)]
+        const rect = element.getBoundingClientRect()
+        return [Math.round(rect.left - origin.left), Math.round(rect.top - origin.top), Math.round(rect.width), Math.round(rect.height)]
       })
     })
-  await expect(article.locator('svg[data-logo] path')).toHaveCount(0)
   const before = await layout()
   release()
-  await expect(article.locator('svg[data-logo] path').first()).toBeAttached()
+  await expect(logo.locator('path')).toHaveCount(1)
   expect(await layout()).toEqual(before)
+  expect(logoChunks).toHaveLength(1)
 })

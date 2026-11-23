@@ -111,10 +111,20 @@ public/         static files, including the theme bootstrap
 e2e/            Playwright specs and API mocks
 ```
 
-- **Contract first.** `src/api/schema.d.ts` is generated, and a test fails when
-  it no longer matches `../api/openapi.yaml`. The client takes its paths,
-  parameters, bodies and responses from those types, and scenario views are
+- **Contract first.** `src/api/schema.d.ts` and `src/api/responseSchemas.ts`
+  are generated (`pnpm generate:api`), and a test fails when either no longer
+  matches `../api/openapi.yaml`. The client takes its paths, parameters,
+  bodies and responses from those types, and checks every success response
+  against those schemas at run time (`src/api/contract.ts`) before anything
+  reads it: a body that breaks the contract, such as a scenario from an older
+  API during a rollback, is a `ContractError`, shown as "PhishAI is being
+  updated right now. Try again in a moment." Fields the site does not know are
+  allowed, so a newer API never breaks an older page. Scenario views are
   chosen by the `type` discriminator.
+- **No blank pages.** Every route renders below an error element with a
+  branded page and a way to recover (`src/app/routes.tsx`, `src/app/CrashPage.tsx`),
+  including a page chunk that disappeared with a deploy, and a boundary wraps
+  the providers.
 - **Errors branch on status, then code.** Problem details from the application
   carry a `code`; API Gateway's own 401, 429 and 5xx bodies do not. A
   `quota_exceeded` 429 shows when the limit resets, from `Retry-After`, and
@@ -130,16 +140,23 @@ e2e/            Playwright specs and API mocks
 - **Accounts are optional at build time.** Amplify is only downloaded when
   Cognito is configured, and the API client sends the Cognito access token.
 - **Scenarios look like the company.** Each scenario's `organization` gives
-  its logo and colour (`src/scenario/brand/`). Logos are Simple Icons path
-  data (`simple-icons`, CC0-1.0, exact version pinned to the one
-  `backend/src/phishai/domain/organizations.py` names), imported by name into
-  a chunk that loads on first use, and drawn as SVG elements; a company with
-  no icon is shown by its name as a wordmark. Simple Icons asks its users to
-  read its disclaimer (`node_modules/simple-icons/DISCLAIMER.md`): the logos
-  stay their owners' trademarks, which the footer and the terms say.
+  its logo and colour (`src/scenario/brand/`); the most impersonated companies
+  also get their own page surface, band, badge and button colours from one
+  table keyed by organization id (`src/scenario/brand/presentation.ts`).
+  Logos are Simple Icons path data (`simple-icons`, exact version pinned to
+  the one `backend/src/phishai/domain/organizations.py` names), imported by
+  name into a chunk that is never render blocking and is requested only when a
+  scenario is shown, and drawn as SVG elements; a company with no icon is
+  shown by its name as a wordmark. Every email's sender picture is a neutral
+  initial, as for any sender a mail app has not verified; the logo is in the
+  message. Simple Icons asks its users to read its disclaimer
+  (`node_modules/simple-icons/DISCLAIMER.md`): the collection is CC0, which
+  does not make every logo CC0, the logos stay their owners' trademarks and
+  some brands restrict their use, which the footer and the terms reflect.
   `scripts/brand-logos.test.ts` fails on drift from the backend's list or the
-  installed package, and `scripts/brand-contrast.test.ts` checks every
-  company's colours against WCAG AA in both themes. Each logo's view box is
+  installed package, `scripts/brand-contrast.test.ts` checks every
+  company's colours against WCAG AA in both themes, and
+  `e2e/brand-contrast.spec.ts` measures what the browser draws. Each logo's view box is
   measured by the browser when the table is generated
   (`src/scenario/brand/logoBoxes.ts`), so nothing parses path data at run
   time, and a missing or unusable entry shows the company's name instead.

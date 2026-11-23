@@ -280,29 +280,60 @@ scenarios are drawn like the company's own messages.
   and the answer does not leak (`tests/unit/test_organization_view.py`).
   Scenarios stored before organizations are graded but never shown again.
 - **Logos.** The site bundles the icons it needs from the `simple-icons`
-  package (CC0-1.0), pinned to the version `organizations.py` names, and
-  draws each as an SVG element from its path data, in a chunk of its own
-  loaded the first time a scenario needs a logo. Nothing is fetched from
-  elsewhere and no markup is injected. Microsoft, Amazon and LinkedIn have
-  no icon there and are never redrawn: a null logo is shown as the company's
-  name, set as a wordmark in its colour. The site's tests read
-  `backend/tests/fixtures/organizations.json` (kept equal to
+  package, pinned to the version `organizations.py` names, and draws each as
+  an SVG element from its path data, cropped to a view box the browser
+  measured when the table was generated (`frontend/src/scenario/brand/logoBoxes.ts`,
+  by `frontend/e2e/logo-boxes.spec.ts`), so nothing parses path data at run
+  time. The icons are in a chunk of their own that is never render blocking:
+  pages without a scenario never request it, and a scenario renders at once
+  with each logo's box at its final size, filled when the chunk arrives.
+  Nothing is fetched from elsewhere and no markup is injected. Simple Icons
+  releases its collection under CC0, and its `DISCLAIMER.md` says that does
+  not make every icon CC0: the logos remain their owners' trademarks, some
+  brands restrict their use, and users are asked to check each icon's licence
+  and guidelines. Those have not been reviewed one by one; the footer and the
+  terms say the logos belong to their owners and imply no permission.
+  Microsoft, Amazon and LinkedIn have no icon there and are never redrawn: a
+  null logo is shown as the company's name, set as a wordmark, and the same
+  happens for any logo that cannot be drawn (no box, no path, a chunk that
+  failed to load). Their browser tab and caller pictures are the neutral
+  globe and person a browser or a phone shows when it has none. The site's
+  tests read `backend/tests/fixtures/organizations.json` (kept equal to
   `organizations.py` by a backend test) and fail when a slug has no icon in
   the installed package or the icon map drifts from the list.
-- **Contrast.** One rule, not per brand. A logo sits on white in its colour
-  where that reads (3:1 for an icon, 4.5:1 for a wordmark) and otherwise on a
-  fill of its colour; text on any brand fill is white where white reaches
-  4.5:1 and black otherwise. The simulated message has its own light
-  surface in both themes, so a brand colour never sits on a theme surface;
-  `frontend/scripts/brand-contrast.test.ts` checks every company in both
-  themes.
+- **Sender pictures.** Every email's sender picture is the neutral initial a
+  mail app shows for a sender it has not verified, phishing or legitimate.
+  Mail apps show a brand's logo only for a sender whose domain proves it
+  (BIMI), so a logo beside a lookalike address would teach the wrong cue. The
+  logo stays in the message itself, which the sender controls in real life.
+  The call screen does show the company's picture, as caller ID apps do for a
+  spoofed number too, and every call result says caller ID proves nothing.
+- **Contrast.** One rule, not per brand, with a few exceptions in one table.
+  A logo sits on white in its colour where that reads (3:1 for an icon, 4.5:1
+  for a wordmark) and otherwise on a fill of its colour; text on any brand
+  fill is white where white reaches 4.5:1 and black otherwise; a button that
+  barely differs from its page gets an edge in its label colour. The
+  simulated message has its own surface, the same in both themes, so a brand
+  colour never sits on a theme surface. `frontend/scripts/brand-contrast.test.ts`
+  checks every company in both themes, and `frontend/e2e/brand-contrast.spec.ts`
+  measures the colours the browser computes for a sample of companies.
+- **Presentation.** For the most impersonated companies the general rule
+  would look off and act as a tell (Amazon's navy header and yellow button,
+  Netflix's dark sign in page, DHL's red on yellow, Google's and eBay's blue
+  buttons), so `frontend/src/scenario/brand/presentation.ts` overrides parts
+  of it: the sign in page's surface, the band, the badge and the button. It is
+  keyed by organization id, so like the rest of the organization it is the
+  same for phishing and legitimate scenarios, and it keeps presentation out of
+  the API contract. Overrides are held to the same AA checks; where a brand's
+  own pair fails AA, the closest passing treatment is used and noted. Colours
+  and layout feel only: no proprietary asset or font is copied.
 - **Boundary.** PhishAI's chrome (the card, the mail app header, the browser
   bar, the call screen) follows `docs/design-rules.md`. Inside it, the
   simulated message (`.sim` in `frontend/src/styles/index.css`) follows the
   company's look, the way a screenshot inside a product page does. It is
   built only from the structured fields the API returns, all rendered as
   text: links stay non-clickable, forms inert, and red flag marks are drawn
-  over it in PhishAI's colours.
+  over it in PhishAI's colours, resolved for the surface they sit on.
 
 ## Deploys and versions
 

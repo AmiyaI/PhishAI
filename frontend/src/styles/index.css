@@ -542,12 +542,13 @@
   /*
    * The simulated message: the email the company sent, the page inside the browser frame.
    * Everything inside .sim imitates the impersonated company's design, the way a
-   * screenshot inside a product page shows another product. It is light in both themes,
-   * as real emails and sign in pages are, and its colours are fixed here rather than
-   * taken from the theme (src/scenario/brand/palette.ts holds the same values for the
-   * contrast checks). PhishAI's own chrome around it keeps the design rules, and so do
-   * the red flag marks drawn on top of it: they keep the light theme's colours here
-   * because the paper under them is light.
+   * screenshot inside a product page shows another product. Its colours are fixed here
+   * rather than taken from the theme, the same in both themes, as real emails and sign in
+   * pages are (src/scenario/brand/palette.ts holds the same values for the contrast
+   * checks). It is light, or dark for a company whose sign in page is dark
+   * (presentation.ts). PhishAI's own chrome around it keeps the design rules, and so do
+   * the red flag marks drawn on top of it: they take the theme colours that read on the
+   * message's own surface, which the colour utilities resolve here, not on the root.
    */
   .sim {
     color-scheme: light;
@@ -562,33 +563,47 @@
     font-family: var(--font-sim);
     color: var(--sim-ink);
   }
+  .sim[data-page='dark'] {
+    color-scheme: dark;
+    --sim-canvas: #000000;
+    --sim-paper: #121212;
+    --sim-ink: #ffffff;
+    --sim-muted: #b3b3b3;
+    --sim-line: #404040;
+    --mark: #313131;
+    --ink: #fafafa;
+    --accent-ink: #c084fc;
+  }
 
   /*
-   * Brand colours arrive per scenario as custom properties (brandStyle in palette.ts):
-   * --brand, --on-brand (the readable foreground on a brand fill), --brand-ground and
-   * --brand-logo (white and the brand colour, or the brand colour and its foreground when
-   * the colour does not read on white) and --brand-name.
+   * Brand colours arrive per scenario as custom properties (palette.ts): a band's
+   * --band-ground, --band-logo and --band-name, a badge's --badge-ground and --badge-logo,
+   * and the button's --button-fill, --button-label and --button-edge (its label colour
+   * where the fill barely differs from the page, else transparent). Each foreground reads on its own
+   * ground, so a red flag number drawn on a brand fill takes that foreground.
    */
-  .sim-ground,
+  .sim-band {
+    background-color: var(--band-ground);
+    --accent-ink: var(--band-name);
+  }
+  .sim-band-logo {
+    color: var(--band-logo);
+  }
+  .sim-band-name {
+    color: var(--band-name);
+  }
   .sim-badge {
-    background-color: var(--brand-ground);
+    background-color: var(--badge-ground);
   }
-  .sim-logo,
-  .sim-wordmark {
-    color: var(--brand-logo);
+  .sim-badge-logo {
+    color: var(--badge-logo);
   }
-  .sim-name {
-    color: var(--brand-name);
-  }
-  /* On a brand fill the red flag number takes the fill's foreground, which always reads there. */
-  .sim-ground[data-filled='true'] {
-    --accent-ink: var(--on-brand);
-  }
-  /* A picture of the company's button: the brand fill, and the red flag number readable on it. */
+  /* A picture of the company's button: its fill, and the red flag number readable on it. */
   .sim-button {
-    background-color: var(--brand);
-    color: var(--on-brand);
-    --accent-ink: var(--on-brand);
+    background-color: var(--button-fill);
+    border: 1px solid var(--button-edge);
+    color: var(--button-label);
+    --accent-ink: var(--button-label);
   }
 
   /* Evidence highlighted inside a scenario. */

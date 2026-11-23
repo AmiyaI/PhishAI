@@ -1,10 +1,13 @@
 import { ArrowRightIcon, CheckCircleIcon, XCircleIcon } from '@phosphor-icons/react'
 import { useEffect, useId, useRef } from 'react'
-import type { AttemptResult, Verdict } from '../api/types.ts'
+import type { AttemptResult, ScenarioType, Verdict } from '../api/types.ts'
 import { FlagList } from './FlagList.tsx'
+import { CHANNEL_NOTES } from './labels.ts'
 
 type Props = {
   result: AttemptResult
+  /** The scenario's channel, for the lesson that holds for every scenario in it (labels.ts). */
+  channel: ScenarioType
   /** The answer just sent. When it differs from the recorded `result.verdict`, an earlier answer was kept. */
   submitted?: Verdict | undefined
   nextLabel: string
@@ -13,7 +16,8 @@ type Props = {
 
 const VERDICT_WORDS: Record<Verdict, string> = { phishing: 'phishing', legitimate: 'legitimate' }
 
-export function ResultPanel({ result, submitted, nextLabel, onNext }: Props) {
+export function ResultPanel({ result, channel, submitted, nextLabel, onNext }: Props) {
+  const note = CHANNEL_NOTES[channel]
   const earlierAnswerKept = submitted !== undefined && submitted !== result.verdict
 
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -61,6 +65,7 @@ export function ResultPanel({ result, submitted, nextLabel, onNext }: Props) {
       )}
 
       <p className="body-3">{result.explanation}</p>
+      {note !== undefined && <p className="rounded-xl border border-line px-4 py-3 body-5">{note}</p>}
 
       <div>
         <button type="button" className="btn btn-primary" onClick={onNext}>

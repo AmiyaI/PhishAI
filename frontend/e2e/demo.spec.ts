@@ -44,7 +44,7 @@ test('demo highlights the evidence for each red flag', async ({ page }) => {
   const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
   await demo.getByRole('button', { name: 'Phishing' }).click()
   const marks = demo.locator('article mark')
-  await expect(marks).toHaveText(['northwind-bank-secure.example', 'within 24 hours or your account will be suspended'])
+  await expect(marks).toHaveText(['chase-secure-signin.test', 'within 24 hours or your account will be suspended'])
   await expect(demo.getByRole('list', { name: 'Red flags' }).getByRole('listitem')).toHaveCount(2)
 })
 
@@ -61,12 +61,12 @@ test('demo keeps the sender visible and highlighted after answering', async ({ p
   const email = demo.getByRole('article', { name: /^Email:/ })
   const header = email.locator('header')
   await expect(header.getByRole('heading', { name: 'Unusual sign in attempt blocked' })).toBeVisible()
-  await expect(header.getByText('Northwind Bank Security')).toBeVisible()
-  await expect(header.getByText('alerts@northwind-bank-secure.example')).toBeVisible()
+  await expect(header.getByText('Chase Security')).toBeVisible()
+  await expect(header.getByText('alerts@chase-secure-signin.test')).toBeVisible()
   const address = header.locator('mark')
-  await expect(address).toHaveText('northwind-bank-secure.example')
+  await expect(address).toHaveText('chase-secure-signin.test')
   await expect(address).toBeVisible()
-  await expect(demo.getByRole('list', { name: 'Red flags' }).getByRole('listitem').first()).toContainText('Lookalike domainnorthwind-bank-secure.example')
+  await expect(demo.getByRole('list', { name: 'Red flags' }).getByRole('listitem').first()).toContainText('Lookalike domainchase-secure-signin.test')
 
   // Nothing (such as the floating site header) is drawn over the highlight.
   const uncovered = await address.evaluate((mark) => {

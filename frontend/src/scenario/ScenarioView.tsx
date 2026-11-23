@@ -1,7 +1,7 @@
 import { GlobeSimpleIcon, LinkSimpleIcon, PhoneIncomingIcon } from '@phosphor-icons/react'
 import type { EmailContent, Organization, Scenario, VoiceContent, WebContent } from '../api/types.ts'
-import { BrandBadge, BrandBand } from './brand/Brand.tsx'
-import { brandPalette, brandStyle } from './brand/palette.ts'
+import { BrandBadge, BrandBand, SenderAvatar } from './brand/Brand.tsx'
+import { brandPalette, simStyle } from './brand/palette.ts'
 import { Highlighted } from './Highlighted.tsx'
 import { AUDIO_FAILED_MESSAGE } from './labels.ts'
 import { safeMediaUrl } from './media.ts'
@@ -22,8 +22,10 @@ type Props = {
  * Each view has two layers. PhishAI's chrome (the card, the mail app header with the
  * subject and sender, the "Link goes to" line, the browser bar, the call screen) follows
  * docs/design-rules.md and the theme. Inside it, the .sim surface is the message as the
- * company would send it: its logo band, its button, its sign in card, light in both
- * themes (brand/Brand.tsx, styles/index.css). Both layers are built only from the
+ * company would send it: its logo band, its button, its sign in card, the same in both
+ * themes, light or (for a few sign in pages) dark (brand/Brand.tsx, brand/presentation.ts,
+ * styles/index.css). The mail app's sender picture is a neutral initial for every email,
+ * as for any sender a mail app has not verified; only the message carries the logo. Both layers are built only from the
  * structured fields the API returns, all rendered as text; nothing can be clicked, typed
  * or submitted, and red flag marks work the same on either layer. Phishing and
  * legitimate scenarios about one company use the same layout and colours, so only their
@@ -44,7 +46,7 @@ function EmailView({ content, organization, evidence }: EmailProps) {
           <Highlighted text={content.subject} evidence={evidence} />
         </h3>
         <div className="flex min-w-0 items-center gap-3">
-          <BrandBadge organization={organization} size="md" />
+          <SenderAvatar name={content.fromName} />
           <p className="flex min-w-0 flex-col">
             <span className="title-4 break-words">
               <Highlighted text={content.fromName} evidence={evidence} />
@@ -55,7 +57,7 @@ function EmailView({ content, organization, evidence }: EmailProps) {
           </p>
         </div>
       </header>
-      <div className="sim bg-sim-canvas px-2 py-4 sm:px-6 sm:py-8" data-sim="email" style={brandStyle(brandPalette(organization))}>
+      <div className="sim bg-sim-canvas px-2 py-4 sm:px-6 sm:py-8" data-sim="email" data-page="light" style={simStyle(brandPalette(organization))}>
         <div className="mx-auto flex max-w-xl flex-col gap-4">
           <div className="overflow-hidden rounded-lg bg-sim-paper">
             <BrandBand organization={organization} />
@@ -102,13 +104,16 @@ function VoiceView({ content, organization, evidence, audioUrl, onAudioError, au
   const audio = safeMediaUrl(source)
   return (
     <article aria-label={`Incoming call from ${content.callerId}`} className={frame} data-ui>
-      {/* The phone's incoming call screen, with the company's picture as a caller ID app shows it. */}
+      {/*
+       * The phone's incoming call screen, with the company's picture as a caller ID app
+       * shows it: a spoofed number gets the same picture, which is the lesson of a call.
+       */}
       <header className="flex flex-col items-center gap-4 bg-surface-2 px-4 py-8 text-center sm:px-6">
         <p className="flex items-center gap-2 caption-1 text-ink-muted">
           <PhoneIncomingIcon aria-hidden size={16} weight="bold" className="text-accent-ink" />
           Incoming call
         </p>
-        <BrandBadge organization={organization} size="lg" label={organization.name} />
+        <BrandBadge organization={organization} kind="caller" label={organization.name} />
         <div className="flex min-w-0 max-w-full flex-col gap-1">
           <h3 className="heading-5 break-words">
             <Highlighted text={content.callerId} evidence={evidence} />
@@ -156,12 +161,13 @@ function VoiceView({ content, organization, evidence, audioUrl, onAudioError, au
 type WebProps = { content: WebContent; organization: Organization; evidence: readonly string[] }
 
 function WebView({ content, organization, evidence }: WebProps) {
+  const palette = brandPalette(organization)
   return (
     <article aria-label={`Website: ${content.pageTitle}`} className={frame} data-ui>
       {/* The browser: a tab with the site's icon and name, then the address bar. */}
       <div className="flex flex-col gap-2 bg-surface-2 px-3 py-3">
         <p className="flex max-w-full items-center gap-2 self-start rounded-lg bg-surface px-3 py-2 caption-1">
-          <BrandBadge organization={organization} size="sm" />
+          <BrandBadge organization={organization} kind="tab" />
           <span className="sr-only">Tab: </span>
           <span className="min-w-0 break-words">
             <Highlighted text={content.brandName} evidence={evidence} />
@@ -175,8 +181,8 @@ function WebView({ content, organization, evidence }: WebProps) {
           </span>
         </p>
       </div>
-      <div className="sim bg-sim-canvas" data-sim="web" style={brandStyle(brandPalette(organization))}>
-        <BrandBand organization={organization} />
+      <div className="sim bg-sim-canvas" data-sim="web" data-page={palette.page} style={simStyle(palette)}>
+        <BrandBand organization={organization} surface={palette.page} />
         <div className="flex flex-col items-center gap-6 px-4 py-8 sm:py-12">
           <div className="flex w-full max-w-sm flex-col gap-6 rounded-xl border border-sim-line bg-sim-paper p-6 sm:p-8">
             <div className="flex flex-col gap-2">

@@ -76,9 +76,18 @@ describe('hero example', () => {
     )
     expect(within(figure).getByRole('heading', { name: `${String(heroFlags.length)} red flags found` })).toBeInTheDocument()
     expect(within(figure).getByText(heroSummary)).toBeInTheDocument()
-    // Branded like Microsoft's own mail, with its name as the wordmark.
-    expect(within(email).getByText('Microsoft', { selector: '.sim-wordmark' })).toBeInTheDocument()
+    // Branded like Microsoft's own mail inside the message, with its name as the wordmark,
+    // and its blue button.
+    const message = email.querySelector('[data-sim="email"]')
+    if (!(message instanceof HTMLElement)) throw new Error('The hero email has no simulated message.')
+    expect(within(message).getByText('Microsoft', { selector: '[data-wordmark]' })).toBeInTheDocument()
+    expect(message.style.getPropertyValue('--button-fill')).toBe('#0067B8')
     expect(email.querySelector('svg[data-logo]')).toBeNull()
+    // The sender picture is the neutral initial of an unverified sender, never the brand:
+    // a mail app would not show Microsoft's logo beside a lookalike address.
+    const avatar = email.querySelector('header [data-sender-avatar]')
+    expect(avatar).toHaveTextContent(/^M$/)
+    expect(avatar).toHaveClass('bg-surface-3')
     // Scenario links are text: nothing in the example can be opened.
     expect(within(figure).queryAllByRole('link')).toEqual([])
     expect(figure.querySelector('a[href]')).toBeNull()

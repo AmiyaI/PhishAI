@@ -195,6 +195,7 @@ function ChannelPanel({
       {result ? (
         <ResultPanel
           result={result}
+          channel={scenario.type}
           nextLabel={progress.index >= total - 1 ? 'See your score' : 'Next scenario'}
           onNext={() => {
             grade.reset()

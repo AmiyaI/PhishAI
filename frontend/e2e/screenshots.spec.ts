@@ -98,7 +98,7 @@ test('signed in pages', async ({ page }, testInfo) => {
   await capture(page, 'train', project)
 
   await page.goto('/app/analyze')
-  await page.getByLabel('Message or link').fill('Your payroll account is locked. Sign in at https://login.contoso-payroll.example.help today only.')
+  await page.getByLabel('Message or link').fill('Your payroll account is locked. Sign in at https://adp-payroll-session.test today only.')
   await page.getByRole('button', { name: 'Check it' }).click()
   await expect(page.getByRole('region', { name: 'Likely phishing' })).toBeVisible()
   await capture(page, 'analyze', project)
@@ -106,6 +106,16 @@ test('signed in pages', async ({ page }, testInfo) => {
   await page.goto('/app/progress')
   await expect(page.getByRole('region', { name: 'Totals' })).toBeVisible()
   await capture(page, 'progress', project)
+})
+
+test('error page', async ({ page }, testInfo) => {
+  await signIn(page)
+  await mockApi(page)
+  // A page whose chunk is gone after a deploy shows the branded error page.
+  await page.route(/\/assets\/TrainPage-[\w-]+\.js$/, (route) => route.abort('failed'))
+  await page.goto('/app/train')
+  await expect(page.getByRole('heading', { level: 1, name: 'This page did not load properly' })).toBeVisible()
+  await capture(page, 'page-error', testInfo.project.name)
 })
 
 test('daily limit', async ({ page }, testInfo) => {

@@ -274,7 +274,13 @@ export function TrainPage() {
             </div>
           )}
           {round.result ? (
-            <ResultPanel result={round.result} submitted={round.submitted} nextLabel="Next scenario" onNext={start} />
+            <ResultPanel
+              result={round.result}
+              channel={round.scenario.type}
+              submitted={round.submitted}
+              nextLabel="Next scenario"
+              onNext={start}
+            />
           ) : (
             <>
               {grade.isError && <ErrorMessage error={describeError(grade.error, GRADE_ERRORS)} />}

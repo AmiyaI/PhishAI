@@ -33,3 +33,13 @@ export const ANALYSIS_KIND_LABELS: Record<AnalysisKind, string> = {
 
 /** Shown in place of a call recording that failed to load; the transcript stays on screen. */
 export const AUDIO_FAILED_MESSAGE = 'The recording did not load. Every word of the call is in the transcript below.'
+
+/**
+ * A lesson that holds for every scenario in a channel, phishing or legitimate, shown with
+ * each result. The call screen shows the company's picture, as caller ID apps do for a
+ * spoofed number too, so the result says what that picture is worth.
+ */
+export const CHANNEL_NOTES: Partial<Record<ScenarioType, string>> = {
+  voice:
+    'Caller ID proves nothing. The name, number and picture on a call screen are whatever the caller sets, so a scam call can look exactly like the company. When in doubt, hang up and call the number on the company’s website or your card.',
+}

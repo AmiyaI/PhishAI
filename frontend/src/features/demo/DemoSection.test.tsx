@@ -69,7 +69,7 @@ describe('public demo', () => {
     expect(await within(demo).findByRole('heading', { name: 'Correct' })).toHaveFocus()
     expect(within(demo).getByText(phishingResult.explanation)).toBeInTheDocument()
     const marks = [...demo.querySelectorAll('mark')].map((mark) => mark.textContent)
-    expect(marks).toEqual(['northwind-bank-secure.example', 'within 24 hours or your account will be suspended'])
+    expect(marks).toEqual(['chase-secure-signin.test', 'within 24 hours or your account will be suspended'])
     expect(within(demo).queryByRole('button', { name: 'Phishing' })).toBeNull()
 
     await userEvent.click(within(demo).getByRole('button', { name: 'Next scenario' }))
@@ -143,7 +143,7 @@ describe('public demo', () => {
 
     await userEvent.keyboard('{End}')
     expect(within(demo).getByRole('tab', { name: 'Website' })).toHaveFocus()
-    expect(await within(demo).findByRole('article', { name: 'Website: Contoso Payroll sign in' })).toBeInTheDocument()
+    expect(await within(demo).findByRole('article', { name: 'Website: ADP sign in' })).toBeInTheDocument()
 
     await userEvent.keyboard('{Home}')
     expect(within(demo).getByText('Scenario 2 of 5')).toBeInTheDocument()

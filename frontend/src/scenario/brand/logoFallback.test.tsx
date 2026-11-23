@@ -35,12 +35,12 @@ describe('a logo that cannot be drawn', () => {
     const { container } = render(
       <>
         <BrandBand organization={byId('paypal')} />
-        <BrandBadge organization={byId('paypal')} size="lg" label="PayPal" />
+        <BrandBadge organization={byId('paypal')} kind="caller" label="PayPal" />
       </>,
     )
     expect(container.querySelector('svg[data-logo]')).toBeNull()
-    expect(screen.getByText('PayPal', { selector: '.sim-wordmark' })).toBeVisible()
-    expect(screen.getByRole('img', { name: 'PayPal' })).toBeInTheDocument()
+    expect(screen.getByText('PayPal', { selector: '[data-wordmark]' })).toBeVisible()
+    expect(screen.getByRole('img', { name: 'PayPal' })).toHaveAttribute('data-neutral')
   })
 
   it.each([
@@ -55,7 +55,7 @@ describe('a logo that cannot be drawn', () => {
     const { BrandBand } = await brand()
     const { container } = render(<BrandBand organization={byId('paypal')} />)
     expect(container.querySelector('svg[data-logo]')).toBeNull()
-    expect(screen.getByText('PayPal', { selector: '.sim-wordmark' })).toBeVisible()
+    expect(screen.getByText('PayPal', { selector: '[data-wordmark]' })).toBeVisible()
   })
 
   it('falls back to the name when the logo chunk fails to load', async () => {
@@ -72,6 +72,6 @@ describe('a logo that cannot be drawn', () => {
       expect(container.querySelector('svg[data-logo]')).toBeNull()
     })
     // FedEx's logo is a wordmark that stands alone, so its name was for assistive technology only.
-    expect(screen.getByText('FedEx', { selector: '.sim-wordmark' })).toBeVisible()
+    expect(screen.getByText('FedEx', { selector: '[data-wordmark]' })).toBeVisible()
   })
 })
