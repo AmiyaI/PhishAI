@@ -182,7 +182,8 @@ story, the date, the names and numbers, and for phishing the attacker's exact
 hosts. The model only writes the message (`backend/src/phishai/domain/generation.py`).
 
 - **Real companies.** Scenarios are about well known companies (PayPal, Chase,
-  USPS and about fifty more, `organizations.py`) and will show their logos.
+  USPS and about fifty more, `organizations.py`) and look like their
+  messages (Branded scenarios, below).
   Real phishing imitates the brands people actually use, so training on them
   is what transfers; an invented brand teaches nothing about the domains a
   learner will really see. The owner chose this deliberately.
@@ -242,7 +243,8 @@ loads, so a broken pool fails the tests and the function's start).
   organization id (`"organization": {"id": "paypal"}`); the name, true
   domains, logo slug and colour come from `organizations.py`. Loading
   resolves the reference into the same `organization` (id and slug) a
-  generated scenario stores, so both can show the company's logo.
+  generated scenario stores, and both are returned with the company's
+  logo and colour (Branded scenarios, below).
 - **The same rules.** The content safety checks (the one host parser, http(s)
   only, documentation IP addresses, fictional phone numbers, no hidden
   characters or spelled out domains), the identity field naming the company
@@ -264,6 +266,43 @@ loads, so a broken pool fails the tests and the function's start).
   voice or engine changes without them being rendered again. The single page
   app rewrite (`infra/hosting.tf`) serves them, and every other static file
   type the site ships, as files.
+
+## Branded scenarios
+
+A message from a real company without its logo is an instant tell, so
+scenarios are drawn like the company's own messages.
+
+- **Contract.** Every scenario the API returns (demo and generated, every
+  channel) carries `organization`: `id`, `name`, `logo` (a Simple Icons slug,
+  or null) and `color` (`#RRGGBB`). The view resolves it from
+  `organizations.py` by id and from nothing else, so a phishing scenario
+  impersonating a company and a legitimate one from it carry the same object
+  and the answer does not leak (`tests/unit/test_organization_view.py`).
+  Scenarios stored before organizations are graded but never shown again.
+- **Logos.** The site bundles the icons it needs from the `simple-icons`
+  package (CC0-1.0), pinned to the version `organizations.py` names, and
+  draws each as an SVG element from its path data, in a chunk of its own
+  loaded the first time a scenario needs a logo. Nothing is fetched from
+  elsewhere and no markup is injected. Microsoft, Amazon and LinkedIn have
+  no icon there and are never redrawn: a null logo is shown as the company's
+  name, set as a wordmark in its colour. The site's tests read
+  `backend/tests/fixtures/organizations.json` (kept equal to
+  `organizations.py` by a backend test) and fail when a slug has no icon in
+  the installed package or the icon map drifts from the list.
+- **Contrast.** One rule, not per brand. A logo sits on white in its colour
+  where that reads (3:1 for an icon, 4.5:1 for a wordmark) and otherwise on a
+  fill of its colour; text on any brand fill is white where white reaches
+  4.5:1 and black otherwise. The simulated message has its own light
+  surface in both themes, so a brand colour never sits on a theme surface;
+  `frontend/scripts/brand-contrast.test.ts` checks every company in both
+  themes.
+- **Boundary.** PhishAI's chrome (the card, the mail app header, the browser
+  bar, the call screen) follows `docs/design-rules.md`. Inside it, the
+  simulated message (`.sim` in `frontend/src/styles/index.css`) follows the
+  company's look, the way a screenshot inside a product page does. It is
+  built only from the structured fields the API returns, all rendered as
+  text: links stay non-clickable, forms inert, and red flag marks are drawn
+  over it in PhishAI's colours.
 
 ## Data model
 

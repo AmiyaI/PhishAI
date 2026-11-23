@@ -30,7 +30,9 @@ Run `pnpm exec playwright install chromium` once before the end to end tests.
 
 `SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts` refreshes the
 review screenshots in `docs/screenshots/` for every page in both themes at
-390px and 1280px.
+390px and 1280px, and in `docs/screenshots/<look>/brands/` one shot of every
+shipped demo scenario plus the stress cases in `e2e/brands.ts` (very light and
+black brand colours, wordmark companies).
 
 ## Toolchain notes
 
@@ -127,6 +129,18 @@ e2e/            Playwright specs and API mocks
   over https, and web scenarios show a picture of a form with no inputs.
 - **Accounts are optional at build time.** Amplify is only downloaded when
   Cognito is configured, and the API client sends the Cognito access token.
+- **Scenarios look like the company.** Each scenario's `organization` gives
+  its logo and colour (`src/scenario/brand/`). Logos are Simple Icons path
+  data (`simple-icons`, CC0-1.0, exact version pinned to the one
+  `backend/src/phishai/domain/organizations.py` names), imported by name into
+  a chunk that loads on first use, and drawn as SVG elements; a company with
+  no icon is shown by its name as a wordmark. Simple Icons asks its users to
+  read its disclaimer (`node_modules/simple-icons/DISCLAIMER.md`): the logos
+  stay their owners' trademarks, which the footer and the terms say.
+  `scripts/brand-logos.test.ts` fails on drift from the backend's list or the
+  installed package, and `scripts/brand-contrast.test.ts` checks every
+  company's colours against WCAG AA in both themes. After a simple-icons
+  upgrade, run `UPDATE_LOGO_SHAPES=1 pnpm exec vitest run scripts/brand-logos.test.ts`.
 - **Design rules are tested.** `scripts/design-rules.test.ts` fails on off
   scale spacing, loose font sizes, gradients, one sided borders, color
   literals, other icon sets and default motion curves.

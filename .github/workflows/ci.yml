@@ -94,7 +94,10 @@ jobs:
           failed=false
           # component|marker file|own folder|other path prefixes that trigger it
           # (the frontend's tests read the demo pool and the sample generated
-          # scenarios the backend ships, to check every red flag highlights)
+          # scenarios the backend ships, to check every red flag highlights,
+          # and backend/tests/fixtures/organizations.json, the companies with
+          # their logo slugs and colours, to check the bundled logos and
+          # contrast; a backend test keeps that file equal to organizations.py)
           while IFS='|' read -r name marker own prefixes; do
             present=false
             [ -f "$marker" ] && present=true
