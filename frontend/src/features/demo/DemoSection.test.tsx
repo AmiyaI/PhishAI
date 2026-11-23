@@ -4,7 +4,7 @@ import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it } from 'vitest'
 import type { AttemptResult } from '../../api/types.ts'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
-import { API_URL, demoScenarios, legitimateResult, missedResult, phishingResult } from '../../test/fixtures.ts'
+import { API_URL, SHIPPED_DEMO_AUDIO_URL, callScenario, demoScenarios, legitimateResult, missedResult, phishingResult } from '../../test/fixtures.ts'
 import { renderApp } from '../../test/render.tsx'
 import { deferred } from '../../test/deferred.ts'
 import { gatewayError, problem, server } from '../../test/server.ts'
@@ -19,6 +19,19 @@ async function answer(demo: HTMLElement, verdict: 'Phishing' | 'Legitimate') {
 }
 
 describe('public demo', () => {
+  it('shows the audio player for a demo call that ships a recording', async () => {
+    server.use(
+      http.get(`${API_URL}/v1/demo/scenarios`, () =>
+        HttpResponse.json({ scenarios: [callScenario('demo-voice-01', SHIPPED_DEMO_AUDIO_URL)] }),
+      ),
+    )
+    const demo = await openDemo()
+    await userEvent.click(within(demo).getByRole('tab', { name: 'Phone call' }))
+    const call = await within(demo).findByRole('article', { name: /^Incoming call from/ })
+    expect(call.querySelector('audio')?.getAttribute('src')).toBe(SHIPPED_DEMO_AUDIO_URL)
+    expect(within(call).getByText('Transcript')).toBeInTheDocument()
+  })
+
   it('grades an email and highlights the red flags with their evidence', async () => {
     const demo = await openDemo()
     expect(await within(demo).findByRole('article', { name: 'Email: Unusual sign in attempt blocked' })).toBeInTheDocument()

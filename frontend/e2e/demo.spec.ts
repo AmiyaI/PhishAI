@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
-import { expectAccessible, expectNoHorizontalOverflow, mockApi } from './support.ts'
+import { callScenario, SHIPPED_DEMO_AUDIO_URL } from '../src/test/fixtures.ts'
+import { E2E_API_URL } from './env.ts'
+import { expectAccessible, expectNoHorizontalOverflow, json, mockApi } from './support.ts'
 
 const CHANNELS = [
   { tab: 'Email', article: /^Email:/, plural: 'emails' },
@@ -74,13 +76,27 @@ test('demo keeps the sender visible and highlighted after answering', async ({ p
   expect(uncovered).toBe(true)
 })
 
-test('demo calls show the transcript (the demo pool ships no audio)', async ({ page }) => {
+test('demo calls show the transcript', async ({ page }) => {
   await page.goto('/#demo')
   const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
   await demo.getByRole('tab', { name: 'Phone call' }).click()
   const call = demo.getByRole('article', { name: /^Incoming call from/ })
   await expect(call.getByText('Transcript')).toBeVisible()
-  await expect(call.locator('audio')).toHaveCount(0)
+})
+
+test('a demo call with a same-origin recording shows a player that loads a real MP3', async ({ page }) => {
+  await page.route(`${E2E_API_URL}/v1/demo/scenarios?type=voice`, (route) =>
+    json(route, { scenarios: [callScenario('demo-voice-01', SHIPPED_DEMO_AUDIO_URL)] }),
+  )
+  await page.goto('/#demo')
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
+  await demo.getByRole('tab', { name: 'Phone call' }).click()
+  const player = demo.getByRole('article', { name: /^Incoming call from/ }).locator('audio')
+  await expect(player).toHaveAttribute('src', SHIPPED_DEMO_AUDIO_URL)
+  const response = await page.request.get(SHIPPED_DEMO_AUDIO_URL)
+  expect(response.status()).toBe(200)
+  expect(response.headers()['content-type']).toMatch(/audio\/(mpeg|mp3)/)
+  expect((await response.body()).length).toBeGreaterThan(10_000)
 })
 
 test('demo state is accessible after answering', async ({ page }) => {

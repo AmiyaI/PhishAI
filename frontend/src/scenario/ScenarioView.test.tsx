@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Scenario } from '../api/types.ts'
-import { SHIPPED_AUDIO_URL, callScenario, emailScenario, voiceScenario, webScenario } from '../test/fixtures.ts'
+import { SHIPPED_AUDIO_URL, SHIPPED_DEMO_AUDIO_URL, callScenario, emailScenario, voiceScenario, webScenario } from '../test/fixtures.ts'
 import { ScenarioView } from './ScenarioView.tsx'
 
 function renderScenario(scenario: Scenario, evidence: string[] = []) {
@@ -31,6 +31,12 @@ describe('ScenarioView', () => {
   it('plays audio that ships with the scenario', () => {
     const { container } = renderScenario(callScenario('demo-voice-0009', SHIPPED_AUDIO_URL))
     expect(container.querySelector('audio')?.getAttribute('src')).toBe(SHIPPED_AUDIO_URL)
+  })
+
+  it('plays a recording served from this site, as the demo pool ships them', () => {
+    const { container } = renderScenario(callScenario('demo-voice-01', SHIPPED_DEMO_AUDIO_URL))
+    expect(container.querySelector('audio')?.getAttribute('src')).toBe(SHIPPED_DEMO_AUDIO_URL)
+    expect(screen.queryByText('Audio is not available for this call.')).toBeNull()
   })
 
   it('plays audio fetched separately for a generated call', () => {
