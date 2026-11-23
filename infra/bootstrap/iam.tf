@@ -148,12 +148,17 @@ locals {
 
   # AWS evaluates only the aud and sub claims of a GitHub token, so the
   # repository's subject claim template (set once by the owner, see
-  # README.md) puts the repository id and the calling workflow into sub.
+  # README.md) puts the repository id and the running workflow into sub.
   # Both roles then require the deploy workflow as committed on the deploy
   # branch, whatever the environment's branch rules say.
-  github_subject_claim_keys = ["repo", "repository_id", "context", "job_workflow_ref"]
+  # The workflow is identified by workflow_ref, which GitHub defines for
+  # every job as "The ref path to the workflow" (owner/repo/<path>@<ref>).
+  # Not job_workflow_ref: GitHub documents it only "For jobs using a reusable
+  # workflow", and deploy.yml runs its jobs itself.
+  # https://docs.github.com/en/actions/reference/security/oidc
+  github_subject_claim_keys = ["repo", "repository_id", "context", "workflow_ref"]
   github_subject_prefix     = "repo:${var.github_repository}:repository_id:${var.github_repository_id}"
-  github_workflow_ref       = "job_workflow_ref:${var.github_repository}/${var.github_deploy_workflow}@refs/heads/${var.github_deploy_branch}"
+  github_workflow_ref       = "workflow_ref:${var.github_repository}/${var.github_deploy_workflow}@refs/heads/${var.github_deploy_branch}"
   github_trust = {
     plan  = "${local.github_subject_prefix}:ref:refs/heads/${var.github_deploy_branch}:${local.github_workflow_ref}"
     apply = "${local.github_subject_prefix}:environment:${var.github_environment}:${local.github_workflow_ref}"

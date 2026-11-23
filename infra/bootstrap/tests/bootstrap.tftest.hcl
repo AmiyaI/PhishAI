@@ -93,13 +93,16 @@ run "deploy_roles_trust_only_this_repository" {
   # AWS cannot evaluate GitHub's other claims, so the repository's subject
   # claim template carries them (output github_oidc_subject_claim_keys): the
   # repository id survives a rename or a re-created repository of the same
-  # name, and job_workflow_ref pins the deploy workflow on main, so neither
-  # role depends on a GitHub setting alone.
+  # name, and workflow_ref pins the deploy workflow file on main, so neither
+  # role depends on a GitHub setting alone. GitHub documents job_workflow_ref
+  # only for jobs that call a reusable workflow; deploy.yml runs its jobs
+  # itself, and workflow_ref ("The ref path to the workflow") is the claim
+  # every job has.
   assert {
     condition = one(jsondecode(aws_iam_role.plan.assume_role_policy).Statement).Condition == {
       StringEquals = {
         "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-        "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:repository_id:123456789:ref:refs/heads/main:job_workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/main"
+        "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:repository_id:123456789:ref:refs/heads/main:workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/main"
       }
     }
     error_message = "The plan role must be assumable only by the deploy workflow on main of this repository (by name and id)."
@@ -109,14 +112,14 @@ run "deploy_roles_trust_only_this_repository" {
     condition = one(jsondecode(aws_iam_role.apply.assume_role_policy).Statement).Condition == {
       StringEquals = {
         "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-        "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:repository_id:123456789:environment:production:job_workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/main"
+        "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:repository_id:123456789:environment:production:workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/main"
       }
     }
     error_message = "The apply role must be assumable only by the deploy workflow on main, in the production environment of this repository (by name and id)."
   }
 
   assert {
-    condition     = output.github_oidc_subject_claim_keys == ["repo", "repository_id", "context", "job_workflow_ref"]
+    condition     = output.github_oidc_subject_claim_keys == ["repo", "repository_id", "context", "workflow_ref"]
     error_message = "The subject claim template must produce exactly the subjects the trust policies expect."
   }
 }

@@ -68,7 +68,11 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
   stored AWS keys. Both roles trust only `.github/workflows/deploy.yml` as
   committed on `main` of this repository, matched by name and numeric id (the
   repository's OIDC subject claim template carries the id and the workflow,
-  see [Bootstrap](#bootstrap-once-by-the-owner)). The plan role is read-only.
+  see [Bootstrap](#bootstrap-once-by-the-owner)). The workflow is matched on
+  the `workflow_ref` claim, which GitHub defines for every job as
+  ["The ref path to the workflow"](https://docs.github.com/en/actions/reference/security/oidc);
+  `job_workflow_ref` is documented only for jobs that call a reusable
+  workflow, which `deploy.yml` does not. The plan role is read-only.
   The apply role additionally requires the `production` environment, can
   write only resources named for this stack or, for the user pool,
   guardrail (and its guardrail profile), HTTP API, its domain and its
