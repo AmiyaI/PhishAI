@@ -3,18 +3,21 @@ import type { ReactNode } from 'react'
 import { ApiProvider } from '../api/ApiProvider.tsx'
 import { AuthProvider } from '../auth/AuthProvider.tsx'
 import type { AuthService } from '../auth/service.ts'
+import { SiteUrlContext } from '../site/siteUrl.ts'
 import { ThemeProvider } from '../theme/theme.tsx'
 
 type Props = {
   apiUrl: string
+  siteUrl: string
   /** Null when Cognito is not configured. */
   auth: AuthService | null
   queryClient: QueryClient
   children: ReactNode
 }
 
-export function AppProviders({ apiUrl, auth, queryClient, children }: Props) {
+export function AppProviders({ apiUrl, siteUrl, auth, queryClient, children }: Props) {
   return (
+    <SiteUrlContext value={siteUrl}>
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <AuthProvider service={auth}>
@@ -22,5 +25,6 @@ export function AppProviders({ apiUrl, auth, queryClient, children }: Props) {
         </AuthProvider>
       </QueryClientProvider>
     </ThemeProvider>
+    </SiteUrlContext>
   )
 }

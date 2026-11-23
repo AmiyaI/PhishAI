@@ -7,3 +7,6 @@ export const E2E_COGNITO = {
   clientId: 'e2etestclient0000000000000',
   region: 'us-east-1',
 }
+
+/** Host of the presigned audio URLs the e2e API mock returns (src/test/fixtures.ts). */
+export const E2E_AUDIO_ORIGIN = 'https://audio.phishai.test'

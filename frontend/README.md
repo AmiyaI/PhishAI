@@ -35,19 +35,40 @@ review screenshots in `docs/screenshots/` for every page in both themes at
 ## Configuration
 
 Set these in `.env.local` for development, or in the hosting build settings.
-`.env.example` lists them. They are read at build time and validated when the
-app starts; an invalid value shows a configuration error page instead of a
-half working site.
+`.env.example` lists them. They are read at build time and validated twice: a
+production build (`pnpm build`) fails on a missing or invalid value, and the
+running app shows a configuration error page instead of a half working site.
 
 | Variable | Required | Meaning |
 |---|---|---|
 | `VITE_API_URL` | Yes | Base URL of the API, no trailing slash. Must be https unless it points at localhost. |
+| `VITE_SITE_URL` | Yes | Public origin of the site, for example `https://phishai.co`, with no path. Builds the absolute `og:image` and canonical URLs. |
 | `VITE_COGNITO_USER_POOL_ID` | No | Cognito user pool id, for example `us-east-1_AbC123`. |
 | `VITE_COGNITO_CLIENT_ID` | No | App client id. The client must have no secret and allow `USER_SRP_AUTH` and refresh tokens. |
 | `VITE_AWS_REGION` | No | Region of the user pool. Must match the region in the pool id. |
 
 Set all three Cognito values or none. With none, the public demo works fully
 and every sign in entry point says sign in is not available.
+
+## Hosting
+
+Amplify Hosting builds this folder with `../amplify.yml` (monorepo app root
+`frontend`, Node 24, pnpm from `packageManager`). The Amplify app needs
+`AMPLIFY_MONOREPO_APP_ROOT=frontend` and the variables above.
+
+Response headers come from `../customHttp.yml`: HSTS, `nosniff`, a strict
+referrer policy, a Permissions-Policy that turns off unused device APIs, and a
+Content-Security-Policy that allows scripts, styles and fonts from the site
+only, connections to the API and Cognito only, and media from the site and the
+audio bucket. The policy names those origins, so it changes when the API
+domain, the region or the audio bucket does (Terraform outputs `api_url`,
+`region` and `audio_bucket_name`).
+
+There is no inline script: the theme is applied before first paint by
+`public/theme-init.js`. `scripts/hosting.test.ts` fails if `index.html` gains
+an inline script, event handler or style, or if the policy allows
+`'unsafe-inline'` or `'unsafe-eval'` for scripts; `e2e/csp.spec.ts` loads the
+built site under the deployed policy and fails on any violation.
 
 ## How it is put together
 
@@ -60,15 +81,23 @@ src/
   features/     landing, demo, auth, train, analyze, progress, legal, not found
   layout/       header, mobile menu, footer
   scenario/     email, call and web scenario views, red flags, answer buttons
+  site/         site URL and canonical links
   styles/       design tokens and named text styles (Tailwind CSS first config)
   theme/        light and dark themes, system preference, saved choice
-scripts/        API type generation, staleness and design rule tests
+scripts/        API type generation, staleness, design rule and hosting tests
+public/         static files, including the theme bootstrap
 e2e/            Playwright specs and API mocks
 ```
 
 - **Contract first.** `src/api/schema.d.ts` is generated, and a test fails when
   it no longer matches `../api/openapi.yaml`. The client takes its paths,
-  parameters, bodies and responses from those types.
+  parameters, bodies and responses from those types, and scenario views are
+  chosen by the `type` discriminator.
+- **Errors branch on status, then code.** Problem details from the application
+  carry a `code`; API Gateway's own 401, 429 and 5xx bodies do not. A
+  `quota_exceeded` 429 shows when the limit resets, from `Retry-After`; a
+  throttled 429 says to wait a few seconds. `src/api/errorMessage.ts` holds the
+  shared copy and each screen adds its own.
 - **Text stays text.** Scenario and model output is never rendered as HTML.
   Scenario links are shown as text, call audio plays only from this site or
   over https, and web scenarios show a picture of a form with no inputs.

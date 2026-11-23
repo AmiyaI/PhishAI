@@ -5,7 +5,7 @@ import { AppProviders } from '../app/AppProviders.tsx'
 import { createQueryClient } from '../app/queryClient.ts'
 import { routes } from '../app/routes.tsx'
 import type { AuthService } from '../auth/service.ts'
-import { API_URL } from './fixtures.ts'
+import { API_URL, SITE_URL } from './fixtures.ts'
 import { mockMatchMedia } from './media.ts'
 
 type Options = {
@@ -19,7 +19,7 @@ export function renderApp(path: string, { auth = null, state }: Options = {}): R
   mockMatchMedia()
   const router = createMemoryRouter(routes, { initialEntries: [{ pathname: path, state }] })
   const view = render(
-    <AppProviders apiUrl={API_URL} auth={auth} queryClient={createQueryClient({ retry: false })}>
+    <AppProviders apiUrl={API_URL} siteUrl={SITE_URL} auth={auth} queryClient={createQueryClient({ retry: false })}>
       <RouterProvider router={router} />
     </AppProviders>,
   )

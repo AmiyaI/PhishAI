@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
+import { SITE_URL } from '../../test/fixtures.ts'
 import { renderApp } from '../../test/render.tsx'
 import { faq, hero, tagline } from './content.ts'
 
@@ -14,6 +15,12 @@ describe('landing page', () => {
     const primary = within(main).getAllByRole('link', { name: hero.cta })
     expect(primary[0]).toHaveAttribute('href', '/#demo')
     expect(screen.getByText(hero.reassurance)).toBeInTheDocument()
+  })
+
+  it('declares the site root as its canonical URL', async () => {
+    renderApp('/', { auth: createFakeAuth() })
+    await screen.findByRole('heading', { level: 1 })
+    expect(document.head.querySelector('link[rel="canonical"]')).toHaveAttribute('href', `${SITE_URL}/`)
   })
 
   it('has the demo, benefits, how it works, FAQ and a final call to action', async () => {

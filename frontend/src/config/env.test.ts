@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { ConfigError, parseEnv } from './env.ts'
 
+const site = { VITE_SITE_URL: 'https://phishai.example' }
+
 const cognito = {
   VITE_COGNITO_USER_POOL_ID: 'us-east-1_AbC123xyz',
   VITE_COGNITO_CLIENT_ID: '1example23456789abcdefghij',
@@ -9,9 +11,10 @@ const cognito = {
 
 describe('parseEnv', () => {
   it('reads the API URL and the Cognito settings', () => {
-    const config = parseEnv({ VITE_API_URL: 'https://api.example.test', ...cognito })
+    const config = parseEnv({ ...site, VITE_API_URL: 'https://api.example.test', ...cognito })
     expect(config).toEqual({
       apiUrl: 'https://api.example.test',
+      siteUrl: 'https://phishai.example',
       auth: {
         userPoolId: 'us-east-1_AbC123xyz',
         userPoolClientId: '1example23456789abcdefghij',
@@ -21,15 +24,16 @@ describe('parseEnv', () => {
   })
 
   it('removes a trailing slash from the API URL', () => {
-    expect(parseEnv({ VITE_API_URL: 'https://api.example.test/' }).apiUrl).toBe('https://api.example.test')
+    expect(parseEnv({ ...site, VITE_API_URL: 'https://api.example.test/' }).apiUrl).toBe('https://api.example.test')
   })
 
   it('leaves auth disabled when no Cognito value is set', () => {
-    expect(parseEnv({ VITE_API_URL: 'https://api.example.test' }).auth).toBeNull()
+    expect(parseEnv({ ...site, VITE_API_URL: 'https://api.example.test' }).auth).toBeNull()
   })
 
   it('treats blank Cognito values as unset', () => {
     const config = parseEnv({
+      ...site,
       VITE_API_URL: 'https://api.example.test',
       VITE_COGNITO_USER_POOL_ID: ' ',
       VITE_COGNITO_CLIENT_ID: '',
@@ -39,36 +43,61 @@ describe('parseEnv', () => {
   })
 
   it('fails when the API URL is missing', () => {
-    expect(() => parseEnv({ ...cognito })).toThrow(new ConfigError('VITE_API_URL is required.'))
+    expect(() => parseEnv({ ...site, ...cognito })).toThrow(new ConfigError('VITE_API_URL is required.'))
   })
 
   it('fails when the API URL is not an absolute http(s) URL', () => {
-    expect(() => parseEnv({ VITE_API_URL: '/v1' })).toThrow(ConfigError)
-    expect(() => parseEnv({ VITE_API_URL: 'ftp://api.example.test' })).toThrow(ConfigError)
+    expect(() => parseEnv({ ...site, VITE_API_URL: '/v1' })).toThrow(ConfigError)
+    expect(() => parseEnv({ ...site, VITE_API_URL: 'ftp://api.example.test' })).toThrow(ConfigError)
   })
 
   it('requires https for the API outside localhost', () => {
-    expect(() => parseEnv({ VITE_API_URL: 'http://api.example.test' })).toThrow(
+    expect(() => parseEnv({ ...site, VITE_API_URL: 'http://api.example.test' })).toThrow(
       new ConfigError('VITE_API_URL must use https unless it points at localhost.'),
     )
-    expect(parseEnv({ VITE_API_URL: 'http://localhost:3000' }).apiUrl).toBe('http://localhost:3000')
+    expect(parseEnv({ ...site, VITE_API_URL: 'http://localhost:3000' }).apiUrl).toBe('http://localhost:3000')
   })
 
   it('fails when only some Cognito values are set', () => {
     expect(() =>
-      parseEnv({ VITE_API_URL: 'https://api.example.test', VITE_COGNITO_USER_POOL_ID: cognito.VITE_COGNITO_USER_POOL_ID }),
+      parseEnv({ ...site, VITE_API_URL: 'https://api.example.test', VITE_COGNITO_USER_POOL_ID: cognito.VITE_COGNITO_USER_POOL_ID }),
     ).toThrow(new ConfigError('Set all of VITE_COGNITO_USER_POOL_ID, VITE_COGNITO_CLIENT_ID and VITE_AWS_REGION, or none of them. Missing: VITE_COGNITO_CLIENT_ID, VITE_AWS_REGION.'))
   })
 
   it('fails when the region does not match the user pool', () => {
     expect(() =>
-      parseEnv({ VITE_API_URL: 'https://api.example.test', ...cognito, VITE_AWS_REGION: 'eu-west-1' }),
+      parseEnv({ ...site, VITE_API_URL: 'https://api.example.test', ...cognito, VITE_AWS_REGION: 'eu-west-1' }),
     ).toThrow(new ConfigError('VITE_COGNITO_USER_POOL_ID belongs to us-east-1 but VITE_AWS_REGION is eu-west-1.'))
   })
 
   it('fails when the user pool id is malformed', () => {
     expect(() =>
-      parseEnv({ VITE_API_URL: 'https://api.example.test', ...cognito, VITE_COGNITO_USER_POOL_ID: 'not-a-pool' }),
+      parseEnv({ ...site, VITE_API_URL: 'https://api.example.test', ...cognito, VITE_COGNITO_USER_POOL_ID: 'not-a-pool' }),
     ).toThrow(ConfigError)
+  })
+
+  it('requires the site URL', () => {
+    expect(() => parseEnv({ VITE_API_URL: 'https://api.example.test' })).toThrow(new ConfigError('VITE_SITE_URL is required.'))
+  })
+
+  it('reads the site URL as an origin', () => {
+    const env = { VITE_API_URL: 'https://api.example.test' }
+    expect(parseEnv({ ...env, VITE_SITE_URL: 'https://phishai.example/' }).siteUrl).toBe('https://phishai.example')
+    expect(parseEnv({ ...env, VITE_SITE_URL: 'http://localhost:4173' }).siteUrl).toBe('http://localhost:4173')
+  })
+
+  it.each(['https://phishai.example/app', 'https://phishai.example/?a=1', 'https://phishai.example/#top'])(
+    'rejects a site URL with more than an origin: %s',
+    (value) => {
+      expect(() => parseEnv({ VITE_API_URL: 'https://api.example.test', VITE_SITE_URL: value })).toThrow(
+        new ConfigError('VITE_SITE_URL must be an origin only, such as https://phishai.co, with no path.'),
+      )
+    },
+  )
+
+  it('rejects a plain http site URL that is not localhost', () => {
+    expect(() => parseEnv({ VITE_API_URL: 'https://api.example.test', VITE_SITE_URL: 'http://phishai.example' })).toThrow(
+      new ConfigError('VITE_SITE_URL must use https unless it points at localhost.'),
+    )
   })
 })

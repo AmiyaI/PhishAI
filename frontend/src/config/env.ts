@@ -6,12 +6,15 @@ export type AuthConfig = {
 
 export type AppConfig = {
   apiUrl: string
+  /** Public origin of the site, used for canonical and social sharing URLs. */
+  siteUrl: string
   /** Null when Cognito is not configured: the public demo works, sign in does not. */
   auth: AuthConfig | null
 }
 
 export type RawEnv = {
   VITE_API_URL?: string | undefined
+  VITE_SITE_URL?: string | undefined
   VITE_COGNITO_USER_POOL_ID?: string | undefined
   VITE_COGNITO_CLIENT_ID?: string | undefined
   VITE_AWS_REGION?: string | undefined
@@ -30,22 +33,36 @@ function clean(value: string | undefined): string | undefined {
   return trimmed === '' ? undefined : trimmed
 }
 
-function parseApiUrl(raw: string | undefined): string {
+/** An absolute https URL (http only for localhost). */
+function parseHttpUrl(name: string, raw: string | undefined): { value: string; url: URL } {
   const value = clean(raw)
-  if (!value) throw new ConfigError('VITE_API_URL is required.')
+  if (!value) throw new ConfigError(`${name} is required.`)
   let url: URL
   try {
     url = new URL(value)
   } catch {
-    throw new ConfigError('VITE_API_URL must be an absolute URL.')
+    throw new ConfigError(`${name} must be an absolute URL.`)
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    throw new ConfigError('VITE_API_URL must be an http or https URL.')
+    throw new ConfigError(`${name} must be an http or https URL.`)
   }
   if (url.protocol === 'http:' && !LOCAL_HOSTS.has(url.hostname)) {
-    throw new ConfigError('VITE_API_URL must use https unless it points at localhost.')
+    throw new ConfigError(`${name} must use https unless it points at localhost.`)
   }
-  return value.replace(/\/+$/, '')
+  return { value, url }
+}
+
+function parseApiUrl(raw: string | undefined): string {
+  return parseHttpUrl('VITE_API_URL', raw).value.replace(/\/+$/, '')
+}
+
+/** The site's origin: absolute links in index.html and canonical URLs are built from it. */
+function parseSiteUrl(raw: string | undefined): string {
+  const { url } = parseHttpUrl('VITE_SITE_URL', raw)
+  if (url.pathname !== '/' || url.search || url.hash || url.username || url.password) {
+    throw new ConfigError('VITE_SITE_URL must be an origin only, such as https://phishai.co, with no path.')
+  }
+  return url.origin
 }
 
 function parseAuth(env: RawEnv): AuthConfig | null {
@@ -70,5 +87,5 @@ function parseAuth(env: RawEnv): AuthConfig | null {
 
 /** Validates the build time environment. Throws ConfigError rather than guessing. */
 export function parseEnv(env: RawEnv): AppConfig {
-  return { apiUrl: parseApiUrl(env.VITE_API_URL), auth: parseAuth(env) }
+  return { apiUrl: parseApiUrl(env.VITE_API_URL), siteUrl: parseSiteUrl(env.VITE_SITE_URL), auth: parseAuth(env) }
 }

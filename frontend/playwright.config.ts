@@ -6,12 +6,13 @@ const PUBLIC_PORT = 4174
 
 /** Builds the app with the given environment into its own folder and serves it with vite preview. */
 function server(port: number, outDir: string, env: Record<string, string>) {
+  const origin = `http://localhost:${port}`
   return {
     command: `pnpm exec vite build --outDir ${outDir} --emptyOutDir && pnpm exec vite preview --outDir ${outDir} --port ${port} --strictPort`,
-    url: `http://localhost:${port}`,
+    url: origin,
     reuseExistingServer: false,
     timeout: 120_000,
-    env: { VITE_API_URL: E2E_API_URL, ...env },
+    env: { VITE_API_URL: E2E_API_URL, VITE_SITE_URL: origin, ...env },
   }
 }
 

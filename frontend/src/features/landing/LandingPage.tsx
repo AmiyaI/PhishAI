@@ -14,6 +14,7 @@ import {
 import { useId } from 'react'
 import { Link } from 'react-router'
 import { Reveal } from '../../components/Reveal.tsx'
+import { Canonical } from '../../site/Canonical.tsx'
 import { FlagList } from '../../scenario/FlagList.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
 import { DemoSection } from '../demo/DemoSection.tsx'
@@ -182,6 +183,7 @@ export function LandingPage() {
   return (
     <>
       <title>PhishAI · Learn to spot phishing by email, phone and web</title>
+      <Canonical path="/" />
       <Hero />
       <DemoSection />
       <Benefits />

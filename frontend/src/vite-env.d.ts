@@ -5,6 +5,8 @@
 interface ImportMetaEnv {
   /** Base URL of the PhishAI API, for example https://api.example.com. Required. */
   readonly VITE_API_URL?: string
+  /** Public origin of the site, for example https://phishai.co. Required. */
+  readonly VITE_SITE_URL?: string
   /** Cognito settings. Set all three to enable accounts, or none to run the public demo only. */
   readonly VITE_COGNITO_USER_POOL_ID?: string
   readonly VITE_COGNITO_CLIENT_ID?: string

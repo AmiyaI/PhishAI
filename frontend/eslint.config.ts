@@ -48,4 +48,10 @@ export default defineConfig(
     files: ['*.config.ts', 'scripts/**', 'e2e/**'],
     languageOptions: { globals: globals.node },
   },
+  {
+    // Plain scripts served as they are, such as the theme bootstrap; no TypeScript project covers them.
+    files: ['public/**/*.js'],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: { globals: globals.browser, sourceType: 'script' },
+  },
 )

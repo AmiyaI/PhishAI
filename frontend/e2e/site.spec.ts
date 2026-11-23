@@ -15,6 +15,24 @@ test('landing page shows the headline and the primary action in the first screen
   await expectNoHorizontalOverflow(page)
 })
 
+test('sharing and canonical URLs are absolute, from VITE_SITE_URL', async ({ page, baseURL }) => {
+  await page.goto('/')
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', `${baseURL}/brand/og-image.png`)
+  await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', `${baseURL}/brand/og-image.png`)
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `${baseURL}/`)
+  const image = await page.request.get(`${baseURL}/brand/og-image.png`)
+  expect(image.headers()['content-type']).toBe('image/png')
+  await page.goto('/privacy')
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `${baseURL}/privacy`)
+  await expect(page.getByRole('link', { name: 'open an issue on GitHub' })).toHaveAttribute(
+    'href',
+    'https://github.com/AmiyaI/PhishAI/issues',
+  )
+  await page.goto('/a-link-that-does-not-exist')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0)
+})
+
 test('landing page is accessible', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('article', { name: /^Email:/ }).first()).toBeVisible()

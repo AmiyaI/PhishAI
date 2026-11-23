@@ -1,0 +1,44 @@
+# Response headers for the site on Amplify Hosting. Amplify reads this file
+# from the repository root; in a monorepo each app is listed by its appRoot,
+# which must match amplify.yml. frontend/scripts/hosting.test.ts checks the
+# policy, and frontend/e2e/csp.spec.ts loads the built site under it.
+#
+# Content-Security-Policy sources:
+#   connect-src  the API (Terraform output api_url) and the Cognito user pool
+#                endpoint in the stack's region (output region).
+#   media-src    the audio bucket (output audio_bucket_name). The API returns
+#                presigned S3 URLs; boto3 signs us-east-1 URLs on the global
+#                virtual hosted endpoint and the regional one is listed too.
+#   style-src    'self' is enough: fonts are bundled, nothing loads from a CDN.
+# There is no inline script anywhere: the theme bootstrap is /theme-init.js.
+applications:
+  - appRoot: frontend
+    customHeaders:
+      - pattern: '**'
+        headers:
+          - key: Content-Security-Policy
+            value: >-
+              default-src 'self';
+              script-src 'self';
+              style-src 'self';
+              font-src 'self';
+              img-src 'self' data:;
+              media-src 'self' https://phishai-audio-004678516606.s3.amazonaws.com https://phishai-audio-004678516606.s3.us-east-1.amazonaws.com;
+              connect-src https://api.phishai.co https://cognito-idp.us-east-1.amazonaws.com;
+              object-src 'none';
+              frame-ancestors 'none';
+              base-uri 'self';
+              form-action 'self';
+              upgrade-insecure-requests
+          - key: Strict-Transport-Security
+            value: max-age=63072000; includeSubDomains
+          - key: X-Content-Type-Options
+            value: nosniff
+          - key: Referrer-Policy
+            value: strict-origin-when-cross-origin
+          - key: Permissions-Policy
+            value: accelerometer=(), browsing-topics=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()
+          - key: X-Frame-Options
+            value: DENY
+          - key: Cross-Origin-Opener-Policy
+            value: same-origin

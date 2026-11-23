@@ -31,6 +31,7 @@ if (config) {
     <StrictMode>
       <AppProviders
         apiUrl={config.apiUrl}
+        siteUrl={config.siteUrl}
         auth={auth}
         queryClient={createQueryClient()}
       >

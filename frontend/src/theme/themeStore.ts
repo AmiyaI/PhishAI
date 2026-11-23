@@ -2,7 +2,7 @@ import { createContext, use } from 'react'
 
 export type Theme = 'light' | 'dark'
 
-/** Also read by the inline script in index.html, which applies the theme before first paint. */
+/** Also read by public/theme-init.js, which applies the theme before first paint. */
 export const THEME_STORAGE_KEY = 'phishai-theme'
 export const LIGHT_QUERY = '(prefers-color-scheme: light)'
 
