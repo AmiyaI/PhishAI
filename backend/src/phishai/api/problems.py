@@ -23,6 +23,7 @@ class ProblemCode(StrEnum):
     QUOTA_EXCEEDED = "quota_exceeded"
     UPSTREAM_ERROR = "upstream_error"
     INTERNAL_ERROR = "internal_error"
+    SERVICE_UNAVAILABLE = "service_unavailable"
 
 
 STATUS: Mapping[ProblemCode, HTTPStatus] = MappingProxyType(
@@ -35,6 +36,7 @@ STATUS: Mapping[ProblemCode, HTTPStatus] = MappingProxyType(
         ProblemCode.QUOTA_EXCEEDED: HTTPStatus.TOO_MANY_REQUESTS,
         ProblemCode.UPSTREAM_ERROR: HTTPStatus.BAD_GATEWAY,
         ProblemCode.INTERNAL_ERROR: HTTPStatus.INTERNAL_SERVER_ERROR,
+        ProblemCode.SERVICE_UNAVAILABLE: HTTPStatus.SERVICE_UNAVAILABLE,
     }
 )
 

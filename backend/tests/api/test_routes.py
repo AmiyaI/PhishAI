@@ -12,11 +12,14 @@ from typing import Any
 
 import pytest
 from botocore.response import StreamingBody
+from botocore.stub import Stubber
 from mypy_boto3_dynamodb import DynamoDBClient
 
-from phishai.adapters.dynamodb import GLOBAL_PK, TTL_ATTRIBUTE
+from phishai.adapters.dynamodb import GLOBAL_PK, QUOTA_CONFLICT_RETRIES, TTL_ATTRIBUTE
 from phishai.domain.analysis import FLOOR_NOTE
+from phishai.domain.errors import BUSY_RETRY_AFTER_SECONDS
 from phishai.domain.generation import SCENARIO_RETENTION
+from phishai.service import MAX_SAVE_RETRIES
 from tests.api.harness import (
     GLOBAL_MODEL_QUOTA,
     NOW,
@@ -606,6 +609,80 @@ def test_analyze_unusable_model_output_is_502(api: Api) -> None:
     response = _analyze(api)
     assert response.status == 502
     assert response.body["code"] == "upstream_error"
+
+
+# Storage contention that outlasts the retries: 503 service_unavailable with Retry-After.
+
+
+def _contended(reason: str = "TransactionConflict") -> dict[str, Any]:
+    return {
+        "service_error_code": "TransactionCanceledException",
+        "http_status_code": 400,
+        "modeled_fields": {"CancellationReasons": [{"Code": "None"}, {"Code": reason}]},
+    }
+
+
+def _assert_busy(response: Any) -> None:
+    assert response.status == 503
+    assert response.body["code"] == "service_unavailable"
+    assert response.headers["Retry-After"] == str(BUSY_RETRY_AFTER_SECONDS)
+
+
+@pytest.mark.parametrize(
+    "reason", ["TransactionConflict", "ThrottlingError", "ProvisionedThroughputExceeded"]
+)
+@pytest.mark.parametrize(
+    ("operation_id", "body"),
+    [("generateScenario", {"type": "email"}), ("analyzeMessage", {"kind": "url", "content": "x"})],
+)
+def test_contended_quota_counters_are_a_503_and_no_model_call_runs(
+    api: Api, operation_id: str, body: dict[str, str], reason: str
+) -> None:
+    with Stubber(api.dynamodb) as stub:
+        for _ in range(QUOTA_CONFLICT_RETRIES):
+            stub.add_client_error("transact_write_items", **_contended(reason))
+        response = api.call(operation_id, json_body=body)
+        stub.assert_no_pending_responses()
+    _assert_busy(response)
+    assert api.bedrock_calls == []
+
+
+def _stored(api: Api, sk: str) -> dict[str, Any]:
+    item: dict[str, Any] = api.dynamodb.get_item(
+        TableName=TABLE, Key={"pk": {"S": f"USER#{USER}"}, "sk": {"S": sk}}
+    )["Item"]
+    return item
+
+
+def test_contended_audio_quota_is_a_503_and_nothing_is_synthesized(api: Api) -> None:
+    scenario_id = _generate(api)
+    scenario = _stored(api, f"SCENARIO#{scenario_id}")
+    with Stubber(api.dynamodb) as stub:
+        stub.add_response("get_item", {"Item": scenario})
+        for _ in range(QUOTA_CONFLICT_RETRIES):
+            stub.add_client_error("transact_write_items", **_contended())
+        response = api.call("createScenarioAudio", scenarioId=scenario_id)
+        stub.assert_no_pending_responses()
+    _assert_busy(response)
+    api.polly.assert_no_pending_responses()  # no synthesis was queued or made
+
+
+def test_a_profile_that_keeps_changing_is_a_503_and_records_nothing(api: Api) -> None:
+    scenario_id = _generate(api, EMAIL_OUTPUT, "email")
+    scenario = _stored(api, f"SCENARIO#{scenario_id}")
+    with Stubber(api.dynamodb) as stub:
+        stub.add_response("get_item", {"Item": scenario})
+        stub.add_response("get_item", {})  # no attempt recorded yet
+        for _ in range(MAX_SAVE_RETRIES):
+            stub.add_response("get_item", {})  # a fresh profile
+            stub.add_client_error("transact_write_items", **_contended())
+        response = api.call(
+            "submitAttempt", json_body={"verdict": "phishing"}, scenarioId=scenario_id
+        )
+        stub.assert_no_pending_responses()
+    _assert_busy(response)
+    progress = api.call("getProgress")
+    assert progress.body["totalAttempts"] == 0
 
 
 # Failures outside the documented statuses use each operation's default Problem response.

@@ -11,10 +11,10 @@ from phishai.adapters.dynamodb import (
     QUOTA_CONFLICT_RETRIES,
     TTL_ATTRIBUTE,
     DynamoRepository,
-    QuotaConflictError,
     quota_sort_key,
 )
 from phishai.domain.demo import load_demo_pool
+from phishai.domain.errors import BUSY_RETRY_AFTER_SECONDS, ServiceBusyError
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Verdict
 from phishai.domain.profile import LearnerProfile, apply_attempt
@@ -154,8 +154,19 @@ def test_stale_profile_version_is_rejected(repo: DynamoRepository) -> None:
     assert repo.get_attempt(USER_ID, SCENARIO.id) is None
 
 
+# Reasons DynamoDB gives for canceling a transaction that changed nothing and may succeed
+# when retried: another transaction in flight, or throughput while the table scales.
+CONTENTION = ("TransactionConflict", "ThrottlingError", "ProvisionedThroughputExceeded")
+
+
 @pytest.mark.parametrize(
-    "reasons", [("None", "TransactionConflict"), ("TransactionConflict", "None")]
+    "reasons",
+    [
+        ("None", "TransactionConflict"),
+        ("TransactionConflict", "None"),
+        ("ThrottlingError", "None"),
+        ("None", "ProvisionedThroughputExceeded"),
+    ],
 )
 def test_a_concurrent_transaction_on_the_same_items_is_a_retryable_conflict(
     dynamodb: DynamoDBClient, reasons: tuple[str, str]
@@ -232,28 +243,34 @@ def test_quota_fails_closed_when_the_table_is_unreachable(dynamodb: DynamoDBClie
         repo.consume_quota(USER_ID, QuotaKind.MODEL, DAY, LIMITS, EXPIRES)
 
 
-def test_quota_retries_transaction_conflicts_then_counts(dynamodb: DynamoDBClient) -> None:
+def test_quota_retries_contention_then_counts(dynamodb: DynamoDBClient) -> None:
     sleeps: list[float] = []
     repo = DynamoRepository(dynamodb, TABLE, sleep=sleeps.append)
     with Stubber(dynamodb) as stub:
         stub.add_client_error("transact_write_items", **_canceled("None", "TransactionConflict"))
-        stub.add_client_error("transact_write_items", **_canceled("TransactionConflict", "None"))
+        stub.add_client_error("transact_write_items", **_canceled("ThrottlingError", "None"))
+        stub.add_client_error(
+            "transact_write_items", **_canceled("None", "ProvisionedThroughputExceeded")
+        )
         stub.add_response("transact_write_items", {})
         assert repo.consume_quota(USER_ID, QuotaKind.MODEL, DAY, LIMITS, EXPIRES) is None
         stub.assert_no_pending_responses()
-    assert len(sleeps) == 2
+    assert len(sleeps) == 3
     assert all(0 <= s <= 0.2 for s in sleeps)
 
 
-def test_quota_refuses_when_conflicts_persist(dynamodb: DynamoDBClient) -> None:
+@pytest.mark.parametrize("reason", CONTENTION)
+def test_quota_refuses_with_a_retryable_busy_error_when_contention_persists(
+    dynamodb: DynamoDBClient, reason: str
+) -> None:
     repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
     with Stubber(dynamodb) as stub:
         for _ in range(QUOTA_CONFLICT_RETRIES):
-            stub.add_client_error(
-                "transact_write_items", **_canceled("None", "TransactionConflict")
-            )
-        with pytest.raises(QuotaConflictError):
+            stub.add_client_error("transact_write_items", **_canceled("None", reason))
+        with pytest.raises(ServiceBusyError) as raised:
             repo.consume_quota(USER_ID, QuotaKind.MODEL, DAY, LIMITS, EXPIRES)
+        stub.assert_no_pending_responses()
+    assert raised.value.retry_after_seconds == BUSY_RETRY_AFTER_SECONDS
 
 
 @pytest.mark.parametrize(
@@ -261,7 +278,7 @@ def test_quota_refuses_when_conflicts_persist(dynamodb: DynamoDBClient) -> None:
     [
         _canceled("ValidationError", "None"),
         _canceled("None"),
-        {"service_error_code": "ProvisionedThroughputExceededException", "http_status_code": 400},
+        {"service_error_code": "ResourceNotFoundException", "http_status_code": 400},
     ],
     ids=["other-reason", "unexpected-shape", "other-error"],
 )
@@ -273,3 +290,30 @@ def test_quota_propagates_anything_that_is_not_a_refusal(
         stub.add_client_error("transact_write_items", **error)
         with pytest.raises(ClientError):
             repo.consume_quota(USER_ID, QuotaKind.MODEL, DAY, LIMITS, EXPIRES)
+
+
+# The SDK already retried these throttling errors (standard retry mode) before raising.
+THROTTLED = ("ProvisionedThroughputExceededException", "ThrottlingException")
+
+
+@pytest.mark.parametrize("code", THROTTLED)
+def test_quota_throttled_past_the_sdk_retries_is_a_busy_error(
+    dynamodb: DynamoDBClient, code: str
+) -> None:
+    repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
+    with Stubber(dynamodb) as stub:
+        stub.add_client_error("transact_write_items", service_error_code=code, http_status_code=400)
+        with pytest.raises(ServiceBusyError):
+            repo.consume_quota(USER_ID, QuotaKind.MODEL, DAY, LIMITS, EXPIRES)
+
+
+@pytest.mark.parametrize("code", THROTTLED)
+def test_attempt_throttled_past_the_sdk_retries_is_a_busy_error(
+    dynamodb: DynamoDBClient, code: str
+) -> None:
+    repo = DynamoRepository(dynamodb, TABLE)
+    profile = apply_attempt(LearnerProfile(), SCENARIO, correct=True, attempted_at=NOW)
+    with Stubber(dynamodb) as stub:
+        stub.add_client_error("transact_write_items", service_error_code=code, http_status_code=400)
+        with pytest.raises(ServiceBusyError):
+            repo.save_attempt(USER_ID, _attempt(), profile, expected_version=0)

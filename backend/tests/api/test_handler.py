@@ -41,6 +41,20 @@ def test_log_level_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -
         logger.setLevel(previous)
 
 
+def test_custom_log_keys_never_leak_into_the_next_invocation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The logger is module global and survives warm starts; clear_state resets its keys."""
+    handler = _import_handler(monkeypatch, VALID)
+    logger.append_keys(left_over="from an earlier request")
+    try:
+        event = http_event("GET", "/v1/demo/scenarios", query={"type": "web"})
+        handler.lambda_handler(event, FakeLambdaContext())
+        assert "left_over" not in logger.get_current_keys()
+    finally:
+        logger.remove_keys(["left_over"])
+
+
 def test_missing_configuration_fails_at_cold_start(monkeypatch: pytest.MonkeyPatch) -> None:
     env = {k: v for k, v in VALID.items() if k != "GUARDRAIL_ID"}
     with pytest.raises(ConfigurationError, match="GUARDRAIL_ID"):

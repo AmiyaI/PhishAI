@@ -40,12 +40,15 @@ SCHEMAS = spec()["components"]["schemas"]
 LAMBDA_STATUSES = {
     "listDemoScenarios": {200, 400},
     "submitDemoAttempt": {200, 400, 404},
-    "generateScenario": {201, 400, 401, 422, 429, 502},
-    "submitAttempt": {200, 400, 401, 404},
-    "createScenarioAudio": {200, 401, 404, 409, 429, 502},
+    "generateScenario": {201, 400, 401, 422, 429, 502, 503},
+    "submitAttempt": {200, 400, 401, 404, 503},
+    "createScenarioAudio": {200, 401, 404, 409, 429, 502, 503},
     "getProgress": {200, 401},
-    "analyzeMessage": {200, 400, 401, 422, 429, 502},
+    "analyzeMessage": {200, 400, 401, 422, 429, 502, 503},
 }
+# The operations that write to the table. Contention that outlasts the retries is a 503
+# service_unavailable with Retry-After on each of them.
+WRITING_OPERATIONS = {"generateScenario", "submitAttempt", "createScenarioAudio", "analyzeMessage"}
 # Answered by API Gateway before the Lambda runs: stage throttling on every route, and
 # the JWT authorizer on every route except the public demo.
 PUBLIC = {"listDemoScenarios", "submitDemoAttempt"}
@@ -120,19 +123,23 @@ def test_backend_requires_a_non_whitespace_character_in_analyzer_content() -> No
     assert not re.search(ANALYSIS_CONTENT_PATTERN, " \t\n")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "api/openapi.yaml 1.1.0 writes the analyzer content pattern as '\\\\S' in YAML single "
-        "quotes, which keep both backslashes: the pattern is a literal backslash followed by "
-        "S, not 'a non whitespace character'. The backend implements the intended \\S. When "
-        "the contract is corrected this test passes and the marker must be removed."
-    ),
-)
 def test_contract_content_pattern_means_a_non_whitespace_character() -> None:
     request = spec()["paths"]["/v1/analyses"]["post"]["requestBody"]["content"]
     pattern = request["application/json"]["schema"]["properties"]["content"]["pattern"]
     assert pattern == ANALYSIS_CONTENT_PATTERN
+
+
+def test_writing_operations_document_service_unavailable_with_retry_after() -> None:
+    assert {op for op, statuses in LAMBDA_STATUSES.items() if 503 in statuses} == (
+        WRITING_OPERATIONS
+    )
+    for operation_id in WRITING_OPERATIONS:
+        method, path = operations()[operation_id]
+        response = spec()["paths"][path][method.lower()]["responses"]["503"]
+        assert response == {"$ref": "#/components/responses/ServiceUnavailable"}
+    unavailable = spec()["components"]["responses"]["ServiceUnavailable"]
+    assert unavailable["headers"]["Retry-After"]["schema"] == {"type": "integer", "minimum": 1}
+    assert STATUS[ProblemCode.SERVICE_UNAVAILABLE] == 503
 
 
 def test_limits_match_the_contract() -> None:
@@ -206,5 +213,14 @@ def test_the_validator_rejects_responses_that_break_the_contract() -> None:
         validate_response(
             "generateScenario", 429, "application/problem+json", quota, {"Retry-After": "0"}
         )
+    busy = {
+        "type": "urn:phishai:problem:service_unavailable",
+        "title": "Service Unavailable",
+        "status": 503,
+        "code": "service_unavailable",
+    }
+    with pytest.raises(AssertionError, match="Retry-After"):
+        validate_response("submitAttempt", 503, "application/problem+json", busy)
+    validate_response("submitAttempt", 503, "application/problem+json", busy, {"Retry-After": "2"})
     with pytest.raises(AssertionError, match="not documented"):
         validate_response("getProgress", 200, "text/plain", {})

@@ -45,11 +45,16 @@ UPSTREAM_CONFIG = Config(
 AWS_CONFIG = Config(
     retries={"mode": "standard", "total_max_attempts": 3}, connect_timeout=2, read_timeout=5
 )
+# Presigned audio URLs must use the bucket's regional virtual hosted origin
+# (https://<bucket>.s3.<region>.amazonaws.com), the one origin the site's media-src allows
+# (Terraform output audio_media_origins, infra/function-contract.json). Without these two
+# settings boto3 presigns for the global s3.amazonaws.com endpoint.
 S3_CONFIG = Config(
     retries={"mode": "standard", "total_max_attempts": 3},
     connect_timeout=2,
     read_timeout=5,
     signature_version="s3v4",
+    s3={"addressing_style": "virtual", "us_east_1_regional_endpoint": "regional"},
 )
 
 

@@ -7,10 +7,12 @@ from phishai.domain.analysis import FLOOR_NOTE, Analysis, AnalysisVerdict, Messa
 from phishai.domain.analyzer.checks import CheckReport
 from phishai.domain.demo import DemoPool, load_demo_pool
 from phishai.domain.errors import (
+    BUSY_RETRY_AFTER_SECONDS,
     ModelOutputError,
     NotAVoiceScenarioError,
     QuotaExceededError,
     ScenarioNotFoundError,
+    ServiceBusyError,
 )
 from phishai.domain.generation import SCENARIO_RETENTION, GeneratedScenario, GenerationPlan
 from phishai.domain.grading import Attempt
@@ -297,8 +299,10 @@ def test_submit_gives_up_after_repeated_conflicts() -> None:
     h = Harness()
     scenario = _with_generated(h)
     h.repo.conflicts = MAX_SAVE_RETRIES
-    with pytest.raises(RuntimeError, match="concurrent"):
+    with pytest.raises(ServiceBusyError) as raised:
         h.service.submit(USER, scenario.id, Verdict.PHISHING)
+    assert raised.value.retry_after_seconds == BUSY_RETRY_AFTER_SECONDS
+    assert len(h.sleeps) == MAX_SAVE_RETRIES - 1
 
 
 def test_submit_unknown_or_other_users_scenario_is_not_found() -> None:

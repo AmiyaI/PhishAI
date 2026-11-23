@@ -1,0 +1,211 @@
+"""The backend and infra/function-contract.json agree.
+
+That file is what the infrastructure provides to the function: its environment, the table
+keys and TTL attribute, the IAM actions it grants, the audio URL origin the site's
+Content-Security-Policy allows and the log record its alarm counts. infra/tests/
+security.tftest.hcl asserts the Terraform against the same file, so a renamed variable,
+key format or AWS call fails a test on one side instead of at the first cold start.
+"""
+
+import ast
+import json
+import tomllib
+from functools import cache
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import boto3
+import pytest
+
+import phishai
+from phishai.adapters.audio import PollyAudioStore, audio_key
+from phishai.adapters.bedrock import UPSTREAM_MODEL_FAILURE
+from phishai.adapters.dynamodb import PARTITION_KEY, SORT_KEY, TTL_ATTRIBUTE, quota_sort_key
+from phishai.domain.quota import QuotaKind
+from phishai.settings import Settings
+from phishai.wiring import S3_CONFIG
+from tests.conftest import REGION
+
+BACKEND = Path(__file__).resolve().parents[2]
+CONTRACT_PATH = BACKEND.parent / "infra" / "function-contract.json"
+SOURCE = Path(phishai.__file__).resolve().parent
+
+# Which attribute of which adapter holds which boto3 client.
+CLIENT_ATTRIBUTES = {
+    ("DynamoRepository", "_client"): "dynamodb",
+    ("PollyAudioStore", "_s3"): "s3",
+    ("PollyAudioStore", "_polly"): "polly",
+    ("BedrockModel", "_client"): "bedrock-runtime",
+}
+# The IAM actions each client call needs. HeadObject needs s3:ListBucket as well, so that a
+# missing clip is a 404 rather than a 403 (the "not cached" signal). Converse with a
+# guardrailConfig is authorized as InvokeModel plus ApplyGuardrail.
+IAM_ACTIONS: dict[tuple[str, str], frozenset[str]] = {
+    ("dynamodb", "get_item"): frozenset({"dynamodb:GetItem"}),
+    ("dynamodb", "put_item"): frozenset({"dynamodb:PutItem"}),
+    ("dynamodb", "update_item"): frozenset({"dynamodb:UpdateItem"}),
+    ("s3", "head_object"): frozenset({"s3:GetObject", "s3:ListBucket"}),
+    ("s3", "put_object"): frozenset({"s3:PutObject"}),
+    ("polly", "synthesize_speech"): frozenset({"polly:SynthesizeSpeech"}),
+    ("bedrock-runtime", "converse"): frozenset({"bedrock:InvokeModel", "bedrock:ApplyGuardrail"}),
+}
+# TransactWriteItems is authorized per item, by the action each item performs.
+TRANSACTION_ITEM_ACTIONS = {
+    "Put": "dynamodb:PutItem",
+    "Update": "dynamodb:UpdateItem",
+    "Delete": "dynamodb:DeleteItem",
+    "ConditionCheck": "dynamodb:ConditionCheckItem",
+}
+# A presigned URL is authorized as the operation it names.
+PRESIGNED_ACTIONS = {"get_object": "s3:GetObject", "put_object": "s3:PutObject"}
+
+
+@cache
+def contract() -> dict[str, Any]:
+    loaded: dict[str, Any] = json.loads(CONTRACT_PATH.read_text())
+    return loaded
+
+
+def _adapter_trees() -> list[ast.Module]:
+    return [ast.parse(path.read_text()) for path in sorted((SOURCE / "adapters").glob("*.py"))]
+
+
+def _client_calls() -> list[tuple[str, str, ast.Call]]:
+    """(service, method, call node) for every call on an adapter's boto3 client."""
+    found: list[tuple[str, str, ast.Call]] = []
+    for tree in _adapter_trees():
+        for cls in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
+            for call in (n for n in ast.walk(cls) if isinstance(n, ast.Call)):
+                func = call.func
+                if not (
+                    isinstance(func, ast.Attribute)
+                    and isinstance(func.value, ast.Attribute)
+                    and isinstance(func.value.value, ast.Name)
+                    and func.value.value.id == "self"
+                ):
+                    continue
+                service = CLIENT_ATTRIBUTES.get((cls.name, func.value.attr))
+                if service is not None:
+                    found.append((service, func.attr, call))
+    return found
+
+
+def _required_actions() -> set[str]:
+    actions: set[str] = set()
+    for service, method, call in _client_calls():
+        if method == "transact_write_items":
+            dynamodb = SOURCE / "adapters" / "dynamodb.py"
+            items = {
+                key.value
+                for node in ast.walk(ast.parse(dynamodb.read_text()))
+                if isinstance(node, ast.Dict)
+                for key in node.keys
+                if isinstance(key, ast.Constant) and key.value in TRANSACTION_ITEM_ACTIONS
+            }
+            assert items, "transact_write_items is called but no transaction item was found"
+            actions |= {TRANSACTION_ITEM_ACTIONS[item] for item in items}
+        elif method == "generate_presigned_url":
+            target = call.args[0]
+            assert isinstance(target, ast.Constant), "presign a literal operation name"
+            assert isinstance(target.value, str)
+            actions.add(PRESIGNED_ACTIONS[target.value])
+        else:
+            assert (service, method) in IAM_ACTIONS, (
+                f"{service}.{method} is new: add its IAM actions here, to "
+                "infra/function-contract.json and to the Terraform"
+            )
+            actions |= IAM_ACTIONS[(service, method)]
+    return actions
+
+
+def test_settings_read_exactly_the_environment_the_function_is_given() -> None:
+    aliases = [field.alias for field in Settings.model_fields.values()]
+    assert sorted(a for a in aliases if a) == sorted(contract()["environment"])
+
+
+def test_function_handler_runtime_and_architecture() -> None:
+    function = contract()["function"]
+    module, _, name = function["handler"].rpartition(".")
+    path = SOURCE.parent / Path(*module.split(".")).with_suffix(".py")
+    tree = ast.parse(path.read_text())
+    assert name in {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    project = tomllib.loads((BACKEND / "pyproject.toml").read_text())["project"]
+    version = function["runtime"].removeprefix("python")
+    major, minor = version.split(".")
+    assert project["requires-python"] == f">={version},<{major}.{int(minor) + 1}"
+    assert function["architecture"] == "arm64"  # the package is built for manylinux aarch64
+    assert 'PLATFORMS=("manylinux_2_28_aarch64" ' in (BACKEND / "scripts/build_lambda.sh").read_text()
+
+
+def test_table_keys_and_ttl_attribute() -> None:
+    table = contract()["table"]
+    assert (table["partitionKey"], table["sortKey"]) == (PARTITION_KEY, SORT_KEY)
+    assert table["ttlAttribute"] == TTL_ATTRIBUTE
+
+
+def test_quota_kinds_and_sort_key_format() -> None:
+    table = contract()["table"]
+    assert sorted(table["quotaKinds"]) == sorted(k.value for k in QuotaKind)
+    for kind in QuotaKind:
+        template = table["quotaSortKey"].replace("<kind>", kind.value)
+        assert quota_sort_key(kind, "2026-11-23") == template.replace("<yyyy-mm-dd>", "2026-11-23")
+
+
+def test_every_aws_call_is_a_real_operation() -> None:
+    calls = _client_calls()
+    assert {service for service, _, _ in calls} == set(CLIENT_ATTRIBUTES.values())
+    for service, method, _ in calls:
+        client = boto3.client(service, region_name=REGION)  # type: ignore[call-overload]
+        assert method == "generate_presigned_url" or method in client.meta.method_to_api_mapping
+
+
+def test_the_wiring_creates_only_the_clients_the_adapters_use() -> None:
+    tree = ast.parse((SOURCE / "wiring.py").read_text())
+    created = {
+        node.args[0].value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "client"
+        and isinstance(node.args[0], ast.Constant)
+    }
+    assert created == set(CLIENT_ATTRIBUTES.values())
+
+
+def test_the_aws_calls_need_exactly_the_granted_actions() -> None:
+    """Every action the code needs is granted, and nothing is granted that it does not use."""
+    permissions = contract()["permissions"]
+    granted = {
+        action
+        for name, actions in permissions.items()
+        if name != "audioObjectPrefix"
+        for action in actions
+    }
+    assert _required_actions() == granted
+
+
+def test_audio_objects_live_under_the_granted_prefix() -> None:
+    prefix = contract()["permissions"]["audioObjectPrefix"]
+    assert audio_key("user-1", "scenario-1").startswith(prefix)
+
+
+@pytest.mark.parametrize("region", [REGION, "eu-west-1"])
+def test_presigned_audio_urls_have_the_origin_the_site_allows(aws: None, region: str) -> None:
+    bucket = "phishai-prod-audio-111122223333"
+    store = PollyAudioStore(
+        boto3.client("polly", region_name=region),
+        boto3.client("s3", region_name=region, config=S3_CONFIG),
+        bucket=bucket,
+        voice_id="Ruth",
+        engine="generative",
+        url_ttl_seconds=300,
+    )
+    template = contract()["audioUrlOrigin"].replace("<AUDIO_BUCKET>", bucket)
+    origin = template.replace("<AWS_REGION>", region)
+    parts = urlsplit(store.presign("user-1", "scenario-1"))
+    assert f"{parts.scheme}://{parts.netloc}" == origin
+
+
+def test_the_upstream_model_failure_record_is_the_one_the_alarm_counts() -> None:
+    assert contract()["logMetrics"]["upstreamModelFailure"]["message"] == UPSTREAM_MODEL_FAILURE

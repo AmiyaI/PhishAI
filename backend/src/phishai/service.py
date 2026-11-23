@@ -14,6 +14,7 @@ from phishai.domain.errors import (
     NotAVoiceScenarioError,
     QuotaExceededError,
     ScenarioNotFoundError,
+    ServiceBusyError,
 )
 from phishai.domain.generation import build_scenario, plan_generation, scenario_expiry
 from phishai.domain.grading import Attempt, grade
@@ -45,12 +46,9 @@ from phishai.ports import (
 
 # Recording an attempt is a versioned profile write; a concurrent submit by the same
 # learner makes it fail and it is retried on a fresh read, after a jittered backoff.
+# Contention that outlasts the retries is ServiceBusyError (503 with Retry-After).
 MAX_SAVE_RETRIES = 4
 SAVE_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
-
-
-class ConcurrentUpdateError(RuntimeError):
-    """The learner profile kept changing underneath the attempt write."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +97,9 @@ class TrainingService:
     # Signed in learner.
 
     def _consume_quota(self, user_id: str, kind: QuotaKind) -> None:
-        """Count one paid call. Storage errors propagate, so the call is refused."""
+        """Count one paid call. Storage errors propagate, so the call is refused.
+
+        Persistent contention on the counters raises ServiceBusyError (retry later)."""
         now = self._clock()
         exhausted = self._repo.consume_quota(
             user_id, kind, quota_day(now), self._quotas.for_kind(kind), quota_expiry(now)
@@ -156,7 +156,8 @@ class TrainingService:
             except ProfileVersionConflictError:
                 continue
             return grade(scenario, verdict)
-        raise ConcurrentUpdateError("learner profile changed by concurrent requests")
+        # The profile kept changing underneath the write: nothing was recorded.
+        raise ServiceBusyError
 
     def audio(self, user_id: str, scenario_id: str) -> AudioLink:
         scenario = self._scenario(user_id, scenario_id)

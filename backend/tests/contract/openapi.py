@@ -11,10 +11,12 @@ from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
 SPEC_PATH = Path(__file__).resolve().parents[3] / "api" / "openapi.yaml"
-CONTRACT_VERSION = "1.1.0"
+CONTRACT_VERSION = "1.2.0"
 PROBLEM_JSON = "application/problem+json"
 _ROOT = "urn:phishai:openapi"
 METHODS = ("get", "post", "put", "patch", "delete")
+# Problem codes whose responses must say when to retry.
+RETRY_AFTER_CODES = frozenset({"quota_exceeded", "service_unavailable"})
 
 
 def _escape(token: str) -> str:
@@ -90,7 +92,7 @@ def validate_response(
 
     A status that is not listed must be covered by the operation's `default` response.
     Problem bodies must also use the type URN for their code and repeat the HTTP status,
-    and quota_exceeded must carry a valid Retry-After header.
+    and quota_exceeded and service_unavailable must carry a valid Retry-After header.
     """
     method, path = operations()[operation_id]
     key = str(status) if status in documented_statuses(operation_id) else "default"
@@ -114,8 +116,8 @@ def validate_response(
         assert isinstance(body, dict)
         assert body["status"] == status
         assert body["type"] == f"urn:phishai:problem:{body['code']}"
-        if body["code"] == "quota_exceeded":
-            assert "retry-after" in present, "quota_exceeded without Retry-After"
+        if body["code"] in RETRY_AFTER_CODES:
+            assert "retry-after" in present, f"{body['code']} without Retry-After"
 
 
 def validate_problem(body: object) -> None:

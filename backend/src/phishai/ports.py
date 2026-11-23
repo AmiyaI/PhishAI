@@ -18,7 +18,7 @@ class AttemptAlreadyRecordedError(Exception):
 
 
 class ProfileVersionConflictError(Exception):
-    """The profile changed since it was read; re-read and retry."""
+    """The profile changed since it was read, or the write met contention; re-read and retry."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,7 +48,8 @@ class Repository(Protocol):
         """Count one call against the learner's and the global counter, atomically.
 
         Returns None when both were incremented, or the scope whose limit is reached, in
-        which case neither was. Storage errors raise, so callers fail closed.
+        which case neither was. Contention that outlasts the retries raises
+        ServiceBusyError and other storage errors raise too, so callers fail closed.
         """
         ...
 
