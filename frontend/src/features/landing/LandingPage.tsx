@@ -13,11 +13,13 @@ import {
 } from '@phosphor-icons/react'
 import { useId } from 'react'
 import { Link } from 'react-router'
+import { Artwork } from '../../components/Artwork.tsx'
 import { Reveal } from '../../components/Reveal.tsx'
 import { Canonical } from '../../site/Canonical.tsx'
 import { FlagList } from '../../scenario/FlagList.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
 import { DemoSection } from '../demo/DemoSection.tsx'
+import { channelsArt } from './art.ts'
 import { benefits, faq, finalCta, hero, steps, tagline } from './content.ts'
 import { heroFlags, heroScenario } from './heroSample.ts'
 import { TaglineReveal } from './TaglineReveal.tsx'
@@ -78,11 +80,14 @@ function Hero() {
 function Benefits() {
   return (
     <section aria-labelledby="benefits-heading" className="mx-auto w-full max-w-6xl px-4 py-24 sm:px-6">
-      <Reveal>
-        <h2 id="benefits-heading" className="heading-4 max-w-[680px] sm:heading-3">
-          {benefits.heading}
-        </h2>
-      </Reveal>
+      <div className="grid items-center gap-12 lg:grid-cols-12">
+        <Reveal className="lg:col-span-4">
+          <h2 id="benefits-heading" className="heading-4 max-w-[680px] sm:heading-3">
+            {benefits.heading}
+          </h2>
+        </Reveal>
+        <Artwork art={channelsArt} className="lg:col-span-8" delay={80} />
+      </div>
       <ul className="mt-12 grid gap-3 sm:grid-cols-2">
         {benefits.items.map((item, index) => {
           const Icon = BENEFIT_ICONS[index] ?? MagnifyingGlassIcon
