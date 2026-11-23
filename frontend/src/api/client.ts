@@ -43,7 +43,10 @@ export class ApiError extends Error {
   readonly status: number
   readonly problem: Problem | null
   readonly gateway: GatewayError | null
-  /** Seconds until the daily quota resets, from Retry-After on a `quota_exceeded` problem. */
+  /**
+   * Seconds to wait before retrying, from Retry-After on the problems that carry it:
+   * `quota_exceeded` (until the daily quota resets) and `service_unavailable`.
+   */
   readonly retryAfterSeconds: number | null
   readonly receivedAt: Date
 
@@ -117,6 +120,9 @@ function isJson(response: Response): boolean {
   return /^application\/(?:[\w.+-]+\+)?json$/.test(mediaType(response))
 }
 
+/** Problem codes whose responses say when to retry (api/openapi.yaml). */
+const RETRY_AFTER_CODES: ReadonlySet<ProblemCode> = new Set<ProblemCode>(['quota_exceeded', 'service_unavailable'])
+
 /** Retry-After as delta seconds (the only form the contract uses); null when absent or malformed. */
 function retryAfter(response: Response): number | null {
   const raw = response.headers.get('Retry-After')?.trim()
@@ -131,7 +137,7 @@ async function toApiError(response: Response): Promise<ApiError> {
   const body: unknown = isJson(response) ? await response.json().catch(() => null) : null
   if (type === 'application/problem+json') {
     const problem = asProblem(body, response.status)
-    const retryAfterSeconds = problem?.code === 'quota_exceeded' ? retryAfter(response) : null
+    const retryAfterSeconds = problem && RETRY_AFTER_CODES.has(problem.code) ? retryAfter(response) : null
     return new ApiError(response.status, { problem, retryAfterSeconds, receivedAt })
   }
   return new ApiError(response.status, { gateway: asGatewayError(body), receivedAt })

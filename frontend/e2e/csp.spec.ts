@@ -125,7 +125,7 @@ test('the policy really is enforced: an inline script is blocked and reported', 
 
 test('the page pins media to the configured audio origins, not every bucket the header admits', async ({ page }) => {
   // Another bucket in the same region: customHttp.yml admits it, the page's own policy must not.
-  const otherBucket = 'https://another-bucket.s3.amazonaws.com/audio/clip.mp3'
+  const otherBucket = 'https://another-bucket.s3.us-east-1.amazonaws.com/audio/clip.mp3'
   let reached = false
   await page.route(otherBucket, async (route) => {
     reached = true
@@ -148,5 +148,5 @@ test('the page pins media to the configured audio origins, not every bucket the 
     .toEqual([otherBucket])
   expect(reached).toBe(false)
   // The header alone would have allowed it.
-  expect(parseCsp(POLICY).get('media-src')).toContain('https://*.s3.amazonaws.com')
+  expect(parseCsp(POLICY).get('media-src')).toContain('https://*.s3.us-east-1.amazonaws.com')
 })

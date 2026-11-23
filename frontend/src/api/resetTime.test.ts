@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeReset, formatDuration } from './resetTime.ts'
+import { describeReset, describeWait, formatDuration } from './resetTime.ts'
 
 /** ICU separates the time from AM/PM with a narrow no-break space; compare words, not space characters. */
 function words(text: string): string {
@@ -36,5 +36,17 @@ describe('describeReset', () => {
     expect(words(describeReset(23 * 3600, { now, timeZone: 'America/New_York' }))).toBe(
       'It resets in 23 hours, at 7:00 PM tomorrow.',
     )
+  })
+})
+
+describe('describeWait', () => {
+  it.each([
+    [1, 'Try again in 1 second.'],
+    [2, 'Try again in 2 seconds.'],
+    [59, 'Try again in 59 seconds.'],
+    [60, 'Try again in 1 minute.'],
+    [150, 'Try again in 3 minutes.'],
+  ])('%i seconds reads as %s', (seconds, expected) => {
+    expect(describeWait(seconds)).toBe(expected)
   })
 })

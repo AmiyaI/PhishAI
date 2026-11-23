@@ -6,20 +6,22 @@
 # Content-Security-Policy sources:
 #   connect-src  the API (Terraform output api_url) and the Cognito user pool
 #                endpoint in the stack's region (output region).
-#   media-src    S3 in the stack's region. The API returns presigned audio
-#                bucket URLs; boto3 signs us-east-1 URLs on the global virtual
-#                hosted endpoint, so both forms are admitted. This file holds
-#                no deployment values (no bucket name, no account id): the build
-#                adds a second policy to index.html, a meta element pinning
-#                media-src to the exact origins in VITE_AUDIO_MEDIA_ORIGINS
-#                (Terraform output audio_media_origins). Browsers enforce both,
-#                so media plays from the site and that bucket only.
+#   media-src    S3 in the stack's region. The API returns audio URLs presigned
+#                on the bucket's regional virtual hosted origin
+#                (https://<bucket>.s3.<region>.amazonaws.com, the only form the
+#                backend signs). This file holds no deployment values (no bucket
+#                name, no account id): the build adds a second policy to
+#                index.html, a meta element pinning media-src to the exact
+#                origin in VITE_AUDIO_MEDIA_ORIGINS (Terraform output
+#                audio_media_origins). Browsers enforce both, so media plays
+#                from the site and that bucket only.
+# The pattern '**/*' is the documented form for every path.
 #   style-src    'self' is enough: fonts are bundled, nothing loads from a CDN.
 # There is no inline script anywhere: the theme bootstrap is /theme-init.js.
 applications:
   - appRoot: frontend
     customHeaders:
-      - pattern: '**'
+      - pattern: '**/*'
         headers:
           - key: Content-Security-Policy
             value: >-
@@ -28,7 +30,7 @@ applications:
               style-src 'self';
               font-src 'self';
               img-src 'self' data:;
-              media-src 'self' https://*.s3.amazonaws.com https://*.s3.us-east-1.amazonaws.com;
+              media-src 'self' https://*.s3.us-east-1.amazonaws.com;
               connect-src https://api.phishai.co https://cognito-idp.us-east-1.amazonaws.com;
               object-src 'none';
               frame-ancestors 'none';

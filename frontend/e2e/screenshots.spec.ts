@@ -1,15 +1,34 @@
 // Captures every page for review into docs/screenshots. Skipped unless
 // SCREENSHOTS=1, so the regular suite never rewrites the committed images.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { generatedScenario, json, mockApi, quotaExceeded, revealAll, signIn } from './support.ts'
 
 test.skip(!process.env.SCREENSHOTS, 'Set SCREENSHOTS=1 to capture screenshots.')
 
 /**
- * Element shots scroll the page, so the floating site header would cover them.
- * Only that header is hidden: scenario cards have header elements of their own.
+ * Captures one element. Element shots scroll the page, so the floating site
+ * header would cover them; it is hidden for the shot, found as the page's
+ * banner landmark. A stylesheet rule on `header` once hid the scenario card's
+ * own header too (subject and sender), which left a blank band where red flag
+ * 1 points, so every header inside the element must still be visible.
  */
-const HIDE_HEADER = 'body > header, #root > header, header.fixed { visibility: hidden; }'
+async function shootElement(page: Page, element: Locator, path: string) {
+  // Resolved once (it throws if there is no banner): a hidden banner leaves the
+  // accessibility tree, so it could not be found by role again to show it.
+  const banner = await page.getByRole('banner').elementHandle()
+  await banner.evaluate((node) => {
+    node.style.visibility = 'hidden'
+  })
+  try {
+    for (const header of await element.locator('header').all()) await expect(header).toBeVisible()
+    await element.screenshot({ path, animations: 'disabled' })
+  } finally {
+    await banner.evaluate((node) => {
+      node.style.visibility = ''
+    })
+    await banner.dispose()
+  }
+}
 
 async function capture(page: Page, name: string, project: string) {
   await revealAll(page)
@@ -26,15 +45,16 @@ test('public pages', async ({ page }, testInfo) => {
   const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
   await demo.getByRole('button', { name: 'Phishing' }).click()
   await expect(demo.getByRole('heading', { name: 'Correct' })).toBeVisible()
-  await demo.screenshot({ path: `docs/screenshots/${project}/demo-email-result.png`, animations: 'disabled', style: HIDE_HEADER })
+  await expect(demo.getByRole('article', { name: /^Email:/ }).locator('header mark')).toHaveText('northwind-bank-secure.example')
+  await shootElement(page, demo, `docs/screenshots/${project}/demo-email-result.png`)
 
   await demo.getByRole('tab', { name: 'Phone call' }).click()
   await expect(demo.getByText('Transcript')).toBeVisible()
-  await demo.screenshot({ path: `docs/screenshots/${project}/demo-call.png`, animations: 'disabled', style: HIDE_HEADER })
+  await shootElement(page, demo, `docs/screenshots/${project}/demo-call.png`)
 
   await demo.getByRole('tab', { name: 'Website' }).click()
   await expect(demo.getByRole('article', { name: /^Website:/ })).toBeVisible()
-  await demo.screenshot({ path: `docs/screenshots/${project}/demo-website.png`, animations: 'disabled', style: HIDE_HEADER })
+  await shootElement(page, demo, `docs/screenshots/${project}/demo-website.png`)
 
   for (const [path, name] of [
     ['/sign-in', 'sign-in'],

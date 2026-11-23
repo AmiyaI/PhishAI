@@ -86,7 +86,7 @@ function parseAudioMediaOrigins(raw: string | undefined): string[] {
     const label = `VITE_AUDIO_MEDIA_ORIGINS entry ${entry}`
     const { url } = parseHttpUrl(label, entry)
     if (url.pathname !== '/' || url.search || url.hash || url.username || url.password) {
-      throw new ConfigError(`${label} must be an origin only, such as https://bucket.s3.amazonaws.com, with no path.`)
+      throw new ConfigError(`${label} must be an origin only, such as https://bucket.s3.us-east-1.amazonaws.com, with no path.`)
     }
     return url.origin
   })

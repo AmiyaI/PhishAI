@@ -2,6 +2,7 @@ import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it, vi } from 'vitest'
 import {
   API_URL,
+  BUSY_RETRY_AFTER_SECONDS,
   QUOTA_RETRY_AFTER_SECONDS,
   analysis,
   demoScenarios,
@@ -164,6 +165,29 @@ describe('errors', () => {
     expect(error.code).toBe('quota_exceeded')
     expect(error.retryAfterSeconds).toBe(QUOTA_RETRY_AFTER_SECONDS)
     expect(error.receivedAt).toBeInstanceOf(Date)
+  })
+
+  it('reads Retry-After on service_unavailable', async () => {
+    server.use(
+      http.post(`${API_URL}/v1/scenarios/:id/attempts`, () =>
+        problem(503, 'service_unavailable', { requestId: 'req-busy' }, { 'Retry-After': String(BUSY_RETRY_AFTER_SECONDS) }),
+      ),
+    )
+    const error = (await makeClient()
+      .submitAttempt('gen-email-4c1d2e', 'phishing')
+      .catch((e: unknown) => e)) as ApiError
+    expect(error.status).toBe(503)
+    expect(error.code).toBe('service_unavailable')
+    expect(error.retryAfterSeconds).toBe(BUSY_RETRY_AFTER_SECONDS)
+  })
+
+  it('ignores Retry-After on codes that do not define it', async () => {
+    server.use(http.post(`${API_URL}/v1/analyses`, () => problem(502, 'upstream_error', {}, { 'Retry-After': '30' })))
+    const error = (await makeClient()
+      .analyzeMessage({ kind: 'sms', content: 'Hi' })
+      .catch((e: unknown) => e)) as ApiError
+    expect(error.code).toBe('upstream_error')
+    expect(error.retryAfterSeconds).toBeNull()
   })
 
   it.each([

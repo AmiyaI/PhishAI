@@ -36,6 +36,7 @@ const PROBLEM_CODE_SET: Record<ProblemCode, true> = {
   quota_exceeded: true,
   upstream_error: true,
   internal_error: true,
+  service_unavailable: true,
 }
 
 export function isProblemCode(value: unknown): value is ProblemCode {

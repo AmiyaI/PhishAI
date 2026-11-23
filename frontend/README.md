@@ -2,14 +2,14 @@
 
 The website and web app: the landing page with the public demo, sign up and
 sign in, adaptive training, the message analyzer and progress. React 19,
-TypeScript 7, Vite 8, Tailwind CSS 4, React Router 8, TanStack Query 5 and
+TypeScript 6, Vite 8, Tailwind CSS 4, React Router 8, TanStack Query 5 and
 Amplify Auth (Cognito). Design decisions follow `../docs/design-rules.md`; the
 API contract is `../api/openapi.yaml`.
 
 ## Requirements
 
 - Node 24 or newer
-- pnpm 11 (`corepack enable` picks up the version in `package.json`)
+- pnpm 12 (`corepack enable` picks up the version in `package.json`)
 
 ## Commands
 
@@ -19,7 +19,7 @@ API contract is `../api/openapi.yaml`.
 | `pnpm dev` | Start the dev server on http://localhost:5173 |
 | `pnpm build` | Type check, then build to `dist/` |
 | `pnpm preview` | Serve the production build |
-| `pnpm typecheck` | Type check the app and the tooling with TypeScript 7 |
+| `pnpm typecheck` | Type check the app and the tooling with TypeScript 6 |
 | `pnpm lint` | ESLint with typescript-eslint (strict, type checked) and jsx-a11y |
 | `pnpm test` | Unit and integration tests (Vitest, Testing Library, MSW) |
 | `pnpm test:e2e` | End to end tests (Playwright with axe) against two production builds |
@@ -31,6 +31,21 @@ Run `pnpm exec playwright install chromium` once before the end to end tests.
 `SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts` refreshes the
 review screenshots in `docs/screenshots/` for every page in both themes at
 390px and 1280px.
+
+## Toolchain notes
+
+- **TypeScript 6.0.** typescript-eslint supports TypeScript `>=4.8.4 <6.1.0`
+  and openapi-typescript does not work with TypeScript 7, so the whole project
+  stays on 6.0 until both support 7. openapi-typescript 7.13 still declares
+  `typescript ^5.x` as its peer, so pnpm reports that peer as unmet;
+  `scripts/generate-api-types.test.ts` regenerates the types with TypeScript 6
+  and fails if they differ from the committed file.
+- **ESLint 10 with eslint-plugin-jsx-a11y 6.10.2.** The plugin's peer range
+  ends at ESLint 9 and ESLint 10 support is pending upstream
+  (jsx-eslint/eslint-plugin-jsx-a11y issue 1075, pull request 1081), so pnpm
+  reports that peer as unmet too. `scripts/lint-rules.test.ts` lints known bad
+  JSX through this config and fails if the strict rules stop reporting it; the
+  end to end tests run axe on every page as well.
 
 ## Configuration
 
@@ -65,7 +80,8 @@ in the stack's region. It names the API origin and the region, so it changes
 when the API domain or the region does (Terraform outputs `api_url` and
 `region`). It holds no bucket name or account id: the build adds a second
 policy to `index.html`, a meta element that pins `media-src` to the site and
-the exact origins in `VITE_AUDIO_MEDIA_ORIGINS`. Browsers enforce both
+the exact origin in `VITE_AUDIO_MEDIA_ORIGINS` (the audio bucket's regional
+origin, which the API presigns on). Browsers enforce both
 policies, so call audio plays from that bucket only.
 
 There is no inline script: the theme is applied before first paint by
@@ -100,7 +116,9 @@ e2e/            Playwright specs and API mocks
 - **Errors branch on status, then code.** Problem details from the application
   carry a `code`; API Gateway's own 401, 429 and 5xx bodies do not. A
   `quota_exceeded` 429 shows when the limit resets, from `Retry-After`; a
-  throttled 429 says to wait a few seconds. `src/api/errorMessage.ts` holds the
+  throttled 429 says to wait a few seconds; a `service_unavailable` 503 says
+  PhishAI is busy, that nothing was saved, and how many seconds to wait, from
+  `Retry-After`. `src/api/errorMessage.ts` holds the
   shared copy and each screen adds its own.
 - **Text stays text.** Scenario and model output is never rendered as HTML.
   Scenario links are shown as text, call audio plays only from this site or

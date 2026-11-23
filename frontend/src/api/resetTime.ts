@@ -1,4 +1,5 @@
-// Turns a Retry-After value (seconds until a daily quota resets) into words.
+// Turns a Retry-After value into words: seconds until a daily quota resets, or
+// how long to wait before retrying when the service is busy.
 
 type Options = {
   /** The moment the response arrived. */
@@ -32,4 +33,10 @@ export function describeReset(seconds: number, { now, timeZone }: Options): stri
   const clock = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(reset)
   const day = dayKey(reset, timeZone) === dayKey(now, timeZone) ? '' : ' tomorrow'
   return `It resets in ${formatDuration(seconds)}, at ${clock}${day}.`
+}
+
+/** "Try again in 2 seconds." Short waits are counted in seconds, longer ones in minutes. */
+export function describeWait(seconds: number): string {
+  const wait = seconds < 60 ? plural(seconds, 'second') : plural(Math.ceil(seconds / 60), 'minute')
+  return `Try again in ${wait}.`
 }

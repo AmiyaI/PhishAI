@@ -1,6 +1,6 @@
 import { AuthError } from '../auth/errors.ts'
 import { ApiError, NetworkError } from './client.ts'
-import { describeReset } from './resetTime.ts'
+import { describeReset, describeWait } from './resetTime.ts'
 import type { ProblemCode } from './types.ts'
 
 /**
@@ -21,18 +21,27 @@ const SHARED_CODE_COPY: Partial<Record<ProblemCode, string>> = {
   quota_exceeded: 'You have reached today’s limit.',
   content_blocked: 'The safety filter stopped this request. Change what you sent and try again.',
   upstream_error: 'The AI service did not answer properly. Try again in a moment.',
+  // Nothing was saved or counted, so trying again is safe; the wait is appended.
+  service_unavailable: 'PhishAI is busy right now and nothing was saved.',
 }
 
 /** Statuses API Gateway answers itself, with a GatewayError body and no code. */
 const SHARED_STATUS_COPY: Partial<Record<number, string>> = {
   401: 'Your session ended. Sign in again to continue.',
   429: 'Too many requests right now. Wait a few seconds, then try again.',
+  503: 'PhishAI is busy right now. Try again in a moment.',
 }
 
 /** The sentence that says when a daily quota resets, or null when the response did not say. */
 export function quotaResetMessage(error: unknown, timeZone?: string): string | null {
   if (!(error instanceof ApiError) || error.code !== 'quota_exceeded' || error.retryAfterSeconds === null) return null
   return describeReset(error.retryAfterSeconds, { now: error.receivedAt, timeZone })
+}
+
+/** "Try again in 2 seconds." for a busy service, or null when the response did not say. */
+export function retryWaitMessage(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.code !== 'service_unavailable' || error.retryAfterSeconds === null) return null
+  return describeWait(error.retryAfterSeconds)
 }
 
 export function isQuotaExceeded(error: unknown): error is ApiError {
@@ -44,8 +53,9 @@ function apiMessage(error: ApiError, copy: ErrorCopy): string {
   if (code) {
     const byCode = copy.code?.[code] ?? SHARED_CODE_COPY[code]
     if (byCode) {
-      const reset = quotaResetMessage(error)
-      return reset ? `${byCode} ${reset}` : byCode
+      const when =
+        code === 'service_unavailable' ? (retryWaitMessage(error) ?? 'Try again in a moment.') : quotaResetMessage(error)
+      return when ? `${byCode} ${when}` : byCode
     }
   }
   return copy.status?.[error.status] ?? SHARED_STATUS_COPY[error.status] ?? copy.fallback

@@ -45,6 +45,35 @@ test('demo highlights the evidence for each red flag', async ({ page }) => {
   await expect(demo.getByRole('list', { name: 'Red flags' }).getByRole('listitem')).toHaveCount(2)
 })
 
+// Red flag 1 points at the sender's domain, so after answering the email's
+// header (subject, sender name and address) must stay on screen, with the
+// address highlighted and not covered by anything, at every size and theme.
+test('demo keeps the sender visible and highlighted after answering', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/')
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
+  await demo.getByRole('button', { name: 'Phishing' }).click()
+  await expect(demo.getByRole('heading', { name: 'Correct' })).toBeVisible()
+
+  const email = demo.getByRole('article', { name: /^Email:/ })
+  const header = email.locator('header')
+  await expect(header.getByRole('heading', { name: 'Unusual sign in attempt blocked' })).toBeVisible()
+  await expect(header.getByText('Northwind Bank Security')).toBeVisible()
+  await expect(header.getByText('alerts@northwind-bank-secure.example')).toBeVisible()
+  const address = header.locator('mark')
+  await expect(address).toHaveText('northwind-bank-secure.example')
+  await expect(address).toBeVisible()
+  await expect(demo.getByRole('list', { name: 'Red flags' }).getByRole('listitem').first()).toContainText('Lookalike domainnorthwind-bank-secure.example')
+
+  // Nothing (such as the floating site header) is drawn over the highlight.
+  const uncovered = await address.evaluate((mark) => {
+    mark.scrollIntoView({ block: 'center', behavior: 'instant' })
+    const box = mark.getBoundingClientRect()
+    return mark.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+  })
+  expect(uncovered).toBe(true)
+})
+
 test('demo calls show the transcript (the demo pool ships no audio)', async ({ page }) => {
   await page.goto('/#demo')
   const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })

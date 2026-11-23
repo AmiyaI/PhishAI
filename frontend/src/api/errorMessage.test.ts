@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { AuthError } from '../auth/errors.ts'
 import { problemBody } from '../test/fixtures.ts'
 import { ApiError, NetworkError } from './client.ts'
-import { describeError, isQuotaExceeded, quotaResetMessage, type ErrorCopy } from './errorMessage.ts'
+import { describeError, isQuotaExceeded, quotaResetMessage, retryWaitMessage, type ErrorCopy } from './errorMessage.ts'
 
 const COPY: ErrorCopy = {
   code: { upstream_error: 'The model failed.', quota_exceeded: 'You used today’s checks.' },
@@ -47,6 +47,33 @@ describe('describeError', () => {
     const error = new ApiError(429, { problem: problemBody(429, 'quota_exceeded'), receivedAt })
     expect(quotaResetMessage(error)).toBeNull()
     expect(describeError(error, COPY).message).toBe('You used today’s checks.')
+  })
+
+  it('says the service is busy and when to try again on service_unavailable', () => {
+    const error = new ApiError(503, {
+      problem: problemBody(503, 'service_unavailable', { requestId: 'req-busy' }),
+      retryAfterSeconds: 2,
+      receivedAt,
+    })
+    expect(retryWaitMessage(error)).toBe('Try again in 2 seconds.')
+    expect(describeError(error, { fallback: 'Failed.' })).toEqual({
+      message: 'PhishAI is busy right now and nothing was saved. Try again in 2 seconds.',
+      reference: 'req-busy',
+    })
+    expect(isQuotaExceeded(error)).toBe(false)
+  })
+
+  it('still says busy, without a time, when service_unavailable has no Retry-After', () => {
+    const error = new ApiError(503, { problem: problemBody(503, 'service_unavailable') })
+    expect(retryWaitMessage(error)).toBeNull()
+    expect(describeError(error, { fallback: 'Failed.' }).message).toBe(
+      'PhishAI is busy right now and nothing was saved. Try again in a moment.',
+    )
+  })
+
+  it('treats a gateway 503 as busy too', () => {
+    const error = new ApiError(503, { gateway: { message: 'Service Unavailable' } })
+    expect(describeError(error, { fallback: 'Failed.' }).message).toBe('PhishAI is busy right now. Try again in a moment.')
   })
 
   it('tells gateway throttling apart from the daily quota', () => {

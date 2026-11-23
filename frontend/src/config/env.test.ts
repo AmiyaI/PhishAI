@@ -125,7 +125,7 @@ describe('parseEnv', () => {
     })
 
     it.each([
-      ['https://a.s3.amazonaws.com/audio/', 'must be an origin only, such as https://bucket.s3.amazonaws.com, with no path.'],
+      ['https://a.s3.amazonaws.com/audio/', 'must be an origin only, such as https://bucket.s3.us-east-1.amazonaws.com, with no path.'],
       ['https://*.s3.amazonaws.com', 'must name one host, without wildcards.'],
       ['http://a.s3.amazonaws.com', 'must use https unless it points at localhost.'],
       ["'self'", 'must be an absolute URL.'],

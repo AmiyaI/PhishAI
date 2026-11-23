@@ -1,7 +1,8 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, type Page, type Route } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
 import type { AttemptResult, ProblemCode, Scenario, ScenarioType } from '../src/api/types.ts'
 import {
+  BUSY_RETRY_AFTER_SECONDS,
   QUOTA_RETRY_AFTER_SECONDS,
   analysis,
   demoScenarios,
@@ -52,6 +53,11 @@ export function problem(route: Route, status: number, code: ProblemCode, request
 /** A daily quota refusal with its Retry-After header. */
 export function quotaExceeded(route: Route, requestId = 'req-e2e') {
   return problem(route, 429, 'quota_exceeded', requestId, { 'Retry-After': String(QUOTA_RETRY_AFTER_SECONDS) })
+}
+
+/** Storage stayed busy: nothing was saved or counted, retry after Retry-After seconds. */
+export function serviceUnavailable(route: Route, requestId = 'req-e2e') {
+  return problem(route, 503, 'service_unavailable', requestId, { 'Retry-After': String(BUSY_RETRY_AFTER_SECONDS) })
 }
 
 /** A response API Gateway produced itself. */
@@ -147,9 +153,16 @@ export async function revealAll(page: Page) {
   })
 }
 
+/**
+ * Fails on any axe violation. The assertion compares rule ids and targets only;
+ * the full results go into the report when it fails, for debugging.
+ */
 export async function expectAccessible(page: Page) {
   await revealAll(page)
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  if (results.violations.length > 0) {
+    await test.info().attach('axe-results', { body: JSON.stringify(results, null, 2), contentType: 'application/json' })
+  }
   expect(results.violations.map((violation) => ({ id: violation.id, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
 }
 

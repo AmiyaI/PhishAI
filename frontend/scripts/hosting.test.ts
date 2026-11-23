@@ -89,10 +89,11 @@ describe('Content-Security-Policy in customHttp.yml', () => {
     expect(others[0]).toMatch(/^https:\/\/[a-z0-9.-]+$/)
   })
 
-  it('admits media from the site and S3 in the stack region; the build pins the exact bucket', () => {
+  it('admits media from the site and regional S3 in the stack region; the build pins the exact bucket', () => {
     const region = (csp.get('connect-src') ?? []).map((source) => COGNITO.exec(source)?.[1]).find(Boolean)
     expect(region).toBeDefined()
-    expect(csp.get('media-src')).toEqual(["'self'", 'https://*.s3.amazonaws.com', `https://*.s3.${region ?? ''}.amazonaws.com`])
+    // The backend presigns only on the regional virtual hosted origin.
+    expect(csp.get('media-src')).toEqual(["'self'", `https://*.s3.${region ?? ''}.amazonaws.com`])
   })
 
   it('holds no deployment specific value such as an AWS account id or a bucket name', () => {

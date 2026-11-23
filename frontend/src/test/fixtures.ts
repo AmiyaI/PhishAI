@@ -163,6 +163,7 @@ const PROBLEM_TITLES: Record<ProblemCode, string> = {
   quota_exceeded: 'Daily limit reached',
   upstream_error: 'Upstream service failed',
   internal_error: 'Internal error',
+  service_unavailable: 'Service Unavailable',
 }
 
 /** An RFC 9457 body exactly as the backend writes it. */
@@ -177,3 +178,6 @@ export function gatewayBody(message: string): GatewayError {
 
 /** Retry-After for quota responses in tests: 3 hours and 12 minutes. */
 export const QUOTA_RETRY_AFTER_SECONDS = 3 * 3600 + 12 * 60
+
+/** Retry-After for service_unavailable responses in tests, as the backend sends it. */
+export const BUSY_RETRY_AFTER_SECONDS = 2

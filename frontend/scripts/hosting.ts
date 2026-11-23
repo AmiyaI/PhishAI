@@ -33,13 +33,19 @@ export function readAmplifyBuild(): AmplifyBuild {
   return readYaml(AMPLIFY_YML) as AmplifyBuild
 }
 
+/**
+ * The pattern Amplify's custom header docs use for every path
+ * (https://docs.aws.amazon.com/amplify/latest/userguide/custom-header-YAML-format.html).
+ */
+export const ALL_PATHS = '**/*'
+
 /** The headers customHttp.yml applies to every path of the given app, by lowercased name. */
 export function readSiteHeaders(appRoot: string): Map<string, string> {
   const config = readYaml(CUSTOM_HTTP_YML) as CustomHttp
   const apps = config.applications.filter((app) => app.appRoot === appRoot)
   if (apps.length !== 1) throw new Error(`customHttp.yml must list appRoot ${appRoot} exactly once.`)
-  const everything = apps[0]?.customHeaders.filter((rule) => rule.pattern === '**') ?? []
-  if (everything.length !== 1) throw new Error(`customHttp.yml must have exactly one '**' rule for ${appRoot}.`)
+  const everything = apps[0]?.customHeaders.filter((rule) => rule.pattern === ALL_PATHS) ?? []
+  if (everything.length !== 1) throw new Error(`customHttp.yml must have exactly one '${ALL_PATHS}' rule for ${appRoot}.`)
   const headers = new Map<string, string>()
   for (const { key, value } of everything[0]?.headers ?? []) {
     const name = key.toLowerCase()

@@ -9,6 +9,7 @@ import {
   mockApi,
   problem,
   quotaExceeded,
+  serviceUnavailable,
   signIn,
 } from './support.ts'
 
@@ -50,6 +51,25 @@ test.describe('train', () => {
     const limit = page.getByRole('region', { name: 'You have reached today’s limit' })
     await expect(limit).toBeVisible()
     await expect(limit).toContainText(/It resets in 3 hours and 12 minutes, at \d{1,2}:\d{2}\s(?:AM|PM)/)
+    await expectAccessible(page)
+  })
+
+  test('says the service is busy, and when to retry, on service_unavailable', async ({ page }) => {
+    let attempts = 0
+    await mockApi(page, {
+      generate: (route) => json(route, generatedScenario, 201),
+      attempt: async (route) => {
+        attempts += 1
+        await serviceUnavailable(route, 'req-busy')
+      },
+    })
+    await page.goto('/app/train')
+    await page.getByRole('button', { name: 'Generate scenario' }).click()
+    await page.getByRole('button', { name: 'Phishing' }).click()
+    const alert = page.getByRole('alert')
+    await expect(alert).toContainText('PhishAI is busy right now and nothing was saved. Try again in 2 seconds.')
+    await expect(alert).toContainText('req-busy')
+    expect(attempts).toBe(1)
     await expectAccessible(page)
   })
 
