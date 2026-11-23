@@ -188,7 +188,7 @@ resource "aws_iam_role_policy" "deny_data_reads_apply" {
 }
 
 resource "aws_iam_role_policy" "plan" {
-  name = "terraform-state-lock"
+  name = "terraform-plan"
   role = aws_iam_role.plan.id
 
   policy = jsonencode({
