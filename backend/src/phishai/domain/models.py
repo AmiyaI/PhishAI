@@ -1,6 +1,7 @@
 """Domain models shared by every layer. Field names serialize to the camelCase of the contract."""
 
 import re
+import unicodedata
 from collections.abc import Mapping
 from enum import StrEnum
 from typing import Annotated, Self
@@ -110,10 +111,22 @@ class ScenarioView(DomainModel):
 
 
 _WHITESPACE = re.compile(r"\s+")
+# Typographic variants a writer (or a model) uses interchangeably with the ASCII forms,
+# and invisible characters. NFKC leaves all of these alone.
+_TYPOGRAPHY = str.maketrans(
+    dict.fromkeys("\u2018\u2019\u201a\u201b\u2032\u02bc", "'")
+    | dict.fromkeys("\u201c\u201d\u201e\u201f\u2033", '"')
+    | dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "-")
+    | dict.fromkeys("\u00ad\u200b\u200c\u200d\u2060\ufeff")
+)
+# What may surround a quotation without being part of it.
+_QUOTE_EDGES = " '\".,;:!?"
 
 
 def _normalize(text: str) -> str:
-    return _WHITESPACE.sub(" ", text).strip().casefold()
+    """Compatibility forms folded, quotes and dashes unified, whitespace collapsed, casefolded."""
+    folded = unicodedata.normalize("NFKC", text).translate(_TYPOGRAPHY)
+    return _WHITESPACE.sub(" ", folded).strip().casefold()
 
 
 def content_text(content: Content) -> str:
@@ -127,12 +140,31 @@ def content_text(content: Content) -> str:
     return _normalize("\n".join(values))
 
 
+def evidence_in_content(evidence: str, content: Content) -> bool:
+    """True when the evidence is an excerpt of what the learner sees.
+
+    Both sides are normalized the same way, so curly and straight quotes, dash variants,
+    fullwidth forms, line breaks and letter case do not matter, and quotation marks or
+    sentence punctuation around the excerpt are ignored. The words themselves must match.
+    """
+    excerpt = _normalize(evidence).strip(_QUOTE_EDGES)
+    return bool(excerpt) and excerpt in content_text(content)
+
+
+class ScenarioOrganization(DomainModel):
+    """The company a generated scenario is about. Internal: in no API response yet."""
+
+    id: Text
+    slug: Text | None = None  # the Simple Icons slug of its logo, when there is one
+
+
 class Scenario(ScenarioView):
     """A scenario with its answer. Never returned before an attempt is graded."""
 
     answer: Verdict
     red_flags: tuple[RedFlag, ...]
     explanation: Text
+    organization: ScenarioOrganization | None = None  # set on generated scenarios
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -140,9 +172,8 @@ class Scenario(ScenarioView):
             raise ValueError("a phishing scenario needs at least one red flag")
         if self.answer is Verdict.LEGITIMATE and self.red_flags:
             raise ValueError("a legitimate scenario has no red flags")
-        text = content_text(self.content)
         for flag in self.red_flags:
-            if _normalize(flag.evidence) not in text:
+            if not evidence_in_content(flag.evidence, self.content):
                 raise ValueError(f"red flag evidence for {flag.category} is not in the scenario")
         return self
 

@@ -7,11 +7,13 @@ from phishai.domain.models import (
     IndicatorCategory,
     RedFlag,
     Scenario,
+    ScenarioOrganization,
     ScenarioType,
     ScenarioView,
     Verdict,
     VoiceContent,
     WebContent,
+    evidence_in_content,
 )
 
 EMAIL = EmailContent(
@@ -110,6 +112,41 @@ def test_evidence_match_ignores_case_and_whitespace() -> None:
         evidence="VERIFY   within 24 hours",
     )
     assert _scenario(red_flags=(flag,)).red_flags == (flag,)
+
+
+CURLY = "\N{LEFT SINGLE QUOTATION MARK}\N{RIGHT SINGLE QUOTATION MARK}"
+
+
+@pytest.mark.parametrize(
+    ("content_text", "evidence"),
+    [
+        ("Don't wait", f"Don{CURLY[1]}t wait"),  # curly apostrophe in the evidence
+        (f"Don{CURLY[1]}t wait", "Don't wait"),  # ...or in the content
+        ("Open 9\N{EN DASH}5 today", "Open 9-5"),
+        ("Call 555\N{NON-BREAKING HYPHEN}0142", "555-0142"),
+        ("Verify\N{NO-BREAK SPACE}now", "Verify now"),
+        ("Pay\N{ZERO WIDTH SPACE}ment due", "Payment due"),
+        ("\N{FULLWIDTH LATIN CAPITAL LETTER V}erify now", "Verify now"),
+        ("Verify now!", '"Verify now."'),
+    ],
+)
+def test_evidence_match_ignores_typography(content_text: str, evidence: str) -> None:
+    content = EMAIL.model_copy(update={"body": content_text})
+    assert evidence_in_content(evidence, content)
+
+
+@pytest.mark.parametrize("evidence", ["Verify now please", "", "...", "Verify nov"])
+def test_evidence_match_still_needs_the_words(evidence: str) -> None:
+    assert not evidence_in_content(evidence, EMAIL.model_copy(update={"body": "Verify now!"}))
+
+
+def test_the_organization_is_stored_but_never_shown() -> None:
+    scenario = _scenario(organization=ScenarioOrganization(id="paypal", slug="paypal"))
+    dumped = scenario.model_dump(mode="json")
+    assert dumped["organization"] == {"id": "paypal", "slug": "paypal"}
+    assert Scenario.model_validate(dumped) == scenario
+    assert "organization" not in scenario.view().model_dump(mode="json")
+    assert _scenario().organization is None  # stored before organizations existed
 
 
 @pytest.mark.parametrize("difficulty", [0, 6])
