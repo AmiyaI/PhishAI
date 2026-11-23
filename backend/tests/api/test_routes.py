@@ -663,8 +663,9 @@ def test_contended_audio_quota_is_a_503_and_nothing_is_synthesized(api: Api) -> 
             stub.add_client_error("transact_write_items", **_contended())
         response = api.call("createScenarioAudio", scenarioId=scenario_id)
         stub.assert_no_pending_responses()
+    # No Polly response is queued, so a synthesis attempt would have failed the request
+    # with a 500 instead of this 503: the quota refusal came first and nothing ran.
     _assert_busy(response)
-    api.polly.assert_no_pending_responses()  # no synthesis was queued or made
 
 
 def test_a_profile_that_keeps_changing_is_a_503_and_records_nothing(api: Api) -> None:
