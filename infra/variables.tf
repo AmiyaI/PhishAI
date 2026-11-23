@@ -78,7 +78,7 @@ variable "lambda_zip_path" {
 variable "lambda_reserved_concurrency" {
   description = "Reserved concurrent executions for the API function, shared by every route. Must exceed global_daily_quota plus global_daily_audio_quota: paid calls are the slow ones, and the global quotas cap how many can ever run, so they can never hold every slot and throttle the demo and the other routes. Cost is bounded by the quotas, request rate by the route throttles."
   type        = number
-  default     = 70
+  default     = 40
 
   validation {
     condition     = floor(var.lambda_reserved_concurrency) == var.lambda_reserved_concurrency && var.lambda_reserved_concurrency > var.global_daily_quota + var.global_daily_audio_quota
@@ -164,7 +164,7 @@ variable "user_daily_quota" {
 variable "global_daily_quota" {
   description = "Model calls allowed across all learners per UTC day. The ceiling on Bedrock spend."
   type        = number
-  default     = 50
+  default     = 30
 
   validation {
     condition     = floor(var.global_daily_quota) == var.global_daily_quota && var.global_daily_quota >= var.user_daily_quota
@@ -175,7 +175,7 @@ variable "global_daily_quota" {
 variable "user_daily_audio_quota" {
   description = "Speech syntheses allowed per learner per UTC day. Serving an already cached clip does not count."
   type        = number
-  default     = 5
+  default     = 3
 
   validation {
     condition     = var.user_daily_audio_quota >= 1 && floor(var.user_daily_audio_quota) == var.user_daily_audio_quota
@@ -186,7 +186,7 @@ variable "user_daily_audio_quota" {
 variable "global_daily_audio_quota" {
   description = "Speech syntheses allowed across all learners per UTC day. The ceiling on Polly spend."
   type        = number
-  default     = 10
+  default     = 5
 
   validation {
     condition     = floor(var.global_daily_audio_quota) == var.global_daily_audio_quota && var.global_daily_audio_quota >= var.user_daily_audio_quota

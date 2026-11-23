@@ -87,7 +87,7 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   refused. Contention that outlasts the retries is a 503 `service_unavailable`
   with `Retry-After` (nothing counted, safe to retry); any other storage
   failure is a 500. Neither reaches Bedrock or Polly.
-- Every route runs on one function whose reserved concurrency (70) is shared
+- Every route runs on one function whose reserved concurrency (40) is shared
   by all of them. Paid calls are the slow ones (up to about 25 seconds), and
   the global quotas cap how many can run in a day (60), so the reserved
   concurrency is kept above that cap (Terraform refuses a smaller value):

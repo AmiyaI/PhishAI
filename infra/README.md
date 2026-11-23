@@ -185,10 +185,10 @@ files are git-ignored for the same reason.
 | `guardrail_profile_destination_regions` | `us-east-1`, `us-east-2`, `us-west-2` | That profile's destination Regions for `region`, as AWS lists them; must include `region`. |
 | `polly_voice_id`, `polly_engine` | `Ruth`, `generative` | |
 | `user_daily_quota` | `20` | `model` calls per learner per day. |
-| `global_daily_quota` | `50` | `model` calls across all learners per day; the ceiling on Bedrock spend. At least `user_daily_quota`. |
-| `user_daily_audio_quota` | `5` | `audio` syntheses per learner per day (a cached clip is free). |
-| `global_daily_audio_quota` | `10` | `audio` syntheses across all learners per day; the ceiling on Polly spend. At least `user_daily_audio_quota`. |
-| `lambda_reserved_concurrency` | `70` | Shared by every route. Must exceed `global_daily_quota` plus `global_daily_audio_quota`, so slow paid calls can never hold every slot. The account needs this plus 100 unreserved. |
+| `global_daily_quota` | `30` | `model` calls across all learners per day; the ceiling on Bedrock spend. At least `user_daily_quota`. |
+| `user_daily_audio_quota` | `3` | `audio` syntheses per learner per day (a cached clip is free). |
+| `global_daily_audio_quota` | `5` | `audio` syntheses across all learners per day; the ceiling on Polly spend. At least `user_daily_audio_quota`. |
+| `lambda_reserved_concurrency` | `40` | Shared by every route. Must exceed `global_daily_quota` plus `global_daily_audio_quota`, so slow paid calls can never hold every slot. The account needs this plus 100 unreserved. |
 | `api_throttling_burst_limit`, `api_throttling_rate_limit` | `10`, `5` | Each signed-in route, and the stage default. |
 | `demo_throttling_burst_limit`, `demo_throttling_rate_limit` | `10`, `5` | Each public demo route. |
 | `monthly_budget_usd` | `10` | Account-wide monthly cost budget (an alert, not a cap). The global quotas' worst case at list prices is above it; see docs/architecture.md, Cost controls. |

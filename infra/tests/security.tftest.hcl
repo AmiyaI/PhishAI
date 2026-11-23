@@ -528,9 +528,9 @@ run "lambda_is_bounded_and_configured" {
       POLLY_VOICE_ID           = "Ruth"
       POLLY_ENGINE             = "generative"
       USER_DAILY_QUOTA         = "20"
-      GLOBAL_DAILY_QUOTA       = "50"
-      USER_DAILY_AUDIO_QUOTA   = "5"
-      GLOBAL_DAILY_AUDIO_QUOTA = "10"
+      GLOBAL_DAILY_QUOTA       = "30"
+      USER_DAILY_AUDIO_QUOTA   = "3"
+      GLOBAL_DAILY_AUDIO_QUOTA = "5"
       LOG_LEVEL                = "INFO"
     })
     error_message = "Function environment variables do not match the backend contract."
@@ -904,7 +904,7 @@ run "quotas_default_to_the_agreed_limits" {
   command = plan
 
   assert {
-    condition     = var.user_daily_quota == 20 && var.global_daily_quota == 50 && var.user_daily_audio_quota == 5 && var.global_daily_audio_quota == 10
+    condition     = var.user_daily_quota == 20 && var.global_daily_quota == 30 && var.user_daily_audio_quota == 3 && var.global_daily_audio_quota == 5
     error_message = "Quota defaults must be 20 and 50 model calls, 5 and 10 speech syntheses."
   }
 
