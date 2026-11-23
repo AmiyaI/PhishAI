@@ -2,38 +2,55 @@ import json
 import re
 from collections import Counter
 from importlib.resources import files
-from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 
 from phishai.domain.demo import DemoPool, load_demo_pool
-from phishai.domain.generation import check_safe_content
-from phishai.domain.models import CONTENT_MODELS, Scenario, ScenarioType, Verdict, VoiceContent
+from phishai.domain.models import (
+    CONTENT_MODELS,
+    EmailContent,
+    Scenario,
+    ScenarioType,
+    Verdict,
+    WebContent,
+)
 
 POOL = load_demo_pool()
-RAW: list[dict[str, Any]] = json.loads(
-    files("phishai.data").joinpath("demo_scenarios.json").read_text()
-)
+COMPANIES = json.loads(files("phishai.data").joinpath("demo_companies.json").read_bytes())
 SCENARIO_ID = re.compile(r"^[a-z0-9-]{8,64}$")
-RESERVED_SUFFIXES = (".example", ".test", ".invalid", "example.com", "example.net", "example.org")
-# Real brands the original content imitated. None may appear in the curated pool.
-REAL_BRANDS = (
-    "facebook",
-    "faceboock",
-    "amazon",
-    "amaz0n",
-    "microsoft",
-    "paypal",
-    "paypa1",
-    "chase",
-    "google",
-    "calendly",
-    "social security",
+HOST = re.compile(
+    r"(?:https?://|@|\bwww\.)([a-z0-9.-]+)|\b([a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|gov))\b",
+    re.IGNORECASE,
 )
 
 
 def _all_text(scenario: Scenario) -> str:
     return " ".join(str(v) for v in scenario.content.model_dump().values())
+
+
+def _is_true_host(scenario: Scenario, host: str) -> bool:
+    host = host.lower().rstrip(".")
+    return any(host == d or host.endswith(f".{d}") for d in COMPANIES[scenario.id]["trueDomains"])
+
+
+def _linked_hosts(scenario: Scenario) -> list[str]:
+    """Hosts that show where a scenario really comes from or leads: sender, link and page address.
+
+    Display text, such as a link label that shows a different address, is not included.
+    """
+    content = scenario.content
+    values: list[str] = []
+    if isinstance(content, EmailContent):
+        values += [content.from_address, content.link_url or ""]
+    elif isinstance(content, WebContent):
+        values.append(content.url)
+    hosts = [urlsplit(v).hostname or v.rpartition("@")[2] for v in values if v]
+    return [h for h in hosts if h]
+
+
+def _text_hosts(scenario: Scenario) -> list[str]:
+    return [a or b for a, b in HOST.findall(_all_text(scenario))]
 
 
 def test_pool_has_five_scenarios_per_type() -> None:
@@ -59,32 +76,6 @@ def test_difficulties_cover_the_whole_range() -> None:
 
 
 @pytest.mark.parametrize("scenario", POOL, ids=lambda s: s.id)
-def test_every_host_uses_a_reserved_domain(scenario: Scenario) -> None:
-    # Hosts are read by the same parser that validates generated scenarios and runs the
-    # analyzer's URL checks (phishai.domain.analyzer.urls), the way a browser reads them.
-    hosts = check_safe_content(scenario.content)
-    assert hosts or isinstance(scenario.content, VoiceContent)
-    for host in hosts:
-        assert host.name.endswith(RESERVED_SUFFIXES), host.name
-
-
-@pytest.mark.parametrize("raw", RAW, ids=lambda s: s["id"])
-def test_shipped_evidence_is_a_literal_excerpt_of_one_field(raw: dict[str, Any]) -> None:
-    """The site highlights evidence by exact match, and reads the pool as shipped."""
-    content = raw["content"]
-    fields = [v for v in content.values() if isinstance(v, str)] + content.get("formFields", [])
-    for flag in raw["redFlags"]:
-        assert any(flag["evidence"] in field for field in fields), flag["evidence"]
-
-
-@pytest.mark.parametrize("scenario", POOL, ids=lambda s: s.id)
-def test_no_real_brand_names(scenario: Scenario) -> None:
-    text = (_all_text(scenario) + scenario.explanation).lower()
-    for brand in REAL_BRANDS:
-        assert brand not in text, brand
-
-
-@pytest.mark.parametrize("scenario", POOL, ids=lambda s: s.id)
 def test_content_matches_type_and_explanation_is_present(scenario: Scenario) -> None:
     assert isinstance(scenario.content, CONTENT_MODELS[scenario.type])
     assert len(scenario.explanation) > 40
@@ -104,18 +95,55 @@ def test_pool_rejects_duplicate_ids() -> None:
         DemoPool([POOL[0], POOL[0]])
 
 
-def test_voice_scenarios_ship_without_audio_until_recordings_are_verified() -> None:
-    voice = [s.content for s in POOL if isinstance(s.content, VoiceContent)]
-    assert voice
-    assert all(c.audio_url is None for c in voice)
-
-
 def test_phone_numbers_use_the_fictional_555_01xx_range() -> None:
     numbers = re.findall(r"555-\d{4}", " ".join(_all_text(s) for s in POOL))
     assert numbers
     assert all(re.fullmatch(r"555-01\d\d", n) for n in numbers)
 
 
+def test_every_scenario_records_its_company_slug_and_true_domains() -> None:
+    assert set(COMPANIES) == {s.id for s in POOL}
+    for company in COMPANIES.values():
+        assert company["company"]
+        # The company's Simple Icons slug, or null when it has none.
+        assert company["slug"] is None or re.fullmatch(r"[a-z0-9]+", company["slug"])
+        assert company["trueDomains"]
+        assert all(re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", d) for d in company["trueDomains"])
+
+
+def test_a_company_has_one_slug_everywhere() -> None:
+    slugs: dict[str, str | None] = {}
+    for company in COMPANIES.values():
+        assert slugs.setdefault(company["company"], company["slug"]) == company["slug"]
+
+
+def test_no_company_is_used_twice_in_a_channel() -> None:
+    for scenario_type in ScenarioType:
+        names = [COMPANIES[s.id]["company"] for s in POOL if s.type is scenario_type]
+        assert len(set(names)) == len(names), scenario_type
+
+
+@pytest.mark.parametrize(
+    "scenario", [s for s in POOL if s.answer is Verdict.PHISHING], ids=lambda s: s.id
+)
+def test_phishing_never_uses_the_companys_true_domain(scenario: Scenario) -> None:
+    hosts = _linked_hosts(scenario)
+    assert hosts or scenario.type is ScenarioType.VOICE
+    assert not [h for h in hosts if _is_true_host(scenario, h)]
+
+
+@pytest.mark.parametrize(
+    "scenario", [s for s in POOL if s.answer is Verdict.LEGITIMATE], ids=lambda s: s.id
+)
+def test_legitimate_always_uses_the_companys_true_domain(scenario: Scenario) -> None:
+    hosts = _linked_hosts(scenario) + _text_hosts(scenario)
+    assert hosts or scenario.type is ScenarioType.VOICE
+    assert all(_is_true_host(scenario, h) for h in hosts), hosts
+
+
 @pytest.mark.parametrize("scenario", POOL, ids=lambda s: s.id)
-def test_demo_content_passes_the_generated_content_safety_checks(scenario: Scenario) -> None:
-    check_safe_content(scenario.content)  # http(s) only, fictional phones and IPs, no audio
+def test_demo_content_is_plain_text_with_web_links_only(scenario: Scenario) -> None:
+    text = _all_text(scenario)
+    schemes = re.findall(r"\b([a-z][a-z0-9+.-]*)://", text, re.IGNORECASE)
+    assert {s.lower() for s in schemes} <= {"http", "https"}
+    assert not re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", text)

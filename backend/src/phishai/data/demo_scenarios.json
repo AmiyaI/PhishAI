@@ -4,95 +4,139 @@
     "type": "email",
     "difficulty": 2,
     "content": {
-      "fromName": "Brightbook Security",
-      "fromAddress": "security@brightb00k.example",
+      "fromName": "PayPal Security",
+      "fromAddress": "security@paypa1.com",
       "subject": "Account Security Alert",
-      "body": "We have detected suspicious activity on your Brightbook account. To protect your information, verify your identity using the link below.\n\nFailure to verify within 24 hours will result in your account being suspended.\n\nQuestions? Contact our agent at dave.bunson.support@mailbox.test\n\nSincerely,\nBrightbook Security Team",
+      "body": "We have detected suspicious activity on your PayPal account. To protect your information, verify your identity using the link below.\n\nFailure to verify within 24 hours will result in your account being suspended.\n\nQuestions? Contact our agent at paypal.service.help@gmail.com\n\nSincerely,\nPayPal Security Team",
       "linkText": "Verify my account",
-      "linkUrl": "https://brightb00k.example/account/verify?id=12345&token=abc123"
+      "linkUrl": "https://paypa1.com/account/verify?id=12345&token=abc123"
     },
     "answer": "phishing",
     "redFlags": [
-      { "category": "lookalike_domain", "evidence": "security@brightb00k.example" },
-      { "category": "urgency_or_threat", "evidence": "Failure to verify within 24 hours will result in your account being suspended." },
-      { "category": "suspicious_link", "evidence": "https://brightb00k.example/account/verify?id=12345&token=abc123" },
-      { "category": "sender_mismatch", "evidence": "dave.bunson.support@mailbox.test" }
+      {
+        "category": "lookalike_domain",
+        "evidence": "security@paypa1.com"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "Failure to verify within 24 hours will result in your account being suspended."
+      },
+      {
+        "category": "suspicious_link",
+        "evidence": "https://paypa1.com/account/verify?id=12345&token=abc123"
+      },
+      {
+        "category": "sender_mismatch",
+        "evidence": "paypal.service.help@gmail.com"
+      }
     ],
-    "explanation": "Brightbook's real domain is brightbook.example, but this message comes from brightb00k.example, with zeros in place of the letter o. It threatens suspension to rush you, links to the lookalike domain, and asks you to contact a personal address on an unrelated mail service. A real security team sends you to the site you already use and never hands you off to a private mailbox."
+    "explanation": "PayPal's real domain is paypal.com, but this message comes from paypa1.com, with the number 1 in place of the letter l. It threatens suspension to rush you, links to the lookalike domain, and asks you to contact a personal Gmail address. A real security team sends you to the site you already use and never hands you off to a private mailbox."
   },
   {
     "id": "demo-email-02",
     "type": "email",
     "difficulty": 1,
     "content": {
-      "fromName": "Lucky Draw International",
-      "fromAddress": "prize@luckydraw-winner.test",
-      "subject": "Congratulations! You've Won $1,000,000!",
-      "body": "Dear Lucky User,\n\nYou has been randomly selected to receive a prize of $1,000,000! To claim your prize, kindly reply with your full name, bank account number and routing number.\n\nA $49 processing fee must be paid in gift cards before the transfer can be released.\n\nReply within 24 hours to claim your prize!\n\nLucky Draw International",
+      "fromName": "Target Rewards Center",
+      "fromAddress": "prize@target-rewards-winner.com",
+      "subject": "Congratulations! You've Won a $1,000 Target Gift Card!",
+      "body": "Dear Lucky Customer,\n\nYou has been randomly selected to receive a $1,000 Target gift card! To claim your prize, kindly reply with your full name, bank account number and routing number.\n\nA $49 processing fee must be paid in gift cards before the prize can be released.\n\nReply within 24 hours to claim your prize!\n\nTarget Rewards Center",
       "linkText": "Claim my prize",
-      "linkUrl": "https://luckydraw-winner.test/claim-prize"
+      "linkUrl": "https://target-rewards-winner.com/claim-prize"
     },
     "answer": "phishing",
     "redFlags": [
-      { "category": "too_good_to_be_true", "evidence": "randomly selected to receive a prize of $1,000,000" },
-      { "category": "credential_request", "evidence": "bank account number and routing number" },
-      { "category": "payment_or_gift_card_request", "evidence": "A $49 processing fee must be paid in gift cards" },
-      { "category": "urgency_or_threat", "evidence": "Reply within 24 hours to claim your prize!" },
-      { "category": "poor_grammar_or_formatting", "evidence": "You has been randomly selected" }
+      {
+        "category": "too_good_to_be_true",
+        "evidence": "randomly selected to receive a $1,000 Target gift card"
+      },
+      {
+        "category": "credential_request",
+        "evidence": "bank account number and routing number"
+      },
+      {
+        "category": "payment_or_gift_card_request",
+        "evidence": "A $49 processing fee must be paid in gift cards"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "Reply within 24 hours to claim your prize!"
+      },
+      {
+        "category": "poor_grammar_or_formatting",
+        "evidence": "You has been randomly selected"
+      },
+      {
+        "category": "lookalike_domain",
+        "evidence": "prize@target-rewards-winner.com"
+      }
     ],
-    "explanation": "You cannot win a contest you never entered. The message offers an unrealistic prize, asks for your bank details, demands a fee paid in gift cards, and sets a short deadline. Gift card payment is a strong signal on its own: legitimate organizations do not collect fees that way. The broken grammar and the generic greeting are further warning signs."
+    "explanation": "You cannot win a contest you never entered, and Target's real domain is target.com, not target-rewards-winner.com. The message offers an unrealistic prize, asks for your bank details, demands a fee paid in gift cards, and sets a short deadline. Gift card payment is a strong signal on its own: legitimate companies do not collect fees that way. The broken grammar and the generic greeting are further warning signs."
   },
   {
     "id": "demo-email-03",
     "type": "email",
     "difficulty": 5,
     "content": {
-      "fromName": "Halvorsen Logistics IT Service Desk",
-      "fromAddress": "helpdesk@halvorsen-logistics.example",
-      "subject": "Mandatory password reset for all staff",
-      "body": "Hello,\n\nFollowing this weekend's security update, all employees must reset their network password. Accounts that are not updated by 5 PM today will be locked.\n\nOpen the reset page below, then enter your current password and choose a new one.\n\nThank you,\nIT Service Desk\nHalvorsen Logistics",
-      "linkText": "https://halvorsen-logistics.example/password",
-      "linkUrl": "https://halvorsen-logistics.example.password-reset.test/login"
+      "fromName": "Apple ID Support",
+      "fromAddress": "helpdesk@apple-id-support-desk.com",
+      "subject": "Mandatory password reset for all Apple IDs",
+      "body": "Hello,\n\nFollowing this weekend's security update, all Apple ID users must reset their password. Accounts that are not updated by 5 PM today will be locked.\n\nOpen the reset page below, then enter your current password and choose a new one.\n\nThank you,\nApple ID Support",
+      "linkText": "https://appleid.apple.com/reset",
+      "linkUrl": "https://appleid.apple.com.password-reset-portal.net/login"
     },
     "answer": "phishing",
     "redFlags": [
-      { "category": "suspicious_link", "evidence": "https://halvorsen-logistics.example.password-reset.test/login" },
-      { "category": "urgency_or_threat", "evidence": "Accounts that are not updated by 5 PM today will be locked." },
-      { "category": "credential_request", "evidence": "enter your current password" }
+      {
+        "category": "suspicious_link",
+        "evidence": "https://appleid.apple.com.password-reset-portal.net/login"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "Accounts that are not updated by 5 PM today will be locked."
+      },
+      {
+        "category": "credential_request",
+        "evidence": "enter your current password"
+      },
+      {
+        "category": "sender_mismatch",
+        "evidence": "helpdesk@apple-id-support-desk.com"
+      }
     ],
-    "explanation": "The sender address looks internal, and sender addresses are easy to forge. The real clue is the link: the visible text shows halvorsen-logistics.example, but the actual address is a subdomain of password-reset.test, a different site. Read a web address from the right, starting just before the first single slash: the last two parts there, password-reset.test, name the site you will actually reach. Combined with a same-day lockout threat and a request for your current password, this is credential phishing. Report it to IT through a channel you already know."
+    "explanation": "The visible link text shows appleid.apple.com, which is a real Apple address, but the actual address is a subdomain of password-reset-portal.net, a different site. Read a web address from the right, starting just before the first single slash: the last two parts there, password-reset-portal.net, name the site you will actually reach. The sender is not on an Apple domain either. Combined with a same-day lockout threat and a request for your current password, this is credential phishing. Report it to IT through a channel you already know."
   },
   {
     "id": "demo-email-04",
     "type": "email",
     "difficulty": 3,
     "content": {
-      "fromName": "Tessera Cloud Billing",
-      "fromAddress": "billing@tesseracloud.example",
-      "subject": "Your Tessera Workspace receipt for January",
-      "body": "Hi Jordan,\n\nThanks for your payment. This is a receipt for your Tessera Workspace subscription; no action is needed.\n\nPlan: Tessera Workspace Business\nAmount charged: $12.50 to the card ending 4417\nBilling period: January 15 to February 14\n\nYou can review past receipts at any time by signing in to tesseracloud.example from your browser or the Tessera app.\n\nTessera Cloud Billing",
-      "linkText": "View billing history",
-      "linkUrl": "https://tesseracloud.example/account/billing"
+      "fromName": "Spotify",
+      "fromAddress": "no-reply@spotify.com",
+      "subject": "Your Spotify Premium receipt",
+      "body": "Hi Jordan,\n\nThanks for your payment. This is a receipt for your Spotify Premium subscription; no action is needed.\n\nPlan: Premium Individual\nAmount charged: $11.99 to the card ending 4417\nBilling period: January 15 to February 14\n\nYou can review your plan at any time by signing in to spotify.com from your browser or the Spotify app.\n\nThe Spotify Team",
+      "linkText": "Manage your plan",
+      "linkUrl": "https://www.spotify.com/account/subscription/"
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "The sender and the link both use Tessera's real domain, tesseracloud.example. The message greets you by name, matches a subscription you would recognize, shows only the last four digits of the card, and says no action is needed. It asks for nothing and invites you to check your account by going to the site yourself, which is exactly what a safe receipt looks like."
+    "explanation": "The sender and the link both use Spotify's real domain, spotify.com. The message greets you by name, matches a subscription you would recognize, shows only the last four digits of the card, and says no action is needed. It asks for nothing and invites you to check your account by going to the site yourself, which is exactly what a safe receipt looks like."
   },
   {
     "id": "demo-email-05",
     "type": "email",
     "difficulty": 2,
     "content": {
-      "fromName": "Craig Foster, People Team",
-      "fromAddress": "craig.foster@quillfield.example",
-      "subject": "Quarterly performance review meetings",
-      "body": "Dear team,\n\nAs we approach the end of the quarter, we would like to schedule a performance review with each of you. These meetings are a chance to discuss your achievements, areas for growth and goals for next quarter.\n\nPlease book a slot that suits you on the people portal by the end of next week. If you have questions, reply to this email or visit the People Team desk on the second floor.\n\nBest regards,\nCraig Foster\nPeople Team, Quillfield Analytics",
-      "linkText": "Book a review slot",
-      "linkUrl": "https://people.quillfield.example/reviews/book"
+      "fromName": "Google",
+      "fromAddress": "no-reply@accounts.google.com",
+      "subject": "Security alert",
+      "body": "A new sign-in on Windows\n\nWe noticed a new sign-in to your Google Account on a Windows device. If this was you, you don't need to do anything. If not, we'll help you secure your account.\n\nYou can also see security activity at https://myaccount.google.com/notifications\n\nThe Google Accounts team",
+      "linkText": "Check activity",
+      "linkUrl": "https://myaccount.google.com/notifications"
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "The sender and the booking link both sit on the company's own domain, quillfield.example, and people.quillfield.example is a subdomain of it. The deadline is relaxed, nothing sensitive is requested, and you are offered an in-person way to ask questions. A routine, expected internal message with matching domains is a good sign of legitimacy."
+    "explanation": "The sender, accounts.google.com, and the link, myaccount.google.com, are both subdomains of google.com, Google's real domain. The message creates no deadline, asks for no password or code, and says you need to do nothing if the sign-in was yours. Even so, the safest habit is to open your account by typing the address yourself rather than following any link."
   },
   {
     "id": "demo-voice-01",
@@ -100,16 +144,26 @@
     "difficulty": 1,
     "content": {
       "callerId": "(202) 555-0117",
-      "claimedIdentity": "Officer Moore, National Benefits Office",
-      "transcript": "Hello, this is Officer Moore from the National Benefits Office. We have detected suspicious activity on your benefits account. To prevent your account from being suspended today, I need to confirm your full benefits number and your date of birth. If we cannot verify you on this call, a warrant may be issued in your name. Please stay on the line and read me your number now."
+      "claimedIdentity": "Officer Moore, FedEx Security",
+      "transcript": "Hello, this is Officer Moore from FedEx Security. We have intercepted a package under your name that contains illegal items. To prevent your account from being suspended today, I need to confirm your full Social Security number and your date of birth. If we cannot verify you on this call, a warrant may be issued in your name. Please stay on the line and read me your number now.",
+      "audioUrl": "/voiceovers/demo-voice-01.mp3"
     },
     "answer": "phishing",
     "redFlags": [
-      { "category": "impersonation", "evidence": "Officer Moore from the National Benefits Office" },
-      { "category": "urgency_or_threat", "evidence": "a warrant may be issued in your name" },
-      { "category": "credential_request", "evidence": "confirm your full benefits number and your date of birth" }
+      {
+        "category": "impersonation",
+        "evidence": "Officer Moore from FedEx Security"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "a warrant may be issued in your name"
+      },
+      {
+        "category": "credential_request",
+        "evidence": "confirm your full Social Security number and your date of birth"
+      }
     ],
-    "explanation": "Government agencies do not call to threaten suspension or arrest, and they do not ask you to read out identity numbers on an unexpected call. The caller uses authority and fear so you act before thinking. Hang up and contact the agency using the number on its official correspondence."
+    "explanation": "Delivery companies do not call to accuse you of shipping illegal items, and no real investigator asks you to read out your Social Security number on an unexpected call. The caller uses authority and fear so you act before thinking. Hang up and contact FedEx yourself through fedex.com."
   },
   {
     "id": "demo-voice-02",
@@ -117,33 +171,59 @@
     "difficulty": 2,
     "content": {
       "callerId": "(415) 555-0163",
-      "claimedIdentity": "Calder Systems Technical Support",
-      "transcript": "Hi, I'm calling from Calder Systems Technical Support. Our network has detected a virus on your computer that is stealing your personal information right now. I can remove it for you, but first I need you to install our remote access tool so I can take control of your screen. There is a one-time security fee of $299, which you can pay with gift cards from any store."
+      "claimedIdentity": "Apple Support",
+      "transcript": "Hi, I'm calling from Apple Support. Our system shows that your Apple ID has been breached and hackers are accessing your iCloud photos right now. I can secure it for you, but first I need you to install our remote access tool so I can take control of your screen. There is a one-time security fee of $299, which you can pay with Apple gift cards from any store.",
+      "audioUrl": "/voiceovers/demo-voice-02.mp3"
     },
     "answer": "phishing",
     "redFlags": [
-      { "category": "impersonation", "evidence": "calling from Calder Systems Technical Support" },
-      { "category": "urgency_or_threat", "evidence": "stealing your personal information right now" },
-      { "category": "credential_request", "evidence": "install our remote access tool so I can take control of your screen" },
-      { "category": "payment_or_gift_card_request", "evidence": "pay with gift cards" }
+      {
+        "category": "impersonation",
+        "evidence": "calling from Apple Support"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "accessing your iCloud photos right now"
+      },
+      {
+        "category": "credential_request",
+        "evidence": "install our remote access tool so I can take control of your screen"
+      },
+      {
+        "category": "payment_or_gift_card_request",
+        "evidence": "pay with Apple gift cards"
+      }
     ],
-    "explanation": "Software companies do not monitor your computer and call you about viruses. This caller wants remote control of your device, which gives them access to everything on it, and then asks for payment in gift cards, which no real support desk accepts. Hang up and do not install anything."
+    "explanation": "Apple does not monitor your devices and call you about breaches. This caller wants remote control of your device, which gives them access to everything on it, and then asks for payment in gift cards, which no real support desk accepts. Hang up and do not install anything. If you are worried, contact Apple Support yourself through apple.com."
   },
   {
     "id": "demo-voice-03",
     "type": "voice",
     "difficulty": 4,
     "content": {
-      "callerId": "FERNHILL SAVINGS (312) 555-0148",
-      "claimedIdentity": "Fernhill Savings Bank fraud department",
-      "transcript": "Good afternoon, this is Dana from the Fernhill Savings fraud department. We stopped a charge of $1,240 at an electronics store on your debit card. To reverse it, I need to verify your card number and the three-digit security code on the back. I'm also sending a six-digit code to your phone now; please read it back to me. We need to finish in the next ten minutes or the card will be frozen."
+      "callerId": "CHASE BANK (312) 555-0148",
+      "claimedIdentity": "Chase fraud department",
+      "transcript": "Good afternoon, this is Dana from the Chase fraud department. We stopped a charge of $1,240 at an electronics store on your debit card. To reverse it, I need to verify your card number and the three-digit security code on the back. I'm also sending a six-digit code to your phone now; please read it back to me. We need to finish in the next ten minutes or the card will be frozen.",
+      "audioUrl": "/voiceovers/demo-voice-03.mp3"
     },
     "answer": "phishing",
     "redFlags": [
-      { "category": "credential_request", "evidence": "verify your card number and the three-digit security code on the back" },
-      { "category": "credential_request", "evidence": "please read it back to me" },
-      { "category": "urgency_or_threat", "evidence": "in the next ten minutes or the card will be frozen" },
-      { "category": "sender_mismatch", "evidence": "FERNHILL SAVINGS (312) 555-0148" }
+      {
+        "category": "credential_request",
+        "evidence": "verify your card number and the three-digit security code on the back"
+      },
+      {
+        "category": "credential_request",
+        "evidence": "please read it back to me"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "in the next ten minutes or the card will be frozen"
+      },
+      {
+        "category": "sender_mismatch",
+        "evidence": "CHASE BANK (312) 555-0148"
+      }
     ],
     "explanation": "Caller ID can be spoofed to show a bank's name, so it proves nothing. A real fraud team already knows your card number and will never ask for the security code or for a one-time code sent to your phone; that code is what lets the caller sign in as you. The ten-minute deadline is pressure. Hang up and call the number printed on the back of your card."
   },
@@ -153,12 +233,13 @@
     "difficulty": 3,
     "content": {
       "callerId": "(312) 555-0100",
-      "claimedIdentity": "Fernhill Savings Bank customer service",
-      "transcript": "Hello, this is an automated message from Fernhill Savings Bank. We noticed unusual activity on your account ending in 2291. Please sign in to the Fernhill app or online banking to review your recent transactions, or call the number printed on the back of your card. We will never ask for your password, PIN or one-time codes by phone. Thank you."
+      "claimedIdentity": "Wells Fargo customer service",
+      "transcript": "Hello, this is an automated message from Wells Fargo. We noticed unusual activity on your debit card ending in 2291. Please sign in to the Wells Fargo Mobile app or at wellsfargo.com to review your recent transactions, or call the number printed on the back of your card. We will never ask for your password, PIN or one-time codes by phone. Thank you.",
+      "audioUrl": "/voiceovers/demo-voice-04.mp3"
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "This message tells you about activity but asks for nothing. It points you to channels you already trust, the official app or the number on your card, and states plainly that the bank never asks for passwords or codes by phone. Even so, the safe habit is to follow its advice and contact the bank yourself rather than responding to the call."
+    "explanation": "This message tells you about activity but asks for nothing. It points you to channels you already trust, the official app, the bank's real website, wellsfargo.com, or the number on your card, and states plainly that the bank never asks for passwords or codes by phone. Even so, the safe habit is to follow its advice and contact the bank yourself rather than responding to the call."
   },
   {
     "id": "demo-voice-05",
@@ -166,103 +247,146 @@
     "difficulty": 1,
     "content": {
       "callerId": "(503) 555-0129",
-      "claimedIdentity": "Maplewood Family Clinic",
-      "transcript": "Hi, this is a reminder from Maplewood Family Clinic about your appointment with Dr. Patel tomorrow at 10 AM. Please arrive ten minutes early and bring your insurance card. If you need to reschedule, call us at 555-0129 during office hours. Thank you, and we'll see you tomorrow."
+      "claimedIdentity": "Verizon",
+      "transcript": "Hi, this is a reminder from Verizon that your monthly bill is now available. You can view it in the My Verizon app or at verizon.com. If you have questions about your bill, call us at 555-0129 during business hours. We will never ask for your password or PIN by phone. Thank you, and have a good day.",
+      "audioUrl": "/voiceovers/demo-voice-05.mp3"
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "An appointment reminder that matches a visit you booked, gives a callback number that matches the caller ID, and asks for nothing sensitive is a normal call. There is no pressure and no request for payment or personal details."
+    "explanation": "A bill reminder that matches an account you know you have, points you to the official app and the carrier's real website, verizon.com, and gives a callback number that matches the caller ID is a normal call. It asks for nothing sensitive and there is no pressure and no request for payment or personal details over the phone."
   },
   {
     "id": "demo-web-01",
     "type": "web",
     "difficulty": 1,
     "content": {
-      "url": "http://brightb00k.example/login",
-      "pageTitle": "Brightbook - Log In",
-      "brandName": "Brightbook",
-      "formFields": ["Email or phone", "Password"],
-      "submitLabel": "Log In",
-      "notice": "Your session has expired. Log in again within 15 minutes to avoid losing access to your account."
+      "url": "http://netflix-account-update.com/login",
+      "pageTitle": "Netflix - Sign In",
+      "brandName": "Netflix",
+      "formFields": [
+        "Email or phone number",
+        "Password"
+      ],
+      "submitLabel": "Sign In",
+      "notice": "Your payment failed. Sign in again within 15 minutes to avoid losing access to your account."
     },
     "answer": "phishing",
     "redFlags": [
-      { "category": "lookalike_domain", "evidence": "brightb00k.example" },
-      { "category": "suspicious_link", "evidence": "http://brightb00k.example/login" },
-      { "category": "urgency_or_threat", "evidence": "within 15 minutes to avoid losing access" }
+      {
+        "category": "lookalike_domain",
+        "evidence": "netflix-account-update.com"
+      },
+      {
+        "category": "suspicious_link",
+        "evidence": "http://netflix-account-update.com/login"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "within 15 minutes to avoid losing access"
+      }
     ],
-    "explanation": "The address uses zeros instead of the letter o and is not brightbook.example. It is also served over plain http, so anything you type travels unencrypted. A copied logo and layout prove nothing; the address bar is what tells you where you are."
+    "explanation": "Netflix's real domain is netflix.com, and this address is a different site with Netflix's name added to it. It is also served over plain http, so anything you type travels unencrypted. A copied logo and layout prove nothing; the address bar is what tells you where you are."
   },
   {
     "id": "demo-web-02",
     "type": "web",
     "difficulty": 3,
     "content": {
-      "url": "https://secure-banking.fernhill-verify.test/login",
-      "pageTitle": "Fernhill Savings Online Banking",
-      "brandName": "Fernhill Savings Bank",
-      "formFields": ["Username", "Password", "Mother's maiden name", "Card PIN"],
+      "url": "https://secure-banking.bankofamerica-verify.com/login",
+      "pageTitle": "Bank of America Online Banking",
+      "brandName": "Bank of America",
+      "formFields": [
+        "Username",
+        "Password",
+        "Mother's maiden name",
+        "Card PIN"
+      ],
       "submitLabel": "Secure Login",
       "notice": "Unusual sign-in detected. Confirm your identity within 30 minutes to keep online banking active."
     },
     "answer": "phishing",
     "redFlags": [
-      { "category": "lookalike_domain", "evidence": "fernhill-verify.test" },
-      { "category": "credential_request", "evidence": "Card PIN" },
-      { "category": "urgency_or_threat", "evidence": "Confirm your identity within 30 minutes" }
+      {
+        "category": "lookalike_domain",
+        "evidence": "bankofamerica-verify.com"
+      },
+      {
+        "category": "credential_request",
+        "evidence": "Card PIN"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "Confirm your identity within 30 minutes"
+      }
     ],
-    "explanation": "The site you would actually reach is fernhill-verify.test, not the bank's own domain; words like secure-banking at the front are decoration. No bank sign-in page asks for your card PIN or security answers all at once. The deadline is there to stop you from checking."
+    "explanation": "The site you would actually reach is bankofamerica-verify.com, not the bank's own domain, bankofamerica.com; words like secure-banking at the front are decoration. No bank sign-in page asks for your card PIN or security answers all at once. The deadline is there to stop you from checking."
   },
   {
     "id": "demo-web-03",
     "type": "web",
     "difficulty": 2,
     "content": {
-      "url": "https://www.parcelly.example/signin",
-      "pageTitle": "Sign in - Parcelly",
-      "brandName": "Parcelly",
-      "formFields": ["Email", "Password"],
-      "submitLabel": "Sign in",
-      "notice": "New to Parcelly? Create an account."
+      "url": "https://signin.ebay.com/",
+      "pageTitle": "Sign in or Register | eBay",
+      "brandName": "eBay",
+      "formFields": [
+        "Email or username"
+      ],
+      "submitLabel": "Continue",
+      "notice": "New to eBay? Create an account."
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "The page is served over https on parcelly.example, the shop's real domain, and asks only for the email and password you use there. There is no countdown or threat. Reaching a sign-in page by typing the address or using a bookmark, rather than following a link from a message, is the safest way to sign in."
+    "explanation": "The page is served over https on signin.ebay.com, a subdomain of ebay.com, the marketplace's real domain, and asks only for the email or username you use there. There is no countdown or threat. Reaching a sign-in page by typing the address or using a bookmark, rather than following a link from a message, is the safest way to sign in."
   },
   {
     "id": "demo-web-04",
     "type": "web",
     "difficulty": 5,
     "content": {
-      "url": "https://docs.tesseracloud.example-share.test/d/8f3k2",
-      "pageTitle": "Tessera Docs - Shared with you",
-      "brandName": "Tessera Docs",
-      "formFields": ["Work email", "Password"],
+      "url": "https://www.dropbox.com.shared-files-view.net/s/8f3k2",
+      "pageTitle": "Dropbox - Shared with you",
+      "brandName": "Dropbox",
+      "formFields": [
+        "Work email",
+        "Password"
+      ],
       "submitLabel": "Sign in to view",
       "notice": "Mia Chen shared 'Q3 budget final.xlsx' with you. Sign in to open the file."
     },
     "answer": "phishing",
     "redFlags": [
-      { "category": "lookalike_domain", "evidence": "docs.tesseracloud.example-share.test" },
-      { "category": "unexpected_attachment", "evidence": "shared 'Q3 budget final.xlsx' with you" },
-      { "category": "impersonation", "evidence": "Mia Chen shared" }
+      {
+        "category": "lookalike_domain",
+        "evidence": "www.dropbox.com.shared-files-view.net"
+      },
+      {
+        "category": "unexpected_attachment",
+        "evidence": "shared 'Q3 budget final.xlsx' with you"
+      },
+      {
+        "category": "impersonation",
+        "evidence": "Mia Chen shared"
+      }
     ],
-    "explanation": "The address starts with docs.tesseracloud.example, which looks right, but the registered site is example-share.test because everything before it is just a subdomain. An unexpected shared file from a colleague is a common lure for stealing work passwords. If you were not expecting the file, ask the colleague through another channel before signing in anywhere."
+    "explanation": "The address starts with www.dropbox.com, which looks right, but the registered site is shared-files-view.net because everything before it is just a subdomain. An unexpected shared file from a colleague is a common lure for stealing work passwords. If you were not expecting the file, ask the colleague through another channel before signing in anywhere."
   },
   {
     "id": "demo-web-05",
     "type": "web",
     "difficulty": 4,
     "content": {
-      "url": "https://login.tesseracloud.example/",
-      "pageTitle": "Sign in to Tessera",
-      "brandName": "Tessera",
-      "formFields": ["Work email"],
+      "url": "https://accounts.google.com/",
+      "pageTitle": "Sign in - Google Accounts",
+      "brandName": "Google",
+      "formFields": [
+        "Email or phone"
+      ],
       "submitLabel": "Next",
       "notice": "After you enter your email you will be asked for your password or passkey on the next screen."
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "login.tesseracloud.example is a subdomain of tesseracloud.example, Tessera's real domain, so this is the genuine sign-in page. Reading from the right, the registered domain is what matters, and here it matches. Asking for the email first and the password on the next step is a normal sign-in flow."
+    "explanation": "accounts.google.com is a subdomain of google.com, Google's real domain, so this is the genuine sign-in page. Reading from the right, the registered domain is what matters, and here it is Google's. Asking for the email first and the password on the next step is a normal sign-in flow."
   }
 ]
