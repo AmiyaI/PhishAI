@@ -257,9 +257,11 @@ def generation_plans(per_cell: int, rng: Random) -> Iterator[GenerationPlan]:
             (i.PAYMENT_OR_GIFT_CARD_REQUEST, i.TOO_GOOD_TO_BE_TRUE),
         ],
     }
-    for scenario_type in ScenarioType:
-        for verdict in Verdict:
-            for n in range(per_cell):
+    # Round robin over the cells, so a run cut short by the call cap still covers every
+    # channel and verdict.
+    for n in range(per_cell):
+        for scenario_type in ScenarioType:
+            for verdict in Verdict:
                 difficulty = 1 + n % 5
                 aimed = targets[scenario_type][n % len(targets[scenario_type])]
                 yield make_plan(
