@@ -150,7 +150,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     environment: production
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Plan and apply, then the site build (at most 25 minutes).
+    timeout-minutes: 60
     permissions:
       contents: read
       id-token: write # OIDC token to assume the AWS deploy role
@@ -219,3 +220,54 @@ jobs:
           fi
       - name: Apply
         run: terraform apply -lock-timeout=5m -no-color tfplan
+      # Amplify does not build the site on push (enable_auto_build is off,
+      # infra/hosting.tf): the site is built here, from the commit just
+      # applied, once the API, the function and the VITE_* build settings it
+      # depends on are live, and the deploy fails unless that build publishes.
+      # A RELEASE job builds the branch head, so a run whose commit is no
+      # longer the head leaves publishing to the newer commit's run, which
+      # the concurrency group always runs after this one.
+      - name: Build and publish the site
+        env:
+          BUILD_DEADLINE_SECONDS: "1500"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch=$(terraform output -raw site_branch_name)
+          if [ "$branch" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The site branch ($branch) is not the deploy branch ($GITHUB_REF_NAME); set amplify_branch_name to match."
+            exit 1
+          fi
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$branch" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::$branch has moved on to $head; that commit's deploy applies and publishes it."
+            exit 0
+          fi
+          job=$(aws amplify start-job --app-id "$TF_VAR_amplify_app_id" --branch-name "$branch" \
+            --job-type RELEASE --commit-id "$GITHUB_SHA" --commit-message "deploy run $GITHUB_RUN_ID" \
+            --query jobSummary.jobId --output text)
+          echo "Amplify job $job building $GITHUB_SHA on $branch."
+          deadline=$((SECONDS + BUILD_DEADLINE_SECONDS))
+          while :; do
+            read -r status commit < <(aws amplify get-job --app-id "$TF_VAR_amplify_app_id" --branch-name "$branch" \
+              --job-id "$job" --query '[job.summary.status, job.summary.commitId]' --output text)
+            case "$status" in
+              SUCCEED)
+                if [ "$commit" != "$GITHUB_SHA" ]; then
+                  echo "::error::Amplify job $job built $commit, not the applied commit $GITHUB_SHA."
+                  exit 1
+                fi
+                echo "Site published from $GITHUB_SHA."
+                break
+                ;;
+              FAILED | CANCELLED)
+                echo "::error::Amplify job $job ended $status. The stack is applied but the site was not published; see the job in the Amplify console, then run the deploy again."
+                exit 1
+                ;;
+            esac
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::Amplify job $job did not finish within $BUILD_DEADLINE_SECONDS seconds (status $status)."
+              exit 1
+            fi
+            sleep 15
+          done

@@ -128,11 +128,21 @@ run "deploy_policies_do_not_escalate" {
     condition = alltrue(flatten([
       for p in [aws_iam_role_policy.apply.policy, aws_iam_role_policy.plan.policy, aws_iam_role_policy.deny_data_reads_plan.policy, aws_iam_role_policy.deny_data_reads_apply.policy] : [
         for s in jsondecode(p).Statement : [
-          for a in flatten([s.Action]) : a != "*" && !endswith(a, ":*")
+          for a in flatten([try(s.Action, [])]) : a != "*" && !endswith(a, ":*")
         ]
       ]
     ]))
     error_message = "Deploy policies must not grant whole services."
+  }
+
+  # NotAction or NotResource in an Allow grants everything not listed.
+  assert {
+    condition = alltrue(flatten([
+      for p in [aws_iam_role_policy.apply.policy, aws_iam_role_policy.plan.policy, aws_iam_role_policy.deny_data_reads_plan.policy] : [
+        for s in jsondecode(p).Statement : s.Effect == "Deny" || (try(s.NotAction, null) == null && try(s.NotResource, null) == null)
+      ]
+    ]))
+    error_message = "Only Deny statements may use NotAction or NotResource."
   }
 
   assert {
@@ -302,16 +312,30 @@ run "apply_role_can_update_but_never_replace_the_hosting_app" {
   command = apply
 
   assert {
-    condition = one([
+    condition = [
       for s in jsondecode(aws_iam_role_policy.apply.policy).Statement : s
       if anytrue([for a in flatten([s.Action]) : startswith(a, "amplify:")])
-      ]) == {
-      Sid      = "HostingAppSettings"
-      Effect   = "Allow"
-      Action   = ["amplify:UpdateApp", "amplify:TagResource", "amplify:UntagResource"]
-      Resource = "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app"
-    }
-    error_message = "The apply role may only update and tag the existing hosting app; it must never create or delete an app."
+      ] == [
+      {
+        Sid      = "HostingAppSettings"
+        Effect   = "Allow"
+        Action   = ["amplify:UpdateApp", "amplify:TagResource", "amplify:UntagResource"]
+        Resource = "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app"
+      },
+      {
+        Sid      = "HostingBranchSettings"
+        Effect   = "Allow"
+        Action   = ["amplify:UpdateBranch", "amplify:TagResource", "amplify:UntagResource"]
+        Resource = "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/main"
+      },
+      {
+        Sid      = "HostingRelease"
+        Effect   = "Allow"
+        Action   = "amplify:StartJob"
+        Resource = "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/main/jobs/*"
+      },
+    ]
+    error_message = "The apply role may only update and tag the existing hosting app and its site branch, and start that branch's builds; it must never create or delete an app or a branch."
   }
 }
 
@@ -467,4 +491,115 @@ run "rejects_wildcard_api_id" {
   }
 
   expect_failures = [var.stack_resources]
+}
+
+# ReadOnlyAccess reads every service in an account other projects share. The
+# plan role has no approval gate, so a data source plus an output in a merged
+# change would print whatever the roles can read into the public deploy log.
+run "deploy_roles_cannot_read_other_workloads_secrets" {
+  command = apply
+
+  variables {
+    stack_resources = {
+      user_pool_id          = "us-east-1_EXAMPLE"
+      guardrail_id          = "gr0example"
+      http_api_id           = "api0example"
+      api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+    }
+  }
+
+  assert {
+    condition     = aws_iam_role_policy.deny_data_reads_plan.policy == aws_iam_role_policy.deny_data_reads_apply.policy
+    error_message = "Both deploy roles must carry the same read guard."
+  }
+
+  assert {
+    condition = one([
+      for s in jsondecode(aws_iam_role_policy.deny_data_reads_plan.policy).Statement : s
+      if try(s.NotAction, null) != null
+      ]) == {
+      Sid    = "DenyServicesOutsideTheStack"
+      Effect = "Deny"
+      NotAction = [
+        "acm:*", "amplify:*", "apigateway:*", "bedrock:*", "budgets:*", "cloudwatch:*", "cognito-idp:*",
+        "dynamodb:*", "iam:*", "lambda:*", "logs:*", "route53:*", "s3:*", "sns:*", "sts:*",
+      ]
+      Resource = "*"
+    }
+    error_message = "The deploy roles must be denied every service the stack is not built from."
+  }
+
+  # Each action is denied by name or by a trailing wildcard, everywhere except
+  # the resources listed (the stack's own, which Terraform refreshes).
+  assert {
+    condition = alltrue([
+      for action, exempt in {
+        "lambda:GetFunction"                   = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-*"]
+        "lambda:GetFunctionConfiguration"      = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-*"]
+        "lambda:ListFunctions"                 = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-*"]
+        "lambda:ListVersionsByFunction"        = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-*"]
+        "lambda:GetLayerVersion"               = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-*"]
+        "amplify:GetApp"                       = ["arn:aws:amplify:us-east-1:111122223333:apps/d0example0app", "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/*"]
+        "amplify:ListApps"                     = ["arn:aws:amplify:us-east-1:111122223333:apps/d0example0app", "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/*"]
+        "amplify:GetBranch"                    = ["arn:aws:amplify:us-east-1:111122223333:apps/d0example0app", "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/*"]
+        "amplify:ListBranches"                 = ["arn:aws:amplify:us-east-1:111122223333:apps/d0example0app", "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/*"]
+        "amplify:GetJob"                       = ["arn:aws:amplify:us-east-1:111122223333:apps/d0example0app", "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/*"]
+        "cognito-idp:DescribeUserPoolClient"   = ["arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_EXAMPLE"]
+        "cognito-idp:DescribeIdentityProvider" = ["arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_EXAMPLE"]
+        "cognito-idp:AdminGetUser"             = ["arn:aws:s3:::phishai-tfstate-111122223333/phishai/prod/*"]
+        "cognito-idp:AdminListDevices"         = ["arn:aws:s3:::phishai-tfstate-111122223333/phishai/prod/*"]
+        "ssm:GetParameterHistory"              = ["arn:aws:s3:::phishai-tfstate-111122223333/phishai/prod/*"]
+        "s3:GetObjectVersion"                  = ["arn:aws:s3:::phishai-tfstate-111122223333/phishai/prod/*"]
+        "logs:GetLogRecord"                    = ["arn:aws:s3:::phishai-tfstate-111122223333/phishai/prod/*"]
+        "sns:ListSubscriptions"                = ["arn:aws:sns:us-east-1:111122223333:phishai-prod-*"]
+        "sns:GetSubscriptionAttributes"        = ["arn:aws:sns:us-east-1:111122223333:phishai-prod-*"]
+      } :
+      anytrue([
+        for s in jsondecode(aws_iam_role_policy.deny_data_reads_plan.policy).Statement :
+        s.Effect == "Deny" && try(s.NotResource, null) == exempt && anytrue([
+          for a in flatten([try(s.Action, [])]) : a == action || (endswith(a, "*") && startswith(action, trimsuffix(a, "*")))
+        ])
+      ])
+    ])
+    error_message = "Secret, code and personal data reads must be denied everywhere except the stack's own resources (and the state objects)."
+  }
+
+  # API key values are readable with apigateway:GET, which Terraform needs on
+  # the stack's own HTTP API, so the key paths are denied in every Region.
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.deny_data_reads_plan.policy).Statement :
+      s.Effect == "Deny" && s.Action == "apigateway:GET" && try(toset(s.Resource), null) == toset([
+        "arn:aws:apigateway:*::/apikeys",
+        "arn:aws:apigateway:*::/apikeys/*",
+        "arn:aws:apigateway:*::/usageplans/*/keys",
+        "arn:aws:apigateway:*::/usageplans/*/keys/*",
+      ])
+    ])
+    error_message = "API key values must be unreadable by the deploy roles."
+  }
+}
+
+# Before the owner's first apply there is no user pool to exempt.
+run "deploy_roles_cannot_read_any_app_client_secret_before_the_stack_exists" {
+  command = apply
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.deny_data_reads_plan.policy).Statement :
+      s.Effect == "Deny" && try(s.Resource, null) == "*" && toset(flatten([try(s.Action, [])])) == toset(["cognito-idp:DescribeUserPoolClient", "cognito-idp:DescribeIdentityProvider"])
+    ])
+    error_message = "Without stack_resources, app client and identity provider secrets must be denied on every user pool."
+  }
+}
+
+run "rejects_wildcard_amplify_branch" {
+  command = plan
+
+  variables {
+    amplify_branch_name = "*"
+  }
+
+  expect_failures = [var.amplify_branch_name]
 }

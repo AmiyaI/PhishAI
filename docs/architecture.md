@@ -58,10 +58,10 @@ own; splitting into several functions later is a packaging change.
 | Auth | Cognito Lite tier, email and password. The SPA sends the access token; every signed in route requires its scope `aws.cognito.signin.user.admin` | 10,000 monthly users free. Passkeys need the Essentials tier and can be added later. API Gateway cannot tell an access token from an ID token and both carry the app client id; only access tokens have a scope claim, so requiring the scope rejects ID tokens, as AWS recommends. |
 | Voice | Polly generative voice, synchronous `SynthesizeSpeech`, cached in S3 | The old asynchronous task returned a URL before the file existed. Transcripts are capped below Polly's 3,000 billed character limit. |
 | SageMaker, Stable Diffusion | Removed | Never implemented, and a SageMaker endpoint bills while idle. |
-| Hosting | Amplify Hosting (existing app and domain), adopted by Terraform for its build settings; `amplify.yml` and `customHttp.yml` at the repository root in the monorepo format | Already serving phishai.co. |
+| Hosting | Amplify Hosting (existing app and domain), adopted by Terraform for its build settings; `amplify.yml` and `customHttp.yml` at the repository root in the monorepo format. Amplify does not build on push: the deploy builds the applied commit after the apply | Already serving phishai.co. Building after the apply means the site never goes live before the API, the function and the build values it depends on. |
 | Web app | React 19, TypeScript 6, Vite 8 | typescript-eslint supports TypeScript up to 6.0 and openapi-typescript does not work with TypeScript 7, so the project stays on 6.0 until both do. |
 | IaC | Terraform, AWS provider 6, S3 backend with `use_lockfile` | DynamoDB state locking is deprecated. |
-| CI/CD | GitHub Actions with OIDC into AWS. CI runs each component's own commands; the deploy builds the Lambda package with `backend/scripts/build_lambda.sh` only | No long lived AWS keys in GitHub. |
+| CI/CD | GitHub Actions with OIDC into AWS. CI runs each component's own commands; the deploy builds the Lambda package with `backend/scripts/build_lambda.sh` only, applies, then starts the site build | No long lived AWS keys in GitHub. The deploy roles read through `ReadOnlyAccess` in a shared account, so explicit denies confine them to the stack's services and keep other workloads' data, secrets and code out of reach (infra/README.md, Deploy roles). |
 | Deploy permissions | The owner runs the first apply of the stack with their own credentials. The apply role is then pinned by id to the stack's user pool, guardrail (and its guardrail profile), HTTP API, API domain and certificate (bootstrap variable `stack_resources`, from the stack output `apply_role_scope`) | Those resources have random ids, and ownership cannot rest on tags: a role that may create tagged resources may also tag someone else's. So the apply role can change exactly these and can never create or delete them. |
 
 ## Cost controls
@@ -76,7 +76,8 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   analysis) and `audio` (speech synthesis that actually runs; a cached clip is
   free). Each paid call atomically increments two DynamoDB counters of its kind
   before it runs, a per user daily counter and a global daily counter, in one
-  transaction. Either one at its limit returns 429 with `Retry-After` and
+  transaction. Either one at its limit returns 429 with `Retry-After` and a
+  `quota` member naming which limit (kind, and user or global), and
   increments neither. The four limits are Terraform variables: 20 model calls
   per learner and 50 across all learners per UTC day, 5 syntheses per learner
   and 10 across all learners per UTC day. The global counters are the ceiling
@@ -86,15 +87,31 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   refused. Contention that outlasts the retries is a 503 `service_unavailable`
   with `Retry-After` (nothing counted, safe to retry); any other storage
   failure is a 500. Neither reaches Bedrock or Polly.
-- Lambda reserved concurrency bounds parallel work. HTTP API throttling is set
-  per route so a flood on the public demo routes cannot use up the allowance
-  of the signed in routes.
+- Every route runs on one function whose reserved concurrency (70) is shared
+  by all of them. Paid calls are the slow ones (up to about 25 seconds), and
+  the global quotas cap how many can run in a day (60), so the reserved
+  concurrency is kept above that cap (Terraform refuses a smaller value):
+  parallel paid calls, from one account or many, can never hold every slot
+  and throttle the public demo or the other signed in routes. HTTP API
+  throttling is set per route so a flood on the public demo routes cannot use
+  up the request rate of the signed in routes.
 - Cognito's built in email sender sends at most 50 messages a day per AWS
   account (not adjustable, resets at 09:00 UTC), which also limits how fast
   accounts can be created. That is accepted at this scale; moving to SES
   lifts it when needed.
 - `max_tokens` is set on every model call and input length is validated.
-- An AWS Budget alerts by email at a monthly threshold.
+- An AWS Budget alerts by email at a monthly threshold (`monthly_budget_usd`,
+  10 US dollars). It is an alert, not a cap, and it is account wide: Bedrock
+  and Polly on-demand calls carry no resource tags, so a tag-filtered budget
+  would miss the stack's main spend, and in a shared account the budget also
+  counts other projects. The cap is the global quotas, and at list prices
+  their worst case is above the budget: about 25 dollars a month for speech
+  (10 generative syntheses a day of up to 2,800 characters at 30 dollars per
+  million characters) and about 20 to 30 dollars for the model (50 calls a
+  day of Haiku 4.5, an analysis being up to about 8,000 input and 1,200 output
+  tokens, plus guardrail text units). Paid calls are never retried, so the
+  quotas are the exact number of billed calls. Lowering the global quotas or
+  raising the budget brings the two in line; that is the owner's call.
 
 Expected idle cost: under one US dollar a month plus the Route 53 hosted zone,
 excluding domain registration.

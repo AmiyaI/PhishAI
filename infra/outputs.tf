@@ -40,6 +40,11 @@ output "site_build_environment" {
   value       = aws_amplify_app.site.environment_variables
 }
 
+output "site_branch_name" {
+  description = "Hosting app branch the deploy builds once the apply has succeeded."
+  value       = aws_amplify_branch.site.branch_name
+}
+
 output "amplify_default_domain" {
   description = "Default amplifyapp.com domain of the hosting app."
   value       = aws_amplify_app.site.default_domain

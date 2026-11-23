@@ -494,7 +494,7 @@ run "lambda_is_bounded_and_configured" {
   command = apply
 
   assert {
-    condition     = aws_lambda_function.api.reserved_concurrent_executions == 5
+    condition     = aws_lambda_function.api.reserved_concurrent_executions == var.lambda_reserved_concurrency
     error_message = "Reserved concurrency must be set from the variable."
   }
 
@@ -840,6 +840,51 @@ run "hosting_app_is_wired_to_the_stack" {
   }
 }
 
+# Amplify must not build the site on push: the push to main would put the new
+# site live before the production approval applies the API, the function and
+# the build settings (VITE_*) it depends on. The deploy workflow builds the
+# applied commit after the apply instead.
+run "site_is_built_only_after_the_apply" {
+  command = apply
+
+  assert {
+    condition     = aws_amplify_branch.site.app_id == aws_amplify_app.site.id && aws_amplify_branch.site.branch_name == "main" && output.site_branch_name == "main"
+    error_message = "The site branch (main) of the hosting app must be managed by the stack and output for the deploy workflow."
+  }
+
+  assert {
+    condition     = aws_amplify_branch.site.enable_auto_build == false
+    error_message = "Amplify must not build the site branch on push; the deploy builds it once the apply has succeeded."
+  }
+
+  # As the live branch has them (read on 2026-11-23), so adopting it changes
+  # only the automatic build.
+  assert {
+    condition = (
+      aws_amplify_branch.site.stage == "PRODUCTION" &&
+      aws_amplify_branch.site.framework == "Web" &&
+      aws_amplify_branch.site.ttl == "5" &&
+      aws_amplify_branch.site.enable_basic_auth == false &&
+      aws_amplify_branch.site.enable_notification == false &&
+      aws_amplify_branch.site.enable_performance_mode == false &&
+      aws_amplify_branch.site.enable_pull_request_preview == false &&
+      aws_amplify_branch.site.environment_variables == null &&
+      aws_amplify_branch.site.description == null
+    )
+    error_message = "The adopted branch must keep the live branch's settings; only enable_auto_build changes."
+  }
+}
+
+run "rejects_wildcard_amplify_branch" {
+  command = plan
+
+  variables {
+    amplify_branch_name = "*"
+  }
+
+  expect_failures = [var.amplify_branch_name]
+}
+
 run "outputs_name_every_resource_the_apply_role_is_pinned_to" {
   command = apply
 
@@ -894,6 +939,32 @@ run "rejects_unbounded_concurrency" {
 
   variables {
     lambda_reserved_concurrency = -1
+  }
+
+  expect_failures = [var.lambda_reserved_concurrency]
+}
+
+# Every route shares the function's reserved concurrency, and the paid calls
+# are the slow ones (up to about 25 seconds each). The global quotas cap how
+# many paid calls can run in a day, so more slots than that cap means paid
+# calls, from any number of accounts, can never hold every slot and throttle
+# the public demo and the other signed-in routes.
+run "paid_calls_can_never_hold_every_function_slot" {
+  command = plan
+
+  assert {
+    condition     = var.lambda_reserved_concurrency > var.global_daily_quota + var.global_daily_audio_quota
+    error_message = "The default reserved concurrency must exceed the global paid call quotas."
+  }
+}
+
+run "rejects_concurrency_that_paid_calls_could_fill" {
+  command = plan
+
+  variables {
+    global_daily_quota          = 50
+    global_daily_audio_quota    = 10
+    lambda_reserved_concurrency = 60
   }
 
   expect_failures = [var.lambda_reserved_concurrency]

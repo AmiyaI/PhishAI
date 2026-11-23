@@ -11,10 +11,17 @@
 # - the deploy role may update and tag this one app but has no
 #   amplify:CreateApp or amplify:DeleteApp (infra/bootstrap/iam.tf).
 #
+# The site branch (main) is adopted the same way, only to turn off Amplify's
+# build on push: that build would put a new site live before the production
+# approval applies the API, the function and the VITE_* values it is built
+# with, and nothing would rebuild it after an apply changed them. The deploy
+# workflow builds the applied commit once the apply has succeeded
+# (.github/workflows/deploy.yml).
+#
 # Not managed here: the build spec (amplify.yml at the repository root takes
 # precedence over the app's saved build settings), the security headers
-# (customHttp.yml), the GitHub connection, the main branch and the
-# phishai.co domain association.
+# (customHttp.yml), the GitHub connection and the phishai.co domain
+# association.
 
 import {
   for_each = var.amplify_app_id == null ? toset([]) : toset([var.amplify_app_id])
@@ -33,8 +40,8 @@ resource "aws_amplify_app" "site" {
   enable_auto_branch_creation = false
 
   # Vite reads these at build time. They are public values (they ship in the
-  # bundle), not secrets. A change takes effect on the next Amplify build of
-  # main.
+  # bundle), not secrets. The deploy builds the site after every apply, so a
+  # change is live once the deploy finishes.
   environment_variables = local.site_build_environment
 
   # Serve index.html, with status 200, for any path that has no file, so
@@ -44,6 +51,34 @@ resource "aws_amplify_app" "site" {
     target = "/index.html"
     status = "404-200"
   }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+import {
+  for_each = var.amplify_app_id == null ? toset([]) : toset([var.amplify_app_id])
+  to       = aws_amplify_branch.site
+  id       = "${each.value}/${var.amplify_branch_name}"
+}
+
+resource "aws_amplify_branch" "site" {
+  app_id      = aws_amplify_app.site.id
+  branch_name = var.amplify_branch_name
+
+  # Built by the deploy workflow after the apply, never on push.
+  enable_auto_build = false
+
+  # As the live branch has them (read on 2026-11-23), so adopting it changes
+  # nothing else. enable_performance_mode forces a new branch when changed.
+  stage                       = "PRODUCTION"
+  framework                   = "Web"
+  ttl                         = "5"
+  enable_basic_auth           = false
+  enable_notification         = false
+  enable_performance_mode     = false
+  enable_pull_request_preview = false
 
   lifecycle {
     prevent_destroy = true

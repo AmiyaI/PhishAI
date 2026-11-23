@@ -8,12 +8,58 @@ locals {
 
   function_role_arn = "arn:${local.p}:iam::${local.a}:role/${local.name}-*"
 
-  # ReadOnlyAccess lets Terraform refresh every resource type. These denies
-  # keep the deploy roles away from application data and secrets; this
-  # environment's state objects are the only S3 objects they may read.
+  # ReadOnlyAccess lets Terraform refresh every resource type, in every
+  # service, in an account other projects share. These denies, attached to
+  # both deploy roles (the plan role runs with no approval gate), keep them
+  # to what the stack needs:
+  # - no service the stack is not built from (ReadOnlyAccess also reads
+  #   queues, streams, task definitions, build projects, instance user data
+  #   and more);
+  # - no application data or secrets anywhere; this environment's state
+  #   objects are the only S3 objects they may read;
+  # - no configuration that carries other workloads' secrets, code or
+  #   personal data (function environment variables and code, hosting app
+  #   and branch environment variables and basic auth, app client and
+  #   identity provider secrets, API key values, subscriber addresses), except
+  #   on this stack's own resources, which Terraform must refresh.
+  # Each list is pinned by tests/bootstrap.tftest.hcl.
+  deploy_services = [
+    "acm", "amplify", "apigateway", "bedrock", "budgets", "cloudwatch", "cognito-idp",
+    "dynamodb", "iam", "lambda", "logs", "route53", "s3", "sns", "sts",
+  ]
+
+  stack_function_arn = "arn:${local.p}:lambda:${local.r}:${local.a}:function:${local.name}-*"
+  site_app_arn       = "arn:${local.p}:amplify:${local.r}:${local.a}:apps/${var.amplify_app_id}"
+  site_branch_arn    = "${local.site_app_arn}/branches/${var.amplify_branch_name}"
+  stack_topic_arn    = "arn:${local.p}:sns:${local.r}:${local.a}:${local.name}-*"
+
+  # Until the owner's first apply there is no user pool to exempt (variable
+  # stack_resources), so app client secrets are denied on every pool.
+  user_pool_secret_reads = ["cognito-idp:DescribeUserPoolClient", "cognito-idp:DescribeIdentityProvider"]
+  deny_user_pool_secrets = concat(
+    [for s in [{
+      Sid      = "DenyUserPoolSecrets"
+      Effect   = "Deny"
+      Action   = local.user_pool_secret_reads
+      Resource = "*"
+    }] : s if var.stack_resources == null],
+    [for s in [{
+      Sid         = "DenyOtherUserPoolSecrets"
+      Effect      = "Deny"
+      Action      = local.user_pool_secret_reads
+      NotResource = ["arn:${local.p}:cognito-idp:${local.r}:${local.a}:userpool/${try(var.stack_resources.user_pool_id, "")}"]
+    }] : s if var.stack_resources != null],
+  )
+
   deny_data_reads_policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
+      {
+        Sid       = "DenyServicesOutsideTheStack"
+        Effect    = "Deny"
+        NotAction = [for service in local.deploy_services : "${service}:*"]
+        Resource  = "*"
+      },
       {
         Sid    = "DenyApplicationDataAndSecrets"
         Effect = "Deny"
@@ -24,23 +70,70 @@ locals {
           "dynamodb:Scan",
           "dynamodb:PartiQLSelect",
           "dynamodb:GetRecords",
-          "s3:GetObject",
-          "s3:GetObjectVersion",
+          "s3:GetObject*",
           "logs:GetLogEvents",
           "logs:FilterLogEvents",
           "logs:StartQuery",
+          "logs:GetQueryResults",
+          "logs:GetLogRecord",
           "logs:StartLiveTail",
           "cognito-idp:ListUsers",
           "cognito-idp:ListUsersInGroup",
-          "cognito-idp:AdminGetUser",
+          "cognito-idp:AdminGet*",
+          "cognito-idp:AdminList*",
+          # Also outside deploy_services; denied by name as well so adding
+          # either service later cannot expose them.
           "secretsmanager:GetSecretValue",
+          "secretsmanager:BatchGetSecretValue",
           "ssm:GetParameter",
           "ssm:GetParameters",
           "ssm:GetParametersByPath",
+          "ssm:GetParameterHistory",
         ]
         NotResource = [local.state_objects_arn]
       },
-    ]
+      {
+        Sid    = "DenyOtherFunctionsConfigurationAndCode"
+        Effect = "Deny"
+        Action = [
+          "lambda:GetFunction",
+          "lambda:GetFunctionConfiguration",
+          "lambda:ListFunctions",
+          "lambda:ListVersionsByFunction",
+          "lambda:GetLayerVersion",
+        ]
+        NotResource = [local.stack_function_arn]
+      },
+      {
+        Sid    = "DenyOtherHostingAppsConfiguration"
+        Effect = "Deny"
+        Action = [
+          "amplify:GetApp",
+          "amplify:ListApps",
+          "amplify:GetBranch",
+          "amplify:ListBranches",
+          "amplify:GetBackendEnvironment",
+          "amplify:ListBackendEnvironments",
+          "amplify:GetJob",
+          "amplify:ListJobs",
+          "amplify:ListArtifacts",
+        ]
+        NotResource = [local.site_app_arn, "${local.site_app_arn}/*"]
+      },
+      {
+        Sid    = "DenyApiKeyValues"
+        Effect = "Deny"
+        Action = "apigateway:GET"
+        Resource = [for path in ["/apikeys", "/apikeys/*", "/usageplans/*/keys", "/usageplans/*/keys/*"] :
+        "arn:${local.p}:apigateway:*::${path}"]
+      },
+      {
+        Sid         = "DenyOtherSubscriptions"
+        Effect      = "Deny"
+        Action      = ["sns:GetSubscriptionAttributes", "sns:ListSubscriptions", "sns:ListSubscriptionsByTopic"]
+        NotResource = [local.stack_topic_arn]
+      },
+    ], local.deny_user_pool_secrets)
   })
 
   # The deploy refuses to run if Bedrock model invocation logging is on
@@ -340,7 +433,7 @@ resource "aws_iam_role_policy" "apply" {
           "lambda:TagResource",
           "lambda:UntagResource",
         ]
-        Resource = "arn:${local.p}:lambda:${local.r}:${local.a}:function:${local.name}-*"
+        Resource = local.stack_function_arn
       },
       {
         Sid    = "LogGroups"
@@ -402,7 +495,22 @@ resource "aws_iam_role_policy" "apply" {
         Sid      = "HostingAppSettings"
         Effect   = "Allow"
         Action   = ["amplify:UpdateApp", "amplify:TagResource", "amplify:UntagResource"]
-        Resource = "arn:${local.p}:amplify:${local.r}:${local.a}:apps/${var.amplify_app_id}"
+        Resource = local.site_app_arn
+      },
+      # The site branch is adopted the same way (no CreateBranch or
+      # DeleteBranch). Amplify does not build it on push; the deploy builds
+      # the applied commit once the apply has succeeded (infra/hosting.tf).
+      {
+        Sid      = "HostingBranchSettings"
+        Effect   = "Allow"
+        Action   = ["amplify:UpdateBranch", "amplify:TagResource", "amplify:UntagResource"]
+        Resource = local.site_branch_arn
+      },
+      {
+        Sid      = "HostingRelease"
+        Effect   = "Allow"
+        Action   = "amplify:StartJob"
+        Resource = "${local.site_branch_arn}/jobs/*"
       },
       {
         Sid      = "Budget"

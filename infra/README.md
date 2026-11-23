@@ -50,7 +50,8 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
   first one.
 - **Rate and spend limits.** Each route has its own throttling bucket (demo
   and signed-in limits are separate variables), the function has reserved
-  concurrency, and the backend enforces daily quotas per kind, each with a
+  concurrency above the global paid call quotas (so paid calls can never hold
+  every slot), and the backend enforces daily quotas per kind, each with a
   per-learner and a global counter: `model` (scenario generation and message
   analysis; `USER_DAILY_QUOTA`, `GLOBAL_DAILY_QUOTA`) and `audio` (speech
   synthesis that actually runs; `USER_DAILY_AUDIO_QUOTA`,
@@ -76,11 +77,24 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
   their tagging action, so a role allowed to create tagged resources could
   also tag another application's. It can only create roles that carry the
   boundary, can change only the `api.<domain>` records in the hosted zone,
-  and can update and tag (never create or delete) the one hosting app.
-  Creating or deleting the pool, guardrail, API, domain or certificate is an
-  owner action. Both read through `ReadOnlyAccess` with an explicit deny on
-  application data (DynamoDB items, S3 objects, logs, Cognito users) and
-  secrets.
+  can update and tag (never create or delete) the one hosting app and its
+  site branch, and can start that branch's builds. Creating or deleting the
+  pool, guardrail, API, domain or certificate is an owner action. Both read
+  through `ReadOnlyAccess`, which reads every service of an account other
+  projects share, so both carry explicit denies (the plan role runs with no
+  approval gate, and a data source plus an output would print whatever it
+  can read into the public deploy log): every service the stack is not built
+  from; application data and secrets everywhere (DynamoDB items, S3 objects
+  other than this environment's state, log events, Cognito users, SSM
+  parameters and their history, Secrets Manager values); and, except on this
+  stack's own resources, which Terraform refreshes, configuration that
+  carries other workloads' secrets, code or personal data: Lambda function
+  configuration and code, Amplify apps, branches and jobs (environment
+  variables, basic auth), user pool app client and identity provider secrets,
+  API Gateway API key values and SNS subscriptions.
+  Residual: the apply role holds `logs:PutResourcePolicy`, which HTTP API
+  access logging requires and which IAM cannot scope to a resource or a
+  condition, so it is account-wide.
 - **Invocation logging guard.** Pasted analyzer content must never be logged,
   so the deploy refuses to run while Bedrock model invocation logging is
   configured in the region.
@@ -107,8 +121,9 @@ manylinux aarch64 CPython 3.14 wheels plus the `phishai` package, zipped
 reproducibly). There is no seed step: the demo pool ships inside the package
 and is graded in memory. The handler is `phishai.handler.lambda_handler`, the
 runtime `python3.14` on arm64, the timeout 29 seconds (one under the HTTP
-API's 30 second integration limit; the backend keeps each Bedrock or Polly
-call, read timeout plus at most one retry, within 25 seconds).
+API's 30 second integration limit; the backend makes each Bedrock or Polly
+call exactly once, never retried because a timed out call may still be
+billed, within 25 seconds).
 
 The function receives exactly these variables:
 
@@ -173,21 +188,23 @@ files are git-ignored for the same reason.
 | `global_daily_quota` | `50` | `model` calls across all learners per day; the ceiling on Bedrock spend. At least `user_daily_quota`. |
 | `user_daily_audio_quota` | `5` | `audio` syntheses per learner per day (a cached clip is free). |
 | `global_daily_audio_quota` | `10` | `audio` syntheses across all learners per day; the ceiling on Polly spend. At least `user_daily_audio_quota`. |
-| `lambda_reserved_concurrency` | `5` | At least 1. |
+| `lambda_reserved_concurrency` | `70` | Shared by every route. Must exceed `global_daily_quota` plus `global_daily_audio_quota`, so slow paid calls can never hold every slot. The account needs this plus 100 unreserved. |
 | `api_throttling_burst_limit`, `api_throttling_rate_limit` | `10`, `5` | Each signed-in route, and the stage default. |
 | `demo_throttling_burst_limit`, `demo_throttling_rate_limit` | `10`, `5` | Each public demo route. |
-| `monthly_budget_usd` | `10` | Account-wide monthly cost budget. |
+| `monthly_budget_usd` | `10` | Account-wide monthly cost budget (an alert, not a cap). The global quotas' worst case at list prices is above it; see docs/architecture.md, Cost controls. |
 | `log_level`, `log_retention_days` | `INFO`, `30` | |
 | `lambda_zip_path`, `openapi_spec_path` | `../backend/dist/lambda.zip`, `../api/openapi.yaml` | Relative to `infra/`. |
 | `amplify_app_id` | none (required) | Existing hosting app to adopt; account specific, so the deploy passes the `AMPLIFY_APP_ID` repository variable. `null` plans a new app instead, which the production apply role cannot create. |
 | `amplify_app_name`, `amplify_app_repository` | `PhishAI`, `https://github.com/AmiyaI/PhishAI` | Must equal the live app's values, so adopting it changes nothing else. |
 | `frontend_app_root` | `frontend` | Monorepo app root; must equal `appRoot` in `amplify.yml`. |
+| `amplify_branch_name` | `main` | Site branch of the hosting app; the deploy builds it after each apply. Must equal bootstrap's `amplify_branch_name` and the deploy branch. |
 
 Bootstrap takes `github_repository` (`owner/name`), `github_repository_id`
 (its numeric id) and `amplify_app_id` (the only app the apply role may
 update), all required, and optionally `stack_resources` (the main stack's
 `apply_role_scope` output; `null` until the owner's first apply),
-`github_deploy_branch` (`main`), `github_deploy_workflow`
+`amplify_branch_name` (`main`, the site branch the apply role may update and
+build), `github_deploy_branch` (`main`), `github_deploy_workflow`
 (`.github/workflows/deploy.yml`), `github_environment` (`production`),
 `project`, `environment`, `region` and `domain_name`.
 
@@ -276,8 +293,20 @@ bootstrap re-apply.
 
 Pushing to `main` runs `.github/workflows/deploy.yml`: build the Lambda zip,
 plan with the plan role, then plan and apply with the apply role in the
-`production` environment. It can also be started by hand (Actions, deploy,
-Run workflow) on `main`.
+`production` environment, then build and publish the site. It can also be
+started by hand (Actions, deploy, Run workflow) on `main`.
+
+Amplify does not build `main` on push (`enable_auto_build` is off on the
+adopted branch, `hosting.tf`). The apply job starts an Amplify build of
+`main` after the apply succeeds and fails unless it publishes the applied
+commit, so the site never goes live before the API, the function and the
+`VITE_*` values it is built with (a replaced app client id, for example),
+and every apply that changes those values is followed by a rebuild. If `main`
+has moved on by then, that run leaves publishing to the newer commit's
+deploy, which the `deploy-production` concurrency group always runs next.
+Between the apply and the end of the build the previous site talks to the
+new backend, so contract changes stay backward compatible for one release
+(add before remove).
 
 To run the same thing locally (owner credentials):
 
@@ -295,8 +324,9 @@ terraform apply tfplan
 
 After the first apply, confirm the SNS subscription email. The apply also
 writes the API and Cognito values into the hosting app's build environment
-(output `site_build_environment`); they take effect on the next Amplify build
-of `main` (push to `main`, or Amplify console, Redeploy this version).
+(output `site_build_environment`); the deploy workflow builds the site with
+them. After a local apply, start that build yourself:
+`aws amplify start-job --app-id "$TF_VAR_amplify_app_id" --branch-name main --job-type RELEASE`.
 
 **Upgrading an existing deployment.** Re-apply `infra/bootstrap` (owner
 credentials, with `stack_resources` from `terraform output -json
@@ -304,9 +334,13 @@ apply_role_scope`, which now includes `guardrail_profile_arn`) before the
 first deploy of this version, and set the repository's OIDC subject claim
 template (Bootstrap, step 4). Bootstrap grants the boundary's
 `ApplyGuardrail` on guardrail profiles, the apply role's metric filter
-actions and its permission on the guardrail profile. Until then the deploy
-fails closed: the roles cannot be assumed, or AccessDenied on the pinned
-resources or the metric filter, and a missing cached clip would read as 403.
+actions, its permission on the guardrail profile and on the site branch
+(update, tag, start a build), and the deploy roles' read denies. Until then
+the deploy fails closed: the roles cannot be assumed, or AccessDenied on the
+pinned resources, the metric filter or the site branch, and a missing cached
+clip would read as 403. The first deploy of this version adopts the `main`
+branch and turns off its build on push; the push that merges it is the last
+one Amplify builds by itself.
 Moving the guardrail to the Standard tier is an update of the existing
 guardrail plus a new published version.
 
@@ -335,6 +369,7 @@ plan shows the adoption and its changes as an import with in place updates.
 | `VITE_AWS_REGION` | output `region` |
 | Rewrite | source `/<*>`, target `/index.html`, type `404-200` (any path with no file serves the app) |
 | Basic auth, automatic branch creation | off |
+| Branch `main` (`amplify_branch_name`) | adopted with an `import` block; build on push off, everything else as the live branch has it (stage `PRODUCTION`, framework `Web`, TTL 5, no basic auth, notifications, performance mode or previews; read on 2026-11-23) |
 
 The app is never recreated: name and repository are kept, `description` and
 `iam_service_role_arn` stay unset (clearing either is the only change that
@@ -355,13 +390,14 @@ Not managed here, and why:
   `https://cognito-idp.<region>.amazonaws.com`; `media-src` admits `'self'`
   and regional S3 in the stack's Region, and the build pins it to the exact
   origin in `VITE_AUDIO_MEDIA_ORIGINS` (output `audio_media_origins`).
-- **GitHub connection, the `main` branch and the domain association.** They
-  work today and carry credentials or certificates Terraform does not need.
+- **GitHub connection and the domain association.** They work today and
+  carry credentials or certificates Terraform does not need.
 
 If the app ever has to be configured by hand (for example while this stack
 cannot be applied), set exactly the values in the table above under Hosting,
-Environment variables (all branches) and Hosting, Rewrites and redirects, then
-redeploy `main`.
+Environment variables (all branches) and Hosting, Rewrites and redirects, turn
+off automatic builds on `main` (App settings, Branch settings), then redeploy
+`main`.
 
 ## Checks
 

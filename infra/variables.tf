@@ -76,13 +76,13 @@ variable "lambda_zip_path" {
 }
 
 variable "lambda_reserved_concurrency" {
-  description = "Reserved concurrent executions for the API function. Bounds request rate and cost."
+  description = "Reserved concurrent executions for the API function, shared by every route. Must exceed global_daily_quota plus global_daily_audio_quota: paid calls are the slow ones, and the global quotas cap how many can ever run, so they can never hold every slot and throttle the demo and the other routes. Cost is bounded by the quotas, request rate by the route throttles."
   type        = number
-  default     = 5
+  default     = 70
 
   validation {
-    condition     = var.lambda_reserved_concurrency >= 1 && floor(var.lambda_reserved_concurrency) == var.lambda_reserved_concurrency
-    error_message = "lambda_reserved_concurrency must be a whole number of at least 1. Unreserved (-1) and zero are not allowed."
+    condition     = floor(var.lambda_reserved_concurrency) == var.lambda_reserved_concurrency && var.lambda_reserved_concurrency > var.global_daily_quota + var.global_daily_audio_quota
+    error_message = "lambda_reserved_concurrency must be a whole number greater than global_daily_quota plus global_daily_audio_quota. Unreserved (-1) and zero are not allowed."
   }
 }
 
@@ -312,6 +312,17 @@ variable "amplify_app_repository" {
   validation {
     condition     = can(regex("^https://github\\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+$", var.amplify_app_repository))
     error_message = "amplify_app_repository must be an https://github.com/<owner>/<name> URL."
+  }
+}
+
+variable "amplify_branch_name" {
+  description = "Branch of the hosting app that serves the site, and that the deploy builds after each apply. Must match infra/bootstrap's amplify_branch_name."
+  type        = string
+  default     = "main"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._/-]{1,255}$", var.amplify_branch_name))
+    error_message = "amplify_branch_name must be a single branch name (letters, digits, ., _, / and -), no wildcards."
   }
 }
 

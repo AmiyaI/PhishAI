@@ -105,6 +105,17 @@ variable "amplify_app_id" {
   }
 }
 
+variable "amplify_branch_name" {
+  description = "Branch of the hosting app that serves the site. The apply role may update only this branch and start its builds. Must match the main stack's amplify_branch_name."
+  type        = string
+  default     = "main"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._/-]{1,255}$", var.amplify_branch_name))
+    error_message = "amplify_branch_name must be a single branch name (letters, digits, ., _, / and -), no wildcards."
+  }
+}
+
 # Cognito, Bedrock and ACM authorize tag-on-create through their TagResource
 # actions, so a role that may create tagged resources may also put the stack's
 # tags on another application's resource. Tags therefore cannot mark what the
