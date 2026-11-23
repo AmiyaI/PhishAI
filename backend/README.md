@@ -2,7 +2,7 @@
 
 One AWS Lambda function (Python 3.14, arm64) behind an API Gateway HTTP API.
 It implements every operation in [`api/openapi.yaml`](../api/openapi.yaml)
-(contract version 1.3.0); the design is in
+(contract version 1.4.0); the design is in
 [`docs/architecture.md`](../docs/architecture.md).
 
 Handler: `phishai.handler.lambda_handler`
