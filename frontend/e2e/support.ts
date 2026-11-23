@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import type { AttemptResult, ProblemCode, ProblemQuota, Scenario, ScenarioType, Verdict } from '../src/api/types.ts'
 import {
@@ -237,3 +237,18 @@ export async function expectNoHorizontalOverflow(page: Page) {
 }
 
 export const generatedScenario: Scenario = { ...emailScenario, id: 'gen-email-77f2c1' }
+
+const DEMO_TAB: Record<ScenarioType, string> = { email: 'Email', voice: 'Phone call', web: 'Website' }
+
+/** Shows one scenario as the demo's only one in its channel, in a fresh document, and returns it. */
+export async function showDemoScenario(page: Page, scenario: Scenario): Promise<Locator> {
+  await page.route(`${E2E_API_URL}/v1/demo/scenarios?type=${scenario.type}`, (route) => json(route, { scenarios: [scenario] }))
+  // A fresh document: the demo caches what it listed.
+  await page.goto('about:blank')
+  await page.goto('/#demo')
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
+  await demo.getByRole('tab', { name: DEMO_TAB[scenario.type] }).click()
+  const article = demo.getByRole('article')
+  await expect(article).toBeVisible()
+  return article
+}

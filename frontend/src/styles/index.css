@@ -14,8 +14,17 @@
   --font-mono: initial;
 
   --ease-base: cubic-bezier(0.22, 1, 0.36, 1);
+}
 
-  /* Only semantic colors exist, so nothing can bypass the themes. */
+/*
+ * Only semantic colors exist, so nothing can bypass the themes. Inline, so a utility
+ * such as text-accent-ink compiles to var(--accent-ink) and reads the token where it is
+ * used. Without inline, the utility would read --color-accent-ink, which is resolved
+ * once on the root and inherited as a fixed colour, so a surface that redefines a token
+ * for its own content (the simulated message, .sim, and the brand fills inside it) would
+ * still get the theme's root value. e2e/brand-contrast.spec.ts measures the result.
+ */
+@theme inline {
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
