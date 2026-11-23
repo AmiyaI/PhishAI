@@ -33,23 +33,41 @@ function findMatches(text: string, evidence: readonly string[]): Match[] {
     const found = exact.length > 0 ? exact : caseInsensitiveOccurrences(text, needle)
     for (const [start, end] of found) matches.push({ start, end, flag })
   })
-  // Earliest first; at the same start the longer evidence wins.
-  return matches.sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start))
+  return matches
+}
+
+/** The flag a stretch of text is marked with: the most specific (shortest) match over it. */
+function owner(matches: readonly Match[], start: number, end: number): number | null {
+  let best: Match | null = null
+  for (const match of matches) {
+    if (match.start > start || match.end < end) continue
+    const shorter = best === null || match.end - match.start < best.end - best.start
+    const tie = best !== null && match.end - match.start === best.end - best.start && match.flag < best.flag
+    if (shorter || tie) best = match
+  }
+  return best?.flag ?? null
 }
 
 /**
  * Splits scenario text into plain and highlighted runs, so evidence can be
  * marked while everything is still rendered as text.
+ *
+ * Evidence may overlap, as when one flag quotes a domain and another the
+ * address that contains it. Where it does, the overlap goes to the shorter,
+ * more specific piece and the longer one keeps the rest, so every flag that
+ * occurs in the text stays visible instead of one hiding another.
  */
 export function splitByEvidence(text: string, evidence: readonly string[]): Segment[] {
+  const matches = findMatches(text, evidence)
+  const cuts = [...new Set([0, text.length, ...matches.flatMap((m) => [m.start, m.end])])].sort((a, b) => a - b)
   const segments: Segment[] = []
-  let cursor = 0
-  for (const match of findMatches(text, evidence)) {
-    if (match.start < cursor) continue
-    if (match.start > cursor) segments.push({ text: text.slice(cursor, match.start), flag: null })
-    segments.push({ text: text.slice(match.start, match.end), flag: match.flag })
-    cursor = match.end
+  for (let index = 0; index + 1 < cuts.length; index += 1) {
+    const start = cuts[index] ?? 0
+    const end = cuts[index + 1] ?? text.length
+    const flag = owner(matches, start, end)
+    const previous = segments.at(-1)
+    if (previous?.flag === flag) previous.text += text.slice(start, end)
+    else segments.push({ text: text.slice(start, end), flag })
   }
-  if (cursor < text.length || segments.length === 0) segments.push({ text: text.slice(cursor), flag: null })
-  return segments
+  return segments.length > 0 ? segments : [{ text, flag: null }]
 }

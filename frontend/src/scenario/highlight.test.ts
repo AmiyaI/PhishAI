@@ -39,11 +39,35 @@ describe('splitByEvidence', () => {
     ])
   })
 
-  it('prefers the longer match when two pieces of evidence overlap', () => {
+  it('keeps both flags visible when one piece of evidence is inside another', () => {
     expect(splitByEvidence('your account will be suspended', ['account', 'account will be suspended'])).toEqual([
       { text: 'your ', flag: null },
-      { text: 'account will be suspended', flag: 1 },
+      { text: 'account', flag: 0 },
+      { text: ' will be suspended', flag: 1 },
     ])
+  })
+
+  it('splits evidence that partly overlaps so neither flag disappears', () => {
+    // demo-web-04: "Mia Chen shared" and "shared 'Q3 budget final.xlsx' with you".
+    expect(splitByEvidence("Mia Chen shared 'Q3.xlsx' with you.", ["shared 'Q3.xlsx' with you", 'Mia Chen shared'])).toEqual([
+      { text: 'Mia Chen shared', flag: 1 },
+      { text: " 'Q3.xlsx' with you", flag: 0 },
+      { text: '.', flag: null },
+    ])
+  })
+
+  it('marks a domain inside a flagged address and link with its own flag', () => {
+    const evidence = ['https://pay-login.test/confirm', 'pay-login.test']
+    expect(splitByEvidence('Go to https://pay-login.test/confirm', evidence)).toEqual([
+      { text: 'Go to ', flag: null },
+      { text: 'https://', flag: 0 },
+      { text: 'pay-login.test', flag: 1 },
+      { text: '/confirm', flag: 0 },
+    ])
+  })
+
+  it('gives an exact tie to the first flag', () => {
+    expect(splitByEvidence('act now', ['act now', 'act now'])).toEqual([{ text: 'act now', flag: 0 }])
   })
 
   it('ignores blank evidence', () => {

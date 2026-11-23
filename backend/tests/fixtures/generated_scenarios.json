@@ -1,0 +1,110 @@
+[
+  {
+    "id": "gen-email-0001",
+    "type": "email",
+    "difficulty": 3,
+    "content": {
+      "fromName": "PayPal Security",
+      "fromAddress": "fixture-only@paypal-secure-login.test",
+      "subject": "Unusual sign in on your account",
+      "body": "Your account will be limited today unless you confirm your login.\nWe can’t hold it open. Call (312) 555-0142 with questions.",
+      "linkText": "Confirm now",
+      "linkUrl": "https://paypal-secure-login.test/confirm"
+    },
+    "answer": "phishing",
+    "redFlags": [
+      {
+        "category": "urgency_or_threat",
+        "evidence": "Your account will be limited today"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "We can’t hold it open"
+      },
+      {
+        "category": "lookalike_domain",
+        "evidence": "paypal-secure-login.test"
+      },
+      {
+        "category": "sender_mismatch",
+        "evidence": "fixture-only@paypal-secure-login.test"
+      }
+    ],
+    "explanation": "The link goes to paypal-secure-login.test, not paypal.com.",
+    "organization": {
+      "id": "paypal",
+      "slug": "paypal"
+    }
+  },
+  {
+    "id": "gen-voice-0001",
+    "type": "voice",
+    "difficulty": 3,
+    "content": {
+      "callerId": "(312) 555-0142",
+      "claimedIdentity": "Chase fraud department",
+      "transcript": "This is Marcus from Chase. Read me the code we just texted\nyou right now, or we can’t stop the transfer."
+    },
+    "answer": "phishing",
+    "redFlags": [
+      {
+        "category": "credential_request",
+        "evidence": "Read me the code we just texted\nyou"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "right now"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "we can’t stop the transfer"
+      },
+      {
+        "category": "sender_mismatch",
+        "evidence": "(312) 555-0142"
+      }
+    ],
+    "explanation": "Banks never ask you to read back a one-time code.",
+    "organization": {
+      "id": "chase",
+      "slug": "chase"
+    }
+  },
+  {
+    "id": "gen-web-0001",
+    "type": "web",
+    "difficulty": 3,
+    "content": {
+      "url": "https://secure-login.test/netflix/account",
+      "pageTitle": "Update your payment",
+      "brandName": "Netflix",
+      "formFields": [
+        "Email",
+        "Password",
+        "Card number"
+      ],
+      "submitLabel": "Update",
+      "notice": "Your membership is on hold."
+    },
+    "answer": "phishing",
+    "redFlags": [
+      {
+        "category": "lookalike_domain",
+        "evidence": "https://secure-login.test/netflix/account"
+      },
+      {
+        "category": "credential_request",
+        "evidence": "Card number"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "membership is on hold"
+      }
+    ],
+    "explanation": "Netflix pages live on netflix.com.",
+    "organization": {
+      "id": "netflix",
+      "slug": "netflix"
+    }
+  }
+]

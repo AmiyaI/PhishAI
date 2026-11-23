@@ -2,6 +2,7 @@
 
 import json
 import re
+from typing import Any
 
 import pytest
 from jsonschema import ValidationError
@@ -23,6 +24,7 @@ from phishai.domain.models import (
 from phishai.domain.profile import MAX_RECENT
 from phishai.domain.quota import QuotaKind, QuotaScope
 from tests.api.harness import build_api, http_event, invoke
+from tests.bedrock_stubs import text_response
 from tests.contract.openapi import (
     CONTRACT_VERSION,
     documented_statuses,
@@ -168,6 +170,70 @@ def test_demo_pool_validates_as_public_scenarios(scenario: Scenario) -> None:
 def test_demo_grading_validates_as_attempt_results(scenario: Scenario) -> None:
     result = grade(scenario, Verdict.PHISHING)
     validate_schema("/components/schemas/AttemptResult", result.model_dump(mode="json"))
+
+
+# RedFlag.evidence is "the exact part of the scenario that shows it": every red flag the API
+# returns is a literal substring of one content field, the property the site's highlighter
+# relies on (frontend/src/scenario/highlight.ts matches exactly, then ignoring case only).
+
+
+def _content_fields(content: dict[str, Any]) -> list[str]:
+    form_fields: list[str] = content.get("formFields", [])
+    return [v for v in content.values() if isinstance(v, str)] + form_fields
+
+
+def _assert_literal_evidence(content: dict[str, Any], red_flags: list[dict[str, str]]) -> None:
+    assert red_flags
+    fields = _content_fields(content)
+    for flag in red_flags:
+        assert any(flag["evidence"] in field for field in fields), flag["evidence"]
+
+
+@pytest.mark.parametrize("scenario", load_demo_pool(), ids=lambda s: s.id)
+def test_demo_attempt_evidence_is_a_literal_excerpt(
+    dynamodb: DynamoDBClient, scenario: Scenario
+) -> None:
+    api = build_api(dynamodb)
+    listed = api.call("listDemoScenarios", user=None, query={"type": scenario.type.value})
+    [view] = [s for s in listed.body["scenarios"] if s["id"] == scenario.id]
+    verdict = {"verdict": "phishing"}
+    result = api.call("submitDemoAttempt", user=None, scenarioId=scenario.id, json_body=verdict)
+    if scenario.answer is Verdict.PHISHING:
+        _assert_literal_evidence(view["content"], result.body["redFlags"])
+
+
+def test_generated_evidence_is_returned_as_the_literal_excerpt(dynamodb: DynamoDBClient) -> None:
+    """The model quoted with other typography and case; the API returns the content's own."""
+    api = build_api(dynamodb)
+    transcript = (
+        "Hi, this is the Chase fraud team. Read me the code we just texted\n"
+        "you, right now, or we can\u2019t stop the transfer."
+    )
+    output = {
+        "content": {
+            "callerId": "(312) 555-0148",
+            "claimedIdentity": "Chase fraud team",  # the harness plans the first company
+            "transcript": transcript,
+        },
+        "redFlags": [
+            {"category": "credential_request", "evidence": "READ ME THE CODE we just texted you"},
+            {"category": "urgency_or_threat", "evidence": "\u201cright now,\u201d"},
+            {"category": "urgency_or_threat", "evidence": "we can't stop the transfer."},
+        ],
+        "explanation": "Banks never ask you to read back a one-time code.",
+    }
+    api.bedrock.add_response("converse", text_response(output))
+    created = api.call("generateScenario", json_body={"type": "voice"})
+    assert created.status == 201
+    result = api.call(
+        "submitAttempt", scenarioId=created.body["id"], json_body={"verdict": "phishing"}
+    )
+    _assert_literal_evidence(created.body["content"], result.body["redFlags"])
+    assert [f["evidence"] for f in result.body["redFlags"]] == [
+        "Read me the code we just texted\nyou",
+        "right now",
+        "we can\u2019t stop the transfer",
+    ]
 
 
 @pytest.mark.parametrize("operation_id", sorted(LAMBDA_STATUSES))
