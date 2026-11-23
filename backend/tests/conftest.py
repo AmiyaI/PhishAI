@@ -67,7 +67,8 @@ class _Collector(logging.Handler):
         self.records: list[str] = []
 
     def emit(self, record: logging.LogRecord) -> None:
-        self.records.append(f"{record.getMessage()} {record.__dict__}")
+        trace = logging.Formatter().formatException(record.exc_info) if record.exc_info else ""
+        self.records.append(f"{record.getMessage()} {record.__dict__} {trace}")
 
 
 @pytest.fixture

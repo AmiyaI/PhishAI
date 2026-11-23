@@ -33,15 +33,15 @@ def test_audio_key_is_scoped_to_the_user() -> None:
 def test_exists_is_false_until_synthesized(s3: S3Client) -> None:
     store, stubber = _store(s3)
     key = audio_key("user-1", "scenario-1")
-    assert store.exists(key) is False
+    assert store.exists("user-1", "scenario-1") is False
     stubber.add_response(
         "synthesize_speech",
         {"AudioStream": StreamingBody(io.BytesIO(MP3), len(MP3)), "ContentType": "audio/mpeg"},
         {"Engine": "generative", "VoiceId": "Ruth", "OutputFormat": "mp3", "Text": "Hello there."},
     )
-    store.synthesize(key, "Hello there.")
+    store.synthesize("user-1", "scenario-1", "Hello there.")
     stubber.assert_no_pending_responses()
-    assert store.exists(key) is True
+    assert store.exists("user-1", "scenario-1") is True
     stored = s3.get_object(Bucket=BUCKET, Key=key)
     assert stored["Body"].read() == MP3
     assert stored["ContentType"] == "audio/mpeg"
@@ -49,7 +49,7 @@ def test_exists_is_false_until_synthesized(s3: S3Client) -> None:
 
 def test_presigned_url_targets_the_object_with_the_configured_ttl(aws: None) -> None:
     store, _ = _store(boto3.client("s3", region_name=REGION, config=S3_CONFIG))
-    url = store.presign("audio/user-1/scenario-1.mp3")
+    url = store.presign("user-1", "scenario-1")
     parts = urlsplit(url)
     assert parts.scheme == "https"
     assert parts.path.endswith("/audio/user-1/scenario-1.mp3")
@@ -62,10 +62,9 @@ def test_polly_throttling_propagates_and_nothing_is_stored(s3: S3Client) -> None
     stubber.add_client_error(
         "synthesize_speech", service_error_code="ThrottlingException", http_status_code=400
     )
-    key = audio_key("user-1", "scenario-2")
     with pytest.raises(ClientError):
-        store.synthesize(key, "Hello there.")
-    assert store.exists(key) is False
+        store.synthesize("user-1", "scenario-2", "Hello there.")
+    assert store.exists("user-1", "scenario-2") is False
 
 
 def test_exists_propagates_errors_other_than_not_found() -> None:
@@ -82,4 +81,4 @@ def test_exists_propagates_errors_other_than_not_found() -> None:
         url_ttl_seconds=300,
     )
     with pytest.raises(ClientError):
-        store.exists("audio/x/y.mp3")
+        store.exists("x", "y")

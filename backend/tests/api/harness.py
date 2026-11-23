@@ -1,0 +1,175 @@
+"""Drive the real HTTP app with API Gateway HTTP API v2 events, backed by moto and Stubber."""
+
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from random import Random
+from typing import Any
+
+import boto3
+from aws_lambda_powertools.event_handler import APIGatewayHttpResolver
+from botocore.stub import Stubber
+from mypy_boto3_dynamodb import DynamoDBClient
+
+from phishai.adapters.audio import PollyAudioStore
+from phishai.adapters.bedrock import BedrockMessageAnalyzer, BedrockModel, BedrockScenarioGenerator
+from phishai.adapters.dynamodb import DynamoRepository
+from phishai.api.app import create_app
+from phishai.domain.demo import load_demo_pool
+from phishai.seed import sync_demo_pool
+from phishai.service import TrainingService
+from phishai.wiring import S3_CONFIG
+from tests.bedrock_stubs import (
+    GUARDRAIL_ID,
+    GUARDRAIL_VERSION,
+    MAX_TOKENS,
+    MODEL_ID,
+    bedrock_client,
+)
+from tests.conftest import BUCKET, REGION, TABLE
+from tests.contract.openapi import operations, validate_response
+
+USER = "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f"
+OTHER_USER = "6f1c2d3e-4b5a-4c7d-8e9f-000000000000"
+NOW = datetime(2026, 11, 23, 22, 0, tzinfo=UTC)
+DAILY_QUOTA = 3
+URL_TTL = 300
+
+
+@dataclass(frozen=True)
+class FakeLambdaContext:
+    function_name: str = "phishai-api"
+    function_version: str = "$LATEST"
+    memory_limit_in_mb: int = 512
+    invoked_function_arn: str = "arn:aws:lambda:us-east-1:123456789012:function:phishai-api"
+    aws_request_id: str = "11111111-2222-4333-8444-555555555555"
+
+
+@dataclass(frozen=True)
+class ApiResponse:
+    status: int
+    headers: dict[str, str]
+    body: Any
+
+    @property
+    def content_type(self) -> str:
+        return self.headers.get("Content-Type", "")
+
+
+def http_event(
+    method: str,
+    path: str,
+    *,
+    body: str | None = None,
+    query: dict[str, str] | None = None,
+    user_id: str | None = None,
+) -> dict[str, Any]:
+    context: dict[str, Any] = {
+        "accountId": "123456789012",
+        "apiId": "api1234",
+        "domainName": "api.phishai.example",
+        "domainPrefix": "api",
+        "http": {
+            "method": method,
+            "path": path,
+            "protocol": "HTTP/1.1",
+            "sourceIp": "203.0.113.7",
+            "userAgent": "pytest",
+        },
+        "requestId": "req-abc123",
+        "routeKey": f"{method} {path}",
+        "stage": "$default",
+        "time": "23/Nov/2026:22:00:00 +0000",
+        "timeEpoch": 1795471200000,
+    }
+    if user_id is not None:
+        context["authorizer"] = {"jwt": {"claims": {"sub": user_id}, "scopes": None}}
+    query_string = "&".join(f"{k}={v}" for k, v in (query or {}).items())
+    return {
+        "version": "2.0",
+        "routeKey": f"{method} {path}",
+        "rawPath": path,
+        "rawQueryString": query_string,
+        "headers": {"content-type": "application/json", "host": "api.phishai.example"},
+        "queryStringParameters": query,
+        "requestContext": context,
+        "body": body,
+        "isBase64Encoded": False,
+    }
+
+
+def invoke(app: APIGatewayHttpResolver, event: dict[str, Any]) -> ApiResponse:
+    raw = app.resolve(event, FakeLambdaContext())  # type: ignore[arg-type]
+    headers = raw.get("headers") or {}
+    body = json.loads(raw["body"]) if raw.get("body") else None
+    return ApiResponse(status=raw["statusCode"], headers=headers, body=body)
+
+
+class AlwaysPhishing(Random):
+    def random(self) -> float:
+        return 0.0
+
+
+@dataclass
+class Api:
+    app: APIGatewayHttpResolver
+    bedrock: Stubber
+    polly: Stubber
+    dynamodb: DynamoDBClient
+    bedrock_calls: list[dict[str, Any]]
+
+    def call(
+        self,
+        operation_id: str,
+        *,
+        user: str | None = USER,
+        json_body: object = None,
+        raw_body: str | None = None,
+        query: dict[str, str] | None = None,
+        **path_params: str,
+    ) -> ApiResponse:
+        """Invoke an operation by its contract id and check the response against the contract."""
+        method, template = operations()[operation_id]
+        path = template.format(**path_params)
+        body = (
+            raw_body
+            if raw_body is not None
+            else (None if json_body is None else json.dumps(json_body))
+        )
+        response = invoke(self.app, http_event(method, path, body=body, query=query, user_id=user))
+        validate_response(operation_id, response.status, response.content_type, response.body)
+        if response.status >= 400:
+            assert response.body["requestId"] == "req-abc123"
+        return response
+
+
+def build_api(dynamodb: DynamoDBClient) -> Api:
+    """The app with real adapters: moto DynamoDB and S3, stubbed Bedrock and Polly."""
+    repo = DynamoRepository(dynamodb, TABLE)
+    sync_demo_pool(repo, load_demo_pool())
+    s3 = boto3.client("s3", region_name=REGION, config=S3_CONFIG)
+    s3.create_bucket(Bucket=BUCKET)
+    bedrock, bedrock_stub, calls = bedrock_client()
+    polly = boto3.client("polly", region_name=REGION)
+    polly_stub = Stubber(polly)
+    polly_stub.activate()
+    model = BedrockModel(bedrock, MODEL_ID, GUARDRAIL_ID, GUARDRAIL_VERSION, MAX_TOKENS)
+    ids = iter(f"5c0ffee0-0000-4000-8000-{n:012d}" for n in range(1, 1000))
+    service = TrainingService(
+        repository=repo,
+        generator=BedrockScenarioGenerator(model),
+        analyzer=BedrockMessageAnalyzer(model, nonce_factory=lambda: "n0nce"),
+        audio=PollyAudioStore(
+            polly,
+            s3,
+            bucket=BUCKET,
+            voice_id="Ruth",
+            engine="generative",
+            url_ttl_seconds=URL_TTL,
+        ),
+        daily_quota=DAILY_QUOTA,
+        clock=lambda: NOW,
+        rng=AlwaysPhishing(),
+        new_id=lambda: next(ids),
+    )
+    return Api(create_app(service), bedrock_stub, polly_stub, dynamodb, calls)
