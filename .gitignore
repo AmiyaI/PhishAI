@@ -1,22 +1,35 @@
-# Ignore Terraform state files
+# Terraform
 *.tfstate
-*.tfstate.backup
-
-
-# Ignore Terraform cache directory
+*.tfstate.*
 .terraform/
+*.tfplan
 
-# Ignore Python cache
+# Python
 __pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
-# Ignore zip files
+# Build artefacts
 *.zip
-
-# Node modules
-node_modules/
-
-# Build files
 build/
-
+build_lambda/
 dist/
+
+# Node
+node_modules/
+playwright-report/
+test-results/
+
+# Local
 .env
+.env.*
+!.env.example
+.DS_Store
+*.swp
+
+# Agent worktrees
+.claude/
