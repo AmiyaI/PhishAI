@@ -1,0 +1,249 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  TERRAFORM_VERSION: 1.17.2
+  TFLINT_VERSION: v0.66.0
+  UV_VERSION: 0.13.9
+  CHECKOV_VERSION: 3.4.7
+  OPENAPI_SPEC_VALIDATOR_VERSION: 0.9.0
+  NODE_VERSION: "26"
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      backend: ${{ steps.detect.outputs.backend }}
+      frontend: ${{ steps.detect.outputs.frontend }}
+      infra: ${{ steps.detect.outputs.infra }}
+      api: ${{ steps.detect.outputs.api }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A component runs when its folder exists (marker file present) and a
+      # file it depends on changed. If the change set cannot be computed (new
+      # branch, force push) every present component runs.
+      - name: Detect changed components
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          all=false
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            range="$PR_BASE_SHA...$PR_HEAD_SHA"
+          else
+            range="$PUSH_BEFORE..$PUSH_AFTER"
+          fi
+          if ! changed=$(git diff --name-only "$range" 2>/dev/null); then
+            echo "::notice::Cannot diff $range; running every present component."
+            all=true
+            changed=""
+          fi
+
+          # component|marker file|path prefixes that trigger it
+          while IFS='|' read -r name marker prefixes; do
+            present=false
+            [ -f "$marker" ] && present=true
+            hit=$all
+            for prefix in $prefixes; do
+              if printf '%s\n' "$changed" | awk -v p="$prefix" 'index($0, p) == 1 { found = 1 } END { exit !found }'; then
+                hit=true
+              fi
+            done
+            run=false
+            if [ "$present" = true ] && [ "$hit" = true ]; then run=true; fi
+            echo "$name: present=$present changed=$hit run=$run"
+            echo "$name=$run" >> "$GITHUB_OUTPUT"
+          done <<'COMPONENTS'
+          backend|backend/uv.lock|backend/ api/openapi.yaml .github/workflows/ci.yml
+          frontend|frontend/pnpm-lock.yaml|frontend/ api/openapi.yaml .github/workflows/ci.yml
+          infra|infra/versions.tf|infra/ api/openapi.yaml .github/workflows/ci.yml
+          api|api/openapi.yaml|api/ .github/workflows/ci.yml
+          COMPONENTS
+
+  api:
+    name: OpenAPI contract
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Validate api/openapi.yaml
+        run: uvx "openapi-spec-validator@${OPENAPI_SPEC_VALIDATOR_VERSION}" api/openapi.yaml
+
+  backend:
+    name: Backend
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install
+        run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Type check
+        run: uv run pyright
+      # Coverage options and thresholds live in backend/pyproject.toml.
+      - name: Test
+        run: uv run pytest
+
+  frontend:
+    name: Frontend
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The pnpm version comes from the packageManager field.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
+      - name: Type check
+        run: pnpm typecheck
+      - name: Unit tests
+        run: pnpm test
+      - name: Build
+        run: pnpm build
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install --with-deps
+      - name: End-to-end tests
+        run: pnpm e2e
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: frontend/playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  infra:
+    name: Infrastructure
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: ${{ env.TFLINT_VERSION }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Format
+        run: terraform fmt -check -recursive -diff
+      - name: Validate and test the stack
+        run: |
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate
+          terraform test
+      - name: Validate and test bootstrap
+        working-directory: infra/bootstrap
+        run: |
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate
+          terraform test
+      - name: Lint
+        env:
+          # Avoids GitHub API rate limits when tflint downloads its AWS ruleset.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --init --config "$PWD/.tflint.hcl"
+          tflint --recursive --config "$PWD/.tflint.hcl" --format compact
+      - name: Security scan
+        run: uvx "checkov@${CHECKOV_VERSION}" --config-file .checkov.yaml
+
+  ci-ok:
+    name: ci-ok
+    needs: [changes, api, backend, frontend, infra]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require every needed job to pass or skip
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "::error::A required job finished with '$result'."; exit 1 ;;
+            esac
+          done
