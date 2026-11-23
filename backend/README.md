@@ -159,7 +159,14 @@ it; the Terraform tests check the stack against the same file.
   missing or malformed claim on a protected route is 401. Every read is keyed
   by that user, so one learner cannot read another's scenarios or audio.
 - **Demo** scenarios ship in the package and are listed and graded in memory.
-  The public routes touch no other service and never call a model.
+  The public routes touch no other service and never call a model. Each names
+  its real company by `domain/organizations.py` id, which owns the company's
+  name, true domains, slug and colour, and loading (`domain/demo.py`) resolves
+  it into the same `organization` a generated scenario stores. The pool passes
+  the content and company rules generated scenarios pass (below); only its
+  lookalikes differ, written by hand rather than built, so each must pass the
+  built ones' structural check and spell the brand exactly. Calls carry their
+  recording (`audioUrl`).
 - **Quotas** are counted per kind: `model` (generateScenario, analyzeMessage)
   and `audio` (speech synthesis that actually runs; cached audio is free). Each
   paid call increments two counters in one DynamoDB transaction before it

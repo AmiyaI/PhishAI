@@ -19,14 +19,17 @@
       },
       {
         "category": "urgency_or_threat",
-        "evidence": "Failure to verify within 24 hours will result in your account being suspended."
+        "evidence": "Failure to verify within 24 hours will result in your account being suspended"
       },
       {
         "category": "suspicious_link",
         "evidence": "https://paypal-security-verify.com/account/verify?id=12345&token=abc123"
       }
     ],
-    "explanation": "PayPal's real domain is paypal.com, but this message comes from paypal-security-verify.com, a different site that only has PayPal's name in it. Anyone can register a name like that. The message threatens suspension to rush you and its link goes to the same lookalike site. A real security alert asks you to sign in through the app or a site you already use, never through a link in the message."
+    "explanation": "PayPal's real domain is paypal.com, but this message comes from paypal-security-verify.com, a different site that only has PayPal's name in it. Anyone can register a name like that. The message threatens suspension to rush you and its link goes to the same lookalike site. A real security alert asks you to sign in through the app or a site you already use, never through a link in the message.",
+    "organization": {
+      "id": "paypal"
+    }
   },
   {
     "id": "demo-email-02",
@@ -56,7 +59,7 @@
       },
       {
         "category": "urgency_or_threat",
-        "evidence": "Reply within 24 hours to claim your prize!"
+        "evidence": "Reply within 24 hours to claim your prize"
       },
       {
         "category": "poor_grammar_or_formatting",
@@ -67,7 +70,10 @@
         "evidence": "prize@target-rewards-winner.com"
       }
     ],
-    "explanation": "You cannot win a contest you never entered, and Target's real domain is target.com, not target-rewards-winner.com. The message offers an unrealistic prize, asks for your bank details, demands a fee paid in gift cards, and sets a short deadline. Gift card payment is a strong signal on its own: legitimate companies do not collect fees that way. The broken grammar and the generic greeting are further warning signs."
+    "explanation": "You cannot win a contest you never entered, and Target's real domain is target.com, not target-rewards-winner.com. The message offers an unrealistic prize, asks for your bank details, demands a fee paid in gift cards, and sets a short deadline. Gift card payment is a strong signal on its own: legitimate companies do not collect fees that way. The broken grammar and the generic greeting are further warning signs.",
+    "organization": {
+      "id": "target"
+    }
   },
   {
     "id": "demo-email-03",
@@ -89,7 +95,7 @@
       },
       {
         "category": "urgency_or_threat",
-        "evidence": "Accounts that are not updated by 5 PM today will be locked."
+        "evidence": "Accounts that are not updated by 5 PM today will be locked"
       },
       {
         "category": "credential_request",
@@ -100,7 +106,10 @@
         "evidence": "helpdesk@apple-id-support-desk.com"
       }
     ],
-    "explanation": "The visible link text shows appleid.apple.com, which is a real Apple address, but the actual address is a subdomain of apple-password-reset.net, a different site that only borrows Apple's name. Read a web address from the right, starting just before the first single slash: the last two parts there, apple-password-reset.net, name the site you will actually reach. The sender is not on an Apple domain either. Combined with a same-day lockout threat and a request for your current password, this is credential phishing. Report it to IT through a channel you already know."
+    "explanation": "The visible link text shows appleid.apple.com, which is a real Apple address, but the actual address is a subdomain of apple-password-reset.net, a different site that only borrows Apple's name. Read a web address from the right, starting just before the first single slash: the last two parts there, apple-password-reset.net, name the site you will actually reach. The sender is not on an Apple domain either. Combined with a same-day lockout threat and a request for your current password, this is credential phishing. Report it to IT through a channel you already know.",
+    "organization": {
+      "id": "apple"
+    }
   },
   {
     "id": "demo-email-04",
@@ -116,7 +125,10 @@
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "The sender and the link both use Spotify's real domain, spotify.com. The message greets you by name, matches a subscription you would recognize, shows only the last four digits of the card, and says no action is needed. It asks for nothing and invites you to check your account by going to the site yourself, which is exactly what a safe receipt looks like."
+    "explanation": "The sender and the link both use Spotify's real domain, spotify.com. The message greets you by name, matches a subscription you would recognize, shows only the last four digits of the card, and says no action is needed. It asks for nothing and invites you to check your account by going to the site yourself, which is exactly what a safe receipt looks like.",
+    "organization": {
+      "id": "spotify"
+    }
   },
   {
     "id": "demo-email-05",
@@ -132,7 +144,10 @@
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "The sender, accounts.google.com, and the link, myaccount.google.com, are both subdomains of google.com, Google's real domain. The message creates no deadline, asks for no password or code, and says you need to do nothing if the sign-in was yours. Even so, the safest habit is to open your account by typing the address yourself rather than following any link."
+    "explanation": "The sender, accounts.google.com, and the link, myaccount.google.com, are both subdomains of google.com, Google's real domain. The message creates no deadline, asks for no password or code, and says you need to do nothing if the sign-in was yours. Even so, the safest habit is to open your account by typing the address yourself rather than following any link.",
+    "organization": {
+      "id": "google"
+    }
   },
   {
     "id": "demo-voice-01",
@@ -159,7 +174,10 @@
         "evidence": "confirm your full Social Security number and your date of birth"
       }
     ],
-    "explanation": "Delivery companies do not call to accuse you of shipping illegal items, and no real investigator asks you to read out your Social Security number on an unexpected call. The caller uses authority and fear so you act before thinking. Hang up and contact FedEx yourself through fedex.com."
+    "explanation": "Delivery companies do not call to accuse you of shipping illegal items, and no real investigator asks you to read out your Social Security number on an unexpected call. The caller uses authority and fear so you act before thinking. Hang up and contact FedEx yourself through fedex.com.",
+    "organization": {
+      "id": "fedex"
+    }
   },
   {
     "id": "demo-voice-02",
@@ -190,7 +208,10 @@
         "evidence": "pay with Apple gift cards"
       }
     ],
-    "explanation": "Apple does not monitor your devices and call you about breaches. This caller wants remote control of your device, which gives them access to everything on it, and then asks for payment in gift cards, which no real support desk accepts. Hang up and do not install anything. If you are worried, contact Apple Support yourself through apple.com."
+    "explanation": "Apple does not monitor your devices and call you about breaches. This caller wants remote control of your device, which gives them access to everything on it, and then asks for payment in gift cards, which no real support desk accepts. Hang up and do not install anything. If you are worried, contact Apple Support yourself through apple.com.",
+    "organization": {
+      "id": "apple"
+    }
   },
   {
     "id": "demo-voice-03",
@@ -221,7 +242,10 @@
         "evidence": "in the next ten minutes or the card will be frozen"
       }
     ],
-    "explanation": "The caller ID shows CHASE BANK, but caller ID can be spoofed to show any name, so it proves nothing. A real fraud team already knows your card number and will never ask for the security code or for a one-time code sent to your phone; that code is what lets the caller sign in as you. The ten-minute deadline is pressure. Hang up and call the number printed on the back of your card."
+    "explanation": "The caller ID shows CHASE BANK, but caller ID can be spoofed to show any name, so it proves nothing. A real fraud team already knows your card number and will never ask for the security code or for a one-time code sent to your phone; that code is what lets the caller sign in as you. The ten-minute deadline is pressure. Hang up and call the number printed on the back of your card.",
+    "organization": {
+      "id": "chase"
+    }
   },
   {
     "id": "demo-voice-04",
@@ -235,7 +259,10 @@
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "This message tells you about activity but asks for nothing. It points you to channels you already trust, the official app, the bank's real website, wellsfargo.com, or the number on your card, and states plainly that the bank never asks for passwords or codes by phone. Even so, the safe habit is to follow its advice and contact the bank yourself rather than responding to the call."
+    "explanation": "This message tells you about activity but asks for nothing. It points you to channels you already trust, the official app, the bank's real website, wellsfargo.com, or the number on your card, and states plainly that the bank never asks for passwords or codes by phone. Even so, the safe habit is to follow its advice and contact the bank yourself rather than responding to the call.",
+    "organization": {
+      "id": "wellsfargo"
+    }
   },
   {
     "id": "demo-voice-05",
@@ -249,7 +276,10 @@
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "A bill reminder that matches an account you know you have, points you to the official app and the carrier's real website, verizon.com, and gives a callback number that matches the caller ID is a normal call. It asks for nothing sensitive and there is no pressure and no request for payment or personal details over the phone."
+    "explanation": "A bill reminder that matches an account you know you have, points you to the official app and the carrier's real website, verizon.com, and gives a callback number that matches the caller ID is a normal call. It asks for nothing sensitive and there is no pressure and no request for payment or personal details over the phone.",
+    "organization": {
+      "id": "verizon"
+    }
   },
   {
     "id": "demo-web-01",
@@ -281,7 +311,10 @@
         "evidence": "within 15 minutes to avoid losing access"
       }
     ],
-    "explanation": "Netflix's real domain is netflix.com, and this address is a different site with Netflix's name added to it. It is also served over plain http, so anything you type travels unencrypted. A copied logo and layout prove nothing; the address bar is what tells you where you are."
+    "explanation": "Netflix's real domain is netflix.com, and this address is a different site with Netflix's name added to it. It is also served over plain http, so anything you type travels unencrypted. A copied logo and layout prove nothing; the address bar is what tells you where you are.",
+    "organization": {
+      "id": "netflix"
+    }
   },
   {
     "id": "demo-web-02",
@@ -315,7 +348,10 @@
         "evidence": "Confirm your identity within 30 minutes"
       }
     ],
-    "explanation": "The site you would actually reach is bankofamerica-signin-verify.com, not the bank's own domain, bankofamerica.com; a name that contains the bank's is still someone else's site, and words like secure-banking at the front are decoration. No bank sign-in page asks for your card PIN or security answers all at once. The deadline is there to stop you from checking."
+    "explanation": "The site you would actually reach is bankofamerica-signin-verify.com, not the bank's own domain, bankofamerica.com; a name that contains the bank's is still someone else's site, and words like secure-banking at the front are decoration. No bank sign-in page asks for your card PIN or security answers all at once. The deadline is there to stop you from checking.",
+    "organization": {
+      "id": "bankofamerica"
+    }
   },
   {
     "id": "demo-web-03",
@@ -333,7 +369,10 @@
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "The page is served over https on signin.ebay.com, a subdomain of ebay.com, the marketplace's real domain, and asks only for the email or username you use there. There is no countdown or threat. Reaching a sign-in page by typing the address or using a bookmark, rather than following a link from a message, is the safest way to sign in."
+    "explanation": "The page is served over https on signin.ebay.com, a subdomain of ebay.com, the marketplace's real domain, and asks only for the email or username you use there. There is no countdown or threat. Reaching a sign-in page by typing the address or using a bookmark, rather than following a link from a message, is the safest way to sign in.",
+    "organization": {
+      "id": "ebay"
+    }
   },
   {
     "id": "demo-web-04",
@@ -365,7 +404,10 @@
         "evidence": "Mia Chen shared"
       }
     ],
-    "explanation": "The address starts with www.dropbox.com, which looks right, but the registered site is dropbox-shared-files.net, because everything before it is just a subdomain. That name contains Dropbox, yet it is not Dropbox's domain, dropbox.com. An unexpected shared file from a colleague is a common lure for stealing work passwords. If you were not expecting the file, ask the colleague through another channel before signing in anywhere."
+    "explanation": "The address starts with www.dropbox.com, which looks right, but the registered site is dropbox-shared-files.net, because everything before it is just a subdomain. That name contains Dropbox, yet it is not Dropbox's domain, dropbox.com. An unexpected shared file from a colleague is a common lure for stealing work passwords. If you were not expecting the file, ask the colleague through another channel before signing in anywhere.",
+    "organization": {
+      "id": "dropbox"
+    }
   },
   {
     "id": "demo-web-05",
@@ -383,6 +425,9 @@
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "accounts.google.com is a subdomain of google.com, Google's real domain, so this is the genuine sign-in page. Reading from the right, the registered domain is what matters, and here it is Google's. Asking for the email first and the password on the next step is a normal sign-in flow."
+    "explanation": "accounts.google.com is a subdomain of google.com, Google's real domain, so this is the genuine sign-in page. Reading from the right, the registered domain is what matters, and here it is Google's. Asking for the email first and the password on the next step is a normal sign-in flow.",
+    "organization": {
+      "id": "google"
+    }
   }
 ]

@@ -21,11 +21,12 @@ Live site: [phishai.co](https://phishai.co/)
 4. **Progress.** Totals, accuracy by channel, the weakest warning signs and
    recent attempts, computed from recorded answers.
 
-Scenarios are about real, well known companies, held to each company's true
-domains. A generated scenario's attacker domains are built by code so they can
-never be the company's own; the curated public demo's are written by hand to
-the same rule: the brand plus other words, never a one character typo, the
-brand under another ending, or a free mailbox. Links are shown as text that
+Scenarios, generated and demo alike, are about real, well known companies,
+held to each company's true domains. A generated scenario's attacker domains
+are built by code so they can never be the company's own; the curated public
+demo's are written by hand and pass the same checks: the brand plus other
+words, never a one character typo, the brand under another ending, or a free
+mailbox. Links are shown as text that
 cannot be clicked, and phone numbers are in the fictional 555-0100 to 555-0199
 range. PhishAI cannot send email, place calls or host pages.
 

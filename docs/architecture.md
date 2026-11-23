@@ -208,7 +208,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   complete.
 - **Hosts are read as a browser reads them.** One parser
   (`analyzer/urls.py`, the WHATWG URL Standard's host rules) serves
-  generation, the analyzer's URL checks and the demo pool tests: backslashes
+  generation, the analyzer's URL checks and the demo pool: backslashes
   end the host in http(s) URLs, the last `@` ends the userinfo, percent
   escapes are decoded, IDN labels become A-labels, trailing dots and ports
   are dropped, and hosts ending in a number are read as IPv4. A generated
@@ -234,14 +234,31 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
 ## Demo pool
 
 The fifteen curated demo scenarios (`backend/src/phishai/data/demo_scenarios.json`)
-are about real companies too, held to the same rules as generated ones.
+are about real companies too, and pass the rules generated scenarios pass,
+not a parallel set (`backend/src/phishai/domain/demo.py`, run as the pool
+loads, so a broken pool fails the tests and the function's start).
 
-- A legitimate scenario names only the company's true domains, and a phishing
-  one names lookalikes made of the brand plus other words (or the brand in the
-  path of an unrelated domain), never a one character typo or a TLD swap,
-  which the company often owns itself, and never a free mailbox
-  (`backend/tests/unit/test_demo_pool.py`).
-- The demo's call recordings are MP3 files shipped with the site
+- **One owner for company facts.** Each scenario names its company by
+  organization id (`"organization": {"id": "paypal"}`); the name, true
+  domains, logo slug and colour come from `organizations.py`. Loading
+  resolves the reference into the same `organization` (id and slug) a
+  generated scenario stores, so both can show the company's logo.
+- **The same rules.** The content safety checks (the one host parser, http(s)
+  only, documentation IP addresses, fictional phone numbers, no hidden
+  characters or spelled out domains), the identity field naming the company
+  and no other, true domains in both directions, and red flag evidence that
+  is the exact text of one field (the shipped file already holds that text,
+  so the site's tests read it as served).
+- **Where the demo differs.** Its lookalikes are written by hand rather than
+  built by `lookalikes.py`, so instead of "exactly the planned hosts" each
+  must pass the same structural check the built ones do (a hyphenated name
+  no company truly uses, so never a bare TLD swap or a free mailbox) and
+  spell the brand exactly, in the forms the built ones take: a word of the
+  host (paypal-security-verify.com, www.dropbox.com.dropbox-shared-files.net)
+  or in a path on it, so never a one character typo. A phishing email's link
+  label may show the company's true address while the link goes elsewhere,
+  because that mismatch is the lesson. A call may carry its recording.
+- **Call recordings** are MP3 files shipped with the site
   (`frontend/public/voiceovers`), rendered once by
   `backend/scripts/generate_demo_audio.py`; a test fails when a transcript,
   voice or engine changes without them being rendered again. The single page

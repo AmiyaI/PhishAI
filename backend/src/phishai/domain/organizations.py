@@ -1,7 +1,10 @@
-"""The real organizations generated scenarios are about, with their true domains.
+"""The real organizations scenarios are about, with their true domains.
 
-Real phishing training uses the brands people actually see impersonated, so the generator
-is told which company a scenario is about and which domains truly belong to it:
+The one owner of every company fact: generated scenarios are planned from this list, and
+the curated demo pool names its companies by id and takes their facts from here
+(phishai.domain.demo). Real phishing training uses the brands people actually see
+impersonated, so the generator is told which company a scenario is about and which domains
+truly belong to it, and the demo is held to the same lists:
 
 - a legitimate scenario may name only those domains, so it is genuinely correct;
 - a phishing scenario may name none of them, so its lookalike really is a lookalike and
@@ -13,9 +16,11 @@ site, sign in, mail or short links; a missing one only means the model may not u
 A phishing scenario does not rely on them at all: the attacker's domain is built by
 phishai.domain.lookalikes from the brand token plus added words, and the scenario may name
 no other host, so an official domain missing here (a company owns hundreds) can never be
-presented as the attacker's. Free mailbox domains a company also operates (gmail.com,
-outlook.com, live.com, icloud.com) are deliberately not listed: an address there is
-anyone's, which is exactly the tell in many phishing messages.
+presented as the attacker's. The demo pool's hand written lookalikes take the same forms
+and pass the same structural check (lookalikes.check_attacker_host). Free mailbox domains
+a company also operates (gmail.com, outlook.com, live.com, icloud.com) are deliberately
+not listed: an address there is anyone's, which is exactly the tell in many phishing
+messages.
 
 `slug` is the brand's Simple Icons slug (simple-icons 16.38.1, data/simple-icons.json)
 for the logo a scenario is rendered with, or None where Simple Icons has no icon for the

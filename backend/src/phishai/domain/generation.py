@@ -6,14 +6,15 @@ phishing the attacker's exact sender domain and link host (phishai.domain.lookal
 The model writes the message. Validation then holds the output to the plan: the planned
 company is the one named, a legitimate message uses only that company's true domains, a
 phishing one uses exactly the planned attacker hosts and nothing else, and every red flag
-quotes the content.
+quotes the content. The content and company rules (check_safe_content, check_organization)
+hold for the curated demo pool too (phishai.domain.demo).
 """
 
 import ipaddress
 import re
 import string
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from random import Random
@@ -102,12 +103,6 @@ EVIDENCE_FIELDS: Mapping[ScenarioType, str] = {
     ScenarioType.EMAIL: "fromName, fromAddress, subject, body, linkText or linkUrl",
     ScenarioType.VOICE: "callerId, claimedIdentity or transcript",
     ScenarioType.WEB: "url, pageTitle, brandName, one entry of formFields, submitLabel or notice",
-}
-# The field that says who the message is from: it must name the planned company.
-_IDENTITY_FIELD: Mapping[ScenarioType, str] = {
-    ScenarioType.EMAIL: "fromName",
-    ScenarioType.VOICE: "claimedIdentity",
-    ScenarioType.WEB: "brandName",
 }
 
 GENERATION_SYSTEM_PROMPT = f"""\
@@ -432,7 +427,8 @@ _OPTIONAL_CONTENT_FIELDS = frozenset({"linkText", "linkUrl", "notice"})
 
 
 class GenerationRejectedError(ValueError):
-    """Model output that must not be shown to a learner.
+    """Model output that must not be shown to a learner. The curated demo pool, held to
+    the same content and company rules (phishai.domain.demo), raises it too.
 
     `code` is a fixed identifier, safe to log. The message says what is wrong in terms
     the model can act on; it quotes only generated text and the plan, never user input.
@@ -647,7 +643,10 @@ def _check_spoken_domains(text: str) -> None:
 
 
 def check_safe_content(content: Content) -> list[NamedHost]:
-    """Rules for any scenario content, whatever company it is about. Returns its hosts."""
+    """Rules for any scenario content, generated or demo, whatever company it is about.
+
+    Returns the hosts it names.
+    """
     values = _field_values(content)
     if any(
         unicodedata.category(c) in _HIDDEN and c not in _TEXT_CONTROLS for v in values for c in v
@@ -664,8 +663,6 @@ def check_safe_content(content: Content) -> list[NamedHost]:
     text = _checked_text(content)
     _check_phone_numbers(text)
     _check_spoken_domains(text)
-    if isinstance(content, VoiceContent) and content.audio_url is not None:
-        raise GenerationRejectedError("voice_audio", "generated voice content may not carry audio")
     return hosts
 
 
@@ -675,20 +672,34 @@ def _mentions(text: str, name: str) -> bool:
     return re.search(pattern, _fold(text).casefold()) is not None
 
 
-def _identity(content: Content) -> str:
+def _identity(content: Content) -> tuple[str, str]:
+    """The field that says who the message is from, which must name the company: its
+    name as the model sees it, and its value."""
     match content:
         case EmailContent():
-            return content.from_name
+            return "fromName", content.from_name
         case VoiceContent():
-            return content.claimed_identity
+            return "claimedIdentity", content.claimed_identity
         case WebContent():
-            return content.brand_name
+            return "brandName", content.brand_name
 
 
-def _check_organization(content: Content, plan: GenerationPlan, hosts: list[NamedHost]) -> None:
-    org = plan.organization
-    field = _IDENTITY_FIELD[plan.scenario_type]
-    identity = _identity(content)
+def check_organization(
+    content: Content,
+    org: Organization,
+    verdict: Verdict,
+    hosts: Sequence[NamedHost],
+    *,
+    attacker: str | None = None,
+) -> None:
+    """The company rules for any scenario, generated or demo.
+
+    The field that says who the message is from names the company and no other, a
+    legitimate scenario names only the company's true domains (organizations.py), and a
+    phishing one names none of them. `attacker` describes the hosts the attacker should
+    use instead, for the correction a model is sent.
+    """
+    field, identity = _identity(content)
     if not any(_mentions(identity, name) for name in org.names):
         raise GenerationRejectedError(
             "organization_missing", f"{field} must name {org.name}, the planned company"
@@ -700,34 +711,43 @@ def _check_organization(content: Content, plan: GenerationPlan, hosts: list[Name
         raise GenerationRejectedError(
             "organization_other", f"{field} names {others[0]}; name only {org.name}"
         )
-    if plan.verdict is Verdict.PHISHING:
-        _check_attacker_hosts(content, plan, hosts)
-        return
     for host in hosts:
-        if host.registrable not in org.domains:
+        if verdict is Verdict.LEGITIMATE and host.registrable not in org.domains:
             raise GenerationRejectedError(
                 "legitimate_foreign_domain",
                 f"a legitimate {org.name} scenario names {host.name}, which is not on "
                 f"{', '.join(org.domains)}; use only those domains",
             )
+        if verdict is Verdict.PHISHING and host.registrable in org.domains:
+            instead = f"; the attacker uses only {attacker}" if attacker else ""
+            raise GenerationRejectedError(
+                "phishing_true_domain",
+                f"a phishing scenario names {host.name}, which really belongs to "
+                f"{org.name}{instead}",
+            )
 
 
-def _check_attacker_hosts(content: Content, plan: GenerationPlan, hosts: list[NamedHost]) -> None:
+def _check_organization(content: Content, plan: GenerationPlan, hosts: list[NamedHost]) -> None:
+    if plan.verdict is Verdict.LEGITIMATE:
+        check_organization(content, plan.organization, plan.verdict, hosts)
+        return
+    attacker = _attacker(plan)
+    expected = " and ".join(dict.fromkeys((attacker.sender_domain, attacker.link_host)))
+    check_organization(content, plan.organization, plan.verdict, hosts, attacker=expected)
+    _check_attacker_hosts(content, plan, hosts, expected)
+
+
+def _check_attacker_hosts(
+    content: Content, plan: GenerationPlan, hosts: list[NamedHost], expected: str
+) -> None:
     """A phishing scenario names exactly the planned attacker hosts and nothing else.
 
     So it can never present a domain the company owns as the attacker's, including the
     many official domains no list here has (organizations.py).
     """
-    org, attacker = plan.organization, _attacker(plan)
+    attacker = _attacker(plan)
     planned = attacker.hosts
-    expected = " and ".join(dict.fromkeys((attacker.sender_domain, attacker.link_host)))
     for host in hosts:
-        if host.registrable in org.domains:
-            raise GenerationRejectedError(
-                "phishing_true_domain",
-                f"a phishing scenario names {host.name}, which really belongs to {org.name}; "
-                f"the attacker uses only {expected}",
-            )
         if host.idn and attacker.technique is not Technique.HOMOGLYPH:
             raise GenerationRejectedError(
                 "idn_host", f"{host.name} uses non-ASCII letters; the attacker uses {expected}"
@@ -763,6 +783,8 @@ def build_scenario(
 ) -> Scenario:
     """Combine model output with the plan. Raises GenerationRejectedError if it is unusable."""
     hosts = check_safe_content(generated.content)
+    if isinstance(generated.content, VoiceContent) and generated.content.audio_url is not None:
+        raise GenerationRejectedError("voice_audio", "generated voice content may not carry audio")
     if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
         _check_organization(generated.content, plan, hosts)
     if plan.verdict is Verdict.LEGITIMATE and generated.red_flags:
@@ -784,9 +806,7 @@ def build_scenario(
                 "answer": plan.verdict,
                 "red_flags": generated.red_flags,
                 "explanation": generated.explanation,
-                "organization": ScenarioOrganization(
-                    id=plan.organization.id, slug=plan.organization.slug
-                ),
+                "organization": ScenarioOrganization.of(plan.organization),
             }
         )
     except ValidationError as error:

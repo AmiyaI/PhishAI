@@ -15,6 +15,7 @@ from phishai.domain.models import (
     WebContent,
     evidence_in_content,
 )
+from phishai.domain.organizations import ORGANIZATIONS_BY_ID
 
 EMAIL = EmailContent(
     from_name="Brightbook Security",
@@ -190,6 +191,13 @@ def test_the_organization_is_stored_but_never_shown() -> None:
     assert Scenario.model_validate(dumped) == scenario
     assert "organization" not in scenario.view().model_dump(mode="json")
     assert _scenario().organization is None  # stored before organizations existed
+
+
+def test_a_scenario_organization_takes_its_facts_from_organizations() -> None:
+    assert ScenarioOrganization.of(ORGANIZATIONS_BY_ID["paypal"]) == ScenarioOrganization(
+        id="paypal", slug="paypal"
+    )
+    assert ScenarioOrganization.of(ORGANIZATIONS_BY_ID["amazon"]).slug is None  # no icon
 
 
 @pytest.mark.parametrize("difficulty", [0, 6])
