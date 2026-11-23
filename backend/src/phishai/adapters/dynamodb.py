@@ -42,6 +42,8 @@ QUOTA_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
 _serializer = TypeSerializer()
 _deserializer = TypeDeserializer()
 _CONDITION_FAILED = "ConditionalCheckFailed"
+# The error code of a single conditional write (a transaction reports the shorter form).
+_CONDITION_FAILED_EXCEPTION = "ConditionalCheckFailedException"
 _CANCELED = "TransactionCanceledException"
 # Cancellation reasons of a transaction that changed nothing and may succeed when retried:
 # another transaction was in flight on an item, or the table was scaling.
@@ -56,6 +58,10 @@ def _user(user_id: str) -> str:
 
 def quota_sort_key(kind: QuotaKind, day: str) -> str:
     return f"QUOTA#{kind.value}#{day}"
+
+
+def audio_claim_sort_key(scenario_id: str) -> str:
+    return f"AUDIOCLAIM#{scenario_id}"
 
 
 def _key(pk: str, sk: str) -> Item:
@@ -200,6 +206,58 @@ class DynamoRepository:
             if reasons[1:2] == [_CONDITION_FAILED] or _CONTENTION.intersection(reasons):
                 raise ProfileVersionConflictError from error
             raise
+
+    def claim_audio(
+        self, user_id: str, scenario_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        """Take the right to synthesize this scenario's audio, once, for a limited time.
+
+        One conditional PutItem: it succeeds when no claim exists or the existing one has
+        expired. DynamoDB deletes expired items lazily, so expiry is checked in the condition
+        and not left to TTL; the TTL attribute only cleans the item up afterwards. Returns
+        False when another request holds a live claim. Throttling past the SDK's retries is
+        ServiceBusyError; any other error propagates (fail closed).
+        """
+        item = _key(_user(user_id), audio_claim_sort_key(scenario_id))
+        item |= _serialize({"claimedBy": token, TTL_ATTRIBUTE: int(expires_at.timestamp())})
+        try:
+            self._client.put_item(
+                TableName=self._table,
+                Item=item,
+                ConditionExpression="attribute_not_exists(pk) OR #ttl <= :now",
+                ExpressionAttributeNames={"#ttl": TTL_ATTRIBUTE},
+                ExpressionAttributeValues={":now": {"N": str(int(now.timestamp()))}},
+            )
+        except ClientError as error:
+            code = _error_code(error)
+            if code in _THROTTLED:
+                raise ServiceBusyError from error
+            if code == _CONDITION_FAILED_EXCEPTION:
+                return False
+            raise
+        return True
+
+    def release_audio_claim(
+        self, user_id: str, scenario_id: str, token: str, now: datetime
+    ) -> None:
+        """Expire the claim now, if this token still owns it. A claim another request took
+        over, or one that is gone, is left alone. (The function may not DeleteItem; an
+        expiry in the past frees the claim and TTL removes the item.)"""
+        try:
+            self._client.update_item(
+                TableName=self._table,
+                Key=_key(_user(user_id), audio_claim_sort_key(scenario_id)),
+                UpdateExpression="SET #ttl = :now",
+                ConditionExpression="claimedBy = :token",
+                ExpressionAttributeNames={"#ttl": TTL_ATTRIBUTE},
+                ExpressionAttributeValues={
+                    ":now": {"N": str(int(now.timestamp()))},
+                    ":token": {"S": token},
+                },
+            )
+        except ClientError as error:
+            if _error_code(error) != _CONDITION_FAILED_EXCEPTION:
+                raise
 
     def _counter(self, pk: str, sk: str, limit: int, expires_at: int) -> TransactWriteItemTypeDef:
         return {

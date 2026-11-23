@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from random import Random
 
 from phishai.backoff import full_jitter
@@ -34,7 +34,7 @@ from phishai.domain.quota import (
     quota_expiry,
     seconds_until_reset,
 )
-from phishai.observability import logger
+from phishai.observability import error_fields, logger
 from phishai.ports import (
     AttemptAlreadyRecordedError,
     AudioStore,
@@ -49,6 +49,18 @@ from phishai.ports import (
 # Contention that outlasts the retries is ServiceBusyError (503 with Retry-After).
 MAX_SAVE_RETRIES = 4
 SAVE_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
+
+# One synthesis per scenario. The winner of the claim synthesizes. A request that loses it
+# never waits (a waiting request would hold a Lambda slot without using quota): it looks once
+# more for the clip, and otherwise answers 503 with Retry-After. The claim outlives the
+# function timeout (29 s), so a live synthesis is never taken over, while a crashed one
+# blocks for at most this long.
+AUDIO_CLAIM_SECONDS = 30
+# A paid Polly call gets up to 22 s to read (wiring.UPSTREAM_READ_TIMEOUT); synthesizing
+# the longest transcript (2,800 characters) takes several seconds. The client retries after
+# this long, when the clip is usually there and, if not, the next try is cheap and counts
+# nothing.
+AUDIO_RETRY_AFTER_SECONDS = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,12 +176,34 @@ class TrainingService:
         if not isinstance(scenario.content, VoiceContent):
             raise NotAVoiceScenarioError
         if not self._audio.exists(user_id, scenario.id):
-            self._consume_quota(user_id, QuotaKind.AUDIO)
-            self._audio.synthesize(user_id, scenario.id, scenario.content.transcript)
+            token = self._new_id()
+            now = self._clock()
+            claimed = self._repo.claim_audio(
+                user_id, scenario.id, token, now, now + timedelta(seconds=AUDIO_CLAIM_SECONDS)
+            )
+            if claimed:
+                self._synthesize_claimed(user_id, scenario.id, scenario.content.transcript, token)
+            elif not self._audio.exists(user_id, scenario.id):
+                # Another request is synthesizing it right now; nothing was counted.
+                raise ServiceBusyError(AUDIO_RETRY_AFTER_SECONDS)
         return AudioLink(
             url=self._audio.presign(user_id, scenario.id),
             expires_in_seconds=self._audio.url_ttl_seconds,
         )
+
+    def _synthesize_claimed(self, user_id: str, scenario_id: str, text: str, token: str) -> None:
+        """Count and synthesize while holding the claim. Counting comes after the claim, so
+        only the winner is charged. If either step fails the claim is released so a retry
+        is not blocked; after a success it stays until it expires and the clip exists."""
+        try:
+            self._consume_quota(user_id, QuotaKind.AUDIO)
+            self._audio.synthesize(user_id, scenario_id, text)
+        except BaseException:
+            try:
+                self._repo.release_audio_claim(user_id, scenario_id, token, self._clock())
+            except Exception as error:  # noqa: BLE001 - best effort: the claim expires; keep the real error
+                logger.warning("audio claim release failed", extra=error_fields(error))
+            raise
 
     def progress(self, user_id: str) -> Progress:
         return to_progress(self._repo.get_profile(user_id))

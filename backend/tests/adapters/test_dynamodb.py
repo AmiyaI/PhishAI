@@ -11,6 +11,7 @@ from phishai.adapters.dynamodb import (
     QUOTA_CONFLICT_RETRIES,
     TTL_ATTRIBUTE,
     DynamoRepository,
+    audio_claim_sort_key,
     quota_sort_key,
 )
 from phishai.domain.demo import load_demo_pool
@@ -317,3 +318,79 @@ def test_attempt_throttled_past_the_sdk_retries_is_a_busy_error(
         stub.add_client_error("transact_write_items", service_error_code=code, http_status_code=400)
         with pytest.raises(ServiceBusyError):
             repo.save_attempt(USER_ID, _attempt(), profile, expected_version=0)
+
+
+CLAIM_LIFETIME = timedelta(seconds=30)
+
+
+def _claim(repo: DynamoRepository, token: str, now: datetime = NOW, user: str = USER_ID) -> bool:
+    return repo.claim_audio(user, SCENARIO.id, token, now, now + CLAIM_LIFETIME)
+
+
+def test_audio_claim_has_one_winner_and_carries_the_ttl(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    assert _claim(repo, "a") is True
+    assert _claim(repo, "b", NOW + timedelta(seconds=5)) is False
+    item = _item(dynamodb, f"USER#{USER_ID}", audio_claim_sort_key(SCENARIO.id))
+    assert item is not None
+    assert item["claimedBy"] == {"S": "a"}
+    assert item[TTL_ATTRIBUTE] == {"N": str(int((NOW + CLAIM_LIFETIME).timestamp()))}
+
+
+def test_audio_claims_are_per_user_and_per_scenario(repo: DynamoRepository) -> None:
+    assert _claim(repo, "a") is True
+    assert _claim(repo, "b", user=OTHER_USER) is True
+    assert repo.claim_audio(USER_ID, "another-scenario", "c", NOW, NOW + CLAIM_LIFETIME) is True
+
+
+def test_an_expired_audio_claim_can_be_taken_over_even_before_ttl_deletes_it(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    assert _claim(repo, "crashed") is True
+    assert _claim(repo, "b", NOW + CLAIM_LIFETIME) is True  # expiry reached
+    item = _item(dynamodb, f"USER#{USER_ID}", audio_claim_sort_key(SCENARIO.id))
+    assert item is not None
+    assert item["claimedBy"] == {"S": "b"}
+
+
+def test_releasing_a_claim_frees_it_for_the_next_request(repo: DynamoRepository) -> None:
+    assert _claim(repo, "a") is True
+    repo.release_audio_claim(USER_ID, SCENARIO.id, "a", NOW)
+    assert _claim(repo, "b", NOW) is True
+
+
+def test_a_stale_owner_cannot_release_a_claim_someone_else_took_over(
+    repo: DynamoRepository,
+) -> None:
+    assert _claim(repo, "slow") is True
+    later = NOW + CLAIM_LIFETIME
+    assert _claim(repo, "new", later) is True
+    repo.release_audio_claim(USER_ID, SCENARIO.id, "slow", later)  # no error, no effect
+    assert _claim(repo, "third", later) is False
+
+
+def test_releasing_a_claim_that_does_not_exist_is_a_noop(repo: DynamoRepository) -> None:
+    repo.release_audio_claim(USER_ID, SCENARIO.id, "a", NOW)
+
+
+def test_audio_claim_throttled_past_the_sdk_retries_is_a_busy_error(
+    dynamodb: DynamoDBClient,
+) -> None:
+    repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
+    with Stubber(dynamodb) as stub:
+        stub.add_client_error(
+            "put_item", service_error_code="ThrottlingException", http_status_code=400
+        )
+        with pytest.raises(ServiceBusyError):
+            _claim(repo, "a")
+
+
+def test_audio_claim_propagates_other_storage_errors(dynamodb: DynamoDBClient) -> None:
+    repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
+    with Stubber(dynamodb) as stub:
+        stub.add_client_error(
+            "put_item", service_error_code="InternalServerError", http_status_code=500
+        )
+        with pytest.raises(ClientError):
+            _claim(repo, "a")

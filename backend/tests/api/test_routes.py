@@ -20,7 +20,7 @@ from phishai.api.problems import ProblemCode, problem
 from phishai.domain.analysis import FLOOR_NOTE
 from phishai.domain.errors import BUSY_RETRY_AFTER_SECONDS
 from phishai.domain.generation import SCENARIO_RETENTION
-from phishai.service import MAX_SAVE_RETRIES
+from phishai.service import AUDIO_RETRY_AFTER_SECONDS, MAX_SAVE_RETRIES
 from tests.api.harness import (
     GLOBAL_MODEL_QUOTA,
     NOW,
@@ -473,6 +473,55 @@ def test_audio_has_its_own_quota_separate_from_the_model_quota(api: Api) -> None
     api.polly.assert_no_pending_responses()
 
 
+def _claim_item(api: Api, scenario_id: str) -> dict[str, Any] | None:
+    item: dict[str, Any] | None = api.dynamodb.get_item(
+        TableName=TABLE,
+        Key={"pk": {"S": f"USER#{USER}"}, "sk": {"S": f"AUDIOCLAIM#{scenario_id}"}},
+        ConsistentRead=True,
+    ).get("Item")
+    return item
+
+
+def test_audio_synthesis_takes_a_claim_with_a_short_expiry(api: Api) -> None:
+    scenario_id = _generate(api)
+    _expect_polly(api)
+    assert api.call("createScenarioAudio", scenarioId=scenario_id).status == 200
+    item = _claim_item(api, scenario_id)
+    assert item is not None
+    assert int(item[TTL_ATTRIBUTE]["N"]) == int(NOW.timestamp()) + 30
+
+
+def test_audio_while_another_request_synthesizes_is_a_503_and_counts_nothing(api: Api) -> None:
+    scenario_id = _generate(api)
+    api.dynamodb.put_item(
+        TableName=TABLE,
+        Item={
+            "pk": {"S": f"USER#{USER}"},
+            "sk": {"S": f"AUDIOCLAIM#{scenario_id}"},
+            "claimedBy": {"S": "another-request"},
+            TTL_ATTRIBUTE: {"N": str(int(NOW.timestamp()) + 30)},
+        },
+    )
+    response = api.call("createScenarioAudio", scenarioId=scenario_id)
+    assert response.status == 503
+    assert response.body["code"] == "service_unavailable"
+    assert response.headers["Retry-After"] == str(AUDIO_RETRY_AFTER_SECONDS)
+    api.polly.assert_no_pending_responses()  # no Polly response was queued or consumed
+    assert _counter(api, f"USER#{USER}", "audio") == 0
+    assert _counter(api, GLOBAL_PK, "audio") == 0
+
+
+def test_audio_quota_refusal_releases_the_claim(api: Api) -> None:
+    ids = [_generate(api) for _ in range(USER_MODEL_QUOTA)]
+    for scenario_id in ids[:USER_AUDIO_QUOTA]:
+        _expect_polly(api)
+        assert api.call("createScenarioAudio", scenarioId=scenario_id).status == 200
+    assert api.call("createScenarioAudio", scenarioId=ids[USER_AUDIO_QUOTA]).status == 429
+    item = _claim_item(api, ids[USER_AUDIO_QUOTA])
+    assert item is not None
+    assert int(item[TTL_ATTRIBUTE]["N"]) <= int(NOW.timestamp())  # free for the next request
+
+
 def test_audio_synthesis_failure_is_502_and_still_counts(api: Api) -> None:
     scenario_id = _generate(api)
     api.polly.add_client_error(
@@ -665,8 +714,10 @@ def test_contended_audio_quota_is_a_503_and_nothing_is_synthesized(api: Api) -> 
     scenario = _stored(api, f"SCENARIO#{scenario_id}")
     with Stubber(api.dynamodb) as stub:
         stub.add_response("get_item", {"Item": scenario})
+        stub.add_response("put_item", {})  # the claim, taken before the quota is counted
         for _ in range(QUOTA_CONFLICT_RETRIES):
             stub.add_client_error("transact_write_items", **_contended())
+        stub.add_response("update_item", {})  # and released again
         response = api.call("createScenarioAudio", scenarioId=scenario_id)
         stub.assert_no_pending_responses()
     # No Polly response is queued, so a synthesis attempt would have failed the request
@@ -763,3 +814,80 @@ def test_unexpected_errors_log_no_request_content(
         "RuntimeError" in r and "Traceback" in r and "test_routes.py" in r for r in crash_logs
     )
     assert not [r for r in log_records if marker in r]
+
+
+# Errors never contain request content (the Problem response's contract).
+
+MARKER = "LEAK-MARKER-9134"
+
+
+def _marked_headers(event: dict[str, Any]) -> dict[str, Any]:
+    event["headers"] = {**event["headers"], "authorization": MARKER, "x-custom": MARKER}
+    return event
+
+
+@pytest.mark.parametrize(
+    ("operation_id", "kwargs"),
+    [
+        ("generateScenario", {"json_body": {"type": "email", MARKER: 1}}),
+        ("generateScenario", {"json_body": {"type": MARKER}}),
+        ("generateScenario", {"json_body": {"type": [MARKER]}}),
+        ("generateScenario", {"json_body": {MARKER: {MARKER: MARKER}}}),
+        ("generateScenario", {"raw_body": f'{{"type": "email", "{MARKER}": '}),
+        ("generateScenario", {"raw_body": MARKER}),
+        ("generateScenario", {"raw_body": f'["{MARKER}"]'}),
+        ("generateScenario", {"raw_body": f'{{"type": "{MARKER}"'}),
+        ("generateScenario", {"binary_body": MARKER.encode() + b"\xff\xfe"}),
+        (
+            "submitAttempt",
+            {"json_body": {"verdict": MARKER}, "scenarioId": "5c0ffee0-0000-4000-8000"},
+        ),
+        (
+            "submitAttempt",
+            {"json_body": {"verdict": "phishing", MARKER: 1}, "scenarioId": "ok-scenario-1"},
+        ),
+        ("submitAttempt", {"json_body": {"verdict": "phishing"}, "scenarioId": f"{MARKER}!"}),
+        ("analyzeMessage", {"json_body": {"kind": MARKER, "content": MARKER}}),
+        ("analyzeMessage", {"json_body": {"kind": "sms", "content": MARKER, MARKER: 1}}),
+        ("analyzeMessage", {"json_body": {"kind": "sms", "content": 12345, "x" + MARKER: MARKER}}),
+        ("createScenarioAudio", {"scenarioId": MARKER}),
+        ("listDemoScenarios", {"user": None, "query": {"type": MARKER}}),
+        ("listDemoScenarios", {"user": None, "query": {MARKER: MARKER}}),
+        (
+            "submitDemoAttempt",
+            {"user": None, "json_body": {"verdict": MARKER}, "scenarioId": "demo-email-01"},
+        ),
+        (
+            "submitDemoAttempt",
+            {"user": None, "json_body": {MARKER: 1}, "scenarioId": "demo-email-01"},
+        ),
+        (
+            "submitDemoAttempt",
+            {"user": None, "json_body": {"verdict": "phishing"}, "scenarioId": MARKER},
+        ),
+    ],
+)
+def test_error_responses_never_contain_request_content(
+    api: Api, operation_id: str, kwargs: dict[str, Any]
+) -> None:
+    response = api.call(operation_id, **kwargs)
+    assert response.status >= 400
+    assert MARKER not in json.dumps(response.body)
+    assert MARKER not in json.dumps(response.headers)
+
+
+def test_error_responses_never_contain_header_values(api: Api) -> None:
+    for event in (
+        http_event("POST", "/v1/scenarios", body="{}", user_id=None),
+        http_event("POST", "/v1/scenarios", body='{"type":"x"}', user_id=USER),
+        http_event("GET", f"/v1/{MARKER}"),
+    ):
+        response = invoke(api.app, _marked_headers(event))
+        assert response.status >= 400
+        assert MARKER not in json.dumps(response.body)
+
+
+def test_unknown_request_properties_are_reported_generically(api: Api) -> None:
+    response = api.call("generateScenario", json_body={"type": "email", MARKER: 1})
+    assert response.status == 400
+    assert "unknown property" in response.body["detail"]

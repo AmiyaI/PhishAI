@@ -21,7 +21,13 @@ import pytest
 import phishai
 from phishai.adapters.audio import PollyAudioStore, audio_key
 from phishai.adapters.bedrock import UPSTREAM_MODEL_FAILURE
-from phishai.adapters.dynamodb import PARTITION_KEY, SORT_KEY, TTL_ATTRIBUTE, quota_sort_key
+from phishai.adapters.dynamodb import (
+    PARTITION_KEY,
+    SORT_KEY,
+    TTL_ATTRIBUTE,
+    audio_claim_sort_key,
+    quota_sort_key,
+)
 from phishai.domain.quota import QuotaKind
 from phishai.settings import Settings
 from phishai.wiring import S3_CONFIG
@@ -151,6 +157,11 @@ def test_quota_kinds_and_sort_key_format() -> None:
     for kind in QuotaKind:
         template = table["quotaSortKey"].replace("<kind>", kind.value)
         assert quota_sort_key(kind, "2026-11-23") == template.replace("<yyyy-mm-dd>", "2026-11-23")
+
+
+def test_audio_claim_sort_key_format() -> None:
+    template = contract()["table"]["audioClaimSortKey"]
+    assert audio_claim_sort_key("abc-123") == template.replace("<scenarioId>", "abc-123")
 
 
 def test_every_aws_call_is_a_real_operation() -> None:

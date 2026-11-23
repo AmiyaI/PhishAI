@@ -171,6 +171,7 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Attempt | `USER#<sub>` | `ATTEMPT#<scenarioId>` | Snapshot of verdict, result, type, difficulty, indicators, time. |
 | Learner profile | `USER#<sub>` | `PROFILE` | Totals, streak, stats by type, per indicator seen and missed, last 20 attempts, version. |
 | User daily quota | `USER#<sub>` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`). TTL a day after the UTC day ends. |
+| Audio claim | `USER#<sub>` | `AUDIOCLAIM#<scenarioId>` | Held by the one request synthesizing that scenario's audio (`claimedBy` token). `expiresAt` is 30 s after the claim, checked in the condition expression because TTL deletion is lazy, and also the TTL attribute that cleans the item up. Released (expiry set to now) if the quota refuses or synthesis fails. |
 | Global daily quota | `GLOBAL` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`). TTL a day after the UTC day ends. |
 
 Recording an attempt is one DynamoDB transaction: put the attempt if it does

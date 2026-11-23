@@ -25,6 +25,7 @@
     "sortKey": "sk",
     "ttlAttribute": "expiresAt",
     "quotaSortKey": "QUOTA#<kind>#<yyyy-mm-dd>",
+    "audioClaimSortKey": "AUDIOCLAIM#<scenarioId>",
     "quotaKinds": [
       "model",
       "audio"
