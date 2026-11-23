@@ -1,0 +1,22 @@
+{
+  "demo-voice-01": {
+    "voice": "Stephen",
+    "transcriptSha256": "6d292cbad2d613ed9886eb3bd411eb71aea2e613a2203f16d91289bdf3190f43"
+  },
+  "demo-voice-02": {
+    "voice": "Matthew",
+    "transcriptSha256": "580e1ae883396a8eb56e7120cfb1c41a12cb4c8d12345c349b2a5b4fdc62debb"
+  },
+  "demo-voice-03": {
+    "voice": "Ruth",
+    "transcriptSha256": "1d99fb1b114d027a0c280cbbf2081e71bf1e00fcc0fa2742e8788dabbb342ca4"
+  },
+  "demo-voice-04": {
+    "voice": "Joanna",
+    "transcriptSha256": "4fcf0745d3bb353425e1a9064754404fc0cf85543aee5db2b48bd3627234b2b1"
+  },
+  "demo-voice-05": {
+    "voice": "Tiffany",
+    "transcriptSha256": "3b7b79d1893d8a7aa3f850a48f7c2072cecbea8c860d923a9ebe1c8a7670b4ab"
+  }
+}
