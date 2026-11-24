@@ -20,6 +20,8 @@ from [`api/openapi.yaml`](../api/openapi.yaml).
 | `infra/runbooks/dev-first-deploy.yml` | The first deploy of dev as a machine readable checklist (the same steps as [First deploy of dev](#first-deploy-of-dev)). |
 | `infra/runbooks/prod-snapshot.sh` | Records what the production site depends on (app and `main` settings without credentials, domain association, last job, apex and `www` status, headers and content hash) so the runbook can diff it against a baseline. |
 | `infra/bootstrap/scripts/merge-stack-resources.sh` | Merges one environment's `apply_role_scope` into bootstrap's local `stack_resources` file, keeping every other environment's. |
+| `infra/runbooks/prod-rollback.sh` | Restores production to the baseline (dev branch removed, app headers and rules, the served commit redeployed) and proves it with a snapshot. |
+| `infra/runbooks/require-account.sh`, `s3-object-exists.sh`, `wait-for-run.sh` | The runbook's account and Region check, its S3 state check (404 is no, anything else an error) and its lookup of the run a step dispatched. |
 | `infra/tests/`, `infra/bootstrap/tests/` | `terraform test` suites against a mocked provider. No AWS access needed. |
 
 Versions: Terraform `~> 1.17`, AWS provider `~> 6.73` (exact version in the
@@ -59,7 +61,7 @@ exists once per account or per app has exactly one owner:
 | Thing | Level | Owner | Changed by |
 |---|---|---|---|
 | State bucket | account | `infra/bootstrap` | owner; each environment's roles read and write only their own prefix |
-| GitHub OIDC provider | account | `infra/bootstrap` (one, trusted by every role) | owner |
+| GitHub OIDC provider | account | `infra/bootstrap` (one, trusted by every role), or, if another project already registered it, that project (bootstrap only reads it: `github_oidc_provider = "existing"`) | owner |
 | Monthly budget (`phishai-monthly`) | account | `infra/bootstrap` (one, account wide) | owner; no deploy role can read or change it |
 | Bedrock model invocation logging | account setting, not managed | checked by every plan and apply job of every environment; must stay off | owner |
 | Route 53 zone `<domain>` | existing, looked up | nobody (data source in each root) | each apply role only its own API host's records |
@@ -435,7 +437,7 @@ required, and optionally `environments` (the environments it provisions,
 provisioned environment to that environment's `apply_role_scope` output; an
 environment without an entry has not been applied yet), `model_id` (the
 model the function boundary admits; must equal the stack's `model_id`),
-`monthly_budget_usd` (`10`),
+`github_oidc_provider` (`create`, or `existing` to use a provider another project registered), `monthly_budget_usd` (`10`),
 `github_deploy_workflow` (`.github/workflows/deploy.yml`), `project`,
 `region` and `domain_name`. Each environment's branches and GitHub
 environment come from `environments.json`.
