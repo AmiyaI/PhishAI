@@ -86,6 +86,37 @@ test('public pages', async ({ page }, testInfo) => {
   }
 })
 
+/**
+ * The landing page's three luminous moments, each on its own: the hero as the
+ * first screen shows it (and at 1440 wide on desktop), the prism under the
+ * tagline, and the final call to action. The ambient motion is paused from
+ * its own control first, so the shots are stable.
+ */
+test('landing moments', async ({ page }, testInfo) => {
+  await mockApi(page, { demo: 'shipped' })
+  const project = testInfo.project.name
+  const dir = `docs/screenshots/${project}`
+  for (const width of project.startsWith('desktop') ? [1280, 1440] : [390]) {
+    if (width === 1440) await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/')
+    await expect(page.locator('[data-art="hero-fish"] img')).toHaveJSProperty('complete', true)
+    // The choice is remembered, so only the first visit has to make it.
+    const pause = page.getByRole('button', { name: 'Pause background motion' })
+    if (await pause.isVisible()) await pause.click()
+    await page.waitForTimeout(1500)
+    await page.screenshot({ path: `${dir}/hero${width === 1440 ? '-1440' : ''}.png` })
+  }
+  await revealAll(page)
+  const prism = page.getByRole('region', { name: 'What PhishAI teaches' })
+  await prism.scrollIntoViewIfNeeded()
+  await page.waitForTimeout(800)
+  await shootElement(page, prism, `${dir}/prism.png`)
+  const cta = page.getByRole('region', { name: 'Ready to test your instincts?' })
+  await cta.scrollIntoViewIfNeeded()
+  await page.waitForTimeout(800)
+  await shootElement(page, cta, `${dir}/final-cta.png`)
+})
+
 test('signed in pages', async ({ page }, testInfo) => {
   await signIn(page)
   await mockApi(page, { generate: (route) => json(route, generatedScenario, 201) })

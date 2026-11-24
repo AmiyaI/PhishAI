@@ -91,6 +91,31 @@ test('the public site runs under the deployed policy', async ({ page }) => {
   expect(browserErrors).toEqual([])
 })
 
+test('the landing pictures, light and motion render under the deployed policy', async ({ page }) => {
+  // The hero art and the prism load from the site; the grain is a data: image in the
+  // stylesheet; the pulses and the prism tilt are positioned through the style property.
+  await page.goto('/')
+  const hero = page.getByRole('region', { name: 'Spot phishing without learning it the hard way' })
+  for (const art of ['hero-fish', 'hero-conduits']) {
+    const image = hero.locator(`[data-art="${art}"] img:visible`).first()
+    await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBeGreaterThan(0)
+  }
+  const dark = (await page.evaluate(() => document.documentElement.dataset['theme'])) === 'dark'
+  if (dark) await expect(hero.locator('.hero-grain')).toHaveCSS('background-image', /^url\("data:image\/png;base64,/)
+  await expect(hero.locator('.hero-pulse').first()).toHaveAttribute('style', /left: [\d.]+%/)
+  await expect(hero.locator('.hero-pulse').first()).toHaveCSS('animation-name', 'hero-pulse')
+  await hero.getByRole('button', { name: 'Pause background motion' }).click()
+  await expect(hero).toHaveAttribute('data-ambient', 'paused')
+  const prism = page.getByRole('region', { name: 'What PhishAI teaches' })
+  await prism.locator('.prism-stage').scrollIntoViewIfNeeded()
+  const prismImage = prism.locator('[data-art="prism"] img')
+  await expect.poll(() => prismImage.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBeGreaterThan(0)
+  await page.getByRole('region', { name: 'Ready to test your instincts?' }).scrollIntoViewIfNeeded()
+  await page.getByRole('button', { name: /^Switch to (light|dark) theme$/ }).click()
+  expect(await violations(page)).toEqual([])
+  expect(browserErrors).toEqual([])
+})
+
 test('company logos and brand colours render under the deployed policy', async ({ page }) => {
   // The shipped demo names real companies: their logos load as a script chunk from the
   // site, and their colours are set through the style property, not inline style markup.
