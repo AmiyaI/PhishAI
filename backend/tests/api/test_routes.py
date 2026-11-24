@@ -8,6 +8,7 @@ pair the Lambda is documented to produce was exercised here.
 import io
 import json
 from datetime import timedelta
+from random import Random
 from typing import Any
 
 import pytest
@@ -27,8 +28,9 @@ from phishai.domain.analysis import (
 from phishai.domain.analyzer import checks as analyzer_checks
 from phishai.domain.errors import BUSY_RETRY_AFTER_SECONDS
 from phishai.domain.generation import SCENARIO_RETENTION, make_plan
-from phishai.domain.models import REQUEST_CATEGORIES, ScenarioType, Verdict
-from phishai.domain.organizations import ORGANIZATIONS_BY_ID
+from phishai.domain.models import REQUEST_CATEGORIES, IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.organizations import ORGANIZATIONS_BY_ID, Organization
+from phishai.domain.pretexts import Pretext, pretext_weights
 from phishai.service import AUDIO_RETRY_AFTER_SECONDS, MAX_SAVE_RETRIES
 from tests.api.harness import (
     GLOBAL_MODEL_QUOTA,
@@ -337,9 +339,29 @@ def test_generate_targets_the_learners_weakest_indicator(
     # The plan's story is pinned to one named entry, so growing the library does not move
     # it: a bank sign-in alert, whose signs are credential_request, impersonation and
     # urgency. A new learner's email targets are the first two asks; of those it shows
-    # credential_request only.
+    # credential_request only. The company is pinned to a bank and the entry is taken only
+    # from what the real selection offers that company (pretext_weights, through
+    # Pretext.fits), so the pairing is one production can make.
     pinned = pretext("email-bank-alert-signin-link")
-    monkeypatch.setattr(generation, "choose_pretext", lambda *_, **__: pinned)
+    chase = ORGANIZATIONS_BY_ID["chase"]
+    monkeypatch.setattr(generation, "_draw_organization", lambda *_: chase)
+
+    def choose(
+        organization: Organization,
+        channel: ScenarioType,
+        verdict: Verdict,
+        difficulty: int,
+        *,
+        targets: tuple[IndicatorCategory, ...],
+        rng: Random,
+    ) -> Pretext:
+        offered = pretext_weights(organization, channel, verdict, difficulty, targets)
+        assert pinned.fits(organization)
+        assert verdict is Verdict.PHISHING
+        assert pinned in offered
+        return pinned
+
+    monkeypatch.setattr(generation, "choose_pretext", choose)
     _generate(api, EMAIL_OUTPUT, "email", user=THIRD_USER)
     assert _missed_line(api) == "credential_request"
     # This learner misses an email that flags impersonation, which no new learner targets:

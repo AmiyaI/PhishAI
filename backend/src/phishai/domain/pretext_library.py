@@ -3163,6 +3163,33 @@ PRETEXTS: tuple[Pretext, ...] = (
         _C.VOICE,
         _F.ACCOUNT_SECURITY,
         _A.USE_OFFICIAL_APP,
+        "the company's automated security line",
+        (
+            "an automated call saying the phone number or SIM linked to the learner's account was"
+            " just changed, asking for nothing and telling them to open the company's app "
+            "themselves if it was not them"
+        ),
+        set(_S),
+        (3, 4),
+        ("asks for no keypress, code or details", "points to the app the learner already uses"),
+        link=False,
+        basis=(
+            "FTC phishing guidance (check through a number or app you already know); Capital "
+            "One scam education (hang up and call the number on the card); Wells Fargo bank "
+            "imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V15", "V16", "V6"),
+        retired=(
+            "no company here was confirmed to place automated security change calls; "
+            "replaced by voice-learner-calls-after-number-change-alert, a call the learner "
+            "places"
+        ),
+    ),
+    _legit(
+        "voice-learner-calls-after-number-change-alert",
+        _C.VOICE,
+        _F.ACCOUNT_SECURITY,
+        _A.USE_OFFICIAL_APP,
         "the company's support line",
         (
             "a call the learner placed to the number on the company's official site after an "
@@ -3387,6 +3414,27 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.NOTHING,
         "the bank's service team",
         (
+            "a bank returns a call the learner requested earlier and verifies identity through "
+            "the bank's app rather than asking for codes"
+        ),
+        {_S.BANK},
+        (1, 2),
+        ("matches a call the learner requested", "verification happens in the app"),
+        link=False,
+        basis="Wells Fargo bank imposter page; Bank of America scam prevention page",
+        sources=("V15", "V18"),
+        retired=(
+            "no bank here was confirmed to return calls customers ask for; replaced by "
+            "voice-learner-calls-card-number-question, a call the learner places"
+        ),
+    ),
+    _legit(
+        "voice-learner-calls-card-number-question",
+        _C.VOICE,
+        _F.CUSTOMER_SUPPORT,
+        _A.NOTHING,
+        "the bank's service team",
+        (
             "a call the learner placed to the number on the back of their card with a question, "
             "where the agent answers it and asks for no PIN, password or one-time code"
         ),
@@ -3406,6 +3454,32 @@ PRETEXTS: tuple[Pretext, ...] = (
     ),
     _legit(
         "voice-carrier-store-appointment-reminder",
+        _C.VOICE,
+        _F.CUSTOMER_SUPPORT,
+        _A.USE_OFFICIAL_APP,
+        "a carrier's appointment reminder line",
+        (
+            "an automated reminder of a store appointment the learner booked, asking for "
+            "nothing and saying it can be changed in the carrier's app"
+        ),
+        {_S.TELECOM},
+        (1, 2),
+        ("matches a booking the learner made", "points to the app the learner already uses"),
+        link=False,
+        basis=(
+            "FTC phishing guidance (check through a number or app you already know); Capital "
+            "One scam education (hang up and call the number on the card); Wells Fargo bank "
+            "imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V15", "V16", "V6"),
+        retired=(
+            "no carrier here was confirmed to place automated appointment reminder calls; "
+            "replaced by voice-learner-calls-carrier-book-store-visit, a call the learner "
+            "places"
+        ),
+    ),
+    _legit(
+        "voice-learner-calls-carrier-book-store-visit",
         _C.VOICE,
         _F.CUSTOMER_SUPPORT,
         _A.USE_OFFICIAL_APP,
@@ -3720,6 +3794,40 @@ PRETEXTS: tuple[Pretext, ...] = (
     ),
     _legit(
         "voice-statement-ready-recorded",
+        _C.VOICE,
+        _F.STATEMENT_OR_NOTICE,
+        _A.USE_OFFICIAL_APP,
+        "the company's billing notice",
+        (
+            "a recorded call saying a new bill or statement is ready and that "
+            "details are in the learner's account"
+        ),
+        {
+            _S.TELECOM,
+            _S.BANK,
+            _S.PAYMENT,
+            _S.STREAMING,
+            _S.SECURITY_SOFTWARE,
+            _S.ONLINE_ACCOUNT,
+            _S.PAYROLL,
+            _S.TAX,
+        },
+        (1, 2),
+        ("points to the account the learner already uses", "asks for nothing"),
+        link=False,
+        basis=(
+            "FTC phishing guidance (check through a number or app you already know); Capital "
+            "One scam education (hang up and call the number on the card); Wells Fargo bank "
+            "imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V15", "V16", "V6"),
+        retired=(
+            "no company here was confirmed to place recorded statement calls; replaced by "
+            "voice-learner-calls-statement-number-charge, a call the learner places"
+        ),
+    ),
+    _legit(
+        "voice-learner-calls-statement-number-charge",
         _C.VOICE,
         _F.STATEMENT_OR_NOTICE,
         _A.NOTHING,

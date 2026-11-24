@@ -203,7 +203,9 @@ class Pretext:
     # An entry that is no longer served keeps its id valid, because learners may already
     # have been served it: alias_of names the live entry it duplicates, or retired says why
     # no real company fits its premise. Neither is ever newly served
-    # (phishai.domain.pretexts).
+    # (phishai.domain.pretexts). An id names one story: a premise rewritten to tell a
+    # different story (who calls whom, what is asked) gets a new id and the old entry is
+    # retired, naming its replacement; wording that keeps the story keeps the id.
     alias_of: str | None = None
     retired: str | None = None
 

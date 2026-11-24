@@ -74,7 +74,14 @@ Put each test where its layer is tested. No test reaches AWS.
   what it describes: an entry names what it needs (`requires`), and each
   company's capabilities are in `src/phishai/domain/organization_facts.py`,
   each with the company's own page that says so. Add a capability only from a
-  page you opened; when a fact cannot be confirmed, leave it out.
+  page you opened; when a fact cannot be confirmed, leave it out. A capability
+  names one behaviour (an emailed sign-in code is not an address check). A host
+  where a purpose of the company lives off its domains (YouTube's sign-in on
+  accounts.google.com) goes in `Organization.services` with its page, and what a
+  company says about calls it never makes goes in
+  `src/phishai/domain/call_statements.py`, quoted verbatim from its own page.
+- A premise rewritten to tell a different story gets a new id, and the old
+  entry is retired naming the new one.
 - After changing `src/phishai/domain/organizations.py`, regenerate the
   fixture the site reads with
   `UPDATE_FIXTURES=1 uv run pytest tests/unit/test_organization_view.py --no-cov`,

@@ -127,7 +127,7 @@ def test_the_library_is_large_and_about_a_third_genuine() -> None:
 # Genuine templates per channel. A genuine call says the company phoned the learner or took
 # their call, so only the companies confirmed to (organization_facts) have one, and voice
 # holds fewer genuine templates than the other channels.
-MIN_GENUINE = {ScenarioType.EMAIL: 40, ScenarioType.WEB: 28, ScenarioType.VOICE: 24}
+MIN_GENUINE = {ScenarioType.EMAIL: 44, ScenarioType.WEB: 30, ScenarioType.VOICE: 28}
 
 
 def test_live_entries_wait_only_where_no_company_playing_the_channel_fits() -> None:
@@ -1028,6 +1028,30 @@ def test_an_alias_or_retired_entry_keeps_its_id_and_is_never_served() -> None:
                 replace(pretext("email-support-ticket-reply"), id="email-x", alias_of="nope"),
             )
         )
+
+
+# Entries on dev whose premise this library rewrote into a different story: each old id is
+# retired, naming the new id that tells the new story (no stored progress names template ids
+# yet, so nothing is lost, but an id must keep meaning one lesson once history is kept).
+REWRITTEN = {
+    "voice-bank-callback-you-requested": "voice-learner-calls-card-number-question",
+    "voice-carrier-store-appointment-reminder": "voice-learner-calls-carrier-book-store-visit",
+    "voice-security-change-alert-app": "voice-learner-calls-after-number-change-alert",
+    "voice-statement-ready-recorded": "voice-learner-calls-statement-number-charge",
+    "voice-parcel-held-fee-card": "voice-parcel-seized-inspector-threat",
+    "email-signing-request-known": "email-signing-request-expected",
+    "web-esign-access-code-typed-site": "web-esign-request-access-code",
+    "web-human-check-tick-box": "web-repair-status-signed-in",
+}
+
+
+def test_a_rewritten_story_gets_a_new_id() -> None:
+    for old, new in REWRITTEN.items():
+        retired = pretext(old)
+        assert retired.retired is not None, old
+        assert new in retired.retired, old
+        assert pretext(new).live, new
+        assert pretext(new).story != retired.story
 
 
 def test_live_templates_are_distinct_lessons() -> None:

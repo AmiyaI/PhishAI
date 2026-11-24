@@ -286,100 +286,154 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   nothing, not even a keypress (the FTC warns that pressing a key on a
   robocall brings more calls), except the bank's fraud alert, which has a
   researched genuine form. Text message entries (19) are library data only
-  until that channel exists. Of the others, 226 are live templates, 120
-  phishing and 106 genuine (email 50 and 48, calls 33 and 26, pages 37 and
-  32); 7 more keep their ids but are no longer served (an alias of the entry
+  until that channel exists. Of the others, 234 are live templates, 123
+  phishing and 111 genuine (email 51 and 48, calls 35 and 30, pages 37 and
+  33); 16 more keep their ids but are no longer served (an alias of the entry
   they duplicate, or retired because no company here was confirmed to do what
-  they describe), and 4 calls wait for a company of their sector that is
-  confirmed to phone its customers. A round serves a template at most once per
-  learner and is about half genuine, so the genuine templates bound the fresh
-  rounds a learner can play: about 24 to 30. That is a ceiling: rounds draw
-  from the shared practice pool, so a template adds rounds only once pool
-  items exist for it, which takes paid generation.
+  they describe, or because the premise was rewritten into a different story,
+  which gets a new id), and 1 call waits for a game company confirmed to take
+  calls. A round serves a template at most once per learner and is about half
+  genuine, so the genuine templates bound the fresh rounds a learner can play:
+  about 25 to 31. That is a ceiling: rounds draw from the shared practice
+  pool, so a template adds rounds only once pool items exist for it, which
+  takes paid generation.
 - **What each company really does** (`organization_facts.py`). A sector is
   broad (Okta and Dropbox are both online accounts, DoorDash and Airbnb both
   travel and delivery apps), so a premise about something only some of its
   companies offer names that thing as a capability: bookings, local delivery,
   a marketplace where people sell, person-to-person payments, cryptocurrency,
-  cloud storage, file sharing, e-signature with an access code, a mailbox, a
-  phone or voicemail service, devices, work accounts, a paid plan or free
-  trial, a saved card, a paid AI plan, a points programme, sweepstakes,
-  statements, tax software, store appointments, a status page, a help chat,
-  support tickets; a support line at a published number, a support callback,
-  unprompted fraud alert calls, sign-in codes read out by a call; two-step
-  sign-in, authenticator apps, passkeys, emailed codes, new sign-in, blocked
-  sign-in, reset and password change emails, a signed-in device list, sign-in
-  with a code typed from a TV or command line, account recovery, an account
-  status page. A company has a capability only when its own help, product or
-  policy page, opened and read for this (2026-11-24), says so, and each comes
-  with that page; a few that are what the company is (PayPal sends money
-  between people, Airbnb takes bookings, a bank prints its number on its
-  cards) are marked as its own business instead. A fact that could not be
-  confirmed is left out, which only narrows the premises a company gets. No
-  company here was confirmed to phone customers unprompted about account
-  security, and Google and Microsoft say they do not, so the only unprompted
-  genuine call is a bank's fraud alert; every other genuine call is one the
-  learner placed to the number on their card, bill or the official site,
-  booked, or chose (a code read out). An entry that no company fits fails the
-  import.
+  cloud storage, file sharing, e-signature and a document access code the
+  sender sets, a mailbox, a phone or voicemail service, devices it makes and
+  repairs, store appointments, delivery photos, work accounts, a paid plan or
+  free trial, a saved card, a paid AI plan, a points programme, statements,
+  tax software, a status page, a live support chat, support tickets; a support
+  line it publishes (or a call started from its app), a call back the customer
+  asks for, unprompted fraud alert calls, sign-in codes read out by a call;
+  two-step sign-in, authenticator apps, passkeys, emailed sign-in codes, codes
+  that only verify a new address, new sign-in, blocked sign-in, reset and
+  password change emails, a signed-in device list, sign-in with a code typed
+  from a TV or command line, account recovery, an account status page. Each
+  names one behaviour: an emailed sign-in code is not a code that verifies an
+  address at sign-up (Apple sends sign-in codes to a trusted device, by text
+  or by call, never by email), a chat with an agent is not a message form,
+  and a call back the customer asks for is not a call the company places. A
+  company has a capability only when its own help, product or policy page
+  (or its parent's: YouTube's help is Google's), opened and read for this
+  (2026-11-24, in a browser where a site refuses automated reading), says so,
+  and each comes with that page; a few that are what the company is (PayPal
+  sends money between people, a bank prints its number on its cards) are
+  marked as its own business instead. A fact that could not be confirmed is
+  left out, which only narrows the premises a company gets. An entry that no
+  company fits fails the import.
+- **Where a purpose lives** (`organizations.py`, `Organization.services`).
+  A company's true domains are not always where everything of it is: YouTube
+  signs in with a Google Account, so its sign-in and code pages are on
+  accounts.google.com; Apple's files open on www.icloud.com, whose mailboxes
+  are anyone's, so only that host is Apple's. Each such host is typed by what
+  it is for (account, files, or the company's own pages that facts cite) and
+  sourced. A genuine scenario of that purpose is on exactly that host (its
+  page address, its email's link); a genuine email of that purpose is planned
+  only when the host sends the company's email (a Google security alert is
+  Google's email, not YouTube's). A phishing scenario may name the host no
+  more than a true domain, and no attacker domain is ever on its domain. The
+  API's organization object and the site's fixture are unchanged.
+- **Calls.** No company here was confirmed to phone customers unprompted
+  about account security, so the only unprompted genuine call is a bank's
+  fraud alert; every other genuine call is one the learner placed to the
+  number the company publishes (card, bill, site or app), booked, or chose (a
+  code read out). Calls are about the 22 companies confirmed to take or place
+  calls (the banks, PayPal, Cash App, Coinbase, Robinhood, FedEx, USPS,
+  Netflix, Apple, Microsoft, Amazon, Etsy, the carriers, Gusto, Intuit,
+  Airbnb, DoorDash); before this revision 13. Some companies say in their own
+  words that they never phone about something (`call_statements.py`: Google
+  never calls about account security, Coinbase never calls, Spotify has no
+  phone support). A capped share of phishing calls, `NEVER_CALLS_SHARE` (20
+  percent), is about such a company that plays no voice channel (today Google
+  and Spotify), with the calls its statement covers, never a call the learner
+  placed. Such a call is always phishing, which is what the company says, and
+  every phishing call a statement covers carries the company's sentence into
+  the plan; the explanation must quote it exactly (validation rejects one
+  that does not), so the learner is taught the real-world reason. Knowing a
+  never-calls company is calling adds at most half the share (10 points) to a
+  balanced guess, measured 6.8 at most. Pages and emails have no such lane:
+  every company here has genuine pages and emails, and all 52 play both.
 - **Balanced kinds of story.** Every family a channel uses holds both answers,
   in shares no more than 8 points apart (one entry moves a share about 3
-  points; measured at most 5), so no kind of story teaches "this is always
+  points; measured at most 5.2), so no kind of story teaches "this is always
   phishing" (fake support callbacks, for one, sit beside real support calls).
   Knowing only the channel and the family, the best guess is right at most 60
   percent of the time for a round that is half phishing, over the channel's
-  templates (email 55.6, calls 58.6, pages 55.5; 71, 78 and 75 before the
+  templates (email 56.4, calls 57.4, pages 55.8; 71, 78 and 75 before the
   balancing) and over generated plans with every company that plays the
-  channel drawn alike and no targets (54.0, 56.6 and 56.2). For the 70/30 mix,
+  channel drawn alike and no targets (56.0, 56.3 and 54.6). For the 70/30 mix,
   always guessing phishing is already right 70 percent of the time, so the
-  bound there is that the family adds at most one point to it (it adds none).
-  A family may only be one-sided with the reason the real world has it so
-  (none is today).
-- **Links tell nothing either.** A genuine email has a link exactly when its
-  premise plans one (validation rejects a link in a link-free one), to a page
-  on the company's own domain that asks for no sign in (a tracking page, a
-  help article, the official rules), as real companies send. Before, every
-  genuine email was link-free and "it has a link" alone guessed a half
-  phishing email round right 76 percent of the time; now 53.0, and 59.8 with
-  the family too.
+  bound there is that the family adds at most one point to it (it adds at
+  most 0.6). A family may only be one-sided with the reason the real world has
+  it so (none is today).
+- **Links tell nothing either, and never ask to sign in.** A genuine email has
+  a link exactly when its premise plans one, on the company's own domain (or
+  the purpose's host), to a page that is what the email is about (a tracking
+  page, a help article, the document, the reset form the learner asked for).
+  Validation holds both directions: a link in a link-free genuine email and a
+  missing planned link are rejected. No genuine email asks the learner to sign
+  in through it: its link text may not say sign in, log in, verify your
+  account or enter your password, and its link may not open a sign-in path
+  (/login, /signin, /auth and the like); only a genuine sign-in page the
+  learner opened on their own has a field for the account's password. Over
+  templates, "it has a link" alone guesses a half phishing email round right
+  53.5 percent of the time (76 before genuine emails had links), 60.4 with the
+  family too.
 - **What a learner's plans see.** The measures above average over templates
-  or over companies drawn alike. A learner is served the cohort of one channel,
-  difficulty and target set, with the company drawn as production draws it,
-  and targeting narrows the stories to those that teach the targets, so a
-  cohort is the worst case: guessing from the family is right at most 65.6
-  (email), 70.4 (calls) and 71.1 (pages) percent of the time in a half
-  phishing round (the reviewed call cohort, difficulty 1 to 2 with credential
-  and payment targets, was 75.5), 57 to 60 on average, and at 70/30 the
-  family adds at most 4.7 points. The tests hold the worst cohort to 75, the
-  average to 62 and the 70/30 lift to 6.
+  or over companies drawn alike. What is measured here is the distribution of
+  generation plans, not of rounds: the cohort of one channel, difficulty and
+  target set, with the company drawn as production draws it for each answer
+  (never-calls lane included) and the story as `choose_pretext` draws it, and
+  the learner observing the kind of story and whether there is a link.
+  Targeting narrows the stories to those that teach the targets, so a cohort
+  is the worst case: the guess is right at most 71.9 (email), 67.7 (calls) and
+  63.4 (pages) percent of the time in a half phishing round (the reviewed
+  email cohort, difficulty 5 with code and remote access targets, was 80.0:
+  phishing code emails always had a link and genuine ones never), 57 to 62 on
+  average, and at 70/30 the story and link add at most 6.5 points. The tests
+  hold the worst cohort to 75, the average to 64 and the 70/30 lift to 8, and
+  with the company observed too (a learner who remembers each company's
+  phishing stories) the worst cohort to 82 (measured 78.9). Rounds draw from
+  the shared practice pool these plans fill, and a constructed history can
+  exhaust a pool unevenly, so these are not guarantees about rounds.
 - **Choosing a pretext** (`pretexts.py`, `pretext_weights`). The entries that
   fit the company (its sector and capabilities), the channel and the answer
   form a window around the learner's difficulty, widened step by step until it
   holds four kinds of story (families) and the phishing and genuine windows
   share two. A company plays a channel only when both answers have at least
-  three kinds of story about it there and share two: a company that never
-  phones its customers has no genuine call, so a call from it would always be
-  phishing and the company would give the answer away. Calls are about 13
-  companies (the banks, the carriers, FedEx, Apple, Microsoft, Etsy, Gusto and
-  Robinhood), email about all 52, pages about 44. A family both answers use
-  weighs five times as much, the family is drawn first and an entry within it
-  second, and each step of difficulty outside an entry's range halves its
-  weight. A phishing premise that can show one of the learner's targets
-  weighs eight times as much (the nearest such premise joins the window if
-  none is in it), and so does a genuine entry of the same family, so
-  targeting a weakness does not make the kind of story give the answer away.
-  A company with a premise that can teach a target is drawn three times as
-  often, for both answers alike, so the company says nothing about the answer
-  either, and a lookalike target makes the brand templates three times as
-  likely. Every channel's targets are only the categories its premises and
-  attacker domains can show. The tests measure the result over every company
-  profile, channel it plays and difficulty and every target set a plan can
-  have (51,860 cells): at least three families per cell, two shared between
-  the answers, and the kind of story alone predicting the answer little better
-  than always guessing phishing (right 71.3 percent of the time on average and
-  72.8 without targets, against 70; at most 87.3 in any cell, held to 90). For
-  a round that is half phishing the same guess is right 61.4 (email), 63.3
-  (calls) and 60.5 (pages) percent of the time on average, held to 66.
+  three kinds of story about it there and share two (`serves`); which
+  companies play which channel is pinned in the tests, so a fact or entry
+  lost by mistake fails them. A family both answers use weighs five times as
+  much, the family is drawn first and an entry within it second, and each
+  step of difficulty outside an entry's range halves its weight. No family
+  takes more than 30 percent of a window (40 when it is aimed at the
+  learner's targets, or an equal share where a company has fewer families):
+  before, the one story every company shares (a job application received)
+  was 32 percent of all emails at difficulty 1 and over half of some
+  companies' first genuine emails; now at difficulty 1 and 2 at most 27.7
+  percent of emails, 27.0 of calls and 29.8 of pages (19.0, 39.5 and 37.6
+  with a new learner's targets, which aim at the channel's first indicators),
+  and a third for any company. A phishing premise that can show one of the
+  learner's targets weighs eight times as much (the nearest such premise joins
+  the window if none is in it), and so does a genuine entry of the same
+  family, so targeting a weakness does not make the kind of story give the
+  answer away. A company with a premise that can teach a target is drawn
+  three times as often, for both answers alike, so the company says nothing
+  about the answer either, and a lookalike target makes the brand templates
+  three times as likely. Every channel's targets are only the categories its
+  premises and attacker domains can show. The tests measure the result over
+  every company profile, channel it plays and difficulty and every target set
+  a plan can have (58,035 cells): at least three families per cell, two
+  shared between the answers, and the kind of story alone predicting the
+  answer little better than always guessing phishing (right 72.4 percent of
+  the time on average and 73.9 without targets, against 70; at most 86.5 in
+  any cell, held to 90). For a round that is half phishing the same guess is
+  right 61.5 (email), 62.1 (calls) and 58.7 (pages) percent of the time on
+  average, held to 66.
 - **Difficulty is the premise.** How plausible and well targeted the story is,
   never planted typos (NIST Phish Scale premise alignment; lure difficulty
   moves failure rates far more than training, Ho et al. 2025). Every scenario
