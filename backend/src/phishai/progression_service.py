@@ -17,7 +17,7 @@ request and before the model is called.
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from random import Random
 
@@ -115,6 +115,7 @@ class _Change:
     state: ln.LearnerState
     served: tuple[PoolItem, ...] = ()
     served_from: int = 0
+    served_on: date | None = None  # the UTC date of the round that served them
     closed: ln.ClosedRecord | None = None
 
 
@@ -192,6 +193,7 @@ class ProgressionService:
                 expected_version=state.version,
                 served=pending.served,
                 served_from=pending.served_from,
+                served_on=pending.served_on,
                 closed=closed,
                 closed_expires_at=(
                     closed.summary.closed_at + CLOSED_ROUND_RETENTION if closed else None
@@ -272,6 +274,7 @@ class ProgressionService:
                 state=new_state,
                 served=plan.items,
                 served_from=served_from,
+                served_on=now.astimezone(UTC).date(),
                 closed=closed,
             ), (True, new_state, closed)
 

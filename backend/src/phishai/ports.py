@@ -1,7 +1,7 @@
 """Interfaces the service depends on. Adapters implement them; tests can substitute them."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Protocol
 
@@ -150,8 +150,15 @@ class LearnerWrite:
     expected_version: int
     served: tuple[PoolItem, ...] = ()
     served_from: int = 0
+    # The UTC date the round served them, recorded per template (templateDays) for spaced
+    # revisits, which are not built yet: nothing reads it today.
+    served_on: date | None = None
     closed: ClosedRecord | None = None
     closed_expires_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if self.served and self.served_on is None:
+            raise ValueError("served items are recorded with the day they were served")
 
 
 class ProgressionStore(Protocol):

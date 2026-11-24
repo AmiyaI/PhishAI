@@ -20,6 +20,7 @@ from phishai.domain.errors import (
 from phishai.domain.generation import GenerationPlan
 from phishai.domain.models import Scenario, ScenarioType, Verdict
 from phishai.domain.progression.items import ItemUse
+from phishai.domain.progression.levels import level_start
 from phishai.domain.progression.pool import (
     FillInProgressError,
     OutOfPracticeError,
@@ -28,7 +29,6 @@ from phishai.domain.progression.pool import (
     pool_item,
     template_catalog,
 )
-from phishai.domain.progression.levels import level_start
 from phishai.domain.progression.skill import preferred_tiers
 from phishai.domain.progression.views import PracticeStatus, RoundState
 from phishai.domain.quota import QuotaKind, QuotaScope

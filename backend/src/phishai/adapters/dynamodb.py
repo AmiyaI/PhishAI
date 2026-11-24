@@ -446,16 +446,21 @@ class DynamoRepository:
         for offset, served in enumerate(write.served):
             pages.setdefault((write.served_from + offset) // SERVED_PAGE, []).append(served)
         for page, served_items in pages.items():
+            templates = sorted({i.template_id for i in served_items})
+            day = write.served_on.isoformat() if write.served_on else ""
             items.append(
                 {
                     "Update": {
                         "TableName": self._table,
                         "Key": _key(_user(user_id), served_sort_key(page)),
                         # ADD to a string set is idempotent, so a served id is kept once.
-                        "UpdateExpression": "ADD ids :ids, templates :templates",
+                        # templateDays (<template>@<UTC date>) is kept for spaced revisits.
+                        "UpdateExpression": "ADD ids :ids, templates :templates,"
+                        " templateDays :days",
                         "ExpressionAttributeValues": {
                             ":ids": {"SS": sorted({i.id for i in served_items})},
-                            ":templates": {"SS": sorted({i.template_id for i in served_items})},
+                            ":templates": {"SS": templates},
+                            ":days": {"SS": [f"{t}@{day}" for t in templates]},
                         },
                     }
                 }

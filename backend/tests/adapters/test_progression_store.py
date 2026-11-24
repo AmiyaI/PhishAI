@@ -66,7 +66,10 @@ def _saved_round(repo: DynamoRepository) -> tuple[ln.LearnerState, ln.ClosedReco
         ln.LearnerState(), ln.serve(items, set(), set()), round_id="round-1", now=NOW
     )
     state = state.model_copy(update={"version": 1})
-    repo.save_learner(USER, LearnerWrite(state=state, expected_version=0, served=tuple(items)))
+    repo.save_learner(
+        USER,
+        LearnerWrite(state=state, expected_version=0, served=tuple(items), served_on=NOW.date()),
+    )
     closed_state, record = ln.close_open_round(state, NOW + timedelta(minutes=1))
     assert record is not None
     return closed_state.model_copy(update={"version": 2}), record
@@ -146,7 +149,14 @@ def test_served_sets_span_pages_and_keep_each_id_once(repo: DynamoRepository) ->
     start = SERVED_PAGE - 2  # the round straddles two pages
     state = ln.LearnerState(version=1, served_count=start + 5)
     repo.save_learner(
-        USER, LearnerWrite(state=state, expected_version=0, served=first, served_from=start)
+        USER,
+        LearnerWrite(
+            state=state,
+            expected_version=0,
+            served=first,
+            served_from=start,
+            served_on=NOW.date(),
+        ),
     )
     served = repo.get_served(USER, start + 5)
     assert served.ids == {i.id for i in first}
@@ -159,9 +169,28 @@ def test_served_sets_span_pages_and_keep_each_id_once(repo: DynamoRepository) ->
             expected_version=1,
             served=first,
             served_from=start,
+            served_on=NOW.date(),
         ),
     )
     assert repo.get_served(USER, start + 5) == served
+
+
+def test_served_pages_record_the_day_each_template_was_served(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """Kept for spaced revisits (not built yet): <template>@<UTC date> per serving."""
+    first = (_descriptor(1), _descriptor(2))
+    state = ln.LearnerState(version=1, served_count=2)
+    repo.save_learner(
+        USER,
+        LearnerWrite(state=state, expected_version=0, served=first, served_on=NOW.date()),
+    )
+    page = dynamodb.get_item(
+        TableName=TABLE, Key=_key(f"USER#{USER}", "SERVED#0"), ConsistentRead=True
+    )["Item"]
+    assert set(page["templateDays"]["SS"]) == {"tpl-000001@2026-11-23", "tpl-000002@2026-11-23"}
+    with pytest.raises(ValueError, match="day"):
+        LearnerWrite(state=state, expected_version=1, served=first)
 
 
 @pytest.mark.parametrize(
@@ -177,7 +206,10 @@ def test_contention_on_any_item_is_a_retryable_conflict(
             repo.save_learner(
                 USER,
                 LearnerWrite(
-                    state=ln.LearnerState(version=1), expected_version=0, served=(_descriptor(1),)
+                    state=ln.LearnerState(version=1),
+                    expected_version=0,
+                    served=(_descriptor(1),),
+                    served_on=NOW.date(),
                 ),
             )
 
