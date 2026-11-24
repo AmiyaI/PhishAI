@@ -287,6 +287,25 @@ test('the envelope scene shows its composed state, still, under reduced motion a
   await expect(trace(page)).toHaveAttribute('data-motion', 'still')
 })
 
+test('nothing in the lit sections is cut off at the edge of the screen', async ({ page }) => {
+  // A section clips what spills out of it, so a scroll width check alone would not see text
+  // cut off at its edge: every visible piece of text must end inside the screen.
+  await page.goto('/')
+  for (const name of ['Training that shows its work', 'How it works', 'What PhishAI teaches', 'One message in. Its red flags out.', 'Ready to test your instincts?']) {
+    const section = page.getByRole('region', { name })
+    await section.scrollIntoViewIfNeeded()
+    const cut = await section.evaluate((element) => {
+      const width = document.documentElement.clientWidth
+      return [...element.querySelectorAll('h2, h3, p, li, mark, span')]
+        .filter((node) => node.childNodes.length > 0 && [...node.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent?.trim()))
+        .filter((node) => !node.closest('[aria-hidden="true"]') || node.closest('.step-number, .prism-message, [class*="Mini"]'))
+        .map((node) => ({ text: node.textContent.trim().slice(0, 40), right: node.getBoundingClientRect().right, left: node.getBoundingClientRect().left }))
+        .filter(({ right, left }) => right > width + 1 || left < -1)
+    })
+    expect(cut, name).toEqual([])
+  }
+})
+
 test('the prism sends one ray to each red flag, light travels them, and the labels read large', async ({ page }) => {
   await page.goto('/')
   const section = page.getByRole('region', { name: 'One message in. Its red flags out.' })

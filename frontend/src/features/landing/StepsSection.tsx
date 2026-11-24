@@ -166,7 +166,7 @@ export function StepsSection() {
             <span className="steps-line-fill" />
           </li>
           {steps.items.map((step, index) => (
-            <Reveal as="li" key={step.title} delay={index * 90} className="relative flex gap-6 md:flex-col">
+            <Reveal as="li" key={step.title} delay={index * 90} className="relative flex min-w-0 gap-6 md:flex-col">
               <span aria-hidden className="step-number heading-6">
                 {index + 1}
               </span>
