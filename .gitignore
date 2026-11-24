@@ -31,5 +31,11 @@ test-results/
 .DS_Store
 *.swp
 
-# Agent worktrees
-.claude/
+# Coding agents. Shared agent files are committed (AGENTS.md, CLAUDE.md,
+# .claude/agents/); personal ones never are: CLAUDE.local.md and
+# AGENTS.override.md hold one person's notes, and the rest of .claude/
+# (worktrees, settings.local.json) is local state.
+.claude/*
+!.claude/agents/
+CLAUDE.local.md
+AGENTS.override.md

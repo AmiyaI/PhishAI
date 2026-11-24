@@ -1,0 +1,64 @@
+# Backend rules
+
+The commands are in the root `AGENTS.md`; behaviour, configuration and what
+the infrastructure must provide are in `backend/README.md`. Paths below are
+relative to `backend/`.
+
+## Layers
+
+- `src/phishai/domain/` is pure: no `boto3`, `botocore` or
+  `aws_lambda_powertools`, and no imports from `adapters`, `api`, `service` or
+  `wiring`. `tests/unit/test_architecture.py` enforces this.
+- `src/phishai/adapters/` is the only code that talks to AWS. It translates
+  AWS errors into domain errors (`src/phishai/adapters/upstream.py`).
+- `src/phishai/api/` holds routes, request validation, the auth claim and
+  problem details. `src/phishai/service.py` has one use case per operation.
+  `src/phishai/wiring.py` builds clients and adapters from
+  `src/phishai/settings.py`, which validates every environment variable at
+  import. `src/phishai/handler.py` is the Lambda entry point.
+
+## Tests
+
+Put each test where its layer is tested. No test reaches AWS.
+
+- `tests/unit/`: domain, the service with fakes, settings, layering rules.
+- `tests/adapters/`: moto for DynamoDB and S3, botocore `Stubber` for Bedrock
+  and Polly.
+- `tests/api/`: HTTP API v2 events through the real app, every route and
+  status.
+- `tests/contract/`: responses checked against `../api/openapi.yaml`, and the
+  settings, keys and IAM actions against `../infra/function-contract.json`.
+- Coverage below 90 percent fails the run (`pyproject.toml`). Warnings are
+  errors.
+
+## Rules
+
+- Errors are RFC 9457 problem details from `src/phishai/api/problems.py`,
+  with a `code` from the contract's enum. An unexpected exception is a generic
+  500 with no internal text.
+- Never log request bodies, pasted analyzer content, scenario text or
+  exception messages. `src/phishai/observability.py` logs the type, AWS error
+  code and frames only, and `tests/unit/test_observability.py` proves it.
+- A paid call (Bedrock, Polly) increments the learner's and the global daily
+  counter in one transaction before it runs. If the counters cannot be
+  updated the call is refused (fail closed). Paid clients make exactly one
+  attempt and are never retried by the SDK.
+- The analyzer never fetches a URL. Its checks only parse strings, and their
+  findings set a floor the model cannot lower.
+- Read every host with `src/phishai/domain/analyzer/urls.py`, the one parser
+  that follows the browser's rules. Never extract a host another way.
+- Companies come only from `src/phishai/domain/organizations.py`, with only
+  domains the company certainly uses. Attacker domains are built by
+  `src/phishai/domain/lookalikes.py`: the brand plus words, never a one
+  character typo, the brand under another ending or a free mailbox.
+- After changing `src/phishai/domain/organizations.py`, regenerate the
+  fixture the site reads with
+  `UPDATE_FIXTURES=1 uv run pytest tests/unit/test_organization_view.py --no-cov`,
+  then run the frontend checks.
+- The demo pool, `src/phishai/data/demo_scenarios.json`, passes the same rules
+  as generated scenarios (`src/phishai/domain/demo.py`). Changing a call
+  transcript makes its recording stale, and re-rendering it is a paid Polly
+  run that needs the owner's approval.
+- A new environment variable or AWS call also needs
+  `../infra/function-contract.json` and the Terraform that grants it, in the
+  same pull request.
