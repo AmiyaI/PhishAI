@@ -502,15 +502,34 @@ settings or `main` (`tests/environments.tftest.hcl`). The steps below are the
 same, in the same order, as the machine readable checklist
 [`runbooks/dev-first-deploy.yml`](runbooks/dev-first-deploy.yml)
 (`.github/scripts/test_environments.py` keeps the two equal, and
-`test_runbook.py` checks that every step starts at the repository root and
-never leaves it, that every directory and file it names exists, the order
-below and that no step prints a secret). Run them in one bash shell from the
-repository root of a checkout of `origin/dev`, with administrator
-credentials and a `gh` login that administers the repository. Every step
-can be run again: a re-run finds what the first run made (bootstrap's state
-in the bucket, the branch rule, the password file, the pin) and changes
-nothing; `first-dev-build` and `oidc-claims` then start another harmless
-run and `verify-tokens` another short lived test user.
+`test_runbook.py` checks what running it does). Paste one step at a time
+into bash (macOS's own `/bin/bash` 3.2 is fine), at the repository root of
+a checkout of `origin/dev`, with a `gh` login that administers the
+repository:
+
+- **Account and Region first.** Step `prerequisites` asks for the AWS CLI
+  profile and the account id to deploy to, stops unless the profile's
+  credentials are for that account, sets `AWS_PROFILE`, `AWS_REGION` and
+  `AWS_DEFAULT_REGION` (the Region from `environments.json`), and writes
+  what later steps need to `~/.config/phishai/runbook.env` (no secret in
+  it). Every other step loads that file, goes to the repository root and
+  checks the account and Region again (`runbooks/require-account.sh`)
+  before anything else, and every AWS CLI call names `--region`.
+- **Stops on any failure.** Each step is one `( ... )` subshell under
+  `set -euo pipefail`; a failed command, also inside a pipeline or a
+  command substitution, stops it, its EXIT trap prints `STEP FAILED` and
+  its status is non-zero, and the operator's shell is untouched. The
+  subshell is never the left side of `||`: bash ignores `set -e` inside a
+  command whose status is tested. Command substitutions appear only as
+  plain assignments, there is no `|| true`, no process substitution and no
+  `;` between commands, and every verify step fails on a wrong result
+  instead of only printing it. History expansion is off (`set +H`) and no
+  `!` is left where it could expand.
+- **Safe to run again.** A re-run finds what the first run made
+  (bootstrap's state in the bucket, the provider choice, the branch rule,
+  the password file, the pin) and changes nothing; `first-dev-build` and
+  `oidc-claims` then start another harmless run and `verify-tokens` another
+  short lived test user.
 
 The order is what keeps the account safe while it is half set up: the
 branches and the `development` environment are protected before any role
@@ -518,82 +537,190 @@ exists, bootstrap creates no prod role, the real token claims are compared
 with the trust before anything relies on it, and the repository variables
 that arm the deploy are set only after the owner's first apply and the pin,
 so no push can run an apply with half its permissions. Production is
-snapshotted first (`infra/runbooks/prod-snapshot.sh`: the app's full
-settings without credentials, `main`, the domain association, `main`'s last
-job, and for the apex and `www` the status, headers and a hash of the home
-page) and compared after the first apply, right after the first build (the
-step that could change it) and at the end.
+snapshotted once, read only (`infra/runbooks/prod-snapshot.sh --once`: the
+app's full settings without credentials, `main`, the domain association,
+`main`'s latest job and, apart from it, its last succeeded job (the commit
+being served), and for the apex and `www` the status, headers and a hash of
+the home page) and compared after the first apply, right after the first
+build (the step that could change it) and at the end. A comparison can
+never use old data: the snapshot removes an earlier one before any call,
+builds the new one in a temporary directory, checks every call and every
+output, and only then moves it into place; on any failure it exits non-zero
+and the step stops before the diff.
 
-1. `prerequisites` Tools, credentials and the commit to deploy. Expect: An administrator ARN, one app id in APP_ID, HEAD at origin/dev, PHISHAI_REPO the repository root.
+Bootstrap uses the account's GitHub OIDC provider if another project
+already registered it (AWS allows one per URL): step `github-oidc-provider`
+decides, once and before the first apply, between creating it and reading
+the existing one (variable `github_oidc_provider`, kept in the git-ignored
+`infra/bootstrap/github-oidc-provider.auto.tfvars.json`). Bootstrap never
+imports, changes or deletes a provider it does not own, and refuses one
+without the `sts.amazonaws.com` audience.
+
+1. `prerequisites` Tools, the AWS account and Region, and the commit to deploy. Expect: The chosen profile's ARN in the account you named and us-east-1 (anything else stops here), one app id, HEAD at origin/dev, and runbook.env listing PHISHAI_REPO, REPO, AWS_PROFILE, AWS_REGION, AWS_DEFAULT_REGION, EXPECTED_ACCOUNT_ID, APP_ID, DEV_URL, STATE_BUCKET, the two file paths and the TF_VAR_ values; no secret in it.
 
 ```sh
-terraform version | head -1        # Terraform v1.17.x
-aws sts get-caller-identity --query Arn --output text
+set +H
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: prerequisites" >&2; fi' EXIT
+umask 077
+tf=$(terraform version -json | jq -r .terraform_version)
+case "$tf" in
+  1.17.*) echo "Terraform $tf" ;;
+  *) echo "Terraform 1.17 is required, found $tf" >&2; exit 1 ;;
+esac
 gh auth status
-jq --version && uv --version && shasum --version
-git fetch origin && git checkout --detach origin/dev
-export PHISHAI_REPO="$(git rev-parse --show-toplevel)"
-export REPO=AmiyaI/PhishAI
-export APP_ID=$(aws amplify list-apps --query "apps[?repository=='https://github.com/$REPO'].appId" --output text)
-export DEV_URL="https://dev.$APP_ID.amplifyapp.com"
-export PREVIEW_PASSWORD_FILE="$HOME/.config/phishai/dev-preview-password"
-read -rsp 'Alert email: ' TF_VAR_alert_email && export TF_VAR_alert_email && echo
+jq --version
+uv --version
+shasum --version
+read -rp 'AWS CLI profile for the PhishAI account: ' profile
+read -rp 'AWS account id to deploy to (12 digits): ' expected
+if ! printf '%s\n' "$expected" | grep -Ex '[0-9]{12}' > /dev/null; then echo "not a 12 digit account id" >&2; exit 1; fi
+repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+region=$(jq -r .region infra/environments.json)
+export AWS_PROFILE="$profile" AWS_REGION="$region" AWS_DEFAULT_REGION="$region"
+account=$(aws sts get-caller-identity --region "$region" --query Account --output text)
+if [ "$account" != "$expected" ]; then echo "profile $profile is account $account, not $expected" >&2; exit 1; fi
+arn=$(aws sts get-caller-identity --region "$region" --query Arn --output text)
+echo "Running as $arn in $account, $region"
+git fetch origin
+git checkout --detach origin/dev
+repo=AmiyaI/PhishAI
+app_id=$(aws amplify list-apps --region "$region" --query "apps[?repository=='https://github.com/$repo'].appId" --output text)
+if ! printf '%s\n' "$app_id" | grep -Ex 'd[a-z0-9]+' > /dev/null; then echo "expected exactly one Amplify app for $repo, found: $app_id" >&2; exit 1; fi
+repo_id=$(gh api "repos/$repo" --jq .id)
+config="$HOME/.config/phishai"
+mkdir -p "$config"
+chmod 700 "$config"
+read -rsp 'Alert email (not echoed): ' email
+echo
+printf '%s' "$email" > "$config/alert-email"
+{
+printf 'export %s=%q\n' PHISHAI_REPO "$repo_root" REPO "$repo" AWS_PROFILE "$profile"
+printf 'export %s=%q\n' AWS_REGION "$region" AWS_DEFAULT_REGION "$region" EXPECTED_ACCOUNT_ID "$account"
+printf 'export %s=%q\n' APP_ID "$app_id" DEV_URL "https://dev.$app_id.amplifyapp.com" STATE_BUCKET "phishai-tfstate-$account"
+printf 'export %s=%q\n' ALERT_EMAIL_FILE "$config/alert-email" PREVIEW_PASSWORD_FILE "$config/dev-preview-password"
+printf 'export %s=%q\n' TF_VAR_github_repository "$repo" TF_VAR_github_repository_id "$repo_id" TF_VAR_amplify_app_id "$app_id" TF_VAR_region "$region"
+} > "$config/runbook.env"
+cat "$config/runbook.env"
+)
 ```
 
-2. `baseline-prod` Record the production site before anything changes. Expect: app.json: the /<*> 404-200 rule, customHeaders "", no environment variables, basic auth and automatic branch creation off. main.json: enableAutoBuild true, no environment variables. domain.json: AVAILABLE, the apex verified false and www verified true (note both; dev-subdomain must not change them). phishai.co and www: HTTP/2 200, no content-security-policy or x-robots-tag, a body-sha256.
+2. `baseline-prod` Record the production site once, before anything changes. Expect: app.json: the /<*> 404-200 rule, customHeaders "", no environment variables, basic auth and automatic branch creation off. main.json: enableAutoBuild true, no environment variables. domain.json: AVAILABLE, the apex verified false and www verified true. main-served-job.json: the commit phishai.co serves (main's last SUCCEED job); main-latest-job.json may be newer. phishai.co and www: HTTP/2 200, no content-security-policy or x-robots-tag, a body-sha256.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: baseline-prod" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-# Taken once: a re-run keeps the first baseline.
-if [ -e ~/phishai-baseline ]; then echo "baseline kept: ~/phishai-baseline"; else infra/runbooks/prod-snapshot.sh ~/phishai-baseline; fi
+infra/runbooks/require-account.sh
+# Taken once and read only: a re-run keeps the first baseline.
+infra/runbooks/prod-snapshot.sh --once ~/phishai-baseline
 cat ~/phishai-baseline/*
+)
 ```
 
-3. `bedrock-logging-off` Bedrock model invocation logging is off. Expect: null (no loggingConfig), exactly what the deploy checks. It refuses to run otherwise.
+3. `bedrock-logging-off` Bedrock model invocation logging is off. Expect: invocation logging is off (the same check the deploy makes).
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: bedrock-logging-off" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-aws bedrock get-model-invocation-logging-configuration --region us-east-1 --query loggingConfig --output json
+infra/runbooks/require-account.sh
+logging=$(aws bedrock get-model-invocation-logging-configuration --region "$AWS_REGION" --query loggingConfig --output json)
+if [ "$logging" != "null" ]; then echo "Bedrock model invocation logging is configured in $AWS_REGION; the deploy refuses to run" >&2; exit 1; fi
+echo "invocation logging is off"
+)
 ```
 
 4. `branch-protection` Protect dev and main before anything can deploy. Expect: For dev and for main, checks [{"context":"ci-ok","app_id":15368}] (GitHub Actions), approvals 0, admins true, force_pushes false, deletions false.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: branch-protection" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
+infra/runbooks/require-account.sh
 # Pull request and the ci-ok check required, for administrators too; no
 # force push, no deletion. No approving review: one owner merges their
 # own pull requests (infra/README.md, Who can deploy dev). Without
 # app_id GitHub binds ci-ok to the app that last reported it (GitHub
 # Actions), so a status posted through the API cannot stand in for it.
 for branch in dev main; do
-gh api -X PUT "repos/$REPO/branches/$branch/protection" --input - <<'JSON'
+gh api -X PUT "repos/$REPO/branches/$branch/protection" --input - > /dev/null <<'JSON'
 {"required_status_checks": {"strict": false, "checks": [{"context": "ci-ok"}]}, "enforce_admins": true, "required_pull_request_reviews": {"required_approving_review_count": 0, "dismiss_stale_reviews": false, "require_code_owner_reviews": false}, "restrictions": null, "allow_force_pushes": false, "allow_deletions": false}
 JSON
+protection=$(gh api "repos/$REPO/branches/$branch/protection")
+printf '%s' "$protection" | jq -c --arg branch "$branch" '{branch: $branch, checks: .required_status_checks.checks, approvals: .required_pull_request_reviews.required_approving_review_count, admins: .enforce_admins.enabled, force_pushes: .allow_force_pushes.enabled, deletions: .allow_deletions.enabled}'
+printf '%s' "$protection" | jq -e '([.required_status_checks.checks[].context] == ["ci-ok"]) and .required_pull_request_reviews.required_approving_review_count == 0 and .enforce_admins.enabled and (.allow_force_pushes.enabled | not) and (.allow_deletions.enabled | not)' > /dev/null
 done
-for branch in dev main; do gh api "repos/$REPO/branches/$branch/protection" --jq "{branch: \"$branch\", checks: .required_status_checks.checks, approvals: .required_pull_request_reviews.required_approving_review_count, admins: .enforce_admins.enabled, force_pushes: .allow_force_pushes.enabled, deletions: .allow_deletions.enabled}"; done
+)
 ```
 
 5. `github-environment-development` GitHub environment development, deployable from dev only. Expect: ["branch:dev"]: dev is the only deployment branch of development. (production, main only with required reviewers, is created at the cutover, before prod has any role.)
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: github-environment-development" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-gh api -X PUT "repos/$REPO/environments/development" --input - <<'JSON'
+infra/runbooks/require-account.sh
+gh api -X PUT "repos/$REPO/environments/development" --input - > /dev/null <<'JSON'
 {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
 JSON
-gh api "repos/$REPO/environments/development/deployment-branch-policies" --jq '.branch_policies[] | select(.type == "branch" and .name == "dev") | .name' | grep -qx dev \
-  || gh api -X POST "repos/$REPO/environments/development/deployment-branch-policies" -f name=dev -f type=branch
-gh api "repos/$REPO/environments/development/deployment-branch-policies" --jq '[.branch_policies[] | "\(.type):\(.name)"]'
+policies=$(gh api "repos/$REPO/environments/development/deployment-branch-policies" --jq '[.branch_policies[] | "\(.type):\(.name)"]')
+if ! printf '%s' "$policies" | jq -e 'index("branch:dev") != null' > /dev/null; then
+  gh api -X POST "repos/$REPO/environments/development/deployment-branch-policies" -f name=dev -f type=branch > /dev/null
+fi
+policies=$(gh api "repos/$REPO/environments/development/deployment-branch-policies" --jq '[.branch_policies[] | "\(.type):\(.name)"]')
+echo "$policies"
+printf '%s' "$policies" | jq -e '. == ["branch:dev"]' > /dev/null
+)
 ```
 
-6. `bootstrap-apply` Bootstrap (state bucket, OIDC provider, budget, dev's deploy roles). Expect: Creates the state bucket, the OIDC provider, the budget phishai-monthly and, for dev only, a plan role, an apply role, a read policy, a function boundary and the log resource policy phishai-dev-api-access-log-delivery. Nothing named prod. No stack_resources yet. Prints the state bucket.
+6. `github-oidc-provider` Create GitHub's OIDC provider, or use the account's existing one. Expect: github_oidc_provider = create (the account has no GitHub provider today), or existing when another project registered it: bootstrap then only reads it. A re-run prints kept.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: github-oidc-provider" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-export TF_VAR_github_repository=$REPO
-export TF_VAR_github_repository_id=$(gh api "repos/$REPO" --jq .id)
-export TF_VAR_amplify_app_id=$APP_ID
-export STATE_BUCKET="phishai-tfstate-$(aws sts get-caller-identity --query Account --output text)"
-if aws s3api head-object --bucket "$STATE_BUCKET" --key phishai/bootstrap/terraform.tfstate >/dev/null 2>&1; then
+infra/runbooks/require-account.sh
+# Decided once, before bootstrap's first apply, and kept in a git-ignored file.
+choice_file=infra/bootstrap/github-oidc-provider.auto.tfvars.json
+if [ -f "$choice_file" ]; then
+  echo "kept:"
+  cat "$choice_file"
+else
+  state=$(infra/runbooks/s3-object-exists.sh "$STATE_BUCKET" phishai/bootstrap/terraform.tfstate)
+  if [ "$state" = yes ]; then echo "bootstrap is already applied but $choice_file is missing: restore it (create if bootstrap created the provider) instead of guessing" >&2; exit 1; fi
+  providers=$(aws iam list-open-id-connect-providers --output json)
+  github=$(printf '%s' "$providers" | jq -r '[.OpenIDConnectProviderList[].Arn | select(endswith(":oidc-provider/token.actions.githubusercontent.com"))] | join(" ")')
+  choice=create
+  if [ -n "$github" ]; then
+    provider=$(aws iam get-open-id-connect-provider --open-id-connect-provider-arn "$github" --output json)
+    if ! printf '%s' "$provider" | jq -e '.ClientIDList | index("sts.amazonaws.com") != null' > /dev/null; then echo "$github exists without the sts.amazonaws.com audience; its owner must add it (bootstrap never changes it)" >&2; exit 1; fi
+    choice=existing
+  fi
+  jq -n --arg choice "$choice" '{github_oidc_provider: $choice}' > "$choice_file"
+  echo "github_oidc_provider = $choice"
+fi
+)
+```
+
+7. `bootstrap-apply` Bootstrap (state bucket, OIDC provider, budget, dev's deploy roles). Expect: Creates the state bucket, the OIDC provider (unless existing), the budget phishai-monthly and, for dev only, a plan role, an apply role, a read policy, a function boundary and the log resource policy phishai-dev-api-access-log-delivery. Nothing named prod. No stack_resources yet. Prints the state bucket.
+
+```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: bootstrap-apply" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
+cd "$PHISHAI_REPO"
+infra/runbooks/require-account.sh
+TF_VAR_alert_email=$(cat "$ALERT_EMAIL_FILE")
+export TF_VAR_alert_email
+state=$(infra/runbooks/s3-object-exists.sh "$STATE_BUCKET" phishai/bootstrap/terraform.tfstate)
+if [ "$state" = yes ]; then
   # A re-run after bootstrap-migrate-state: the state is in the bucket, never local again.
   rm -f infra/bootstrap/backend_override.tf
   terraform -chdir=infra/bootstrap init -reconfigure -backend-config=backend/bootstrap.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"
@@ -602,96 +729,166 @@ else
   terraform -chdir=infra/bootstrap init
 fi
 terraform -chdir=infra/bootstrap apply
-terraform -chdir=infra/bootstrap output -raw state_bucket | grep -qx "$STATE_BUCKET" && echo "state bucket $STATE_BUCKET"
+bucket=$(terraform -chdir=infra/bootstrap output -raw state_bucket)
+if [ "$bucket" != "$STATE_BUCKET" ]; then echo "state bucket $bucket, expected $STATE_BUCKET" >&2; exit 1; fi
+echo "state bucket $bucket"
+)
 ```
 
-7. `bootstrap-migrate-state` Move bootstrap's state into the bucket. Expect: Terraform copies the state to the s3 backend (answer yes), the object's size is printed and only then the local copies are removed. A re-run reports nothing to migrate.
+8. `bootstrap-migrate-state` Move bootstrap's state into the bucket. Expect: Terraform copies the state to the s3 backend (answer yes), and only once it is in the bucket the local copies are removed. A re-run reports nothing to migrate.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: bootstrap-migrate-state" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
+infra/runbooks/require-account.sh
 rm -f infra/bootstrap/backend_override.tf
 terraform -chdir=infra/bootstrap init -migrate-state -backend-config=backend/bootstrap.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"
-aws s3api head-object --bucket "$STATE_BUCKET" --key phishai/bootstrap/terraform.tfstate --query ContentLength --output text \
-  && rm -f infra/bootstrap/terraform.tfstate infra/bootstrap/terraform.tfstate.backup
+state=$(infra/runbooks/s3-object-exists.sh "$STATE_BUCKET" phishai/bootstrap/terraform.tfstate)
+if [ "$state" != yes ]; then echo "bootstrap's state is not in the bucket; the local state is kept" >&2; exit 1; fi
+rm -f infra/bootstrap/terraform.tfstate infra/bootstrap/terraform.tfstate.backup
+echo "bootstrap's state is in s3://$STATE_BUCKET/phishai/bootstrap/terraform.tfstate"
+)
 ```
 
-8. `oidc-subject-template` Make the OIDC subject carry what the trust policies check. Expect: {"use_default":false,"use_immutable_subject":false,"include_claim_keys":["repo","repository_id","context","workflow_ref"]}
+9. `oidc-subject-template` Make the OIDC subject carry what the trust policies check. Expect: {"use_default":false,"use_immutable_subject":false,"include_claim_keys":["repo","repository_id","context","workflow_ref"]}
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: oidc-subject-template" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-terraform -chdir=infra/bootstrap output -json github_oidc_subject_claim_keys \
-  | jq '{use_default: false, use_immutable_subject: false, include_claim_keys: .}' \
-  | gh api -X PUT "repos/$REPO/actions/oidc/customization/sub" --input -
-gh api "repos/$REPO/actions/oidc/customization/sub" --jq '{use_default, use_immutable_subject, include_claim_keys}'
+infra/runbooks/require-account.sh
+keys=$(terraform -chdir=infra/bootstrap output -json github_oidc_subject_claim_keys)
+printf '%s' "$keys" | jq '{use_default: false, use_immutable_subject: false, include_claim_keys: .}' | gh api -X PUT "repos/$REPO/actions/oidc/customization/sub" --input - > /dev/null
+template=$(gh api "repos/$REPO/actions/oidc/customization/sub")
+printf '%s' "$template" | jq -c '{use_default, use_immutable_subject, include_claim_keys}'
+printf '%s' "$template" | jq -e --argjson keys "$keys" '.use_default == false and (.use_immutable_subject // false) == false and .include_claim_keys == $keys' > /dev/null
+)
 ```
 
-9. `oidc-claims` Compare real token claims with the trust policies (claims only, never a token). Expect: subjects match the trust policies' format. The roles expect the same two subjects with .github/workflows/deploy.yml in place of oidc-claims.yml (infra/bootstrap/iam.tf). Note whether job_workflow_ref appears for these ordinary jobs (infra/README.md, Deploy roles). If gh workflow run answers 404, the workflow has not run on dev yet; it runs once when it lands there.
+10. `oidc-claims` Compare real token claims with the trust policies (claims only, never a token). Expect: subjects match the trust policies' format. The roles expect the same two subjects with .github/workflows/deploy.yml in place of oidc-claims.yml (infra/bootstrap/iam.tf). Note whether job_workflow_ref appears for these ordinary jobs (infra/README.md, Deploy roles). If gh workflow run answers 404, the workflow has not run on dev yet; it runs once when it lands there.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: oidc-claims" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-before=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+infra/runbooks/require-account.sh
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 gh workflow run oidc-claims.yml --repo "$REPO" --ref dev
-RUN=""; for _ in $(seq 1 24); do RUN=$(gh run list --repo "$REPO" --workflow oidc-claims.yml --branch dev --event workflow_dispatch --limit 5 --json databaseId,createdAt --jq "[.[] | select(.createdAt >= \"$before\")][0].databaseId // empty"); [ -n "$RUN" ] && break; sleep 5; done
-gh run watch "$RUN" --repo "$REPO" --exit-status >/dev/null
-gh run view "$RUN" --repo "$REPO" --log | grep -oE '"(sub|workflow_ref|job_workflow_ref|environment)": "[^"]*"'
-ID=$(gh api "repos/$REPO" --jq .id); W="$REPO/.github/workflows/oidc-claims.yml@refs/heads/dev"
-expected=$(printf '%s\n' "repo:$REPO:repository_id:$ID:ref:refs/heads/dev:workflow_ref:$W" "repo:$REPO:repository_id:$ID:environment:development:workflow_ref:$W" | sort)
-actual=$(gh run view "$RUN" --repo "$REPO" --log | grep -oE '"sub": "[^"]*"' | sed -E 's/"sub": "(.*)"/\1/' | sort)
-[ "$actual" = "$expected" ] && echo "subjects match the trust policies' format" || printf 'SUBJECT MISMATCH, do not continue: the trust would reject the deploy.\nexpected:\n%s\nactual:\n%s\n' "$expected" "$actual"
+run=$(infra/runbooks/wait-for-run.sh oidc-claims.yml "$since")
+gh run watch "$run" --repo "$REPO" --exit-status > /dev/null
+log=$(gh run view "$run" --repo "$REPO" --log)
+printf '%s\n' "$log" | grep -oE '"(sub|workflow_ref|job_workflow_ref|environment)": "[^"]*"'
+workflow="$REPO/.github/workflows/oidc-claims.yml@refs/heads/dev"
+prefix="repo:$REPO:repository_id:$TF_VAR_github_repository_id"
+expected=$(printf '%s\n' "$prefix:ref:refs/heads/dev:workflow_ref:$workflow" "$prefix:environment:development:workflow_ref:$workflow" | sort)
+actual=$(printf '%s\n' "$log" | grep -oE '"sub": "[^"]*"' | sed -E 's/"sub": "(.*)"/\1/' | sort)
+if [ "$actual" != "$expected" ]; then
+  printf 'SUBJECT MISMATCH, do not continue: the trust would reject the deploy.\nexpected:\n%s\nactual:\n%s\n' "$expected" "$actual" >&2
+  exit 1
+fi
+echo "subjects match the trust policies' format"
+)
 ```
 
-10. `github-secrets` Repository secrets (alert email, dev preview password). Expect: ALERT_EMAIL and SITE_BASIC_AUTH_PASSWORD_DEV are listed (names only); the password file exists with mode -rw-------. Secrets arm nothing on their own.
+11. `github-secrets` Repository secrets (alert email, dev preview password). Expect: ALERT_EMAIL and SITE_BASIC_AUTH_PASSWORD_DEV are listed (names only); the password file exists with mode -rw-------. Secrets arm nothing on their own.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: github-secrets" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-mkdir -p -m 700 "$(dirname "$PREVIEW_PASSWORD_FILE")"
+infra/runbooks/require-account.sh
+umask 077
 # Generated once, straight into the file, never printed; a re-run keeps it.
-[ -s "$PREVIEW_PASSWORD_FILE" ] || (umask 077 && openssl rand -base64 30 | tr -d '/+=\n' | cut -c1-24 | tr -d '\n' > "$PREVIEW_PASSWORD_FILE")
+if [ ! -s "$PREVIEW_PASSWORD_FILE" ]; then
+  openssl rand -base64 30 | tr -d '/+=\n' | cut -c1-24 | tr -d '\n' > "$PREVIEW_PASSWORD_FILE"
+fi
 chmod 600 "$PREVIEW_PASSWORD_FILE"
+PREVIEW_PW=$(cat "$PREVIEW_PASSWORD_FILE")
+if [ "${#PREVIEW_PW}" -ne 24 ]; then echo "$PREVIEW_PASSWORD_FILE does not hold a 24 character password" >&2; exit 1; fi
 echo "The dev preview password (user preview) is in $PREVIEW_PASSWORD_FILE; copy it into your password manager from there."
 gh secret set SITE_BASIC_AUTH_PASSWORD_DEV --repo "$REPO" < "$PREVIEW_PASSWORD_FILE"
-printf '%s' "$TF_VAR_alert_email" | gh secret set ALERT_EMAIL --repo "$REPO"
+gh secret set ALERT_EMAIL --repo "$REPO" < "$ALERT_EMAIL_FILE"
 gh secret list --repo "$REPO"
+)
 ```
 
-11. `dev-first-apply` First apply of dev with owner credentials. Expect: Only creates (no update, no delete, no import), all named phishai-dev-* or api-dev.<domain>, plus aws_amplify_branch.site for branch dev. The jq check prints true. production unchanged.
+12. `dev-first-apply` First apply of dev with owner credentials. Expect: Only creates (no update, no delete, no import), all named phishai-dev-* or api-dev.<domain>, plus aws_amplify_branch.site for branch dev. The jq check prints true. production unchanged.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: dev-first-apply" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
+infra/runbooks/require-account.sh
 (cd backend && ./scripts/build_lambda.sh)
-export TF_VAR_amplify_app_id=$APP_ID TF_VAR_release_commit=$(git rev-parse HEAD)
-export TF_VAR_site_basic_auth_password="$(cat "$PREVIEW_PASSWORD_FILE")"
+TF_VAR_alert_email=$(cat "$ALERT_EMAIL_FILE")
+TF_VAR_site_basic_auth_password=$(cat "$PREVIEW_PASSWORD_FILE")
+TF_VAR_release_commit=$(git rev-parse HEAD)
+export TF_VAR_alert_email TF_VAR_site_basic_auth_password TF_VAR_release_commit
 terraform -chdir=infra init -reconfigure -backend-config=backend/dev.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"
 terraform -chdir=infra plan -var-file=environments/dev.tfvars -out=dev.tfplan
-terraform -chdir=infra show -json dev.tfplan | jq -r '.resource_changes[] | select(.change.actions != ["no-op"]) | "\(.change.actions | join(",")) \(.address)"'
-# Must print true: no app level change and no branch but dev.
-terraform -chdir=infra show -json dev.tfplan | jq '[.resource_changes[] | select(.type == "aws_amplify_app" or (.type == "aws_amplify_branch" and .change.after.branch_name != "dev"))] | length == 0'
+plan=$(terraform -chdir=infra show -json dev.tfplan)
+printf '%s' "$plan" | jq -r '.resource_changes[] | select(.change.actions != ["no-op"]) | "\(.change.actions | join(",")) \(.address)"'
+# No app level change, no branch but dev, nothing deleted.
+printf '%s' "$plan" | jq -e '[.resource_changes[] | select(.type == "aws_amplify_app" or (.type == "aws_amplify_branch" and .change.after.branch_name != "dev") or (.change.actions | index("delete") != null))] | length == 0'
 terraform -chdir=infra apply dev.tfplan
 infra/runbooks/prod-snapshot.sh ~/phishai-after-dev-first-apply
-diff -r ~/phishai-baseline ~/phishai-after-dev-first-apply && echo "production unchanged" || echo "PRODUCTION CHANGED: stop here and follow infra/README.md, Rollback"
+if diff -r ~/phishai-baseline ~/phishai-after-dev-first-apply; then
+  echo "production unchanged"
+else
+  echo "PRODUCTION CHANGED: stop here and follow infra/README.md, Rollback" >&2
+  exit 1
+fi
+)
 ```
 
-12. `confirm-sns` Confirm the dev alarm subscription. Expect: The subscription of phishai-dev-alerts shows as confirmed (aws sns list-subscriptions-by-topic).
+13. `confirm-sns` Confirm the dev alarm subscription. Expect: the alarm subscription of phishai-dev-alerts is confirmed (until the email is confirmed the step fails and says so).
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: confirm-sns" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-echo "Open the 'AWS Notification - Subscription Confirmation' email for phishai-dev-alerts and confirm it."
+infra/runbooks/require-account.sh
+subscriptions=$(aws sns list-subscriptions-by-topic --region "$AWS_REGION" --topic-arn "arn:aws:sns:$AWS_REGION:$EXPECTED_ACCOUNT_ID:phishai-dev-alerts" --query 'Subscriptions[].SubscriptionArn' --output json)
+if printf '%s' "$subscriptions" | jq -e 'length == 0 or index("PendingConfirmation") != null' > /dev/null; then
+  echo "Open the 'AWS Notification - Subscription Confirmation' email for phishai-dev-alerts, confirm it, then run this step again." >&2
+  exit 1
+fi
+echo "the alarm subscription of phishai-dev-alerts is confirmed"
+)
 ```
 
-13. `bootstrap-pin-dev` Re-apply bootstrap to pin the dev apply role to what the first apply created. Expect: stack_resources now pins: dev. The apply adds github-phishai-dev-apply-stack-resources and attaches it to the dev apply role, and the dev read policy gains the pinned reads. Nothing else changes; a re-run plans no change.
+14. `bootstrap-pin-dev` Re-apply bootstrap to pin the dev apply role to what the first apply created. Expect: stack_resources now pins: dev. The apply adds github-phishai-dev-apply-stack-resources and attaches it to the dev apply role, and the dev read policy gains the pinned reads. Nothing else changes; a re-run plans no change.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: bootstrap-pin-dev" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-terraform -chdir=infra init -reconfigure -backend-config=backend/dev.s3.tfbackend -backend-config="bucket=$STATE_BUCKET" >/dev/null
+infra/runbooks/require-account.sh
+TF_VAR_alert_email=$(cat "$ALERT_EMAIL_FILE")
+export TF_VAR_alert_email
+terraform -chdir=infra init -reconfigure -backend-config=backend/dev.s3.tfbackend -backend-config="bucket=$STATE_BUCKET" > /dev/null
 # Merges dev's entry into the git-ignored stack-resources.auto.tfvars.json, keeping every other environment's.
 terraform -chdir=infra output -json apply_role_scope | infra/bootstrap/scripts/merge-stack-resources.sh dev
 terraform -chdir=infra/bootstrap apply
+)
 ```
 
-14. `github-variables` Repository variables for dev, which arm its deploy (prod's stay unset until its cutover). Expect: TF_STATE_BUCKET, AMPLIFY_APP_ID, AWS_PLAN_ROLE_ARN_DEV and AWS_APPLY_ROLE_ARN_DEV are set; no AWS_*_ROLE_ARN_PROD.
+15. `github-variables` Repository variables for dev, which arm its deploy (prod's stay unset until its cutover). Expect: ["AMPLIFY_APP_ID","AWS_APPLY_ROLE_ARN_DEV","AWS_PLAN_ROLE_ARN_DEV","TF_STATE_BUCKET"]: no AWS_*_ROLE_ARN_PROD.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: github-variables" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
+infra/runbooks/require-account.sh
 # Last of the setup: from here a push to dev deploys. Not the *_PROD role
 # variables (bootstrap has no prod role before the cutover anyway):
 # without them a push to main stops at the deploy's first job
@@ -699,95 +896,200 @@ cd "$PHISHAI_REPO"
 terraform -chdir=infra/bootstrap output -json github_repository_variables \
   | jq -r 'to_entries[] | select(.key | endswith("_PROD") | not) | "\(.key)\t\(.value)"' \
   | while IFS=$'\t' read -r name value; do gh variable set "$name" --repo "$REPO" --body "$value"; done
-gh variable list --repo "$REPO"
+names=$(gh variable list --repo "$REPO" --json name --jq '[.[].name] | sort')
+echo "$names"
+printf '%s' "$names" | jq -e '. == ["AMPLIFY_APP_ID", "AWS_APPLY_ROLE_ARN_DEV", "AWS_PLAN_ROLE_ARN_DEV", "TF_STATE_BUCKET"]' > /dev/null
+)
 ```
 
-15. `first-dev-build` First build of the dev site, through the deploy workflow. Expect: Select environment picks dev/development, the plan shows only the dev branch's update (PHISHAI_RELEASE_COMMIT) or nothing, the apply passes the reviewed plan check, and the Amplify job of branch dev ends SUCCEED. If the workflow cannot run yet, start the build by hand with aws amplify start-job --app-id "$APP_ID" --branch-name dev --job-type RELEASE.
+16. `first-dev-build` First build of the dev site, through the deploy workflow. Expect: Select environment picks dev/development, the plan shows only the dev branch's update (PHISHAI_RELEASE_COMMIT) or nothing, the apply passes the reviewed plan check, and the Amplify job of branch dev ends SUCCEED. If the workflow cannot run yet, start the build by hand with aws amplify start-job --region us-east-1 --app-id "$APP_ID" --branch-name dev --job-type RELEASE --query jobSummary.jobId.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: first-dev-build" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-before=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+infra/runbooks/require-account.sh
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 gh workflow run deploy.yml --repo "$REPO" --ref dev
 # The run this dispatch started, not the failed one from the merge.
-RUN=""; for _ in $(seq 1 24); do RUN=$(gh run list --repo "$REPO" --workflow deploy.yml --branch dev --event workflow_dispatch --limit 5 --json databaseId,createdAt --jq "[.[] | select(.createdAt >= \"$before\")][0].databaseId // empty"); [ -n "$RUN" ] && break; sleep 5; done
-gh run watch "$RUN" --repo "$REPO" --exit-status
+run=$(infra/runbooks/wait-for-run.sh deploy.yml "$since")
+gh run watch "$run" --repo "$REPO" --exit-status
+)
 ```
 
-16. `verify-prod-after-first-build` Production is unchanged right after the first dev build. Expect: production unchanged. This is the step that would show dev's build reaching phishai.co (assumptions A4 and A2): a content-security-policy or x-robots-tag on phishai.co or www, another status, another body-sha256, or any change in app.json, main.json or domain.json. Any difference, roll back before anything else.
+17. `verify-prod-after-first-build` Production is unchanged right after the first dev build. Expect: production unchanged. This is the step that would show dev's build reaching phishai.co (assumptions A4 and A2): a content-security-policy or x-robots-tag on phishai.co or www, another status, another body-sha256, or any change in app.json, main.json, domain.json or main's jobs. Any difference, roll back before anything else.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-prod-after-first-build" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
+infra/runbooks/require-account.sh
 infra/runbooks/prod-snapshot.sh ~/phishai-after-first-dev-build
-diff -r ~/phishai-baseline ~/phishai-after-first-dev-build && echo "production unchanged" || echo "PRODUCTION CHANGED: roll back now, infra/README.md, Rollback"
+if diff -r ~/phishai-baseline ~/phishai-after-first-dev-build; then
+  echo "production unchanged"
+else
+  echo "PRODUCTION CHANGED: roll back now, infra/README.md, Rollback" >&2
+  exit 1
+fi
+)
 ```
 
-17. `verify-api` The dev API answers a public demo route, with CORS for the dev site only. Expect: 200; access-control-allow-origin equal to DEV_URL; 0 for the production origin.
+18. `verify-api` The dev API answers a public demo route, with CORS for the dev site only. Expect: status 200; allowed origin for the dev site: DEV_URL; for phishai.co: none.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-api" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-curl -sS -o /dev/null -w '%{http_code}\n' https://api-dev.phishai.co/v1/demo/scenarios
-curl -sS -o /dev/null -D - -H "Origin: $DEV_URL" https://api-dev.phishai.co/v1/demo/scenarios | grep -i '^access-control-allow-origin'
-curl -sS -o /dev/null -D - -H "Origin: https://phishai.co" https://api-dev.phishai.co/v1/demo/scenarios | grep -ic '^access-control-allow-origin' || true
+infra/runbooks/require-account.sh
+url=https://api-dev.phishai.co/v1/demo/scenarios
+code=$(curl -sS -o /dev/null -w '%{http_code}' "$url")
+dev_headers=$(curl -sS -o /dev/null -D - -H "Origin: $DEV_URL" "$url")
+prod_headers=$(curl -sS -o /dev/null -D - -H "Origin: https://phishai.co" "$url")
+dev_allowed=$(printf '%s' "$dev_headers" | tr -d '\r' | awk 'tolower($0) ~ /^access-control-allow-origin:/ { sub(/^[^:]*: */, ""); print }')
+prod_allowed=$(printf '%s' "$prod_headers" | tr -d '\r' | awk 'tolower($0) ~ /^access-control-allow-origin:/ { sub(/^[^:]*: */, ""); print }')
+echo "status $code; allowed origin for the dev site: $dev_allowed; for phishai.co: ${prod_allowed:-none}"
+if [ "$code" != 200 ] || [ "$dev_allowed" != "$DEV_URL" ] || [ -n "$prod_allowed" ]; then echo "expected 200, the dev site allowed and phishai.co not" >&2; exit 1; fi
+)
 ```
 
-18. `verify-site` The dev site loads, behind basic auth. Expect: 401 without credentials; 1 with them. On a phone, the browser asks for the user name (preview) and password once.
+19. `verify-site` The dev site loads, behind basic auth. Expect: without credentials: 401; app roots with them: 1. On a phone, the browser asks for the user name (preview) and password once.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-site" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-curl -sS -o /dev/null -w '%{http_code}\n' "$DEV_URL/"
-curl -sS -u "preview:$(cat "$PREVIEW_PASSWORD_FILE")" "$DEV_URL/" | grep -c '<div id="root"></div>'
+infra/runbooks/require-account.sh
+PREVIEW_PW=$(cat "$PREVIEW_PASSWORD_FILE")
+anonymous=$(curl -sS -o /dev/null -w '%{http_code}' "$DEV_URL/")
+# The password reaches curl on stdin (-K -), never as an argument.
+page=$(printf 'user = "preview:%s"\n' "$PREVIEW_PW" | curl -K - -sS "$DEV_URL/")
+roots=$(printf '%s' "$page" | awk 'index($0, "<div id=\"root\"></div>") { n++ } END { print n + 0 }')
+echo "without credentials: $anonymous; app roots with them: $roots"
+if [ "$anonymous" != 401 ] || [ "$roots" != 1 ]; then echo "expected 401 and 1" >&2; exit 1; fi
+)
 ```
 
-19. `verify-audio` A demo call recording is served as audio. Expect: 200 audio/mpeg (not text/html).
+20. `verify-audio` A demo call recording is served as audio. Expect: 200 audio/mpeg (not text/html).
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-audio" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-curl -sS -u "preview:$(cat "$PREVIEW_PASSWORD_FILE")" -o /dev/null -w '%{http_code} %{content_type}\n' "$DEV_URL/voiceovers/demo-voice-01.mp3"
+infra/runbooks/require-account.sh
+PREVIEW_PW=$(cat "$PREVIEW_PASSWORD_FILE")
+result=$(printf 'user = "preview:%s"\n' "$PREVIEW_PW" | curl -K - -sS -o /dev/null -w '%{http_code} %{content_type}' "$DEV_URL/voiceovers/demo-voice-01.mp3")
+echo "$result"
+if [ "$result" != "200 audio/mpeg" ]; then echo "expected 200 audio/mpeg" >&2; exit 1; fi
+)
 ```
 
-20. `verify-headers` Security headers, dev's API in the policy, and noindex. Expect: All eight headers; content-security-policy has connect-src https://api-dev.phishai.co https://cognito-idp.us-east-1.amazonaws.com; x-robots-tag is noindex, nofollow. If connect-src names api.phishai.co instead, Amplify read customHttp.yml before the build (infra/README.md, Hosting, assumption A3).
+21. `verify-headers` Security headers, dev's API in the policy, and noindex. Expect: All eight headers; content-security-policy has connect-src https://api-dev.phishai.co https://cognito-idp.us-east-1.amazonaws.com; x-robots-tag is noindex, nofollow. If connect-src names api.phishai.co instead, Amplify read customHttp.yml before the build (infra/README.md, Hosting, assumption A3).
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-headers" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-curl -sS -u "preview:$(cat "$PREVIEW_PASSWORD_FILE")" -D - -o /dev/null "$DEV_URL/" \
-  | grep -iE '^(content-security-policy|strict-transport-security|x-content-type-options|x-frame-options|referrer-policy|permissions-policy|cross-origin-opener-policy|x-robots-tag):'
+infra/runbooks/require-account.sh
+PREVIEW_PW=$(cat "$PREVIEW_PASSWORD_FILE")
+headers=$(printf 'user = "preview:%s"\n' "$PREVIEW_PW" | curl -K - -sS -D - -o /dev/null "$DEV_URL/")
+security=$(printf '%s' "$headers" | tr -d '\r' | awk 'tolower($0) ~ /^(content-security-policy|strict-transport-security|x-content-type-options|x-frame-options|referrer-policy|permissions-policy|cross-origin-opener-policy|x-robots-tag):/')
+echo "$security"
+count=$(printf '%s\n' "$security" | awk 'NF { n++ } END { print n + 0 }')
+csp=$(printf '%s\n' "$security" | awk 'tolower($0) ~ /^content-security-policy:/')
+robots=$(printf '%s\n' "$security" | awk 'tolower($0) ~ /^x-robots-tag:/')
+case "$csp" in
+  *"connect-src https://api-dev.phishai.co https://cognito-idp.us-east-1.amazonaws.com;"*) ;;
+  *) echo "connect-src does not name dev's API (assumption A3)" >&2; exit 1 ;;
+esac
+case "$robots" in
+  *"noindex, nofollow"*) ;;
+  *) echo "x-robots-tag is not noindex, nofollow" >&2; exit 1 ;;
+esac
+if [ "$count" != 8 ]; then echo "expected the eight security headers, found $count" >&2; exit 1; fi
+)
 ```
 
-21. `verify-deep-link` A deep link loads the app. Expect: 200 text/html.
+22. `verify-deep-link` A deep link loads the app. Expect: 200 text/html.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-deep-link" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-curl -sS -u "preview:$(cat "$PREVIEW_PASSWORD_FILE")" -o /dev/null -w '%{http_code} %{content_type}\n' "$DEV_URL/app/progress"
+infra/runbooks/require-account.sh
+PREVIEW_PW=$(cat "$PREVIEW_PASSWORD_FILE")
+result=$(printf 'user = "preview:%s"\n' "$PREVIEW_PW" | curl -K - -sS -o /dev/null -w '%{http_code} %{content_type}' "$DEV_URL/app/progress")
+echo "$result"
+case "$result" in
+  "200 text/html"*) ;;
+  *) echo "expected 200 text/html" >&2; exit 1 ;;
+esac
+)
 ```
 
-22. `verify-tokens` The API rejects an ID token and accepts an access token. Expect: id token: 403 (the authorizer's insufficient scope answer; any 200 is a failure). access token: 200.
+23. `verify-tokens` The API rejects an ID token and accepts an access token. Expect: id token: 403 (the authorizer's insufficient scope answer; any 200 is a failure); access token: 200.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-tokens" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-POOL=$(terraform -chdir=infra output -raw user_pool_id); CLIENT=$(terraform -chdir=infra output -raw user_pool_client_id)
-TEST_USER="dev-check+$(date +%s)@example.com"; TEST_PW="Aa1!$(openssl rand -hex 12)"
-aws cognito-idp admin-create-user --user-pool-id "$POOL" --username "$TEST_USER" --message-action SUPPRESS --user-attributes Name=email,Value="$TEST_USER" Name=email_verified,Value=true >/dev/null
-aws cognito-idp admin-set-user-password --user-pool-id "$POOL" --username "$TEST_USER" --password "$TEST_PW" --permanent
-# SRP sign in, as the site signs in (the client allows SRP only).
-read -r ID_TOKEN ACCESS_TOKEN < <(POOL=$POOL CLIENT=$CLIENT TEST_USER=$TEST_USER TEST_PW=$TEST_PW uv run --no-project --with pycognito==2024.5.1 python -c 'import os; from pycognito import Cognito; u = Cognito(os.environ["POOL"], os.environ["CLIENT"], username=os.environ["TEST_USER"]); u.authenticate(password=os.environ["TEST_PW"]); print(u.id_token, u.access_token)')
-curl -sS -o /dev/null -w 'id token: %{http_code}\n' -H "Authorization: Bearer $ID_TOKEN" https://api-dev.phishai.co/v1/me/progress
-curl -sS -o /dev/null -w 'access token: %{http_code}\n' -H "Authorization: Bearer $ACCESS_TOKEN" https://api-dev.phishai.co/v1/me/progress
-aws cognito-idp admin-delete-user --user-pool-id "$POOL" --username "$TEST_USER"
+infra/runbooks/require-account.sh
+POOL=$(terraform -chdir=infra output -raw user_pool_id)
+CLIENT=$(terraform -chdir=infra output -raw user_pool_client_id)
+stamp=$(date +%s)
+TEST_USER="dev-check+$stamp@example.com"
+random=$(openssl rand -hex 12)
+TEST_PW='Aa1!'"$random"
+# The test user is deleted however the step ends.
+trap 'rc=$?; aws cognito-idp admin-delete-user --region "$AWS_REGION" --user-pool-id "$POOL" --username "$TEST_USER"; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-tokens" >&2; fi; exit "$rc"' EXIT
+aws cognito-idp admin-create-user --region "$AWS_REGION" --user-pool-id "$POOL" --username "$TEST_USER" --message-action SUPPRESS --user-attributes Name=email,Value="$TEST_USER" Name=email_verified,Value=true > /dev/null
+aws cognito-idp admin-set-user-password --region "$AWS_REGION" --user-pool-id "$POOL" --username "$TEST_USER" --password "$TEST_PW" --permanent
+# SRP sign in, as the site signs in (the client allows SRP only). The password reaches Python in its environment.
+TOKENS=$(POOL=$POOL CLIENT=$CLIENT TEST_USER=$TEST_USER TEST_PW=$TEST_PW uv run --no-project --with pycognito==2024.5.1 python -c 'import os; from pycognito import Cognito; u = Cognito(os.environ["POOL"], os.environ["CLIENT"], username=os.environ["TEST_USER"]); u.authenticate(password=os.environ["TEST_PW"]); print(u.id_token, u.access_token)')
+read -r ID_TOKEN ACCESS_TOKEN <<< "$TOKENS"
+url=https://api-dev.phishai.co/v1/me/progress
+id_code=$(printf 'header = "Authorization: Bearer %s"\n' "$ID_TOKEN" | curl -K - -sS -o /dev/null -w '%{http_code}' "$url")
+access_code=$(printf 'header = "Authorization: Bearer %s"\n' "$ACCESS_TOKEN" | curl -K - -sS -o /dev/null -w '%{http_code}' "$url")
+echo "id token: $id_code; access token: $access_code"
+if [ "$id_code" != 403 ] || [ "$access_code" != 200 ]; then echo "expected 403 and 200" >&2; exit 1; fi
+)
 ```
 
-23. `verify-prod-unchanged` main and phishai.co are exactly as before. Expect: production unchanged. Any difference in app.json, main.json, domain.json, main's last job or phishai.co's and www's status, headers or content means the dev deploy touched production; stop and see infra/README.md, Rollback.
+24. `verify-prod-unchanged` main and phishai.co are exactly as before. Expect: production unchanged. Any difference in app.json, main.json, domain.json, main's jobs or phishai.co's and www's status, headers or content means the dev deploy touched production; stop and see infra/README.md, Rollback.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-prod-unchanged" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
+infra/runbooks/require-account.sh
 infra/runbooks/prod-snapshot.sh ~/phishai-after
-diff -r ~/phishai-baseline ~/phishai-after && echo "production unchanged" || echo "PRODUCTION CHANGED: follow infra/README.md, Rollback"
+if diff -r ~/phishai-baseline ~/phishai-after; then
+  echo "production unchanged"
+else
+  echo "PRODUCTION CHANGED: follow infra/README.md, Rollback" >&2
+  exit 1
+fi
+)
 ```
 
-24. `dev-subdomain` Optional, later - serve dev at dev.<domain> as well. Expect: https://dev.phishai.co serves the dev branch behind the same basic auth; the apex and www keep their domainStatus AVAILABLE and their verified values from the baseline; verify-prod-unchanged then differs only in domain.json's added dev entry.
+25. `dev-subdomain` Optional, later - serve dev at dev.<domain> as well. Expect: https://dev.phishai.co serves the dev branch behind the same basic auth; the apex and www keep their domainStatus AVAILABLE and their verified values from the baseline; verify-prod-unchanged then differs only in domain.json's added dev entry.
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: dev-subdomain" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
+infra/runbooks/require-account.sh
 echo "Only after every check above passes. Follow infra/README.md, The dev subdomain (it edits the phishai.co domain association, which production uses)."
+)
 ```
 
 What dev's first apply creates: the DynamoDB table `phishai-dev`, the bucket
@@ -916,7 +1218,7 @@ terraform init -reconfigure \
   -backend-config="bucket=$STATE_BUCKET"
 terraform plan -var-file=environments/$ENV.tfvars -out=tfplan
 terraform apply tfplan
-aws amplify start-job --app-id "$TF_VAR_amplify_app_id" --branch-name "$(terraform output -raw site_branch_name)" --job-type RELEASE
+aws amplify start-job --region us-east-1 --app-id "$TF_VAR_amplify_app_id" --branch-name "$(terraform output -raw site_branch_name)" --job-type RELEASE --query jobSummary.jobId --output text
 ```
 
 The build publishes only if the branch is still at `$TF_VAR_release_commit`.
@@ -1055,31 +1357,44 @@ Optional, by hand, only after every check of the first deploy passes. The
 guaranteed address of dev is its Amplify branch URL; this adds
 `https://dev.<domain>` (CORS already allows it). It edits the `<domain>`
 domain association, which production uses, so it is an owner action with a
-backup and a rollback:
+backup and a rollback.
 
 The apex reports `verified: false` today while `www` is verified, and
 whether the update re-verifies or re-issues the managed certificate is not
 documented (A9), so the status and `verified` of both are recorded before
 and checked after, and any move of the apex away from `AVAILABLE` or of a
-`verified` value means roll back at once:
+`verified` value means roll back at once. In bash, as one step of the
+runbook (same environment file and checks):
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: dev-subdomain" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-aws amplify get-domain-association --app-id "$APP_ID" --domain-name phishai.co --output json > ~/phishai-baseline/domain-full.json
-jq '.domainAssociation.subDomains | map(.subDomainSetting)' ~/phishai-baseline/domain-full.json
-# Expect exactly [{"branchName":"main"},{"prefix":"www","branchName":"main"}] (the apex has no prefix).
-jq -S '.domainAssociation | {status: .domainStatus, verified: [.subDomains[] | {prefix: (.subDomainSetting.prefix // ""), verified}]}' ~/phishai-baseline/domain-full.json > ~/phishai-baseline/domain-verified.json
-# The update replaces the whole list, so it repeats both existing entries unchanged:
-aws amplify update-domain-association --app-id "$APP_ID" --domain-name phishai.co \
-  --sub-domain-settings '[{"prefix":"","branchName":"main"},{"prefix":"www","branchName":"main"},{"prefix":"dev","branchName":"dev"}]'
-# Wait for the association to settle (status AVAILABLE), then compare the apex and www with the record:
-aws amplify get-domain-association --app-id "$APP_ID" --domain-name phishai.co --output json \
-  | jq -S '.domainAssociation | {status: .domainStatus, verified: [.subDomains[] | select((.subDomainSetting.prefix // "") != "dev") | {prefix: (.subDomainSetting.prefix // ""), verified}]}' \
-  | diff ~/phishai-baseline/domain-verified.json - && echo "apex and www unchanged" || echo "DOMAIN CHANGED: roll back now"
-curl -sS -o /dev/null -w '%{http_code}\n' https://phishai.co/ https://www.phishai.co/ https://dev.phishai.co/
-# Expect 200, 200, 401 (basic auth). Amplify creates the dev record in the zone itself.
-# Rollback: the same update with only the first two entries.
+infra/runbooks/require-account.sh
+before=$(aws amplify get-domain-association --region "$AWS_REGION" --app-id "$APP_ID" --domain-name phishai.co --output json)
+printf '%s' "$before" | jq -c '.domainAssociation.subDomains | map(.subDomainSetting)'
+# Expect exactly [{"branchName":"main"},{"branchName":"main","prefix":"www"}] (the apex has no prefix).
+was=$(printf '%s' "$before" | jq -S '.domainAssociation | {status: .domainStatus, verified: [.subDomains[] | {prefix: (.subDomainSetting.prefix // ""), verified}]}')
+# The update replaces the whole list, so it repeats both existing entries unchanged.
+aws amplify update-domain-association --region "$AWS_REGION" --app-id "$APP_ID" --domain-name phishai.co \
+  --sub-domain-settings '[{"prefix":"","branchName":"main"},{"prefix":"www","branchName":"main"},{"prefix":"dev","branchName":"dev"}]' \
+  --query domainAssociation.domainStatus --output text
+# Once the association has settled (status AVAILABLE), the apex and www must be as before:
+after=$(aws amplify get-domain-association --region "$AWS_REGION" --app-id "$APP_ID" --domain-name phishai.co --output json)
+now=$(printf '%s' "$after" | jq -S '.domainAssociation | {status: .domainStatus, verified: [.subDomains[] | select((.subDomainSetting.prefix // "") != "dev") | {prefix: (.subDomainSetting.prefix // ""), verified}]}')
+if [ "$was" != "$now" ]; then
+  printf 'DOMAIN CHANGED: roll back now (the same update with only the first two entries).\nbefore: %s\nafter: %s\n' "$was" "$now" >&2
+  exit 1
+fi
+codes=$(curl -sS -o /dev/null -w '%{http_code} ' https://phishai.co/ https://www.phishai.co/ https://dev.phishai.co/)
+echo "$codes"
+if [ "$codes" != "200 200 401 " ]; then echo "expected 200 200 401 (basic auth)" >&2; exit 1; fi
+)
 ```
+
+Amplify creates the dev record in the zone itself. Rollback: the same
+update with only the first two entries.
 
 ### Rollback
 
@@ -1088,35 +1403,43 @@ backend, set `prevent_destroy = false` on the branch and the deletion
 protections (see [Destroy](#destroy)) on a branch and
 `terraform destroy -var-file=environments/dev.tfvars`.
 
-If a production check ever differs (`dev-first-apply`,
+If a production check ever fails (`dev-first-apply`,
 `verify-prod-after-first-build` or `verify-prod-unchanged` prints
 PRODUCTION CHANGED), restore production first, from the baseline taken
-before anything changed, then find out why:
+before anything changed, then find out why.
+[`runbooks/prod-rollback.sh`](runbooks/prod-rollback.sh) does it and
+proves it:
+
+1. deletes the Amplify branch `dev`, so no dev build can reach anything
+   (its AWS resources stay; nothing recreates the branch until the owner
+   applies dev again);
+2. restores the app's custom headers and rewrite rules from the baseline
+   when they differ, and stops if any other app setting differs (restore
+   those by hand from `~/phishai-baseline/app.json`);
+3. redeploys the commit production served at the baseline, main's last
+   **succeeded** job (`main-served-job.json`), not its latest job, which may
+   have failed; a `RELEASE` job builds main's head, so this runs only while
+   main's head is still that commit, and otherwise the script stops and
+   names the job to redeploy from the console (main, the job, Redeploy this
+   version);
+4. waits for that build, snapshots production again and checks the app's
+   settings, the domain association and the apex's and `www`'s status,
+   headers and content equal the baseline (main's job files and counters
+   change with the new job).
+
+No call prints a response that holds credentials (`delete-branch` and
+`update-app` answer with the branch's or the app's basic auth credentials;
+the script selects one field with `--query`).
 
 ```sh
+( set -euo pipefail
+trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: rollback" >&2; fi' EXIT
+. "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
-# 1. Stop dev's builds reaching anything: delete the dev branch (its
-#    resources stay; the stack recreates nothing until the owner applies).
-aws amplify delete-branch --app-id "$APP_ID" --branch-name dev
-# 2. Reset the app level custom headers to the baseline (the live baseline is "").
-aws amplify update-app --app-id "$APP_ID" --custom-headers "$(jq -r '.customHeaders // ""' ~/phishai-baseline/app.json)"
-# (If the API refuses an empty value, clear them in the console: Hosting, Custom headers.)
-# Any other app.json field that differs is restored the same way from the
-# baseline, for example the rewrite rule:
-#   aws amplify update-app --app-id "$APP_ID" --custom-rules "$(jq -c '.customRules' ~/phishai-baseline/app.json)"
-# 3. Redeploy main's baseline commit. A RELEASE job builds main's head, so
-#    use it only while main's head is still that commit; otherwise redeploy
-#    the baseline job from the console (main, the job, Redeploy this version).
-[ "$(gh api "repos/$REPO/commits/main" --jq .sha)" = "$(jq -r .commitId ~/phishai-baseline/main-last-job.json)" ] \
-  && aws amplify start-job --app-id "$APP_ID" --branch-name main --job-type RELEASE --job-reason "rollback to the baseline" \
-  || echo "main has moved on: redeploy job $(jq -r .jobId ~/phishai-baseline/main-last-job.json) from the console"
-# 4. Prove it: once main's job has succeeded, production equals the baseline again.
-infra/runbooks/prod-snapshot.sh ~/phishai-after-rollback
-diff -r ~/phishai-baseline ~/phishai-after-rollback
+infra/runbooks/require-account.sh
+infra/runbooks/prod-rollback.sh ~/phishai-baseline ~/phishai-after-rollback
+)
 ```
-
-The only expected difference after a rollback is `main-last-job.json` (a
-new job of the same commit) and, in `main.json`, the job counters.
 
 ## Checks
 

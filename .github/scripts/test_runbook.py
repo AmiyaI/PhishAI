@@ -1,18 +1,25 @@
-"""The first deploy runbook runs as written, in a safe order, and never prints a secret.
+"""The first deploy runbook runs as written, stops on any failure, and never prints a secret.
 
-infra/runbooks/dev-first-deploy.yml is pasted step by step into one shell by
-the owner. test_environments.py keeps it equal to the README; these tests
-check what pasting it does:
+infra/runbooks/dev-first-deploy.yml is pasted step by step into an
+interactive bash (macOS's /bin/bash 3.2 included) by the owner.
+test_environments.py keeps it equal to the README; these tests check what
+pasting it does:
 
-- every step starts at the repository root and every directory it enters,
-  and every file it names relative to one, exists in the tree (the `cd`s are
-  executed against the real checkout);
-- nothing can deploy before the owner's first apply and the role pin, and
-  the repository is protected before anything is armed;
-- production is compared with its baseline right after the first build;
-- no step echoes or logs a secret valued variable;
-- the two helper scripts merge the pin file and snapshot production as the
-  runbook relies on (with stubbed aws and curl).
+- every step is one subshell under set -euo pipefail that loads runbook.env,
+  goes to the repository root and checks the AWS account first, and no line
+  uses a pattern that lets a failure pass unseen;
+- every directory and file a step names exists in the tree (the `cd`s are
+  executed against the real checkout, from outside it);
+- every AWS CLI call names the Region, and no `!` can trigger history
+  expansion;
+- nothing can deploy before the owner's first apply and the role pin, the
+  repository is protected before anything is armed, and production is
+  compared with its baseline right after the first build;
+- no step, helper script or README command prints a secret or a response
+  that holds one;
+- the helper scripts (pin merge, production snapshot and rollback, account
+  check, S3 existence check, run lookup) behave as the runbook relies on,
+  with stubbed aws, gh and curl.
 Run: pytest .github/scripts
 """
 
@@ -23,6 +30,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 from collections.abc import Iterator
@@ -36,9 +44,22 @@ RUNBOOK = yaml.safe_load((REPO_ROOT / "infra" / "runbooks" / "dev-first-deploy.y
 STEPS = RUNBOOK["steps"]
 IDS = [s["id"] for s in STEPS]
 RUN = {s["id"]: s["run"] for s in STEPS}
+RUNBOOKS = REPO_ROOT / "infra" / "runbooks"
 MERGE = REPO_ROOT / "infra" / "bootstrap" / "scripts" / "merge-stack-resources.sh"
-SNAPSHOT = REPO_ROOT / "infra" / "runbooks" / "prod-snapshot.sh"
+SNAPSHOT = RUNBOOKS / "prod-snapshot.sh"
+ROLLBACK = RUNBOOKS / "prod-rollback.sh"
+REQUIRE_ACCOUNT = RUNBOOKS / "require-account.sh"
+S3_EXISTS = RUNBOOKS / "s3-object-exists.sh"
+WAIT_FOR_RUN = RUNBOOKS / "wait-for-run.sh"
+SCRIPTS = [MERGE, SNAPSHOT, ROLLBACK, REQUIRE_ACCOUNT, S3_EXISTS, WAIT_FOR_RUN]
+README_SH = re.findall(r"(?ms)^ *```sh\n(.*?)^ *```", (REPO_ROOT / "infra" / "README.md").read_text())
+# macOS's own bash (3.2) where it exists, as the operator may run it.
+BASH = "/bin/bash" if Path("/bin/bash").exists() else "bash"
+
+STRICT = "( set -euo pipefail"
+LOAD = '. "$HOME/.config/phishai/runbook.env"'
 START = 'cd "$PHISHAI_REPO"'
+ACCOUNT = "infra/runbooks/require-account.sh"
 SUBSHELL_CD = re.compile(r"\(cd ([^ &)]+) &&")
 CHDIR = re.compile(r"-chdir=(\S+)")
 
@@ -49,45 +70,275 @@ def _needs(*tools: str) -> None:
             pytest.skip(f"{tool} is not installed")
 
 
+def _trap(step_id: str) -> str:
+    return f"""trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: {step_id}" >&2; fi' EXIT"""
+
+
+def _head(step_id: str) -> list[str]:
+    if step_id == IDS[0]:
+        return ["set +H", STRICT, _trap(step_id)]
+    return [STRICT, _trap(step_id), LOAD, START, ACCOUNT]
+
+
+LAST = ")"
+
+
+def _body(step_id: str, script: str) -> list[tuple[int, str]]:
+    """The step's own commands (after its fixed head, before its last line), heredoc text and comments left out."""
+    lines = script.splitlines()
+    head = 3 if step_id == IDS[0] else 5
+    body = []
+    heredoc = None
+    for number, line in enumerate(lines[head:-1], start=head + 1):
+        if heredoc is not None:
+            if line.strip() == heredoc:
+                heredoc = None
+            continue
+        match = re.search(r"<<'?(\w+)'?\s*$", line)
+        if match:
+            heredoc = match.group(1)
+        if line.strip().startswith("#"):
+            continue
+        body.append((number, line))
+    return body
+
+
+def _outside_single_quotes(line: str) -> str:
+    """The line with every single quoted part replaced by ''; what bash expands."""
+    out, quote = [], None
+    for char in line:
+        if quote == "'":
+            if char == "'":
+                quote = None
+                out.append("''")
+            continue
+        if char == "'" and quote is None:
+            quote = "'"
+            continue
+        if char == '"':
+            quote = None if quote == '"' else '"'
+        out.append(char)
+    return "".join(out)
+
+
+def _unquoted(line: str) -> str:
+    """The line with every quoted part (single or double) replaced by ''; its shell operators only."""
+    out, quote = [], None
+    for char in line:
+        if quote:
+            if char == quote:
+                quote = None
+                out.append("''")
+            continue
+        if char in "'\"":
+            quote = char
+            continue
+        out.append(char)
+    return "".join(out)
+
+
+def _logical_lines(script: str) -> list[str]:
+    return script.replace("\\\n", " ").splitlines()
+
+
+# -- Strict mode and failure handling --------------------------------------
+
+
+@pytest.mark.parametrize("step_id", IDS)
+def test_every_step_is_one_strict_subshell_that_checks_the_account_first(step_id: str) -> None:
+    # Never `( ... ) || ...`: bash ignores set -e inside a command whose
+    # status is tested, so every failure inside the subshell would pass.
+    lines = RUN[step_id].splitlines()
+    assert lines[: len(_head(step_id))] == _head(step_id)
+    assert lines[-1] == LAST
+    assert sum(1 for line in lines if line.startswith("trap ")) == 1 or step_id == "verify-tokens", "one EXIT trap reports the failure"
+    for line in lines[len(_head(step_id)) :]:
+        if line.lstrip().startswith("trap "):
+            assert f"STEP FAILED: {step_id}" in line and 'exit "$rc"' in line, "a later trap must keep reporting the failure"
+
+
+def _failure_problems(step_id: str, script: str) -> list[str]:
+    found = []
+    for number, line in _body(step_id, script):
+        where = f"{step_id} line {number}: {line.strip()}"
+        code = _outside_single_quotes(line)
+        operators = _unquoted(line)
+        condition = re.match(r"(if|elif|while|until)\b", operators.strip()) is not None
+        substitutions = len(re.findall(r"\$\((?!\()", code))
+        if substitutions and not (substitutions == 1 and re.fullmatch(r'\s*[A-Za-z_][A-Za-z0-9_]*="?\$\(.*\)"?\s*', code)):
+            found.append(f"{where}: a command substitution outside a plain assignment hides its failure")
+        if "`" in code:
+            found.append(f"{where}: backticks")
+        if "<(" in code:
+            found.append(f"{where}: process substitution hides its failure")
+        if re.search(r"\|\|\s*(true|:)\b", code):
+            found.append(f"{where}: || true swallows a failure")
+        if "||" in operators and not condition and not re.search(r"\|\|\s*\{.*\bexit 1\b", operators):
+            found.append(f"{where}: || outside a condition or an explicit failure")
+        if "&&" in operators and not condition and not re.search(r"^\s*\(cd [^ &)]+ &&", operators):
+            found.append(f"{where}: && outside a condition or a cd subshell")
+        for match in re.finditer(r";(?!;)", operators):
+            follows = operators[match.end() :].lstrip()
+            if not re.match(r"(then|do|done|fi|else|elif|exit|esac|\}|false\b|;)", follows) and operators[match.start() - 1] != ";":
+                found.append(f"{where}: ; between commands")
+                break
+        if re.search(r"\bgrep\b[^|]*\s-[a-zA-Z]*q", code):
+            found.append(f"{where}: grep -q can end a pipeline early (SIGPIPE under pipefail)")
+    return found
+
+
+def test_the_original_failure_swallowing_is_caught() -> None:
+    old = "\n".join(
+        [
+            *_head("x"),
+            "infra/runbooks/prod-snapshot.sh ~/phishai-after",
+            'diff -r ~/phishai-baseline ~/phishai-after && echo "production unchanged" || echo "PRODUCTION CHANGED"',
+            'curl -sS https://x | grep -ic origin || true',
+            'POOL=$(terraform output -raw a); CLIENT=$(terraform output -raw b)',
+            'read -r A B < <(python -c x)',
+            'export TF_VAR_x=$(cat f)',
+            LAST,
+        ]
+    )
+    found = _failure_problems("x", old)
+    for expected in ("|| outside", "|| true", "; between", "process substitution", "command substitution outside"):
+        assert any(expected in p for p in found), (expected, found)
+
+
+@pytest.mark.parametrize("step_id", IDS)
+def test_no_step_lets_a_failure_pass_unseen(step_id: str) -> None:
+    assert _failure_problems(step_id, RUN[step_id]) == []
+
+
+@pytest.mark.parametrize("step_id", IDS)
+def test_every_step_is_valid_bash(step_id: str) -> None:
+    result = subprocess.run([BASH, "-n"], input=RUN[step_id], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_failed_command_fails_the_step_loudly() -> None:
+    # The step shape itself: a failure inside a pipeline or a substitution
+    # stops the step and reports it, without killing the operator's shell.
+    script = "\n".join([STRICT, _trap("probe"), "x=$(false | cat)", "echo reached", LAST]) + '\necho "shell-alive $?"\n'
+    result = subprocess.run([BASH, "-c", script], capture_output=True, text=True)
+    assert "reached" not in result.stdout
+    assert "STEP FAILED: probe" in result.stderr and "shell-alive 1" in result.stdout
+
+
+def test_the_wrapper_this_replaced_would_have_let_the_failure_pass() -> None:
+    # Why no step is `( ... ) || { ...; }`: set -e is off inside it.
+    script = "\n".join([STRICT, "x=$(false | cat)", "echo reached", ') || { echo "STEP FAILED" >&2; false; }'])
+    result = subprocess.run([BASH, "-c", script], capture_output=True, text=True)
+    assert "reached" in result.stdout
+
+
+# -- History expansion -----------------------------------------------------
+
+
+def _history_problems(name: str, script: str) -> list[str]:
+    found = []
+    for number, line in enumerate(script.splitlines(), start=1):
+        code = _outside_single_quotes(line)
+        for match in re.finditer(r"!", code):
+            follows = code[match.end() : match.end() + 1]
+            if follows not in ("", " ", "\t", "="):
+                found.append(f"{name} line {number}: ! can trigger history expansion: {line.strip()}")
+    return found
+
+
+def test_the_original_history_expansion_is_caught() -> None:
+    assert _history_problems("x", 'TEST_PW="Aa1!$(openssl rand -hex 12)"') != []
+    assert _history_problems("x", "TEST_PW='Aa1!'\"$random\"") == []
+    assert _history_problems("x", 'if ! printf x; then') == []
+
+
+@pytest.mark.parametrize("step_id", IDS)
+def test_no_step_can_trigger_history_expansion(step_id: str) -> None:
+    assert _history_problems(step_id, RUN[step_id]) == []
+
+
+# -- Region and account -----------------------------------------------------
+
+GLOBAL_SERVICES = {"iam"}
+
+
+def _region_problems(name: str, script: str) -> list[str]:
+    found = []
+    for line in _logical_lines(script):
+        if line.strip().startswith("#"):
+            continue
+        for match in re.finditer(r"(?:^|[\s(|'\"$;&])aws\s+([a-z0-9-]+)\b", line):
+            service = match.group(1)
+            command = re.split(r"\||&&|;", line[match.end() :])[0]
+            if service not in GLOBAL_SERVICES and "--region" not in command:
+                found.append(f"{name}: aws {service} without --region: {line.strip()}")
+    return found
+
+
+def test_the_original_unspecified_region_is_caught() -> None:
+    assert _region_problems("x", 'APP_ID=$(aws amplify list-apps --query "apps[].appId" --output text)') != []
+    assert _region_problems("x", "aws iam list-open-id-connect-providers --output json") == []
+
+
+@pytest.mark.parametrize("step_id", IDS)
+def test_every_aws_call_of_a_step_names_the_region(step_id: str) -> None:
+    assert _region_problems(step_id, RUN[step_id]) == []
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.name)
+def test_every_aws_call_of_a_helper_script_names_the_region(script: Path) -> None:
+    text = script.read_text()
+    # The snapshot's amplify() wrapper adds the Region to every call it makes.
+    if script == SNAPSHOT:
+        assert 'aws amplify "$@" --region "$AWS_REGION"' in text
+        text = text.replace('aws amplify "$@" --region "$AWS_REGION"', "")
+    assert _region_problems(script.name, text) == []
+
+
+@pytest.mark.parametrize("index", range(len(README_SH)))
+def test_every_aws_call_in_the_readme_names_the_region(index: int) -> None:
+    assert _region_problems(f"README block {index}", README_SH[index]) == []
+
+
+def test_the_region_and_account_come_from_the_operator_and_environments_json() -> None:
+    prerequisites = RUN["prerequisites"]
+    assert "region=$(jq -r .region infra/environments.json)" in prerequisites
+    assert 'export AWS_PROFILE="$profile" AWS_REGION="$region" AWS_DEFAULT_REGION="$region"' in prerequisites
+    assert prerequisites.index('if [ "$account" != "$expected" ]') < prerequisites.index("git fetch origin")
+    for name in ("AWS_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION", "EXPECTED_ACCOUNT_ID"):
+        assert name in prerequisites.split("runbook.env")[0], name
+
+
 # -- Working directories -------------------------------------------------
 
 
 def _directory_problems(step_id: str, script: str) -> list[str]:
-    """Every way a step can depend on, or leave, a working directory."""
-    lines = script.splitlines()
     found = []
-    if step_id != IDS[0] and (not lines or lines[0] != START):
-        found.append(f"{step_id}: does not start with {START}")
-    for number, line in enumerate(lines, start=1):
-        if line.strip() == START:
-            continue
+    for number, line in _body(step_id, script):
         code = line.split(" #", 1)[0]
+        if step_id == IDS[0] and line.strip() == 'cd "$repo_root"':
+            continue
         for match in re.finditer(r"(?<![\w./-])cd(?=\s)", code):
-            # Allowed only as the first command of a one line subshell.
-            if SUBSHELL_CD.match(code, match.start() - 1) and code[match.start() - 1] == "(":
+            if match.start() > 0 and code[match.start() - 1] == "(" and SUBSHELL_CD.match(code, match.start() - 1):
                 continue
             found.append(f"{step_id} line {number}: cd outside a ( ... ) subshell: {line.strip()}")
     return found
 
 
 def test_the_original_directory_bug_is_caught() -> None:
-    old_dev_first_apply = "(cd backend && ./scripts/build_lambda.sh)\ncd infra\nterraform apply dev.tfplan\ncd ../..\n"
+    old_dev_first_apply = "\n".join([*_head("dev-first-apply"), "(cd backend && ./scripts/build_lambda.sh)", "cd infra", "terraform apply dev.tfplan", "cd ../..", LAST])
     found = _directory_problems("dev-first-apply", old_dev_first_apply)
     assert any("cd infra" in p for p in found) and any("cd ../.." in p for p in found)
 
 
 @pytest.mark.parametrize("step_id", IDS)
-def test_every_step_starts_at_the_repository_root_and_never_changes_it(step_id: str) -> None:
+def test_no_step_changes_directory_but_in_a_subshell(step_id: str) -> None:
     assert _directory_problems(step_id, RUN[step_id]) == []
-
-
-def test_the_first_step_names_the_repository_root() -> None:
-    assert 'export PHISHAI_REPO="$(git rev-parse --show-toplevel)"' in RUN[IDS[0]]
 
 
 def _resolution_script(script: str) -> Iterator[str]:
     """Shell that enters every directory the step enters, and tests every file it names relative to one."""
-    for line in script.splitlines():
+    for line in _logical_lines(script):
         if line.strip() == START:
             yield 'cd "$PHISHAI_REPO" || exit 1'
         for directory in SUBSHELL_CD.findall(line):
@@ -96,17 +347,19 @@ def _resolution_script(script: str) -> Iterator[str]:
             yield f'[ -d "$PHISHAI_REPO/{directory}" ] || {{ echo "missing directory {directory}"; exit 1; }}'
             for flag, value in re.findall(r"-(backend-config|var-file)=([^\s\"=]+)(?=\s|$)", line):
                 yield f'[ -f "$PHISHAI_REPO/{directory}/{value}" ] || {{ echo "missing {flag} {directory}/{value}"; exit 1; }}'
-        for program in re.findall(r"(?:^|[|;&]\s*)((?:infra|backend)/[\w./-]+\.sh)\b", line.strip()):
+        for program in re.findall(r"(?:^|[|;&]\s*|=\$\()((?:infra|backend)/[\w./-]+\.sh)\b", line.strip()):
             yield f'[ -x "$PHISHAI_REPO/{program}" ] || {{ echo "missing script {program}"; exit 1; }}'
         for target in re.findall(r"> (infra/[\w./-]+)", line):
             yield f'[ -d "$PHISHAI_REPO/$(dirname {target})" ] || {{ echo "missing directory for {target}"; exit 1; }}'
+        for target in re.findall(r"^\s*([a-z_]+_file)=(infra/[\w./-]+)$", line):
+            yield f'[ -d "$PHISHAI_REPO/$(dirname {target[1]})" ] || {{ echo "missing directory for {target[1]}"; exit 1; }}'
 
 
 @pytest.mark.parametrize("step_id", IDS)
 def test_every_directory_and_relative_file_a_step_names_exists(step_id: str) -> None:
     script = "\n".join(_resolution_script(RUN[step_id]))
     result = subprocess.run(
-        ["bash", "-c", script],
+        [BASH, "-c", script],
         cwd=tempfile.gettempdir(),  # anywhere but the repository: each step must get there itself
         env={"PATH": os.environ["PATH"], "PHISHAI_REPO": str(REPO_ROOT)},
         capture_output=True,
@@ -117,8 +370,13 @@ def test_every_directory_and_relative_file_a_step_names_exists(step_id: str) -> 
 
 def test_the_resolution_check_catches_a_wrong_path() -> None:
     script = "\n".join(_resolution_script(f"{START}\n(cd infra/no-such-dir && true)\nterraform -chdir=infra plan -var-file=environments/nope.tfvars"))
-    result = subprocess.run(["bash", "-c", script], env={"PATH": os.environ["PATH"], "PHISHAI_REPO": str(REPO_ROOT)}, capture_output=True, text=True)
+    result = subprocess.run([BASH, "-c", script], env={"PATH": os.environ["PATH"], "PHISHAI_REPO": str(REPO_ROOT)}, capture_output=True, text=True)
     assert result.returncode != 0
+
+
+def test_the_first_step_records_the_repository_root() -> None:
+    assert "repo_root=$(git rev-parse --show-toplevel)" in RUN[IDS[0]]
+    assert "printf 'export %s=%q\\n' PHISHAI_REPO \"$repo_root\"" in RUN[IDS[0]]
 
 
 # -- Order -----------------------------------------------------------------
@@ -130,9 +388,15 @@ def test_the_repository_is_protected_before_any_role_exists() -> None:
     assert IDS.index("github-environment-development") < first_role
 
 
+def test_the_oidc_provider_is_decided_before_bootstrap_s_first_apply() -> None:
+    assert IDS.index("github-oidc-provider") < IDS.index("bootstrap-apply")
+    script = RUN["github-oidc-provider"]
+    assert "aws iam list-open-id-connect-providers" in script
+    assert "infra/bootstrap/github-oidc-provider.auto.tfvars.json" in script
+    assert 'if [ -f "$choice_file" ]; then' in script, "decided once, never re-guessed"
+
+
 def test_nothing_can_deploy_before_the_first_apply_and_the_pin() -> None:
-    # The role variables are what let a push run the deploy; they are set
-    # last, after the owner's first apply and the pin.
     assert IDS.index("dev-first-apply") < IDS.index("bootstrap-pin-dev") < IDS.index("github-variables") < IDS.index("first-dev-build")
     armed = IDS.index("github-variables")
     for step_id in IDS[:armed]:
@@ -147,15 +411,21 @@ def test_the_trust_is_checked_against_real_claims_before_anything_relies_on_it()
 def test_production_is_checked_right_after_the_first_build() -> None:
     assert IDS.index("verify-prod-after-first-build") == IDS.index("first-dev-build") + 1
     for step_id in ("dev-first-apply", "verify-prod-after-first-build", "verify-prod-unchanged"):
-        assert "infra/runbooks/prod-snapshot.sh ~/phishai-after" in RUN[step_id], step_id
-        assert re.search(r"diff -r ~/phishai-baseline ~/phishai-after\S*", RUN[step_id]), step_id
-        assert "PRODUCTION CHANGED" in RUN[step_id], step_id
+        script = RUN[step_id]
+        snapshot = re.search(r"(?m)^infra/runbooks/prod-snapshot.sh (~/phishai-after\S*)$", script)
+        assert snapshot, step_id
+        # The diff compares the snapshot this step just took, and the step
+        # cannot reach it unless the snapshot succeeded (strict mode).
+        assert f"if diff -r ~/phishai-baseline {snapshot.group(1)}; then" in script, step_id
+        assert script.index(snapshot.group(0)) < script.index("if diff -r"), step_id
+        assert "PRODUCTION CHANGED" in script and "exit 1" in script.split("PRODUCTION CHANGED")[1], step_id
 
 
 def test_the_baseline_is_taken_once_and_never_overwritten() -> None:
-    script = RUN["baseline-prod"]
-    assert "infra/runbooks/prod-snapshot.sh ~/phishai-baseline" in script
-    assert "[ -e ~/phishai-baseline ]" in script
+    assert "infra/runbooks/prod-snapshot.sh --once ~/phishai-baseline" in RUN["baseline-prod"]
+    for step_id, script in RUN.items():
+        if step_id != "baseline-prod":
+            assert not re.search(r"prod-snapshot.sh[^\n]*~/phishai-baseline", script), step_id
 
 
 def test_the_branch_protection_step_protects_dev_and_main() -> None:
@@ -174,47 +444,67 @@ def test_the_pin_merges_and_never_overwrites() -> None:
     assert "> infra/bootstrap/stack-resources.auto.tfvars.json" not in script and "jq -n" not in script
 
 
-def test_the_dispatched_build_is_the_one_watched() -> None:
-    script = RUN["first-dev-build"]
-    assert "--event workflow_dispatch" in script and "createdAt" in script
+def test_the_dispatched_run_is_the_one_watched() -> None:
+    for step_id, workflow in (("first-dev-build", "deploy.yml"), ("oidc-claims", "oidc-claims.yml")):
+        script = RUN[step_id]
+        assert f'run=$(infra/runbooks/wait-for-run.sh {workflow} "$since")' in script, step_id
+        assert script.index("since=$(date -u") < script.index(f"gh workflow run {workflow}"), step_id
+
+
+def test_every_verify_step_checks_its_result() -> None:
+    for step_id in IDS:
+        if step_id.startswith("verify-"):
+            assert "exit 1" in RUN[step_id], f"{step_id} prints a result without failing on a wrong one"
 
 
 # -- Secrets ---------------------------------------------------------------
 
-SECRET_VARIABLES = ("TF_VAR_alert_email", "TF_VAR_site_basic_auth_password", "TEST_PW", "ID_TOKEN", "ACCESS_TOKEN")
+SECRET_VARIABLES = ("TF_VAR_alert_email", "TF_VAR_site_basic_auth_password", "PREVIEW_PW", "TEST_PW", "ID_TOKEN", "ACCESS_TOKEN", "TOKENS", "email")
+SECRET_FILES = ("PREVIEW_PASSWORD_FILE", "ALERT_EMAIL_FILE")
+# Responses that carry a branch's or an app's basic auth credentials, or its
+# environment variables.
+SECRET_BEARING = re.compile(r"\baws amplify (get-app|update-app|create-app|delete-app|get-branch|update-branch|create-branch|delete-branch|list-branches|list-apps)\b")
 
 
-def _secret_problems(step_id: str, script: str) -> list[str]:
+def _secret_problems(name: str, script: str) -> list[str]:
     found = []
-    for number, line in enumerate(script.splitlines(), start=1):
-        where = f"{step_id} line {number}: {line.strip()}"
-        code = line.split(" #", 1)[0]
+    for number, line in enumerate(_logical_lines(script), start=1):
+        if line.strip().startswith("#"):
+            continue
+        where = f"{name} line {number}: {line.strip()}"
+        code = _outside_single_quotes(line.split(" #", 1)[0])
         if re.search(r"\bset\s+-[a-z]*x|set -o xtrace|\bprintenv\b|\benv\s*$|\bdeclare -p\b|\bexport -p\b|\btee\b", code):
             found.append(f"{where}: can print secrets")
-        named = [v for v in SECRET_VARIABLES if re.search(rf"\$\{{?{v}\b", code)]
         for command in re.split(r"\|\|?|&&|;", code):
-            if re.search(r"^\s*(echo|printf)\b", command) and named and any(re.search(rf"\$\{{?{v}\b", command) for v in named):
-                # Only straight into gh secret set (stdin, never displayed).
-                if not re.search(r"\|\s*gh secret set\b", code):
+            if re.search(r"^\s*(echo|printf)\b", command) and any(re.search(rf"\$\{{?{v}\b", command) for v in SECRET_VARIABLES):
+                # Only into gh secret set or curl -K - (stdin), or into a file.
+                if not re.search(r"\|\s*(gh secret set|curl -K -)", code) and not re.search(r"\s>\s*\"\$", command):
                     found.append(f"{where}: prints a secret valued variable")
-        if re.search(r'cat "\$PREVIEW_PASSWORD_FILE"', code) and not re.search(r'\$\(cat "\$PREVIEW_PASSWORD_FILE"\)', code):
-            found.append(f"{where}: prints the preview password file")
-        # A generated secret is captured ($(...)) or written to its file, never printed.
+        for file in SECRET_FILES:
+            if re.search(rf'\bcat "\${file}"', code) and not re.search(rf'=\$\(cat "\${file}"\)', code):
+                found.append(f"{where}: prints {file}")
         if "openssl rand" in code and "$(openssl rand" not in code and not re.search(r'openssl rand.*> "\$PREVIEW_PASSWORD_FILE"', code):
             found.append(f"{where}: a generated secret that is printed instead of captured")
+        for match in SECRET_BEARING.finditer(line):
+            rest = line[match.end() :]
+            if "--query" not in rest and "> /dev/null" not in rest and not re.search(r"\|\s*jq[^|]*del\(\.(app|branch)\b|del\(\.basicAuthCredentials", rest) and "$@" not in rest:
+                found.append(f"{where}: prints a response that holds credentials")
+        if re.search(r"\bterraform(\s+-chdir=\S+)?\s+output\b(?!\s+-(raw|json)\s+[a-z_]+)", code):
+            found.append(f"{where}: terraform output without an output name prints every output")
+        if re.search(r"\bterraform\b.*\bshow -json\b", code) and not re.match(r"\s*[A-Za-z_]+=\$\(", code) and "| jq" not in code:
+            found.append(f"{where}: terraform show -json prints sensitive values")
     return found
 
 
-def test_the_original_password_echo_is_caught() -> None:
+def test_the_original_secret_leaks_are_caught() -> None:
     old = (
         "export TF_VAR_site_basic_auth_password=$(openssl rand -base64 30 | tr -d '/+=\\n' | cut -c1-24)\n"
         'echo "Store this preview password in your password manager: $TF_VAR_site_basic_auth_password"\n'
+        'aws amplify delete-branch --app-id "$APP_ID" --branch-name dev\n'
     )
-    found = _secret_problems("github-secrets", old)
-    assert found == [
-        "github-secrets line 2: echo \"Store this preview password in your password manager: $TF_VAR_site_basic_auth_password\": "
-        "prints a secret valued variable"
-    ]
+    found = _secret_problems("old", old)
+    assert any("prints a secret valued variable" in p for p in found)
+    assert any("holds credentials" in p for p in found)
     assert _secret_problems("x", "openssl rand -base64 30\n") != []
 
 
@@ -223,19 +513,35 @@ def test_no_step_echoes_or_logs_a_secret(step_id: str) -> None:
     assert _secret_problems(step_id, RUN[step_id]) == []
 
 
-def test_secrets_reach_gh_through_stdin_only() -> None:
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.name)
+def test_no_helper_script_prints_a_secret(script: Path) -> None:
+    assert _secret_problems(script.name, script.read_text()) == []
+
+
+@pytest.mark.parametrize("index", range(len(README_SH)))
+def test_no_readme_command_prints_a_secret(index: int) -> None:
+    assert _secret_problems(f"README block {index}", README_SH[index]) == []
+
+
+def test_secrets_reach_gh_and_curl_through_stdin_only() -> None:
     for step_id, script in RUN.items():
         for line in script.splitlines():
             if "gh secret set" in line:
                 assert "--body" not in line and " -b " not in line, f"{step_id}: {line}"
-                assert re.search(r'\|\s*gh secret set|gh secret set .*< "\$PREVIEW_PASSWORD_FILE"', line), f"{step_id}: {line}"
+                assert re.search(r'gh secret set \S+ --repo "\$REPO" < "\$(PREVIEW_PASSWORD_FILE|ALERT_EMAIL_FILE)"', line), f"{step_id}: {line}"
+            if re.search(r"\bcurl\b", line) and re.search(r"\$\{?(PREVIEW_PW|ID_TOKEN|ACCESS_TOKEN)\b", line):
+                assert "| curl -K -" in line, f"{step_id}: a secret on curl's command line: {line}"
 
 
-def test_the_preview_password_is_kept_private_and_reused() -> None:
-    script = RUN["github-secrets"]
-    assert 'export PREVIEW_PASSWORD_FILE="$HOME/.config/phishai/dev-preview-password"' in RUN[IDS[0]]
-    assert "umask 077" in script and 'chmod 600 "$PREVIEW_PASSWORD_FILE"' in script
-    assert '[ -s "$PREVIEW_PASSWORD_FILE" ] ||' in script
+def test_the_secret_files_are_private_and_reused() -> None:
+    prerequisites = RUN[IDS[0]]
+    assert "umask 077" in prerequisites and 'chmod 700 "$config"' in prerequisites
+    assert "read -rsp 'Alert email (not echoed): ' email" in prerequisites
+    secrets = RUN["github-secrets"]
+    assert "umask 077" in secrets and 'chmod 600 "$PREVIEW_PASSWORD_FILE"' in secrets
+    assert 'if [ ! -s "$PREVIEW_PASSWORD_FILE" ]; then' in secrets
+    env_lines = [line for line in prerequisites.splitlines() if "printf 'export" in line]
+    assert env_lines and not any(re.search(rf"\${v}\b", line) for line in env_lines for v in ("email", "PREVIEW_PW")), "runbook.env holds no secret"
 
 
 # -- merge-stack-resources.sh --------------------------------------------
@@ -315,11 +621,18 @@ def test_a_file_that_is_not_a_pin_file_is_never_overwritten(pin_file: Path) -> N
     assert pin_file.read_text() == '{"stack_resources": ["not", "a", "map"]}'
 
 
-# -- prod-snapshot.sh -------------------------------------------------------
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.name)
+def test_the_helper_scripts_are_strict_valid_bash(script: Path) -> None:
+    assert os.access(script, os.X_OK)
+    assert "set -euo pipefail" in script.read_text()
+    assert subprocess.run([BASH, "-n", str(script)], capture_output=True).returncode == 0
+
+
+# -- Stubs -------------------------------------------------------------------
 
 # Amplify returns basic auth credentials as base64("user:password"); built
 # here, not written out, so the fixture is never mistaken for a real one.
-CREDENTIALS = base64.b64encode(b"preview:" + b"fixture-password-0" * 2).decode()
+FIXTURE_LOGIN = base64.b64encode(b"preview:" + b"fixture-password-0" * 2).decode()
 
 APP = {
     "appId": "d0example0app",
@@ -328,72 +641,174 @@ APP = {
     "customHeaders": "",
     "environmentVariables": {},
     "enableBasicAuth": False,
-    "basicAuthCredentials": CREDENTIALS,
-    "autoBranchCreationConfig": {"basicAuthCredentials": CREDENTIALS, "stage": "NONE"},
+    "basicAuthCredentials": FIXTURE_LOGIN,
+    "autoBranchCreationConfig": {"basicAuthCredentials": FIXTURE_LOGIN, "stage": "NONE"},
+    "productionBranch": {"branchName": "main", "lastDeployTime": "2026-01-01T00:00:00Z", "status": "SUCCEED"},
     "updateTime": "2026-01-01T00:00:00Z",
 }
-
-
-def _stubs(directory: Path, app: dict[str, object], headers: str, body: str) -> None:
-    responses = {
-        "get-app": {"app": app},
-        "get-branch": {"branch": {"branchName": "main", "environmentVariables": {}, "enableAutoBuild": True, "basicAuthCredentials": CREDENTIALS}},
-        "get-domain-association": {
-            "domainAssociation": {
-                "domainStatus": "AVAILABLE",
-                "certificate": {"type": "AMPLIFY_MANAGED", "certificateVerificationDNSRecord": "x"},
-                "subDomains": [{"subDomainSetting": {"branchName": "main"}, "verified": False, "dnsRecord": " CNAME d.cloudfront.net"}],
-            }
-        },
-        "list-jobs": {"jobSummaries": [{"jobId": "105", "commitId": "abc", "status": "SUCCEED", "startTime": "x"}]},
-    }
-    cases = "\n".join(f"  {name}) cat <<'EOF'\n{json.dumps(value)}\nEOF\n  ;;" for name, value in responses.items())
-    (directory / "aws").write_text(f'#!/bin/bash\ncase "$2" in\n{cases}\n  *) exit 1 ;;\nesac\n')
-    (directory / "headers").write_text(headers)
-    (directory / "body").write_text(body)
-    (directory / "curl").write_text(
-        "#!/bin/bash\n"
-        'while [ "$#" -gt 0 ]; do case "$1" in -D) cp "$(dirname "$0")/headers" "$2"; shift ;; -o) cp "$(dirname "$0")/body" "$2"; shift ;; esac; shift; done\n'
-    )
-    for tool in ("aws", "curl"):
-        (directory / tool).chmod(0o755)
-
-
+# main's latest build failed; production still serves the one before.
+JOBS = [
+    {"jobId": "106", "commitId": "f" * 40, "status": "FAILED", "startTime": "x"},
+    {"jobId": "105", "commitId": "a" * 40, "status": "SUCCEED", "startTime": "x"},
+]
 HEADERS = "HTTP/2 200 \r\nContent-Type: text/html\r\nDate: Mon, 23 Nov 2026 00:00:00 GMT\r\nX-Amz-Cf-Id: abc\r\n\r\n"
 
 
-def _snapshot(stubs: Path, out: Path) -> subprocess.CompletedProcess[str]:
-    _needs("jq", "shasum")
-    return subprocess.run(
-        [str(SNAPSHOT), str(out)],
-        env={"PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}", "APP_ID": "d0example0app", "HOME": str(stubs)},
-        capture_output=True,
-        text=True,
-    )
+class Stubs:
+    """aws, gh and curl on PATH, answering from JSON files in a state directory, and logging every call."""
+
+    def __init__(self, root: Path) -> None:
+        self.bin = root / "bin"
+        self.state = root / "state"
+        self.bin.mkdir()
+        self.state.mkdir()
+        self.set_app(APP)
+        self.set_jobs(JOBS)
+        self.set("branches.json", {"branches": [{"branchName": "main"}, {"branchName": "dev"}]})
+        self.set("head.txt", "a" * 40)
+        self.set("headers", HEADERS)
+        self.set("body", "<html>legacy</html>")
+        self.set("job-status.txt", "SUCCEED")
+        (self.bin / "aws").write_text(AWS_STUB)
+        (self.bin / "gh").write_text(GH_STUB)
+        (self.bin / "curl").write_text(CURL_STUB)
+        for tool in ("aws", "gh", "curl"):
+            (self.bin / tool).chmod(0o755)
+
+    def set(self, name: str, value: object) -> None:
+        (self.state / name).write_text(value if isinstance(value, str) else json.dumps(value))
+
+    def set_app(self, app: dict[str, object]) -> None:
+        self.set("app.json", {"app": app})
+
+    def set_jobs(self, jobs: list[dict[str, str]]) -> None:
+        self.set("jobs.json", {"jobSummaries": jobs})
+
+    def calls(self) -> list[str]:
+        log = self.state / "calls.log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def env(self, **extra: str) -> dict[str, str]:
+        return {
+            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            "STUB_STATE": str(self.state),
+            "APP_ID": "d0example0app",
+            "AWS_REGION": "us-east-1",
+            "AWS_DEFAULT_REGION": "us-east-1",
+            "REPO": "o/r",
+            "HOME": str(self.state),
+            **extra,
+        }
+
+
+# Answers like the AWS CLI, honouring nothing but the call itself; prints a
+# branch's credentials unless the caller selected a field with --query, as
+# the real delete-branch would.
+AWS_STUB = r"""#!/bin/bash
+echo "aws $*" >> "$STUB_STATE/calls.log"
+case "$*" in *--region*) ;; *) echo "stub: no --region" >&2; exit 64 ;; esac
+query=false; case "$*" in *--query*) query=true ;; esac
+case "$1 $2" in
+  "sts get-caller-identity") echo "${STUB_ACCOUNT:-111122223333}" ;;
+  "s3api head-object")
+    case "${STUB_HEAD:-found}" in
+      found) echo 1234 ;;
+      missing) echo "An error occurred (404) when calling the HeadObject operation: Not Found" >&2; exit 254 ;;
+      *) echo "An error occurred (403) when calling the HeadObject operation: Forbidden" >&2; exit 254 ;;
+    esac ;;
+  "amplify get-app") [ -n "${STUB_AMPLIFY_DOWN:-}" ] && exit 255; cat "$STUB_STATE/app.json" ;;
+  "amplify get-branch") printf '{"branch": {"branchName": "main", "environmentVariables": {}, "enableAutoBuild": true, "basicAuthCredentials": "%s"}}' "$STUB_LOGIN" ;;
+  "amplify get-domain-association") echo '{"domainAssociation": {"domainStatus": "AVAILABLE", "certificate": {"type": "AMPLIFY_MANAGED"}, "subDomains": [{"subDomainSetting": {"branchName": "main"}, "verified": false, "dnsRecord": " CNAME d.cloudfront.net"}]}}' ;;
+  "amplify list-jobs") cat "$STUB_STATE/jobs.json" ;;
+  "amplify list-branches") jq -c '[.branches[].branchName]' "$STUB_STATE/branches.json" ;;
+  "amplify delete-branch")
+    if [ "$query" = true ]; then echo dev; else printf '{"branch": {"branchName": "dev", "basicAuthCredentials": "%s"}}\n' "$STUB_LOGIN"; fi
+    echo '{"branches": [{"branchName": "main"}]}' > "$STUB_STATE/branches.json" ;;
+  "amplify update-app")
+    shift 2
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --custom-headers) jq --arg h "$2" '.app.customHeaders = $h' "$STUB_STATE/app.json" > "$STUB_STATE/app.tmp" && mv "$STUB_STATE/app.tmp" "$STUB_STATE/app.json"; shift ;;
+        --custom-rules) jq --argjson r "$2" '.app.customRules = $r' "$STUB_STATE/app.json" > "$STUB_STATE/app.tmp" && mv "$STUB_STATE/app.tmp" "$STUB_STATE/app.json"; shift ;;
+      esac
+      shift
+    done
+    if [ "$query" = true ]; then echo d0example0app; else cat "$STUB_STATE/app.json"; fi ;;
+  "amplify start-job") echo 107 ;;
+  "amplify get-job") cat "$STUB_STATE/job-status.txt" ;;
+  *) echo "stub: unexpected aws $*" >&2; exit 64 ;;
+esac
+"""
+
+GH_STUB = r"""#!/bin/bash
+echo "gh $*" >> "$STUB_STATE/calls.log"
+case "$1 $2" in
+  "api repos/o/r/commits/main") cat "$STUB_STATE/head.txt" ;;
+  "run list") cat "$STUB_STATE/runs.json" ;;
+  *) echo "stub: unexpected gh $*" >&2; exit 64 ;;
+esac
+"""
+
+CURL_STUB = r"""#!/bin/bash
+echo "curl $*" >> "$STUB_STATE/calls.log"
+[ -n "${STUB_HTTP_DOWN:-}" ] && { echo "curl: (28) Operation timed out" >&2; exit 28; }
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -D) cp "$STUB_STATE/headers" "$2"; shift ;;
+    -o) cp "$STUB_STATE/body" "$2"; shift ;;
+  esac
+  shift
+done
+"""
 
 
 @pytest.fixture
-def workdir() -> Iterator[Path]:
-    directory = Path(tempfile.mkdtemp())
-    (directory / "bin").mkdir()
-    yield directory
-    shutil.rmtree(directory)
+def stubs() -> Iterator[Stubs]:
+    _needs("jq", "shasum")
+    root = Path(tempfile.mkdtemp())
+    os.environ.setdefault("STUB_LOGIN", FIXTURE_LOGIN)
+    yield Stubs(root)
+    for path in [root, *root.rglob("*")]:
+        if path.is_dir():
+            path.chmod(stat.S_IRWXU)
+    shutil.rmtree(root)
 
 
-def test_the_snapshot_holds_no_credentials_and_is_stable(workdir: Path) -> None:
-    _stubs(workdir / "bin", APP, HEADERS, "<html>legacy</html>")
-    first, second = workdir / "first", workdir / "second"
-    assert _snapshot(workdir / "bin", first).returncode == 0
-    assert _snapshot(workdir / "bin", second).returncode == 0
+def _run(stubs: Stubs, *command: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([BASH, *command], env=stubs.env(STUB_LOGIN=FIXTURE_LOGIN, **env), capture_output=True, text=True)
+
+
+# -- prod-snapshot.sh -------------------------------------------------------
+
+
+def test_the_snapshot_holds_no_credentials_and_is_stable(stubs: Stubs) -> None:
+    first, second = stubs.state.parent / "first", stubs.state.parent / "second"
+    assert _run(stubs, str(SNAPSHOT), str(first)).returncode == 0
+    assert _run(stubs, str(SNAPSHOT), str(second)).returncode == 0
     assert subprocess.run(["diff", "-r", str(first), str(second)]).returncode == 0
     everything = "".join(p.read_text() for p in first.iterdir())
-    assert "basicAuthCredentials" not in everything and CREDENTIALS not in everything
+    assert "basicAuthCredentials" not in everything and FIXTURE_LOGIN not in everything
     assert "updateTime" not in (first / "app.json").read_text()
     response = (first / "phishai.co.response").read_text().splitlines()
     assert response[0] == "HTTP/2 200"
     assert "content-type: text/html" in response and not any(line.startswith(("date", "x-amz-cf-id")) for line in response)
     assert response[-1].startswith("body-sha256: ") and len(response[-1]) == len("body-sha256: ") + 64
-    assert set(p.name for p in first.iterdir()) == {"app.json", "main.json", "domain.json", "main-last-job.json", "phishai.co.response", "www.phishai.co.response"}
+    assert {p.name for p in first.iterdir()} == {
+        "app.json",
+        "main.json",
+        "domain.json",
+        "main-latest-job.json",
+        "main-served-job.json",
+        "phishai.co.response",
+        "www.phishai.co.response",
+    }
+
+
+def test_the_snapshot_records_the_served_job_apart_from_the_latest(stubs: Stubs) -> None:
+    snap = stubs.state.parent / "snap"
+    assert _run(stubs, str(SNAPSHOT), str(snap)).returncode == 0
+    assert json.loads((snap / "main-latest-job.json").read_text()) == {"jobId": "106", "commitId": "f" * 40, "status": "FAILED"}
+    assert json.loads((snap / "main-served-job.json").read_text()) == {"jobId": "105", "commitId": "a" * 40, "status": "SUCCEED"}
 
 
 @pytest.mark.parametrize(
@@ -407,37 +822,214 @@ def test_the_snapshot_holds_no_credentials_and_is_stable(workdir: Path) -> None:
     ],
     ids=["app-custom-headers", "noindex", "csp", "status", "content"],
 )
-def test_any_change_to_production_shows_in_the_diff(workdir: Path, app: dict[str, object], headers: str, body: str) -> None:
-    _stubs(workdir / "bin", APP, HEADERS, "<html>legacy</html>")
-    assert _snapshot(workdir / "bin", workdir / "baseline").returncode == 0
-    _stubs(workdir / "bin", app, headers, body)
-    assert _snapshot(workdir / "bin", workdir / "after").returncode == 0
-    assert subprocess.run(["diff", "-r", str(workdir / "baseline"), str(workdir / "after")], capture_output=True).returncode == 1
+def test_any_change_to_production_shows_in_the_diff(stubs: Stubs, app: dict[str, object], headers: str, body: str) -> None:
+    assert _run(stubs, str(SNAPSHOT), str(stubs.state.parent / "baseline")).returncode == 0
+    stubs.set_app(app)
+    stubs.set("headers", headers)
+    stubs.set("body", body)
+    assert _run(stubs, str(SNAPSHOT), str(stubs.state.parent / "after")).returncode == 0
+    assert subprocess.run(["diff", "-r", str(stubs.state.parent / "baseline"), str(stubs.state.parent / "after")], capture_output=True).returncode == 1
 
 
-def test_a_failed_call_records_nothing(workdir: Path) -> None:
-    _stubs(workdir / "bin", APP, HEADERS, "x")
-    (workdir / "bin" / "aws").write_text("#!/bin/bash\nexit 255\n")
-    assert _snapshot(workdir / "bin", workdir / "snap").returncode != 0
-    assert not (workdir / "snap").exists()
+@pytest.mark.parametrize("failure", [{"STUB_AMPLIFY_DOWN": "yes"}, {"STUB_HTTP_DOWN": "yes"}], ids=["aws", "curl"])
+def test_a_failed_snapshot_leaves_no_old_snapshot_to_compare_with(stubs: Stubs, failure: dict[str, str]) -> None:
+    # The blocker: a re-run whose snapshot fails must not leave the earlier,
+    # matching snapshot in place for the diff to compare.
+    after = stubs.state.parent / "after"
+    assert _run(stubs, str(SNAPSHOT), str(after)).returncode == 0
+    result = _run(stubs, str(SNAPSHOT), str(after), **failure)
+    assert result.returncode != 0
+    assert not after.exists()
 
 
-def test_it_never_replaces_a_directory_that_is_not_a_snapshot(workdir: Path) -> None:
-    _stubs(workdir / "bin", APP, HEADERS, "x")
-    other = workdir / "precious"
+def test_a_failed_snapshot_inside_a_step_never_reaches_the_diff(stubs: Stubs) -> None:
+    baseline, after = stubs.state.parent / "baseline", stubs.state.parent / "after"
+    assert _run(stubs, str(SNAPSHOT), str(baseline)).returncode == 0
+    assert _run(stubs, str(SNAPSHOT), str(after)).returncode == 0  # an earlier, matching snapshot
+    step = "\n".join(
+        [
+            STRICT,
+            _trap("verify-prod-unchanged"),
+            f"{SNAPSHOT} {after}",
+            f"if diff -r {baseline} {after}; then",
+            'echo "production unchanged"',
+            "else",
+            'echo "PRODUCTION CHANGED" >&2',
+            "exit 1",
+            "fi",
+            LAST,
+        ]
+    )
+    result = subprocess.run([BASH, "-c", step], env=stubs.env(STUB_LOGIN=FIXTURE_LOGIN, STUB_HTTP_DOWN="yes"), capture_output=True, text=True)
+    assert "production unchanged" not in result.stdout
+    assert "STEP FAILED: verify-prod-unchanged" in result.stderr
+
+
+@pytest.mark.parametrize("jobs", [[], [{"jobId": "1", "commitId": "b" * 40, "status": "FAILED", "startTime": "x"}]], ids=["none", "none-succeeded"])
+def test_a_snapshot_without_a_served_job_fails(stubs: Stubs, jobs: list[dict[str, str]]) -> None:
+    stubs.set_jobs(jobs)
+    snap = stubs.state.parent / "snap"
+    assert _run(stubs, str(SNAPSHOT), str(snap)).returncode != 0
+    assert not snap.exists()
+
+
+def test_an_empty_home_page_fails_the_snapshot(stubs: Stubs) -> None:
+    stubs.set("body", "")
+    assert _run(stubs, str(SNAPSHOT), str(stubs.state.parent / "snap")).returncode != 0
+
+
+def test_the_baseline_is_taken_once_and_kept_read_only(stubs: Stubs) -> None:
+    baseline = stubs.state.parent / "baseline"
+    assert _run(stubs, str(SNAPSHOT), "--once", str(baseline)).returncode == 0
+    first = {p.name: p.read_text() for p in baseline.iterdir()}
+    stubs.set("body", "<html>changed</html>")
+    again = _run(stubs, str(SNAPSHOT), "--once", str(baseline))
+    assert again.returncode == 0 and "baseline kept" in again.stdout
+    assert {p.name: p.read_text() for p in baseline.iterdir()} == first
+    replace = _run(stubs, str(SNAPSHOT), str(baseline))
+    assert replace.returncode != 0 and "never replaced" in replace.stderr
+    assert {p.name: p.read_text() for p in baseline.iterdir()} == first
+
+
+def test_it_never_replaces_a_directory_that_is_not_a_snapshot(stubs: Stubs) -> None:
+    other = stubs.state.parent / "precious"
     other.mkdir()
     (other / "keep.txt").write_text("keep")
-    assert _snapshot(workdir / "bin", other).returncode != 0
+    assert _run(stubs, str(SNAPSHOT), str(other)).returncode != 0
     assert (other / "keep.txt").read_text() == "keep"
 
 
-@pytest.mark.parametrize("step_id", IDS)
-def test_every_step_is_valid_bash(step_id: str) -> None:
-    result = subprocess.run(["bash", "-n"], input=RUN[step_id], capture_output=True, text=True)
+# -- prod-rollback.sh -------------------------------------------------------
+
+
+def _baseline(stubs: Stubs) -> Path:
+    baseline = stubs.state.parent / "baseline"
+    assert _run(stubs, str(SNAPSHOT), "--once", str(baseline)).returncode == 0
+    return baseline
+
+
+def test_the_rollback_redeploys_the_served_commit_and_restores_the_headers(stubs: Stubs) -> None:
+    baseline = _baseline(stubs)
+    stubs.set_app({**APP, "customHeaders": "customHeaders:\n  - pattern: '**'\n"})
+    result = _run(stubs, str(ROLLBACK), str(baseline), str(stubs.state.parent / "after"), ROLLBACK_POLL_SECONDS="0")
     assert result.returncode == 0, result.stderr
+    calls = stubs.calls()
+    assert any(c.startswith("aws amplify delete-branch") and "--query branch.branchName" in c for c in calls)
+    assert any(c.startswith("aws amplify update-app") and "--custom-headers" in c and "--query app.appId" in c for c in calls)
+    (start,) = [c for c in calls if c.startswith("aws amplify start-job")]
+    assert "--branch-name main" in start and "a" * 40 in start, "the served commit, not the failed latest one"
+    assert "production restored to the baseline" in result.stdout
+    assert FIXTURE_LOGIN not in result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("script", [MERGE, SNAPSHOT], ids=lambda p: p.name)
-def test_the_helper_scripts_are_valid_bash(script: Path) -> None:
-    assert os.access(script, os.X_OK)
-    assert subprocess.run(["bash", "-n", str(script)], capture_output=True).returncode == 0
+def test_the_rollback_never_redeploys_a_commit_that_did_not_serve_production(stubs: Stubs) -> None:
+    baseline = _baseline(stubs)
+    stubs.set("head.txt", "f" * 40)  # main's head is the failed commit
+    result = _run(stubs, str(ROLLBACK), str(baseline), str(stubs.state.parent / "after"), ROLLBACK_POLL_SECONDS="0")
+    assert result.returncode != 0
+    assert "redeploy job 105" in result.stderr
+    assert not any(c.startswith("aws amplify start-job") for c in stubs.calls())
+
+
+def test_the_rollback_stops_on_an_app_setting_it_cannot_restore(stubs: Stubs) -> None:
+    baseline = _baseline(stubs)
+    stubs.set_app({**APP, "environmentVariables": {"X": "1"}})
+    result = _run(stubs, str(ROLLBACK), str(baseline), str(stubs.state.parent / "after"), ROLLBACK_POLL_SECONDS="0")
+    assert result.returncode != 0 and "environmentVariables" in result.stderr
+
+
+def test_the_rollback_fails_when_the_redeploy_fails(stubs: Stubs) -> None:
+    baseline = _baseline(stubs)
+    stubs.set("job-status.txt", "FAILED")
+    result = _run(stubs, str(ROLLBACK), str(baseline), str(stubs.state.parent / "after"), ROLLBACK_POLL_SECONDS="0")
+    assert result.returncode != 0 and "ended FAILED" in result.stderr
+
+
+# -- require-account.sh, s3-object-exists.sh, wait-for-run.sh ---------------
+
+
+def test_the_account_check_passes_only_the_expected_account_and_region(stubs: Stubs) -> None:
+    assert _run(stubs, str(REQUIRE_ACCOUNT), EXPECTED_ACCOUNT_ID="111122223333").returncode == 0
+    wrong = _run(stubs, str(REQUIRE_ACCOUNT), EXPECTED_ACCOUNT_ID="999999999999")
+    assert wrong.returncode != 0 and "not 999999999999" in wrong.stderr
+    other_region = _run(stubs, str(REQUIRE_ACCOUNT), EXPECTED_ACCOUNT_ID="111122223333", AWS_REGION="eu-west-1", AWS_DEFAULT_REGION="eu-west-1")
+    assert other_region.returncode != 0
+    assert _run(stubs, str(REQUIRE_ACCOUNT)).returncode != 0, "no expected account: run prerequisites first"
+
+
+@pytest.mark.parametrize(("head", "code", "answer"), [("found", 0, "yes"), ("missing", 0, "no"), ("forbidden", 1, "")])
+def test_an_s3_object_is_there_missing_or_an_error(stubs: Stubs, head: str, code: int, answer: str) -> None:
+    result = _run(stubs, str(S3_EXISTS), "bucket", "key", STUB_HEAD=head)
+    assert result.returncode == code and result.stdout.strip() == answer
+
+
+def test_the_run_found_is_the_one_dispatched_since(stubs: Stubs) -> None:
+    stubs.set(
+        "runs.json",
+        [
+            {"databaseId": 3, "createdAt": "2026-11-24T10:00:05Z"},
+            {"databaseId": 1, "createdAt": "2026-11-24T09:00:00Z"},
+        ],
+    )
+    result = _run(stubs, str(WAIT_FOR_RUN), "deploy.yml", "2026-11-24T10:00:00Z", WAIT_TRIES="1", WAIT_SECONDS="0")
+    assert result.returncode == 0 and result.stdout.strip() == "3"
+    stubs.set("runs.json", [{"databaseId": 1, "createdAt": "2026-11-24T09:00:00Z"}])
+    assert _run(stubs, str(WAIT_FOR_RUN), "deploy.yml", "2026-11-24T10:00:00Z", WAIT_TRIES="1", WAIT_SECONDS="0").returncode != 0
+
+
+# -- Steps run as written, against stubs ------------------------------------
+
+
+def _run_step(stubs: Stubs, step_id: str, **env: str) -> subprocess.CompletedProcess[str]:
+    """Runs a step's text exactly as pasted, with runbook.env in a stub HOME."""
+    home = stubs.state
+    config = home / ".config" / "phishai"
+    config.mkdir(parents=True, exist_ok=True)
+    values = {
+        "PHISHAI_REPO": str(REPO_ROOT),
+        "REPO": "o/r",
+        "AWS_REGION": "us-east-1",
+        "AWS_DEFAULT_REGION": "us-east-1",
+        "EXPECTED_ACCOUNT_ID": "111122223333",
+        "APP_ID": "d0example0app",
+    }
+    (config / "runbook.env").write_text("".join(f"export {k}={v}\n" for k, v in values.items()))
+    return subprocess.run(
+        [BASH, "-c", RUN[step_id]],
+        cwd=tempfile.gettempdir(),
+        env={"PATH": f"{stubs.bin}{os.pathsep}{os.environ['PATH']}", "STUB_STATE": str(stubs.state), "HOME": str(home), "STUB_LOGIN": FIXTURE_LOGIN, **env},
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_the_production_check_step_passes_on_an_unchanged_production(stubs: Stubs) -> None:
+    assert _run_step(stubs, "baseline-prod").returncode == 0
+    result = _run_step(stubs, "verify-prod-unchanged")
+    assert result.returncode == 0, result.stderr
+    assert "production unchanged" in result.stdout
+
+
+def test_the_production_check_step_never_reports_unchanged_when_its_snapshot_fails(stubs: Stubs) -> None:
+    # Codex re-review blocker 1, end to end: an earlier matching snapshot is
+    # on disk and the new snapshot fails.
+    assert _run_step(stubs, "baseline-prod").returncode == 0
+    assert _run_step(stubs, "verify-prod-unchanged").returncode == 0
+    result = _run_step(stubs, "verify-prod-unchanged", STUB_HTTP_DOWN="yes")
+    assert result.returncode != 0
+    assert "production unchanged" not in result.stdout
+    assert "STEP FAILED: verify-prod-unchanged" in result.stderr
+
+
+def test_the_production_check_step_fails_loudly_on_a_change(stubs: Stubs) -> None:
+    assert _run_step(stubs, "baseline-prod").returncode == 0
+    stubs.set("headers", HEADERS.replace("\r\n\r\n", "\r\nX-Robots-Tag: noindex, nofollow\r\n\r\n"))
+    result = _run_step(stubs, "verify-prod-unchanged")
+    assert result.returncode != 0 and "PRODUCTION CHANGED" in result.stderr
+
+
+def test_a_step_stops_before_anything_in_the_wrong_account(stubs: Stubs) -> None:
+    result = _run_step(stubs, "baseline-prod", STUB_ACCOUNT="999999999999")
+    assert result.returncode != 0 and "STEP FAILED: baseline-prod" in result.stderr
+    assert not (stubs.state / "phishai-baseline").exists()
+    assert not any("amplify" in c for c in stubs.calls())
