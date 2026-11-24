@@ -1,6 +1,6 @@
 import { ArrowRightIcon, PlusIcon } from '@phosphor-icons/react'
-import { useEffect, useRef } from 'react'
-import { Link, useLocation } from 'react-router'
+import { useRef } from 'react'
+import { Link } from 'react-router'
 import { Reveal } from '../../components/Reveal.tsx'
 // The sections' own styles come with this chunk, never in the first paint's stylesheet.
 import '../../styles/sections.css'
@@ -8,6 +8,7 @@ import { DemoSection } from '../demo/DemoSection.tsx'
 import { BenefitsSection } from './BenefitsSection.tsx'
 import { faq, finalCta, tagline } from './content.ts'
 import { PrismSection } from './PrismSection.tsx'
+import { useSettledScroll } from './settledScroll.ts'
 import { StakesSection } from './StakesSection.tsx'
 import { StepsSection } from './StepsSection.tsx'
 import { TraceSection } from './TraceSection.tsx'
@@ -72,18 +73,14 @@ function FinalCta() {
 /**
  * Everything after the hero, in its own chunk (LandingPage.tsx loads it once
  * the first screen has painted): why this matters, the demo, then the rest.
- * When it arrives after the address already names one of its sections (the
- * hero's action, /#demo, or a link to /#how-it-works or /#faq), it scrolls
- * there itself, since the router looked for the target before it existed.
+ * The router scrolled before these sections existed, so when they arrive they
+ * apply its decision again and hold it while the layout settles: the saved
+ * position on Back, Forward or reload, otherwise the section the address names
+ * (the hero's action, /#demo, or a link to /#how-it-works or /#faq).
  */
 export function BelowTheFold() {
-  const { hash } = useLocation()
   const root = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    // Only its own sections: the router scrolls to anything that was already on the page.
-    const target = hash.length > 1 ? document.getElementById(decodeURIComponent(hash.slice(1))) : null
-    if (target && root.current?.contains(target)) target.scrollIntoView()
-  }, [hash])
+  useSettledScroll(root)
   return (
     <div ref={root} className="contents">
       <StakesSection />

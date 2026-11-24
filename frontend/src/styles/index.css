@@ -676,6 +676,15 @@
   }
 
   /*
+   * Where the sections after the hero will be, while their chunk is on its way: several
+   * screens tall, as they will be, so the footer never shows in their place and a fast
+   * scroll lands in them rather than at the end of the page.
+   */
+  .below-the-fold-pending {
+    min-height: 300svh;
+  }
+
+  /*
    * A scenario's frame (mail app, browser window, phone): its bars, then the message
    * (ScrollBody). The frame is as tall as its message (the hero's example, the Train page)
    * unless it is fitted (data-fit, the demo).

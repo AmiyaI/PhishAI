@@ -1,40 +1,99 @@
-import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from 'react'
+import { ArrowClockwiseIcon, WarningCircleIcon } from '@phosphor-icons/react'
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ErrorInfo, type ReactNode, type RefObject } from 'react'
 import { useLocation } from 'react-router'
 import { Canonical } from '../../site/Canonical.tsx'
 import { HeroStage } from './HeroStage.tsx'
 
-const BelowTheFold = lazy(async () => ({ default: (await import('./BelowTheFold.tsx')).BelowTheFold }))
+/** The sections after the hero, as a chunk of their own. A new call fetches it again after a failure. */
+const loadBelowTheFold = async () => ({ default: (await import('./BelowTheFold.tsx')).BelowTheFold })
 
 /**
- * When to fetch the sections after the hero: once the page has loaded (the
- * hero's pictures and the app are in, so they never compete with the first
- * screen), or sooner if the visitor scrolls toward them or the address names
- * one of them (the hero's action, /#demo, included). Until then a screen high
- * placeholder keeps the footer down.
+ * When to fetch the sections after the hero: never before the hero has had a frame to
+ * paint, so they never compete with the first screen on a slow phone. After that, once the
+ * page has loaded, or sooner if the visitor scrolls toward them. An address that names one
+ * of them (the hero's action, /#demo, or /#faq) fetches them at once. Until then a
+ * placeholder holds their place.
  */
 function useBelowTheFold(placeholder: RefObject<HTMLDivElement | null>): boolean {
   const { hash } = useLocation()
-  const [wanted, setWanted] = useState(() => document.readyState === 'complete')
+  const [wanted, setWanted] = useState(false)
   useEffect(() => {
     if (wanted) return
+    let cancelled = false
+    let near: IntersectionObserver | null = null
     const want = () => {
-      setWanted(true)
+      if (!cancelled) setWanted(true)
     }
-    window.addEventListener('load', want, { once: true })
-    const element = placeholder.current
-    const near =
-      typeof IntersectionObserver === 'undefined' || !element
-        ? null
-        : new IntersectionObserver((entries) => {
-            if (entries.some((entry) => entry.isIntersecting)) want()
-          }, { rootMargin: '100% 0px' })
-    if (element) near?.observe(element)
+    // Two frames after the hero commits: the first is the one in which it paints.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (document.readyState === 'complete') want()
+        else window.addEventListener('load', want, { once: true })
+        const element = placeholder.current
+        if (typeof IntersectionObserver === 'undefined' || !element) return
+        near = new IntersectionObserver((entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) want()
+        }, { rootMargin: '100% 0px' })
+        near.observe(element)
+      })
+    })
     return () => {
+      cancelled = true
+      cancelAnimationFrame(frame)
       window.removeEventListener('load', want)
       near?.disconnect()
     }
   }, [wanted, placeholder])
   return wanted || hash.length > 1
+}
+
+type BoundaryProps = { onRetry: () => void; children: ReactNode }
+
+/**
+ * A failed fetch of the sections after the hero (a flaky phone connection, or a chunk
+ * an older open tab asks for after a deploy) costs only those sections: the hero stays,
+ * and in their place a short note offers to try again, or to reload the page.
+ */
+class BelowTheFoldBoundary extends Component<BoundaryProps, { failed: boolean }> {
+  override state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  override componentDidCatch(error: unknown, info: ErrorInfo) {
+    console.error(error, info.componentStack)
+  }
+
+  override render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <section aria-labelledby="below-the-fold-error" className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+        <div role="alert" className="flex flex-col items-start gap-4 rounded-2xl border border-line bg-surface p-6">
+          <h2 id="below-the-fold-error" className="flex items-center gap-2 title-2">
+            <WarningCircleIcon aria-hidden size={20} weight="fill" className="shrink-0 text-danger" />
+            The rest of the page did not load
+          </h2>
+          <p className="body-3 text-ink-muted">The demo and the sections after it did not arrive. Check your connection, then try again.</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="btn btn-primary" onClick={this.props.onRetry}>
+              <ArrowClockwiseIcon aria-hidden size={18} weight="bold" />
+              Try again
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                window.location.reload()
+              }}
+            >
+              Reload the page
+            </button>
+          </div>
+        </div>
+      </section>
+    )
+  }
 }
 
 /**
@@ -48,16 +107,27 @@ function useBelowTheFold(placeholder: RefObject<HTMLDivElement | null>): boolean
 export function LandingPage() {
   const placeholder = useRef<HTMLDivElement>(null)
   const wanted = useBelowTheFold(placeholder)
-  const pending = <div ref={placeholder} aria-hidden className="min-h-svh" />
+  // Each attempt is a fresh lazy component: React keeps a failed one failed.
+  const [attempt, setAttempt] = useState({ count: 0, Sections: lazy(loadBelowTheFold) })
+  const { Sections } = attempt
+  // Several screens tall, as the sections will be, so the footer never shows in their place.
+  const pending = <div ref={placeholder} aria-busy="true" className="below-the-fold-pending" />
   return (
     <>
       <title>PhishAI · Learn to spot phishing by email, phone and web</title>
       <Canonical path="/" />
       <HeroStage />
       {wanted ? (
-        <Suspense fallback={pending}>
-          <BelowTheFold />
-        </Suspense>
+        <BelowTheFoldBoundary
+          key={attempt.count}
+          onRetry={() => {
+            setAttempt(({ count }) => ({ count: count + 1, Sections: lazy(loadBelowTheFold) }))
+          }}
+        >
+          <Suspense fallback={pending}>
+            <Sections />
+          </Suspense>
+        </BelowTheFoldBoundary>
       ) : (
         pending
       )}
