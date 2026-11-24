@@ -233,6 +233,11 @@ up a tier):
 | Right 85 percent of the time | 88 | day 1 | day 5 | day 17 | day 57 |
 | Right 60 percent | 68 | day 2 | day 7 | day 22 | day 73 |
 
+These paces assume a fresh round every day. With today's library a learner
+has at most 19 fresh rounds (Known limits, below), so the level 20 column is
+not reachable from fresh rounds alone until spaced revisits or more library
+entries land.
+
 ## Daily streak (`streak.py`)
 
 - A streak day is a learner day (`days.day_step`) on which they finished a
@@ -600,18 +605,33 @@ item.
   made for them until entries are added to the library. Starting a round then
   answers `out_of_practice`, its own 409 code, which the screens show as a
   state of its own, not an error.
+- **What the screens read** (`getProgression`'s `practice`, also the
+  `practice` member of the `pool_exhausted` and `out_of_practice` problems).
+  `status` is `ready` (a start serves a round now), `preparing`
+  (`itemsNeeded` more items first; `fillsAvailable` is what the learner's and
+  the global `pool` counters still allow today, read now) or
+  `out_of_practice`. `freshRoundsLeft` is an upper bound on the rounds of new
+  templates left for the learner: per class the templates they have not met
+  (in the pool or still to generate), each round needing 8 with at least 3 of
+  each class. Counts only, never per class. `openRound` (id, open or expired,
+  items and answers so far) saves the dashboard a request.
+- **Target and seed.** The pool's target is the catalog: every template
+  published once (items are never used up, since each learner meets a
+  template once). The seed (`backend/scripts/seed_practice_pool.py`, the
+  owner's paid run, checked against the environment before any write or
+  paid call) publishes all of it and renders every voice item's clip.
 - **Scheduled filler** (`pool.stock_target`, `ProgressionService.stock_pool`).
   An EventBridge schedule invokes the function with a fixed internal event
-  (not an HTTP route; `infra/scheduler.tf`, disabled until the owner enables
-  it per environment). Each run first indexes any parked item (below), then
-  generates at most one item into a cell holding fewest items among those
-  below `POOL_STOCK_PER_CELL` (4 by default, so 72 items in all, of 158
-  templates) for which a template is still left in that cell, and stops
-  generating once every cell is stocked.
-  It counts against the `pool` quota under its own principal, bounded by the
-  global `pool` limit (12 a day by default), never the analyzer's `model`
-  quota. A one time seed (`backend/scripts/seed_practice_pool.py`, the owner's
-  paid run) stocks the pool before the round screens ship.
+  (not an HTTP route; `infra/scheduler.tf`, every 4 hours, off until the
+  owner enables it per environment after the seed). Each run first indexes
+  any parked item (below), then makes at most one paid call: the clip of a
+  pooled voice item that has none, else one item for a template the pool does
+  not hold yet, in a cell holding fewest items, so entries added to the
+  library are picked up; with neither it pays nothing. It counts against the
+  `pool` quota under its own principal and daily cap (`POOL_FILLER_DAILY_QUOTA`,
+  6 in prod, 0 while the filler is off), within the global `pool` limit (12),
+  never the analyzer's `model` quota. The cap plus one learner's limit fits
+  the global limit, so the filler never starves a learner's fill.
 - **Fill on demand** (`addPracticePoolItem`, `pool.fill_target`). A fallback
   for a learner who is ahead of the pool: one item per request, counted
   against the `pool` quota (per learner and global), refused before counting
@@ -644,10 +664,14 @@ item.
   and revision and the index page are written in one transaction, so a
   template is published at most once whatever any planner saw. A duplicate is
   discarded and logged. When the index stays contended through the retries,
-  the paid item is parked (stored and listed under `PARKED`), never lost, and
-  the next fill, scheduled or on demand, indexes it first. A scheduled run
-  whose model call fails ends normally (counted, logged), so the asynchronous
-  invocation is never retried into another paid call.
+  the paid item is parked: the scenario, its template claim and its
+  descriptor under `PARKED` in one transaction (all or nothing, idempotent),
+  so it is part of the pool as read, its template stays claimed and no fill
+  pays for it again; the next fill, scheduled or on demand, indexes it. If
+  even that cannot be written the request is a 503 that says the call was
+  counted. A scheduled run whose paid call fails ends normally (counted,
+  logged), so the asynchronous invocation is never retried into another paid
+  call.
 - **Dates.** A pool item is served for months, so it is generated without a
   calendar date: the prompt asks for relative dates (today, within 24 hours,
   this month), also where the premise mentions dates, a deadline or an
@@ -657,10 +681,31 @@ item.
   content rule, not a schema one, so the field descriptions and their parity
   test are unchanged. A learner's own generated scenario still uses their
   today.
-- **Audio.** A voice item's audio is rendered once per item, not per learner
-  (`createPoolItemAudio`, cached under the pool's own prefix), for any learner
-  who was served the item; the first request counts one `audio` unit, later
-  ones by anyone are free.
+- **Audio.** A voice item's clip is rendered once per item, not per learner,
+  and kept as long as the item (`pool-audio/`, which no lifecycle rule
+  expires). The seed and the filler render it under the pool's budget; a
+  learner served the item before that renders it once, for everyone, through
+  `createPoolItemAudio`, counting one `audio` unit; later requests by anyone
+  are free.
+- **Served days.** Each served page also records `<template>@<UTC date>` for
+  every template a round served (`templateDays`), so spaced revisits can be
+  built without a migration. Nothing reads it yet.
+
+### Known limits today
+
+- **Fresh rounds per learner.** A template is served to a learner once, ever.
+  With the current library (158 templates: 92 phishing, 66 genuine) that is
+  at most 19 full rounds, and about 15 to 19 with the drawn 3 to 5 splits,
+  after which the learner is `out_of_practice` until entries are added.
+  `freshRoundsLeft` shows the bound as it shrinks.
+- **The level ladder.** Fresh rounds alone do not reach the later levels:
+  152 items at about 85 percent, mostly tiers 1 and 2, earn roughly 1,400 to
+  1,900 XP (levels 10 to 12 of 20), and even every item right at tier 3 with
+  every round bonus stops short of level 20. Reviews and analyses add a
+  little. The ladder becomes reachable as spaced revisits or more library
+  entries land; neither is in this release.
+- **The streak** extends only on a round that counts, so it stops at
+  `out_of_practice` too.
 
 ## How it is wired (`learner.py`)
 

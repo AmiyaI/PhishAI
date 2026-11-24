@@ -367,14 +367,14 @@ The function receives exactly these variables:
 | Variable | Value |
 |---|---|
 | `TABLE_NAME` | DynamoDB table name |
-| `AUDIO_BUCKET` | Audio cache bucket; objects go under `audio/` |
+| `AUDIO_BUCKET` | Audio bucket: learners' cached clips under `audio/` (expire after 30 days), pooled clips under `pool-audio/` (kept) |
 | `MODEL_ID` | Global inference profile id (`model_id`) |
 | `GUARDRAIL_ID`, `GUARDRAIL_VERSION` | Guardrail and its published version |
 | `POLLY_VOICE_ID`, `POLLY_ENGINE` | Polly voice and engine |
 | `USER_DAILY_QUOTA`, `GLOBAL_DAILY_QUOTA` | `model` calls per learner and in total per UTC day |
 | `USER_DAILY_AUDIO_QUOTA`, `GLOBAL_DAILY_AUDIO_QUOTA` | `audio` syntheses per learner and in total per UTC day |
-| `USER_DAILY_POOL_QUOTA`, `GLOBAL_DAILY_POOL_QUOTA` | `pool` generations per learner and in total per UTC day |
-| `POOL_STOCK_PER_CELL` | Items the practice pool holds per cell (class, channel, tier) |
+| `USER_DAILY_POOL_QUOTA`, `GLOBAL_DAILY_POOL_QUOTA` | `pool` paid calls per learner and in total per UTC day |
+| `POOL_FILLER_DAILY_QUOTA` | The scheduled filler's own daily cap within the global pool limit; `0` while the filler is disabled |
 | `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 
 Table: keys `pk` and `sk` (strings), TTL on `expiresAt` (epoch seconds).
@@ -432,11 +432,12 @@ prod's values; `environments/dev.tfvars` lowers them for dev.
 | `global_daily_quota` | `30` (dev `15`) | `model` calls across all learners per day; the ceiling on Bedrock spend. At least `user_daily_quota`. |
 | `user_daily_audio_quota` | `3` (dev `2`) | `audio` syntheses per learner per day (a cached clip is free). |
 | `global_daily_audio_quota` | `5` (dev `3`) | `audio` syntheses across all learners per day; the ceiling on Polly spend. At least `user_daily_audio_quota`. |
-| `user_daily_pool_quota` | `6` (dev `3`) | `pool` generations (shared practice pool items) per learner per day. |
-| `global_daily_pool_quota` | `12` (dev `6`) | `pool` generations across all learners and the scheduled filler per day; the ceiling on the pool's Bedrock spend. At least `user_daily_pool_quota`. |
-| `pool_stock_per_cell` | `4` | Items the practice pool holds per cell (class, channel, tier), 1 to 100. The filler stops once every cell holds this many. |
-| `pool_filler_enabled` | `false` (dev `false`, prod `false`) | Whether the scheduled practice pool filler fires. Off everywhere until the owner enables it ([Practice pool filler](#practice-pool-filler)). |
-| `pool_filler_schedule` | `rate(2 hours)` | EventBridge `rate(...)` or `cron(...)` expression of the filler. |
+| `user_daily_pool_quota` | `6` (dev `6`) | `pool` fills (shared practice pool items) per learner per day. At least 6, the items a first round needs. |
+| `global_daily_pool_quota` | `12` (dev `6`) | `pool` paid calls across all learners and the scheduled filler per day; the ceiling on the pool's Bedrock and Polly spend. At least `user_daily_pool_quota`. |
+| `pool_filler_daily_quota` | `6` (dev `0`) | The filler's own cap per day (fills and voice clips, one per run). `pool_filler_daily_quota + user_daily_pool_quota` must not exceed `global_daily_pool_quota`, so the filler never starves a learner's fill. The function gets `0` while the filler is disabled. |
+| `practice_pool_seeded` | `false` (dev `false`, prod `false`) | Set to `true` in an environment's tfvars once the full seed has run there. |
+| `pool_filler_enabled` | `false` (dev `false`, prod `false`) | Whether the scheduled practice pool filler fires. Needs `practice_pool_seeded = true` and a filler cap of at least 1 ([Practice pool](#practice-pool)). |
+| `pool_filler_schedule` | `rate(4 hours)` | EventBridge `rate(...)` or `cron(...)` expression of the filler: 6 runs a day, one paid call at most each. |
 | `lambda_reserved_concurrency` | `100` (dev `50`) | Shared by every route. Must exceed twice `global_daily_quota` plus `global_daily_audio_quota` plus `global_daily_pool_quota` (94 in prod, 48 in dev; calls started before UTC midnight overlap the next day's), so slow paid calls can never hold every slot. Reserving costs nothing; the account needs both environments' reservations plus 100 unreserved (the account limit is 400; 100 + 50 reserved leaves 250). |
 | `api_throttling_burst_limit`, `api_throttling_rate_limit` | `10`, `5` (dev `5`, `2`) | Each signed-in route, and the stage default. |
 | `demo_throttling_burst_limit`, `demo_throttling_rate_limit` | `10`, `5` (dev `5`, `2`) | Each public demo route. |
@@ -463,29 +464,62 @@ model the function boundary admits; must equal the stack's `model_id`),
 `region` and `domain_name`. Each environment's branches and GitHub
 environment come from `environments.json`.
 
-### Practice pool filler
+### Practice pool
 
-`scheduler.tf` creates an EventBridge rule (`<project>-<environment>-pool-filler`)
-that invokes the API function every `pool_filler_schedule` with the fixed input
-`{"phishai":{"task":"stock-practice-pool"}}`. Each run generates at most one
-practice item, counted against the daily `pool` quota
-(`global_daily_pool_quota`), and generates nothing once every cell (class,
-channel, tier) holds `pool_stock_per_cell` items. The target has no retries and
-a 60 second event age, because a paid call is never retried automatically; the
-next scheduled run tries again. Function errors raise the existing function
-error alarm, and the `<project>-<environment>-pool-filler-failures` alarm
-covers invocations EventBridge could not deliver. The function also has an event invoke config with no retries (Lambda would otherwise retry a failed asynchronous invocation twice, repeating a paid call). The rule needs no IAM role:
-the function's resource policy admits only this rule.
+The pool's target is every template of the scenario library published once
+(158 today, 49 of them voice). The owner stocks an environment with the seed,
+and the scheduled filler then publishes templates added to the library later.
 
-It is disabled by default in every environment: the rule exists with state
-`DISABLED` (`pool_filler_enabled = false` in `environments/dev.tfvars` and
-`environments/prod.tfvars`). After an environment's first deploy and the
-one-time seed (`backend/scripts/seed_practice_pool.py`), the owner sets
-`pool_filler_enabled = true` in that environment's tfvars and deploys.
+Seed (`backend/scripts/seed_practice_pool.py`, owner only, paid). It takes
+`--environment` and `--account`, and before any write or paid call checks
+that the credentials resolve to that account (STS), that the function
+`<project>-<environment>-api` exists there and that its own configuration
+names `<project>-<environment>` as its table and
+`<project>-<environment>-audio-<account>` as its bucket; the model,
+guardrail and voice are read from that configuration. prod also needs
+`--confirm-production`. It publishes every template the pool does not hold
+and renders each pooled voice item's clip, under its own `--max-calls` (fills
+and clips together), never the daily quota. From `backend/`:
 
-Cost is bounded by `global_daily_pool_quota`: at most about 2.5 US cents per
-fill in the worst case (`docs/architecture.md`, Cost controls), so 12 a day is
-at most about 9 US dollars a month, typically under half of that.
+```sh
+uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --dry-run
+uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --all-templates --max-calls 207 --confirm-cost
+```
+
+The dry run prints what is left and the ceiling for free; on an empty pool,
+158 fills and 49 clips, at most about 8.07 US dollars at list prices
+(`docs/architecture.md`, Cost controls). Run it again after library entries
+are added (dev's filler stays off).
+
+Filler. `scheduler.tf` creates an EventBridge rule
+(`<project>-<environment>-pool-filler`) that invokes the API function every
+`pool_filler_schedule` with the fixed input
+`{"phishai":{"task":"stock-practice-pool"}}`. Each run makes at most one paid
+call: the clip of a pooled voice item that has none, else one fill for a
+template the pool does not hold yet; with neither it pays nothing. It counts
+against the `pool` quota under its own cap (`pool_filler_daily_quota`)
+within `global_daily_pool_quota`. The target has no retries and a 60 second
+event age, because a paid call is never retried automatically; the next
+scheduled run tries again. Function errors raise the existing function error
+alarm, and the `<project>-<environment>-pool-filler-failures` alarm covers
+invocations EventBridge could not deliver. The function also has an event
+invoke config with no retries (Lambda would otherwise retry a failed
+asynchronous invocation twice, repeating a paid call). The rule needs no IAM
+role: the function's resource policy admits this rule (the trust assumption
+for other same-account principals is in `backend/src/phishai/handler.py`).
+
+The filler is off unless the owner enables it per environment, and enabling
+needs the documented preconditions, which Terraform enforces: each
+environment's tfvars states `practice_pool_seeded` and `pool_filler_enabled`;
+`pool_filler_enabled = true` is refused unless `practice_pool_seeded = true`
+and `pool_filler_daily_quota` is at least 1. To enable it in prod: run the
+seed there, set `practice_pool_seeded = true` and `pool_filler_enabled = true`
+in `environments/prod.tfvars` in a reviewed pull request, and deploy. dev
+keeps it off (`pool_filler_daily_quota = 0`) and is seeded instead.
+
+Cost: the filler spends at most `pool_filler_daily_quota` paid calls a day (6:
+at worst 6 clips at 8.4 cents, about 50 cents), and nothing once every
+template is published and voiced (`docs/architecture.md`, Cost controls).
 
 Bootstrap must be re-applied by the owner once, before the first deploy that
 includes the filler: the deploy roles gain `events:*` actions scoped to the

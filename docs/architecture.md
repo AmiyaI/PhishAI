@@ -77,21 +77,28 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   tokens to accounts with a confirmed email address.
 - Quotas are counted per kind: `model` (a learner's own scenario generation
   and message analysis), `audio` (speech synthesis that actually runs; a
-  cached clip is free) and `pool` (generating shared practice pool items, by
-  the scheduled filler or a learner's fill). Each paid call atomically increments two DynamoDB counters of its kind
+  cached clip is free) and `pool` (paid calls for the shared practice pool: a
+  learner's fill, and the scheduled filler's fills and voice clips under its
+  own cap). Each paid call atomically increments two DynamoDB counters of its kind
   before it runs, a per user daily counter and a global daily counter, in one
   transaction. Either one at its limit returns 429 with `Retry-After` and a
   `quota` member naming which limit (kind, and user or global), and
   increments neither. The six limits are Terraform variables: 20 model calls
   per learner and 30 across all learners per UTC day, 3 syntheses per learner
-  and 5 across all learners per UTC day, 6 pool items per learner and 12
-  across all learners and the filler per UTC day. The global counters are the ceiling
-  on spend, because creating more accounts does not raise them. A call that
-  then fails upstream still counts.
+  and 5 across all learners per UTC day, 6 pool calls per learner and 12
+  across all learners and the filler per UTC day, of which the filler may
+  use at most 6 (`pool_filler_daily_quota`; Terraform and the function's
+  settings refuse a cap that, with one learner's 6, would exceed the global
+  12, so the filler can never starve a learner's fill, and a learner can
+  always fill the 6 items a first round needs in a day). The global counters
+  are the ceiling on paid spend, because creating more accounts does not
+  raise them. A call that then fails upstream still counts.
 - The quota check fails closed: if a counter cannot be updated, the call is
   refused. Contention that outlasts the retries is a 503 `service_unavailable`
   with `Retry-After` (nothing counted, safe to retry); any other storage
-  failure is a 500. Neither reaches Bedrock or Polly.
+  failure is a 500. Neither reaches Bedrock or Polly. The one 503 after a
+  paid call is a pool item that could be neither published nor parked
+  (storage stayed busy): its detail says it was counted.
 - Every route runs on one function whose reserved concurrency (100) is shared
   by all of them. Paid calls are the slow ones (up to the 29 second
   timeout), and the global quotas cap how many can start in a UTC day (47:
@@ -115,16 +122,15 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   10 US dollars). It is an alert, not a cap, and it is account wide: Bedrock
   and Polly on-demand calls carry no resource tags, so a tag-filtered budget
   would miss the stack's main spend, and in a shared account the budget also
-  counts other projects. The cap is the global quotas, and at list prices
-  their worst case is above the budget: about 13 dollars a month for speech
-  (5 generative syntheses a day of up to 2,800 characters at 30 dollars per
-  million characters) and up to about 28 dollars for the model (30 calls a
-  day of Haiku 4.5, plus guardrail text units). The largest analysis is about
-  25,000 input tokens (20,000 characters of content and at most 40,000
-  characters of check results, `MAX_CHECKS_JSON`) and 1,200 output tokens,
-  about 3 cents at list prices (1 and 5 dollars per million input and output
-  tokens), so 30 maximal analyses a day would cost about 28 dollars a month;
-  a typical analysis is a tenth of that. Paid calls are never retried by the SDK
+  counts other projects. The cap on paid calls is the global quotas, and at
+  list prices their worst case is above the budget (the table below). The
+  largest analysis is about 25,000 input tokens (20,000 characters of
+  content and at most 40,000 characters of check results, `MAX_CHECKS_JSON`)
+  and 1,200 output tokens, about 3.1 cents at list prices (1 and 5 dollars per
+  million input and output tokens), plus about 26 guardrail text units (21
+  for the wrapped input, 5 for the output, 0.15 dollars per 1,000), about 0.4
+  cents: about 3.5 cents, so 30 maximal analyses a day would cost about 31
+  dollars a month; a typical analysis is a tenth of that. Paid calls are never retried by the SDK
   (a timed out call may already have been billed). The one exception is
   deliberate: a generated scenario that validation (its schema or its content
   rules) rejects is sent back to the model once with the reason (Generated scenarios, below), so one `model`
@@ -138,45 +144,73 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
 - Practice rounds come from a shared pool of generated scenarios (owner's
   decision, 2026-11-23: generated once, served to many, two learners may see
   the same scenario), so starting, answering and completing a round never
-  call a model. The pool is stocked by a scheduled filler (owner's decision,
-  2026-11-24): an EventBridge schedule invokes the function with a fixed
-  internal event (not an HTTP route) every 2 hours; each run generates at
-  most one item into the emptiest cell (class, channel and tier) below
-  `pool_stock_per_cell` (4, so 72 items, of the 158 templates the pretext
-  library gives today) and generates nothing once every
-  cell is stocked. A learner who is ahead of the pool can still fill on
-  demand (`addPracticePoolItem`) as a fallback. Both count against the
-  `pool` quota, never `model`, so pool filling can never use up the
-  analyzer's day, and two accounts filling cannot either: the per learner
-  `pool` limit (6) bounds one account, the global one (12) everything. The
-  filler is disabled per environment until the owner enables it
-  (`pool_filler_enabled`), after a one time seed run
-  (`backend/scripts/seed_practice_pool.py`: `--confirm-cost`, `--max-calls`,
-  prints its cost ceiling, the owner's paid run).
-- Cost of the pool at list prices: a fill is one generation unit, at worst
-  two Converse calls. With the pretext library the first request (system
-  prompt, output schema with its field rules, prompt) is at most about 6,800
-  characters, about 2,300 input tokens counting 3 characters a token (an upper
-  estimate); the corrective call adds the first reply and a reason that may
-  quote it, at most about 4,700; each answers at most 1,200 tokens
-  (`GENERATION_MAX_TOKENS`), and the guardrail reads at most 34 text units:
-  about 2.4 cents, counted as 2.5 (`WORST_CASE_USD_PER_FILL` in
-  `backend/scripts/seed_practice_pool.py`, recomputed from the code by its
-  test). At the default cap of 12 a day that is at most 360 fills and about
-  **9 US dollars a month**, typically under half (most fills need one call);
-  the filler stops spending once the pool is stocked (72 items by default),
-  and fills on demand stop once the learners have met all 158 templates, so
-  in a steady month the spend follows learners who are ahead of the pool.
-  Seeding 72 items costs at most 1.80 dollars. Monthly ceiling of the stack
-  at the default caps: about 28 (model) + 13 (audio) + 9 (pool), about 50 US
-  dollars at list prices, above the 10 dollar budget alert; lowering the
-  global caps is the owner's call.
-- Shared voice items are synthesized once per item, not per learner
-  (`createPoolItemAudio`), so one Polly render serves everyone and the
-  `audio` quota counts it once.
+  call a model. The pool's target is the catalog: every template (pretext
+  library entry, 158 today) published once, since a learner meets each
+  template once and items are never used up. The one-time seed
+  (`backend/scripts/seed_practice_pool.py`) publishes all of it and renders
+  the clip of every voice item (49 today), under its own call cap, never the
+  daily quota. After that, a scheduled filler (owner's decision, 2026-11-24;
+  an EventBridge schedule invokes the function with a fixed internal event,
+  not an HTTP route, every 4 hours) makes at most one paid call a run: the
+  clip of a pooled voice item that has none, else one fill for a template
+  the pool does not hold yet (an entry added to the library), and pays
+  nothing when there is neither. It counts under its own principal and
+  daily cap (6) within the global `pool` limit. A learner who is ahead of
+  the pool can still fill on demand (`addPracticePoolItem`), one item a
+  call. All of it counts against `pool`, never `model`, so pool filling can
+  never use up the analyzer's day. The filler is off in every environment
+  until the owner enables it there, which Terraform allows only once the
+  environment is marked seeded (`practice_pool_seeded`) and the filler has a
+  cap; dev keeps it off and is seeded instead.
+- A pooled voice item's clip is rendered once and kept as long as the item
+  (`pool-audio/`, outside the 30 day expiry of a learner's own clips under
+  `audio/`). The seed and the filler render them under the pool's budget, so
+  learners do not wait on the small `audio` quota for them; a learner who is
+  served one before that renders it once, for everyone, against their own
+  `audio` quota (`createPoolItemAudio`).
+- Unit costs at list prices. A fill is one generation unit, at worst two
+  Converse calls: the first request (system prompt, output schema with its
+  field rules, prompt) is at most about 6,800 characters in the requests the
+  seed test samples from the library, about 2,300 input tokens counting 3
+  characters a token (an estimate, not a measurement); the corrective call
+  adds the first reply and a reason that may quote it, at most about 4,700;
+  each answers at most 1,200 tokens (`GENERATION_MAX_TOKENS`), and the
+  guardrail reads at most 34 text units: about 1.9 + 0.5 = 2.4 cents, counted
+  as 2.5 (`MAX_USD_PER_FILL_ESTIMATE` in the seed script). A clip is one
+  generative synthesis of at most 2,800 characters (`MAX_TRANSCRIPT_CHARS`)
+  at 30 dollars per million characters: at most 8.4 cents.
+
+Ceilings at the default caps, at list prices, for a 30 day month (a 31 day
+month adds a thirtieth). The quotas cap paid model and speech calls only:
+
+| | prod | dev |
+|---|---|---|
+| `model` (30 and 15 a day, about 3.5 cents each with guardrail units) | about 31.40 | about 15.70 |
+| `audio` (5 and 3 syntheses a day, at most 8.4 cents each) | 12.60 | 7.56 |
+| `pool` (prod: the filler's 6 a day, at worst all clips, plus learners' 6 fills; dev: 6 learner fills, no filler) | 19.62 | 4.50 |
+| Monthly ceiling | **about 64 US dollars** | **about 28** |
+
+Both environments together: about 91 US dollars a month, against the one
+account wide 10 dollar budget alert. The one-time seed of an environment
+costs at most 158 fills x 2.5 cents (3.95, at most 316 Converse calls) plus
+49 clips x 8.4 cents (4.12): **about 8.07 US dollars** (16.14 for both),
+typically under half (most fills need one call). After the seed the pool
+spends only on templates added to the library, on learners who are ahead of
+the pool, and on clips of voice items a learner's fill published; with no
+new entries the filler idles and pays nothing.
+
+Request volume is not capped by the quotas. It is bounded only by the route
+throttles (prod 5 requests a second per signed in route, burst 10; dev 2,
+burst 5). One account holding one heavy signed in route at its throttle for
+a month (about 13 million requests: `startRound` and `getCurrentRound` read
+about 20 strongly consistent read units each) would cost roughly 60 to 70
+US dollars (HTTP API about 13, Lambda about 15 to 25, DynamoDB reads about
+30); the budget alert is the notice for that.
 
 Expected idle cost: under one US dollar a month plus the Route 53 hosted zone,
-excluding domain registration.
+excluding domain registration. The pool adds under a cent: its clips (about
+50 MB) and the filler's idle runs (6 a day, each a few reads and one
+HeadObject per pooled voice item).
 
 ## Security
 
@@ -673,13 +707,13 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Audio claim | `USER#<sub>` | `AUDIOCLAIM#<scenarioId>` | Held by the one request synthesizing that scenario's audio (`claimedBy` token). `expiresAt` is 30 s after the claim, checked in the condition expression because TTL deletion is lazy, and also the TTL attribute that cleans the item up. Released (expiry set to now) if the quota refuses or synthesis fails. |
 | Global daily quota | `GLOBAL` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`). TTL a day after the UTC day ends. |
 | Learner progression | `USER#<sub>` | `PROGRESSION` | One versioned item: total XP, the day's ledger, streak, hidden skill estimate (JSON text, so its float ratings survive), achievement stats, accuracy tallies, the last 40 (answer, verdict) pairs, time zone, served count, the open round with its answers, and up to 30 misses to review (item ids only). |
-| Served set page | `USER#<sub>` | `SERVED#<n>` | String sets `ids` and `templates` of the learner's served items 2,000n to 2,000n + 1,999, forever, so an item is fresh exactly when neither set holds it. |
+| Served set page | `USER#<sub>` | `SERVED#<n>` | String sets `ids` and `templates` of the learner's served items 2,000n to 2,000n + 1,999, forever, so an item is fresh exactly when neither set holds it, and `templateDays` (`<templateId>@<UTC date>` for each serving), kept for spaced revisits; nothing reads it yet. |
 | Closed round | `USER#<sub>` | `ROUND#<roundId>` | The round, its answers and its summary, so a retried completion or answer returns what was recorded. TTL 30 days after it closed. |
 | Pool index | `POOL#<use>` | `INDEX` | `count` of descriptors in the pool (`use` is `practice`; `assessment` is reserved for certificate forms), `rev`, advanced by every pool write, and `pending`, the fills in progress (template, cell, token, expiry) as JSON text. A fill reserves its template and cell here, conditioned on `rev`, before it is paid. |
 | Pool index page | `POOL#<use>` | `INDEX#<n>` | Descriptors 500n to 500n + 499 (id, template, channel, answer, tier, red flag categories, use), appended in order. |
 | Pool scenario | `POOL#<use>` | `ITEM#<scenarioId>` | The full scenario with its answer and its descriptor. Shared by every learner; no TTL. |
-| Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>` | `itemId` of the one item that may have this template; put with `attribute_not_exists` in the publishing transaction, so a template is published once. |
-| Parked pool items | `POOL#<use>` | `PARKED` | String set `ids` of paid items stored but not yet indexed because the index stayed contended; the scheduled filler indexes them. |
+| Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>` | `itemId` of the one item that may have this template, and `indexed` once it is in the index; put with `attribute_not_exists` when the item is published or parked (publishing a parked item requires the claim to name it), so a template is published once. |
+| Parked pool items | `POOL#<use>` | `PARKED` | String set `items` of the descriptors of paid items stored but not yet indexed because the index stayed contended. Parking is one transaction with the scenario and its template claim, so a parked item is part of the pool as read and its template stays claimed; the next fill or filler run indexes it. |
 | Pool audio claim | `POOL#<use>` | `AUDIOCLAIM#<itemId>` | As the learner's audio claim, one per pool item whoever asks; the clip is `pool-audio/<use>/<itemId>.mp3`, which no lifecycle rule expires (a learner's own clips under `audio/` expire after 30 days). |
 
 Recording an attempt is one DynamoDB transaction: put the attempt if it does
@@ -750,10 +784,11 @@ state, resources, user pool, guardrail, alarms and deploy roles, defined in
 | Site | `https://dev.<app id>.amplifyapp.com` (and `dev.phishai.co` once associated), basic auth, `noindex` | `phishai.co`, `www.phishai.co` |
 | API | `api-dev.phishai.co` | `api.phishai.co` |
 | Limits | lower quotas, throttles and concurrency (`infra/environments/dev.tfvars`) | the defaults above |
-| Worst case spend a month at list prices | about 14 to 17 US dollars (15 model calls and 3 syntheses a day: half the prod model figure, three fifths of the speech one), plus at most about 4.50 for the pool (6 fills a day) | about 25 to 31 US dollars (Cost controls), plus at most about 9 for the pool (12 fills a day) |
+| Worst case paid spend a month at list prices | about 28 US dollars (Cost controls: 15.70 model, 7.56 speech, 4.50 pool) | about 64 US dollars (31.40 model, 12.60 speech, 19.62 pool) |
 
-The two add up: with both environments live the worst case is about 54 to
-62 US dollars a month, against the one account wide 10 dollar budget alert.
+The two add up: with both environments live the worst case of paid calls is
+about 91 US dollars a month, against the one account wide 10 dollar budget
+alert (request volume is bounded by the route throttles, Cost controls).
 The alert is a notice, not a cap; the global quotas of each environment are
 the caps, and lowering dev's in `infra/environments/dev.tfvars` lowers its
 share.
