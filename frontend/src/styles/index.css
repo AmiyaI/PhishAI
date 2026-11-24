@@ -675,6 +675,37 @@
     --accent-ink: var(--button-label);
   }
 
+  /*
+   * A scenario's frame (mail app, browser window, phone). Wider than a phone, the frame is
+   * at most as tall as the room left under the site header, the channel row and the
+   * answer buttons, so the buttons stay on screen; a longer message scrolls inside the
+   * frame (ScrollBody) while its bars stay put. Phones scroll the page.
+   */
+  .scenario-frame {
+    display: flex;
+    flex-direction: column;
+  }
+  @media (min-width: 40rem) {
+    .scenario-frame {
+      max-height: max(20rem, calc(100svh - 14rem));
+    }
+  }
+
+  /*
+   * On a phone the page scrolls, so the answer buttons ride the bottom edge while the
+   * scenario is on screen, and rest in place once its section ends. They sit on the page
+   * colour, take no focus of their own and leave the content above them scrollable.
+   */
+  @media (max-width: 39.999rem) {
+    .verdict-bar {
+      position: sticky;
+      bottom: 0;
+      z-index: 10;
+      padding-block: calc(var(--spacing) * 3);
+      background-color: var(--canvas);
+    }
+  }
+
   /* Evidence highlighted inside a scenario. */
   .evidence {
     background-color: var(--mark);

@@ -14,7 +14,7 @@ const OPTIONS = [
 
 export function VerdictButtons({ onAnswer, pending }: Props) {
   return (
-    <div role="group" aria-label="Your answer" className="grid grid-cols-2 gap-3">
+    <div role="group" aria-label="Your answer" className="verdict-bar grid grid-cols-2 gap-3">
       {OPTIONS.map(({ verdict, label, Icon }) => (
         <button
           key={verdict}
