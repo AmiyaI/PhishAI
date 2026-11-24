@@ -279,7 +279,7 @@ Example: an outer card at `rounded-2xl` (16px) with 8px of internal padding give
 ## B4. Borders and backgrounds
 
 - **Never apply a border to only one side of a card.** Borders go all the way around or not at all.
-- **Surfaces are flat. Light lives in three luminous moments.** Cards, panels, bands, the nav, the FAQ, the demo and form surfaces use flat colours only. Gradients, glow and glass are allowed only in the page's luminous moments: the hero stage, one feature visual further down (the tagline prism), and the final CTA. At most three per page, and never two in one viewport. Luminous gradients use only the brand light stops (`--glow-violet #9333ea`, `--glow-blue #0676f2`, `--glow-cyan #5dc3db`, `--glow-pink #f56aa3`), with violet covering at least half the glow area. Behind text, glow is capped at 35% alpha in dark (20% for cyan) and 18% in light, and running text there uses the full ink colour. Dark gradients carry a static grain overlay at about 6% to prevent banding. Glow colours are never used for text, icons, control borders or focus rings.
+- **Surfaces are flat. Light lives in the luminous sections.** The demo, the FAQ, forms, the navigation and the footer use flat colours only. Gradients, glow and glass are allowed only in the page's luminous sections: the hero stage, the benefits, how it works, the tagline's envelope, the prism and the final CTA. Each is styled only under its own root class, which one component renders once; the stylesheet guard holds every gradient, light colour and animation to those roots. Luminous gradients use only the brand light stops (`--glow-violet #9333ea`, `--glow-blue #0676f2`, `--glow-cyan #5dc3db`, `--glow-pink #f56aa3`, `--glow-orange #e3895f`), with violet covering at least half the glow area. The warm orange comes from the owner's own site; it is light only, used sparingly, and never on text, states, or anything that could read as an error (red flags keep violet, blue, cyan and pink). Behind text, glow is capped at 35% alpha in dark (20% for cyan) and 18% in light, and running text there uses the full ink colour; stronger light sits only where no text does (the hero halo's core, the bloom behind the hero card, a card's corner glow, the black art panels). Dark gradients carry a static grain overlay at about 6% to prevent banding. Glow colours are never used for text, icons, control borders or focus rings.
 
 ### Dark mode background colors
 
@@ -296,7 +296,7 @@ These are the only flat dark surfaces. Luminous layers (B4) may paint the brand 
 - **Dark theme:** left to right gradient on the heading text, `#FFFFFF` → `#9B9B9B`.
 - **Light theme:** left to right gradient on the heading text, `#000000` → `#666666`.
 
-The hero heading keeps this text gradient. Background light follows the luminous moments rule in B4.
+The hero heading keeps this text gradient. Background light follows the luminous sections rule in B4.
 
 ### Layout
 
@@ -320,7 +320,9 @@ Animate only `transform` and `opacity`. Never animate `top`, `left`, `width`, or
 
 Respect `prefers-reduced-motion`: replace movement with a plain opacity change.
 
-**Ambient loops.** Decorative loops inside a luminous moment may use `cubic-bezier(0.37,0,0.63,1)` (sine) and must last 4s or longer per cycle. They animate transform and opacity only, pause when off screen or when the tab is hidden, are stopped by a visible pause control (WCAG 2.2.2), and do not run at all under `prefers-reduced-motion`.
+**Ambient loops.** Decorative loops inside a luminous section may use `cubic-bezier(0.37,0,0.63,1)` (sine) and must last 4s or longer per cycle. They animate transform and opacity only.
+
+**One motion controller.** Every animation, whether an entrance, a loop or scroll driven, follows the motion state of the section it sits in: held when the section is off screen or the tab is hidden, and removed entirely, showing the composed final state, when the visitor pauses animations or prefers reduced motion. The visitor pauses from a visible, keyboard reachable control in the footer of every page (WCAG 2.2.2); the choice is remembered and announced. Scroll driven sequences use CSS scroll timelines where the browser has them, with a reveal on entry where it does not.
 
 ### Navigation
 
@@ -436,10 +438,10 @@ Then build section by section per A6.
 - [ ] Every text element uses a named text style (Heading, Title, Body, Button, Caption)
 - [ ] Every spacing value comes from the spacing table
 - [ ] Nested radii follow the formula
-- [ ] No single sided card borders; gradients, glow and glass only in the three luminous moments (B4)
+- [ ] No single sided card borders; gradients, glow and glass only in the luminous sections (B4)
 - [ ] Hero subheading capped at 680px, heading at 680px (Heading 1) or 800px (Display 1), with meaningful line breaks
 - [ ] Icons from Phosphor, Solar, or Iconamoon
-- [ ] Every transition uses the B7 base curve, scroll reveals use IntersectionObserver, ambient loops follow B7 (sine, 4s or longer, pausable, none under reduced motion)
+- [ ] Every transition uses the B7 base curve, scroll reveals use IntersectionObserver, ambient loops follow B7 (sine, 4s or longer), and every animation follows its section's motion state and the footer control
 - [ ] Tagline reveal section present, minimum two lines, words activate one at a time on scroll
 - [ ] No invented prices, stats, or testimonials; missing facts use marked placeholders
 - [ ] Checked at 390px with no overflow
