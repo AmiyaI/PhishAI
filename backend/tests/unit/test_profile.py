@@ -31,13 +31,15 @@ def test_profile_rejects_missing_type() -> None:
 
 
 def test_correct_attempt_updates_totals_streak_type_and_indicators() -> None:
-    scenario = POOL["demo-voice-03"]  # credential_request appears twice
+    call = POOL["demo-voice-03"]
+    # code_request appears twice, and counts once.
+    scenario = call.model_copy(update={"red_flags": (*call.red_flags, call.red_flags[0])})
     profile = apply_attempt(LearnerProfile(), scenario, correct=True, attempted_at=T0)
     assert profile.version == 1
     assert (profile.total_attempts, profile.correct_attempts, profile.current_streak) == (1, 1, 1)
     voice = profile.by_type[ScenarioType.VOICE]
     assert (voice.attempts, voice.correct, voice.window) == (1, 1, (True,))
-    assert profile.indicators[IndicatorCategory.CREDENTIAL_REQUEST] == IndicatorStats(seen=1)
+    assert profile.indicators[IndicatorCategory.CODE_REQUEST] == IndicatorStats(seen=1)
     assert profile.recent[0].scenario_id == scenario.id
     assert profile.recent[0].attempted_at == T0
 

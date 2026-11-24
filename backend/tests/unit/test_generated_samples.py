@@ -44,6 +44,7 @@ SAMPLES: list[tuple[str, GenerationPlan, dict[str, Any]]] = [
                 f"We can{RIGHT_QUOTE}t hold it open. Call (312) 555-0142 with questions."
             },
             [
+                ["credential_request", "Confirm your LOGIN"],
                 ["urgency_or_threat", "your account will be LIMITED today"],
                 ["urgency_or_threat", "We can't hold it open."],
                 ["lookalike_domain", f"{LEFT_DOUBLE}paypal-secure-login.test{RIGHT_DOUBLE}"],
@@ -61,10 +62,9 @@ SAMPLES: list[tuple[str, GenerationPlan, dict[str, Any]]] = [
                 "you right now, or we can\u2019t stop the transfer."
             },
             [
-                ["credential_request", "read me the code we just texted you"],
+                ["code_request", "read me the code we just texted you"],
                 ["urgency_or_threat", "RIGHT NOW"],
                 ["urgency_or_threat", "\u201cwe can't stop the transfer.\u201d"],
-                ["sender_mismatch", "(312) 555\u20130142"],
             ],
         ),
     ),
@@ -75,7 +75,7 @@ SAMPLES: list[tuple[str, GenerationPlan, dict[str, Any]]] = [
             PHISHING_WEB,
             {"url": "https://secure-login.test/netflix/account"},
             [
-                ["lookalike_domain", "https://secure-login.test/netflix/account"],
+                ["suspicious_link", "https://secure-login.test/netflix/account"],
                 ["credential_request", "card number"],
                 ["urgency_or_threat", "'membership is on hold.'"],
             ],

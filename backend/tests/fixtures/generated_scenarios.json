@@ -14,6 +14,10 @@
     "answer": "phishing",
     "redFlags": [
       {
+        "category": "credential_request",
+        "evidence": "confirm your login"
+      },
+      {
         "category": "urgency_or_threat",
         "evidence": "Your account will be limited today"
       },
@@ -48,7 +52,7 @@
     "answer": "phishing",
     "redFlags": [
       {
-        "category": "credential_request",
+        "category": "code_request",
         "evidence": "Read me the code we just texted\nyou"
       },
       {
@@ -58,10 +62,6 @@
       {
         "category": "urgency_or_threat",
         "evidence": "we can’t stop the transfer"
-      },
-      {
-        "category": "sender_mismatch",
-        "evidence": "(312) 555-0142"
       }
     ],
     "explanation": "Banks never ask you to read back a one-time code.",
@@ -89,7 +89,7 @@
     "answer": "phishing",
     "redFlags": [
       {
-        "category": "lookalike_domain",
+        "category": "suspicious_link",
         "evidence": "https://secure-login.test/netflix/account"
       },
       {

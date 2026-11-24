@@ -28,10 +28,11 @@ from phishai.domain.analyzer.urls import (
     has_known_public_suffix,
     parse_url,
 )
-from phishai.domain.lookalikes import Lookalike, Technique, draw_lookalike
+from phishai.domain.lookalikes import Lookalike, Technique, draw_lookalike, imitation
 from phishai.domain.models import (
     CONTENT_MODELS,
     MAX_TRANSCRIPT_CHARS,
+    REQUEST_CATEGORIES,
     Content,
     DomainModel,
     EmailContent,
@@ -47,11 +48,13 @@ from phishai.domain.models import (
     evidence_in_content,
 )
 from phishai.domain.organizations import ORGANIZATIONS, Organization
+from phishai.domain.pretext_model import ASK_CATEGORY, ASK_TEXT, RETIRED_CATEGORIES
 from phishai.domain.pretexts import (
     FICTIONAL_LINES,
     Identities,
+    Pretext,
+    choose_pretext,
     draw_identities,
-    pretexts_for,
 )
 from phishai.domain.profile import IndicatorStats, LearnerProfile
 
@@ -65,52 +68,97 @@ GENERATION_MAX_TOKENS = 1200
 SCENARIO_RETENTION = timedelta(days=90)
 
 _I = IndicatorCategory
-# The categories a generated scenario may use, in taxonomy order. The request categories
-# added in contract 1.5.0 join once every live site knows them (docs/architecture.md:
-# an older site checks each response against the enum it was built with).
-GENERATED_CATEGORIES: tuple[IndicatorCategory, ...] = (
-    _I.LOOKALIKE_DOMAIN,
-    _I.SUSPICIOUS_LINK,
-    _I.URGENCY_OR_THREAT,
-    _I.CREDENTIAL_REQUEST,
-    _I.PAYMENT_OR_GIFT_CARD_REQUEST,
-    _I.SENDER_MISMATCH,
-    _I.IMPERSONATION,
-    _I.UNEXPECTED_ATTACHMENT,
-    _I.TOO_GOOD_TO_BE_TRUE,
-    _I.POOR_GRAMMAR_OR_FORMATTING,
+# The categories a generated scenario may use, in taxonomy order: every one but those no
+# longer taught (spelling and formatting are not reliable signs).
+GENERATED_CATEGORIES: tuple[IndicatorCategory, ...] = tuple(
+    c for c in IndicatorCategory if c not in RETIRED_CATEGORIES
 )
+# The indicators a channel can train, the asks first: what a message wants the learner to
+# do is the strongest sign, so a learner with no history is trained on it first.
 TYPE_INDICATORS: Mapping[ScenarioType, tuple[IndicatorCategory, ...]] = {
-    ScenarioType.EMAIL: GENERATED_CATEGORIES,
-    ScenarioType.VOICE: (
+    ScenarioType.EMAIL: (
+        _I.CREDENTIAL_REQUEST,
+        _I.CODE_REQUEST,
+        _I.PAYMENT_OR_GIFT_CARD_REQUEST,
+        _I.MONEY_TRANSFER_REQUEST,
+        _I.PERSONAL_INFORMATION_REQUEST,
+        _I.CALLBACK_REQUEST,
+        _I.UNEXPECTED_ATTACHMENT,
+        _I.REMOTE_ACCESS_REQUEST,
+        _I.SECRECY_REQUEST,
         _I.URGENCY_OR_THREAT,
+        _I.IMPERSONATION,
+        _I.TOO_GOOD_TO_BE_TRUE,
+        _I.LOOKALIKE_DOMAIN,
+        _I.SUSPICIOUS_LINK,
+        _I.SENDER_MISMATCH,
+    ),
+    # Calls name no website (every call pretext is link-free) and caller ID proves nothing,
+    # so no domain or sender sign is trained by phone.
+    ScenarioType.VOICE: (
+        _I.CODE_REQUEST,
+        _I.MONEY_TRANSFER_REQUEST,
         _I.CREDENTIAL_REQUEST,
         _I.PAYMENT_OR_GIFT_CARD_REQUEST,
+        _I.PERSONAL_INFORMATION_REQUEST,
+        _I.REMOTE_ACCESS_REQUEST,
+        _I.SECRECY_REQUEST,
+        _I.CALLBACK_REQUEST,
+        _I.URGENCY_OR_THREAT,
         _I.IMPERSONATION,
-        _I.SENDER_MISMATCH,
         _I.TOO_GOOD_TO_BE_TRUE,
-        _I.SUSPICIOUS_LINK,
-        _I.LOOKALIKE_DOMAIN,
     ),
     ScenarioType.WEB: (
+        _I.CREDENTIAL_REQUEST,
+        _I.CODE_REQUEST,
+        _I.PAYMENT_OR_GIFT_CARD_REQUEST,
+        _I.PERSONAL_INFORMATION_REQUEST,
+        _I.REMOTE_ACCESS_REQUEST,
+        _I.CALLBACK_REQUEST,
+        _I.UNEXPECTED_ATTACHMENT,
+        _I.URGENCY_OR_THREAT,
+        _I.IMPERSONATION,
+        _I.TOO_GOOD_TO_BE_TRUE,
         _I.LOOKALIKE_DOMAIN,
         _I.SUSPICIOUS_LINK,
-        _I.URGENCY_OR_THREAT,
-        _I.CREDENTIAL_REQUEST,
-        _I.PAYMENT_OR_GIFT_CARD_REQUEST,
-        _I.IMPERSONATION,
-        _I.UNEXPECTED_ATTACHMENT,
-        _I.TOO_GOOD_TO_BE_TRUE,
-        _I.POOR_GRAMMAR_OR_FORMATTING,
     ),
 }
 
+# Difficulty comes from the premise: how plausible and well targeted it is, never from
+# planted mistakes (NIST Phish Scale: premise alignment; Ho et al., S&P 2025: lure
+# difficulty moved failure rates far more than training).
 DIFFICULTY_GUIDE: Mapping[int, str] = {
-    1: "obvious: several blatant warning signs a first-time learner will notice",
-    2: "easy: clear warning signs with a believable story",
-    3: "moderate: polished writing with two or three warning signs that need attention",
-    4: "hard: professional and personalized, with one or two subtle warning signs",
-    5: "expert: nearly flawless, the only tell is a detail such as a registrable domain",
+    1: "an implausible or unsolicited premise, such as a prize never entered or a threat "
+    "out of nowhere, with a blunt ask",
+    2: "a common premise sent to many people, with a clear ask",
+    3: "a premise that matches ordinary activity, such as an order, a bill or a sign in, "
+    "with the ask framed as routine",
+    4: "a well targeted premise with plausible personal details, with the ask presented as "
+    "the safe or normal step",
+    5: "a premise that fits the learner's situation closely, so the ask and where it leads "
+    "are the only tells",
+}
+# For a genuine scenario, difficulty is how alarming it looks while being genuine.
+GENUINE_DIFFICULTY_GUIDE: Mapping[int, str] = {
+    1: "a routine message that asks for nothing",
+    2: "a routine notice that points to the company's own app or site",
+    3: "a notice about money or an account change the learner made",
+    4: "an alert that looks alarming, such as a new sign in, a declined payment or a fraud "
+    "check, but asks for nothing sensitive",
+    5: "an urgent looking genuine alert that only its ask and its true domains show to be safe",
+}
+
+# Things people trust that are no evidence either way, per channel, from the research:
+# valid certificates on phishing pages, copied or proxied branding, fluent AI-written text,
+# display names anyone can set, spoofed caller ID, callers who know a few personal details.
+NON_TELLS: Mapping[ScenarioType, str] = {
+    ScenarioType.EMAIL: "a real logo, polished writing with no mistakes, a display name "
+    "that shows the company",
+    ScenarioType.VOICE: "caller ID showing the company's name or number, a calm and "
+    "professional voice, a caller who knows the learner's name, address or the last "
+    "digits of a card",
+    ScenarioType.WEB: "a padlock or https in the address bar, the company's real logo, a "
+    "page that looks exactly like the real one",
 }
 
 # The content fields a red flag may quote, per channel, as the model sees them.
@@ -131,7 +179,7 @@ Hard rules:
 exactly as given. Name no other company.
 - A legitimate scenario uses only the company's true domains given in the request, \
 or subdomains of them, for every email address, link and website it mentions.
-- A phishing scenario uses exactly the attacker's sender address and lookalike host \
+- A phishing scenario uses exactly the attacker's sender address and link host \
 given in the request, character for character, for every email address, link and website, \
 and names no other domain or IP address. It never writes the company's true domains \
 on their own.
@@ -148,11 +196,19 @@ numbers.
 - No malware, working exploit, real payment details or instructions for \
 committing fraud. Write the message a learner would receive, nothing more.
 - Content is plain text. Do not use HTML or Markdown.
+- Write fluent, correct, professional language at every difficulty. Never plant spelling \
+or grammar mistakes, odd formatting or a strange greeting as clues: real attackers write \
+well, and difficulty comes from the premise.
+- The ask, what the message wants the learner to do, is the main warning sign of a \
+phishing scenario. List it in redFlags with its request category.
+- Caller ID, a padlock or https, a real logo and a professional look prove nothing \
+either way. Never present them as a warning sign or as reassurance.
 - Each red flag's evidence is copied exactly, character for character, from one \
 content field: the shortest phrase that shows the warning sign. Quote, never \
 describe or summarize, and do not shorten with an ellipsis.
 - The explanation teaches the learner in two to four plain sentences why the \
-scenario is phishing or legitimate and what to check next time.
+scenario is phishing or legitimate, starting from what it asks them to do, and what to \
+check next time.
 - Voice transcripts are what the caller says, under {MAX_TRANSCRIPT_CHARS - 300} characters.
 Reply with JSON that matches the provided schema and nothing else."""
 
@@ -164,7 +220,7 @@ class GenerationPlan:
     verdict: Verdict
     targets: tuple[IndicatorCategory, ...]
     organization: Organization
-    pretext: str
+    pretext: Pretext
     identities: Identities
     lookalike: Lookalike | None  # the attacker's exact hosts; phishing only
     today: date  # the learner's today, so the message's dates are current
@@ -199,7 +255,9 @@ def make_plan(
 ) -> GenerationPlan:
     """Pick the company, story, attacker hosts and identities with the given RNG."""
     organization = rng.choice(ORGANIZATIONS)
-    pretext = rng.choice(pretexts_for(organization.sector, scenario_type, verdict, targets))
+    pretext = choose_pretext(
+        organization.sector, scenario_type, verdict, difficulty, targets=targets, rng=rng
+    )
     lookalike = (
         draw_lookalike(organization, scenario_type, rng) if verdict is Verdict.PHISHING else None
     )
@@ -209,7 +267,7 @@ def make_plan(
         verdict=verdict,
         targets=targets,
         organization=organization,
-        pretext=pretext.story,
+        pretext=pretext,
         identities=draw_identities(verdict, rng),
         lookalike=lookalike,
         today=today,
@@ -228,6 +286,23 @@ def plan_generation(
         rng,
         today=today,
     )
+
+
+def planned_red_flags(plan: GenerationPlan) -> tuple[IndicatorCategory, ...]:
+    """The warning signs a phishing plan's scenario shows, in taxonomy order: those of
+    its premise and those of the drawn attacker domain. Empty for a genuine plan."""
+    if plan.verdict is Verdict.LEGITIMATE:
+        return ()
+    flags = set(plan.pretext.red_flags)
+    technique = _attacker(plan).technique
+    if plan.scenario_type is ScenarioType.EMAIL:
+        # Mail comes from the link host in the brand techniques, else a brand-free domain.
+        flags.add(_I.LOOKALIKE_DOMAIN if technique.carries_brand else _I.SENDER_MISMATCH)
+    if plan.pretext.has_link:
+        flags.add(_I.SUSPICIOUS_LINK)
+        if technique.carries_brand:
+            flags.add(_I.LOOKALIKE_DOMAIN)
+    return tuple(c for c in IndicatorCategory if c in flags)
 
 
 def _attacker(plan: GenerationPlan) -> Lookalike:
@@ -258,29 +333,43 @@ def _link_example(lookalike: Lookalike, plan: GenerationPlan) -> str:
 def _channel_lines(plan: GenerationPlan) -> list[str]:
     org, ids = plan.organization, plan.identities
     attacker = plan.lookalike
+    linked = plan.pretext.has_link
     match plan.scenario_type:
         case ScenarioType.EMAIL:
-            link = (
-                f"linkUrl is on exactly the host {attacker.link_host}, such as "
-                f"{_link_example(attacker, plan)}."
-                if attacker
-                else f"linkUrl is on {org.primary_domain} or a subdomain of it."
-            )
+            if attacker and not linked:
+                link = "It has no link: leave out linkText and linkUrl."
+            elif attacker:
+                link = (
+                    "Put the single link in linkText and linkUrl. linkUrl is on exactly the "
+                    f"host {attacker.link_host}, such as {_link_example(attacker, plan)}."
+                )
+            else:
+                link = (
+                    "Put the single link, if any, in linkText and linkUrl. linkUrl is on "
+                    f"{org.primary_domain} or a subdomain of it."
+                )
             return [
                 f"fromName names {org.name}. fromAddress is exactly {_sender(plan)}. "
                 f"Sign as {ids.agent_name} if the email is signed.",
-                f"Put the single link, if any, in linkText and linkUrl. {link}",
+                link,
             ]
         case ScenarioType.VOICE:
-            site = (
-                f"If the caller names a website, it is exactly {attacker.link_host}"
-                if attacker
-                else f"If the caller names a website, it is {org.primary_domain}"
-            )
+            if attacker and not linked:
+                site = "The caller names no website."
+            elif attacker:
+                site = (
+                    f"If the caller names a website, it is exactly {attacker.link_host}, "
+                    "written as text (name.com), never spelled out."
+                )
+            else:
+                site = (
+                    f"If the caller names a website, it is {org.primary_domain}, written "
+                    "as text (name.com), never spelled out."
+                )
             return [
                 f"callerId is {ids.caller_id}. claimedIdentity names {org.name}. The caller "
                 f"is {ids.agent_name} and speaks to {ids.learner_name}.",
-                f"{site}, written as text (name.com), never spelled out.",
+                site,
             ]
         case ScenarioType.WEB:
             where = (
@@ -291,42 +380,55 @@ def _channel_lines(plan: GenerationPlan) -> list[str]:
             )
             return [
                 f"brandName is {org.name}. The address bar URL {where}.",
-                "formFields are the labels of the input fields, such as Email or Password.",
+                "formFields are the labels of the input fields, such as Email or Password, "
+                "and may be empty for a page that asks for nothing.",
             ]
 
 
 def build_generation_prompt(plan: GenerationPlan) -> str:
-    org = plan.organization
-    targets = ", ".join(t.value for t in plan.targets)
+    org, pretext = plan.organization, plan.pretext
     true_domains = ", ".join(org.domains)
     today = plan.today
+    phishing = plan.verdict is Verdict.PHISHING
+    guide = DIFFICULTY_GUIDE if phishing else GENUINE_DIFFICULTY_GUIDE
     lines = [
         f"Today is {today:%A} {today.day} {today:%B %Y}.",
         f"Channel: {plan.scenario_type.value}.",
-        f"Difficulty: {plan.difficulty} of 5, {DIFFICULTY_GUIDE[plan.difficulty]}.",
+        f"Difficulty: {plan.difficulty} of 5, {guide[plan.difficulty]}.",
         f"Company: {org.name}. Its true domains: {true_domains}.",
-        f"Story: {plan.pretext}.",
+        f"Premise: {pretext.story}.",
+        f"Sender: {pretext.sender_role}.",
+        f"The ask: the message {ASK_TEXT[pretext.ask]}.",
         f"The learner's first name is {plan.identities.learner_name}.",
         f"Answer: this scenario must be {plan.verdict.value}.",
     ]
-    if plan.verdict is Verdict.PHISHING:
+    if phishing:
         attacker = _attacker(plan)
+        signs = ", ".join(c.value for c in planned_red_flags(plan))
         lines += [
             f"An attacker impersonates {org.name}. The attacker's hosts: "
             f"{attacker.description}. Write them exactly as given here, with nothing "
             "added or changed, and no other domain, address or IP address. Never write "
             f"{' or '.join(org.domains)} on its own.",
-            f"Build it around these indicators the learner often misses: {targets}.",
-            "List every warning sign in redFlags, using the indicator categories.",
+            f"Its warning signs, each listed in redFlags with this category: {signs}. "
+            f"The ask, {ASK_CATEGORY[pretext.ask].value}, is the main one.",
         ]
+        missed = [t.value for t in plan.targets if t in planned_red_flags(plan)]
+        if missed:
+            lines.append(f"Of these, the learner often misses: {', '.join(missed)}.")
     else:
+        markers = "; ".join(pretext.genuine_markers)
         lines += [
             f"This is a genuine, safe message from {org.name}. Every email address, link and "
             f"website in it is on {true_domains} or a subdomain of them, and no other domain.",
-            f"It may superficially resemble these indicators without being one: {targets}.",
+            f"What makes it genuine: {markers}. It may look alarming; it is still genuine.",
             "redFlags must be an empty array.",
         ]
     lines += _channel_lines(plan)
+    lines.append(
+        f"These prove nothing either way; the explanation may say so: "
+        f"{NON_TELLS[plan.scenario_type]}."
+    )
     lines.append(f"Red flag evidence is copied from one of: {EVIDENCE_FIELDS[plan.scenario_type]}.")
     return "\n".join(lines)
 
@@ -565,9 +667,11 @@ class NamedHost:
     registrable: str | None  # None for an IP address
     is_ip: bool
     idn: bool = False  # written with non-ASCII letters or as an xn-- A-label
+    shown: str | None = None  # as the browser shows it, Unicode for an IDN
+    in_address: bool = False  # only the domain of an email address, not a link or site
 
 
-def _host(report: UrlReport, written: str) -> NamedHost:
+def _host(report: UrlReport, written: str, *, in_address: bool = False) -> NamedHost:
     if report.ambiguities:
         raise GenerationRejectedError(
             "url_ambiguous",
@@ -579,6 +683,8 @@ def _host(report: UrlReport, written: str) -> NamedHost:
         report.registrable_domain,
         report.is_ip_literal,
         report.punycode or report.non_ascii,
+        report.unicode_host,
+        in_address,
     )
 
 
@@ -607,13 +713,13 @@ def _named_hosts(content: Content) -> list[NamedHost]:
     rest = _EMAIL.sub(" ", text)
     for url in urls:
         rest = rest.replace(url, " ")
-    names = _EMAIL.findall(text)
-    names += [h for h in _BARE_HOST.findall(rest) if has_known_public_suffix(h)]
-    for name in names:
+    addresses = _EMAIL.findall(text)
+    bare = [h for h in _BARE_HOST.findall(rest) if has_known_public_suffix(h)]
+    for name, in_address in [(a, True) for a in addresses] + [(b, False) for b in bare]:
         report = parse_url(name)
         if not report.valid:
             raise GenerationRejectedError("url_unreadable", f"{name} is not a valid domain")
-        hosts.append(_host(report, name))
+        hosts.append(_host(report, name, in_address=in_address))
     hosts += [NamedHost(ip, None, is_ip=True) for ip in _bare_ip_addresses(rest)]
     return hosts
 
@@ -783,6 +889,61 @@ def _check_attacker_hosts(
             )
 
 
+def check_red_flags(
+    red_flags: Sequence[RedFlag], org: Organization, verdict: Verdict, hosts: Sequence[NamedHost]
+) -> None:
+    """The red flags agree with the content, for any scenario, generated or demo.
+
+    A phishing scenario names its ask (a request category); no scenario uses a retired
+    category; a link or lookalike flag needs a link or a host that carries the brand.
+    """
+    categories = {flag.category for flag in red_flags}
+    retired = categories & RETIRED_CATEGORIES
+    if retired:
+        raise GenerationRejectedError(
+            "retired_category",
+            f"{sorted(retired)[0]} is not a warning sign: attackers write fluent, polished "
+            "text; flag what the message asks for and where it leads instead",
+        )
+    if verdict is Verdict.PHISHING and not categories & REQUEST_CATEGORIES:
+        asks = ", ".join(sorted(c.value for c in REQUEST_CATEGORIES))
+        raise GenerationRejectedError(
+            "no_request_flag",
+            f"list what the message asks the learner to do as a red flag, with one of: {asks}",
+        )
+    links = [h for h in hosts if not h.in_address]
+    if IndicatorCategory.SUSPICIOUS_LINK in categories and not links:
+        raise GenerationRejectedError(
+            "flag_contradicts_content",
+            "suspicious_link is flagged but the scenario has no link or website",
+        )
+    if IndicatorCategory.LOOKALIKE_DOMAIN in categories and not any(
+        _imitates(host, org) for host in hosts
+    ):
+        raise GenerationRejectedError(
+            "flag_contradicts_content",
+            f"lookalike_domain is flagged but no address in the scenario carries the "
+            f"{org.name} brand; use sender_mismatch or suspicious_link for an unrelated domain",
+        )
+
+
+def _imitates(host: NamedHost, org: Organization) -> bool:
+    found = imitation(host.name, host.shown)
+    return found is not None and found[0] == org and found[1].is_lookalike
+
+
+def _check_link_presence(plan: GenerationPlan, hosts: Sequence[NamedHost]) -> None:
+    """A link-free phishing premise names no link or website: the lesson is the ask."""
+    if plan.verdict is Verdict.LEGITIMATE or plan.pretext.has_link:
+        return
+    link = next((h for h in hosts if not h.in_address), None)
+    if link is not None:
+        raise GenerationRejectedError(
+            "unplanned_link",
+            f"this scenario has no link and names no website; remove {link.name}",
+        )
+
+
 def _check_evidence(generated: GeneratedScenario) -> None:
     for flag in generated.red_flags:
         if not evidence_in_content(flag.evidence, generated.content):
@@ -802,6 +963,7 @@ def build_scenario(
         raise GenerationRejectedError("voice_audio", "generated voice content may not carry audio")
     if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
         _check_organization(generated.content, plan, hosts)
+        _check_link_presence(plan, hosts)
     if plan.verdict is Verdict.LEGITIMATE and generated.red_flags:
         raise GenerationRejectedError(
             "red_flags_on_legitimate", "a legitimate scenario has no red flags; redFlags is []"
@@ -811,6 +973,7 @@ def build_scenario(
             "no_red_flags", "a phishing scenario lists every warning sign in redFlags"
         )
     _check_evidence(generated)
+    check_red_flags(generated.red_flags, plan.organization, plan.verdict, hosts)
     try:
         return Scenario.model_validate(
             {

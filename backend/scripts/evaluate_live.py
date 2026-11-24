@@ -262,12 +262,12 @@ def generation_plans(per_cell: int, rng: Random) -> Iterator[GenerationPlan]:
     targets = {
         ScenarioType.EMAIL: [
             (i.SUSPICIOUS_LINK, i.SENDER_MISMATCH),
-            (i.UNEXPECTED_ATTACHMENT, i.POOR_GRAMMAR_OR_FORMATTING),
+            (i.UNEXPECTED_ATTACHMENT, i.CALLBACK_REQUEST),
             (i.LOOKALIKE_DOMAIN, i.URGENCY_OR_THREAT),
         ],
         ScenarioType.VOICE: [
-            (i.CREDENTIAL_REQUEST, i.IMPERSONATION),
-            (i.PAYMENT_OR_GIFT_CARD_REQUEST, i.URGENCY_OR_THREAT),
+            (i.CODE_REQUEST, i.IMPERSONATION),
+            (i.MONEY_TRANSFER_REQUEST, i.SECRECY_REQUEST),
         ],
         ScenarioType.WEB: [
             (i.LOOKALIKE_DOMAIN, i.CREDENTIAL_REQUEST),
@@ -330,7 +330,7 @@ def run_generation(meter: Meter, per_cell: int, seed: int, dump: Path | None) ->
                     "verdict": plan.verdict.value,
                     "difficulty": plan.difficulty,
                     "organization": plan.organization.id,
-                    "pretext": plan.pretext,
+                    "pretext": plan.pretext.id,
                     "lookalike": asdict(plan.lookalike) if plan.lookalike else None,
                     "identities": asdict(plan.identities),
                 },

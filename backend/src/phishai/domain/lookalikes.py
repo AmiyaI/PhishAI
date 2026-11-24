@@ -4,15 +4,27 @@ A model asked to invent a lookalike tends to write a one character typo of the t
 (paypa1.com) or the brand under another ending (paypal.net). Companies register exactly
 those defensively, so the "attacker" would be using the company's own domain, and no list
 of official domains is complete enough to catch every case (Dropbox alone mails from
-dropboxmail.com). So the plan carries the exact sender domain and link host, built from the
-company's brand token and drawn words by templates that always add a hyphen and a word:
+dropboxmail.com). So the plan carries the exact sender domain and link host, built from
+drawn words (and for some techniques the company's brand token) by templates that always
+add a hyphen and a word:
 
 - combo: paypal-secure-login.com
 - subdomain: paypal.com.secure-login.net, a host under a domain the attacker registered
-- path: secure-login.net, with the brand only in the path
-- IP address: a documentation address (RFC 5737) for links, mail from a combo domain
 - homoglyph: a combo domain with one Latin letter swapped for a Cyrillic one that looks the
   same, so the browser shows an xn-- name
+- path: secure-login.net, with the brand only in the path
+- generic: secure-login.net, with the brand nowhere in the address
+- hosted: secure-login.pages-host.app, a site on a (fictional) free website-hosting
+  service anyone can publish on
+- IP address: a documentation address (RFC 5737) for links
+
+The techniques are drawn with weights that follow the research rather than the textbook:
+only about one phishing domain in eleven contains the brand it imitates (Interisle,
+Phishing Landscape 2025: 8.9 percent), subdomain providers such as free hosts and site
+builders carry about one attack in eight (13 percent), and most attacker domains are
+unrelated or generic-looking. The brand-carrying templates get about a fifth of the draws,
+above the measured rate so the lookalike lesson stays in the mix without dominating it.
+Mail in the brand-free techniques comes from a brand-free domain too.
 
 Validation then requires every host in the scenario to be exactly one of the planned ones
 (phishai.domain.generation), so a generated phishing scenario cannot name a domain that
@@ -33,10 +45,12 @@ company's regional site, not verified, and never as a lookalike.
 """
 
 import ipaddress
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import lru_cache
 from random import Random
+from types import MappingProxyType
 
 from phishai.domain.analyzer.urls import parse_url, registrable_domain
 from phishai.domain.models import ScenarioType
@@ -49,16 +63,43 @@ class Technique(StrEnum):
     PATH = "path"
     IP_ADDRESS = "ip_address"
     HOMOGLYPH = "homoglyph"
+    GENERIC = "generic"
+    HOSTED = "hosted"
+
+    @property
+    def carries_brand(self) -> bool:
+        """The attacker's host itself carries the company's brand: a lookalike domain."""
+        return self in _BRAND_TECHNIQUES
 
 
 _T = Technique
-# A caller names a website out loud, so the techniques that only work on screen (an IP
-# address, a lookalike letter) are not offered for calls.
-CHANNEL_TECHNIQUES: dict[ScenarioType, tuple[Technique, ...]] = {
-    ScenarioType.EMAIL: tuple(Technique),
-    ScenarioType.WEB: tuple(Technique),
-    ScenarioType.VOICE: (_T.COMBO, _T.SUBDOMAIN, _T.PATH),
-}
+_BRAND_TECHNIQUES = frozenset({_T.COMBO, _T.SUBDOMAIN, _T.HOMOGLYPH})
+# Relative weights per channel (module docstring). A caller names a website out loud, so
+# the techniques that only work on screen (an IP address, a lookalike letter) are not
+# offered for calls.
+_ON_SCREEN: Mapping[Technique, int] = MappingProxyType(
+    {
+        _T.COMBO: 10,
+        _T.SUBDOMAIN: 8,
+        _T.HOMOGLYPH: 2,
+        _T.PATH: 10,
+        _T.GENERIC: 52,
+        _T.HOSTED: 15,
+        _T.IP_ADDRESS: 3,
+    }
+)
+TECHNIQUE_WEIGHTS: Mapping[ScenarioType, Mapping[Technique, int]] = MappingProxyType(
+    {
+        ScenarioType.EMAIL: _ON_SCREEN,
+        ScenarioType.WEB: _ON_SCREEN,
+        ScenarioType.VOICE: MappingProxyType(
+            {_T.COMBO: 12, _T.SUBDOMAIN: 8, _T.PATH: 10, _T.GENERIC: 55, _T.HOSTED: 15}
+        ),
+    }
+)
+CHANNEL_TECHNIQUES: Mapping[ScenarioType, tuple[Technique, ...]] = MappingProxyType(
+    {channel: tuple(weights) for channel, weights in TECHNIQUE_WEIGHTS.items()}
+)
 
 LURE_WORDS: tuple[str, ...] = (
     "secure", "verify", "account", "support", "billing", "login", "help", "alerts",
@@ -69,6 +110,12 @@ LURE_WORDS: tuple[str, ...] = (
 ATTACKER_TLDS: tuple[str, ...] = (
     "com", "net", "info", "co", "online", "support", "help", "xyz", "top", "site", "live",
     "app",
+)  # fmt: skip
+# Fictional free website-hosting services: a registrable domain the attacker publishes a
+# site under, so the address is the hosting service's, not the company's.
+HOSTING_PLATFORMS: tuple[str, ...] = (
+    "pages-host.app", "free-site-builder.com", "my-web-pages.net", "site-hosting.online",
+    "web-builder.site", "share-forms.app",
 )  # fmt: skip
 # Cyrillic letters that render like these Latin ones in most fonts.
 HOMOGLYPHS: dict[str, str] = {
@@ -248,9 +295,14 @@ def _documentation_address(rng: Random) -> str:
     return str(network[rng.randint(1, 254)])
 
 
+def draw_technique(channel: ScenarioType, rng: Random) -> Technique:
+    weights = TECHNIQUE_WEIGHTS[channel]
+    return rng.choices(tuple(weights), weights=tuple(weights.values()))[0]
+
+
 def draw_lookalike(org: Organization, channel: ScenarioType, rng: Random) -> Lookalike:
     """Build the attacker's sender domain and link host for a phishing plan."""
-    technique = rng.choice(CHANNEL_TECHNIQUES[channel])
+    technique = draw_technique(channel, rng)
     # Two choices rather than rng.sample, which never ends with an RNG that always returns
     # the same number (as test doubles do).
     word = rng.choice(LURE_WORDS)
@@ -280,14 +332,34 @@ def draw_lookalike(org: Organization, channel: ScenarioType, rng: Random) -> Loo
                 f"{unrelated}, a domain unrelated to {org.name}, with {org.name} only in "
                 f"the path, such as https://{unrelated}/{token}/signin",
             )
+        case _T.GENERIC:
+            lookalike = Lookalike(
+                technique,
+                unrelated,
+                unrelated,
+                f"{unrelated}, a generic-looking domain unrelated to {org.name} that does "
+                "not contain its name anywhere",
+            )
+        case _T.HOSTED:
+            platform = rng.choice(HOSTING_PLATFORMS)
+            host = f"{word}-{other}.{platform}"
+            mail = f"{other}-{word}.{tld}"
+            lookalike = Lookalike(
+                technique,
+                mail,
+                host,
+                f"{host} for every link: a site published on {platform}, a free "
+                f"website-hosting service anyone can use, unrelated to {org.name}; and "
+                f"{mail}, a domain unrelated to {org.name}, for mail",
+            )
         case _T.IP_ADDRESS:
             address = _documentation_address(rng)
             lookalike = Lookalike(
                 technique,
-                combo,
+                unrelated,
                 address,
                 f"the bare IP address {address} for every link instead of a domain, and "
-                f"{combo} for mail",
+                f"{unrelated}, a domain unrelated to {org.name}, for mail",
             )
         case _T.HOMOGLYPH if swapped is not None:
             spoofed, letter = swapped

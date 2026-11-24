@@ -259,16 +259,47 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   genuinely correct. A phishing scenario may not name any of them. Free
   mailbox domains (gmail.com, outlook.com, live.com, icloud.com) are never
   listed, because an address there is anyone's.
+- **Researched pretexts** (`pretext_library.py`, rules in
+  `pretext_model.py`). About 175 entries, each a pattern from the project's
+  research on email phishing, phone and text scams and phishing pages, naming
+  its public source (FTC, FBI IC3, APWG, vendor threat reports, the banks' own
+  guidance). An entry fixes the premise, the ask (what the message wants the
+  learner to do: sign in, share a code, pay, move money, install something,
+  call a number, open a file), the sender, the sectors it fits, a difficulty
+  range and whether it has a link; a genuine entry says what makes a genuine
+  message of its kind genuine. Many real attacks carry no link (callback
+  invoices, payment detail changes, every phone scam), and so do many entries.
+  The plan picks a family first and an entry within it, nearest the learner's
+  difficulty and preferring the indicators they miss, so a stream of scenarios
+  covers many kinds of story. Text message entries are library data only until
+  that channel exists.
+- **Difficulty is the premise.** How plausible and well targeted the story is,
+  never planted typos (NIST Phish Scale premise alignment; lure difficulty
+  moves failure rates far more than training, Ho et al. 2025). Every scenario
+  is written fluently, because AI-written phishing is. A genuine scenario's
+  difficulty is how alarming it looks.
+- **The ask is the lesson, and some trusted things prove nothing.** A phishing
+  scenario must flag its ask with a request category. Caller ID, a padlock or
+  https, a real logo and a polished look are never taught as a sign or as
+  reassurance; the prompt names them per channel as proving nothing.
+  Validation also refuses red flags the content cannot show (a link flag
+  without a link, a lookalike flag without a host carrying the brand, the
+  retired grammar category) and any link in a link-free phishing premise.
 - **Lookalikes are built by code, not the model** (`lookalikes.py`). Left to
   itself a model writes a one character typo (paypa1.com) or the brand under
   another ending (paypal.net), and companies register exactly those
   defensively, so the "attacker" would be using the company's own domain.
   The plan instead carries the exact sender domain and link host, built from
-  the brand plus drawn words with templates that always add a hyphen and a
-  word: a combo domain (paypal-secure-login.com), a subdomain trick under such
-  a domain (paypal.com.secure-login.net), the brand only in the path of one, a
-  documentation IP address (RFC 5737) for links with mail from a combo
-  domain, or a combo domain with one letter swapped for a Cyrillic lookalike.
+  drawn words with templates that always add a hyphen and a word: a combo
+  domain (paypal-secure-login.com), a subdomain trick under such a domain
+  (paypal.com.secure-login.net), a combo domain with one letter swapped for a
+  Cyrillic lookalike, the brand only in the path of an unrelated domain, a
+  generic domain with no brand at all, a site on a fictional free hosting
+  service (secure-login.pages-host.app), or a documentation IP address
+  (RFC 5737). The draw is weighted to match reality: only about 9 percent of
+  phishing domains carry the brand (Interisle 2025), so the brand templates
+  get about a fifth of the draws, the generic and hosted ones most of the
+  rest.
   A phishing scenario must name exactly the planned hosts and no others, so
   it can never present one of the company's unlisted official domains (a
   company owns hundreds) as the attacker's, without the list having to be
@@ -304,8 +335,8 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   looks says little. `poor_grammar_or_formatting` stays only for scenarios
   stored before contract 1.5.0. A category new to the contract reaches the
   site before any response carries it: generation offers only
-  `GENERATED_CATEGORIES`, and a new category joins that list in a later
-  release, because an older site checks every response against the enum it
+  `GENERATED_CATEGORIES`, and a new category joins that list only in a
+  release after the one that added it to the contract, because an older site checks every response against the enum it
   was built with (Deploys and versions, below).
 - **Dates** follow the plan's date, taken from the service clock.
 - **One regeneration.** Output that fails validation is sent back once with

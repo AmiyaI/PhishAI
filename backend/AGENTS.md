@@ -55,8 +55,15 @@ Put each test where its layer is tested. No test reaches AWS.
   that follows the browser's rules. Never extract a host another way.
 - Companies come only from `src/phishai/domain/organizations.py`, with only
   domains the company certainly uses. Attacker domains are built by
-  `src/phishai/domain/lookalikes.py`: the brand plus words, never a one
-  character typo, the brand under another ending or a free mailbox.
+  `src/phishai/domain/lookalikes.py`: hyphenated words, with or without the
+  brand, never a one character typo, the brand under another ending or a free
+  mailbox.
+- What a scenario is about comes from the pretext library,
+  `src/phishai/domain/pretext_library.py`. Every entry names the public source
+  of its pattern (`basis`) and is a premise, never instructions for a fraud.
+  The entry rules are in `src/phishai/domain/pretext_model.py` and run on
+  import. Never teach appearance (spelling, logos, a padlock, caller ID) as a
+  sign either way; the ask is the sign.
 - After changing `src/phishai/domain/organizations.py`, regenerate the
   fixture the site reads with
   `UPDATE_FIXTURES=1 uv run pytest tests/unit/test_organization_view.py --no-cov`,

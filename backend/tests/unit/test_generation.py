@@ -24,15 +24,18 @@ from phishai.domain.generation import (
 from phishai.domain.lookalikes import Technique
 from phishai.domain.models import (
     CONTENT_MODELS,
+    REQUEST_CATEGORIES,
     IndicatorCategory,
     ScenarioType,
     Verdict,
     WebContent,
 )
 from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID
-from phishai.domain.pretexts import PRETEXTS
+from phishai.domain.pretext_model import DOMAIN_CATEGORIES
+from phishai.domain.pretexts import PRETEXTS, pretexts_for
 from phishai.domain.profile import IndicatorStats, LearnerProfile, TypeProgress
 from tests.plans import (
+    ASK_FLAG,
     LEGITIMATE_EMAIL,
     PHISHING_EMAIL,
     PHISHING_VOICE,
@@ -76,9 +79,15 @@ def _rejected(output: GeneratedScenario, scenario_plan: object = PHISHING) -> st
 def test_every_type_has_applicable_indicators() -> None:
     assert set(TYPE_INDICATORS) == set(ScenarioType)
     assert IndicatorCategory.UNEXPECTED_ATTACHMENT not in TYPE_INDICATORS[ScenarioType.VOICE]
-    assert TYPE_INDICATORS[ScenarioType.EMAIL] == GENERATED_CATEGORIES
+    assert set(TYPE_INDICATORS[ScenarioType.EMAIL]) == set(GENERATED_CATEGORIES)
+    assert not set(TYPE_INDICATORS[ScenarioType.VOICE]) & DOMAIN_CATEGORIES
     for categories in TYPE_INDICATORS.values():
+        assert len(set(categories)) == len(categories)
         assert set(categories) <= set(GENERATED_CATEGORIES)
+        # The asks come first: a learner with no history is trained on them first.
+        asks = [c in REQUEST_CATEGORIES for c in categories]
+        assert asks == sorted(asks, reverse=True)
+    assert IndicatorCategory.POOR_GRAMMAR_OR_FORMATTING not in GENERATED_CATEGORIES
 
 
 def test_the_schema_offers_only_the_categories_generation_uses() -> None:
@@ -97,7 +106,7 @@ def test_targets_prefer_most_missed_then_unexplored_over_mastered() -> None:
     )
     targets = target_indicators(profile, ScenarioType.EMAIL)
     assert targets[0] is IndicatorCategory.IMPERSONATION
-    assert targets[1] is IndicatorCategory.SUSPICIOUS_LINK  # unseen, first in taxonomy order
+    assert targets[1] is IndicatorCategory.CREDENTIAL_REQUEST  # unseen, first in channel order
     assert IndicatorCategory.LOOKALIKE_DOMAIN not in targets
 
 
@@ -143,7 +152,7 @@ def test_plans_vary_the_company_story_and_identities(
         make_plan(scenario_type, 3, verdict, TARGETS, Random(s), today=TODAY) for s in range(40)
     ]
     assert len({p.organization.id for p in plans}) >= 20
-    assert len({p.pretext for p in plans}) >= 4
+    assert len({p.pretext.id for p in plans}) >= 4
     assert len({p.identities.caller_id for p in plans}) >= 30
     assert len({p.identities.sender_local_part for p in plans}) >= 8
     assert len({p.identities.agent_name for p in plans}) >= 30
@@ -158,29 +167,29 @@ def test_plans_vary_the_company_story_and_identities(
 def test_plan_pretext_fits_the_company_channel_and_answer() -> None:
     for seed in range(60):
         p = make_plan(ScenarioType.WEB, 3, Verdict.PHISHING, TARGETS, Random(seed), today=TODAY)
-        [pretext] = [x for x in PRETEXTS if x.story == p.pretext]
-        assert p.organization.sector in pretext.sectors
-        assert ScenarioType.WEB in pretext.channels
-        assert pretext.verdict is Verdict.PHISHING
+        assert p.pretext in PRETEXTS
+        assert p.organization.sector in p.pretext.sectors
+        assert p.pretext.scenario_type is ScenarioType.WEB
+        assert p.pretext.verdict is Verdict.PHISHING
 
 
 def test_phishing_pretexts_prefer_the_learners_weak_indicators() -> None:
     targets = (IndicatorCategory.UNEXPECTED_ATTACHMENT,)
-    stories = {
-        make_plan(ScenarioType.EMAIL, 3, Verdict.PHISHING, targets, Random(s), today=TODAY).pretext
+    chosen = {
+        make_plan(ScenarioType.EMAIL, 3, Verdict.PHISHING, targets, Random(s), today=TODAY)
         for s in range(80)
     }
-    carrying = {
-        p.story for p in PRETEXTS if IndicatorCategory.UNEXPECTED_ATTACHMENT in p.indicators
-    }
-    assert stories <= carrying
+    for p in chosen:
+        fitting = pretexts_for(p.organization.sector, ScenarioType.EMAIL, Verdict.PHISHING, 3)
+        if any(IndicatorCategory.UNEXPECTED_ATTACHMENT in x.red_flags for x in fitting):
+            assert IndicatorCategory.UNEXPECTED_ATTACHMENT in p.pretext.red_flags
 
 
 # Prompts and schema
 
 
 def test_system_prompt_states_the_real_company_and_safety_rules() -> None:
-    for phrase in ("real company", "true domains", "lookalike", "555-01", "training", "plain text"):
+    for phrase in ("real company", "true domains", "attacker's", "555-01", "training", "plain text"):
         assert phrase in GENERATION_SYSTEM_PROMPT
     assert "invented" not in GENERATION_SYSTEM_PROMPT
     assert "192.0.2.0/24" in GENERATION_SYSTEM_PROMPT
@@ -193,12 +202,17 @@ def test_phishing_prompt_names_company_true_domains_story_and_lookalike() -> Non
         "Channel: email",
         "3 of 5",
         "Company: PayPal. Its true domains: paypal.com, paypal.me.",
-        "Story: an alert about a sign in",
+        "Premise: a notice that the learner's account password expires today",
+        "Sender: the company's IT or account team.",
+        "The ask: the message asks the learner to sign in or enter a password.",
         "must be phishing",
         "The attacker's hosts: paypal-secure-login.test: a combo domain.",
         "Write them exactly as given",
         "Never write paypal.com or paypal.me on its own",
-        "misses: urgency_or_threat, lookalike_domain",
+        "each listed in redFlags with this category: lookalike_domain, suspicious_link, "
+        "urgency_or_threat, credential_request, impersonation.",
+        "The ask, credential_request, is the main one.",
+        "These prove nothing either way",
         "fromAddress is exactly fixture-only@paypal-secure-login.test",
         "linkUrl is on exactly the host paypal-secure-login.test",
         "Marcus Chen",
@@ -350,7 +364,8 @@ def test_names_and_aliases_match_whole_words_in_any_case(
     if scenario_type is ScenarioType.EMAIL:
         host = attacker(organization).link_host
         hosts = {"fromAddress": f"fixture-only@{host}", "linkUrl": f"https://{host}/confirm"}
-        base = {**base, "redFlags": base["redFlags"][:1]}  # type: ignore[index]
+        flags: list[dict[str, str]] = base["redFlags"]  # type: ignore[assignment]
+        base = {**base, "redFlags": [f for f in flags if f["category"] != "lookalike_domain"]}
     output = generated(base, **{field: value}, **hosts)
     assert build_scenario(output, plan(scenario_type, organization=organization), ID)
 
@@ -498,7 +513,10 @@ def test_each_planned_lookalike_is_accepted_when_written_exactly(
     technique: Technique, content: dict[str, str]
 ) -> None:
     scenario_plan = plan(technique=technique)
-    flags = [{"category": "urgency_or_threat", "evidence": "Your account will be limited today"}]
+    flags = [
+        {"category": "urgency_or_threat", "evidence": "Your account will be limited today"},
+        ASK_FLAG,
+    ]
     output = with_flags(
         {**PHISHING_EMAIL, "content": {**PHISHING_EMAIL["content"], **content}}, flags
     )
@@ -765,7 +783,8 @@ def test_web_evidence_that_describes_the_form_is_rejected() -> None:
     ],
 )
 def test_evidence_matches_despite_quotes_dashes_case_and_line_breaks(evidence: str) -> None:
-    output = with_flags(PHISHING_EMAIL, [{"category": "urgency_or_threat", "evidence": evidence}])
+    flags = [{"category": "urgency_or_threat", "evidence": evidence}, ASK_FLAG]
+    output = with_flags(PHISHING_EMAIL, flags)
     assert build_scenario(output, PHISHING, ID)
 
 
@@ -795,7 +814,7 @@ def test_every_company_has_a_story_for_every_channel_and_answer(organization: ob
         for verdict in Verdict:
             assert any(
                 organization.sector in p.sectors  # type: ignore[attr-defined]
-                and scenario_type in p.channels
+                and p.scenario_type is scenario_type
                 and p.verdict is verdict
                 for p in PRETEXTS
             )
@@ -839,9 +858,12 @@ def test_an_empty_required_field_is_still_rejected() -> None:
 def test_phishing_plans_carry_varied_attacker_hosts() -> None:
     plans = [
         make_plan(ScenarioType.EMAIL, 3, Verdict.PHISHING, TARGETS, Random(s), today=TODAY)
-        for s in range(60)
+        for s in range(400)
     ]
     lookalikes = [p.lookalike for p in plans if p.lookalike is not None]
     assert len(lookalikes) == len(plans)
-    assert len({lk.link_host for lk in lookalikes}) >= 55
+    assert len({lk.link_host for lk in lookalikes}) >= 380
     assert {lk.technique for lk in lookalikes} == set(Technique)
+    # Most attacker domains do not carry the brand (Interisle 2025: about 9 percent do).
+    brand_share = sum(lk.technique.carries_brand for lk in lookalikes) / len(lookalikes)
+    assert 0.1 <= brand_share <= 0.3

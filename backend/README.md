@@ -200,9 +200,11 @@ it; the Terraform tests check the stack against the same file.
   `service_unavailable` with `Retry-After`, and nothing is recorded. Every DynamoDB read is strongly
   consistent, so a request right after generate finds the new scenario.
 - **Generation** plans in code what the scenario is (channel, difficulty,
-  answer, target indicators, a real company from `domain/organizations.py`, the
-  story, today's date, names and numbers, and for phishing the attacker's exact
-  sender domain and link host, built by `domain/lookalikes.py`), then asks
+  answer, target indicators, a real company from `domain/organizations.py`, a
+  researched pretext from `domain/pretext_library.py` with its premise, its ask
+  and whether it has a link, today's date, names and numbers, and for phishing
+  the attacker's exact sender domain and link host, built by
+  `domain/lookalikes.py`), then asks
   Bedrock for JSON matching a closed schema (no `kind` field; the scenario's
   `type` selects the content shape) and validates it against the plan. A
   legitimate scenario may name only the company's true domains and their

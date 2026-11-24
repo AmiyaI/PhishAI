@@ -1,6 +1,7 @@
 """The attacker's hosts are built by code, and can never be the company's own domain."""
 
 import ipaddress
+import re
 from random import Random
 
 import pytest
@@ -10,6 +11,8 @@ from phishai.domain.lookalikes import (
     CHANNEL_TECHNIQUES,
     DOCUMENTATION_IPV4,
     HOMOGLYPHS,
+    HOSTING_PLATFORMS,
+    TECHNIQUE_WEIGHTS,
     Lookalike,
     Technique,
     check_attacker_host,
@@ -59,13 +62,27 @@ def test_attacker_hosts_never_belong_to_a_real_company(
 
 
 @pytest.mark.parametrize("org", ORGANIZATIONS, ids=lambda o: o.id)
-def test_the_brand_appears_in_every_attacker_host_or_path(org: Organization) -> None:
-    for lookalike in _draws(org, ScenarioType.EMAIL):
-        written = f"{lookalike.sender_domain} {lookalike.link_host} {lookalike.description}"
-        swapped = written
+def test_only_the_brand_techniques_put_the_brand_in_a_host(org: Organization) -> None:
+    for lookalike in [draw_lookalike(org, ScenarioType.EMAIL, Random(s)) for s in range(80)]:
+        hosts = f"{lookalike.sender_domain} {lookalike.link_host}"
         for latin, cyrillic in HOMOGLYPHS.items():
-            swapped = swapped.replace(cyrillic, latin)
-        assert org.brand_token in swapped or org.primary_domain in swapped
+            hosts = hosts.replace(cyrillic, latin)
+        labels = set(re.split(r"[.\s-]", hosts))
+        if lookalike.technique.carries_brand:
+            assert org.brand_token in labels or org.primary_domain in hosts
+        else:
+            assert org.brand_token not in labels, hosts
+
+
+def test_the_technique_mix_follows_the_research() -> None:
+    for channel, weights in TECHNIQUE_WEIGHTS.items():
+        assert sum(weights.values()) == 100, channel
+        brand = sum(w for t, w in weights.items() if t.carries_brand)
+        # Interisle 2025: 8.9 percent of phishing domains carry the brand. The mix keeps a
+        # minority share so the lookalike lesson stays without dominating.
+        assert 10 <= brand <= 25, channel
+        assert weights[Technique.GENERIC] == max(weights.values()), channel
+        assert weights[Technique.HOSTED] >= 10, channel
 
 
 def test_every_technique_is_drawn_and_hosts_vary() -> None:
@@ -100,7 +117,16 @@ def test_each_technique_builds_its_documented_shape(seed: int) -> None:
             assert link.host is not None
             assert any(ipaddress.ip_address(link.host) in n for n in DOCUMENTATION_IPV4)
             assert sender.registrable_domain is not None
-            assert sender.registrable_domain.startswith("paypal-")
+            assert "paypal" not in lookalike.sender_domain
+        case Technique.GENERIC:
+            assert "paypal" not in lookalike.link_host
+            assert "paypal" not in lookalike.description.split(",")[0]
+            assert lookalike.link_host == lookalike.sender_domain
+        case Technique.HOSTED:
+            assert link.registrable_domain in HOSTING_PLATFORMS
+            assert "paypal" not in lookalike.link_host
+            assert "paypal" not in lookalike.sender_domain
+            assert sender.registrable_domain not in HOSTING_PLATFORMS
         case Technique.HOMOGLYPH:
             assert link.non_ascii
             assert link.host is not None
