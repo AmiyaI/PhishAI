@@ -130,7 +130,7 @@ run "shared_resources_exist_once_and_each_environment_has_its_own_roles" {
   assert {
     condition = alltrue([
       for r in concat(values(aws_iam_role.plan), values(aws_iam_role.apply)) :
-      one(jsondecode(r.assume_role_policy).Statement).Principal.Federated == aws_iam_openid_connect_provider.github.arn
+      one(jsondecode(r.assume_role_policy).Statement).Principal.Federated == aws_iam_openid_connect_provider.github[0].arn
     ])
     error_message = "Every deploy role must trust the one GitHub OIDC provider of the account."
   }
@@ -177,7 +177,7 @@ run "deploy_roles_trust_only_this_repository_per_environment" {
   command = apply
 
   assert {
-    condition     = aws_iam_openid_connect_provider.github.url == "https://token.actions.githubusercontent.com" && toset(aws_iam_openid_connect_provider.github.client_id_list) == toset(["sts.amazonaws.com"])
+    condition     = aws_iam_openid_connect_provider.github[0].url == "https://token.actions.githubusercontent.com" && toset(aws_iam_openid_connect_provider.github[0].client_id_list) == toset(["sts.amazonaws.com"])
     error_message = "The OIDC provider must be GitHub Actions with the STS audience."
   }
 

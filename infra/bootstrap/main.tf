@@ -21,6 +21,11 @@ locals {
   }
 
   github_oidc_host = "token.actions.githubusercontent.com"
+  github_oidc_provider_arn = (
+    var.github_oidc_provider == "create"
+    ? aws_iam_openid_connect_provider.github[0].arn
+    : data.aws_iam_openid_connect_provider.github[0].arn
+  )
 }
 
 # The names and ARNs each environment's stack creates (the same module the
@@ -161,10 +166,41 @@ resource "aws_cloudwatch_log_resource_policy" "api_access_log_delivery" {
   })
 }
 
+# GitHub's OIDC provider. AWS registers a provider URL once per account
+# (CreateOpenIDConnectProvider), so in an account where another project
+# already registered it bootstrap only reads it (var.github_oidc_provider =
+# "existing", decided by the runbook before the first apply): it never
+# creates, imports, changes or deletes a provider it does not own.
 # AWS validates GitHub's certificate chain itself, so no thumbprint is pinned.
 resource "aws_iam_openid_connect_provider" "github" {
+  count = var.github_oidc_provider == "create" ? 1 : 0
+
   url            = "https://${local.github_oidc_host}"
   client_id_list = ["sts.amazonaws.com"]
+
+  # Every deploy role trusts it; switching to "existing" after bootstrap
+  # created it would destroy it, so such a plan fails instead.
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+moved {
+  from = aws_iam_openid_connect_provider.github
+  to   = aws_iam_openid_connect_provider.github[0]
+}
+
+data "aws_iam_openid_connect_provider" "github" {
+  count = var.github_oidc_provider == "existing" ? 1 : 0
+
+  url = "https://${local.github_oidc_host}"
+
+  lifecycle {
+    postcondition {
+      condition     = contains(self.client_id_list, "sts.amazonaws.com")
+      error_message = "The account's existing GitHub OIDC provider does not list the sts.amazonaws.com audience, so it would reject every deploy token. Bootstrap does not change a provider it does not own; ask its owner to add the audience."
+    }
+  }
 }
 
 # One account wide budget, whatever the number of environments. Account wide

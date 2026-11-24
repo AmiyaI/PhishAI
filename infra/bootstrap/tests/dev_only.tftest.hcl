@@ -119,7 +119,7 @@ run "the_default_provisions_dev_only" {
 
   # The account level resources exist whatever is provisioned.
   assert {
-    condition     = aws_budgets_budget.monthly.name == "phishai-monthly" && aws_iam_openid_connect_provider.github.url == "https://token.actions.githubusercontent.com"
+    condition     = aws_budgets_budget.monthly.name == "phishai-monthly" && aws_iam_openid_connect_provider.github[0].url == "https://token.actions.githubusercontent.com"
     error_message = "The state bucket, OIDC provider and budget exist once, whatever the environments."
   }
 }

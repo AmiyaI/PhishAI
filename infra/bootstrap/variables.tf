@@ -72,6 +72,18 @@ variable "amplify_app_id" {
   }
 }
 
+variable "github_oidc_provider" {
+  description = "Whether bootstrap creates the account's GitHub OIDC provider (create) or uses the one another project already registered (existing; read only, never changed). The runbook decides before the first apply (infra/README.md, step github-oidc-provider); the choice is kept in the git-ignored github-oidc-provider.auto.tfvars.json."
+  type        = string
+  default     = "create"
+  nullable    = false
+
+  validation {
+    condition     = contains(["create", "existing"], var.github_oidc_provider)
+    error_message = "github_oidc_provider must be create or existing."
+  }
+}
+
 # Which environments exist in the account at all. An environment that is not
 # listed has no deploy role, no read policy and no function boundary, so no
 # workflow can deploy it, not even one that names its predictable role ARN,
