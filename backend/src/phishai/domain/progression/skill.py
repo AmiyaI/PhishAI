@@ -27,6 +27,11 @@ off by a few points either way still lands inside it. The mix of phishing and le
 items is not the selector's to decide: round composition and assessment forms fix the
 number of each class and apply the chosen tier to both
 (phishai.domain.progression.rounds).
+
+Only fresh answers move the estimate: an item the learner was served before, by scenario or
+by template, had its answer revealed by the feedback, so answering it again shows memory,
+not skill. A served item left unanswered when its round closed counts as a miss, so
+abandoning a round, or skipping the hard items, can never raise the rating.
 """
 
 import math
@@ -36,10 +41,12 @@ from datetime import datetime, timedelta
 from types import MappingProxyType
 from typing import Annotated, Self
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import Field, model_validator
 
 from phishai.domain.models import DomainModel, ScenarioType
+from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import TIERS, AnsweredItem
+from phishai.domain.progression.rounds import ClosedRound
 
 
 def _default_tier_ratings() -> Mapping[int, float]:
@@ -84,9 +91,9 @@ DEFAULT_SKILL_RULES = SkillRules()
 
 
 class ChannelSkill(DomainModel):
-    rating: float
-    uncertainty: Annotated[float, Field(gt=0)]
-    last_played_at: AwareDatetime | None = None
+    rating: Annotated[float, Field(allow_inf_nan=False)]
+    uncertainty: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    last_played_at: Instant | None = None
 
 
 class SkillEstimate(DomainModel):
@@ -107,7 +114,10 @@ def initial_skill(rules: SkillRules = DEFAULT_SKILL_RULES) -> SkillEstimate:
 def expected_success(rating: float, tier: int, rules: SkillRules = DEFAULT_SKILL_RULES) -> float:
     if tier not in rules.tier_ratings:
         raise ValueError("unknown tier")
-    return 1 / (1 + 10 ** ((rules.tier_ratings[tier] - rating) / rules.scale))
+    # 1 / (1 + 10 ** x) written with tanh, which saturates instead of overflowing when the
+    # rating is far from the tier.
+    exponent = (rules.tier_ratings[tier] - rating) / rules.scale * math.log(10)
+    return (1 - math.tanh(exponent / 2)) / 2
 
 
 def as_of(
@@ -116,7 +126,7 @@ def as_of(
     """The channel's estimate at `now`, its uncertainty grown by the time since it was used."""
     if skill.last_played_at is None:
         return skill
-    days = max(timedelta(0), now - skill.last_played_at) / timedelta(days=1)
+    days = max(timedelta(0), utc(now) - skill.last_played_at) / timedelta(days=1)
     growth = (rules.max_uncertainty**2 - rules.min_uncertainty**2) / rules.days_to_forget
     uncertainty = min(rules.max_uncertainty, math.sqrt(skill.uncertainty**2 + growth * days))
     return skill.model_copy(update={"uncertainty": uncertainty})
@@ -135,7 +145,9 @@ def record_answer(
     answered_at: datetime,
     rules: SkillRules = DEFAULT_SKILL_RULES,
 ) -> SkillEstimate:
-    """The estimate after one answer. Apply it once per recorded attempt."""
+    """The estimate after one answer; an answer that is not fresh changes nothing."""
+    if not answered.fresh:
+        return estimate
     channel = answered.item.channel
     skill = as_of(estimate.channels[channel], answered_at, rules)
     expected = expected_success(skill.rating, answered.item.tier, rules)
@@ -148,6 +160,16 @@ def record_answer(
     return SkillEstimate(channels={**estimate.channels, channel: updated})
 
 
+def record_round(
+    estimate: SkillEstimate, closed: ClosedRound, rules: SkillRules = DEFAULT_SKILL_RULES
+) -> SkillEstimate:
+    """The estimate after a closed round, finished or not: every fresh item in the order
+    served, unanswered ones as misses. Apply it once per closed round."""
+    for answered in closed.answered:
+        estimate = record_answer(estimate, answered, closed.closed_at, rules)
+    return estimate
+
+
 def choose_tier(
     estimate: SkillEstimate, channel: ScenarioType, rules: SkillRules = DEFAULT_SKILL_RULES
 ) -> int:
@@ -157,3 +179,10 @@ def choose_tier(
         TIERS,
         key=lambda tier: (abs(expected_success(rating, tier, rules) - rules.target_success), tier),
     )
+
+
+def preferred_tiers(
+    estimate: SkillEstimate, rules: SkillRules = DEFAULT_SKILL_RULES
+) -> dict[ScenarioType, int]:
+    """The tier to serve in each channel, for phishai.domain.progression.rounds."""
+    return {channel: choose_tier(estimate, channel, rules) for channel in ScenarioType}

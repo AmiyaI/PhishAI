@@ -15,11 +15,13 @@ from phishai.domain.progression.skill import (
     choose_tier,
     expected_success,
     initial_skill,
+    preferred_tiers,
     record_answer,
+    record_round,
     step_size,
 )
 
-from .factories import LEGITIMATE, PHISHING, answered
+from .factories import LEGITIMATE, PHISHING, answered, answers_of, closed
 
 R = DEFAULT_SKILL_RULES
 T0 = datetime(2026, 11, 23, 12, tzinfo=UTC)
@@ -56,6 +58,31 @@ def test_the_target_is_a_parameter() -> None:
     assert choose_tier(rated(1000), EMAIL, hard) == 2
 
 
+@pytest.mark.parametrize("rating", [-1e6, 1e6])
+def test_a_tie_goes_to_the_easier_tier(rating: float) -> None:
+    """Far from every tier, all three expected successes are 0 (or 1), so all three tiers
+    are equally far from the target: the easiest is chosen."""
+    distances = {abs(expected_success(rating, tier) - 0.8) for tier in (1, 2, 3)}
+    assert len(distances) == 1
+    assert choose_tier(rated(rating), EMAIL) == 1
+
+
+def test_preferred_tiers_are_per_channel() -> None:
+    estimate = rated(1000).model_copy(
+        update={
+            "channels": {
+                **rated(1000).channels,
+                ScenarioType.WEB: ChannelSkill(rating=1500, uncertainty=60),
+            }
+        }
+    )
+    assert preferred_tiers(estimate) == {
+        ScenarioType.EMAIL: 1,
+        ScenarioType.VOICE: 1,
+        ScenarioType.WEB: 3,
+    }
+
+
 def test_a_correct_answer_raises_the_rating_and_a_miss_lowers_it() -> None:
     start = initial_skill()
     up = record_answer(start, answered(PHISHING), T0).channels[EMAIL]
@@ -70,6 +97,36 @@ def test_a_correct_answer_raises_the_rating_and_a_miss_lowers_it() -> None:
 def test_a_too_fast_answer_counts_as_not_credited() -> None:
     update = record_answer(initial_skill(), answered(PHISHING, too_fast=True), T0)
     assert update.channels[EMAIL].rating < 1000
+
+
+def test_an_item_seen_before_moves_nothing() -> None:
+    """Review: the same tier 1 item answered correctly 40 times used to lift the rating
+    from 1,000 to 1,190 and the tier to 2. Only its first, fresh, answer counts now."""
+    once = record_answer(initial_skill(), answered(PHISHING), T0)
+    estimate = once
+    for n in range(40):
+        estimate = record_answer(
+            estimate, answered(PHISHING, fresh=False), T0 + timedelta(minutes=n)
+        )
+    assert estimate == once
+    assert round(estimate.channels[EMAIL].rating, 2) == 1015.38
+    assert choose_tier(estimate, EMAIL) == 1
+
+
+def test_unanswered_items_of_a_closed_round_count_as_misses() -> None:
+    """Abandoning a round, or skipping its hard items, can only lower the rating."""
+    hard_skipped = [
+        *answers_of([True] * 4, [True] * 2),
+        answered(LEGITIMATE, tier=3, unanswered=True, item_id="hard1"),
+        answered(PHISHING, tier=3, unanswered=True, item_id="hard2"),
+    ]
+    skipped = record_round(initial_skill(), closed(hard_skipped)).channels[EMAIL]
+    easy_only = record_round(initial_skill(), closed(answers_of([True] * 4, [True] * 2))).channels[
+        EMAIL
+    ]
+    assert skipped.rating < easy_only.rating
+    assert round(easy_only.rating - skipped.rating, 1) == 29.9  # two misses at tier 3
+    assert skipped.last_played_at == T0
 
 
 def test_only_the_answered_channel_moves() -> None:
@@ -165,6 +222,11 @@ def test_the_same_inputs_give_the_same_estimate() -> None:
 def test_inputs_and_rules_are_validated() -> None:
     with pytest.raises(ValueError, match="unknown tier"):
         expected_success(1000, 4)
+    for bad in (float("nan"), float("inf")):
+        with pytest.raises(ValidationError):
+            ChannelSkill(rating=bad, uncertainty=60)
+        with pytest.raises(ValidationError):
+            ChannelSkill(rating=1000, uncertainty=bad)
     with pytest.raises(ValidationError, match="every channel"):
         SkillEstimate(channels={EMAIL: ChannelSkill(rating=1000, uncertainty=350)})
 
@@ -184,3 +246,37 @@ def test_inputs_and_rules_are_validated() -> None:
 def test_rules_are_validated(changes: dict[str, object], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         SkillRules(**changes)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"min_uncertainty": 0.0}, "uncertainty bounds"),
+        ({"min_uncertainty": 350.0}, "uncertainty bounds"),
+        ({"shrink_per_answer": 0.0}, "shrinks"),
+        ({"min_k": 0.0}, "step sizes"),
+        ({"target_success": 0.0}, "probability"),
+        ({"days_to_forget": 0.0}, "positive"),
+    ],
+)
+def test_rules_reject_their_edge_values(changes: dict[str, object], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        SkillRules(**changes)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"min_uncertainty": 0.5},
+        {"min_k": 0.5},
+        {"min_k": 64.0},  # equal step sizes: no extra weight for new learners
+        {"scale": 0.5},
+        {"days_to_forget": 0.5},
+    ],
+)
+def test_rules_accept_their_edge_values(changes: dict[str, object]) -> None:
+    assert SkillRules(**changes).max_k == 64.0  # type: ignore[arg-type]
+
+
+def test_any_positive_uncertainty_is_valid() -> None:
+    assert ChannelSkill(rating=1000, uncertainty=0.5).uncertainty == 0.5

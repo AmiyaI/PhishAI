@@ -1,22 +1,21 @@
 from collections import Counter
-from collections.abc import Iterator, Mapping
-from datetime import UTC, datetime, timedelta
+from collections.abc import Collection, Iterator, Mapping
+from datetime import UTC, date, datetime, timedelta
 from fractions import Fraction
 from itertools import product
 from random import Random
 from types import MappingProxyType
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import ValidationError
 
 from phishai.domain.errors import PhishAIError
 from phishai.domain.models import ScenarioType, Verdict
+from phishai.domain.progression.achievements import ACHIEVEMENTS
 from phishai.domain.progression.certificates import (
     ASSESSMENTS,
     CERTIFICATE_DISCLAIMER,
-    CREDENTIAL_KIND,
-    RETAKE_WAIT,
-    SUBMISSION_GRACE,
     AssessmentForm,
     AssessmentSpec,
     AttemptSummary,
@@ -25,31 +24,40 @@ from phishai.domain.progression.certificates import (
     EligibilityReason,
     FailReason,
     FormUnavailableError,
+    MissingItems,
+    add_months,
     attempt_eligibility,
     build_form,
     certificate_validity,
     pass_probability,
     score_form,
 )
-from phishai.domain.progression.items import TIERS, PoolItem
+from phishai.domain.progression.days import utc
+from phishai.domain.progression.items import TIERS, ItemUse, PoolItem
+from phishai.domain.progression.levels import TITLES
 
 from .factories import LEGITIMATE, PHISHING, item
+from .zones import transition_sites, zone
 
 SPOTTER, DEFENDER = CertificateTier.SPOTTER, CertificateTier.DEFENDER
 T0 = datetime(2026, 11, 23, 15, tzinfo=UTC)
 CHANNELS = list(ScenarioType)
+NEW_YORK = ZoneInfo("America/New_York")
+Cells = Mapping[tuple[Verdict, ScenarioType, int], int]
 
 
-def pool_with(per_cell: Mapping[tuple[Verdict, ScenarioType, int], int]) -> list[PoolItem]:
+def pool_with(per_cell: Cells, *, prefix: str = "") -> list[PoolItem]:
+    """Assessment items, one template each, this many per (class, channel, tier)."""
     items = []
     for (verdict, channel, tier), count in per_cell.items():
         for n in range(count):
             items.append(
                 item(
-                    f"{verdict.value}-{channel.value}-{tier}-{n}",
+                    f"{prefix}{verdict.value}-{channel.value}-{tier}-{n}",
                     answer=verdict,
                     channel=channel,
                     tier=tier,
+                    use=ItemUse.ASSESSMENT,
                 )
             )
     return items
@@ -62,12 +70,34 @@ def full_pool(per_cell: int = 4) -> list[PoolItem]:
 def form_of(
     tier: CertificateTier,
     pool: list[PoolItem],
+    *,
     seed: int = 1,
-    excluded: frozenset[str] = frozenset(),
+    seen: Collection[str] = (),
+    seen_templates: Collection[str] = (),
+    issued_at: datetime = T0,
 ) -> AssessmentForm:
     return build_form(
-        tier, pool, excluded_ids=excluded, form_id="f1", issued_at=T0, rng=Random(seed)
+        tier,
+        pool,
+        seen_ids=seen,
+        seen_templates=seen_templates,
+        form_id="f1",
+        issued_at=issued_at,
+        rng=Random(seed),
     )
+
+
+def missing_for(tier: CertificateTier, pool: list[PoolItem]) -> tuple[MissingItems, ...]:
+    with pytest.raises(FormUnavailableError) as raised:
+        form_of(tier, pool)
+    assert raised.value.tier is tier
+    assert isinstance(raised.value, PhishAIError)
+    return raised.value.missing
+
+
+def with_missing(pool: list[PoolItem], missing: tuple[MissingItems, ...]) -> list[PoolItem]:
+    added = {(m.verdict, m.channel, m.tier): m.count for m in missing}
+    return pool + pool_with(added, prefix="new-")
 
 
 # Building forms
@@ -107,8 +137,26 @@ def test_seen_items_are_never_used_so_a_retake_is_a_fresh_form() -> None:
     pool = full_pool(per_cell=8)
     first = form_of(SPOTTER, pool)
     seen = frozenset(i.id for i in first.items)
-    second = form_of(SPOTTER, pool, seed=2, excluded=seen)
+    second = form_of(SPOTTER, pool, seed=2, seen=seen)
     assert not seen & {i.id for i in second.items}
+
+
+def test_seen_templates_are_excluded_and_a_form_holds_one_item_per_template() -> None:
+    pool = full_pool(per_cell=8)
+    seen_templates = frozenset(i.template_id for i in pool[::3])
+    form = form_of(SPOTTER, pool, seen_templates=seen_templates)
+    assert not {i.template_id for i in form.items} & seen_templates
+    siblings = [
+        item(f"sib{n}", answer=PHISHING, template="one", use=ItemUse.ASSESSMENT) for n in range(5)
+    ]
+    form = form_of(SPOTTER, full_pool() + siblings)
+    assert sum(i.template_id == "one" for i in form.items) <= 1
+
+
+def test_practice_items_never_appear_on_a_form() -> None:
+    practice = [i.model_copy(update={"use": ItemUse.PRACTICE}) for i in full_pool()]
+    missing = missing_for(SPOTTER, practice)
+    assert sum(m.count for m in missing) == 30  # the whole form is missing
 
 
 def test_duplicate_pool_entries_are_one_item() -> None:
@@ -140,34 +188,44 @@ def test_a_tight_pool_is_solved_whenever_a_form_exists() -> None:
     ("short", "verdict"),
     [((PHISHING, ScenarioType.VOICE), PHISHING), ((LEGITIMATE, ScenarioType.WEB), LEGITIMATE)],
 )
-def test_a_missing_channel_is_an_explicit_error(
+def test_a_missing_channel_names_the_one_item_to_generate(
     short: tuple[Verdict, ScenarioType], verdict: Verdict
 ) -> None:
     cells = dict.fromkeys(product(Verdict, CHANNELS, TIERS), 4)
     for tier in TIERS:
         cells[(*short, tier)] = 0
     cells[(*short, 1)] = 2  # two of that channel, three needed
-    with pytest.raises(FormUnavailableError) as raised:
-        form_of(SPOTTER, pool_with(cells))
-    assert raised.value.verdict is verdict
-    assert raised.value.tier is SPOTTER
-    assert isinstance(raised.value, PhishAIError)
+    pool = pool_with(cells)
+    (missing,) = missing_for(SPOTTER, pool)
+    assert (missing.verdict, missing.channel, missing.count) == (verdict, short[1], 1)
+    assert len(form_of(SPOTTER, with_missing(pool, (missing,))).items) == 30
 
 
-def test_too_few_hard_items_is_an_explicit_error() -> None:
+def test_too_few_hard_items_names_the_hard_item_to_generate() -> None:
     cells = dict.fromkeys(product(Verdict, CHANNELS, TIERS), 4)
     for channel in CHANNELS:
         cells[LEGITIMATE, channel, 3] = 3  # 9 hard legitimate items, Defender needs 10
-    with pytest.raises(FormUnavailableError, match="legitimate"):
-        form_of(DEFENDER, pool_with(cells))
+    pool = pool_with(cells)
+    (missing,) = missing_for(DEFENDER, pool)
+    assert (missing.verdict, missing.tier, missing.count) == (LEGITIMATE, 3, 1)
+    with pytest.raises(FormUnavailableError, match=r"1 legitimate .* tier 3"):
+        form_of(DEFENDER, pool)
+    assert len(form_of(DEFENDER, with_missing(pool, (missing,))).items) == 40
 
 
-def test_an_empty_or_fully_seen_pool_is_an_explicit_error() -> None:
-    with pytest.raises(FormUnavailableError):
-        form_of(SPOTTER, [])
+def test_an_empty_or_fully_seen_pool_lists_a_whole_form() -> None:
+    missing = missing_for(SPOTTER, [])
+    for verdict in Verdict:
+        by_tier = Counter[int]()
+        for m in missing:
+            if m.verdict is verdict:
+                by_tier[m.tier] += m.count
+        assert by_tier == Counter({1: 5, 2: 6, 3: 4})
+    assert len(form_of(SPOTTER, with_missing([], missing)).items) == 30
     pool = full_pool()
-    with pytest.raises(FormUnavailableError):
-        form_of(SPOTTER, pool, excluded=frozenset(i.id for i in pool))
+    with pytest.raises(FormUnavailableError) as raised:
+        form_of(DEFENDER, pool, seen=frozenset(i.id for i in pool))
+    assert sum(m.count for m in raised.value.missing) == 40
 
 
 def _compositions(total: int, limits: list[int]) -> Iterator[tuple[int, ...]]:
@@ -193,6 +251,25 @@ def _feasible(available: Mapping[tuple[ScenarioType, int], int], spec: Assessmen
         ):
             return True
     return False
+
+
+def _fewest_missing(available: Mapping[tuple[ScenarioType, int], int], spec: AssessmentSpec) -> int:
+    """Brute force: over every allocation of the tier quotas to channels that meets the
+    channel minimums, the fewest items beyond those available."""
+    tiers = [t for t in TIERS if spec.tier_mix[t]]
+    splits = [list(_compositions(spec.tier_mix[t], [spec.tier_mix[t]] * 3)) for t in tiers]
+    best = spec.items_per_class
+    for choice in product(*splits):
+        if all(sum(split[i] for split in choice) >= spec.min_per_channel for i in range(3)):
+            best = min(
+                best,
+                sum(
+                    max(0, split[i] - available.get((CHANNELS[i], tier), 0))
+                    for tier, split in zip(tiers, choice, strict=True)
+                    for i in range(3)
+                ),
+            )
+    return best
 
 
 def test_form_building_matches_brute_force_feasibility() -> None:
@@ -222,6 +299,25 @@ def test_form_building_matches_brute_force_feasibility() -> None:
         outcomes[built] += 1
     assert outcomes[True] > 20
     assert outcomes[False] > 20
+
+
+def test_the_missing_items_are_the_fewest_and_enough() -> None:
+    rng = Random(23)
+    spec = ASSESSMENTS[SPOTTER]
+    for case in range(30):
+        cells = {cell: rng.choice([0, 0, 1, 2, 3, 5]) for cell in product(Verdict, CHANNELS, TIERS)}
+        pool = pool_with(cells)
+        try:
+            form_of(SPOTTER, pool, seed=case)
+        except FormUnavailableError as error:
+            missing = error.missing
+        else:
+            continue
+        for verdict in Verdict:
+            available = {(c, t): cells[verdict, c, t] for c in CHANNELS for t in TIERS}
+            reported = sum(m.count for m in missing if m.verdict is verdict)
+            assert reported == _fewest_missing(available, spec), cells
+        assert len(form_of(SPOTTER, with_missing(pool, missing), seed=case).items) == 30
 
 
 # Scoring
@@ -288,13 +384,35 @@ def test_unanswered_items_count_against_the_learner() -> None:
     )
 
 
-def test_the_time_limit_has_a_short_grace() -> None:
+def test_the_time_limit_has_a_thirty_second_grace() -> None:
     perfect = responses(SPOTTER_FORM, hits=15, false_alarms=0)
-    on_time = SPOTTER_FORM.expires_at + SUBMISSION_GRACE
+    assert SPOTTER_FORM.expires_at == datetime(2026, 11, 23, 15, 30, tzinfo=UTC)
+    on_time = datetime(2026, 11, 23, 15, 30, 30, tzinfo=UTC)
     assert score_form(SPOTTER_FORM, perfect, on_time).passed
-    late = score_form(SPOTTER_FORM, perfect, on_time + timedelta(seconds=1))
+    late = score_form(SPOTTER_FORM, perfect, on_time + timedelta(microseconds=1))
     assert (late.passed, late.reasons) == (False, (FailReason.TIME_LIMIT_PASSED,))
     assert late.hits == 15
+
+
+def test_the_deadline_is_elapsed_time_when_clocks_go_back() -> None:
+    """Review (Codex 1): issued at 01:50 in New York on the night clocks go back, the form
+    used to expire at 02:20 standard time, 90 elapsed minutes later."""
+    issued = datetime(2026, 11, 1, 1, 50, tzinfo=NEW_YORK)
+    form = form_of(SPOTTER, full_pool(), issued_at=issued)
+    assert form.expires_at - form.issued_at == timedelta(minutes=30)
+    assert form.expires_at == datetime(2026, 11, 1, 6, 20, tzinfo=UTC)  # 01:20 standard time
+    perfect = {i.id: i.answer for i in form.items}
+    after_85_minutes = datetime(2026, 11, 1, 2, 15, tzinfo=NEW_YORK)
+    assert after_85_minutes - utc(issued) == timedelta(minutes=85)
+    assert score_form(form, perfect, after_85_minutes).reasons == (FailReason.TIME_LIMIT_PASSED,)
+
+
+def test_the_deadline_is_elapsed_time_when_clocks_go_forward() -> None:
+    issued = datetime(2026, 3, 8, 1, 50, tzinfo=NEW_YORK)
+    form = form_of(SPOTTER, full_pool(), issued_at=issued)
+    perfect = {i.id: i.answer for i in form.items}
+    after_10_minutes = datetime(2026, 3, 8, 3, 0, tzinfo=NEW_YORK)
+    assert score_form(form, perfect, after_10_minutes).passed
 
 
 def test_scoring_rejects_foreign_items_and_impossible_times() -> None:
@@ -390,7 +508,7 @@ def attempt(
 
 
 def test_the_first_attempt_is_always_allowed() -> None:
-    result = attempt_eligibility(None, T0)
+    result = attempt_eligibility(None, T0, UTC)
     assert (result.allowed, result.reason, result.available_at) == (
         True,
         EligibilityReason.FIRST_ATTEMPT,
@@ -400,33 +518,90 @@ def test_the_first_attempt_is_always_allowed() -> None:
 
 def test_a_failed_attempt_waits_24_hours() -> None:
     failed = attempt(submitted=T0 + timedelta(minutes=25), passed=False)
-    waiting = attempt_eligibility(failed, T0 + timedelta(hours=2))
+    waiting = attempt_eligibility(failed, T0 + timedelta(hours=2), UTC)
     assert (waiting.allowed, waiting.reason) == (False, EligibilityReason.WAITING_AFTER_FAIL)
-    assert waiting.available_at == T0 + timedelta(minutes=25) + RETAKE_WAIT
+    assert waiting.available_at == datetime(2026, 11, 24, 15, 25, tzinfo=UTC)
+    just_before = datetime(2026, 11, 24, 15, 24, 59, tzinfo=UTC)
+    assert not attempt_eligibility(failed, just_before, UTC).allowed
     assert (
-        attempt_eligibility(failed, waiting.available_at).reason
+        attempt_eligibility(failed, waiting.available_at, UTC).reason
         is EligibilityReason.RETAKE_AVAILABLE
     )
 
 
+def test_the_retake_wait_is_24_elapsed_hours_when_clocks_go_forward() -> None:
+    """Review (Codex 5): a fail at noon on 7 March in New York used to allow a retake at
+    noon on the 8th, 23 elapsed hours later."""
+    failed = AttemptSummary(
+        tier=SPOTTER,
+        issued_at=datetime(2026, 3, 7, 11, 30, tzinfo=NEW_YORK),
+        expires_at=datetime(2026, 3, 7, 12, 0, tzinfo=NEW_YORK),
+        submitted_at=datetime(2026, 3, 7, 12, 0, tzinfo=NEW_YORK),
+        passed=False,
+    )
+    noon = attempt_eligibility(failed, datetime(2026, 3, 8, 12, 0, tzinfo=NEW_YORK), NEW_YORK)
+    assert (noon.allowed, noon.reason) == (False, EligibilityReason.WAITING_AFTER_FAIL)
+    assert noon.available_at == datetime(2026, 3, 8, 13, 0, tzinfo=NEW_YORK)  # 17:00 UTC
+    assert attempt_eligibility(failed, noon.available_at, NEW_YORK).allowed
+
+
 def test_an_open_form_blocks_a_new_one_and_an_abandoned_form_waits_like_a_fail() -> None:
     open_form = attempt()
-    during = attempt_eligibility(open_form, T0 + timedelta(minutes=10))
+    during = attempt_eligibility(open_form, T0 + timedelta(minutes=10), UTC)
     assert (during.allowed, during.reason) == (False, EligibilityReason.FORM_IN_PROGRESS)
-    failed_at = T0 + timedelta(minutes=30) + SUBMISSION_GRACE
-    assert during.available_at == failed_at + RETAKE_WAIT
-    after = attempt_eligibility(open_form, failed_at + timedelta(hours=1))
+    failed_at = datetime(2026, 11, 23, 15, 30, 30, tzinfo=UTC)  # the limit and its grace
+    assert during.available_at == datetime(2026, 11, 24, 15, 30, 30, tzinfo=UTC)
+    after = attempt_eligibility(open_form, failed_at + timedelta(hours=1), UTC)
     assert (after.allowed, after.reason) == (False, EligibilityReason.WAITING_AFTER_FAIL)
-    assert attempt_eligibility(open_form, failed_at + RETAKE_WAIT).allowed
+    assert attempt_eligibility(open_form, during.available_at, UTC).allowed
+    assert not attempt_eligibility(
+        open_form, during.available_at - timedelta(microseconds=1), UTC
+    ).allowed
 
 
 def test_a_pass_needs_no_retake_until_the_refresh_is_due() -> None:
     passed = attempt(submitted=T0 + timedelta(minutes=20), passed=True)
-    current = attempt_eligibility(passed, T0 + timedelta(days=30))
+    current = attempt_eligibility(passed, T0 + timedelta(days=30), NEW_YORK)
     assert (current.allowed, current.reason) == (False, EligibilityReason.CERTIFICATE_CURRENT)
-    assert current.available_at == datetime(2027, 5, 23, 15, 20, tzinfo=UTC)
-    renewal = attempt_eligibility(passed, datetime(2027, 5, 23, 15, 20, tzinfo=UTC))
+    # Passed on 23 November 2026 in New York: refresh due from the start of 23 May 2027 there.
+    assert current.available_at == datetime(2027, 5, 23, tzinfo=NEW_YORK)
+    renewal = attempt_eligibility(passed, datetime(2027, 5, 23, 0, 0, tzinfo=NEW_YORK), NEW_YORK)
     assert (renewal.allowed, renewal.reason) == (True, EligibilityReason.RENEWAL_DUE)
+
+
+SITES = transition_sites(per_zone=2, seed=5)
+
+
+def test_durations_are_exact_elapsed_time_at_every_clock_change() -> None:
+    """In every zone, at its clock changes: a form expires exactly its time limit after it
+    is issued, answers count for exactly 30 seconds more, and a retake opens exactly 24
+    elapsed hours after a fail. Times are given on the local clock of the zone, issued 10
+    minutes before the change so the time limit straddles it."""
+    spotter = full_pool()
+    for name, change in SITES:
+        tz = zone(name)
+        issued = (change - timedelta(minutes=10)).astimezone(tz)
+        form = form_of(SPOTTER, spotter, issued_at=issued)
+        assert form.expires_at - utc(issued) == timedelta(minutes=30), name
+        perfect = {i.id: i.answer for i in form.items}
+        last = utc(issued) + timedelta(minutes=30, seconds=30)
+        assert score_form(form, perfect, last.astimezone(tz)).passed, name
+        late = (last + timedelta(microseconds=1)).astimezone(tz)
+        assert not score_form(form, perfect, late).passed, name
+        for hours_before in (25, 1, 0):
+            failed_at = (change - timedelta(hours=hours_before)).astimezone(tz)
+            failed = AttemptSummary(
+                tier=SPOTTER,
+                issued_at=failed_at,
+                expires_at=utc(failed_at) + timedelta(minutes=30),
+                submitted_at=failed_at,
+                passed=False,
+            )
+            reopen = utc(failed_at) + timedelta(hours=24)
+            before = (reopen - timedelta(microseconds=1)).astimezone(tz)
+            waiting = attempt_eligibility(failed, before, tz)
+            assert (waiting.allowed, waiting.available_at) == (False, reopen), name
+            assert attempt_eligibility(failed, reopen.astimezone(tz), tz).allowed, name
 
 
 def test_an_attempt_is_scored_exactly_when_submitted() -> None:
@@ -439,52 +614,55 @@ def test_an_attempt_is_scored_exactly_when_submitted() -> None:
 # Validity
 
 
-def test_validity_twelve_months_with_a_reminder_at_six() -> None:
-    issued = datetime(2026, 11, 23, 15, tzinfo=UTC)
-    states = {
-        when: certificate_validity(issued, when).status
-        for when in (
+def test_validity_twelve_months_with_a_reminder_at_six_on_local_dates() -> None:
+    issued = date(2026, 11, 23)
+    states = [
+        certificate_validity(issued, today).status
+        for today in (
             issued,
-            datetime(2027, 5, 23, 14, 59, tzinfo=UTC),
-            datetime(2027, 5, 23, 15, tzinfo=UTC),
-            datetime(2027, 11, 23, 14, 59, tzinfo=UTC),
-            datetime(2027, 11, 23, 15, tzinfo=UTC),
+            date(2027, 5, 22),
+            date(2027, 5, 23),
+            date(2027, 11, 22),
+            date(2027, 11, 23),
         )
-    }
-    assert list(states.values()) == [
+    ]
+    assert states == [
         CertificateStatus.ACTIVE,
         CertificateStatus.ACTIVE,
         CertificateStatus.REFRESH_DUE,
         CertificateStatus.REFRESH_DUE,
         CertificateStatus.EXPIRED,
     ]
+    validity = certificate_validity(issued, issued)
+    assert (validity.issued_on, validity.refresh_due_on, validity.expires_on) == (
+        date(2026, 11, 23),
+        date(2027, 5, 23),
+        date(2027, 11, 23),
+    )
 
 
 @pytest.mark.parametrize(
     ("issued", "refresh", "expires"),
     [
-        (
-            datetime(2026, 8, 31, tzinfo=UTC),
-            datetime(2027, 2, 28, tzinfo=UTC),
-            datetime(2027, 8, 31, tzinfo=UTC),
-        ),
-        (
-            datetime(2027, 8, 31, tzinfo=UTC),
-            datetime(2028, 2, 29, tzinfo=UTC),
-            datetime(2028, 8, 31, tzinfo=UTC),
-        ),
-        (
-            datetime(2028, 2, 29, tzinfo=UTC),
-            datetime(2028, 8, 29, tzinfo=UTC),
-            datetime(2029, 2, 28, tzinfo=UTC),
-        ),
+        (date(2026, 8, 31), date(2027, 2, 28), date(2027, 8, 31)),
+        (date(2027, 8, 31), date(2028, 2, 29), date(2028, 8, 31)),
+        (date(2028, 2, 29), date(2028, 8, 29), date(2029, 2, 28)),
+        (date(2026, 12, 31), date(2027, 6, 30), date(2027, 12, 31)),
+        (date(2026, 7, 15), date(2027, 1, 15), date(2027, 7, 15)),
     ],
 )
 def test_months_are_calendar_months_clamped_to_short_months(
-    issued: datetime, refresh: datetime, expires: datetime
+    issued: date, refresh: date, expires: date
 ) -> None:
     validity = certificate_validity(issued, issued)
-    assert (validity.refresh_due_at, validity.expires_at) == (refresh, expires)
+    assert (validity.refresh_due_on, validity.expires_on) == (refresh, expires)
+
+
+def test_add_months_crosses_years_both_ways() -> None:
+    assert add_months(date(2026, 11, 30), 3) == date(2027, 2, 28)
+    assert add_months(date(2026, 1, 31), 1) == date(2026, 2, 28)
+    assert add_months(date(2026, 5, 31), 0) == date(2026, 5, 31)
+    assert add_months(date(2026, 1, 15), 12) == date(2027, 1, 15)
 
 
 # Wording and specs
@@ -492,15 +670,28 @@ def test_months_are_calendar_months_clamped_to_short_months(
 
 def test_wording_is_certificate_never_certification() -> None:
     assert CERTIFICATE_DISCLAIMER == (
-        "This certificate recognises completion of a PhishAI assessment. It is not an "
+        "This certificate recognizes completion of a PhishAI assessment. It is not an "
         "accredited certification, does not carry CPE/CEU credit, and does not satisfy any "
         "regulatory training requirement."
     )
-    assert CREDENTIAL_KIND == "Assessment-based certificate"
     assert [spec.name for spec in ASSESSMENTS.values()] == ["Phishing Spotter", "Phishing Defender"]
-    for text in (CREDENTIAL_KIND, *(spec.name for spec in ASSESSMENTS.values())):
-        assert "certification" not in text.casefold()
+    # The only "certification" in any learner facing text is the disclaimer saying it is not.
+    copy = [
+        *(spec.name for spec in ASSESSMENTS.values()),
+        *TITLES.values(),
+        *(text for a in ACHIEVEMENTS for text in (a.name, a.criterion)),
+    ]
+    for text in copy:
+        assert "certification" not in text.casefold(), text
+        assert "certified" not in text.casefold(), text
         assert "!" not in text
+    assert CERTIFICATE_DISCLAIMER.casefold().count("certification") == 1
+    assert "not an accredited certification" in CERTIFICATE_DISCLAIMER
+
+
+def test_no_level_title_reuses_a_certificate_name() -> None:
+    words = {word for spec in ASSESSMENTS.values() for word in spec.name.split()}
+    assert not words & set(TITLES.values())
 
 
 def test_the_approved_tier_numbers() -> None:
@@ -543,3 +734,36 @@ def test_specs_are_validated(changes: dict[str, object], message: str) -> None:
     assert _spec().items_per_class == 6
     with pytest.raises(ValueError, match=message):
         _spec(**changes)
+
+
+def test_the_approved_tier_mixes_and_channel_minimums() -> None:
+    spotter, defender = ASSESSMENTS[SPOTTER], ASSESSMENTS[DEFENDER]
+    assert (dict(spotter.tier_mix), spotter.min_per_channel) == ({1: 5, 2: 6, 3: 4}, 3)
+    assert (dict(defender.tier_mix), defender.min_per_channel) == ({1: 2, 2: 8, 3: 10}, 4)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"tier_mix": MappingProxyType({1: 6, 2: 0, 3: 0})},  # a tier may be left out
+        {"min_per_channel": 1},
+        {"min_hits": 1},
+        {"min_hits": 6},  # every phishing item
+        {"max_false_alarms": 0},
+        {"max_false_alarms": 5},  # all but one legitimate item
+    ],
+)
+def test_specs_accept_their_edge_values(changes: dict[str, object]) -> None:
+    assert _spec(**changes).items_per_class == 6
+
+
+def test_a_form_can_be_submitted_the_instant_it_is_issued() -> None:
+    score = score_form(SPOTTER_FORM, {}, SPOTTER_FORM.issued_at)
+    assert score.reasons == (FailReason.TOO_FEW_HITS, FailReason.TOO_MANY_FALSE_ALARMS)
+
+
+def test_an_open_form_stops_blocking_the_instant_it_fails() -> None:
+    open_form = attempt()
+    failed_at = datetime(2026, 11, 23, 15, 30, 30, tzinfo=UTC)
+    at_failure = attempt_eligibility(open_form, failed_at, UTC)
+    assert at_failure.reason is EligibilityReason.WAITING_AFTER_FAIL

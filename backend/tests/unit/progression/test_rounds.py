@@ -1,22 +1,40 @@
 from collections import Counter
+from collections.abc import Collection
+from datetime import UTC, datetime, timedelta
 from fractions import Fraction
 from random import Random
+from zoneinfo import ZoneInfo
 
 import pytest
+from pydantic import ValidationError
 
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
-from phishai.domain.progression.items import PoolItem
-from phishai.domain.progression.rounds import RoundPlan, RoundRules, compose_round
-from phishai.domain.progression.skill import ChannelSkill, SkillEstimate, initial_skill
+from phishai.domain.progression.items import ItemUse, PoolItem
+from phishai.domain.progression.rounds import (
+    DEFAULT_ROUND_RULES,
+    Answer,
+    ClosedRound,
+    Round,
+    RoundPlan,
+    RoundRules,
+    RoundStatus,
+    ServedItem,
+    close_round,
+    compose_round,
+    is_expired,
+    open_round,
+    start_round,
+)
 
-from .factories import LEGITIMATE, PHISHING, item
+from .factories import LEGITIMATE, PHISHING, SLOW, T0, answered, answers_of, closed, item
 
 C = IndicatorCategory
 CATEGORIES = list(IndicatorCategory)
+EASY = dict.fromkeys(ScenarioType, 1)
 
 
 def pool_of(phishing: int, legitimate: int, *, seed: int = 0) -> list[PoolItem]:
-    """A pool spread over channels, tiers and categories."""
+    """A pool spread over channels, tiers and categories, one template per item."""
     rng = Random(seed)
     channels = list(ScenarioType)
     items = []
@@ -39,15 +57,17 @@ def compose(
     *,
     seed: int = 1,
     weak: tuple[IndicatorCategory, ...] = (),
-    recent: frozenset[str] = frozenset(),
-    skill: SkillEstimate | None = None,
+    seen: Collection[str] = (),
+    seen_templates: Collection[str] = (),
+    tier: int | None = None,
     rules: RoundRules | None = None,
 ) -> RoundPlan:
     return compose_round(
         pool,
         weak_categories=weak,
-        skill=skill or initial_skill(),
-        recent_ids=recent,
+        tiers=dict.fromkeys(ScenarioType, tier) if tier else EASY,
+        seen_ids=seen,
+        seen_templates=seen_templates,
         rng=Random(seed),
         rules=rules or RoundRules(),
     )
@@ -57,9 +77,7 @@ def counts(plan: RoundPlan) -> Counter[Verdict]:
     return Counter(i.answer for i in plan.items)
 
 
-def rated(rating: float) -> SkillEstimate:
-    skill = ChannelSkill(rating=rating, uncertainty=60)
-    return SkillEstimate(channels=dict.fromkeys(ScenarioType, skill))
+# Composition
 
 
 def test_a_round_has_eight_items_with_three_to_five_of_each_class() -> None:
@@ -87,11 +105,28 @@ def test_classes_are_interleaved_not_grouped() -> None:
     assert len(orders) > 20
 
 
-def test_recent_items_are_never_used() -> None:
+def test_seen_scenarios_and_templates_are_never_used() -> None:
     pool = pool_of(10, 10)
-    recent = frozenset(i.id for i in pool[:6] + pool[10:16])
-    plan = compose(pool, recent=recent)
-    assert not {i.id for i in plan.items} & recent
+    seen = frozenset(i.id for i in pool[:6])
+    templates = frozenset(i.template_id for i in pool[10:16])
+    plan = compose(pool, seen=seen, seen_templates=templates)
+    assert not {i.id for i in plan.items} & seen
+    assert not {i.template_id for i in plan.items} & templates
+    assert len(plan.items) == 8
+
+
+def test_a_round_holds_at_most_one_item_of_a_template() -> None:
+    siblings = [item(f"p{n}", answer=PHISHING, template="one") for n in range(6)]
+    pool = siblings + pool_of(0, 10)
+    plan = compose(pool)
+    assert sum(i.template_id == "one" for i in plan.items) == 1
+
+
+def test_assessment_items_are_never_served_in_practice() -> None:
+    reserved = [item(f"a{n}", answer=PHISHING, use=ItemUse.ASSESSMENT) for n in range(10)]
+    plan = compose(reserved + pool_of(0, 10))
+    assert all(i.use is ItemUse.PRACTICE for i in plan.items)
+    assert counts(plan)[PHISHING] == 0
 
 
 def test_weak_categories_get_about_half_of_each_class() -> None:
@@ -124,31 +159,29 @@ def test_the_focus_share_is_a_parameter() -> None:
     assert all(C.CREDENTIAL_REQUEST in i.categories for i in plan.items)
 
 
-@pytest.mark.parametrize(("rating", "tier"), [(1000, 1), (1250, 2), (1500, 3)])
-def test_items_are_at_the_chosen_tier(rating: float, tier: int) -> None:
-    plan = compose(pool_of(60, 60), skill=rated(rating))
-    assert {i.tier for i in plan.items} == {tier}
+@pytest.mark.parametrize("tier", [1, 2, 3])
+def test_items_are_at_the_preferred_tier(tier: int) -> None:
+    assert {i.tier for i in compose(pool_of(60, 60), tier=tier).items} == {tier}
 
 
 def test_the_nearest_tier_is_used_when_the_chosen_one_runs_out() -> None:
     pool = [item(f"p{n}", answer=PHISHING, tier=3 if n < 2 else 1 + n % 2) for n in range(10)]
     pool += [item(f"l{n}", answer=LEGITIMATE, tier=2) for n in range(10)]
-    plan = compose(pool, skill=rated(1500))  # tier 3 preferred
+    plan = compose(pool, tier=3)
     phishing_tiers = sorted(i.tier for i in plan.items if i.answer is PHISHING)
     assert phishing_tiers[-2:] == [3, 3]
     assert set(phishing_tiers[:-2]) == {2}
 
 
 def test_a_short_class_is_reported_and_the_other_takes_up_the_slack() -> None:
-    pool = pool_of(20, 2)
-    plan = compose(pool)
+    plan = compose(pool_of(20, 2))
     assert counts(plan) == Counter({PHISHING: 5, LEGITIMATE: 2})
     (shortfall,) = plan.shortfalls
     assert (shortfall.verdict, shortfall.available) == (LEGITIMATE, 2)
     assert shortfall.wanted >= 3
 
 
-def test_an_empty_pool_gives_an_empty_round_and_says_why() -> None:
+def test_an_empty_pool_gives_an_empty_plan_and_says_why() -> None:
     plan = compose([])
     assert plan.items == ()
     assert {s.verdict for s in plan.shortfalls} == set(Verdict)
@@ -171,11 +204,18 @@ def test_duplicate_ids_in_the_pool_are_used_once() -> None:
         ({"size": 5}, "min_per_class"),
         ({"min_per_class": 0}, "min_per_class"),
         ({"weak_focus_share": Fraction(3, 2)}, "share"),
+        ({"time_limit": timedelta(0)}, "time limit"),
     ],
 )
 def test_rules_are_validated(changes: dict[str, object], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         RoundRules(**changes)  # type: ignore[arg-type]
+
+
+def test_the_default_round_numbers() -> None:
+    rules = DEFAULT_ROUND_RULES
+    assert (rules.size, rules.min_per_class, rules.weak_focus_share) == (8, 3, Fraction(1, 2))
+    assert rules.time_limit == timedelta(minutes=30)
 
 
 def test_round_invariants_over_random_pools() -> None:
@@ -184,16 +224,14 @@ def test_round_invariants_over_random_pools() -> None:
     for case in range(400):
         pool = pool_of(rng.randint(0, 12), rng.randint(0, 12), seed=case)
         pool += rng.sample(pool, min(len(pool), rng.randint(0, 3)))  # some duplicates
-        recent = frozenset(i.id for i in pool if rng.random() < 0.3)
+        seen = frozenset(i.id for i in pool if rng.random() < 0.3)
         weak = tuple(rng.sample(CATEGORIES, rng.randint(0, 3)))
-        plan = compose(
-            pool, seed=case, weak=weak, recent=recent, skill=rated(rng.uniform(700, 1700))
-        )
+        plan = compose(pool, seed=case, weak=weak, seen=seen, tier=rng.randint(1, 3))
         ids = [i.id for i in plan.items]
         assert len(ids) == len(set(ids)) <= rules.size
-        assert not set(ids) & recent
+        assert not set(ids) & seen
         assert set(ids) <= {i.id for i in pool}
-        eligible = Counter(i.answer for i in {i.id: i for i in pool if i.id not in recent}.values())
+        eligible = Counter(i.answer for i in {i.id: i for i in pool if i.id not in seen}.values())
         made = counts(plan)
         for verdict in Verdict:
             assert made[verdict] <= rules.size - rules.min_per_class
@@ -206,3 +244,148 @@ def test_round_invariants_over_random_pools() -> None:
         if all(eligible[v] >= rules.size - rules.min_per_class for v in Verdict):
             assert len(ids) == rules.size
             assert min(made.values()) >= rules.min_per_class
+
+
+# Playing a round
+
+
+def served(plan_items: tuple[PoolItem, ...], *, fresh: bool = True) -> list[ServedItem]:
+    return [ServedItem(item=i, fresh=fresh, content_chars=300) for i in plan_items]
+
+
+PLAN = compose(pool_of(40, 40))
+SERVED = served(PLAN.items)
+RIGHT = {s.item.id: Answer(verdict=s.item.answer, seconds_taken=SLOW) for s in SERVED}
+
+
+def test_a_round_opens_with_an_elapsed_time_limit() -> None:
+    new_york = ZoneInfo("America/New_York")
+    opened = datetime(2026, 11, 1, 1, 50, tzinfo=new_york)  # clocks go back at 02:00
+    round_ = open_round(SERVED, round_id="r1", opened_at=opened)
+    assert round_.expires_at - round_.opened_at == timedelta(minutes=30)
+    assert round_.opened_at.tzinfo is UTC
+    assert round_.expires_at == datetime(2026, 11, 1, 6, 20, tzinfo=UTC)
+    assert not is_expired(round_, round_.expires_at)
+    assert is_expired(round_, round_.expires_at + timedelta(microseconds=1))
+
+
+def test_a_round_answered_in_full_before_it_expires_counts() -> None:
+    round_ = open_round(SERVED, round_id="r1", opened_at=T0)
+    done = close_round(round_, RIGHT, T0 + timedelta(minutes=30))
+    assert done.finished
+    assert done.status() is RoundStatus.COUNTS
+    assert [a.item for a in done.answered] == [s.item for s in SERVED]
+    assert all(a.answered and a.credited for a in done.answered)
+
+
+def test_unanswered_or_late_rounds_are_abandoned() -> None:
+    round_ = open_round(SERVED, round_id="r1", opened_at=T0)
+    partial = dict(list(RIGHT.items())[:7])
+    left = close_round(round_, partial, T0 + timedelta(minutes=5))
+    assert left.status() is RoundStatus.ABANDONED
+    assert sum(not a.answered for a in left.answered) == 1
+    late = close_round(round_, RIGHT, T0 + timedelta(minutes=30, seconds=1))
+    assert late.status() is RoundStatus.ABANDONED
+
+
+def test_a_round_with_too_few_of_a_class_does_not_count() -> None:
+    for phishing, legitimate in ((6, 2), (2, 2), (8, 0)):
+        status = closed(answers_of([True] * phishing, [True] * legitimate)).status()
+        assert status is RoundStatus.TOO_SMALL
+        assert not closed(answers_of([True] * phishing, [True] * legitimate)).counts_for_streak()
+    assert closed(answers_of([True] * 3, [True] * 3)).status() is RoundStatus.COUNTS
+
+
+def test_a_round_of_seen_items_counts_only_for_the_streak() -> None:
+    stale = closed(answers_of([True] * 4, [True] * 4, fresh=False))
+    assert stale.status() is RoundStatus.TOO_FEW_FRESH
+    assert stale.counts_for_streak()
+    mixed = closed(
+        answers_of([True] * 4, [True] * 2) + answers_of([], [True] * 2, prefix="s", fresh=False)
+    )
+    assert mixed.status() is RoundStatus.TOO_FEW_FRESH  # only 2 fresh legitimate items
+    assert len(mixed.fresh) == 6
+
+
+def test_starting_a_round_closes_the_open_one_with_its_unanswered_items() -> None:
+    first = open_round(SERVED, round_id="r1", opened_at=T0)
+    easy = {key: value for key, value in RIGHT.items() if key in list(RIGHT)[:2]}
+    later = T0 + timedelta(minutes=2)
+    start = start_round(
+        first, easy, served(compose(pool_of(40, 40), seed=9).items), round_id="r2", now=later
+    )
+    assert start.closed is not None
+    assert start.closed.status() is RoundStatus.ABANDONED
+    assert start.closed.closed_at == later
+    assert sum(a.answered for a in start.closed.answered) == 2
+    assert (start.round.id, start.round.opened_at) == ("r2", later)
+    assert start_round(None, {}, SERVED, round_id="r3", now=later).closed is None
+
+
+def test_rounds_validate_their_items_and_answers() -> None:
+    with pytest.raises(ValidationError, match="each item once"):
+        open_round([*SERVED[:2], SERVED[0]], round_id="r", opened_at=T0)
+    twins = [
+        ServedItem(item=item("a", template="same"), fresh=True, content_chars=10),
+        ServedItem(item=item("b", template="same"), fresh=True, content_chars=10),
+    ]
+    with pytest.raises(ValidationError, match="one item of a template"):
+        open_round(twins, round_id="r", opened_at=T0)
+    with pytest.raises(ValidationError):
+        open_round([], round_id="r", opened_at=T0)
+    with pytest.raises(ValidationError, match="expires after"):
+        Round(id="r", items=tuple(SERVED), opened_at=T0, expires_at=T0)
+    round_ = open_round(SERVED, round_id="r", opened_at=T0)
+    with pytest.raises(ValueError, match="not in the round"):
+        close_round(round_, {"elsewhere": Answer(verdict=PHISHING, seconds_taken=SLOW)}, T0)
+    with pytest.raises(ValidationError, match="closes after it opens"):
+        close_round(round_, {}, T0 - timedelta(seconds=1))
+    with pytest.raises(ValidationError, match="each item once"):
+        closed([answered(PHISHING), answered(PHISHING)])
+    with pytest.raises(ValidationError):
+        Answer(verdict=PHISHING, seconds_taken=float("nan"))
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [
+        RoundRules(size=2, min_per_class=1),
+        RoundRules(size=6, min_per_class=3),
+        RoundRules(weak_focus_share=Fraction(0)),
+        RoundRules(weak_focus_share=Fraction(1)),
+    ],
+)
+def test_round_rules_accept_their_edge_values(rules: RoundRules) -> None:
+    assert rules.size >= 2 * rules.min_per_class
+
+
+def test_exactly_the_focus_share_targets_weak_categories() -> None:
+    """Three weak categories and four phishing slots: two slots (half, rounded up) take
+    weak items, one per category in turn, and the rest are filled at the preferred tier."""
+    weak_items = [
+        item(f"w{category.value}{n}", answer=PHISHING, tier=2, categories=(category,))
+        for category in (C.LOOKALIKE_DOMAIN, C.SENDER_MISMATCH, C.IMPERSONATION)
+        for n in range(5)
+    ]
+    plain = [item(f"p{n}", answer=PHISHING) for n in range(10)]
+    legit = [item(f"l{n}", answer=LEGITIMATE) for n in range(10)]
+    weak = (C.LOOKALIKE_DOMAIN, C.SENDER_MISMATCH, C.IMPERSONATION)
+    for seed in range(20):
+        plan = compose(weak_items + plain + legit, seed=seed, weak=weak)
+        phishing = [i for i in plan.items if i.answer is PHISHING]
+        targeted = [i for i in phishing if i.categories]
+        assert len(targeted) == -(-len(phishing) // 2)
+        assert {i.categories[0] for i in targeted} == set(weak[: len(targeted)])  # in turn
+
+
+def test_a_one_item_round_opens_but_never_counts() -> None:
+    round_ = open_round(SERVED[:1], round_id="r", opened_at=T0)
+    done = close_round(round_, dict(list(RIGHT.items())[:1]), T0)
+    assert done.status() is RoundStatus.TOO_SMALL
+
+
+def test_a_closed_round_may_close_the_instant_it_opens_but_must_expire_after() -> None:
+    answers = tuple(answers_of([True] * 3, [True] * 3))
+    assert closed(answers, minutes=0).closed_at == closed(answers, minutes=0).opened_at
+    with pytest.raises(ValidationError, match="expires after it opens"):
+        ClosedRound(id="r", answered=answers, opened_at=T0, expires_at=T0, closed_at=T0)

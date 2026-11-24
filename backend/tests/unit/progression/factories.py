@@ -1,10 +1,20 @@
 """Small builders shared by the progression tests."""
 
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
-from phishai.domain.progression.items import AnsweredItem, PoolItem
+from phishai.domain.progression.days import utc
+from phishai.domain.progression.items import AnsweredItem, ItemUse, PoolItem
+from phishai.domain.progression.rounds import ClosedRound
 
 PHISHING = Verdict.PHISHING
 LEGITIMATE = Verdict.LEGITIMATE
+T0 = datetime(2026, 11, 23, 12, tzinfo=UTC)
+CHARS = 300  # needs 3 seconds to read
+SLOW = 30.0  # seconds: always plausible
+FAST = 1.0  # seconds: always too fast
+ROUND_MINUTES = 30
 
 
 def other(verdict: Verdict) -> Verdict:
@@ -18,8 +28,18 @@ def item(
     channel: ScenarioType = ScenarioType.EMAIL,
     tier: int = 1,
     categories: tuple[IndicatorCategory, ...] = (),
+    template: str | None = None,
+    use: ItemUse = ItemUse.PRACTICE,
 ) -> PoolItem:
-    return PoolItem(id=item_id, channel=channel, answer=answer, tier=tier, categories=categories)
+    return PoolItem(
+        id=item_id,
+        template_id=template or f"t-{item_id}",
+        channel=channel,
+        answer=answer,
+        tier=tier,
+        categories=categories,
+        use=use,
+    )
 
 
 def answered(
@@ -31,14 +51,56 @@ def answered(
     categories: tuple[IndicatorCategory, ...] = (),
     too_fast: bool = False,
     item_id: str = "s1",
+    fresh: bool = True,
+    unanswered: bool = False,
 ) -> AnsweredItem:
     pool_item = item(item_id, answer=answer, channel=channel, tier=tier, categories=categories)
-    verdict = answer if correct else other(answer)
-    return AnsweredItem(item=pool_item, verdict=verdict, too_fast=too_fast)
+    if unanswered:
+        return AnsweredItem(item=pool_item, fresh=fresh, content_chars=CHARS)
+    return AnsweredItem(
+        item=pool_item,
+        fresh=fresh,
+        content_chars=CHARS,
+        verdict=answer if correct else other(answer),
+        seconds_taken=FAST if too_fast else SLOW,
+    )
 
 
-def round_of(phishing: tuple[bool, ...], legitimate: tuple[bool, ...]) -> list[AnsweredItem]:
-    """A round with one answer per flag: True when that item was answered correctly."""
-    return [answered(PHISHING, correct=c, item_id=f"p{i}") for i, c in enumerate(phishing)] + [
-        answered(LEGITIMATE, correct=c, item_id=f"l{i}") for i, c in enumerate(legitimate)
+def closed(
+    answers: Sequence[AnsweredItem], *, at: datetime = T0, minutes: float = 5
+) -> ClosedRound:
+    """A round of these answers that closed at `at`, `minutes` elapsed after it opened."""
+    closed_at = utc(at)  # elapsed time: never subtract on a local wall clock
+    opened = closed_at - timedelta(minutes=minutes)
+    return ClosedRound(
+        id=f"round-{closed_at.isoformat()}",
+        answered=tuple(answers),
+        opened_at=opened,
+        expires_at=opened + timedelta(minutes=ROUND_MINUTES),
+        closed_at=closed_at,
+    )
+
+
+def answers_of(
+    phishing: Sequence[bool], legitimate: Sequence[bool], *, prefix: str = "", fresh: bool = True
+) -> list[AnsweredItem]:
+    """One answer per flag: True when that item was answered correctly."""
+    return [
+        answered(PHISHING, correct=c, item_id=f"{prefix}p{i}", fresh=fresh)
+        for i, c in enumerate(phishing)
+    ] + [
+        answered(LEGITIMATE, correct=c, item_id=f"{prefix}l{i}", fresh=fresh)
+        for i, c in enumerate(legitimate)
     ]
+
+
+def round_of(
+    phishing: Sequence[bool],
+    legitimate: Sequence[bool],
+    *,
+    at: datetime = T0,
+    prefix: str = "",
+    fresh: bool = True,
+) -> ClosedRound:
+    """A finished round with one answer per flag."""
+    return closed(answers_of(phishing, legitimate, prefix=prefix, fresh=fresh), at=at)

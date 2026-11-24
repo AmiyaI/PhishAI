@@ -1,4 +1,4 @@
-import math
+from datetime import UTC
 from random import Random
 
 import pytest
@@ -13,6 +13,9 @@ from phishai.domain.progression.levels import (
     title_for,
     xp_to_advance,
 )
+from phishai.domain.progression.xp import DayLedger, RecentCalls, round_xp
+
+from .factories import round_of
 
 # The whole table: the total XP at which each level starts.
 THRESHOLDS = {
@@ -58,7 +61,7 @@ def test_level_for_total_xp(xp: int, level: int) -> None:
 
 def test_beyond_level_twenty_the_level_stays_and_xp_keeps_counting() -> None:
     progress = level_progress(100_000)
-    assert (progress.level, progress.title, progress.total_xp) == (20, "Defender", 100_000)
+    assert (progress.level, progress.title, progress.total_xp) == (20, "Guardian", 100_000)
     assert progress.xp_into_level == 100_000 - 4940
     assert (progress.xp_for_next_level, progress.xp_to_next_level, progress.fraction) == (
         None,
@@ -89,7 +92,7 @@ def test_progress_within_a_level() -> None:
         (14, "Hunter"),
         (17, "Sentinel"),
         (19, "Sentinel"),
-        (20, "Defender"),
+        (20, "Guardian"),
     ],
 )
 def test_title_is_the_highest_reached(level: int, title: str) -> None:
@@ -137,11 +140,36 @@ def test_level_invariants_over_random_xp() -> None:
         assert all(level_start(level) <= xp + gain for level in gained)
 
 
-# Pacing at one typical round a day: 6 of 8 right at tier 1 with balanced accuracy (60 XP),
-# the completion bonus (10) and the first round of the day bonus (10).
-TYPICAL_DAY_XP = 80
+def _typical_day_xp() -> int:
+    """One round a day: 6 of 8 right at tier 1, balanced, by a learner whose recent calls
+    show balanced accuracy, through the real XP rules."""
+    round_ = round_of((True, True, True, False), (True, True, True, False))
+    calls = RecentCalls(phishing=(True,) * 16, legitimate=(True,) * 16)
+    return round_xp(round_, ledger=DayLedger(), calls=calls, zone=UTC).total
+
+
+def test_a_typical_day_earns_eighty_xp() -> None:
+    assert _typical_day_xp() == 80  # 60 for the items, 10 completion, 10 first round
 
 
 @pytest.mark.parametrize(("level", "days"), [(2, 1), (5, 6), (10, 18), (20, 62)])
 def test_days_to_reach_a_level_at_one_typical_round_a_day(level: int, days: int) -> None:
-    assert math.ceil(level_start(level) / TYPICAL_DAY_XP) == days
+    daily = _typical_day_xp()
+    assert level_for(daily * days) >= level
+    assert level_for(daily * (days - 1)) < level
+
+
+def test_progress_at_zero_xp() -> None:
+    progress = level_progress(0)
+    assert (progress.level, progress.title, progress.xp_into_level, progress.fraction) == (
+        1,
+        "Trainee",
+        0,
+        0.0,
+    )
+    assert (progress.xp_for_next_level, progress.xp_to_next_level) == (80, 80)
+
+
+def test_only_levels_one_to_nineteen_have_a_next_level() -> None:
+    with pytest.raises(ValueError, match=r"^levels 1 to 19 have a next level$"):
+        xp_to_advance(0)

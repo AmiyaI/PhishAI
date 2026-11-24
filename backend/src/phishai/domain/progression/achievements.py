@@ -2,11 +2,15 @@
 
 Each achievement is data (id, name, the criterion shown to the learner, whether it is
 hidden until earned) and a predicate over AchievementStats, the cumulative counts the
-record_* functions keep. After recording an event the caller calls `award`, which returns
-the stats with any newly met achievements marked earned and the list of those. Earned
-achievements are part of the stats, so awarding again, or recording the same stats twice,
-earns nothing new, and a learner who already meets a criterion when an achievement is
-introduced receives it at their next event.
+record_* functions keep. Rounds are recorded when they close (`record_round`), finished or
+not: only fresh items count (an item served before, by scenario or by template, had its
+answer revealed), a fresh item left unanswered counts as a miss, and the round
+achievements (Clean round, No overreach) need a round that counts
+(phishai.domain.progression.rounds). After recording an event the caller calls `award`,
+which returns the stats with any newly met achievements marked earned and the list of
+those. Earned achievements are part of the stats, so awarding again, or recording the same
+stats twice, earns nothing new, and a learner who already meets a criterion when an
+achievement is introduced receives it at their next event.
 
 Category mastery (Domain eye, Cool under pressure, Credential guard, Sender check), from
 data the system has, per answer:
@@ -29,14 +33,17 @@ from dataclasses import dataclass
 from enum import StrEnum
 from fractions import Fraction
 from types import MappingProxyType
-from typing import Annotated
 
 from pydantic import Field
 
 from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Verdict
-from phishai.domain.progression.items import MAX_TIER, AnsweredItem
-
-Count = Annotated[int, Field(ge=0)]
+from phishai.domain.progression.items import MAX_TIER, AnsweredItem, Count
+from phishai.domain.progression.rounds import (
+    DEFAULT_ROUND_RULES,
+    ClosedRound,
+    RoundRules,
+    RoundStatus,
+)
 
 
 class AchievementId(StrEnum):
@@ -54,7 +61,7 @@ class AchievementId(StrEnum):
     SENDER_CHECK = "sender_check"
     COMEBACK = "comeback"
     REPORTER = "reporter"
-    CERTIFIED = "certified"
+    CERTIFICATE_EARNED = "certificate_earned"
 
 
 class Achievement(DomainModel):
@@ -94,7 +101,7 @@ ACHIEVEMENTS: tuple[Achievement, ...] = (
         name="Clean round",
         criterion="Answer every item in a full round correctly.",
     ),
-    Achievement(id=_A.STEADY, name="Steady", criterion="Finish a round on 3 days in a row."),
+    Achievement(id=_A.STEADY, name="Steady", criterion="Keep a 3 day streak."),
     Achievement(id=_A.WEEK, name="Week", criterion="Keep a 7 day streak."),
     Achievement(id=_A.MONTH, name="Month", criterion="Keep a 30 day streak."),
     Achievement(
@@ -128,14 +135,16 @@ ACHIEVEMENTS: tuple[Achievement, ...] = (
     Achievement(
         id=_A.REPORTER, name="Reporter", criterion="Check 5 real messages with the analyzer."
     ),
-    Achievement(id=_A.CERTIFIED, name="Certified", criterion="Pass a certificate assessment."),
+    Achievement(
+        id=_A.CERTIFICATE_EARNED,
+        name="Certificate earned",
+        criterion="Pass a certificate assessment.",
+    ),
 )
 
 
 @dataclass(frozen=True, slots=True)
 class AchievementRules:
-    clean_round_items: int = 8  # a full default round
-    no_overreach_legitimate: int = 3
     level_head_run: int = 5
     level_head_tier: int = MAX_TIER
     triple_channel_correct: int = 5
@@ -161,7 +170,7 @@ DEFAULT_ACHIEVEMENT_RULES = AchievementRules()
 
 
 class AchievementStats(DomainModel):
-    earned: tuple[AchievementId, ...] = ()  # in catalogue order
+    earned: tuple[AchievementId, ...] = ()  # in catalog order
     phishing_caught: Count = 0
     clean_rounds: Count = 0
     no_overreach_rounds: Count = 0
@@ -203,12 +212,9 @@ def _is_weak(window: Sequence[bool], rules: AchievementRules) -> bool:
     return len(window) >= rules.weak_min_answers and misses >= rules.weak_miss_rate * len(window)
 
 
-def record_answer(
-    stats: AchievementStats,
-    answered: AnsweredItem,
-    rules: AchievementRules = DEFAULT_ACHIEVEMENT_RULES,
+def _record_answer(
+    stats: AchievementStats, answered: AnsweredItem, rules: AchievementRules
 ) -> AchievementStats:
-    """Stats after one graded answer in practice (not in an assessment)."""
     item, credited = answered.item, answered.credited
     by_channel = dict(stats.correct_by_channel)
     by_channel[item.channel] = by_channel.get(item.channel, 0) + int(credited)
@@ -240,18 +246,23 @@ def record_answer(
 
 def record_round(
     stats: AchievementStats,
-    items: Sequence[AnsweredItem],
+    closed: ClosedRound,
     rules: AchievementRules = DEFAULT_ACHIEVEMENT_RULES,
+    round_rules: RoundRules = DEFAULT_ROUND_RULES,
 ) -> AchievementStats:
-    """Stats after a finished round; its answers were recorded one by one already."""
-    phishing = [a for a in items if a.item.answer is Verdict.PHISHING]
-    legitimate = [a for a in items if a.item.answer is Verdict.LEGITIMATE]
-    clean = len(items) >= rules.clean_round_items and all(a.credited for a in items)
-    no_overreach = (
-        len(legitimate) >= rules.no_overreach_legitimate
-        and not any(a.false_alarm for a in legitimate)
-        and 2 * sum(a.credited for a in phishing) > len(phishing)
-    )
+    """Stats after a closed practice round (not an assessment), finished or not. Apply it
+    once per closed round."""
+    fresh = closed.fresh
+    for answered in fresh:
+        stats = _record_answer(stats, answered, rules)
+    if closed.status(round_rules) is not RoundStatus.COUNTS:
+        return stats
+    # A round that counts holds at least 3 fresh legitimate items, as No overreach needs.
+    phishing = [a for a in fresh if a.item.answer is Verdict.PHISHING]
+    clean = len(fresh) == round_rules.size and all(a.credited for a in fresh)
+    no_overreach = not any(a.false_alarm for a in fresh) and 2 * sum(
+        a.credited for a in phishing
+    ) > len(phishing)
     return stats.model_copy(
         update={
             "clean_rounds": stats.clean_rounds + int(clean),
@@ -305,13 +316,13 @@ CRITERIA: Mapping[AchievementId, Criterion] = MappingProxyType(
         **{achievement: _mastered(category) for achievement, category in MASTERY.items()},
         _A.COMEBACK: _comeback,
         _A.REPORTER: lambda stats, rules: stats.analyses >= rules.reporter_analyses,
-        _A.CERTIFIED: lambda stats, _: stats.certificates_passed >= 1,
+        _A.CERTIFICATE_EARNED: lambda stats, _: stats.certificates_passed >= 1,
     }
 )
 
 
 def award(stats: AchievementStats, rules: AchievementRules = DEFAULT_ACHIEVEMENT_RULES) -> Award:
-    """Mark every newly met achievement earned and return those, in catalogue order."""
+    """Mark every newly met achievement earned and return those, in catalog order."""
     new = tuple(
         a for a in ACHIEVEMENTS if a.id not in stats.earned and CRITERIA[a.id](stats, rules)
     )

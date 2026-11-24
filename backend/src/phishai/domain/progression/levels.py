@@ -17,6 +17,7 @@ from typing import Annotated
 from pydantic import Field
 
 from phishai.domain.models import DomainModel
+from phishai.domain.progression.items import Count
 
 MAX_LEVEL = 20
 FIRST_LEVEL_XP = 80
@@ -31,7 +32,7 @@ TITLES: Mapping[int, str] = MappingProxyType(
         11: "Specialist",
         14: "Hunter",
         17: "Sentinel",
-        20: "Defender",
+        20: "Guardian",
     }
 )
 
@@ -73,8 +74,8 @@ def title_for(level: int) -> str:
 class LevelProgress(DomainModel):
     level: Annotated[int, Field(ge=1, le=MAX_LEVEL)]
     title: str
-    total_xp: Annotated[int, Field(ge=0)]
-    xp_into_level: Annotated[int, Field(ge=0)]
+    total_xp: Count
+    xp_into_level: Count
     xp_for_next_level: int | None  # the size of this level's step; None at the top level
     xp_to_next_level: int | None  # still to earn; None at the top level
     fraction: Annotated[float, Field(ge=0, le=1)]  # of the way to the next level; 1 at the top

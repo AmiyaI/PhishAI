@@ -1,4 +1,5 @@
 from collections.abc import Iterable
+from datetime import timedelta
 from random import Random
 
 import pytest
@@ -14,23 +15,27 @@ from phishai.domain.progression.achievements import (
     award,
     is_mastered,
     record_analysis,
-    record_answer,
     record_certificate,
     record_round,
     record_streak,
 )
 from phishai.domain.progression.items import AnsweredItem
 
-from .factories import LEGITIMATE, PHISHING, answered, round_of
+from .factories import LEGITIMATE, PHISHING, T0, answered, closed, round_of
 
 A = AchievementId
 C = IndicatorCategory
 
 
 def apply(stats: AchievementStats, answers: Iterable[AnsweredItem]) -> AchievementStats:
-    for answer in answers:
-        stats = record_answer(stats, answer)
-    return stats
+    """Record the answers, in order, as one closed round (each item made distinct)."""
+    distinct = [
+        a.model_copy(
+            update={"item": a.item.model_copy(update={"id": f"x{n}", "template_id": f"t{n}"})}
+        )
+        for n, a in enumerate(answers)
+    ]
+    return record_round(stats, closed(distinct)) if distinct else stats
 
 
 def earned_now(stats: AchievementStats) -> set[AchievementId]:
@@ -45,7 +50,7 @@ def clears(outcomes: Iterable[bool], *, tier: int = 1) -> list[AnsweredItem]:
     return [answered(LEGITIMATE, correct=c, tier=tier) for c in outcomes]
 
 
-# The catalogue
+# The catalog
 
 
 def test_the_approved_fifteen_in_order() -> None:
@@ -64,7 +69,7 @@ def test_the_approved_fifteen_in_order() -> None:
         "Sender check",
         "Comeback",
         "Reporter",
-        "Certified",
+        "Certificate earned",
     ]
     assert [a.id for a in ACHIEVEMENTS] == list(AchievementId)
 
@@ -99,20 +104,44 @@ def test_mastery_achievements_cover_four_categories() -> None:
 # Each criterion
 
 
-def test_first_catch_needs_a_credited_phishing_call() -> None:
-    assert earned_now(record_answer(AchievementStats(), answered(LEGITIMATE))) == set()
-    fast = record_answer(AchievementStats(), answered(PHISHING, too_fast=True))
-    assert earned_now(fast) == set()
-    assert earned_now(record_answer(AchievementStats(), answered(PHISHING))) == {A.FIRST_CATCH}
+def test_first_catch_needs_a_fresh_credited_phishing_call() -> None:
+    assert earned_now(apply(AchievementStats(), [answered(LEGITIMATE)])) == set()
+    assert earned_now(apply(AchievementStats(), [answered(PHISHING, too_fast=True)])) == set()
+    assert earned_now(apply(AchievementStats(), [answered(PHISHING, fresh=False)])) == set()
+    assert earned_now(apply(AchievementStats(), [answered(PHISHING)])) == {A.FIRST_CATCH}
 
 
-def test_clean_round_needs_a_full_round_all_right() -> None:
+def test_clean_round_needs_a_full_round_of_fresh_items_all_right() -> None:
     full = round_of((True,) * 4, (True,) * 4)
     assert earned_now(record_round(AchievementStats(), full)) >= {A.CLEAN_ROUND}
-    short = round_of((True,) * 3, (True,) * 4)
-    assert A.CLEAN_ROUND not in earned_now(record_round(AchievementStats(), short))
-    one_miss = round_of((True,) * 4, (True, True, True, False))
-    assert A.CLEAN_ROUND not in earned_now(record_round(AchievementStats(), one_miss))
+    for name, round_ in {
+        "seven items": round_of((True,) * 3, (True,) * 4),
+        "one miss": round_of((True,) * 4, (True, True, True, False)),
+        "seen before": round_of((True,) * 4, (True,) * 4, fresh=False),
+        "abandoned": closed(round_of((True,) * 4, (True,) * 4).answered, minutes=31),
+    }.items():
+        assert A.CLEAN_ROUND not in earned_now(record_round(AchievementStats(), round_)), name
+
+
+def test_items_seen_before_make_no_progress() -> None:
+    """Review: two items answered 8 times each used to earn First catch, Level head and
+    Domain eye. Only the first, fresh, answer of each counts now."""
+    phish = answered(PHISHING, categories=(C.LOOKALIKE_DOMAIN,), item_id="p")
+    legit = answered(LEGITIMATE, tier=3, item_id="l")
+    stats = record_round(AchievementStats(), closed([phish, legit]))
+    for n in range(1, 8):
+        again = [a.model_copy(update={"fresh": False}) for a in (phish, legit)]
+        stats = record_round(stats, closed(again, at=T0 + timedelta(minutes=n)))
+    assert stats.category_windows == {C.LOOKALIKE_DOMAIN: (True,)}
+    assert (stats.legitimate_window, stats.hard_legitimate_run) == ((True,), 1)
+    assert earned_now(stats) == {A.FIRST_CATCH}
+
+
+def test_unanswered_items_count_as_misses() -> None:
+    stats = apply(AchievementStats(), clears([True] * 3, tier=3))
+    skipped = [answered(LEGITIMATE, tier=3, unanswered=True)]
+    stats = apply(stats, skipped)
+    assert (stats.legitimate_window, stats.hard_legitimate_run) == ((True, True, True, False), 0)
 
 
 def test_no_overreach_needs_three_legitimate_no_false_alarm_and_most_phishing() -> None:
@@ -122,7 +151,7 @@ def test_no_overreach_needs_three_legitimate_no_false_alarm_and_most_phishing() 
 
     assert earns((True, True, True, False, False), (True, True, True))
     assert not earns((True, True, False, False, False), (True, True, True))  # always legitimate
-    assert not earns((True,) * 6, (True, True))  # too few legitimate
+    assert not earns((True,) * 6, (True, True))  # too few legitimate: the round does not count
     assert not earns((True,) * 4, (True, True, True, False))  # one false alarm
 
 
@@ -164,13 +193,13 @@ def test_triple_channel_needs_five_correct_in_each_channel() -> None:
     assert A.TRIPLE_CHANNEL in earned_now(stats)
 
 
-def test_reporter_and_certified() -> None:
+def test_reporter_and_certificate_earned() -> None:
     stats = AchievementStats()
     for _ in range(4):
         stats = record_analysis(stats)
     assert A.REPORTER not in earned_now(stats)
     assert A.REPORTER in earned_now(record_analysis(stats))
-    assert earned_now(record_certificate(AchievementStats())) == {A.CERTIFIED}
+    assert earned_now(record_certificate(AchievementStats())) == {A.CERTIFICATE_EARNED}
 
 
 # Mastery
@@ -197,6 +226,18 @@ def test_always_answering_phishing_never_masters_a_category() -> None:
 
 
 @pytest.mark.parametrize(
+    ("cleared", "mastered"),
+    [(10, True), (8, True), (7, False), (5, False)],
+)
+def test_mastery_needs_eight_in_ten_recent_legitimate_items_cleared(
+    cleared: int, mastered: bool
+) -> None:
+    stats = apply(AchievementStats(), clears([True] * cleared + [False] * (10 - cleared)))
+    stats = apply(stats, catches(C.CREDENTIAL_REQUEST, [True] * 10))
+    assert is_mastered(stats, C.CREDENTIAL_REQUEST) is mastered
+
+
+@pytest.mark.parametrize(
     ("outcomes", "mastered"),
     [
         ([True] * 9 + [False], True),  # 9 of 10
@@ -217,14 +258,12 @@ def test_an_item_with_several_categories_counts_once_for_each() -> None:
     both = answered(
         PHISHING, categories=(C.URGENCY_OR_THREAT, C.URGENCY_OR_THREAT, C.CREDENTIAL_REQUEST)
     )
-    stats = record_answer(AchievementStats(), both)
+    stats = apply(AchievementStats(), [both])
     assert stats.category_windows == {C.URGENCY_OR_THREAT: (True,), C.CREDENTIAL_REQUEST: (True,)}
 
 
 def test_legitimate_items_do_not_touch_category_windows() -> None:
-    stats = record_answer(
-        AchievementStats(), answered(LEGITIMATE, categories=(C.URGENCY_OR_THREAT,))
-    )
+    stats = apply(AchievementStats(), [answered(LEGITIMATE, categories=(C.URGENCY_OR_THREAT,))])
     assert stats.category_windows == {}
     assert stats.legitimate_window == (True,)
 
@@ -250,7 +289,7 @@ def test_a_category_strong_from_the_start_is_no_comeback() -> None:
 
 
 def test_awarding_is_idempotent() -> None:
-    stats = record_streak(record_answer(AchievementStats(), answered(PHISHING)), 7)
+    stats = record_streak(apply(AchievementStats(), [answered(PHISHING)]), 7)
     first = award(stats)
     assert [a.id for a in first.new] == [A.FIRST_CATCH, A.STEADY, A.WEEK]
     assert first.stats.earned == (A.FIRST_CATCH, A.STEADY, A.WEEK)
@@ -275,7 +314,12 @@ def test_stats_round_trip_through_json() -> None:
 
 @pytest.mark.parametrize(
     "changes",
-    [{"mastery_min_answers": 11}, {"mastery_min_answers": 0}, {"weak_min_answers": 11}],
+    [
+        {"mastery_min_answers": 11},
+        {"mastery_min_answers": 0},
+        {"weak_min_answers": 11},
+        {"weak_min_answers": 0},
+    ],
 )
 def test_rules_are_validated(changes: dict[str, object]) -> None:
     with pytest.raises(ValueError, match="minimum sample"):
@@ -299,8 +343,9 @@ def test_award_invariants_over_random_play() -> None:
                     channel=rng.choice(list(ScenarioType)),
                     categories=tuple(rng.sample(list(IndicatorCategory), rng.randint(0, 2))),
                     too_fast=rng.random() < 0.05,
+                    fresh=rng.random() < 0.9,
                 )
-                stats = record_answer(stats, answer)
+                stats = apply(stats, [answer])
             elif event < 0.93:
                 stats = record_streak(stats, rng.randint(0, 40))
             elif event < 0.98:
@@ -314,3 +359,60 @@ def test_award_invariants_over_random_play() -> None:
             stats = result.stats
         assert len(seen) == len(set(seen))
         assert set(seen) == set(stats.earned)
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [
+        AchievementRules(mastery_min_answers=10),
+        AchievementRules(mastery_min_answers=1),
+        AchievementRules(weak_min_answers=10),
+        AchievementRules(weak_min_answers=1),
+    ],
+)
+def test_rules_accept_their_edge_values(rules: AchievementRules) -> None:
+    assert rules.mastery_window == 10
+
+
+def test_new_stats_start_at_zero() -> None:
+    stats = AchievementStats()
+    assert (stats.longest_streak, stats.best_hard_legitimate_run, stats.certificates_passed) == (
+        0,
+        0,
+        0,
+    )
+    assert record_certificate(stats).certificates_passed == 1
+    assert record_streak(stats, 0).longest_streak == 0
+
+
+def test_mastery_with_eight_legitimate_answers_needs_seven_cleared() -> None:
+    stats = apply(AchievementStats(), catches(C.CREDENTIAL_REQUEST, [True] * 10))
+    assert not is_mastered(apply(stats, clears([True] * 6 + [False] * 2)), C.CREDENTIAL_REQUEST)
+    assert is_mastered(apply(stats, clears([True] * 7 + [False])), C.CREDENTIAL_REQUEST)
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "weak"),
+    [
+        ([True, True, True, False, False], False),  # 2 of 5 missed
+        ([True, True, True, False, False, False], True),  # exactly half missed
+    ],
+)
+def test_a_category_is_weak_when_half_or_more_was_missed(outcomes: list[bool], weak: bool) -> None:
+    stats = apply(AchievementStats(), catches(C.SUSPICIOUS_LINK, outcomes))
+    assert (stats.once_weak == (C.SUSPICIOUS_LINK,)) is weak
+
+
+def test_no_overreach_needs_more_than_half_the_phishing_caught() -> None:
+    half = record_round(AchievementStats(), round_of((True, True, False, False), (True,) * 3))
+    assert half.no_overreach_rounds == 0
+
+
+def test_triple_channel_needs_every_channel_even_at_a_bar_of_one() -> None:
+    rules = AchievementRules(triple_channel_correct=1)
+    stats = apply(
+        AchievementStats(), [answered(PHISHING, channel=c) for c in list(ScenarioType)[:2]]
+    )
+    assert not CRITERIA[A.TRIPLE_CHANNEL](stats, rules)
+    stats = apply(stats, [answered(PHISHING, channel=list(ScenarioType)[2])])
+    assert CRITERIA[A.TRIPLE_CHANNEL](stats, rules)

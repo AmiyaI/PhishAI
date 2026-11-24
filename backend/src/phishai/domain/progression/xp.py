@@ -1,27 +1,58 @@
-"""XP: how many points one answer, one round, one review and one analysis earn.
+"""XP: what a closed round, a review and an analysis earn, and the learner's daily ledger.
 
-XP rewards correct calls, never the number of "phishing" verdicts or speed, and is never
-taken away. Every number lives in XpRules with the reason for it. The caller supplies what
-the rules need to know about the day (XP and capped activities already earned on the
-learner's local day, phishai.domain.progression.streak.local_day) and whether the learner
-was already rewarded for the scenario or its template, so each function is a pure
-calculation that gives the same answer however often it is called.
+XP rewards telling phishing from legitimate messages: never the number of "phishing"
+verdicts, never speed, and it is never taken away. Every number lives in XpRules with the
+reason for it. Each function is a pure calculation on the state the caller stores (the
+day's ledger, the learner's recent calls) and returns the new state with the award.
+
+The day. XP limits run per learner day: `open_day` starts a new ledger only when
+phishai.domain.progression.days.day_step says the instant starts a new day, the same rule
+the streak uses, so changing the time zone cannot reset the caps or earn a second first
+round bonus while the learner's current day is still running anywhere.
+
+A round's XP is settled when it closes, and only a round that counts (finished, with at
+least 3 fresh items of each class: phishai.domain.progression.rounds) earns any:
+1. Item XP: 10 for each fresh item answered correctly at a plausible speed, times 1, 1.5
+   or 2 for tiers 1, 2 and 3, the same for phishing and legitimate items.
+2. Discrimination. Nothing is paid unless the learner's recent answers tell the classes
+   apart: balanced accuracy (the mean of the share of phishing items caught and the share
+   of legitimate items cleared) of at least 65 percent over their last 50 fresh phishing
+   and 50 fresh legitimate items, this round included. Until there are 10 of each (about
+   three rounds), the round itself must be balanced (more than half right in each class).
+   A responder who does not discriminate (always one verdict, alternating, or random) has
+   an expected balanced accuracy of exactly 50 percent, so they almost never clear it:
+   always one verdict never, a random responder with full windows about 2 rounds in 1,000
+   (P(Bin(100, 1/2) >= 65)). A learner right 70 percent of the time clears it 88 rounds in
+   100, at 80 percent all but 1 in 10,000. The bar needs many recent calls, not one round:
+   a random responder gets a single 8 item round balanced about one time in five, and with
+   only the last 20 of each class it would still clear the bar 4 rounds in 100, which a
+   bot playing all day turns into a steady income.
+3. The soft cap: past 150 XP in a day, item XP and the completion bonus pay a quarter
+   (rounded down per item), and only for a balanced round.
+4. Completion bonus, 10: a balanced round.
+5. First round bonus, 10: the first round of the day that earns.
+6. The hard cap: at most 300 XP in a day from every source. About two rounds at full rate
+   and eight more at a quarter, so a keen learner is never stopped early, while a bot that
+   plays all day is bounded.
 """
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, tzinfo
 from enum import StrEnum
 from fractions import Fraction
 from types import MappingProxyType
-from typing import Annotated
-
-from pydantic import Field
 
 from phishai.domain.models import DomainModel, Verdict
-from phishai.domain.progression.items import TIERS, AnsweredItem
-
-NonNegative = Annotated[int, Field(ge=0)]
+from phishai.domain.progression.days import DayMark, day_step
+from phishai.domain.progression.items import TIERS, AnsweredItem, Count
+from phishai.domain.progression.rounds import (
+    DEFAULT_ROUND_RULES,
+    ClosedRound,
+    RoundRules,
+    RoundStatus,
+)
 
 
 def _default_multipliers() -> Mapping[int, Fraction]:
@@ -37,27 +68,21 @@ class XpRules:
     # difficulty; the adaptive selector keeps each learner near 80 percent success, so the
     # tier a learner sees rises with their skill and so does their XP.
     tier_multipliers: Mapping[int, Fraction] = field(default_factory=_default_multipliers)
-    # Item and round XP past this much in one local day pays a quarter (rounded down). One
-    # typical round earns about 80 XP, so the cap only bites after about two rounds a day:
-    # it keeps a binge from outpacing steady daily practice, which is what retention
-    # evidence favours, without ever stopping someone who wants to keep playing.
+    # Item and completion XP past this much in one day pays a quarter (rounded down), and
+    # only for a balanced round. One typical round earns about 80 XP, so this bites after
+    # about two rounds: a binge does not outpace steady daily practice, which is what the
+    # retention evidence favors, without stopping someone who wants to keep playing.
     daily_soft_cap: int = 150
     over_cap_rate: Fraction = Fraction(1, 4)
-    # Answers faster than reading allows earn nothing. The time required is the content
-    # length at 100 characters a second (about 1,000 words a minute, four times the
-    # average adult silent reading speed of about 240 and beyond skimming, so no one who
-    # read the item is caught), never under 2 seconds (seeing the item and pressing a
-    # button) and never over 8 (an expert can spot a lookalike sender without reading a
-    # long body). Measured by the server, from serving the item to receiving the answer.
-    reading_chars_per_second: int = 100
-    answer_time_floor_seconds: float = 2.0
-    answer_time_ceiling_seconds: float = 8.0
-    # Finishing a round with balanced accuracy, and the first finished round of the day.
+    # Everything a day can earn, from every source.
+    daily_hard_cap: int = 300
     round_completion_bonus: int = 10
     first_round_bonus: int = 10
-    # Balanced accuracy is judged per class; with fewer items than this in either class a
-    # round cannot show it (one lucky guess would decide it), so no completion bonus.
-    min_class_items_for_bonus: int = 2
+    # The discrimination bar (see the module doc): the last `recent_calls` fresh items of
+    # each class decide once there are `min_recent_calls` of each.
+    recent_calls: int = 50
+    min_recent_calls: int = 10
+    min_balanced_accuracy: Fraction = Fraction(13, 20)
     # Answering a past miss correctly on review, and analyzing a real message, each with a
     # daily limit so neither becomes the cheap way to level up.
     review_xp: int = 5
@@ -73,167 +98,286 @@ class XpRules:
             raise ValueError("tier multipliers start at 1 or more and never fall")
         if not 0 <= self.over_cap_rate <= 1:
             raise ValueError("the over cap rate is a share between 0 and 1")
-        if not 0 < self.answer_time_floor_seconds <= self.answer_time_ceiling_seconds:
-            raise ValueError("the answer time floor is positive and at most the ceiling")
+        if self.daily_hard_cap < self.daily_soft_cap:
+            raise ValueError("the hard cap is at least the soft cap")
+        if not 0 < self.min_recent_calls <= self.recent_calls:
+            raise ValueError("the recent calls sample fits in its window")
+        if not Fraction(1, 2) < self.min_balanced_accuracy <= 1:
+            raise ValueError("the balanced accuracy bar is above chance and at most 1")
         whole_numbers = (
             self.correct_call,
             self.daily_soft_cap,
-            self.reading_chars_per_second,
             self.round_completion_bonus,
             self.first_round_bonus,
-            self.min_class_items_for_bonus,
             self.review_xp,
             self.review_daily_limit,
             self.analysis_xp,
             self.analysis_daily_limit,
         )
         if min(whole_numbers) < 1:
-            raise ValueError("XP amounts, limits and the reading speed are at least 1")
+            raise ValueError("XP amounts and limits are at least 1")
 
 
 DEFAULT_XP_RULES = XpRules()
 
 
+def item_value(tier: int, rules: XpRules = DEFAULT_XP_RULES) -> int:
+    """Full XP for a correct call on an item of this tier."""
+    if tier not in rules.tier_multipliers:
+        raise ValueError("unknown tier")
+    return math.floor(rules.correct_call * rules.tier_multipliers[tier])
+
+
+# The day's ledger
+
+
+class DayLedger(DomainModel):
+    """What the learner has earned in their current day."""
+
+    day: DayMark | None = None
+    xp: Count = 0
+    first_round_paid: bool = False
+    reviews: Count = 0
+    analyses: Count = 0
+
+
+def open_day(ledger: DayLedger, instant: datetime, zone: tzinfo) -> DayLedger:
+    """The ledger for the learner's day at `instant`: the same one, or a fresh one when the
+    instant starts a new day (phishai.domain.progression.days.day_step)."""
+    step = day_step(ledger.day, instant, zone)
+    return DayLedger(day=step.mark) if step.new else ledger
+
+
+def _room(earned: int, rules: XpRules) -> int:
+    return max(0, rules.daily_hard_cap - earned)
+
+
+# Recent calls: the discrimination bar
+
+
+class RecentCalls(DomainModel):
+    """The learner's latest fresh answers per class, oldest first: caught, and cleared."""
+
+    phishing: tuple[bool, ...] = ()
+    legitimate: tuple[bool, ...] = ()
+
+
+def record_calls(
+    calls: RecentCalls, answers: Iterable[AnsweredItem], rules: XpRules = DEFAULT_XP_RULES
+) -> RecentCalls:
+    """Calls after these answers: fresh ones only; an unanswered item counts as a miss."""
+    phishing, legitimate = list(calls.phishing), list(calls.legitimate)
+    for answered in answers:
+        if answered.fresh:
+            window = phishing if answered.item.answer is Verdict.PHISHING else legitimate
+            window.append(answered.credited)
+    keep = rules.recent_calls
+    return RecentCalls(phishing=tuple(phishing[-keep:]), legitimate=tuple(legitimate[-keep:]))
+
+
+def recent_balanced_accuracy(
+    calls: RecentCalls, rules: XpRules = DEFAULT_XP_RULES
+) -> Fraction | None:
+    """Balanced accuracy over the recent calls, or None until there are enough of each."""
+    if min(len(calls.phishing), len(calls.legitimate)) < rules.min_recent_calls:
+        return None
+    caught = Fraction(sum(calls.phishing), len(calls.phishing))
+    cleared = Fraction(sum(calls.legitimate), len(calls.legitimate))
+    return (caught + cleared) / 2
+
+
+# Rounds
+
+
 class ItemOutcome(StrEnum):
     AWARDED = "awarded"
     REDUCED = "reduced"  # some or all of it past the daily soft cap
+    CAPPED = "capped"  # some or all of it past the daily hard cap
+    WITHHELD = "withheld"  # right, but recent calls do not show balanced accuracy
     WRONG = "wrong"
-    ALREADY_REWARDED = "already_rewarded"  # this scenario or its template paid out before
+    NOT_FRESH = "not_fresh"  # this scenario or its template was served before
     TOO_FAST = "too_fast"
+    NOT_COUNTED = "not_counted"  # the round does not count
 
 
 class ItemXp(DomainModel):
-    xp: NonNegative
+    xp: Count
     outcome: ItemOutcome
-    too_fast: bool
-
-
-def required_answer_seconds(content_chars: int, rules: XpRules = DEFAULT_XP_RULES) -> float:
-    """The shortest answer time that can earn XP for content of this many characters."""
-    if content_chars < 0:
-        raise ValueError("content length cannot be negative")
-    reading = content_chars / rules.reading_chars_per_second
-    return min(rules.answer_time_ceiling_seconds, max(rules.answer_time_floor_seconds, reading))
-
-
-def _check_day_total(xp_earned_today: int) -> None:
-    if xp_earned_today < 0:
-        raise ValueError("XP earned today cannot be negative")
-
-
-def _capped(xp: int, xp_earned_today: int, rules: XpRules) -> int:
-    """XP up to the daily soft cap at full rate and the rest at the reduced rate."""
-    full = min(xp, max(0, rules.daily_soft_cap - xp_earned_today))
-    return full + math.floor((xp - full) * rules.over_cap_rate)
-
-
-def item_xp(
-    *,
-    answer: Verdict,
-    verdict: Verdict,
-    tier: int,
-    already_rewarded: bool,
-    seconds_taken: float,
-    content_chars: int,
-    xp_earned_today: int,
-    rules: XpRules = DEFAULT_XP_RULES,
-) -> ItemXp:
-    """XP for one answered item. `xp_earned_today` counts every XP source on that day."""
-    if tier not in rules.tier_multipliers:
-        raise ValueError("unknown tier")
-    if seconds_taken < 0:
-        raise ValueError("answer time cannot be negative")
-    _check_day_total(xp_earned_today)
-    too_fast = seconds_taken < required_answer_seconds(content_chars, rules)
-    if verdict is not answer:
-        return ItemXp(xp=0, outcome=ItemOutcome.WRONG, too_fast=too_fast)
-    if already_rewarded:
-        return ItemXp(xp=0, outcome=ItemOutcome.ALREADY_REWARDED, too_fast=too_fast)
-    if too_fast:
-        return ItemXp(xp=0, outcome=ItemOutcome.TOO_FAST, too_fast=True)
-    base = math.floor(rules.correct_call * rules.tier_multipliers[tier])
-    xp = _capped(base, xp_earned_today, rules)
-    outcome = ItemOutcome.AWARDED if xp == base else ItemOutcome.REDUCED
-    return ItemXp(xp=xp, outcome=outcome, too_fast=False)
 
 
 class BalanceOutcome(StrEnum):
-    BALANCED = "balanced"  # more than half right in both classes
-    UNBALANCED = "unbalanced"  # half or fewer right in at least one class
-    TOO_FEW_OF_A_CLASS = "too_few_of_a_class"  # cannot be judged; see XpRules
+    BALANCED = "balanced"  # more than half the fresh items right in both classes
+    UNBALANCED = "unbalanced"
 
 
-class RoundXp(DomainModel):
-    completion: NonNegative
-    first_of_day: NonNegative
-    balance: BalanceOutcome
-
-    @property
-    def total(self) -> int:
-        return self.completion + self.first_of_day
-
-
-def round_balance(
-    items: Sequence[AnsweredItem], rules: XpRules = DEFAULT_XP_RULES
-) -> BalanceOutcome:
-    """Whether a round shows balanced accuracy: in each class (phishing, legitimate) more
-    than half the items credited (correct and not too fast).
-
-    Always answering one verdict gets one class entirely right and the other entirely
-    wrong, and random answers rarely clear both bars, so neither strategy is balanced.
-    """
+def round_balance(answers: Sequence[AnsweredItem]) -> BalanceOutcome:
+    """Whether more than half the fresh items of each class were credited. Always one
+    verdict gets one class entirely wrong, so it is never balanced."""
+    fresh = [a for a in answers if a.fresh]
     for verdict in Verdict:
-        of_class = [a for a in items if a.item.answer is verdict]
-        if len(of_class) < rules.min_class_items_for_bonus:
-            return BalanceOutcome.TOO_FEW_OF_A_CLASS
-    for verdict in Verdict:
-        of_class = [a for a in items if a.item.answer is verdict]
+        of_class = [a for a in fresh if a.item.answer is verdict]
         if 2 * sum(a.credited for a in of_class) <= len(of_class):
             return BalanceOutcome.UNBALANCED
     return BalanceOutcome.BALANCED
 
 
+class RoundXp(DomainModel):
+    status: RoundStatus
+    balance: BalanceOutcome | None  # None when the round does not count
+    discriminating: bool
+    items: tuple[ItemXp, ...]  # one per served item, in the order served
+    completion: Count
+    first_of_day: Count
+    ledger: DayLedger  # the day's ledger after this round
+    calls: RecentCalls  # the recent calls after this round
+
+    @property
+    def item_total(self) -> int:
+        return sum(i.xp for i in self.items)
+
+    @property
+    def total(self) -> int:
+        return self.item_total + self.completion + self.first_of_day
+
+
+def _ungraded(answered: AnsweredItem) -> ItemOutcome | None:
+    """Why an item of a round that counts (every item answered) earns nothing whatever the
+    day, or None when it can earn."""
+    if not answered.correct:
+        return ItemOutcome.WRONG
+    if not answered.fresh:
+        return ItemOutcome.NOT_FRESH
+    if answered.too_fast:
+        return ItemOutcome.TOO_FAST
+    return None
+
+
+def _pay(amount: int, earned: int, *, balanced: bool, rules: XpRules) -> ItemXp:
+    """`amount` at full rate up to the soft cap, past it a quarter for a balanced round,
+    and never past the hard cap."""
+    full = min(amount, max(0, rules.daily_soft_cap - earned))
+    over = amount - full
+    reduced = math.floor(over * rules.over_cap_rate) if balanced else 0
+    paid = min(full + reduced, _room(earned, rules))
+    if paid < full + reduced:
+        return ItemXp(xp=paid, outcome=ItemOutcome.CAPPED)
+    return ItemXp(xp=paid, outcome=ItemOutcome.REDUCED if over else ItemOutcome.AWARDED)
+
+
 def round_xp(
-    items: Sequence[AnsweredItem],
+    closed: ClosedRound,
     *,
-    first_round_today: bool,
-    xp_earned_today: int,
+    ledger: DayLedger,
+    calls: RecentCalls,
+    zone: tzinfo,
     rules: XpRules = DEFAULT_XP_RULES,
+    round_rules: RoundRules = DEFAULT_ROUND_RULES,
 ) -> RoundXp:
-    """Bonuses for a finished round, on top of its items' XP.
-
-    The completion bonus needs balanced accuracy and counts toward the daily soft cap like
-    item XP (`xp_earned_today` includes this round's items). The first round of the day
-    pays whatever the accuracy, because it rewards showing up, as the streak does; it can
-    only happen once a day, so it needs no cap.
-    """
-    _check_day_total(xp_earned_today)
-    balance = round_balance(items, rules)
+    """Everything a closed round earns, with the ledger and recent calls after it. Call it
+    once for every closed round, finished or not: an abandoned round earns nothing but its
+    fresh items still count, unanswered ones as misses, toward the recent calls."""
+    calls = record_calls(calls, closed.answered, rules)
+    ledger = open_day(ledger, closed.closed_at, zone)
+    status = closed.status(round_rules)
+    if status is not RoundStatus.COUNTS:
+        nothing = tuple(ItemXp(xp=0, outcome=ItemOutcome.NOT_COUNTED) for _ in closed.answered)
+        return RoundXp(
+            status=status,
+            balance=None,
+            discriminating=False,
+            items=nothing,
+            completion=0,
+            first_of_day=0,
+            ledger=ledger,
+            calls=calls,
+        )
+    balance = round_balance(closed.answered)
+    balanced = balance is BalanceOutcome.BALANCED
+    recent = recent_balanced_accuracy(calls, rules)
+    discriminating = balanced if recent is None else recent >= rules.min_balanced_accuracy
+    earned = ledger.xp
+    items = []
+    for answered in closed.answered:
+        reason = _ungraded(answered)
+        if reason is not None:
+            items.append(ItemXp(xp=0, outcome=reason))
+        elif not discriminating:
+            items.append(ItemXp(xp=0, outcome=ItemOutcome.WITHHELD))
+        else:
+            paid = _pay(
+                item_value(answered.item.tier, rules), earned, balanced=balanced, rules=rules
+            )
+            items.append(paid)
+            earned += paid.xp
     completion = 0
-    if balance is BalanceOutcome.BALANCED:
-        completion = _capped(rules.round_completion_bonus, xp_earned_today, rules)
-    first = rules.first_round_bonus if first_round_today else 0
-    return RoundXp(completion=completion, first_of_day=first, balance=balance)
+    if discriminating and balanced:
+        completion = _pay(rules.round_completion_bonus, earned, balanced=True, rules=rules).xp
+        earned += completion
+    first = 0
+    paid_first = ledger.first_round_paid
+    if discriminating and not paid_first:
+        first = min(rules.first_round_bonus, _room(earned, rules))
+        earned += first
+        paid_first = True
+    return RoundXp(
+        status=status,
+        balance=balance,
+        discriminating=discriminating,
+        items=tuple(items),
+        completion=completion,
+        first_of_day=first,
+        ledger=ledger.model_copy(update={"xp": earned, "first_round_paid": paid_first}),
+        calls=calls,
+    )
 
 
-def _within_daily_limit(rewarded_today: int, limit: int) -> bool:
-    if rewarded_today < 0:
-        raise ValueError("a daily count cannot be negative")
-    return rewarded_today < limit
+# Review and analysis
+
+
+class Payout(DomainModel):
+    xp: Count
+    ledger: DayLedger
 
 
 def review_xp(
-    answered: AnsweredItem, *, reviews_rewarded_today: int, rules: XpRules = DEFAULT_XP_RULES
-) -> int:
+    answered: AnsweredItem,
+    *,
+    ledger: DayLedger,
+    calls: RecentCalls,
+    at: datetime,
+    zone: tzinfo,
+    rules: XpRules = DEFAULT_XP_RULES,
+) -> Payout:
     """XP for reviewing a past miss: paid only for answering it correctly this time, at a
-    plausible speed, so the reward follows a skill and not a click."""
-    if not _within_daily_limit(reviews_rewarded_today, rules.review_daily_limit):
-        return 0
-    return rules.review_xp if answered.credited else 0
+    plausible speed, to a learner whose recent calls show balanced accuracy, up to the
+    daily limit. A review item is never fresh, so it moves nothing else."""
+    ledger = open_day(ledger, at, zone)
+    recent = recent_balanced_accuracy(calls, rules)
+    qualifies = (
+        answered.credited
+        and ledger.reviews < rules.review_daily_limit
+        and recent is not None
+        and recent >= rules.min_balanced_accuracy
+    )
+    if not qualifies:
+        return Payout(xp=0, ledger=ledger)
+    xp = min(rules.review_xp, _room(ledger.xp, rules))
+    return Payout(
+        xp=xp,
+        ledger=ledger.model_copy(update={"xp": ledger.xp + xp, "reviews": ledger.reviews + 1}),
+    )
 
 
-def analysis_xp(*, analyses_rewarded_today: int, rules: XpRules = DEFAULT_XP_RULES) -> int:
-    """XP for analyzing a real message: the reporting habit the evidence supports."""
-    if not _within_daily_limit(analyses_rewarded_today, rules.analysis_daily_limit):
-        return 0
-    return rules.analysis_xp
+def analysis_xp(
+    *, ledger: DayLedger, at: datetime, zone: tzinfo, rules: XpRules = DEFAULT_XP_RULES
+) -> Payout:
+    """XP for analyzing a real message: the reporting habit the evidence supports. Each
+    analysis is a model call under the analyzer's own quota, so it needs no accuracy bar."""
+    ledger = open_day(ledger, at, zone)
+    if ledger.analyses >= rules.analysis_daily_limit:
+        return Payout(xp=0, ledger=ledger)
+    xp = min(rules.analysis_xp, _room(ledger.xp, rules))
+    return Payout(
+        xp=xp,
+        ledger=ledger.model_copy(update={"xp": ledger.xp + xp, "analyses": ledger.analyses + 1}),
+    )

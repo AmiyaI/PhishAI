@@ -8,11 +8,19 @@ programs), and every certificate carries CERTIFICATE_DISCLAIMER.
 
 An assessment is separate from practice: a fixed form of items the learner has not seen,
 no feedback until the end, a time limit, and a 24 hour wait before a retake with a fresh
-form. Phishing and legitimate items are scored separately, as hits and false alarms in
-signal detection terms, and both bars must be met: answering "phishing" to everything
-catches every phishing item and flags every legitimate one, so it can never pass, and
-neither can answering "legitimate" to everything. An unanswered item counts against the
-learner (a miss, or a false alarm), so skipping never helps.
+form. Forms draw only on the assessment pool (ItemUse.ASSESSMENT), which practice never
+serves: practice feedback reveals every answer, so an item met in practice, however long
+ago, would measure memory rather than skill. Within the assessment pool a learner never
+gets a scenario, or a sibling of a template, from an earlier attempt, and a form holds at
+most one item of a template. Exclusion therefore grows only by one form per attempt, and
+attempts are at least 24 hours apart, so a pool sized for a few forms per learner a year
+never runs dry; when it does, FormUnavailableError lists exactly the items to generate.
+
+Phishing and legitimate items are scored separately, as hits and false alarms in signal
+detection terms, and both bars must be met: answering "phishing" to everything catches
+every phishing item and flags every legitimate one, so it can never pass, and neither can
+answering "legitimate" to everything. An unanswered item counts against the learner (a
+miss, or a false alarm), so skipping never helps.
 
 Tiers:
 - Phishing Spotter: 15 phishing and 15 legitimate items; at least 12 caught and at most 3
@@ -30,15 +38,18 @@ With 15 or 20 items per class the uncertainty near the bar is wide (12 of 15 is
 consistent with a true rate from about 52 to 96 percent), so a pass says "likely
 competent", not more.
 
-Certificates are valid 12 months from issue, with a refresh reminder at 6 (training gains
-fade by about six months: Reinheimer et al., SOUPS 2020); renewing is a new assessment.
+Time. The time limit, the grace and the retake wait are elapsed time on UTC instants. The
+validity is calendar months on local dates: a certificate issued on a local date is due
+for a refresh 6 months later and expires 12 months later, on the same day of the month
+or the month's last day when it is shorter (training gains fade by about six months:
+Reinheimer et al., SOUPS 2020); renewing is a new assessment.
 """
 
 import calendar
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 from enum import StrEnum
 from fractions import Fraction
 from math import comb
@@ -46,18 +57,18 @@ from random import Random
 from types import MappingProxyType
 from typing import Annotated, Self
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import Field, model_validator
 
 from phishai.domain.errors import PhishAIError
 from phishai.domain.models import DomainModel, ScenarioType, Text, Verdict
-from phishai.domain.progression.items import TIERS, PoolItem
+from phishai.domain.progression.days import Instant, day_start, local_date, utc
+from phishai.domain.progression.items import TIERS, Count, ItemUse, PoolItem, Tier
 
 CERTIFICATE_DISCLAIMER = (
-    "This certificate recognises completion of a PhishAI assessment. It is not an "
+    "This certificate recognizes completion of a PhishAI assessment. It is not an "
     "accredited certification, does not carry CPE/CEU credit, and does not satisfy any "
     "regulatory training requirement."
 )
-CREDENTIAL_KIND = "Assessment-based certificate"
 
 RETAKE_WAIT = timedelta(hours=24)
 # Answers that arrive this soon after the time limit still count: the limit is checked on
@@ -65,8 +76,6 @@ RETAKE_WAIT = timedelta(hours=24)
 SUBMISSION_GRACE = timedelta(seconds=30)
 REFRESH_AFTER_MONTHS = 6
 VALID_FOR_MONTHS = 12
-
-Count = Annotated[int, Field(ge=0)]
 
 
 class CertificateTier(StrEnum):
@@ -124,133 +133,173 @@ ASSESSMENTS: Mapping[CertificateTier, AssessmentSpec] = MappingProxyType(
 )
 
 
-class FormUnavailableError(PhishAIError):
-    """The pool cannot satisfy the form: too few unseen items of one class in the tiers and
-    channels it needs. Nothing was issued."""
+class MissingItems(DomainModel):
+    """Unseen assessment items to add to the pool: this many of this class, channel and tier."""
 
-    def __init__(self, tier: CertificateTier, verdict: Verdict) -> None:
-        super().__init__(f"not enough unseen {verdict.value} items for a {tier.value} form")
+    verdict: Verdict
+    channel: ScenarioType
+    tier: Tier
+    count: Annotated[int, Field(ge=1)]
+
+
+class FormUnavailableError(PhishAIError):
+    """The assessment pool cannot fill the form. `missing` is the fewest unseen items that,
+    added to the pool, make a form possible: generate exactly those. Nothing was issued."""
+
+    def __init__(self, tier: CertificateTier, missing: tuple[MissingItems, ...]) -> None:
+        listed = ", ".join(
+            f"{m.count} {m.verdict.value} {m.channel.value} tier {m.tier}" for m in missing
+        )
+        super().__init__(f"a {tier.value} form needs {listed} more unseen items")
         self.tier = tier
-        self.verdict = verdict
+        self.missing = missing
 
 
 class AssessmentForm(DomainModel):
     id: Text
     tier: CertificateTier
     items: tuple[PoolItem, ...]
-    issued_at: AwareDatetime
-    expires_at: AwareDatetime  # answers must arrive by then (plus SUBMISSION_GRACE)
+    issued_at: Instant
+    expires_at: Instant  # answers must arrive by then (plus SUBMISSION_GRACE)
 
 
-# The allocation of a class's items to (channel, tier) cells is a flow problem: tier
-# quotas on one side, channel minimums on the other, and the pool's items as capacities.
-_SOURCE, _SINK = "source", "sink"
+# The allocation of a class's items to (channel, tier) cells is a minimum cost flow: tier
+# quotas from the source, each cell's unseen items as free capacity plus unlimited
+# capacity at cost 1 (an item that would have to be generated), and each channel's minimum
+# into the sink at a cost so negative that every minimum is met first. The cheapest flow
+# uses the fewest generated items; when it uses none, the pool can fill the form. Simple
+# sampling does not do: taking hard items from one channel first can leave another channel
+# short of its minimum when a different split would have filled both.
 Cell = tuple[ScenarioType, int]
 
 
-def _push(capacity: dict[str, dict[str, int]], parent: Mapping[str, str]) -> None:
-    node = _SINK
-    while node != _SOURCE:
-        previous = parent[node]
-        capacity[previous][node] -= 1
-        capacity[node][previous] += 1
-        node = previous
+@dataclass(slots=True)
+class _Arc:
+    head: int
+    capacity: int
+    cost: int
+    twin: int  # index of the reverse arc in the head's list
 
 
-def _augment(capacity: dict[str, dict[str, int]]) -> bool:
-    """Push one unit along a path with spare capacity, if there is one."""
-    parent: dict[str, str] = {}
-    stack = [_SOURCE]
-    while stack:
-        node = stack.pop()
-        for successor, spare in capacity[node].items():
-            if spare > 0 and successor not in parent and successor != _SOURCE:
-                parent[successor] = node
-                if successor == _SINK:
-                    _push(capacity, parent)
-                    return True
-                stack.append(successor)
-    return False
+class _Network:
+    def __init__(self, nodes: int) -> None:
+        self.arcs: list[list[_Arc]] = [[] for _ in range(nodes)]
+
+    def add(self, tail: int, head: int, capacity: int, cost: int) -> _Arc:
+        forward = _Arc(head, capacity, cost, len(self.arcs[head]))
+        self.arcs[tail].append(forward)
+        self.arcs[head].append(_Arc(tail, 0, -cost, len(self.arcs[tail]) - 1))
+        return forward
+
+    def flow(self, arc: _Arc) -> int:
+        return self.arcs[arc.head][arc.twin].capacity
+
+    def push_cheapest(self, source: int, sink: int) -> None:
+        """Send one unit along a cheapest path (Bellman-Ford: arc costs may be negative,
+        and pushing along cheapest paths from zero flow never creates a negative cycle)."""
+        distance: list[int | None] = [None] * len(self.arcs)
+        via: dict[int, tuple[int, int]] = {}
+        distance[source] = 0
+        for _ in range(len(self.arcs)):
+            for tail, arcs in enumerate(self.arcs):
+                start = distance[tail]
+                if start is None:
+                    continue
+                for index, arc in enumerate(arcs):
+                    best = distance[arc.head]
+                    if arc.capacity > 0 and (best is None or start + arc.cost < best):
+                        distance[arc.head] = start + arc.cost
+                        via[arc.head] = (tail, index)
+        node = sink  # reachable: every channel has an unbounded arc to the sink
+        while node != source:
+            tail, index = via[node]
+            arc = self.arcs[tail][index]
+            arc.capacity -= 1
+            self.arcs[arc.head][arc.twin].capacity += 1
+            node = tail
 
 
-def _allocate(available: Mapping[Cell, int], spec: AssessmentSpec, rng: Random) -> dict[Cell, int]:
-    """How many items to take from each cell, or an empty dict when the mix is impossible.
-
-    First every channel's minimum is met, then the tier quotas are filled: a path that ends
-    at the sink never runs back through it, so meeting the quotas never undoes a minimum.
-    The order of channels and tiers is shuffled so that, among the possible allocations,
-    the generator decides which.
-    """
+def _allocate(
+    available: Mapping[Cell, int], spec: AssessmentSpec, rng: Random
+) -> tuple[dict[Cell, int], dict[Cell, int]]:
+    """Items to take from each cell, and items missing from each cell (empty when the pool
+    can fill the form). The order of channels and tiers is shuffled so that, among equally
+    good allocations, the generator decides which."""
     channels = list(ScenarioType)
-    tiers = [t for t in TIERS if spec.tier_mix.get(t, 0)]
+    tiers = [t for t in TIERS if spec.tier_mix.get(t)]
     rng.shuffle(channels)
     rng.shuffle(tiers)
-    capacity: dict[str, dict[str, int]] = defaultdict(dict)
-
-    def edge(start: str, end: str, amount: int) -> None:
-        capacity[start][end] = amount
-        capacity[end].setdefault(start, 0)
-
+    source, sink = 0, 1
+    tier_node = {tier: 2 + n for n, tier in enumerate(tiers)}
+    channel_node = {channel: 2 + len(tiers) + n for n, channel in enumerate(channels)}
+    network = _Network(2 + len(tiers) + len(channels))
+    total = spec.items_per_class
+    must = -(total + 1)  # cheaper than any number of generated items
+    taken: dict[Cell, _Arc] = {}
+    generated: dict[Cell, _Arc] = {}
     for tier in tiers:
-        edge(_SOURCE, f"tier {tier}", spec.tier_mix[tier])
+        network.add(source, tier_node[tier], spec.tier_mix[tier], 0)
         for channel in channels:
-            edge(f"tier {tier}", channel.value, available.get((channel, tier), 0))
+            cell = (channel, tier)
+            taken[cell] = network.add(
+                tier_node[tier], channel_node[channel], available.get(cell, 0), 0
+            )
+            generated[cell] = network.add(tier_node[tier], channel_node[channel], total, 1)
     for channel in channels:
-        edge(channel.value, _SINK, spec.min_per_channel)
-    minimums = 0
-    while _augment(capacity):
-        minimums += 1
-    if minimums < len(channels) * spec.min_per_channel:
-        return {}
-    for channel in channels:
-        capacity[channel.value][_SINK] += spec.items_per_class
-    total = minimums
-    while _augment(capacity):
-        total += 1
-    if total < spec.items_per_class:
-        return {}
-    return {
-        (channel, tier): capacity[channel.value][f"tier {tier}"]
-        for tier in tiers
-        for channel in channels
-        if capacity[channel.value][f"tier {tier}"]
-    }
+        network.add(channel_node[channel], sink, spec.min_per_channel, must)
+        network.add(channel_node[channel], sink, total, 0)
+    for _ in range(total):
+        network.push_cheapest(source, sink)
+    take = {cell: network.flow(arc) for cell, arc in taken.items() if network.flow(arc)}
+    missing = {cell: network.flow(arc) for cell, arc in generated.items() if network.flow(arc)}
+    return take, missing
 
 
 def build_form(
     tier: CertificateTier,
     pool: Sequence[PoolItem],
     *,
-    excluded_ids: Collection[str],
+    seen_ids: Collection[str],
+    seen_templates: Collection[str],
     form_id: str,
     issued_at: datetime,
     rng: Random,
 ) -> AssessmentForm:
-    """A balanced form of unseen items. `excluded_ids` holds every item the learner has seen
-    in practice or in an earlier attempt. Raises FormUnavailableError if the pool is short."""
+    """A balanced form of unseen assessment items, at most one per template. `seen_ids` and
+    `seen_templates` are every scenario and template the learner has been served. Raises
+    FormUnavailableError, listing what to generate, if the pool is short."""
     spec = ASSESSMENTS[tier]
-    unique: dict[str, PoolItem] = {}
-    for item in pool:
-        if item.id not in excluded_ids:
-            unique.setdefault(item.id, item)
+    shuffled = list(pool)
+    rng.shuffle(shuffled)
+    unseen: dict[str, PoolItem] = {}
+    for item in shuffled:
+        fresh = item.id not in seen_ids and item.template_id not in seen_templates
+        if item.use is ItemUse.ASSESSMENT and fresh:
+            unseen.setdefault(item.template_id, item)
     chosen: list[PoolItem] = []
+    missing: list[MissingItems] = []
     for verdict in Verdict:
         cells: dict[Cell, list[PoolItem]] = defaultdict(list)
-        for item in unique.values():
+        for item in unseen.values():
             if item.answer is verdict:
                 cells[item.channel, item.tier].append(item)
-        allocation = _allocate({cell: len(items) for cell, items in cells.items()}, spec, rng)
-        if not allocation:
-            raise FormUnavailableError(tier, verdict)
-        for cell in sorted(allocation):
-            chosen += rng.sample(cells[cell], allocation[cell])
+        take, short = _allocate({cell: len(items) for cell, items in cells.items()}, spec, rng)
+        missing += [
+            MissingItems(verdict=verdict, channel=channel, tier=cell_tier, count=count)
+            for (channel, cell_tier), count in sorted(short.items())
+        ]
+        for cell in sorted(take):
+            chosen += rng.sample(cells[cell], take[cell])
+    if missing:
+        raise FormUnavailableError(tier, tuple(missing))
     rng.shuffle(chosen)
+    issued = utc(issued_at)
     return AssessmentForm(
         id=form_id,
         tier=tier,
         items=tuple(chosen),
-        issued_at=issued_at,
-        expires_at=issued_at + spec.time_limit,
+        issued_at=issued,
+        expires_at=issued + spec.time_limit,
     )
 
 
@@ -276,7 +325,8 @@ def score_form(
     ids = {item.id for item in form.items}
     if not set(responses) <= ids:
         raise ValueError("responses name items that are not on the form")
-    if submitted_at < form.issued_at:
+    submitted = utc(submitted_at)
+    if submitted < form.issued_at:
         raise ValueError("a form cannot be submitted before it was issued")
     spec = ASSESSMENTS[form.tier]
     phishing = [i for i in form.items if i.answer is Verdict.PHISHING]
@@ -289,7 +339,7 @@ def score_form(
         reasons.append(FailReason.TOO_FEW_HITS)
     if false_alarms > spec.max_false_alarms:
         reasons.append(FailReason.TOO_MANY_FALSE_ALARMS)
-    if submitted_at > form.expires_at + SUBMISSION_GRACE:
+    if submitted > form.expires_at + SUBMISSION_GRACE:
         reasons.append(FailReason.TIME_LIMIT_PASSED)
     return AssessmentScore(
         hits=hits,
@@ -306,9 +356,9 @@ class AttemptSummary(DomainModel):
     """What eligibility needs to know about the learner's latest attempt at a tier."""
 
     tier: CertificateTier
-    issued_at: AwareDatetime
-    expires_at: AwareDatetime
-    submitted_at: AwareDatetime | None = None
+    issued_at: Instant
+    expires_at: Instant
+    submitted_at: Instant | None = None
     passed: bool | None = None  # set when submitted
 
     @model_validator(mode="after")
@@ -330,36 +380,39 @@ class EligibilityReason(StrEnum):
 class Eligibility(DomainModel):
     allowed: bool
     reason: EligibilityReason
-    available_at: AwareDatetime | None = None  # when a new form can start, if not now
+    available_at: Instant | None = None  # when a new form can start, if not now
 
 
-def attempt_eligibility(last: AttemptSummary | None, now: datetime) -> Eligibility:
-    """Whether the learner may start a new form of the tier of `last` (their latest)."""
+def attempt_eligibility(last: AttemptSummary | None, now: datetime, zone: tzinfo) -> Eligibility:
+    """Whether the learner may start a new form of the tier of `last` (their latest).
+    `zone` is the learner's, for the refresh date of a passed attempt."""
     if last is None:
         return Eligibility(allowed=True, reason=EligibilityReason.FIRST_ATTEMPT)
+    instant = utc(now)
     if last.submitted_at is None:
         # A form left open fails when it expires, so opening forms to see items and
         # abandoning them waits as long as failing does.
         failed_at = last.expires_at + SUBMISSION_GRACE
-        if now < failed_at:
+        if instant < failed_at:
             return Eligibility(
                 allowed=False,
                 reason=EligibilityReason.FORM_IN_PROGRESS,
                 available_at=failed_at + RETAKE_WAIT,
             )
     elif last.passed:
-        refresh = certificate_validity(last.submitted_at, now)
-        if now < refresh.refresh_due_at:
+        issued_on = local_date(last.submitted_at, zone)
+        refresh_at = day_start(add_months(issued_on, REFRESH_AFTER_MONTHS), zone)
+        if instant < refresh_at:
             return Eligibility(
                 allowed=False,
                 reason=EligibilityReason.CERTIFICATE_CURRENT,
-                available_at=refresh.refresh_due_at,
+                available_at=refresh_at,
             )
         return Eligibility(allowed=True, reason=EligibilityReason.RENEWAL_DUE)
     else:
         failed_at = last.submitted_at
     retake_at = failed_at + RETAKE_WAIT
-    if now < retake_at:
+    if instant < retake_at:
         return Eligibility(
             allowed=False, reason=EligibilityReason.WAITING_AFTER_FAIL, available_at=retake_at
         )
@@ -373,32 +426,33 @@ class CertificateStatus(StrEnum):
 
 
 class Validity(DomainModel):
-    issued_at: AwareDatetime
-    refresh_due_at: AwareDatetime
-    expires_at: AwareDatetime
+    issued_on: date
+    refresh_due_on: date
+    expires_on: date  # the first local date on which it is no longer valid
     status: CertificateStatus
 
 
-def _add_months(instant: datetime, months: int) -> datetime:
-    """The same day and time `months` later in UTC, on the month's last day if it is short."""
-    utc = instant.astimezone(UTC)
-    index = utc.month - 1 + months
-    year, month = utc.year + index // 12, index % 12 + 1
-    day = min(utc.day, calendar.monthrange(year, month)[1])
-    return utc.replace(year=year, month=month, day=day)
+def add_months(day: date, months: int) -> date:
+    """The same day of the month `months` later, or that month's last day if it is short."""
+    index = day.month - 1 + months
+    year, month = day.year + index // 12, index % 12 + 1
+    return day.replace(
+        year=year, month=month, day=min(day.day, calendar.monthrange(year, month)[1])
+    )
 
 
-def certificate_validity(issued_at: datetime, now: datetime) -> Validity:
-    """A certificate's dates and its status at `now`. Revocation is stored, not computed."""
-    refresh = _add_months(issued_at, REFRESH_AFTER_MONTHS)
-    expires = _add_months(issued_at, VALID_FOR_MONTHS)
-    if now >= expires:
+def certificate_validity(issued_on: date, today: date) -> Validity:
+    """A certificate's dates, from the learner's local date of issue, and its status on the
+    learner's local date `today`. Revocation is stored, not computed."""
+    refresh = add_months(issued_on, REFRESH_AFTER_MONTHS)
+    expires = add_months(issued_on, VALID_FOR_MONTHS)
+    if today >= expires:
         status = CertificateStatus.EXPIRED
-    elif now >= refresh:
+    elif today >= refresh:
         status = CertificateStatus.REFRESH_DUE
     else:
         status = CertificateStatus.ACTIVE
-    return Validity(issued_at=issued_at, refresh_due_at=refresh, expires_at=expires, status=status)
+    return Validity(issued_on=issued_on, refresh_due_on=refresh, expires_on=expires, status=status)
 
 
 def _at_least(n: int, k: int, p: Fraction) -> Fraction:
