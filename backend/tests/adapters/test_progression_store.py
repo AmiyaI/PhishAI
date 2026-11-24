@@ -24,7 +24,7 @@ from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.pool import pool_item
-from phishai.ports import LearnerWrite, ProfileVersionConflictError
+from phishai.ports import LearnerWrite, PoolEntry, ProfileVersionConflictError
 from tests.adapters.test_dynamodb import _canceled
 from tests.conftest import TABLE
 
@@ -195,8 +195,10 @@ def test_the_pool_starts_empty_and_keeps_items_in_order(repo: DynamoRepository) 
         added.append(descriptor)
     assert repo.get_pool(ItemUse.PRACTICE) == added
     assert repo.get_pool(ItemUse.ASSESSMENT) == []
-    assert repo.get_pool_scenario(ItemUse.PRACTICE, SCENARIOS[0].id) == SCENARIOS[0]
-    assert repo.get_pool_scenario(ItemUse.ASSESSMENT, SCENARIOS[0].id) is None
+    assert repo.get_pool_entry(ItemUse.PRACTICE, SCENARIOS[0].id) == PoolEntry(
+        SCENARIOS[0], added[0]
+    )
+    assert repo.get_pool_entry(ItemUse.ASSESSMENT, SCENARIOS[0].id) is None
 
 
 def test_a_descriptor_must_describe_its_own_scenario(repo: DynamoRepository) -> None:
@@ -277,7 +279,7 @@ def test_a_full_page_of_the_largest_descriptors_fits_in_a_dynamodb_item() -> Non
 def test_pool_adds_retry_a_concurrent_add_then_give_up_busy(dynamodb: DynamoDBClient) -> None:
     repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
     descriptor = pool_item(SCENARIOS[0], "tpl-a", ItemUse.PRACTICE)
-    empty_meta = {"Item": {}}
+    empty_meta: dict[str, Any] = {}
     with Stubber(dynamodb) as stub:
         stub.add_response("get_item", empty_meta)
         stub.add_client_error(

@@ -11,7 +11,6 @@ from phishai.domain.analyzer.checks import run_checks
 from phishai.domain.demo import DemoPool
 from phishai.domain.errors import (
     NotAVoiceScenarioError,
-    QuotaExceededError,
     ScenarioNotFoundError,
     ServiceBusyError,
 )
@@ -26,13 +25,7 @@ from phishai.domain.models import (
     VoiceContent,
 )
 from phishai.domain.profile import Progress, apply_attempt, to_progress
-from phishai.domain.quota import (
-    QuotaKind,
-    QuotaPolicy,
-    quota_day,
-    quota_expiry,
-    seconds_until_reset,
-)
+from phishai.domain.quota import QuotaKind, QuotaPolicy
 from phishai.observability import error_fields, logger
 from phishai.ports import (
     AttemptAlreadyRecordedError,
@@ -42,6 +35,8 @@ from phishai.ports import (
     Repository,
     ScenarioGenerator,
 )
+from phishai.progression_service import ProgressionService
+from phishai.quota_gate import QuotaGate
 
 # Recording an attempt is a versioned profile write; a concurrent submit by the same
 # learner makes it fail and it is retried on a fresh read, after a jittered backoff.
@@ -78,6 +73,7 @@ class TrainingService:
         analyzer: MessageAnalyzer,
         audio: AudioStore,
         quotas: QuotaPolicy,
+        progression: ProgressionService,
         clock: Callable[[], datetime],
         rng: Random,
         new_id: Callable[[], str],
@@ -88,7 +84,8 @@ class TrainingService:
         self._generator = generator
         self._analyzer = analyzer
         self._audio = audio
-        self._quotas = quotas
+        self._quota = QuotaGate(repository, quotas, clock)
+        self._progression = progression
         self._clock = clock
         self._rng = rng
         self._new_id = new_id
@@ -108,16 +105,7 @@ class TrainingService:
     # Signed in learner.
 
     def _consume_quota(self, user_id: str, kind: QuotaKind) -> None:
-        """Count one paid call. Storage errors propagate, so the call is refused.
-
-        Persistent contention on the counters raises ServiceBusyError (retry later)."""
-        now = self._clock()
-        exhausted = self._repo.consume_quota(
-            user_id, kind, quota_day(now), self._quotas.for_kind(kind), quota_expiry(now)
-        )
-        if exhausted is not None:
-            logger.info("quota exhausted", extra={"quota_kind": kind, "quota_scope": exhausted})
-            raise QuotaExceededError(kind, exhausted, seconds_until_reset(now))
+        self._quota.consume(user_id, kind)
 
     def _scenario(self, user_id: str, scenario_id: str) -> Scenario:
         stored = self._repo.get_scenario(user_id, scenario_id)
@@ -208,8 +196,18 @@ class TrainingService:
         return to_progress(self._repo.get_profile(user_id))
 
     def analyze(self, user_id: str, kind: MessageKind, content: str) -> Analysis:
-        """Checks in code, one model call, then the floor. The content is never stored."""
+        """Checks in code, one model call, then the floor, then the analysis XP. The content
+        is never stored: the award records only that an analysis happened."""
         self._consume_quota(user_id, QuotaKind.MODEL)
         checks = run_checks(kind, content)
-        analysis = self._analyzer.analyze(kind, content, checks)
-        return apply_verdict_floor(analysis, checks.findings)
+        analysis = apply_verdict_floor(
+            self._analyzer.analyze(kind, content, checks), checks.findings
+        )
+        try:
+            award = self._progression.record_analysis(user_id)
+        except ServiceBusyError:
+            # The paid analysis is complete; refusing it now would waste the call. The
+            # response says the award was not recorded (progression absent).
+            logger.warning("analysis award not recorded: storage busy")
+            award = None
+        return analysis.model_copy(update={"progression": award})

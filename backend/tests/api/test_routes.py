@@ -659,7 +659,11 @@ def test_analyze_floor_overrides_a_likely_legitimate_model_verdict(api: Api) -> 
 def test_analyze_keeps_a_likely_legitimate_verdict_without_high_findings(api: Api) -> None:
     api.bedrock.add_response("converse", text_response(LEGITIMATE_ANALYSIS))
     response = _analyze(api, "Lunch at noon tomorrow?", kind="sms")
-    assert response.body == LEGITIMATE_ANALYSIS
+    # The analysis as the model gave it, plus the XP the service recorded for it.
+    assert response.body == {
+        **LEGITIMATE_ANALYSIS,
+        "progression": {"xpAwarded": 10, "achievementsEarned": []},
+    }
 
 
 @pytest.mark.parametrize(

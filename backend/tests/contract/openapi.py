@@ -11,7 +11,7 @@ from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
 SPEC_PATH = Path(__file__).resolve().parents[3] / "api" / "openapi.yaml"
-CONTRACT_VERSION = "1.4.0"
+CONTRACT_VERSION = "1.5.0"
 PROBLEM_JSON = "application/problem+json"
 _ROOT = "urn:phishai:openapi"
 METHODS = ("get", "post", "put", "patch", "delete")
@@ -93,7 +93,8 @@ def validate_response(
     A status that is not listed must be covered by the operation's `default` response.
     Problem bodies must also use the type URN for their code and repeat the HTTP status,
     quota_exceeded and service_unavailable must carry a valid Retry-After header, and only
-    quota_exceeded carries (and always carries) the quota member.
+    quota_exceeded carries (and always carries) the quota member, and only pool_exhausted
+    the pool member.
     """
     method, path = operations()[operation_id]
     key = str(status) if status in documented_statuses(operation_id) else "default"
@@ -121,6 +122,9 @@ def validate_response(
             assert "retry-after" in present, f"{body['code']} without Retry-After"
         assert ("quota" in body) == (body["code"] == "quota_exceeded"), (
             f"{body['code']} with quota {body.get('quota')!r}"
+        )
+        assert ("pool" in body) == (body["code"] == "pool_exhausted"), (
+            f"{body['code']} with pool {body.get('pool')!r}"
         )
 
 

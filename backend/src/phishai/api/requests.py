@@ -4,8 +4,16 @@ import base64
 import binascii
 import re
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+)
 from pydantic_core import ErrorDetails
 
 from phishai.api.problems import ProblemCode, ProblemError
@@ -13,6 +21,11 @@ from phishai.domain.analysis import MessageKind
 from phishai.domain.models import ScenarioType, Verdict
 
 SCENARIO_ID = re.compile(r"^[a-z0-9-]{8,64}$")
+ROUND_ID_PATTERN = r"^[a-z0-9-]{8,64}$"
+# The contract's TimeZone: IANA names are slash separated words. The pattern alone keeps
+# a name from reaching the file system as a path; zoneinfo then decides whether it exists.
+TIME_ZONE_PATTERN = r"^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$"
+MAX_TIME_ZONE_CHARS = 64
 MAX_ANALYSIS_CHARS = 20_000
 # The contract's pattern for analyzer content: at least one non whitespace character.
 ANALYSIS_CONTENT_PATTERN = r"\S"
@@ -39,6 +52,26 @@ class AnalyzeRequest(RequestBody):
             min_length=1, max_length=MAX_ANALYSIS_CHARS, pattern=ANALYSIS_CONTENT_PATTERN
         ),
     ]
+
+
+def _known_zone(name: str) -> str:
+    try:
+        ZoneInfo(name)
+    except ZoneInfoNotFoundError, ValueError:
+        raise ValueError("unknown time zone") from None
+    return name
+
+
+TimeZoneName = Annotated[
+    str,
+    StringConstraints(min_length=1, max_length=MAX_TIME_ZONE_CHARS, pattern=TIME_ZONE_PATTERN),
+    AfterValidator(_known_zone),
+]
+
+
+class StartRoundRequest(RequestBody):
+    round_id: Annotated[str, StringConstraints(pattern=ROUND_ID_PATTERN)] = Field(alias="roundId")
+    time_zone: TimeZoneName = Field(alias="timeZone")
 
 
 def _describe(error: ErrorDetails) -> str:
@@ -92,3 +125,15 @@ def parse_scenario_type(value: str | None) -> ScenarioType:
             f"Query parameter type must be one of {', '.join(allowed)}.",
         )
     return ScenarioType(value)
+
+
+def parse_round_id(value: str) -> str:
+    if not SCENARIO_ID.fullmatch(value):
+        raise ProblemError(ProblemCode.VALIDATION_ERROR, "roundId is not a valid round id.")
+    return value
+
+
+def parse_item_id(value: str) -> str:
+    if not SCENARIO_ID.fullmatch(value):
+        raise ProblemError(ProblemCode.VALIDATION_ERROR, "itemId is not a valid item id.")
+    return value

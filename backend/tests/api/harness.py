@@ -23,6 +23,8 @@ from phishai.adapters.dynamodb import DynamoRepository
 from phishai.api.app import create_app
 from phishai.domain.demo import DemoPool, load_demo_pool
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
+from phishai.progression_service import ProgressionService
+from phishai.quota_gate import QuotaGate
 from phishai.service import TrainingService
 from phishai.wiring import REGENERATION_LATEST_START_SECONDS, S3_CONFIG
 from tests.bedrock_stubs import GUARDRAIL_ID, GUARDRAIL_VERSION, MODEL_ID, bedrock_client
@@ -198,12 +200,22 @@ def build_api(dynamodb: DynamoDBClient) -> Api:
     model = BedrockModel(bedrock, MODEL_ID, GUARDRAIL_ID, GUARDRAIL_VERSION)
     ids = iter(f"5c0ffee0-0000-4000-8000-{n:012d}" for n in range(1, 1000))
     clock = [NOW]
+    generator = BedrockScenarioGenerator(
+        model, Regeneration(model, REGENERATION_LATEST_START_SECONDS, monotonic=lambda: 0.0)
+    )
+    progression = ProgressionService(
+        store=repo,
+        generator=generator,
+        quota=QuotaGate(repo, QUOTAS, lambda: clock[0]),
+        clock=lambda: clock[0],
+        rng=AlwaysPhishing(),
+        new_id=lambda: next(ids),
+        sleep=lambda _: None,
+    )
     service = TrainingService(
         demo=DemoPool(load_demo_pool()),
         repository=repo,
-        generator=BedrockScenarioGenerator(
-            model, Regeneration(model, REGENERATION_LATEST_START_SECONDS, monotonic=lambda: 0.0)
-        ),
+        generator=generator,
         analyzer=BedrockMessageAnalyzer(model, nonce_factory=lambda: "n0nce"),
         audio=PollyAudioStore(
             polly,
@@ -214,9 +226,10 @@ def build_api(dynamodb: DynamoDBClient) -> Api:
             url_ttl_seconds=URL_TTL,
         ),
         quotas=QUOTAS,
+        progression=progression,
         clock=lambda: clock[0],
         rng=AlwaysPhishing(),
         new_id=lambda: next(ids),
         sleep=lambda _: None,
     )
-    return Api(create_app(service), bedrock_stub, polly_stub, dynamodb, calls, clock)
+    return Api(create_app(service, progression), bedrock_stub, polly_stub, dynamodb, calls, clock)

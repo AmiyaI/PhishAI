@@ -227,7 +227,7 @@ def test_analyses_pay_for_two_a_day_and_count_toward_reporter() -> None:
     paid = []
     for n in range(5):
         state, award = ln.record_analysis(state, T0 + timedelta(minutes=n))
-        paid.append(award.xp)
+        paid.append(award.xp_awarded)
         if n == 4:
             assert [a.id for a in award.achievements_earned] == [AchievementId.REPORTER]
     assert paid == [10, 10, 0, 0, 0]
@@ -331,7 +331,7 @@ def test_property_xp_never_decreases_and_equals_what_was_paid() -> None:
                 paid += reviewed.xp
             elif event < 0.95:
                 state, award = ln.record_analysis(state, now)
-                paid += award.xp
+                paid += award.xp_awarded
             else:
                 state = ln.with_time_zone(state, rng.choice(zones), now)
             assert state.total_xp >= before

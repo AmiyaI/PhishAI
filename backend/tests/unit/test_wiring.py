@@ -20,7 +20,7 @@ from phishai.wiring import (
     S3_CONFIG,
     UPSTREAM_BUDGET_SECONDS,
     UPSTREAM_CONFIG,
-    build_service,
+    build_services,
 )
 from tests.unit.test_settings import VALID
 
@@ -132,7 +132,10 @@ def test_a_client_built_from_the_regeneration_config_makes_one_attempt(
 
 
 def test_the_service_regenerates_through_the_single_attempt_client() -> None:
-    generator = build_service(Settings.from_env(VALID))._generator
+    training, progression = build_services(Settings.from_env(VALID))
+    generator = training._generator
+    # Pool fills generate through the very same single attempt clients.
+    assert progression._generator is generator
     assert isinstance(generator, BedrockScenarioGenerator)
     regeneration = generator._regeneration
     assert regeneration is not None

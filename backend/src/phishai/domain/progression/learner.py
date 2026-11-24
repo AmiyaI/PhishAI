@@ -92,6 +92,10 @@ class RoundExpiredError(PhishAIError):
     """The round expired before this item was answered. Nothing was recorded."""
 
 
+class RoundClosedError(PhishAIError):
+    """The round closed before this item was answered. Nothing was recorded."""
+
+
 class ReviewItemNotFoundError(PhishAIError):
     """The item is not one of the learner's misses awaiting review."""
 
@@ -456,7 +460,7 @@ def review(
 
 
 class AnalysisAward(DomainModel):
-    xp: Count
+    xp_awarded: Count
     achievements_earned: tuple[AchievementView, ...]
 
 
@@ -469,7 +473,7 @@ def record_analysis(state: LearnerState, now: datetime) -> tuple[LearnerState, A
             "total_xp": state.total_xp + payout.xp,
             "achievements": awarded.stats,
         }
-    ), AnalysisAward(xp=payout.xp, achievements_earned=_earned_views(awarded.new))
+    ), AnalysisAward(xp_awarded=payout.xp, achievements_earned=_earned_views(awarded.new))
 
 
 # Reading

@@ -82,6 +82,14 @@ class ServedSets:
 
 
 @dataclass(frozen=True, slots=True)
+class PoolEntry:
+    """A pool scenario, with its answer, and the descriptor rounds choose it by."""
+
+    scenario: Scenario
+    item: PoolItem
+
+
+@dataclass(frozen=True, slots=True)
 class LearnerWrite:
     """What one progression event writes, all in one transaction with the learner state.
 
@@ -117,7 +125,7 @@ class ProgressionStore(Protocol):
 
     def get_pool(self, use: ItemUse) -> list[PoolItem]: ...
 
-    def get_pool_scenario(self, use: ItemUse, item_id: str) -> Scenario | None: ...
+    def get_pool_entry(self, use: ItemUse, item_id: str) -> PoolEntry | None: ...
 
     def add_pool_item(self, use: ItemUse, scenario: Scenario, item: PoolItem) -> None:
         """Add a scenario and its descriptor to the pool, atomically; retried on

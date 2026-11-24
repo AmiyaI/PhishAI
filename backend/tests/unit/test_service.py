@@ -21,6 +21,8 @@ from phishai.domain.models import Scenario, ScenarioType, Verdict, VoiceContent
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy, QuotaScope
 from phishai.ports import AttemptAlreadyRecordedError, ProfileVersionConflictError, StoredScenario
+from phishai.progression_service import ProgressionService
+from phishai.quota_gate import QuotaGate
 from phishai.service import (
     AUDIO_CLAIM_SECONDS,
     AUDIO_RETRY_AFTER_SECONDS,
@@ -28,6 +30,7 @@ from phishai.service import (
     SAVE_CONFLICT_BACKOFF_SECONDS,
     TrainingService,
 )
+from tests.unit.progression_fakes import FakeProgressionStore
 
 POOL = {s.id: s for s in load_demo_pool()}
 NOW = datetime(2026, 11, 23, 23, 0, tzinfo=UTC)
@@ -177,18 +180,30 @@ class Harness:
         self.ids = iter(f"1b0c6f0e-0000-4000-8000-{n:012d}" for n in range(1, 100))
         self.sleeps: list[float] = []
         self.on_sleep: list[Callable[[], None]] = []  # run, in order, on each wait
+        self.progression_store = FakeProgressionStore()
+        quotas = QuotaPolicy(
+            {
+                QuotaKind.MODEL: QuotaLimits(per_user=quota, global_=global_quota),
+                QuotaKind.AUDIO: QuotaLimits(per_user=audio_quota, global_=global_quota),
+            }
+        )
+        self.progression = ProgressionService(
+            store=self.progression_store,
+            generator=self.generator,
+            quota=QuotaGate(self.repo, quotas, lambda: self.now),
+            clock=lambda: self.now,
+            rng=AlwaysPhishing(),
+            new_id=lambda: next(self.ids),
+            sleep=self._sleep,
+        )
         self.service = TrainingService(
             demo=DemoPool(POOL.values()),
             repository=self.repo,
             generator=self.generator,
             analyzer=self.analyzer,
             audio=self.audio,
-            quotas=QuotaPolicy(
-                {
-                    QuotaKind.MODEL: QuotaLimits(per_user=quota, global_=global_quota),
-                    QuotaKind.AUDIO: QuotaLimits(per_user=audio_quota, global_=global_quota),
-                }
-            ),
+            quotas=quotas,
+            progression=self.progression,
             clock=lambda: self.now,
             rng=AlwaysPhishing(),
             new_id=lambda: next(self.ids),

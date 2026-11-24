@@ -56,6 +56,15 @@ class NoFreshTemplateError(PhishAIError):
     been served or the pool already holds. Nothing was counted."""
 
 
+class PoolExhaustedError(PhishAIError):
+    """The pool cannot give this learner a round that counts. `items_needed` new items
+    would make it hold a full round for them."""
+
+    def __init__(self, items_needed: int) -> None:
+        super().__init__("the pool holds too few fresh items for a round")
+        self.items_needed = items_needed
+
+
 class PoolAlreadySufficientError(PhishAIError):
     """The pool already holds a full round for this learner; generating would waste quota."""
 

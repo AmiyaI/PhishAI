@@ -26,6 +26,7 @@ from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
 from phishai.ports import (
     AttemptAlreadyRecordedError,
     LearnerWrite,
+    PoolEntry,
     ProfileVersionConflictError,
     ServedSets,
     StoredScenario,
@@ -461,9 +462,14 @@ class DynamoRepository:
             items += [PoolItem.model_validate(d) for d in values.get("items", [])]
         return items
 
-    def get_pool_scenario(self, use: ItemUse, item_id: str) -> Scenario | None:
+    def get_pool_entry(self, use: ItemUse, item_id: str) -> PoolEntry | None:
         values = self._get(pool_pk(use), pool_item_sort_key(item_id))
-        return Scenario.model_validate(values["scenario"]) if values else None
+        if values is None:
+            return None
+        return PoolEntry(
+            scenario=Scenario.model_validate(values["scenario"]),
+            item=PoolItem.model_validate(values["item"]),
+        )
 
     def add_pool_item(self, use: ItemUse, scenario: Scenario, item: PoolItem) -> None:
         """Put the scenario, bump the index count from the value read, and append the

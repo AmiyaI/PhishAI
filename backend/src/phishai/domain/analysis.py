@@ -23,6 +23,7 @@ from enum import StrEnum
 from typing import Any
 
 from phishai.domain.models import DomainModel, IndicatorCategory, Text
+from phishai.domain.progression.learner import AnalysisAward
 
 # Output budget for the one analysis call. Keeps the response, and so its latency,
 # well inside the Bedrock client's read timeout.
@@ -59,6 +60,9 @@ class Analysis(DomainModel):
     summary: Text
     indicators: tuple[AnalysisIndicator, ...]
     recommended_actions: tuple[Text, ...]
+    # Set by the service after the analysis, never taken from the model's output: the XP
+    # it earned, or None when storage stayed busy and the award was not recorded.
+    progression: AnalysisAward | None = None
 
 
 ANALYSIS_SYSTEM_PROMPT = """\
