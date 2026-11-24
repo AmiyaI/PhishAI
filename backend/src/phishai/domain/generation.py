@@ -376,6 +376,36 @@ def make_plan(
     )
 
 
+def make_pinned_plan(
+    pretext: Pretext, rng: Random, *, today: date, difficulty: int | None = None
+) -> GenerationPlan:
+    """A plan for one named library entry, for a targeted evaluation of that entry: a
+    company it fits that plays its channel, drawn with the RNG, at a difficulty inside its
+    range (drawn when not given), with no targets. Raises ValueError for an entry no plan
+    can use (an alias, retired, a text message, or no company to be about)."""
+    scenario_type = pretext.scenario_type
+    if scenario_type is None or not pretext.live:
+        raise ValueError(f"{pretext.id} is not an entry plans use")
+    companies = [o for o in channel_organizations(scenario_type) if pretext.fits(o)]
+    if not companies:
+        raise ValueError(f"no company playing {scenario_type} fits {pretext.id}")
+    low, high = pretext.difficulty
+    level = rng.randint(low, high) if difficulty is None else difficulty
+    organization = rng.choice(companies)
+    phishing = pretext.verdict is Verdict.PHISHING
+    return GenerationPlan(
+        scenario_type=scenario_type,
+        difficulty=level,
+        verdict=pretext.verdict,
+        targets=(),
+        organization=organization,
+        pretext=pretext,
+        identities=draw_identities(pretext.verdict, rng),
+        lookalike=draw_lookalike(organization, scenario_type, rng) if phishing else None,
+        today=today,
+    )
+
+
 def plan_generation(
     profile: LearnerProfile, scenario_type: ScenarioType, rng: Random, *, today: date
 ) -> GenerationPlan:

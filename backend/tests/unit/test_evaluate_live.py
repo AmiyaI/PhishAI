@@ -5,6 +5,7 @@ import json
 import time
 from dataclasses import replace
 from pathlib import Path
+from random import Random
 from types import ModuleType
 from typing import Any
 
@@ -15,6 +16,7 @@ from botocore.exceptions import ReadTimeoutError
 
 from phishai.domain.generation import build_scenario
 from phishai.domain.models import ScenarioType, Verdict
+from phishai.domain.pretexts import serves
 from tests.conftest import REGION
 from tests.plans import PHISHING_EMAIL, PHISHING_VOICE, generated, plan
 
@@ -268,3 +270,49 @@ def test_a_call_that_names_no_website_is_not_counted_as_a_lookalike_miss(
     cell = script.Cell(exactly_planned=0, accepted_phishing=6, no_host_needed=6)
     assert script._planned_share(cell) == "0/0 (6 name no host by design)"
     assert script._planned_share(script.Cell(exactly_planned=5, accepted_phishing=5)) == "5/5"
+
+
+def test_named_templates_are_planned_each_in_turn(script: ModuleType) -> None:
+    ids = ["email-shipping-label-receipt", "voice-learner-calls-card-number-lost-card"]
+    plans = script.pinned_plans(ids, 3, Random(5))
+    assert [p.pretext.id for p in plans] == ids * 3  # round robin, so a cut run reaches each
+    for p in plans:
+        assert p.pretext.fits(p.organization)
+        assert serves(p.organization, p.scenario_type)
+        low, high = p.pretext.difficulty
+        assert low <= p.difficulty <= high
+        assert (p.lookalike is None) is (p.verdict is Verdict.LEGITIMATE)
+
+
+@pytest.mark.parametrize(
+    ("template", "message"),
+    [
+        ("email-nope", "unknown template ids: email-nope"),
+        ("voice-travel-booking-reminder", "not an entry plans use"),  # retired
+        ("sms-parcel-tracking-opt-in", "not an entry plans use"),
+        ("voice-streaming-renewal-robocall", "no company playing voice fits"),
+    ],
+)
+def test_a_template_no_plan_can_use_stops_the_run_before_any_call(
+    script: ModuleType,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    template: str,
+    message: str,
+) -> None:
+    ledger = tmp_path / "ledger.json"
+    args = ["--confirm-cost", "--ledger", str(ledger), "generate", "--template", template]
+    assert script.main(args) == 2
+    assert message in capsys.readouterr().err
+    assert not ledger.exists()
+
+
+def test_template_ids_are_read_one_per_line(script: ModuleType, tmp_path: Path) -> None:
+    listed = tmp_path / "templates.txt"
+    listed.write_text(
+        "# the new entries\nemail-shipping-label-receipt\n\n  web-crypto-purchase-own-account \n"
+    )
+    assert script.read_template_ids(listed) == [
+        "email-shipping-label-receipt",
+        "web-crypto-purchase-own-account",
+    ]

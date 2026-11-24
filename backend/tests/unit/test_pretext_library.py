@@ -12,6 +12,7 @@ import pytest
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.generation import (
     DIFFICULTY_GUIDE,
+    FORMLESS_ASKS,
     GENERATION_SYSTEM_PROMPT,
     GENUINE_DIFFICULTY_GUIDE,
     NON_TELLS,
@@ -24,6 +25,7 @@ from phishai.domain.generation import (
     build_generation_prompt,
     build_scenario,
     make_plan,
+    organization_weights,
     planned_red_flags,
     target_indicators,
 )
@@ -35,7 +37,14 @@ from phishai.domain.models import (
     ScenarioType,
     Verdict,
 )
-from phishai.domain.organizations import ORGANIZATIONS, Organization, Sector
+from phishai.domain.organizations import (
+    ORGANIZATIONS,
+    ORGANIZATIONS_BY_ID,
+    Capability,
+    Organization,
+    Sector,
+)
+from phishai.domain.pretext_library import _check_library
 from phishai.domain.pretext_model import (
     ASK_CATEGORY,
     DOMAIN_CATEGORIES,
@@ -817,3 +826,257 @@ def test_a_retired_category_is_rejected() -> None:
 def test_a_flag_the_content_cannot_show_is_rejected(flag: dict[str, str]) -> None:
     output = generated({**_CALLBACK, "redFlags": [*_CALLBACK["redFlags"], flag]})
     assert _rejected(output, _callback_plan()) == "flag_contradicts_content"
+
+
+# Companies: a premise is only ever about a company that really offers what it says
+
+
+def test_every_pairing_selection_can_produce_is_true_of_the_company() -> None:
+    """Over every company, channel it plays, answer and difficulty, without targets and
+    with a seeded sample of target sets, every entry the plan may draw fits the company
+    (its sector and capabilities) and is live; and sampled plans hold the same."""
+    rng = Random(19)
+    for org in ORGANIZATIONS:
+        for channel in ScenarioType:
+            if not serves(org, channel):
+                continue
+            sets = _target_sets(channel)
+            for difficulty in range(1, 6):
+                for targets in [(), *rng.sample(sets, 3)]:
+                    for verdict in Verdict:
+                        chances = pretext_weights(org, channel, verdict, difficulty, targets)
+                        for p, chance in chances.items():
+                            assert chance > 0, (org.id, p.id)
+                            assert p.live, p.id
+                            assert p.fits(org), (org.id, p.id)
+    for _, sampled in _plans(1500, seed=7):
+        assert sampled.pretext.fits(sampled.organization)
+        assert sampled.pretext.live
+        assert serves(sampled.organization, sampled.scenario_type)
+
+
+def test_a_company_plays_a_channel_only_with_both_answers_there() -> None:
+    for channel in ScenarioType:
+        companies = channel_organizations(channel)
+        assert companies, channel
+        for org in companies:
+            for verdict in Verdict:
+                families = {
+                    p.family
+                    for p in SUPPORTED
+                    if p.fits(org) and p.scenario_type is channel and p.verdict is verdict
+                }
+                assert len(families) >= MIN_FAMILIES, (org.id, channel, verdict)
+        # The company is drawn alike for both answers, so it never tells the answer.
+        assert set(companies) == {
+            make_plan(channel, 3, v, (), Random(s), today=TODAY).organization
+            for v in Verdict
+            for s in range(400)
+        }
+
+
+_K = Capability
+
+
+def test_every_capability_is_one_some_premise_needs() -> None:
+    needed = {k for p in PRETEXTS for k in p.requires | p.forbids}
+    assert needed == set(Capability)
+
+
+def test_genuine_calls_need_a_company_that_really_phones_or_takes_calls() -> None:
+    """A genuine call says the company phoned the learner or took their call. Only an
+    unprompted bank fraud alert is a call the learner did not start; every other genuine
+    call is one the learner placed to the official number, booked, or chose (a code read
+    out). The reviewed blocker: an automated call about failed sign-ins could be Google,
+    which says it never calls about account security."""
+    contact = {_K.PHONE_SUPPORT, _K.SUPPORT_CALLBACK, _K.FRAUD_ALERT_CALLS, _K.VOICE_CODE_CALLS}
+    universal = {"voice-interview-scheduling-call"}  # an employer phoning an applicant
+    for p in SUPPORTED:
+        if p.channel is Channel.VOICE and p.verdict is Verdict.LEGITIMATE:
+            assert p.requires & contact or p.id in universal, p.id
+    google = ORGANIZATIONS_BY_ID["google"]
+    assert not google.capabilities & {_K.PHONE_SUPPORT, _K.SUPPORT_CALLBACK, _K.FRAUD_ALERT_CALLS}
+    assert "voice-account-locked-failed-signins" not in {p.id for p in PRETEXTS}
+
+
+@pytest.mark.parametrize(
+    ("pid", "needs"),
+    [
+        ("email-repair-appointment-booked", {_K.STORE_APPOINTMENTS}),
+        ("web-esign-access-code-typed-site", {_K.E_SIGNATURE, _K.E_SIGNATURE_ACCESS_CODE}),
+        ("email-signing-request-known", {_K.E_SIGNATURE, _K.E_SIGNATURE_ACCESS_CODE}),
+        ("web-trip-change-accept-or-refund", {_K.BOOKINGS}),
+        ("email-marketplace-overpaid-send-back", {_K.MARKETPLACE_SALES}),
+        ("email-marketplace-payment-held-signin", {_K.MARKETPLACE_SALES}),
+        ("web-marketplace-claim-payment-signin", {_K.MARKETPLACE_SALES}),
+        ("email-storage-nearly-full", {_K.CLOUD_STORAGE}),
+        ("email-reward-points-earned", {_K.REWARDS_POINTS}),
+        ("web-rewards-page-signed-in", {_K.REWARDS_POINTS}),
+        ("email-blocked-signin-attempt", {_K.BLOCKED_SIGNIN_EMAIL}),
+        ("web-authenticator-code-prompt", {_K.AUTHENTICATOR_APP}),
+        ("email-x-booking-cancel-payment", {_K.BOOKINGS}),
+    ],
+)
+def test_the_reviewed_premises_need_what_they_describe(pid: str, needs: set[Capability]) -> None:
+    entry = pretext(pid)
+    assert needs <= entry.requires, pid
+    fitting = {o.id for o in ORGANIZATIONS if entry.fits(o)}
+    assert fitting, pid
+    assert not fitting & {"etsy", "github", "okta"} or _K.STORE_APPOINTMENTS not in needs
+
+
+def test_reviewed_wrong_pairings_are_gone() -> None:
+    assert not pretext("email-repair-appointment-booked").fits(ORGANIZATIONS_BY_ID["etsy"])
+    assert not pretext("email-repair-appointment-booked").fits(ORGANIZATIONS_BY_ID["github"])
+    assert not pretext("web-trip-change-accept-or-refund").fits(ORGANIZATIONS_BY_ID["doordash"])
+    assert not pretext("email-storage-nearly-full").fits(ORGANIZATIONS_BY_ID["okta"])
+    assert not pretext("email-marketplace-overpaid-send-back").fits(
+        ORGANIZATIONS_BY_ID["robinhood"]
+    )
+    assert not pretext("email-reward-points-earned").fits(ORGANIZATIONS_BY_ID["airbnb"])
+
+
+def test_the_reviewed_premises_say_what_their_plan_can_show() -> None:
+    # The human check page has no input fields, as its ask's prompt says.
+    check = pretext("web-human-check-tick-box")
+    assert check.ask in FORMLESS_ASKS
+    assert "tick" not in check.story
+    # A support call is phishing because of where the number came from (the FTC alerts).
+    assert "search ad" in pretext("voice-support-callback-screen-share").story
+    # A marker true of every company the alert can be about.
+    assert not any(
+        "security emails" in m for m in pretext("email-blocked-signin-attempt").genuine_markers
+    )
+    assert "E57" not in SOURCES
+
+
+def test_an_entry_no_company_fits_is_refused_on_import() -> None:
+    nobody = replace(
+        pretext("email-storage-nearly-full"), id="email-x-nobody", requires=frozenset({_K.CRYPTO})
+    )
+    with pytest.raises(ValueError, match="no company"):
+        _check_library((*PRETEXTS, nobody))
+
+
+def test_an_alias_or_retired_entry_keeps_its_id_and_is_never_served() -> None:
+    held = [p for p in PRETEXTS if not p.live]
+    assert held
+    for p in held:
+        assert p.channel.scenario_type is not None
+        assert (p.alias_of is None) != (p.retired is None)
+        if p.alias_of is not None:
+            target = pretext(p.alias_of)
+            assert target.live
+            assert (target.family, target.verdict) == (p.family, p.verdict)
+    for org, channel, difficulty in CELLS:
+        for verdict in Verdict:
+            assert all(p.live for p in pretext_weights(org, channel, verdict, difficulty))
+    with pytest.raises(ValueError, match="alias names a live entry"):
+        _check_library(
+            (
+                *PRETEXTS,
+                replace(pretext("email-support-ticket-reply"), id="email-x", alias_of="nope"),
+            )
+        )
+
+
+def test_live_templates_are_distinct_lessons() -> None:
+    """No two live entries of the same channel, answer, family and ask tell nearly the same
+    story (story words shared, Jaccard), so every fresh template is its own lesson. Two
+    pairs are close by design and both kept: see the comment beside each."""
+    close_by_design = {
+        # The same callback lure for two different products (a tech support plan sold by
+        # a retailer or security company, a streaming plan): different companies.
+        frozenset({"email-support-renewal-image", "email-x-renewal-call-to-cancel"}),
+    }
+    stop = {"a", "an", "the", "to", "of", "and", "or", "that", "their", "learner", "they"}
+    stop |= {"learner's", "it", "is", "in", "on", "for", "with", "by", "from", "about"}
+    stop |= {"asks", "asking", "says", "saying"}
+
+    def words(p: Pretext) -> set[str]:
+        return {w for w in re.findall(r"[a-z]+", p.story.lower()) if w not in stop}
+
+    for a, b in combinations(SUPPORTED, 2):
+        if (a.channel, a.verdict, a.family, a.ask) != (b.channel, b.verdict, b.family, b.ask):
+            continue
+        shared = len(words(a) & words(b)) / len(words(a) | words(b))
+        if frozenset({a.id, b.id}) not in close_by_design:
+            assert shared < 0.4, (a.id, b.id, shared)
+
+
+# Links: whether an email has one does not tell the answer
+
+
+def test_genuine_emails_with_a_link_point_to_the_company_and_ask_no_sign_in() -> None:
+    for p in SUPPORTED:
+        if p.channel is Channel.EMAIL and p.verdict is Verdict.LEGITIMATE:
+            own = any("company's own domain" in m for m in p.genuine_markers)
+            assert own is p.has_link, p.id
+            if p.has_link:
+                assert not re.search(r"sign in|log in", p.story), p.id
+
+
+def _guess_from(key: Any, channel: ScenarioType) -> float:
+    """The best guess at 50/50 over the channel's templates from key(entry) alone."""
+    mass: dict[Verdict, dict[Any, float]] = {}
+    for verdict in Verdict:
+        entries = [p for p in SUPPORTED if p.scenario_type is channel and p.verdict is verdict]
+        counts = Counter(key(p) for p in entries)
+        mass[verdict] = {k: n / len(entries) for k, n in counts.items()}
+    return _best_guess(mass, BALANCED)
+
+
+# Measured: from the link alone 53.0 (email; before, every genuine email was link-free and
+# the link alone guessed 76.4), 50 (calls never have one, pages always do); with the family
+# too, 59.8, 58.6 and 55.5. Many families hold two or three entries per answer, so the
+# finer split by link adds a little by chance; the bounds leave 2 to 4 points.
+MAX_LINK_GUESS_ACCURACY = 0.57
+MAX_LINK_AND_FAMILY_GUESS_ACCURACY = 0.62
+
+
+@pytest.mark.parametrize("channel", list(ScenarioType))
+def test_whether_a_message_has_a_link_guesses_little(channel: ScenarioType) -> None:
+    assert _guess_from(lambda p: p.has_link, channel) <= MAX_LINK_GUESS_ACCURACY
+    pair = _guess_from(lambda p: (p.has_link, p.family), channel)
+    assert pair <= MAX_LINK_AND_FAMILY_GUESS_ACCURACY, (channel, pair)
+
+
+# What a learner's plans actually see: the cohort of one channel, difficulty and target
+# set, with the company drawn as production draws it (organization_weights) and the story
+# as choose_pretext draws it. This is the distribution plan_generation serves; the measures
+# above average over templates or over companies drawn alike.
+
+
+def _cohort_mass(
+    channel: ScenarioType, difficulty: int, targets: tuple[IndicatorCategory, ...]
+) -> dict[Verdict, dict[Family, float]]:
+    mass: dict[Verdict, dict[Family, float]] = {v: {} for v in Verdict}
+    for org, share in organization_weights(channel, targets).items():
+        for verdict in Verdict:
+            chances = pretext_weights(org, channel, verdict, difficulty, targets)
+            for family, m in _family_mass(chances).items():
+                mass[verdict][family] = mass[verdict].get(family, 0.0) + share * m
+    return mass
+
+
+# Measured, worst cohort at 50/50: 65.6 (email), 70.4 (voice: the reviewed difficulty 1 to
+# 2, credential and payment targets, was 75.5) and 71.1 (web); means 57.4, 60.4 and 58.9.
+# At 70/30 the family adds at most 4.7 points over always guessing phishing. A targeted
+# cohort narrows the stories to those that teach its targets, so it is the worst case the
+# library has; these bounds hold it there with 2 to 4 points to spare.
+MAX_COHORT_BALANCED_ACCURACY = 0.75
+MEAN_COHORT_BALANCED_ACCURACY = 0.62
+MAX_COHORT_LIFT = 0.06
+
+
+@pytest.mark.parametrize("channel", list(ScenarioType))
+def test_what_a_learners_plans_see_tells_the_answer_little(channel: ScenarioType) -> None:
+    balanced, lifts = [], []
+    for difficulty in range(1, 6):
+        for targets in _target_sets(channel):
+            mass = _cohort_mass(channel, difficulty, targets)
+            balanced.append(_best_guess(mass, BALANCED))
+            lifts.append(_best_guess(mass, PHISHING_SHARE) - PHISHING_SHARE)
+    assert max(balanced) <= MAX_COHORT_BALANCED_ACCURACY, (channel, max(balanced))
+    assert sum(balanced) / len(balanced) <= MEAN_COHORT_BALANCED_ACCURACY, channel
+    assert max(lifts) <= MAX_COHORT_LIFT, (channel, max(lifts))

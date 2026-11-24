@@ -203,7 +203,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.SUPPORT_TICKETS: "https://www.fedex.com/en-us/customer-support.html",
             _K.TWO_STEP: "https://www.fedex.com/en-us/report-fraud.html",
         },
-        "dhl": {},
+        "dhl": {
+            _K.SHIPS_PARCELS: OWN_BUSINESS,
+        },
         "usps": {
             _K.SHIPS_PARCELS: OWN_BUSINESS,
             _K.AUTHENTICATOR_APP: (

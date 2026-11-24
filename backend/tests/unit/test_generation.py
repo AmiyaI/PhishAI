@@ -994,3 +994,27 @@ def test_a_learner_who_misses_lookalikes_gets_more_of_them_within_the_mix(
     plain = _brand_share((IndicatorCategory.URGENCY_OR_THREAT,), channel)
     targeted = _brand_share((IndicatorCategory.LOOKALIKE_DOMAIN,), channel)
     assert plain + 0.1 <= targeted <= 0.55
+
+
+# A genuine email's link is planned like a phishing one's, so having one tells nothing.
+
+
+def test_a_genuine_email_has_a_link_exactly_when_its_premise_plans_one() -> None:
+    linked = plan(
+        verdict=Verdict.LEGITIMATE,
+        organization="fedex",
+        pretext_id="email-delivery-exception-notice",
+    )
+    prompt = build_generation_prompt(linked)
+    assert "Put the single link in linkText and linkUrl. linkUrl is on fedex.com" in prompt
+    assert "never a sign in form" in prompt
+    unlinked = build_generation_prompt(LEGITIMATE)
+    assert not LEGITIMATE.pretext.has_link
+    assert "It has no link: leave out linkText and linkUrl." in unlinked
+
+
+def test_a_link_in_a_link_free_genuine_email_is_rejected() -> None:
+    output = generated(LEGITIMATE_EMAIL, linkText="Help Center", linkUrl="https://www.paypal.com/")
+    assert _rejected(output, LEGITIMATE) == "unplanned_link"
+    # Naming the company's site in the text is not a link.
+    assert build_scenario(generated(LEGITIMATE_EMAIL), LEGITIMATE, ID).answer is Verdict.LEGITIMATE

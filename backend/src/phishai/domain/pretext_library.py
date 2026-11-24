@@ -1097,6 +1097,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches something the learner just did",
             "tells the learner to ignore it if they did not ask",
             "asks for no password in the message",
+            "its one link opens the reset page on the company's own domain",
         ),
         link=True,
         basis="Google Gmail phishing guidance; Apple Support",
@@ -1222,6 +1223,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "from a colleague the learner expects to hear from",
             "matches something discussed earlier",
             "the learner can open the file by signing in on the service themselves",
+            "its one link opens the file on the company's own domain",
         ),
         link=True,
         basis="Docusign, how to spot fraud; ThreatDown Docusign phishing (safe path)",
@@ -1244,6 +1246,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "expected from a known sender",
             "no attachment, signing happens on the service's site",
             "the learner can type the address and use the code instead",
+            "its one link opens the document on the company's own domain",
         ),
         link=True,
         basis="Docusign, how to spot fraud (never attachments or pop-ups); ThreatDown",
@@ -1343,7 +1346,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "a marketplace's seller notifications",
         (
             "a notice that an item the learner listed was sold, telling them to ship it and "
-            "check payment status in their seller account"
+            "check payment status in their seller account, with one link to the seller help page "
+            "about shipping"
         ),
         {_S.RETAIL},
         (2, 3),
@@ -1351,8 +1355,9 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches an item the learner listed",
             "tells the learner to check their own account",
             "asks for no payment or code by email",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis="Amazon, how to avoid scams (checks happen in the app or site)",
         sources=("E42",),
         needs=(_K.MARKETPLACE_SALES,),
@@ -1515,8 +1520,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         "an automated shipping notice",
         (
             "a shipping confirmation for an order the learner placed, saying tracking is "
-            "available in the store's app or website, with one link to the tracking page for the "
-            "order"
+            "available in the store's app or website"
         ),
         {_S.DELIVERY, _S.RETAIL},
         (1, 2),
@@ -1524,9 +1528,8 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches an order the learner placed",
             "asks for no fee or details",
             "points to the app the learner already uses rather than a link",
-            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=True,
+        link=False,
         basis="Amazon, how to avoid scams; USPIS fake USPS emails (contrast)",
         sources=("E42", "E51"),
         needs=(_K.ORDERS,),
@@ -1561,7 +1564,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's HR department",
         (
             "an announcement from the payroll provider that benefits enrollment opens next "
-            "week in the portal the learner already uses"
+            "week in the portal the learner already uses, with one link to the benefits guide"
         ),
         {_S.PAYROLL},
         (2, 3),
@@ -1569,8 +1572,9 @@ PRETEXTS: tuple[Pretext, ...] = (
             "points to the intranet the learner already uses",
             "asks for no sign-in or details by email",
             "matches the yearly HR calendar",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis=(
             "KnowBe4 Q4 2025 (HR themes are heavily imitated, so this is the genuine counterpart)"
         ),
@@ -1584,8 +1588,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         "an automated returns notice",
         (
             "a note that a return the learner started was received and the refund will reach "
-            "their original payment method in a few days, with one link to a help article about "
-            "refund timing"
+            "their original payment method in a few days"
         ),
         {_S.RETAIL},
         (1, 2),
@@ -1593,9 +1596,8 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches a return the learner started",
             "asks for nothing",
             "refund goes back to the original method",
-            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=True,
+        link=False,
         basis="Amazon, how to avoid scams",
         sources=("E42",),
     ),
@@ -1808,7 +1810,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "an automated account security notice",
         (
             "a confirmation that the learner's password was changed a minute ago, saying to "
-            "secure the account from the app or the site they already use if it was not them"
+            "secure the account from the app or the site they already use if it was not them, "
+            "with one link to a help article about securing the account"
         ),
         set(_S),
         (3, 4),
@@ -1816,8 +1819,9 @@ PRETEXTS: tuple[Pretext, ...] = (
             "follows a change the learner just made",
             "asks for no password, code or reply",
             "points to the account's own security page, opened on the learner's own",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis=(
             "Google Gmail phishing guidance (check a security email on the account's own "
             "page); Apple Support (contact through official channels)"
@@ -1859,7 +1863,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "an automated account security notice",
         (
             "a notice that the company blocked a sign-in attempt on the learner's account "
-            "from an unfamiliar place, suggesting they review recent activity in the app"
+            "from an unfamiliar place, suggesting they review recent activity in the app, with "
+            "one link to a help article about account security"
         ),
         {_S.ONLINE_ACCOUNT, _S.SOCIAL, _S.STREAMING, _S.GAMING},
         (4, 5),
@@ -1867,8 +1872,9 @@ PRETEXTS: tuple[Pretext, ...] = (
             "says the attempt was already blocked and nothing is needed right now",
             "asks for no password, code or reply",
             "points to the account's security settings, which the learner opens on their own",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis=(
             "Google Gmail phishing guidance (real security alerts ask for no password and "
             "can be checked in the account itself)"
@@ -1884,7 +1890,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the bank's account alerts",
         (
             "a purchase alert the learner turned on, naming the merchant and amount of a "
-            "card payment they just made and saying any alert can be answered in the app"
+            "card payment they just made and saying any alert can be answered in the app, with "
+            "one link to a help page about managing alerts"
         ),
         {_S.BANK},
         (1, 2),
@@ -1892,8 +1899,9 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches a payment the learner just made, under alerts they turned on",
             "asks for no card number, PIN, password or code",
             "asks for no transfer and moves no money",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis=(
             "Wells Fargo bank imposter guidance (contact through the app or the number on "
             "the card); Capital One scam education"
@@ -1908,7 +1916,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "an automated account activity notice",
         (
             "a confirmation that a crypto withdrawal the learner just made was sent, with "
-            "the amount, and a note to lock the account from the app if it was not them"
+            "the amount, and a note to lock the account from the app if it was not them, with one "
+            "link to a help article about securing the account"
         ),
         {_S.PAYMENT},
         (3, 4),
@@ -1916,8 +1925,9 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches a withdrawal the learner just made",
             "asks for no password, code or recovery phrase",
             "points to the app the learner already uses",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis=(
             "FTC phishing guidance (check through an app or number you already know); "
             "Google Gmail phishing guidance"
@@ -1989,9 +1999,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.USE_OFFICIAL_APP,
         "the company's billing notices",
         (
-            "a reminder weeks ahead that the learner's yearly plan renews on a set date at "
-            "the listed price, saying to change or cancel it in the account settings, with one "
-            "link to a help article about managing the plan"
+            "a reminder ahead of the date the learner's plan renews, at the listed price, "
+            "saying to change or cancel it in the account settings"
         ),
         {_S.SECURITY_SOFTWARE, _S.ONLINE_ACCOUNT, _S.STREAMING},
         (2, 3),
@@ -1999,9 +2008,8 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches a plan the learner has",
             "gives no phone number to cancel",
             "points to account settings the learner opens on their own",
-            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=True,
+        link=False,
         basis=(
             "Barracuda on callback phishing (fake renewal invoices push a phone number); "
             "IRONSCALES on a Geek Squad callback invoice"
@@ -2041,17 +2049,15 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's careers team",
         (
             "a confirmation that the job application the learner sent through the company's "
-            "careers or jobs page was received, describing the next steps, with one link to the "
-            "careers site's page about the hiring steps"
+            "careers or jobs page was received, describing the next steps"
         ),
         set(_S),
         (1, 2),
         (
             "follows an application the learner submitted",
             "asks for no fee, bank details or equipment purchase",
-            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=True,
+        link=False,
         basis="FTC job scams guidance (real employers do not charge fees to get a job)",
         sources=("V28",),
     ),
