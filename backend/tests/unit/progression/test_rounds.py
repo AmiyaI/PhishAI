@@ -200,6 +200,45 @@ def test_duplicate_ids_in_the_pool_are_used_once() -> None:
     assert (shortfall.verdict, shortfall.available) == (PHISHING, 1)
 
 
+def test_a_sibling_in_the_other_class_never_takes_the_place_of_a_needed_item() -> None:
+    """The composer's form of review Codex 5: with exactly 3 legitimate items, a phishing
+    item sharing a template with one of them used to drop that legitimate item whenever
+    it was shuffled first, leaving a round that does not count."""
+    legitimate = [item(f"l{n}", answer=LEGITIMATE) for n in range(3)]
+    phishing = [item(f"p{n}", answer=PHISHING) for n in range(10)]
+    sibling = item("twin", answer=PHISHING, template=legitimate[0].template_id)
+    for seed in range(30):
+        plan = compose([*phishing, *legitimate, sibling], seed=seed)
+        assert counts(plan) == Counter({PHISHING: 5, LEGITIMATE: 3}), seed
+        assert len({i.template_id for i in plan.items}) == 8
+
+
+def _sibling_pool(rng: Random) -> list[PoolItem]:
+    """Items over few templates, so siblings share templates within and across classes."""
+    return [
+        item(
+            f"i{n}",
+            answer=rng.choice(list(Verdict)),
+            tier=rng.randint(1, 3),
+            template=f"t{rng.randint(0, 9)}",
+        )
+        for n in range(rng.randint(0, 14))
+    ]
+
+
+def test_adding_an_item_to_the_pool_never_shrinks_a_round() -> None:
+    rng = Random(5)
+    for case in range(400):
+        pool = _sibling_pool(rng)
+        extra = item("extra", answer=rng.choice(list(Verdict)), template=f"t{rng.randint(0, 10)}")
+        before, after = compose(pool, seed=case), compose([*pool, extra], seed=case)
+        assert len(after.items) >= len(before.items), case
+        assert len({i.template_id for i in after.items}) == len(after.items)
+        for verdict in Verdict:  # a class that was filled still is
+            if not any(s.verdict is verdict for s in before.shortfalls):
+                assert not any(s.verdict is verdict for s in after.shortfalls), case
+
+
 @pytest.mark.parametrize(
     ("changes", "message"),
     [

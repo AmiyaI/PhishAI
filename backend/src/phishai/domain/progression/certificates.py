@@ -46,8 +46,8 @@ Reinheimer et al., SOUPS 2020); renewing is a new assessment.
 """
 
 import calendar
-from collections import defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections import Counter, defaultdict, deque
+from collections.abc import Collection, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 from enum import StrEnum
@@ -163,96 +163,142 @@ class AssessmentForm(DomainModel):
     expires_at: Instant  # answers must arrive by then (plus SUBMISSION_GRACE)
 
 
-# The allocation of a class's items to (channel, tier) cells is a minimum cost flow: tier
-# quotas from the source, each cell's unseen items as free capacity plus unlimited
-# capacity at cost 1 (an item that would have to be generated), and each channel's minimum
-# into the sink at a cost so negative that every minimum is met first. The cheapest flow
-# uses the fewest generated items; when it uses none, the pool can fill the form. Simple
-# sampling does not do: taking hard items from one channel first can leave another channel
-# short of its minimum when a different split would have filled both.
-Cell = tuple[ScenarioType, int]
+# Choosing a form. A choice is at most one unseen item per template such that, in each
+# class, no tier is over its quota and the channels can still reach their minimums: the
+# items a channel has beyond its minimum, over all channels, fit in what the minimums
+# leave (items_per_class - 3 * min_per_channel). Any such choice is completed by generated
+# items, as many as the form still lacks, so the best choice is the largest, and
+# FormUnavailableError.missing is its completion: the fewest items to generate.
+#
+# The largest choice is a maximum flow: source -> (class, tier), capacity the quota ->
+# template, capacity 1 -> (class, channel) -> sink, capacity the minimum, or on through
+# the class's excess node, capacity what the minimums leave. A template is chosen inside
+# the flow, not before it, so every one of its items stays available and adding an item
+# to the pool never makes a form harder. A flow through a template can pair the tier of
+# one of its items with the class or channel of another, a cell where it has no item
+# (never when its items share a class and a tier, or a class and a channel); the
+# template is then restricted to each of its cells in turn, or left out, and the largest
+# choice found wins. A restriction never enlarges the flow, so branches that cannot beat
+# the best are cut.
+Cell = tuple[Verdict, int, ScenarioType]  # class, tier, channel
+_SOURCE, _SINK = ("source",), ("sink",)
 
 
-@dataclass(slots=True)
-class _Arc:
-    head: int
-    capacity: int
-    cost: int
-    twin: int  # index of the reverse arc in the head's list
+class _Flow:
+    """Maximum flow by shortest augmenting paths on residual capacities."""
 
+    def __init__(self) -> None:
+        self.residual: dict[Hashable, dict[Hashable, int]] = defaultdict(dict)
 
-class _Network:
-    def __init__(self, nodes: int) -> None:
-        self.arcs: list[list[_Arc]] = [[] for _ in range(nodes)]
+    def add(self, tail: Hashable, head: Hashable, capacity: int) -> None:
+        self.residual[tail][head] = self.residual[tail].get(head, 0) + capacity
+        self.residual[head].setdefault(tail, 0)
 
-    def add(self, tail: int, head: int, capacity: int, cost: int) -> _Arc:
-        forward = _Arc(head, capacity, cost, len(self.arcs[head]))
-        self.arcs[tail].append(forward)
-        self.arcs[head].append(_Arc(tail, 0, -cost, len(self.arcs[tail]) - 1))
-        return forward
-
-    def flow(self, arc: _Arc) -> int:
-        return self.arcs[arc.head][arc.twin].capacity
-
-    def push_cheapest(self, source: int, sink: int) -> None:
-        """Send one unit along a cheapest path (Bellman-Ford: arc costs may be negative,
-        and pushing along cheapest paths from zero flow never creates a negative cycle)."""
-        distance: list[int | None] = [None] * len(self.arcs)
-        via: dict[int, tuple[int, int]] = {}
-        distance[source] = 0
-        for _ in range(len(self.arcs)):
-            for tail, arcs in enumerate(self.arcs):
-                start = distance[tail]
-                if start is None:
-                    continue
-                for index, arc in enumerate(arcs):
-                    best = distance[arc.head]
-                    if arc.capacity > 0 and (best is None or start + arc.cost < best):
-                        distance[arc.head] = start + arc.cost
-                        via[arc.head] = (tail, index)
-        node = sink  # reachable: every channel has an unbounded arc to the sink
-        while node != source:
-            tail, index = via[node]
-            arc = self.arcs[tail][index]
-            arc.capacity -= 1
-            self.arcs[arc.head][arc.twin].capacity += 1
+    def augment(self) -> bool:
+        """Send one unit along a shortest path with room, if there is one."""
+        via: dict[Hashable, Hashable] = {_SOURCE: _SOURCE}
+        queue: deque[Hashable] = deque([_SOURCE])
+        while queue and _SINK not in via:
+            tail = queue.popleft()
+            for head, room in self.residual[tail].items():
+                if room > 0 and head not in via:
+                    via[head] = tail
+                    queue.append(head)
+        if _SINK not in via:
+            return False
+        node: Hashable = _SINK
+        while node != _SOURCE:
+            tail = via[node]
+            self.residual[tail][node] -= 1
+            self.residual[node][tail] += 1
             node = tail
+        return True
 
 
-def _allocate(
-    available: Mapping[Cell, int], spec: AssessmentSpec, rng: Random
-) -> tuple[dict[Cell, int], dict[Cell, int]]:
-    """Items to take from each cell, and items missing from each cell (empty when the pool
-    can fill the form). The order of channels and tiers is shuffled so that, among equally
-    good allocations, the generator decides which."""
-    channels = list(ScenarioType)
-    tiers = [t for t in TIERS if spec.tier_mix.get(t)]
-    rng.shuffle(channels)
-    rng.shuffle(tiers)
-    source, sink = 0, 1
-    tier_node = {tier: 2 + n for n, tier in enumerate(tiers)}
-    channel_node = {channel: 2 + len(tiers) + n for n, channel in enumerate(channels)}
-    network = _Network(2 + len(tiers) + len(channels))
-    total = spec.items_per_class
-    must = -(total + 1)  # cheaper than any number of generated items
-    taken: dict[Cell, _Arc] = {}
-    generated: dict[Cell, _Arc] = {}
-    for tier in tiers:
-        network.add(source, tier_node[tier], spec.tier_mix[tier], 0)
-        for channel in channels:
-            cell = (channel, tier)
-            taken[cell] = network.add(
-                tier_node[tier], channel_node[channel], available.get(cell, 0), 0
-            )
-            generated[cell] = network.add(tier_node[tier], channel_node[channel], total, 1)
-    for channel in channels:
-        network.add(channel_node[channel], sink, spec.min_per_channel, must)
-        network.add(channel_node[channel], sink, total, 0)
-    for _ in range(total):
-        network.push_cheapest(source, sink)
-    take = {cell: network.flow(arc) for cell, arc in taken.items() if network.flow(arc)}
-    missing = {cell: network.flow(arc) for cell, arc in generated.items() if network.flow(arc)}
-    return take, missing
+def _routes(cells_of: Mapping[str, Sequence[Cell]], spec: AssessmentSpec) -> dict[str, Cell | None]:
+    """The templates a maximum flow uses, each with the cell its unit passes through, or
+    None when that pairs a tier and a channel where the template has no item."""
+    flow = _Flow()
+    slack = spec.items_per_class - len(ScenarioType) * spec.min_per_channel
+    for verdict in Verdict:
+        for tier, quota in spec.tier_mix.items():
+            flow.add(_SOURCE, ("tier", verdict, tier), quota)
+        for channel in ScenarioType:
+            flow.add(("channel", verdict, channel), _SINK, spec.min_per_channel)
+            flow.add(("channel", verdict, channel), ("excess", verdict), spec.items_per_class)
+        flow.add(("excess", verdict), _SINK, slack)
+    for template, cells in cells_of.items():
+        for verdict, tier, channel in cells:
+            flow.add(("tier", verdict, tier), ("in", template), 1)
+            flow.add(("out", template), ("channel", verdict, channel), 1)
+        flow.add(("in", template), ("out", template), 1)
+    while flow.augment():
+        pass
+    routes: dict[str, Cell | None] = {}
+    for template, cells in cells_of.items():
+        # Flow on an arc is the capacity of its reverse; at most one unit passes a template.
+        entries = {(v, t) for v, t, _ in cells if flow.residual["in", template]["tier", v, t]}
+        exits = {(v, c) for v, _, c in cells if flow.residual["channel", v, c]["out", template]}
+        if entries:
+            ((entry_class, tier),), ((exit_class, channel),) = entries, exits
+            cell = (entry_class, tier, channel)
+            routes[template] = cell if entry_class == exit_class and cell in cells else None
+    return routes
+
+
+def _largest_choice(
+    cells_of: Mapping[str, Sequence[Cell]], spec: AssessmentSpec
+) -> dict[str, Cell]:
+    """A largest choice: the cell of the item to take from each chosen template."""
+    best: dict[str, Cell] = {}
+
+    def search(cells_of: Mapping[str, Sequence[Cell]]) -> None:
+        nonlocal best
+        if len(best) == 2 * spec.items_per_class:
+            return
+        routes = _routes(cells_of, spec)
+        if len(routes) <= len(best):
+            return
+        unreal = next((template for template, cell in routes.items() if cell is None), None)
+        if unreal is None:
+            best = {template: cell for template, cell in routes.items() if cell is not None}
+            return
+        for cell in cells_of[unreal]:
+            search({t: (cell,) if t == unreal else c for t, c in cells_of.items()})
+        search({t: c for t, c in cells_of.items() if t != unreal})
+
+    search(cells_of)
+    return best
+
+
+def _completion(chosen: Collection[Cell], spec: AssessmentSpec) -> list[MissingItems]:
+    """The items to generate to complete a choice into a form: in each class, each
+    channel's shortfall first, then what each tier still lacks, in the emptiest channel."""
+    room = {
+        (v, t): q - sum(c[:2] == (v, t) for c in chosen)
+        for v in Verdict
+        for t, q in spec.tier_mix.items()
+    }
+    have = Counter((c[0], c[2]) for c in chosen)
+    need = Counter[tuple[Verdict, ScenarioType, int]]()
+
+    def generate(verdict: Verdict, channel: ScenarioType, tier: int) -> None:
+        room[verdict, tier] -= 1
+        have[verdict, channel] += 1
+        need[verdict, channel, tier] += 1
+
+    for verdict in Verdict:
+        for channel in ScenarioType:
+            while have[verdict, channel] < spec.min_per_channel:
+                tier = next(t for (v, t), left in room.items() if v is verdict and left > 0)
+                generate(verdict, channel, tier)
+        for tier in spec.tier_mix:
+            while room[verdict, tier] > 0:
+                generate(verdict, min(ScenarioType, key=lambda c: have[verdict, c]), tier)
+    return [
+        MissingItems(verdict=verdict, channel=channel, tier=tier, count=count)
+        for (verdict, channel, tier), count in sorted(need.items())
+    ]
 
 
 def build_form(
@@ -269,35 +315,31 @@ def build_form(
     `seen_templates` are every scenario and template the learner has been served. Raises
     FormUnavailableError, listing what to generate, if the pool is short."""
     spec = ASSESSMENTS[tier]
-    shuffled = list(pool)
-    rng.shuffle(shuffled)
-    unseen: dict[str, PoolItem] = {}
-    for item in shuffled:
+    items: dict[str, dict[Cell, list[PoolItem]]] = defaultdict(lambda: defaultdict(list))
+    ids: set[str] = set()
+    for item in pool:
         fresh = item.id not in seen_ids and item.template_id not in seen_templates
-        if item.use is ItemUse.ASSESSMENT and fresh:
-            unseen.setdefault(item.template_id, item)
-    chosen: list[PoolItem] = []
-    missing: list[MissingItems] = []
-    for verdict in Verdict:
-        cells: dict[Cell, list[PoolItem]] = defaultdict(list)
-        for item in unseen.values():
-            if item.answer is verdict:
-                cells[item.channel, item.tier].append(item)
-        take, short = _allocate({cell: len(items) for cell, items in cells.items()}, spec, rng)
-        missing += [
-            MissingItems(verdict=verdict, channel=channel, tier=cell_tier, count=count)
-            for (channel, cell_tier), count in sorted(short.items())
-        ]
-        for cell in sorted(take):
-            chosen += rng.sample(cells[cell], take[cell])
+        if item.use is ItemUse.ASSESSMENT and fresh and item.id not in ids:
+            ids.add(item.id)
+            items[item.template_id][item.answer, item.tier, item.channel].append(item)
+    templates = sorted(items)
+    rng.shuffle(templates)
+    cells_of = {}
+    for template in templates:
+        cells = sorted(items[template])
+        rng.shuffle(cells)
+        cells_of[template] = cells
+    chosen = _largest_choice(cells_of, spec)
+    missing = _completion(chosen.values(), spec)
     if missing:
         raise FormUnavailableError(tier, tuple(missing))
-    rng.shuffle(chosen)
+    form = [rng.choice(items[template][cell]) for template, cell in chosen.items()]
+    rng.shuffle(form)
     issued = utc(issued_at)
     return AssessmentForm(
         id=form_id,
         tier=tier,
-        items=tuple(chosen),
+        items=tuple(form),
         issued_at=issued,
         expires_at=issued + spec.time_limit,
     )

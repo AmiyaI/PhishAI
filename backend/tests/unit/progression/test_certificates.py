@@ -2,6 +2,7 @@ from collections import Counter
 from collections.abc import Collection, Iterator, Mapping
 from datetime import UTC, date, datetime, timedelta
 from fractions import Fraction
+from functools import cache
 from itertools import product
 from random import Random
 from types import MappingProxyType
@@ -318,6 +319,124 @@ def test_the_missing_items_are_the_fewest_and_enough() -> None:
             reported = sum(m.count for m in missing if m.verdict is verdict)
             assert reported == _fewest_missing(available, spec), cells
         assert len(form_of(SPOTTER, with_missing(pool, missing), seed=case).items) == 30
+
+
+def test_a_sibling_added_to_the_pool_never_hides_the_item_a_form_needs() -> None:
+    """Review (Codex 5): this pool fills a Spotter form; adding a phishing voice tier 2
+    item that shares the template of a phishing email tier 1 item used to make it
+    unavailable, because one item per template was picked before the allocation and the
+    pick could drop the email item, the only way to fill email tier 1."""
+    cells = {}
+    for verdict in Verdict:
+        cells[verdict, ScenarioType.EMAIL, 1] = 5
+        cells[verdict, ScenarioType.VOICE, 2] = 6
+        cells[verdict, ScenarioType.WEB, 3] = 4
+    pool = pool_with(cells)
+    assert len(form_of(SPOTTER, pool).items) == 30
+    first_email = next(i for i in pool if i.answer is PHISHING and i.channel is ScenarioType.EMAIL)
+    sibling = item(
+        "sibling",
+        answer=PHISHING,
+        channel=ScenarioType.VOICE,
+        tier=2,
+        template=first_email.template_id,
+        use=ItemUse.ASSESSMENT,
+    )
+    for seed in range(20):
+        form = form_of(SPOTTER, [*pool, sibling], seed=seed)
+        assert first_email in form.items
+        assert sibling not in form.items
+
+
+def _shared_pool(rng: Random, *, prefix: str = "") -> list[PoolItem]:
+    """A random assessment pool where a few templates have items in several cells, across
+    tiers, channels and classes."""
+    pool = pool_with(
+        {cell: rng.choice([0, 1, 2, 3, 4, 5]) for cell in product(Verdict, CHANNELS, TIERS)},
+        prefix=prefix,
+    )
+    for n in range(rng.randint(1, 3)):
+        for k in range(rng.randint(2, 3)):
+            pool.append(
+                item(
+                    f"{prefix}shared{n}-{k}",
+                    answer=rng.choice(list(Verdict)),
+                    channel=rng.choice(CHANNELS),
+                    tier=rng.choice(TIERS),
+                    template=f"{prefix}shared{n}",
+                    use=ItemUse.ASSESSMENT,
+                )
+            )
+    return pool
+
+
+def _missing_total(tier: CertificateTier, pool: list[PoolItem], seed: int) -> int:
+    try:
+        form = form_of(tier, pool, seed=seed)
+    except FormUnavailableError as error:
+        return sum(m.count for m in error.missing)
+    assert len({i.template_id for i in form.items}) == len(form.items)
+    return 0
+
+
+def _brute_missing(pool: list[PoolItem], tier: CertificateTier) -> int:
+    """Brute force: every choice of one cell (or none) for each template, then the fewest
+    items to generate for the cell counts that choice leaves."""
+    cells_of: dict[str, set[tuple[Verdict, ScenarioType, int]]] = {}
+    for i in pool:
+        cells_of.setdefault(i.template_id, set()).add((i.answer, i.channel, i.tier))
+    fixed = Counter(next(iter(c)) for c in cells_of.values() if len(c) == 1)
+    choices = [[None, *sorted(c)] for c in cells_of.values() if len(c) > 1]
+    best = 2 * ASSESSMENTS[tier].items_per_class
+    for choice in product(*choices):
+        counts = fixed + Counter(c for c in choice if c is not None)
+        best = min(
+            best,
+            sum(
+                _fewest_missing_cached(
+                    tuple(counts[verdict, c, t] for c in CHANNELS for t in TIERS), tier
+                )
+                for verdict in Verdict
+            ),
+        )
+    return best
+
+
+@cache
+def _fewest_missing_cached(counts: tuple[int, ...], tier: CertificateTier) -> int:
+    cells = [(c, t) for c in CHANNELS for t in TIERS]
+    return _fewest_missing(dict(zip(cells, counts, strict=True)), ASSESSMENTS[tier])
+
+
+def test_templates_shared_across_cells_match_brute_force() -> None:
+    rng = Random(29)
+    outcomes = Counter[bool]()
+    for case in range(40):
+        pool = _shared_pool(rng)
+        reported = _missing_total(SPOTTER, pool, case)
+        assert reported == _brute_missing(pool, SPOTTER), case
+        outcomes[reported == 0] += 1
+    assert outcomes[True] > 3
+    assert outcomes[False] > 3
+
+
+def test_adding_an_item_to_the_pool_never_makes_a_form_harder() -> None:
+    """Monotone in the pool: with one more unseen item, a form that was possible still is,
+    and never more items are missing."""
+    rng = Random(31)
+    for case in range(120):
+        pool = _shared_pool(rng)
+        template = rng.choice([*{i.template_id for i in pool}, "brand-new"])
+        extra = item(
+            f"extra{case}",
+            answer=rng.choice(list(Verdict)),
+            channel=rng.choice(CHANNELS),
+            tier=rng.choice(TIERS),
+            template=template,
+            use=ItemUse.ASSESSMENT,
+        )
+        before = _missing_total(SPOTTER, pool, case)
+        assert _missing_total(SPOTTER, [*pool, extra], case) <= before, case
 
 
 # Scoring

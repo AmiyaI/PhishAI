@@ -4,7 +4,10 @@ Composition. A round has `size` items (8). The number of legitimate ones is draw
 from min_per_class to size - min_per_class (3 to 5 of 8): half on average, but never a
 fixed split a learner could count on to work out the last answers. Only practice items the
 learner has never been served, by scenario or by template, are used, and at most one item
-of a template. Within each class:
+of a template. The class counts come first, from the templates each class has (one with
+items in both classes serves either, never both), and a template's item is picked only
+while filling a class, so adding an item to the pool never shrinks a round. Within each
+class:
 - about half the slots (weak_focus_share, rounded up) go to items carrying the learner's
   weakest red flag categories, taking the categories in turn from the weakest, so a round
   practices what the learner misses without becoming a round about one thing;
@@ -76,7 +79,7 @@ DEFAULT_ROUND_RULES = RoundRules()
 class Shortfall(DomainModel):
     verdict: Verdict
     wanted: int
-    available: int  # fresh practice items of this class in the pool
+    available: int  # templates with fresh practice items of this class in the pool
 
 
 class RoundPlan(DomainModel):
@@ -88,6 +91,26 @@ def _other(verdict: Verdict) -> Verdict:
     return Verdict.LEGITIMATE if verdict is Verdict.PHISHING else Verdict.PHISHING
 
 
+def _split(
+    wanted: Mapping[Verdict, int], own: Mapping[Verdict, int], shared: int, rules: RoundRules
+) -> dict[Verdict, int]:
+    """How many items of each class to take: as many as the pool's templates allow (a
+    template with items in both classes serves one of them), at most size - min_per_class
+    of a class, and as near the wanted split as that leaves."""
+    most = rules.size - rules.min_per_class
+    phishing, legitimate = Verdict.PHISHING, Verdict.LEGITIMATE
+    options = [
+        {phishing: p, legitimate: q}
+        for p in range(min(most, own[phishing] + shared) + 1)
+        for q in range(min(most, own[legitimate] + shared) + 1)
+        if p + q <= min(rules.size, own[phishing] + own[legitimate] + shared)
+    ]
+    return max(
+        options,
+        key=lambda take: (sum(take.values()), -sum(abs(take[v] - wanted[v]) for v in Verdict)),
+    )
+
+
 def _choose(
     candidates: Sequence[PoolItem],
     count: int,
@@ -95,29 +118,43 @@ def _choose(
     weak: Sequence[IndicatorCategory],
     tiers: Mapping[ScenarioType, int],
     focus: int,
+    taken: set[str],
+    shared: Collection[str],
+    spare: int,
 ) -> list[PoolItem]:
+    """`count` items of one class, one per template and none of a template in `taken`
+    (which it extends), at most `spare` of them of a template in `shared`."""
     # Stable: among items equally near the preferred tier the shuffled order decides.
     order = sorted(candidates, key=lambda item: abs(item.tier - tiers[item.channel]))
     chosen: list[PoolItem] = []
-    used: set[str] = set()
+
+    def fits(item: PoolItem) -> bool:
+        if item.template_id in taken:
+            return False
+        return (
+            item.template_id not in shared or sum(i.template_id in shared for i in chosen) < spare
+        )
+
+    def take(item: PoolItem) -> None:
+        chosen.append(item)
+        taken.add(item.template_id)
+
     targeted = min(focus, count)
     active = list(dict.fromkeys(weak))
     while active and len(chosen) < targeted:
         for category in list(active):
             if len(chosen) >= targeted:
                 break
-            pick = next((i for i in order if i.id not in used and category in i.categories), None)
+            pick = next((i for i in order if fits(i) and category in i.categories), None)
             if pick is None:
                 active.remove(category)
-                continue
-            chosen.append(pick)
-            used.add(pick.id)
+            else:
+                take(pick)
     for item in order:
         if len(chosen) >= count:
             break
-        if item.id not in used:
-            chosen.append(item)
-            used.add(item.id)
+        if fits(item):
+            take(item)
     return chosen
 
 
@@ -134,42 +171,45 @@ def compose_round(
     """Choose a round. `weak_categories` is weakest first; `tiers` is the preferred tier per
     channel (phishai.domain.progression.skill.preferred_tiers); `seen_ids` and
     `seen_templates` are every scenario and template the learner has been served."""
-    shuffled = list(pool)
-    rng.shuffle(shuffled)
-    eligible: dict[Verdict, list[PoolItem]] = {verdict: [] for verdict in Verdict}
-    templates: set[str] = set()
-    for item in shuffled:
-        fresh = item.id not in seen_ids and item.template_id not in seen_templates
-        if item.use is ItemUse.PRACTICE and fresh and item.template_id not in templates:
-            templates.add(item.template_id)
-            eligible[item.answer].append(item)
-
+    # Drawn first, so the split never depends on the pool.
     legitimate = rng.randint(rules.min_per_class, rules.size - rules.min_per_class)
     wanted = {Verdict.LEGITIMATE: legitimate, Verdict.PHISHING: rules.size - legitimate}
-    available = {verdict: len(items) for verdict, items in eligible.items()}
-    filled = {verdict: min(wanted[verdict], available[verdict]) for verdict in Verdict}
-    take = dict(filled)
-    most = rules.size - rules.min_per_class
-    for verdict in Verdict:
-        other = _other(verdict)
-        missing = wanted[verdict] - filled[verdict]
-        if missing > 0:
-            take[other] = min(available[other], most, filled[other] + missing)
+    fresh = {
+        item.id: item
+        for item in pool
+        if item.use is ItemUse.PRACTICE
+        and item.id not in seen_ids
+        and item.template_id not in seen_templates
+    }
+    shuffled = list(fresh.values())
+    rng.shuffle(shuffled)
+    eligible = {verdict: [i for i in shuffled if i.answer is verdict] for verdict in Verdict}
+    templates = {verdict: {i.template_id for i in eligible[verdict]} for verdict in Verdict}
+    shared = templates[Verdict.PHISHING] & templates[Verdict.LEGITIMATE]
+    own = {verdict: len(templates[verdict] - shared) for verdict in Verdict}
+    take = _split(wanted, own, len(shared), rules)
 
+    # The first class leaves the second the shared templates it needs.
+    first, second = Verdict
+    needs = max(0, take[second] - own[second])
+    taken: set[str] = set()
     items: list[PoolItem] = []
-    for verdict in Verdict:
+    for verdict, spare in ((first, len(shared) - needs), (second, len(shared))):
         items += _choose(
             eligible[verdict],
             take[verdict],
             weak=weak_categories,
             tiers=tiers,
             focus=math.ceil(take[verdict] * rules.weak_focus_share),
+            taken=taken,
+            shared=shared,
+            spare=spare,
         )
     rng.shuffle(items)
     shortfalls = tuple(
-        Shortfall(verdict=verdict, wanted=wanted[verdict], available=available[verdict])
+        Shortfall(verdict=verdict, wanted=wanted[verdict], available=len(templates[verdict]))
         for verdict in Verdict
-        if available[verdict] < wanted[verdict]
+        if len(templates[verdict]) < wanted[verdict]
     )
     return RoundPlan(items=tuple(items), shortfalls=shortfalls)
 
