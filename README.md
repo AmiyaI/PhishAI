@@ -22,9 +22,8 @@ the message.
 
 The production site is [phishai.co](https://phishai.co/), served from `main`,
 which still runs the previous version of PhishAI. This README describes the
-`dev` branch. Once its first deploy has been run, `dev` deploys to a password
-protected preview environment, and it reaches phishai.co at the production
-cutover described in
+`dev` branch, which is deployed to a password protected preview environment
+on every merge and reaches phishai.co at the production cutover described in
 [infra/README.md](infra/README.md#first-deploy-of-prod-the-cutover-later).
 
 ## Features
@@ -97,8 +96,12 @@ cp .env.example .env.local
 pnpm dev
 ```
 
-Without Cognito values in `.env.local` the public demo works and sign in says
-it is not available.
+The demo reads its scenarios from the API, and `pnpm dev` does not start one,
+so set `VITE_API_URL` in `.env.local` to the base URL of a deployed API (the
+`api_url` output of an environment; the API allows `http://localhost:5173`,
+where the dev server runs, unless `site_origins` overrides it). The placeholder
+`https://api.example.com` in `.env.example` serves nothing. Without Cognito
+values the demo works and sign in says it is not available.
 
 **Infrastructure** (needs Terraform 1.17; no AWS credentials, the tests use a
 mocked provider):
@@ -113,12 +116,15 @@ terraform test
 
 CI runs each component's checks when its files change, plus a secret scan of
 the full history on every pull request. A final job, `ci-ok`, passes only when
-every other job passed or was skipped, and it is the one check a merge needs. The exact commands, the same for people and coding agents, are in
+every other job passed or was skipped, and it is the one check a merge needs.
+The exact commands, the same for people and coding agents, are in
 [AGENTS.md](AGENTS.md#commands); `pnpm check` runs the whole frontend suite.
 
 ## Deploys
 
-Nothing is deployed from a laptop. Two environments, `dev` and `prod`, come
+Normally nothing is deployed from a laptop: the one-time bootstrap and an
+environment's first apply are run by the owner, and everything after that
+goes through the workflow. Two environments, `dev` and `prod`, come
 from the same Terraform, each with its own resources, accounts, quotas and
 deploy roles. A merge into `dev` deploys the dev preview and a merge into
 `main` deploys production, through

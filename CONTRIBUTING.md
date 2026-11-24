@@ -18,7 +18,8 @@ The same rules apply to people and to coding agents. Agents also follow
 - Every change reaches `dev` through a pull request, and `dev` reaches `main`
   through a pull request. Branch protection on both requires a pull request
   and the `ci-ok` check, and nobody pushes to either directly.
-- Pull requests are squash merged, so the title becomes the commit on `dev`.
+- The owner squash merges pull requests, so the title becomes the commit on
+  `dev`.
 
 ## Commits and pull requests
 
@@ -68,8 +69,9 @@ steps 1 to 5.
   zones and UTC day boundaries.
 - **Security.** Every read is keyed by the signed in user; input is validated
   at the edge; failures fail closed; errors are problem details with no
-  internal text; no pasted or scenario content reaches logs or storage; no
-  secrets, account ids or personal data in the diff.
+  internal text; pasted analyzer content is never stored or logged and
+  scenario content is never logged (generated scenarios are stored, for
+  grading and audio); no secrets, account ids or personal data in the diff.
 - **Cost.** No new paid call outside the daily quotas; paid clients are never
   retried.
 - **Contract and compatibility.** The contract changed first and the

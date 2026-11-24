@@ -4,8 +4,8 @@
 
 Report vulnerabilities privately through GitHub:
 
-1. Open the repository's **Security and quality** tab (if it is not shown,
-   find it in the menu at the end of the tab row).
+1. Open the repository's **Security** tab (if it is not shown, find it in the
+   menu at the end of the tab row).
 2. Choose **Report a vulnerability** and fill in the form: what is affected,
    how to reproduce it, and the impact.
 

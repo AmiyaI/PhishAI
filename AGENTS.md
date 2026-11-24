@@ -34,11 +34,19 @@ directory's `AGENTS.md`.
 
 ## Commands
 
-Each `sh ci` block below is what CI runs for that component, in order, and
-`.github/scripts/check_docs.py` fails if a line drifts from
-`.github/workflows/ci.yml`. CI runs a component when its files change. Before
-you finish, run the blocks for every component you touched and read the
-output.
+Each `sh ci` block below is what CI runs for that component, and
+`.github/scripts/check_docs.py` fails if a line is not, whole and with its
+flags, a command `.github/workflows/ci.yml` runs, or if the lines of a block
+run in a different order. The `--exclude-newer` timestamp is
+`TOOL_DEPENDENCY_CUTOFF` in the workflow; from the repository root, set it
+once with:
+
+```sh
+export TOOL_DEPENDENCY_CUTOFF=$(sed -n 's/^  TOOL_DEPENDENCY_CUTOFF: "\(.*\)"$/\1/p' .github/workflows/ci.yml)
+```
+
+CI runs a component when its files change. Before you finish, run the blocks
+for every component you touched and read the output.
 
 Backend, from `backend/` (uv 0.13.9 or newer; uv installs Python 3.14):
 
@@ -80,7 +88,7 @@ terraform validate
 terraform test
 tflint --init --config "$PWD/.tflint.hcl"
 tflint --recursive --config "$PWD/.tflint.hcl" --format compact
-uvx --exclude-newer 2026-11-23T14:00:00Z checkov@3.4.7 --config-file .checkov.yaml
+uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" checkov@3.4.7 --config-file .checkov.yaml
 ```
 
 Then run the `init`, `validate` and `test` lines again from `infra/bootstrap/`.
@@ -88,10 +96,11 @@ Then run the `init`, `validate` and `test` lines again from `infra/bootstrap/`.
 Contract, workflows and these guides, from the repository root:
 
 ```sh ci
-uvx --exclude-newer 2026-11-23T14:00:00Z openapi-spec-validator@0.9.0 api/openapi.yaml
+uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" openapi-spec-validator@0.9.0 api/openapi.yaml
 actionlint -color
-uvx --exclude-newer 2026-11-23T14:00:00Z --with pyyaml==6.0.4 pytest@9.2.0 -p no:cacheprovider .github/scripts
-uvx --exclude-newer 2026-11-23T14:00:00Z zizmor@1.32.0 --format=github .
+uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" --with pyyaml==6.0.4 pytest@9.2.0 -p no:cacheprovider .github/scripts
+uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" zizmor@1.32.0 --format=github .
+uv run --no-project --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" --with pyyaml==6.0.4 python .github/scripts/check_docs.py
 ```
 
 CI also scans the full history of the commit under test for secrets with
