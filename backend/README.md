@@ -90,9 +90,9 @@ request.
 | `POLLY_VOICE_ID` | Polly voice; checked against Polly's voice list at cold start | `Ruth` |
 | `POLLY_ENGINE` | `generative`, `neural`, `long-form` or `standard` | `generative` |
 | `USER_DAILY_QUOTA` | Model calls (generate, analyze) per learner per UTC day | `20` |
-| `GLOBAL_DAILY_QUOTA` | Model calls across all learners per UTC day | `50` |
-| `USER_DAILY_AUDIO_QUOTA` | Speech syntheses per learner per UTC day | `5` |
-| `GLOBAL_DAILY_AUDIO_QUOTA` | Speech syntheses across all learners per UTC day | `10` |
+| `GLOBAL_DAILY_QUOTA` | Model calls across all learners per UTC day | `30` |
+| `USER_DAILY_AUDIO_QUOTA` | Speech syntheses per learner per UTC day | `3` |
+| `GLOBAL_DAILY_AUDIO_QUOTA` | Speech syntheses across all learners per UTC day | `5` |
 | `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` | `INFO` |
 
 Quotas are whole numbers from 1 to 1,000,000. `AWS_REGION` is set by Lambda.
