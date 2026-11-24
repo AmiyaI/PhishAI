@@ -121,6 +121,8 @@ async function enlargeText(page: Page) {
 for (const enlarged of [false, true]) {
   for (const scenario of longScenarios) {
     test(`demo: long ${scenario.type} bars never squeeze out the message${enlarged ? ', with enlarged text' : ''}`, async ({ page }) => {
+      // A full axe scan of the demo at the end: slow on a loaded machine.
+      test.slow()
       await mockApi(page)
       await page.setViewportSize({ width: 1366, height: 657 })
       const article = await showDemoScenario(page, scenario)

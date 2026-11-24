@@ -255,7 +255,9 @@ test('the footer control stops every animation on the page, with the mouse or th
   await pause.click()
   await expect(stage).toHaveAttribute('data-motion', 'still')
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'still')
-  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Animations paused.')
+  // The site's one announcement of the setting, whichever control changed it (MotionProvider).
+  const said = page.getByRole('status').filter({ hasText: /^Animations (paused|playing)\.$/ })
+  await expect(said).toHaveText('Animations paused.')
   // Every section is still: no loop, scripted or CSS, anywhere on the page.
   await expect.poll(() => page.evaluate(movingOnPage)).toBe(0)
   for (const section of ['How it works', 'What PhishAI teaches', 'One message in. Its red flags out.']) {
@@ -266,7 +268,7 @@ test('the footer control stops every animation on the page, with the mouse or th
   await play.focus()
   await page.keyboard.press('Enter')
   await expect(stage).toHaveAttribute('data-motion', /running|paused/)
-  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Animations playing.')
+  await expect(said).toHaveText('Animations playing.')
 
   // The choice survives a reload, entrance included: nothing rises or fades in.
   await page.getByRole('contentinfo').getByRole('button', { name: 'Pause animations' }).press('Space')

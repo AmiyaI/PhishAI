@@ -64,17 +64,22 @@ for (const [id, section, panelSelector] of [
   })
 }
 
-for (const [name, section, panelSelector, drawing] of [
-  ['prism', 'One message in. Its red flags out.', '.prism-panel', 'svg.prism-glass'],
-  ['envelope scene', 'What PhishAI teaches', '.trace-panel', 'svg.trace-art'],
+for (const [name, section, panelSelector, drawing, ground] of [
+  ['prism', 'One message in. Its red flags out.', '.prism-panel', 'svg.prism-glass', 'panel'],
+  // The envelope sits straight on the page in both themes, with no card of its own in either.
+  ['envelope scene', 'What PhishAI teaches', '.trace-panel', 'svg.trace-art', 'page'],
 ] as const) {
-  test(`the ${name} is drawn, so it stays sharp at any density, on a panel that suits the theme`, async ({ page }, testInfo) => {
+  test(`the ${name} is drawn, so it stays sharp at any density, on a ground that suits the theme`, async ({ page }, testInfo) => {
     await page.goto('/')
     const panel = page.getByRole('region', { name: section }).locator(panelSelector)
     await panel.scrollIntoViewIfNeeded()
     await expect(panel.locator('img')).toHaveCount(0)
     await expect(panel.locator(drawing)).toBeVisible()
     const background = await panel.evaluate((element) => getComputedStyle(element).backgroundColor)
+    if (ground === 'page') {
+      expect(background).toBe('rgba(0, 0, 0, 0)')
+      return
+    }
     // Black in dark, where it vanishes into the canvas; a light surface in light, beside the airy hero.
     if (testInfo.project.name.includes('dark')) expect(background).toBe('rgb(0, 0, 0)')
     else expect(background).not.toBe('rgb(0, 0, 0)')

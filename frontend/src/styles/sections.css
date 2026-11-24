@@ -435,8 +435,9 @@
   /*
    * The tagline's envelope: a fishing line lowers a hook toward a sealed
    * envelope while a scan ring sweeps its seal, all driven by the scroll, and
-   * the hook stops short: caught before the click. On a black panel in both
-   * themes. The resting state below is the final, composed one; the scroll
+   * the hook stops short: caught before the click. The same object sits
+   * straight on the page in both themes, with no card of its own: obsidian
+   * glass in dark, frosted violet glass in light. The resting state below is the final, composed one; the scroll
    * timeline (or, without one, the reveal) animates toward it.
    */
   .trace-stage {
