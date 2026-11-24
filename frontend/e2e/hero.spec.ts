@@ -237,7 +237,7 @@ test('a keyboard user reaches the animation control on the second Tab, beside th
   // Hidden from sight (clipped away, not from assistive technology) until focused: no button in the hero.
   const clipped = (element: Element) => {
     const style = getComputedStyle(element)
-    return style.position === 'absolute' && (style.clip !== 'auto' || style.clipPath !== 'none')
+    return style.position === 'absolute' && style.clipPath !== 'none'
   }
   expect(await early.evaluate(clipped)).toBe(true)
   await page.keyboard.press('Tab')
