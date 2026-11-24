@@ -71,11 +71,14 @@ override_resource {
   values = { arn = "arn:aws:iam::111122223333:policy/github-phishai-dev-apply-stack-resources" }
 }
 
+# Both environments provisioned, as after prod's cutover; the default (dev
+# only, until the cutover) is tests/dev_only.tftest.hcl.
 variables {
   github_repository    = "example-owner/example-repo"
   github_repository_id = 123456789
   amplify_app_id       = "d0example0app"
   alert_email          = "alerts@example.com"
+  environments         = ["dev", "prod"]
 }
 
 run "state_bucket_is_versioned_private_and_tls_only" {

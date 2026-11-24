@@ -72,6 +72,25 @@ variable "amplify_app_id" {
   }
 }
 
+# Which environments exist in the account at all. An environment that is not
+# listed has no deploy role, no read policy and no function boundary, so no
+# workflow can deploy it, not even one that names its predictable role ARN,
+# and nothing GitHub creates on first use (an environment of that name
+# without reviewers) can reach AWS. prod is added at its cutover, after the
+# production GitHub environment exists with required reviewers
+# (infra/README.md, First deploy of prod).
+variable "environments" {
+  description = "Environments of infra/environments.json that bootstrap provisions deploy roles, policies, a function boundary and an API access log delivery policy for. dev only until prod's cutover."
+  type        = set(string)
+  default     = ["dev"]
+  nullable    = false
+
+  validation {
+    condition     = length(var.environments) > 0 && alltrue([for e in var.environments : contains(keys(jsondecode(file("${path.module}/../environments.json")).environments), e)])
+    error_message = "environments must name at least one environment, each a key of infra/environments.json."
+  }
+}
+
 # Account level, so once here rather than once per environment.
 variable "alert_email" {
   description = "Email address the account budget notifies. Required; supply it with TF_VAR_alert_email and never commit it."
@@ -103,7 +122,7 @@ variable "monthly_budget_usd" {
 # apply_role_scope output here, under the environment's name; its apply role
 # may change exactly these.
 variable "stack_resources" {
-  description = "Per environment (a key of infra/environments.json), the main stack's apply_role_scope output. An environment without an entry has not been applied yet: its apply role has no permission on user pools, guardrails, HTTP APIs or certificates."
+  description = "Per provisioned environment (a member of var.environments), the main stack's apply_role_scope output. An environment without an entry has not been applied yet: its apply role has no permission on user pools, guardrails, HTTP APIs or certificates."
   type = map(object({
     user_pool_id          = string
     guardrail_id          = string
@@ -117,7 +136,7 @@ variable "stack_resources" {
   validation {
     condition = alltrue([
       for environment, r in var.stack_resources : alltrue([
-        contains(keys(jsondecode(file("${path.module}/../environments.json")).environments), environment),
+        contains(var.environments, environment),
         can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]_[A-Za-z0-9]+$", r.user_pool_id)),
         can(regex("^[a-z0-9]{1,64}$", r.guardrail_id)),
         can(regex("^[a-z0-9]{1,64}$", r.http_api_id)),
@@ -125,7 +144,7 @@ variable "stack_resources" {
         can(regex("^arn:[a-z-]+:bedrock:[a-z0-9-]+:[0-9]{12}:guardrail-profile/[a-z]+(-[a-z]+)?\\.guardrail\\.v[0-9]+:[0-9]+$", r.guardrail_profile_arn)),
       ])
     ])
-    error_message = "stack_resources must map environment names from infra/environments.json to that environment's apply_role_scope output: exact ids and a certificate ARN, no wildcards."
+    error_message = "stack_resources must map provisioned environments (var.environments) to that environment's apply_role_scope output: exact ids and a certificate ARN, no wildcards."
   }
 
   # One environment's scope pasted under another's name would let that

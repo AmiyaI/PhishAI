@@ -11,10 +11,14 @@ locals {
   account_id = data.aws_caller_identity.current.account_id
   partition  = data.aws_partition.current.partition
 
-  # Every environment of the main stack (dev and prod) gets its own deploy
-  # roles and function boundary here; the account level resources below
-  # (state bucket, OIDC provider, budget) exist once.
-  environments = jsondecode(file("${path.module}/../environments.json")).environments
+  # Every provisioned environment of the main stack (var.environments: dev,
+  # and prod from its cutover) gets its own deploy roles and function
+  # boundary here; the account level resources below (state bucket, OIDC
+  # provider, budget) exist once.
+  environments = {
+    for e, cfg in jsondecode(file("${path.module}/../environments.json")).environments : e => cfg
+    if contains(var.environments, e)
+  }
 
   github_oidc_host = "token.actions.githubusercontent.com"
 }
