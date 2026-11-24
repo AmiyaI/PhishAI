@@ -40,7 +40,15 @@ from types import MappingProxyType
 
 from phishai.domain.organization_facts import FACTS, Capability
 
-__all__ = ["ORGANIZATIONS", "ORGANIZATIONS_BY_ID", "Capability", "Organization", "Sector"]
+__all__ = [
+    "ORGANIZATIONS",
+    "ORGANIZATIONS_BY_ID",
+    "Capability",
+    "Organization",
+    "Purpose",
+    "Sector",
+    "ServiceHost",
+]
 
 
 class Sector(StrEnum):
@@ -59,12 +67,40 @@ class Sector(StrEnum):
     TRAVEL_AND_DELIVERY_APPS = "travel_and_delivery_apps"
 
 
+class Purpose(StrEnum):
+    """What a scenario's page, link or sender is for, where that can live on a host other
+    than the company's own domains (Organization.services)."""
+
+    ACCOUNT = "account"  # signing in, two-step codes, security alerts and recovery
+    FILES = "files"  # stored files opened and shared in a browser
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceHost:
+    """Where one purpose of a company really lives when it is not on the company's own
+    domains: YouTube signs in with a Google Account, Apple's files open on iCloud.com.
+
+    `host` is one exact host (not its whole domain: icloud.com mailboxes are anyone's), on
+    a domain the company or its parent owns. A genuine scenario of this purpose puts its
+    page or link there; a phishing one may name it no more than a true domain. `sends_email`
+    says the company's emails of this purpose come from an address at this host; when it is
+    False, no genuine email of this purpose is planned for the company (a Google security
+    alert is Google's email, not YouTube's). `source` is the company's own page that says
+    so, opened and read on the date in phishai.domain.organization_facts."""
+
+    purpose: Purpose
+    host: str
+    source: str
+    sends_email: bool = False
+
+
 # The simple-icons release the slugs and colours below were checked against, and the
 # exact version frontend/package.json installs (frontend/src/scenario/brand tests).
 SIMPLE_ICONS_VERSION = "16.38.0"
 
 _COLOR = re.compile(r"^[0-9A-F]{6}$")
 _ID = re.compile(r"^[a-z0-9]+$")
+_HOST = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +120,8 @@ class Organization:
     # What it really offers or does today, which a pretext may require: the keys of its
     # entry in phishai.domain.organization_facts.FACTS, each with the page that says so.
     capabilities: frozenset[Capability] = frozenset()
+    # Where a purpose really lives when it is not on `domains` (ServiceHost).
+    services: tuple[ServiceHost, ...] = ()
 
     def __post_init__(self) -> None:
         if not _ID.fullmatch(self.id) or (self.slug is not None and self.slug != self.id):
@@ -92,6 +130,15 @@ class Organization:
             raise ValueError(f"organization {self.id} colour must be six uppercase hex digits")
         if not self.domains:
             raise ValueError(f"organization {self.id} needs at least one domain")
+        if len({s.purpose for s in self.services}) != len(self.services):
+            raise ValueError(f"organization {self.id} names one host per purpose")
+        for service in self.services:
+            if not _HOST.fullmatch(service.host) or not service.source.startswith("https://"):
+                raise ValueError(f"organization {self.id}: {service.purpose} needs a host and page")
+
+    def service(self, purpose: Purpose | None) -> ServiceHost | None:
+        """Where this purpose lives when it is not on the company's own domains."""
+        return next((s for s in self.services if s.purpose is purpose), None)
 
     @property
     def primary_domain(self) -> str:
@@ -116,10 +163,11 @@ def _org(
     *aliases: str,
     brand: str | None = None,
     user_content: bool = True,
+    services: tuple[ServiceHost, ...] = (),
 ) -> Organization:
     does = frozenset(FACTS.get(slug, {}))
     return Organization(
-        slug, name, sector, domains, slug, color, aliases, brand, user_content, does
+        slug, name, sector, domains, slug, color, aliases, brand, user_content, does, services
     )
 
 
@@ -132,11 +180,12 @@ def _unlisted(
     *aliases: str,
     brand: str | None = None,
     user_content: bool = True,
+    services: tuple[ServiceHost, ...] = (),
 ) -> Organization:
     """A brand Simple Icons has no icon for (at the version above)."""
     does = frozenset(FACTS.get(org_id, {}))
     return Organization(
-        org_id, name, sector, domains, None, color, aliases, brand, user_content, does
+        org_id, name, sector, domains, None, color, aliases, brand, user_content, does, services
     )
 
 
@@ -212,7 +261,21 @@ ORGANIZATIONS: tuple[Organization, ...] = (
     # podcasts, channels and videos anyone uploads.
     _org("netflix", "Netflix", _S.STREAMING, ("netflix.com",), "E50914", user_content=False),
     _org("spotify", "Spotify", _S.STREAMING, ("spotify.com",), "1ED760"),
-    _org("youtube", "YouTube", _S.STREAMING, ("youtube.com", "youtu.be"), "FF0000"),
+    # YouTube signs in with a Google Account, so its sign-in and code pages are Google's.
+    _org(
+        "youtube",
+        "YouTube",
+        _S.STREAMING,
+        ("youtube.com", "youtu.be"),
+        "FF0000",
+        services=(
+            ServiceHost(
+                Purpose.ACCOUNT,
+                "accounts.google.com",
+                "https://support.google.com/youtube/answer/69961",
+            ),
+        ),
+    ),
     _org("twitch", "Twitch", _S.STREAMING, ("twitch.tv",), "9146FF"),
     # Online accounts: cloud, email, documents, work software. All serve what their users
     # publish: shared files and forms (Google, Microsoft, Dropbox, Box), app, podcast and
@@ -228,7 +291,23 @@ ORGANIZATIONS: tuple[Organization, ...] = (
         "Outlook",
     ),
     _org("google", "Google", _S.ONLINE_ACCOUNT, ("google.com",), "4285F4", "Google Workspace"),
-    _org("apple", "Apple", _S.ONLINE_ACCOUNT, ("apple.com",), "000000", "Apple ID"),
+    # iCloud.com is where Apple's files open in a browser; its mailboxes are anyone's, so
+    # only that one host, and only for files, is Apple's.
+    _org(
+        "apple",
+        "Apple",
+        _S.ONLINE_ACCOUNT,
+        ("apple.com",),
+        "000000",
+        "Apple ID",
+        services=(
+            ServiceHost(
+                Purpose.FILES,
+                "www.icloud.com",
+                "https://support.apple.com/guide/icloud/welcome/icloud",
+            ),
+        ),
+    ),
     _org(
         "dropbox",
         "Dropbox",

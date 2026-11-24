@@ -24,7 +24,7 @@ from phishai.domain.models import (
     ScenarioType,
     Verdict,
 )
-from phishai.domain.organizations import Capability, Organization, Sector
+from phishai.domain.organizations import Capability, Organization, Purpose, Sector
 from phishai.domain.pretext_sources import SOURCES
 
 _I = IndicatorCategory
@@ -143,6 +143,27 @@ DOMAIN_CATEGORIES: frozenset[IndicatorCategory] = frozenset(
     {_I.LOOKALIKE_DOMAIN, _I.SUSPICIOUS_LINK, _I.SENDER_MISMATCH}
 )
 
+# The stories and capabilities that are about signing in and account security (Purpose).
+_ACCOUNT_FAMILIES: frozenset[Family] = frozenset(
+    {Family.ACCOUNT_SECURITY, Family.ONE_TIME_CODE, Family.ACCOUNT_RECOVERY}
+)
+_ACCOUNT_CAPABILITIES: frozenset[Capability] = frozenset(
+    {
+        Capability.TWO_STEP,
+        Capability.AUTHENTICATOR_APP,
+        Capability.PASSKEYS,
+        Capability.EMAIL_SIGNIN_CODES,
+        Capability.EMAIL_VERIFICATION_CODES,
+        Capability.NEW_SIGNIN_EMAIL,
+        Capability.BLOCKED_SIGNIN_EMAIL,
+        Capability.RESET_EMAIL,
+        Capability.CHANGE_EMAIL,
+        Capability.DEVICE_LIST,
+        Capability.DEVICE_CODE_SIGNIN,
+        Capability.ACCOUNT_RECOVERY,
+    }
+)
+
 MIN_DIFFICULTY = 1
 MAX_DIFFICULTY = 5
 _ALL_SECTORS = frozenset(Sector)
@@ -171,6 +192,14 @@ class Pretext:
     # places such calls), and what it must not. A sector is broad, so these narrow it.
     requires: frozenset[Capability] = frozenset()
     forbids: frozenset[Capability] = frozenset()
+    # A call the learner placed (to a number from a search ad, a pop-up or an invoice), not
+    # one the company or the caller started. A company's own words about calls it never
+    # makes (phishai.domain.call_statements) say nothing about such a call.
+    learner_calls: bool = False
+    # A genuine page that is the company's sign-in form, opened by the learner on their own
+    # (typed or bookmarked). Only such a page asks for the account password; no genuine
+    # email, call or other page does (phishai.domain.generation).
+    sign_in_page: bool = False
     # An entry that is no longer served keeps its id valid, because learners may already
     # have been served it: alias_of names the live entry it duplicates, or retired says why
     # no real company fits its premise. Neither is ever newly served
@@ -188,17 +217,38 @@ class Pretext:
         return self.channel.scenario_type
 
     @property
+    def purpose(self) -> Purpose | None:
+        """Where a genuine scenario of this premise lives when a company keeps that
+        purpose on another host (Organization.services): signing in, codes, security
+        alerts and recovery live on its account host; shared files on its files host."""
+        if self.family in _ACCOUNT_FAMILIES or self.requires & _ACCOUNT_CAPABILITIES:
+            return Purpose.ACCOUNT
+        if self.family is Family.DOCUMENT_SHARE and Capability.FILE_SHARING in self.requires:
+            return Purpose.FILES
+        return None
+
+    @property
     def live(self) -> bool:
         """It may be newly served: not an alias and not retired."""
         return self.alias_of is None and self.retired is None
 
     def fits(self, organization: Organization) -> bool:
         """The premise can be about this company: its sector, what it really offers and
-        does, and nothing the premise rules out."""
-        return (
+        does, and nothing the premise rules out. A genuine email whose purpose the company
+        keeps on another host fits only when that host sends the company's email (a Google
+        security alert is Google's, so no genuine YouTube security email is planned)."""
+        if not (
             organization.sector in self.sectors
             and self.requires <= organization.capabilities
             and not self.forbids & organization.capabilities
+        ):
+            return False
+        service = organization.service(self.purpose)
+        return not (
+            self.verdict is Verdict.LEGITIMATE
+            and self.channel is Channel.EMAIL
+            and service is not None
+            and not service.sends_email
         )
 
     def distance(self, difficulty: int) -> int:
@@ -224,6 +274,10 @@ def _problems(p: Pretext) -> list[str]:  # noqa: PLR0912 (one flat list of entry
         problems.append("a page always has an address")
     if p.requires & p.forbids:
         problems.append("it cannot require and forbid the same capability")
+    if p.learner_calls and p.channel is not Channel.VOICE:
+        problems.append("only a call is one the learner placed")
+    if p.sign_in_page and (p.channel is not Channel.WEB or p.verdict is Verdict.PHISHING):
+        problems.append("only a genuine page is the company's sign-in form")
     if p.alias_of == p.id:
         problems.append("an alias names another entry")
     if p.alias_of is not None and p.retired is not None:

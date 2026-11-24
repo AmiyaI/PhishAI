@@ -99,6 +99,15 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         "E58": (
             "https://about.instagram.com/blog/announcements/instagram-outages-and-account-status"
         ),
+        # Dropbox help, "How to sign a Dropbox Sign document", undated (read 2026-11-24).
+        "E59": "https://help.dropbox.com/share/signing-a-dropbox-sign-document",
+        # Dropbox help, "Signer access codes" for Dropbox Sign, undated (read 2026-11-24).
+        "E60": "https://help.dropbox.com/security/dropbox-sign-signer-access-codes",
+        # Box Support, "Security options in Box Sign: SMS-based 2-factor authentication for
+        # signers and password protection for documents", October 2021 (read 2026-11-24).
+        "E61": (
+            "https://support.box.com/hc/en-us/articles/4408474871571-Security-options-in-Box-Sign-SMS-based-2-factor-authentication-for-signers-and-password-protection-for-documents"
+        ),
         "P1": "https://docs.apwg.org/reports/apwg_trends_report_q2_2026.pdf",
         "P2": "https://unit42.paloaltonetworks.com/cybersquatting/",
         "P9": (
@@ -221,5 +230,8 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         ),
         # US Postal Inspection Service, "Vishing", last updated 2024-06-17.
         "V49": "https://www.uspis.gov/news/scam-article/vishing",
+        # USPS FAQ, "Scams & Scheme Alerts" (vishing: impostors posing as Postal Inspectors),
+        # undated (read 2026-11-24).
+        "V50": "https://faq.usps.com/articles/Knowledge/Scams-Scheme-Alerts",
     }
 )
