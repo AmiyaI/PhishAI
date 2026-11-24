@@ -78,6 +78,27 @@ def test_the_library_is_large_and_about_a_third_genuine() -> None:
         assert 0.25 <= genuine <= 0.5, channel
 
 
+def test_the_library_holds_enough_templates_for_many_fresh_rounds() -> None:
+    # A round serves each template at most once per learner and about half its items are
+    # genuine, so the genuine templates bound how many fresh rounds a learner can play (66
+    # of them allowed about 15 to 19).
+    assert len(SUPPORTED) >= 220
+    assert sum(p.verdict is Verdict.LEGITIMATE for p in SUPPORTED) >= 100
+    for channel in ScenarioType:
+        genuine = [
+            p for p in SUPPORTED if p.scenario_type is channel and p.verdict is Verdict.LEGITIMATE
+        ]
+        assert len(genuine) >= 28, channel
+        # Difficulty is spread over the three progression tiers (1-2, 3, 4-5).
+        for verdict in Verdict:
+            entries = [p for p in SUPPORTED if p.scenario_type is channel and p.verdict is verdict]
+            for tier in ((1, 2), (3, 3), (4, 5)):
+                reaching = [
+                    p for p in entries if p.difficulty[0] <= tier[1] and p.difficulty[1] >= tier[0]
+                ]
+                assert len(reaching) >= 5, (channel, verdict, tier)
+
+
 def test_every_entry_traces_to_a_named_source() -> None:
     for p in PRETEXTS:
         assert len(p.basis) >= 10, p.id
@@ -201,6 +222,41 @@ def test_most_families_hold_both_answers() -> None:
         if {p.verdict for p in SUPPORTED if p.family is f} == {Verdict.PHISHING, Verdict.LEGITIMATE}
     }
     assert len(both) / len(families) >= 0.75
+
+
+# A (channel, family) that exists on one side only teaches "this kind of story is always
+# phishing" (or always genuine). One may be listed here only with the reason the real
+# world has it on one side, and the reason belongs in the comment beside it. None is
+# needed today: every family a channel uses holds both answers.
+ONE_SIDED: dict[tuple[ScenarioType, Family], Verdict] = {}
+# No family is this much more common, as a share of its answer's templates, on one side.
+MAX_FAMILY_SHARE_GAP = 0.05
+
+
+def _template_shares(channel: ScenarioType) -> dict[Verdict, dict[Family, float]]:
+    """Each family's share of the channel's live templates, per answer."""
+    shares: dict[Verdict, dict[Family, float]] = {}
+    for verdict in Verdict:
+        entries = [p for p in SUPPORTED if p.scenario_type is channel and p.verdict is verdict]
+        counts = Counter(p.family for p in entries)
+        shares[verdict] = {f: n / len(entries) for f, n in counts.items()}
+    return shares
+
+
+@pytest.mark.parametrize("channel", list(ScenarioType))
+def test_every_family_of_a_channel_holds_both_answers_in_like_shares(
+    channel: ScenarioType,
+) -> None:
+    shares = _template_shares(channel)
+    families = set(shares[Verdict.PHISHING]) | set(shares[Verdict.LEGITIMATE])
+    for family in families:
+        sides = {v for v in Verdict if family in shares[v]}
+        if (channel, family) in ONE_SIDED:
+            assert sides == {ONE_SIDED[channel, family]}, (channel, family)
+            continue
+        assert sides == set(Verdict), (channel, family)
+        gap = abs(shares[Verdict.PHISHING][family] - shares[Verdict.LEGITIMATE][family])
+        assert gap <= MAX_FAMILY_SHARE_GAP, (channel, family, gap)
 
 
 def test_stories_are_premises_about_the_company_not_a_named_brand() -> None:
@@ -361,13 +417,22 @@ def _guess_accuracy(
     channel: ScenarioType,
     difficulty: int,
     targets: tuple[IndicatorCategory, ...] = (),
+    *,
+    phishing_share: float = PHISHING_SHARE,
 ) -> float:
-    """How often the best guess from the kind of story alone is right, with phishing at its
-    real share of plans, for a learner with these targets."""
+    """How often the best guess from the kind of story alone is right, with phishing at the
+    given share (by default its share of generated plans), for a learner with these
+    targets."""
     mass = {
         v: _family_mass(pretext_weights(sector, channel, v, difficulty, targets)) for v in Verdict
     }
-    share = {Verdict.PHISHING: PHISHING_SHARE, Verdict.LEGITIMATE: 1 - PHISHING_SHARE}
+    return _best_guess(mass, phishing_share)
+
+
+def _best_guess(mass: dict[Verdict, dict[Family, float]], phishing_share: float) -> float:
+    """How often guessing each family's likelier answer is right, given each answer's
+    family distribution and the share of phishing."""
+    share = {Verdict.PHISHING: phishing_share, Verdict.LEGITIMATE: 1 - phishing_share}
     families = set(mass[Verdict.PHISHING]) | set(mass[Verdict.LEGITIMATE])
     return sum(max(share[v] * mass[v].get(f, 0.0) for v in Verdict) for f in families)
 
@@ -382,7 +447,7 @@ def _target_sets(channel: ScenarioType) -> list[tuple[IndicatorCategory, ...]]:
 # The documented bound (phishai.domain.pretexts): the kind of story alone guesses the answer
 # right at most this often in any cell, and little more often than always guessing phishing
 # on average.
-MAX_GUESS_ACCURACY = 0.89
+MAX_GUESS_ACCURACY = 0.86
 MEAN_GUESS_ACCURACY = PHISHING_SHARE + 0.05
 
 
@@ -406,6 +471,66 @@ def test_the_kind_of_story_does_not_give_the_answer_away_with_or_without_targets
     assert sum(accuracy.values()) / len(accuracy) <= MEAN_GUESS_ACCURACY
     untargeted = [a for (_, _, _, t), a in accuracy.items() if not t]
     assert sum(untargeted) / len(untargeted) <= MEAN_GUESS_ACCURACY
+
+
+# Practice rounds are about half phishing and half genuine (phishai.domain.progression
+# .rounds), generated plans 70/30 (PHISHING_SHARE). For each mix, knowing only the channel
+# and the kind of story must guess the answer little better than chance: for a balanced
+# round at most this often (chance is 50; 71, 78 and 75 percent for email, voice and web
+# before the library was balanced), and for the 70/30 mix at most this much above always
+# guessing phishing (which is right 70 percent of the time, so 60 cannot be reached there).
+BALANCED = 0.5
+MAX_CHANNEL_GUESS_ACCURACY = 0.6
+MAX_CHANNEL_GUESS_LIFT = 0.01
+# Within one cell (the company's sector and the learner's difficulty also known) the best
+# guess for a balanced round, on average over every cell and target set.
+MEAN_BALANCED_CELL_ACCURACY = 0.64
+
+
+def _template_guess_accuracy(channel: ScenarioType, phishing_share: float) -> float:
+    """The best guess from the kind of story alone over the channel's templates, each
+    counted once: what a learner who works through the library meets."""
+    return _best_guess(_template_shares(channel), phishing_share)
+
+
+def _plan_guess_accuracy(channel: ScenarioType, phishing_share: float) -> float:
+    """The best guess from the kind of story alone over the channel's generated plans:
+    every company drawn alike, every difficulty, no targets."""
+    mass: dict[Verdict, dict[Family, float]] = {v: {} for v in Verdict}
+    cells = [(o.sector, d) for o in ORGANIZATIONS for d in range(1, 6)]
+    for sector, difficulty in cells:
+        for verdict in Verdict:
+            chances = pretext_weights(sector, channel, verdict, difficulty)
+            for family, m in _family_mass(chances).items():
+                mass[verdict][family] = mass[verdict].get(family, 0.0) + m / len(cells)
+    return _best_guess(mass, phishing_share)
+
+
+@pytest.mark.parametrize("channel", list(ScenarioType))
+@pytest.mark.parametrize("measure", [_template_guess_accuracy, _plan_guess_accuracy])
+def test_channel_and_kind_of_story_alone_guess_little_better_than_chance(
+    channel: ScenarioType, measure: Any
+) -> None:
+    assert measure(channel, BALANCED) <= MAX_CHANNEL_GUESS_ACCURACY, channel
+    lift = measure(channel, PHISHING_SHARE) - max(PHISHING_SHARE, 1 - PHISHING_SHARE)
+    assert lift <= MAX_CHANNEL_GUESS_LIFT, (channel, lift)
+
+
+@pytest.mark.parametrize("channel", list(ScenarioType))
+def test_in_a_balanced_round_the_kind_of_story_tells_little_within_a_cell(
+    channel: ScenarioType,
+) -> None:
+    accuracy = [
+        _guess_accuracy(s, c, d, t, phishing_share=BALANCED)
+        for s, c, d in CELLS
+        if c is channel
+        for t in _target_sets(c)
+    ]
+    assert sum(accuracy) / len(accuracy) <= MEAN_BALANCED_CELL_ACCURACY, channel
+    untargeted = [
+        _guess_accuracy(s, c, d, phishing_share=BALANCED) for s, c, d in CELLS if c is channel
+    ]
+    assert sum(untargeted) / len(untargeted) <= MEAN_BALANCED_CELL_ACCURACY, channel
 
 
 def test_the_company_does_not_give_the_answer_away_under_targeting() -> None:

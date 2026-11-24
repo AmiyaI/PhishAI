@@ -91,9 +91,11 @@ def draw_identities(verdict: Verdict, rng: Random) -> Identities:
 # more, so the kind of story alone rarely gives the answer away; and a family that can show
 # a target indicator weighs more without shutting the others out, for the genuine answer as
 # much as for phishing, so targeting does not give the answer away either. With these
-# weights, the best guess from the kind of story alone is right at most 89 percent of the
-# time in any sector, channel, difficulty and target set (always guessing phishing: 70),
-# 72 on average (tests/unit/test_pretext_library.py).
+# weights and the library's balanced families, the best guess from the kind of story alone
+# is right at most 86 percent of the time in any sector, channel, difficulty and target set
+# (always guessing phishing: 70), 71 on average; in a round that is half phishing, 61 on
+# average, and from the channel and the kind of story alone at most 57 in any channel
+# (tests/unit/test_pretext_library.py).
 WINDOW_FAMILIES = 4
 SHARED_FAMILIES = 2
 SHARED_FAMILY_WEIGHT = 5.0

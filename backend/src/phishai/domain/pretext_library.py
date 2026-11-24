@@ -768,7 +768,7 @@ PRETEXTS: tuple[Pretext, ...] = (
     ),
     # Added to balance the kinds of story (families) between the answers.
     _phish(
-        "email-recovery-cancel-signin-link",
+        "email-x-recovery-sign-in-to-cancel",
         _C.EMAIL,
         _F.ACCOUNT_RECOVERY,
         _A.SIGN_IN,
@@ -1852,10 +1852,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "the appeal happens inside the app the learner already uses",
         ),
         link=False,
-        basis=(
-            "Instagram on Account Status (removed content and requests for review in the "
-            "app)"
-        ),
+        basis="Instagram on Account Status (removed content and requests for review in the app)",
         sources=("E58",),
     ),
     _legit(
@@ -3300,6 +3297,54 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V47",),
     ),
+    _legit(
+        "voice-account-locked-failed-signins",
+        _C.VOICE,
+        _F.ACCOUNT_SECURITY,
+        _A.USE_OFFICIAL_APP,
+        "the company's automated security line",
+        (
+            "an automated call says the learner's account was locked after several failed "
+            "sign-in attempts and can be unlocked from the app they already use"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.BANK, _S.PAYMENT, _S.STREAMING, _S.SOCIAL},
+        (4, 5),
+        (
+            "asks for nothing on the call, not even a keypress",
+            "the unlock happens in the app the learner already uses",
+            "asks for no password, code or card details",
+        ),
+        link=False,
+        basis=(
+            "Capital One scam education (some genuine contact is an automated voice; check "
+            "through the app or the number on the card); Wells Fargo bank imposter page"
+        ),
+        sources=("V16", "V15"),
+    ),
+    _legit(
+        "voice-dispute-credit-posted",
+        _C.VOICE,
+        _F.REFUND_OR_OVERPAYMENT,
+        _A.NOTHING,
+        "the company's disputes team",
+        (
+            "the disputes team calls to say the charge the learner disputed last week was "
+            "refunded to their account, and that the details are in the app"
+        ),
+        {_S.BANK, _S.PAYMENT},
+        (2, 3),
+        (
+            "follows a dispute the learner filed",
+            "nothing has to be sent back and no money is moved by the learner",
+            "asks for no card number, PIN or code",
+        ),
+        link=False,
+        basis=(
+            "Wells Fargo bank imposter page (real staff never ask you to move money to fix a "
+            "problem); Bank of America scam prevention"
+        ),
+        sources=("V15", "V18"),
+    ),
     # WEB, phishing
     _phish(
         "web-signin-copy-unusual-activity",
@@ -3974,8 +4019,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.IMPERSONATION},
         link=True,
         basis=(
-            "FTC on paid search ad impersonation (lookalike booking sites that charge extra "
-            "fees)"
+            "FTC on paid search ad impersonation (lookalike booking sites that charge extra fees)"
         ),
         sources=("P51",),
     ),

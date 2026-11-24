@@ -331,22 +331,22 @@ def _missed_line(api: Api) -> str:
 
 def test_generate_targets_the_learners_weakest_indicator(api: Api) -> None:
     # A new learner's email targets are the first two asks; of those the planned email
-    # shows code_request only.
+    # (the harness takes the first entry of the window) shows credential_request only.
     _generate(api, EMAIL_OUTPUT, "email", user=THIRD_USER)
-    assert _missed_line(api) == "code_request"
+    assert _missed_line(api) == "credential_request"
     # This learner misses an email that flags impersonation, which no new learner targets:
     # the submitted attempt, saved and loaded again, must put it in the next plan.
     missed = {
         **EMAIL_OUTPUT,
         "redFlags": [
-            {"category": "code_request", "evidence": "Confirm your bank login"},
+            {"category": "credential_request", "evidence": "Confirm your bank login"},
             {"category": "impersonation", "evidence": "Chase Online"},
         ],
     }
     scenario_id = _generate(api, missed, "email")
     api.call("submitAttempt", scenarioId=scenario_id, json_body={"verdict": "legitimate"})
     _generate(api, EMAIL_OUTPUT, "email")
-    assert _missed_line(api) == "code_request, impersonation"
+    assert _missed_line(api) == "credential_request, impersonation"
 
 
 def test_generate_requires_sign_in(api: Api) -> None:

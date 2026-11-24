@@ -269,7 +269,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   mailbox domains (gmail.com, outlook.com, live.com, icloud.com) are never
   listed, because an address there is anyone's.
 - **Researched pretexts** (`pretext_library.py`, rules in
-  `pretext_model.py`). About 175 entries, each a pattern from the project's
+  `pretext_model.py`). 247 entries, each a pattern from the project's
   research on email phishing, phone and text scams and phishing pages. Each
   names its public source in words (`basis`) and by key (`sources`) in
   `pretext_sources.py`, the controlled list of the sources the research
@@ -284,8 +284,24 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   every phone scam), and so do many entries. Genuine automated calls ask for
   nothing, not even a keypress (the FTC warns that pressing a key on a
   robocall brings more calls), except the bank's fraud alert, which has a
-  researched genuine form. Text message entries are library data only until
-  that channel exists.
+  researched genuine form. Text message entries (19) are library data only
+  until that channel exists; the other 228 are live templates, 121 phishing
+  and 107 genuine (email 47 and 44, calls 37 and 31, pages 37 and 32). A round
+  serves a template at most once per learner and is about half genuine, so the
+  genuine templates bound the fresh rounds a learner can play: about 24 to 30,
+  up from about 15 to 19 with the 66 genuine templates before.
+- **Balanced kinds of story.** Every family a channel uses holds both answers,
+  in shares no more than 5 points apart, so no kind of story teaches "this is
+  always phishing" (fake support callbacks, for one, sit beside real support
+  calls). Knowing only the channel and the family, the best guess is right
+  at most 60 percent of the time for a round that is half phishing, over the
+  channel's templates (email 54, calls 57, pages 56; 71, 78 and 75 before the
+  balancing) and over its generated plans (54, 54 and 56; 56, 60 and 61
+  before). For the 70/30 mix of generated plans, always guessing phishing is
+  already right 70 percent of the time, so the bound there is that the family
+  adds at most one point to it (it adds none; 4 to 12 points over the
+  templates before). The tests hold all three, and a family may only be
+  one-sided with the reason the real world has it so (none is today).
 - **Choosing a pretext** (`pretexts.py`, `pretext_weights`). The entries that
   fit the company's sector, the channel and the answer form a window around
   the learner's difficulty, widened step by step until it holds four kinds of
@@ -305,8 +321,11 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   a plan can have (none, one, or any pair the channel trains: 17,355 cells):
   at least three families per cell, two shared between the answers, and the
   kind of story alone predicting the answer little better than always
-  guessing phishing (right 72 percent of the time on average and 74 without
-  targets, against 70; at most 89 in any cell).
+  guessing phishing (right 71 percent of the time on average and 73 without
+  targets, against 70; at most 86 in any cell). For a round that is half
+  phishing the same guess is right 61 percent of the time on average (62
+  without targets; calls are highest at 63, and the tests hold each channel's
+  average to 64), against 50.
 - **Difficulty is the premise.** How plausible and well targeted the story is,
   never planted typos (NIST Phish Scale premise alignment; lure difficulty
   moves failure rates far more than training, Ho et al. 2025). Every scenario
