@@ -11,13 +11,14 @@ test.beforeEach(async ({ page }) => {
 })
 
 for (const [id, section, panelSelector] of [
-  ['prism', 'What PhishAI teaches', '.prism-stage'],
+  ['prism', 'One message in. Its red flags out.', '.prism-panel'],
+  ['trace-envelope', 'What PhishAI teaches', '.trace-panel'],
   ['channels', 'Training that shows its work', '[data-art="channels"]'],
 ] as const) {
   test(`the ${id} illustration loads in the "${section}" section`, async ({ page, baseURL }) => {
     await page.goto('/')
     const panel = page.getByRole('region', { name: section }).locator(panelSelector)
-    const image = panel.locator("picture img").first()
+    const image = panel.locator(`[data-art="${id}"] picture img, picture img`).first()
     await expect(image).toHaveAttribute('loading', 'lazy')
     // Lazy: it loads once it nears the viewport.
     await panel.scrollIntoViewIfNeeded()

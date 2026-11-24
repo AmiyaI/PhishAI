@@ -102,6 +102,9 @@ export default defineConfig({
   build: {
     // No source maps in the published site.
     sourcemap: false,
+    // The landing art is always a file served from the site, however small, never inlined
+    // into the bundle: art.test.tsx checks the URLs and the byte budgets per file.
+    assetsInlineLimit: (file) => (file.includes('/src/features/landing/art/') ? false : undefined),
     // The polyfill fetches preloads with fetch(), which the CSP's connect-src
     // (API and Cognito only) blocks; every supported browser has modulepreload.
     modulePreload: { polyfill: false },

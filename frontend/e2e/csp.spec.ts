@@ -92,8 +92,8 @@ test('the public site runs under the deployed policy', async ({ page }) => {
 })
 
 test('the landing pictures, light and motion render under the deployed policy', async ({ page }) => {
-  // The hero art and the prism load from the site; the grain is a data: image in the
-  // stylesheet; the pulses and the prism tilt are positioned through the style property.
+  // The hero art, the envelope and the prism load from the site; the grain is a data: image in
+  // the stylesheet; the travelling light is scripted through the Web Animations API.
   await page.goto('/')
   const hero = page.getByRole('region', { name: 'Spot phishing without learning it the hard way' })
   for (const art of ['hero-fish', 'hero-conduits']) {
@@ -102,12 +102,13 @@ test('the landing pictures, light and motion render under the deployed policy', 
   }
   const dark = (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark'
   if (dark) await expect(hero.locator('.hero-grain')).toHaveCSS('background-image', /^url\("data:image\/png;base64,/)
-  await expect(hero.locator('.hero-pulse').first()).toHaveAttribute('style', /left: [\d.]+%/)
-  await expect(hero.locator('.hero-pulse').first()).toHaveCSS('animation-name', 'hero-pulse')
-  await hero.getByRole('button', { name: 'Pause background motion' }).click()
-  await expect(hero).toHaveAttribute('data-ambient', 'paused')
-  const prism = page.getByRole('region', { name: 'What PhishAI teaches' })
-  await prism.locator('.prism-stage').scrollIntoViewIfNeeded()
+  // The light travelling the conduits is a Web Animation: transform and opacity only, no style markup.
+  await expect.poll(() => hero.locator('.hero-packet:visible').first().evaluate((element) => element.getAnimations().length)).toBeGreaterThan(0)
+  await page.getByRole('contentinfo').getByRole('button', { name: 'Pause animations' }).click()
+  await expect(hero).toHaveAttribute('data-motion', 'still')
+  await page.getByRole('region', { name: 'What PhishAI teaches' }).locator('.trace-panel').scrollIntoViewIfNeeded()
+  const prism = page.getByRole('region', { name: 'One message in. Its red flags out.' })
+  await prism.locator('.prism-panel').scrollIntoViewIfNeeded()
   const prismImage = prism.locator('[data-art="prism"] img')
   await expect.poll(() => prismImage.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBeGreaterThan(0)
   await page.getByRole('region', { name: 'Ready to test your instincts?' }).scrollIntoViewIfNeeded()

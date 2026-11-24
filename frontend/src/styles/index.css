@@ -707,6 +707,10 @@
   :root[data-motion='still'] .skeleton {
     animation: none;
   }
+  /* Paused by the visitor, a scroll reveal is a plain fade, as under reduced motion. */
+  :root[data-motion='still'] .reveal[data-revealed='false'] {
+    transform: none;
+  }
   @keyframes skeleton-pulse {
     from {
       opacity: 1;

@@ -224,6 +224,18 @@ export async function revealAll(page: Page) {
  */
 export async function expectAccessible(page: Page) {
   await revealAll(page)
+  // Entrances hold while their section is off screen and finish once it is back: measure
+  // the settled page, not a fade in progress. Loops run on, so only finite ones count.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document
+            .getAnimations()
+            .filter((animation) => animation.playState === 'running' && animation.effect?.getTiming().iterations !== Number.POSITIVE_INFINITY).length,
+      ),
+    )
+    .toBe(0)
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   if (results.violations.length > 0) {
     await test.info().attach('axe-results', { body: JSON.stringify(results, null, 2), contentType: 'application/json' })

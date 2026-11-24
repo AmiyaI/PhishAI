@@ -1,8 +1,10 @@
-// The landing page's luminous moments in every look the suite runs (dark and
-// light, at 390px and 1280px) and at 1440px for the hero: the fish loads first
-// and from the site, the primary action is on the first screen, nothing scrolls
-// sideways, the background motion stops from its control and never runs under
-// reduced motion, and the text that sits on the light keeps WCAG AA contrast,
+// The landing page's luminous sections in every look the suite runs (dark and
+// light, at 390px and 1280px), and the hero at 1440 and on short laptop
+// screens: the fish loads first and from the site, the primary action is on
+// the first screen, nothing scrolls sideways, the light keeps moving while the
+// hero is on screen and stops from the footer control, nothing moves under
+// reduced motion, the envelope scene follows the scroll, the prism's rays land
+// on its labels, and the text that sits on the light keeps WCAG AA contrast,
 // measured on the rendered pixels under it.
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectAccessible, expectNoHorizontalOverflow, mockApi } from './support.ts'
@@ -19,9 +21,19 @@ async function fishLoaded(page: Page) {
   return image
 }
 
-for (const size of [null, { width: 1440, height: 900 }] as const) {
-  test(`the hero leads with the fish and one action on the first screen${size ? ' at 1440 wide' : ''}`, async ({ page, baseURL }, testInfo) => {
-    test.skip(size !== null && !testInfo.project.name.startsWith('desktop'), 'The 1440 check is a desktop one.')
+/** The default look, the widest desktop, and common laptop screens with little height. */
+const HERO_SIZES = [
+  null,
+  { width: 1440, height: 900 },
+  { width: 1366, height: 657 },
+  { width: 1280, height: 720 },
+  { width: 1440, height: 700 },
+  { width: 1536, height: 730 },
+] as const
+
+for (const size of HERO_SIZES) {
+  test(`the hero leads with the fish and one action on the first screen${size ? ` at ${String(size.width)}x${String(size.height)}` : ''}`, async ({ page, baseURL }, testInfo) => {
+    test.skip(size !== null && !testInfo.project.name.startsWith('desktop'), 'The laptop sizes are desktop checks.')
     if (size) await page.setViewportSize(size)
     await page.goto('/')
     const image = await fishLoaded(page)
@@ -55,10 +67,28 @@ test('the hero pictures are fetched at the size they render at', async ({ page }
     const images = hero(page).locator(selector)
     for (const image of await images.all()) {
       const { hinted, rendered } = await image.evaluate((element: HTMLImageElement) => {
-        const entries = element.sizes.split(',').map((entry) => entry.trim())
-        const chosen = entries.find((entry) => !entry.startsWith('(') || matchMedia(entry.slice(0, entry.lastIndexOf(')') + 1)).matches)
-        if (chosen === undefined) throw new Error(`No entry of "${element.sizes}" applies.`)
-        const length = chosen.startsWith('(') ? chosen.slice(chosen.lastIndexOf(')') + 1).trim() : chosen
+        // The browser's reading of the hint: entries split at top level commas (clamp() has its
+        // own), the first whose media condition matches, its length resolved by a probe.
+        const entries: string[] = []
+        let depth = 0
+        let start = 0
+        for (let index = 0; index < element.sizes.length; index++) {
+          const char = element.sizes[index]
+          if (char === '(') depth++
+          else if (char === ')') depth--
+          else if (char === ',' && depth === 0) {
+            entries.push(element.sizes.slice(start, index).trim())
+            start = index + 1
+          }
+        }
+        entries.push(element.sizes.slice(start).trim())
+        const parsed = entries.map((entry) => {
+          const match = /^(\([^()]*\)(?:\s+and\s+\([^()]*\))*)\s+(.+)$/.exec(entry)
+          return match ? { media: match[1] ?? '', length: match[2] ?? '' } : { media: '', length: entry }
+        })
+        const chosen = parsed.find(({ media }) => media === '' || matchMedia(media).matches)
+        if (!chosen) throw new Error(`No entry of "${element.sizes}" applies.`)
+        const length = chosen.length
         const probe = document.createElement('div')
         probe.style.cssText = `position:absolute;visibility:hidden;width:${length}`
         document.body.append(probe)
@@ -80,96 +110,222 @@ test('the hero pictures are fetched at the size they render at', async ({ page }
   expect(new Set(conduits).size).toBe(1)
 })
 
-/** The play state of every looping animation in the hero. */
-async function loopStates(page: Page): Promise<string[]> {
-  return hero(page).evaluate((stage) =>
-    stage
+/**
+ * Animations that move something, anywhere under `root`: CSS animations, CSS
+ * transitions of anything but opacity, and scripted ones. A plain fade is
+ * allowed when nothing may move (design rules B7).
+ */
+function movingIn(element: Element): number {
+  return element
+    .getAnimations({ subtree: true })
+    .filter((animation) => animation.playState === 'running')
+    .filter((animation) => !(animation instanceof CSSTransition && animation.transitionProperty === 'opacity')).length
+}
+
+/** The same, for the whole page. */
+function movingOnPage(): number {
+  return document
+    .getAnimations()
+    .filter((animation) => animation.playState === 'running')
+    .filter((animation) => !(animation instanceof CSSTransition && animation.transitionProperty === 'opacity')).length
+}
+
+/** The play state of every looping animation in a section, CSS and scripted alike. */
+async function loopStates(section: Locator): Promise<string[]> {
+  return section.evaluate((element) =>
+    element
       .getAnimations({ subtree: true })
       .filter((animation) => animation.effect?.getTiming().iterations === Number.POSITIVE_INFINITY)
       .map((animation) => animation.playState),
   )
 }
 
-test('the background motion pauses and plays from its control, with the mouse or the keyboard', async ({ page }) => {
+/** Where a packet of light is right now: its transform, sampled twice. */
+async function packetMoves(page: Page): Promise<boolean> {
+  const packet = hero(page).locator('.hero-packet:visible').first()
+  const first = await packet.evaluate((element) => getComputedStyle(element).transform)
+  await page.waitForTimeout(400)
+  const second = await packet.evaluate((element) => getComputedStyle(element).transform)
+  return first !== second
+}
+
+test('the light keeps travelling the conduits while the hero is on screen', async ({ page }) => {
   await page.goto('/')
   await fishLoaded(page)
   const stage = hero(page)
-  await expect(stage).toHaveAttribute('data-ambient', 'running')
-  const states = await loopStates(page)
-  expect(states.length).toBeGreaterThan(10)
+  await expect(stage).toHaveAttribute('data-motion', 'running')
+  // Not just an entrance: well after load, light is still moving along the tubes.
+  await page.waitForTimeout(2500)
+  const states = await loopStates(stage)
+  expect(states.length).toBeGreaterThan(8)
   expect(new Set(states)).toEqual(new Set(['running']))
-
-  const pause = stage.getByRole('button', { name: 'Pause background motion' })
-  await expect(pause).toBeVisible()
-  await pause.click()
-  await expect(stage).toHaveAttribute('data-ambient', 'paused')
-  await expect.poll(() => loopStates(page)).not.toContain('running')
-  // No half lit pulse is left frozen on screen.
-  await expect(stage.locator('.hero-pulse').first()).toHaveCSS('visibility', 'hidden')
-
-  const play = stage.getByRole('button', { name: 'Play background motion' })
-  await expect(play).toHaveAttribute('aria-pressed', 'true')
-  await play.focus()
-  await page.keyboard.press('Enter')
-  await expect(stage).toHaveAttribute('data-ambient', 'running')
-  await expect.poll(() => loopStates(page)).not.toContain('paused')
-
-  // The choice is remembered on the next visit.
-  await stage.getByRole('button', { name: 'Pause background motion' }).press('Space')
-  await page.reload()
-  await expect(hero(page)).toHaveAttribute('data-ambient', 'paused')
+  expect(await packetMoves(page)).toBe(true)
+  // Several packets are in flight at once.
+  const lit = await stage
+    .locator('.hero-packet:visible')
+    .evaluateAll((packets) => packets.filter((element) => Number(getComputedStyle(element).opacity) > 0.3).length)
+  expect(lit).toBeGreaterThanOrEqual(2)
+  // No control floats over the hero.
+  await expect(stage.getByRole('button')).toHaveCount(0)
 })
 
-test('the background motion pauses once the hero is scrolled away', async ({ page }) => {
+test('the footer control stops every animation on the page, with the mouse or the keyboard, and remembers it', async ({ page }) => {
   await page.goto('/')
   await fishLoaded(page)
-  await expect(hero(page)).toHaveAttribute('data-ambient', 'running')
+  const stage = hero(page)
+  const pause = page.getByRole('contentinfo').getByRole('button', { name: 'Pause animations' })
+  await pause.scrollIntoViewIfNeeded()
+  await pause.click()
+  await expect(stage).toHaveAttribute('data-motion', 'still')
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'still')
+  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Animations paused.')
+  // Every section is still: no loop, scripted or CSS, anywhere on the page.
+  await expect.poll(() => page.evaluate(movingOnPage)).toBe(0)
+  for (const section of ['How it works', 'What PhishAI teaches', 'One message in. Its red flags out.']) {
+    await expect(page.getByRole('region', { name: section })).toHaveAttribute('data-motion', 'still')
+  }
+
+  const play = page.getByRole('contentinfo').getByRole('button', { name: 'Play animations' })
+  await play.focus()
+  await page.keyboard.press('Enter')
+  await expect(stage).toHaveAttribute('data-motion', /running|paused/)
+  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Animations playing.')
+
+  // The choice survives a reload, entrance included: nothing rises or fades in.
+  await page.getByRole('contentinfo').getByRole('button', { name: 'Pause animations' }).press('Space')
+  await page.reload()
+  await expect(hero(page)).toHaveAttribute('data-motion', 'still')
+  expect(await hero(page).evaluate(movingIn)).toBe(0)
+  await expect(hero(page).locator('.hero-enter').first()).toHaveCSS('opacity', '1')
+})
+
+test('the hero holds its motion once it is scrolled away, and picks it up again', async ({ page }) => {
+  await page.goto('/')
+  await fishLoaded(page)
+  await expect(hero(page)).toHaveAttribute('data-motion', 'running')
   await page.getByRole('region', { name: 'Questions, answered' }).scrollIntoViewIfNeeded()
-  await expect(hero(page)).toHaveAttribute('data-ambient', 'paused')
+  await expect(hero(page)).toHaveAttribute('data-motion', 'paused')
+  expect(new Set(await loopStates(hero(page)))).toEqual(new Set(['paused']))
   await page.evaluate(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })
   })
-  await expect(hero(page)).toHaveAttribute('data-ambient', 'running')
+  await expect(hero(page)).toHaveAttribute('data-motion', 'running')
 })
 
-test('nothing moves under reduced motion: the hero simply appears', async ({ page }) => {
+test('nothing moves under reduced motion: everything simply appears', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await fishLoaded(page)
-  const stage = hero(page)
-  await expect(stage).toHaveAttribute('data-ambient', 'paused')
-  // Nothing loops, so there is nothing to pause.
-  await expect(stage.getByRole('button', { name: /background motion/ })).toHaveCount(0)
-  expect(await loopStates(page)).toEqual([])
-  // Every entrance is a plain fade: once it ends nothing in the hero carries a transform.
-  await expect
-    .poll(() => stage.evaluate((element) => element.getAnimations({ subtree: true }).filter((animation) => animation.playState === 'running').length))
-    .toBe(0)
-  const transformed = await stage.evaluate((element) =>
-    [...element.querySelectorAll('.hero-float, .hero-enter-fish, .hero-enter-rise, .hero-enter')].filter(
+  await expect(hero(page)).toHaveAttribute('data-motion', 'still')
+  // Nothing loops, so the footer offers nothing to pause.
+  await expect(page.getByRole('contentinfo').getByRole('button', { name: /animations/ })).toHaveCount(0)
+  await page.waitForTimeout(400)
+  expect(await page.evaluate(movingOnPage)).toBe(0)
+  const transformed = await hero(page).evaluate((element) =>
+    [...element.querySelectorAll('.hero-float, .hero-enter-fish, .hero-enter-rise, .hero-enter, .hero-conduit-drift')].filter(
       (node) => getComputedStyle(node).transform !== 'none',
     ).length,
   )
   expect(transformed).toBe(0)
-  await expect(stage.locator('.hero-pulse').first()).toHaveCSS('opacity', '0')
+  await expect(hero(page).locator('.hero-packet').first()).toHaveCSS('opacity', '0')
 })
 
-test('the prism labels its rays as the tagline lights, and holds still under reduced motion', async ({ page }) => {
-  await page.goto('/')
-  const section = page.getByRole('region', { name: 'What PhishAI teaches' })
-  const chips = section.locator('.prism-chip')
-  await expect(chips.first()).toHaveAttribute('data-active', 'false')
-  await section.locator('.prism-stage').scrollIntoViewIfNeeded()
-  await page.mouse.wheel(0, 600)
-  await expect(chips.last()).toHaveAttribute('data-active', 'true')
-  const image = section.locator('[data-art="prism"] img')
-  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBeGreaterThan(0)
-  await expect(section.locator('.prism-stage')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+const trace = (page: Page) => page.getByRole('region', { name: 'What PhishAI teaches' })
 
+/** The hook's vertical offset in the envelope scene, from its computed transform. */
+async function hookOffset(page: Page): Promise<number> {
+  return trace(page)
+    .locator('.trace-hook')
+    .evaluate((element) => {
+      const transform = getComputedStyle(element).transform
+      return transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42
+    })
+}
+
+/** Scrolls so the scene's top is `share` of the way down the viewport. */
+async function scrollScene(page: Page, share: number) {
+  await trace(page)
+    .locator('.trace-scene')
+    .evaluate((element, at) => {
+      const top = element.getBoundingClientRect().top + window.scrollY
+      window.scrollTo({ top: top - window.innerHeight * at, behavior: 'instant' })
+    }, share)
+  await page.waitForTimeout(250)
+}
+
+test('the hook lowers toward the envelope as the page scrolls, and stops in the composed scene', async ({ page }) => {
+  await page.goto('/')
+  await scrollScene(page, 1.05)
+  const before = await hookOffset(page)
+  await scrollScene(page, 0.75)
+  const during = await hookOffset(page)
+  await scrollScene(page, 0.15)
+  const after = await hookOffset(page)
+  // Up out of the scene, then lower, then at rest just above the envelope.
+  expect(before).toBeLessThan(during)
+  expect(during).toBeLessThan(after)
+  expect(after).toBeCloseTo(0, 0)
+  await expect(trace(page).locator('.trace-ring')).toHaveCSS('opacity', '1')
+  const image = trace(page).locator('[data-art="trace-envelope"] img')
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBeGreaterThan(0)
+  await expect(trace(page).locator('.trace-panel')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  await expectNoHorizontalOverflow(page)
+})
+
+test('the envelope scene shows its composed state, still, under reduced motion and when paused', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
-  await expect(page.getByRole('region', { name: 'What PhishAI teaches' }).locator('.prism-chip').first()).toHaveCSS('opacity', '1')
-  await expect(page.locator('.prism-rig')).toHaveCSS('transform', 'none')
+  await scrollScene(page, 1.05)
+  expect(await hookOffset(page)).toBe(0)
+  await expect(trace(page).locator('.trace-ring')).toHaveCSS('opacity', '1')
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  await page.getByRole('contentinfo').getByRole('button', { name: 'Pause animations' }).click()
+  await scrollScene(page, 1.05)
+  expect(await hookOffset(page)).toBe(0)
+  await expect(trace(page)).toHaveAttribute('data-motion', 'still')
+})
+
+test('the prism sends one ray to each red flag, light travels them, and the labels read large', async ({ page }) => {
+  await page.goto('/')
+  const section = page.getByRole('region', { name: 'One message in. Its red flags out.' })
+  const panel = section.locator('.prism-panel')
+  await panel.evaluate((element) => {
+    element.scrollIntoView({ block: 'center', behavior: 'instant' })
+  })
+  const image = section.locator('[data-art="prism"] img')
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBeGreaterThan(0)
+  await expect(panel).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  const flags = section.getByRole('list', { name: 'Its red flags' }).getByRole('listitem')
+  await expect(flags).toHaveCount(4)
+  // Labels at Title 2 (18px), examples never under 16px.
+  for (const flag of await flags.all()) {
+    await expect(flag.locator('.title-2')).toHaveCSS('font-size', '18px')
+    await expect(flag.locator('.body-3')).toHaveCSS('font-size', '16px')
+  }
+  // Each ray ends where its label's mark is.
+  const misses = await panel.evaluate((element) => {
+    const origin = element.getBoundingClientRect()
+    const rays = [...element.querySelectorAll('.prism-ray')]
+    const marks = [...element.querySelectorAll('.prism-flag-mark')]
+    return rays.map((ray, index) => {
+      const path = ray as SVGPathElement
+      const end = path.getPointAtLength(path.getTotalLength())
+      const mark = marks[index]?.getBoundingClientRect()
+      if (!mark) return Infinity
+      const wide = window.matchMedia('(min-width: 1024px)').matches
+      // Side by side the ray meets the mark; stacked it fans out just above the list.
+      return wide ? Math.hypot(end.x - (mark.left - origin.left - 4), end.y - (mark.top - origin.top + mark.height / 2)) : 0
+    })
+  })
+  for (const miss of misses) expect(miss).toBeLessThan(2)
+  // Light is travelling the beam and rays, in a loop.
+  await page.waitForTimeout(500)
+  const loops = await loopStates(section)
+  expect(loops.length).toBeGreaterThan(8)
+  expect(new Set(loops)).toEqual(new Set(['running']))
+  await expectNoHorizontalOverflow(page)
 })
 
 /** Relative luminance (WCAG 2.x) of an sRGB colour. */
@@ -292,13 +448,28 @@ test('the text on the light keeps WCAG AA contrast against what is painted under
   const body = cta.getByText('Start with the demo.', { exact: false })
   expect(await worstContrast(page, body, [await colourOf(body)])).toBeGreaterThanOrEqual(4.5)
 
-  const flags = page.getByRole('list', { name: 'The red flags a scam leaves' })
-  await flags.scrollIntoViewIfNeeded()
-  await page.mouse.wheel(0, 600)
-  const flag = flags.getByText('Suspicious link')
-  await expect(flags.locator('.prism-chip').last()).toHaveAttribute('data-active', 'true')
+  const flag = page.getByRole('list', { name: 'Its red flags' }).getByText('Lookalike domain')
+  await flag.evaluate((element) => {
+    element.scrollIntoView({ block: 'center', behavior: 'instant' })
+  })
   await page.waitForTimeout(400)
   expect(await worstContrast(page, flag, [await colourOf(flag)])).toBeGreaterThanOrEqual(4.5)
+
+  // The lit cards and the steps on the conic sweep.
+  const card = page.getByRole('region', { name: 'Training that shows its work' }).getByText('Scams arrive by email', { exact: false })
+  await card.evaluate((element) => {
+    element.scrollIntoView({ block: 'center', behavior: 'instant' })
+  })
+  await page.waitForTimeout(900)
+  expect(await worstContrast(page, card, [await colourOf(card)])).toBeGreaterThanOrEqual(4.5)
+  const step = page.getByRole('region', { name: 'How it works' }).getByText('Decide whether it is phishing', { exact: false })
+  await step.evaluate((element) => {
+    element.scrollIntoView({ block: 'center', behavior: 'instant' })
+  })
+  await page.waitForTimeout(900)
+  expect(await worstContrast(page, step, [await colourOf(step)])).toBeGreaterThanOrEqual(4.5)
+  const stepsHeading = page.getByRole('heading', { name: 'How it works' })
+  expect(await worstContrast(page, stepsHeading, [await colourOf(stepsHeading)])).toBeGreaterThanOrEqual(3)
 })
 
 test('the page stays accessible with the luminous moments rendered', async ({ page }) => {
