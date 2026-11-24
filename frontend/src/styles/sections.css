@@ -338,6 +338,9 @@
      * Phones: it shares the column with the steps, spanning the first two rows and
      * reaching across the gap to the third number's centre, however tall the steps are.
      */
+    .step {
+      grid-column: 1;
+    }
     .step:nth-child(2) {
       grid-row: 1;
     }
@@ -374,10 +377,15 @@
      */
     @media (min-width: 768px) {
       .step:nth-child(n) {
+        grid-column: auto;
         grid-row: 1 / span 4;
       }
       .steps-line {
+        /* Out of the grid again, so it is placed against the whole track, not a grid area. */
         position: absolute;
+        grid-column: auto;
+        grid-row: auto;
+        justify-self: auto;
         left: calc(var(--spacing) * 6);
         right: calc((100% - var(--spacing) * 16) / 3 - var(--spacing) * 6);
         top: calc(var(--spacing) * 6 - 1px);

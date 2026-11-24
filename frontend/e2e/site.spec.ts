@@ -121,14 +121,29 @@ test('the How it works line joins the first and last numbers, and no preview cut
       const last = numbers.at(-1)
       if (!line || !first || !last) throw new Error('no line or numbers')
       const across = line.width > line.height
+      // And it passes through every number's centre on the other axis.
+      const offAxis = Math.max(
+        ...numbers.map((number) =>
+          across ? Math.abs(line.top + line.height / 2 - (number.top + number.height / 2)) : Math.abs(line.left + line.width / 2 - (number.left + number.width / 2)),
+        ),
+      )
       return across
-        ? { start: line.left - (first.left + first.width / 2), end: line.right - (last.left + last.width / 2) }
-        : { start: line.top - (first.top + first.height / 2), end: line.bottom - (last.top + last.height / 2) }
+        ? { start: line.left - (first.left + first.width / 2), end: line.right - (last.left + last.width / 2), offAxis }
+        : { start: line.top - (first.top + first.height / 2), end: line.bottom - (last.top + last.height / 2), offAxis }
     })
+    expect(ends.offAxis, `through the numbers at ${String(width)}`).toBeLessThanOrEqual(2)
     expect(Math.abs(ends.start), `start at ${String(width)}`).toBeLessThanOrEqual(2)
     expect(Math.abs(ends.end), `end at ${String(width)}`).toBeLessThanOrEqual(2)
-    const mark = section.locator('.step-preview mark').first()
-    const holder = mark.locator('xpath=..')
-    expect(await holder.evaluate((node) => node.scrollWidth <= node.clientWidth + 1 && getComputedStyle(node).textOverflow !== 'ellipsis'), `flag at ${String(width)}`).toBe(true)
+    // The quoted red flag wraps rather than being cut: no ellipsis, and every line of it inside its box.
+    const shown = await section.locator('.step-preview mark').first().evaluate((mark) => {
+      const holder = mark.parentElement
+      if (!holder) return 'no holder'
+      const style = getComputedStyle(holder)
+      if (style.textOverflow === 'ellipsis' || style.whiteSpace === 'nowrap') return `cut: ${style.textOverflow} ${style.whiteSpace}`
+      const box = holder.getBoundingClientRect()
+      const outside = [...mark.getClientRects()].filter((line) => line.left < box.left - 4 || line.right > box.right + 4)
+      return outside.length === 0 ? 'whole' : `${String(outside.length)} lines outside ${JSON.stringify(box)}`
+    })
+    expect(shown, `flag at ${String(width)}`).toBe('whole')
   }
 })
