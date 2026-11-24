@@ -107,6 +107,18 @@ def test_the_account_and_app_level_resources_exist_once_in_their_owner() -> None
     assert re.search(r"count = local\.env\.manageHostingApp \? 1 : 0", STACK_TF["hosting.tf"])
 
 
+def test_no_environment_shares_bootstrap_s_state_prefix() -> None:
+    # An environment's roles read and write <project>/<environment>/*, and
+    # bootstrap's state is <project>/bootstrap/terraform.tfstate: an
+    # environment named bootstrap would own bootstrap's state.
+    backend = (INFRA / "bootstrap" / "backend" / "bootstrap.s3.tfbackend").read_text()
+    (key,) = re.findall(r'(?m)^key\s*=\s*"([^"]+)"$', backend)
+    for name in ENVIRONMENTS:
+        assert not key.startswith(f"phishai/{name}/"), name
+    names_module = (INFRA / "modules" / "names" / "variables.tf").read_text()
+    assert 'var.environment != "bootstrap"' in names_module
+
+
 def _variable_default(text: str, name: str) -> str:
     block = text.split(f'variable "{name}" {{')[1].split("\n}\n")[0]
     (default,) = re.findall(r'(?m)^  default\s*=\s*"([^"]+)"$', block)

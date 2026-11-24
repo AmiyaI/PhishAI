@@ -11,6 +11,14 @@ variable "environment" {
     condition     = contains(keys(jsondecode(file("${path.module}/../../environments.json")).environments), var.environment)
     error_message = "environment must be one of the environments in infra/environments.json."
   }
+
+  # The state prefix is <project>/<environment>/ and bootstrap's own state is
+  # <project>/bootstrap/terraform.tfstate, so an environment of that name
+  # would get read and write access to bootstrap's state.
+  validation {
+    condition     = var.environment != "bootstrap"
+    error_message = "bootstrap is reserved: its state prefix is infra/bootstrap's own state."
+  }
 }
 
 variable "region" {

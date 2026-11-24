@@ -16,8 +16,10 @@ from [`api/openapi.yaml`](../api/openapi.yaml).
 | `infra/backend/<env>.s3.tfbackend` | Each environment's state key in the shared state bucket (the bucket is passed at init). |
 | `infra/modules/names/` | Every resource name and ARN of an environment, computed once and used by both the stack and bootstrap. |
 | `infra/hosting/render-custom-http.sh` | Renders `customHttp.yml` for the branch Amplify is building. |
-| `infra/bootstrap/` | Run by the owner: the state bucket, the GitHub OIDC provider and the account budget (once), and for each environment its deploy roles and function permissions boundary. |
+| `infra/bootstrap/` | Run by the owner: the state bucket, the GitHub OIDC provider and the account budget (once), and for each provisioned environment (`dev` until prod's cutover) its deploy roles, function permissions boundary and API access log delivery policy. |
 | `infra/runbooks/dev-first-deploy.yml` | The first deploy of dev as a machine readable checklist (the same steps as [First deploy of dev](#first-deploy-of-dev)). |
+| `infra/runbooks/prod-snapshot.sh` | Records what the production site depends on (app and `main` settings without credentials, domain association, last job, apex and `www` status, headers and content hash) so the runbook can diff it against a baseline. |
+| `infra/bootstrap/scripts/merge-stack-resources.sh` | Merges one environment's `apply_role_scope` into bootstrap's local `stack_resources` file, keeping every other environment's. |
 | `infra/tests/`, `infra/bootstrap/tests/` | `terraform test` suites against a mocked provider. No AWS access needed. |
 
 Versions: Terraform `~> 1.17`, AWS provider `~> 6.73` (exact version in the
@@ -61,7 +63,9 @@ exists once per account or per app has exactly one owner:
 | Monthly budget (`phishai-monthly`) | account | `infra/bootstrap` (one, account wide) | owner; no deploy role can read or change it |
 | Bedrock model invocation logging | account setting, not managed | checked by every plan and apply job of every environment; must stay off | owner |
 | Route 53 zone `<domain>` | existing, looked up | nobody (data source in each root) | each apply role only its own API host's records |
-| Deploy roles, read and deny policies, function boundary | per environment | `infra/bootstrap` (`for_each` over `environments.json`) | owner |
+| Deploy roles, read and deny policies, function boundary | per provisioned environment | `infra/bootstrap` (`for_each` over the bootstrap variable `environments`: `dev` until prod's cutover) | owner |
+| CloudWatch Logs resource policy letting the log delivery service write the API access logs | account (one per environment) | `infra/bootstrap` (`aws_cloudwatch_log_resource_policy.api_access_log_delivery`) | owner; every apply role is denied `logs:PutResourcePolicy` and `DeleteResourcePolicy` |
+| Branch protection of `dev` and `main`, GitHub environments, repository variables and secrets, the OIDC subject template | repository | not managed by Terraform | owner, by the runbook's `gh api` steps ([First deploy of dev](#first-deploy-of-dev)) |
 | Amplify app: name, repository, rewrite rule, app wide basic auth, automatic branch creation, app variables (none) | app | the prod stack (`aws_amplify_app.site`, `manageHostingApp`) | prod's apply role, behind the production approval |
 | Amplify app's saved build spec (console) | app | not managed | the legacy `main` uses it until cutover; any commit with `amplify.yml` overrides it |
 | Branch `main`: build environment, released commit, build on push | branch | the prod stack | prod's apply role |
@@ -96,8 +100,14 @@ The dev site is a public URL, so its branch has Amplify basic auth
 `false`). The user name is `site_basic_auth_username` (`preview`); the
 password comes from `TF_VAR_site_basic_auth_password` (the deploy reads the
 `SITE_BASIC_AUTH_PASSWORD_DEV` repository secret; at least 16 characters, a
-plan with basic auth on and no password fails) and is never committed. It is
-kept in dev's state, which only the owner and dev's deploy roles can read. A
+plan with basic auth on and no password fails) and is never committed or
+printed: the runbook generates it into `~/.config/phishai/dev-preview-password`
+(mode 600) and hands it to `gh` through stdin. It is kept in dev's state,
+which only the owner and dev's deploy roles can read. It is a repository
+secret, not an environment secret, because the plan job (which runs in no
+GitHub environment) must see the same value as the apply; `deploy.yml`
+passes it to dev's jobs only, but any workflow a collaborator with write
+access runs on any branch could read it. It guards only the preview. A
 phone asks for it once. The branch also builds with
 `PHISHAI_ROBOTS_TAG=noindex, nofollow`, served as `X-Robots-Tag`, and with
 `VITE_ENVIRONMENT=dev`, which the site can use to show a preview badge (the
@@ -112,6 +122,40 @@ per second); paid calls are capped by dev's global daily quotas (15 model
 calls, 3 syntheses), which are the ceiling on dev's spend; the function has
 40 reserved slots; the guardrail and the four alarms are the same. CORS
 allows only dev's site origins and `http://localhost:5173`.
+
+### Who can deploy dev
+
+The repository has more than one collaborator with write access, and a
+merge to `dev` deploys dev with no reviewer (`development` has none). So
+what a merge can do is bounded by AWS, not by people, and the GitHub
+settings the runbook creates guard the path to it:
+
+| Protection | What it guards |
+|---|---|
+| Branch protection on `dev` and `main` (step `branch-protection`): pull request required, the `ci-ok` check required (bound to GitHub Actions, so a status posted through the API cannot stand in for it), for administrators too, no force push, no deletion | Nothing reaches the branch the roles trust without CI, so the workflow guards in CI (no reusable workflow call where a token can be requested, the deploy workflow's environment selection) are binding, and the reviewed history cannot be rewritten. No approving review is required: there is one owner, who merges their own pull requests; a second collaborator's pull request is merged by the owner. |
+| GitHub environment `development`, deployable from `dev` only (step `github-environment-development`), created before any role exists | A job on another branch cannot run in `development`, so it cannot get the subject the dev apply role trusts; GitHub cannot create the environment later on first use without the rule. |
+| The trust policies: `deploy.yml` as committed on `dev`, by repository id (and `development` for the apply role) | No other workflow, branch, fork, tag or repository can assume a dev role. |
+| prod does not exist in bootstrap until its cutover (bootstrap variable `environments`) | Nothing can deploy prod, whatever a workflow names. |
+
+After the first deploy, a merged change to `dev` can, through dev's roles:
+create, change and delete only `phishai-dev-*` resources by exact name and,
+by id, dev's own user pool, guardrail, HTTP API, API domain and
+certificate; change only the `api-dev.<domain>` records; update and build
+only the Amplify branch `dev`; give the function role any policy, but
+always inside dev's boundary, which allows exactly dev's table, the `audio/`
+prefix of dev's bucket, dev's log streams, this account's guardrails, Polly
+and `InvokeModel` on the configured model's inference profile and its two
+foundation model ARNs only; read dev's state (which holds the preview
+password and the alert email) and dev's function. It cannot: touch the
+Amplify app's settings, `main`, the `<domain>` association or any
+`phishai-prod-*` or legacy resource; read any other data (S3 objects outside
+dev's state, table items, secrets, parameters, log events, other functions'
+code: denied); change any IAM policy other than dev's function role's inline
+one, or any boundary; put or delete any CloudWatch Logs resource policy;
+invoke any other model; change the budget, the state bucket or the OIDC
+provider. Its spend is bounded by dev's quotas and reserved concurrency,
+which a merged change could raise in `dev.tfvars`; the boundary keeps it to
+the configured model.
 
 ## How it fits together
 
@@ -160,7 +204,12 @@ allows only dev's site origins and `http://localhost:5173`.
   three-statement shape from the
   [Bedrock docs](https://docs.aws.amazon.com/bedrock/latest/userguide/global-cross-region-inference.html)),
   and Polly. It also carries its environment's permissions boundary, created
-  by bootstrap.
+  by bootstrap, which admits exactly the same model ARNs (computed once in
+  `modules/names`, `arns.model_invoke`, from `model_id`; bootstrap's
+  `model_id` must equal the stack's, `.github/scripts/test_environments.py`):
+  a push that rewrote the function role's inline policy still could not
+  invoke another model. Changing the model is therefore an owner action:
+  both defaults in one change, then a bootstrap apply before the deploy.
 - **Deploy roles.** GitHub Actions assumes a role through OIDC; there are no
   stored AWS keys. Each environment has its own plan and apply role. All of
   them trust only `.github/workflows/deploy.yml` of this repository, matched
@@ -169,11 +218,30 @@ allows only dev's site origins and `http://localhost:5173`.
   committed on **that environment's branch**: prod's roles trust
   `deploy.yml@refs/heads/main`, dev's `deploy.yml@refs/heads/dev`, so a
   workflow edited on `dev` can never assume a prod role. The workflow is
-  matched on the `workflow_ref` claim, which GitHub defines for every job as
-  ["The ref path to the workflow"](https://docs.github.com/en/actions/reference/security/oidc);
-  `job_workflow_ref` is documented only for jobs that call a reusable
-  workflow, which `deploy.yml` does not (one workflow serves both
-  environments, see [Deploy](#deploy)). The plan roles are read-only and
+  matched on the `workflow_ref` claim,
+  ["The ref path to the workflow"](https://docs.github.com/en/actions/reference/security/oidc).
+  **Reusable workflows.** A job that calls a reusable workflow gets a token
+  with ["the standard claims that contain information about the calling workflow"](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-with-reusable-workflows)
+  plus `job_workflow_ref` for the called one, so a reusable workflow from
+  anywhere, called from `deploy.yml` with `id-token: write`, would get a
+  token these roles accept. Requiring `job_workflow_ref` would close that in
+  IAM, but GitHub documents the claim only ["for jobs using a reusable
+  workflow"](https://docs.github.com/en/actions/reference/security/oidc) and
+  says nothing of it for ordinary jobs, so requiring it could reject every
+  deploy. The gap is closed structurally instead, and that guard is load
+  bearing: `.github/scripts/check_workflows.py` fails CI on any
+  `jobs.<id>.uses` in `deploy.yml` or in any workflow that can request a
+  token, and branch protection makes the `ci-ok` check required on the
+  branches the roles trust ([Who can deploy dev](#who-can-deploy-dev)).
+  Step `oidc-claims` of the first deploy prints the real claims of an
+  ordinary job (never the token), including whether `job_workflow_ref` is
+  present, so the trust is checked against what GitHub actually issues.
+  **Subject format.** The template sets `use_immutable_subject` to `false`:
+  GitHub's immutable subjects (`repo:OWNER@OWNER-ID/REPO@REPO-ID:...`) are
+  opt-in for repositories created before 15 July 2026, and opting in (or a
+  rename or transfer that moves the repository to them) changes every
+  subject, so every role then fails closed until the trust is updated. The
+  plan roles are read-only and
   trust the branch ref. The apply roles additionally require their GitHub
   environment (`production` for prod, `development` for dev). Each apply
   role can write only resources with its environment's exact names
@@ -223,10 +291,31 @@ allows only dev's site origins and `http://localhost:5173`.
   AccessDenied. Before an environment's `stack_resources` entry is set its
   roles cannot read the pinned resources either, so its deploy fails closed
   until bootstrap is re-applied. `tests/bootstrap.tftest.hcl` checks that no
-  role names another environment's resources or the legacy ones. Residual:
-  the apply roles hold `logs:PutResourcePolicy`, which HTTP API access
-  logging requires and which IAM cannot scope to a resource or a condition,
-  so it is account-wide.
+  role names another environment's resources or the legacy ones.
+  **Nothing account wide.** No role holds a write that IAM cannot scope to a
+  resource, except three permission-only log delivery actions (below);
+  `no_deploy_role_holds_an_unscopable_write` in `tests/bootstrap.tftest.hcl`
+  pins the allowlist. HTTP API access logging needs the log group to have a
+  CloudWatch Logs resource policy for `delivery.logs.amazonaws.com`, which
+  AWS creates at the first stage update when the caller holds
+  `logs:PutResourcePolicy`
+  ([Logs sent to CloudWatch Logs](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/AWS-logs-infrastructure-CWL.html)).
+  That action cannot be scoped and a resource policy is account wide (one
+  role could replace another project's), so bootstrap creates the policy per
+  environment, in the documented shape and naming only that environment's
+  access log group, and every apply role is denied `PutResourcePolicy` and
+  `DeleteResourcePolicy`. AWS still requires `logs:CreateLogDelivery` ("you
+  only need the `logs:CreateLogDelivery` permission" once the policy
+  exists) and lists Get, Update, Delete and List log delivery and
+  `DescribeResourcePolicies` for HTTP API logging
+  ([HTTP API logging](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-logging.html)).
+  The apply roles keep those: the log delivery ones are permission-only, "not
+  directly invocable through any API operation"
+  ([Service Authorization Reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazoncloudwatchlogs.html)),
+  so a role exercises them only through API Gateway on its own API's stage.
+  Residual: such a stage could be pointed at another log group whose
+  resource policy admits the delivery service (the account has none today),
+  which would write this API's access logs there.
 - **Invocation logging guard.** Pasted analyzer content must never be logged,
   so every plan and apply job refuses to run while Bedrock model invocation
   logging is configured in the region.
@@ -341,9 +430,12 @@ prod's values; `environments/dev.tfvars` lowers them for dev.
 
 Bootstrap takes `github_repository` (`owner/name`), `github_repository_id`
 (its numeric id), `amplify_app_id` and `alert_email` (the budget's), all
-required, and optionally `stack_resources` (a map from environment name to
-that environment's `apply_role_scope` output; an environment without an
-entry has not been applied yet), `monthly_budget_usd` (`10`),
+required, and optionally `environments` (the environments it provisions,
+`["dev"]` until prod's cutover), `stack_resources` (a map from a
+provisioned environment to that environment's `apply_role_scope` output; an
+environment without an entry has not been applied yet), `model_id` (the
+model the function boundary admits; must equal the stack's `model_id`),
+`monthly_budget_usd` (`10`),
 `github_deploy_workflow` (`.github/workflows/deploy.yml`), `project`,
 `region` and `domain_name`. Each environment's branches and GitHub
 environment come from `environments.json`.
@@ -351,45 +443,53 @@ environment come from `environments.json`.
 ## Bootstrap (once, by the owner)
 
 Run with administrator credentials for the account. Bootstrap's own state
-starts local because the bucket it stores state in does not exist yet. These
-are steps 4 to 9 of [First deploy of dev](#first-deploy-of-dev), which has
-them as commands; in short:
+starts local because the bucket it stores state in does not exist yet. The
+steps of [First deploy of dev](#first-deploy-of-dev) have them as commands,
+in this order; in short:
 
-1. `terraform apply` in `infra/bootstrap` with a local backend
+1. **Before any role exists:** branch protection on `dev` and `main` and the
+   `development` environment (`dev` only), see
+   [Who can deploy dev](#who-can-deploy-dev).
+2. `terraform apply` in `infra/bootstrap` with a local backend
    (`backend_override.tf`, git-ignored), then `terraform init -migrate-state`
-   into the bucket it created (`backend/bootstrap.s3.tfbackend`).
-2. Set the repository's OIDC subject claim template from the output
-   `github_oidc_subject_claim_keys`. This changes the `sub` claim of every
-   workflow in the repository; only `deploy.yml` uses OIDC.
-3. **Variables:** from the output `github_repository_variables`:
-   `TF_STATE_BUCKET`, `AMPLIFY_APP_ID`, and per environment
-   `AWS_PLAN_ROLE_ARN_<ENV>` and `AWS_APPLY_ROLE_ARN_<ENV>`, an environment's
-   only when it is meant to deploy. A missing role variable stops the deploy
-   at its first job, so leaving prod's unset keeps every push to `main` from
-   deploying prod until its cutover. Set prod's only after the `production`
-   environment exists with its rules: GitHub creates an environment named by
-   a job on first use, without reviewers.
+   into the bucket it created (`backend/bootstrap.s3.tfbackend`). Bootstrap
+   provisions only the environments in its variable `environments`
+   (default `["dev"]`): until prod's cutover no prod role, policy or
+   boundary exists.
+3. Set the repository's OIDC subject claim template from the output
+   `github_oidc_subject_claim_keys`, with `use_immutable_subject` false.
+   This changes the `sub` claim of every workflow in the repository; only
+   `deploy.yml` and `oidc-claims.yml` (which no role trusts) request a
+   token. Then compare real claims with the trust (step `oidc-claims`).
 4. **Secrets:** `ALERT_EMAIL`, and `SITE_BASIC_AUTH_PASSWORD_DEV` (dev's
-   preview password).
-5. **Environments:** `development` with *Deployment branches* `dev` only;
-   `production` with `main` only and required reviewers (before prod's first
-   apply). The trust policies already require `deploy.yml` on the
-   environment's branch; these rules are a second, independent layer.
-6. **Branch protection** on `dev` and `main`: require the `ci-ok` check.
+   preview password), through stdin. Secrets alone arm nothing.
+5. The owner's first apply of the environment, then bootstrap re-applied
+   to pin its apply role (below).
+6. **Variables, last:** from the output `github_repository_variables`:
+   `TF_STATE_BUCKET`, `AMPLIFY_APP_ID`, and per environment
+   `AWS_PLAN_ROLE_ARN_<ENV>` and `AWS_APPLY_ROLE_ARN_<ENV>`. These arm the
+   deploy: a missing role variable stops it at its first job, so before them
+   no push can run a plan or an apply, let alone an unpinned one.
+
+The trust policies already require `deploy.yml` on the environment's branch;
+the environments' branch rules are a second, independent layer.
 
 After each environment's first apply, bootstrap is re-applied with that
 environment's `apply_role_scope` added to `stack_resources` (step
-`bootstrap-pin-dev`). Keep every applied environment's entry: the local,
-git-ignored `infra/bootstrap/stack-resources.auto.tfvars.json` holds them,
-and each can be read again with `terraform output -json apply_role_scope`
+`bootstrap-pin-dev`), by
+`infra/bootstrap/scripts/merge-stack-resources.sh <environment>`, which
+merges that entry into the local, git-ignored
+`infra/bootstrap/stack-resources.auto.tfvars.json` and keeps every other
+environment's (overwriting the file would drop prod's pinned permissions).
+Each entry can be read again with `terraform output -json apply_role_scope`
 in that environment's state.
 
 In the AWS account, make sure the Anthropic model is enabled for Bedrock in
 the region and that model invocation logging is **off**:
 
 ```sh
-aws bedrock get-model-invocation-logging-configuration --region us-east-1
-# Must print {} (no loggingConfig). The deploy fails otherwise.
+aws bedrock get-model-invocation-logging-configuration --region us-east-1 --query loggingConfig --output json
+# Must print null (no loggingConfig). The deploy fails otherwise.
 ```
 
 ## First deploy of dev
@@ -401,9 +501,28 @@ deploy changes nothing the production site (branch `main`, `<domain>` and
 settings or `main` (`tests/environments.tftest.hcl`). The steps below are the
 same, in the same order, as the machine readable checklist
 [`runbooks/dev-first-deploy.yml`](runbooks/dev-first-deploy.yml)
-(`.github/scripts/test_environments.py` keeps the two equal). Run them in one
-shell from the repository root of a checkout of `origin/dev`, with
-administrator credentials and a `gh` login that administers the repository.
+(`.github/scripts/test_environments.py` keeps the two equal, and
+`test_runbook.py` checks that every step starts at the repository root and
+never leaves it, that every directory and file it names exists, the order
+below and that no step prints a secret). Run them in one bash shell from the
+repository root of a checkout of `origin/dev`, with administrator
+credentials and a `gh` login that administers the repository. Every step
+can be run again: a re-run finds what the first run made (bootstrap's state
+in the bucket, the branch rule, the password file, the pin) and changes
+nothing; `first-dev-build` and `oidc-claims` then start another harmless
+run and `verify-tokens` another short lived test user.
+
+The order is what keeps the account safe while it is half set up: the
+branches and the `development` environment are protected before any role
+exists, bootstrap creates no prod role, the real token claims are compared
+with the trust before anything relies on it, and the repository variables
+that arm the deploy are set only after the owner's first apply and the pin,
+so no push can run an apply with half its permissions. Production is
+snapshotted first (`infra/runbooks/prod-snapshot.sh`: the app's full
+settings without credentials, `main`, the domain association, `main`'s last
+job, and for the apex and `www` the status, headers and a hash of the home
+page) and compared after the first apply, right after the first build (the
+step that could change it) and at the end.
 
 1. `prerequisites` Tools, credentials and the commit to deploy. Expect: An administrator ARN, one app id in APP_ID, HEAD at origin/dev, PHISHAI_REPO the repository root.
 
@@ -692,20 +811,53 @@ prod's first apply adopts the live app and `main` (import blocks), so it is
 the production cutover: it sets `main`'s build environment, turns off its
 build on push and replaces the app's rewrite rule with the single page app
 rule. `main` must already hold the monorepo layout with `amplify.yml` (a
-promotion of `dev`). Then, as for dev, with owner credentials: create the
-`production` GitHub environment (`main` only, required reviewers) before
-anything else, then set `AWS_PLAN_ROLE_ARN_PROD` and `AWS_APPLY_ROLE_ARN_PROD`
-(until both are set a push to `main` stops at the deploy's first job), build
-the Lambda zip,
-`terraform init -reconfigure -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"`,
-`terraform plan -var-file=environments/prod.tfvars -out=prod.tfplan`
-(check it shows the app and `main` as imports with in place updates and no
-replacement), `terraform apply prod.tfplan`, add its `apply_role_scope` under
-`prod` in `stack-resources.auto.tfvars.json`, re-apply bootstrap, then start
-`main`'s build. Until bootstrap is re-applied, a prod deploy from GitHub fails
-closed with AccessDenied. Replacing any pinned resource later (for example a
-new certificate after a domain change) is again an owner apply followed by a
-bootstrap re-apply.
+promotion of `dev`).
+
+Until the cutover, prod has no deploy role at all (bootstrap's
+`environments` is `["dev"]`), so nothing can deploy it. Two things follow
+from protecting `main` before then: a legacy fix to `main` from a branch
+without `ci.yml` cannot get the required `ci-ok` check, and once `dev` is
+promoted to `main` every automatic build of `main` fails at the release
+guard (`PHISHAI_RELEASE_COMMIT` is unset on `main` until prod's first
+apply). Both fail closed: phishai.co keeps serving its last deploy. So
+promote only when the cutover follows, and ship no legacy hotfix in between.
+
+The cutover, with owner credentials, in this order:
+
+1. Create the `production` GitHub environment, deployable from `main`
+   only, with required reviewers, **before** prod has any role (GitHub
+   creates a missing environment on first use, without rules):
+
+   ```sh
+   gh api -X PUT "repos/$REPO/environments/production" --input - <<JSON
+   {"reviewers": [{"type": "User", "id": $(gh api user --jq .id)}], "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+   JSON
+   gh api "repos/$REPO/environments/production/deployment-branch-policies" --jq '.branch_policies[] | select(.type == "branch" and .name == "main") | .name' | grep -qx main \
+     || gh api -X POST "repos/$REPO/environments/production/deployment-branch-policies" -f name=main -f type=branch
+   gh api "repos/$REPO/environments/production" --jq '{reviewers: [.protection_rules[] | select(.type == "required_reviewers") | .reviewers[].reviewer.login], branches: .deployment_branch_policy}'
+   ```
+
+2. Add prod to bootstrap in a reviewed change (`environments` default
+   `["dev", "prod"]`), then apply bootstrap: prod's roles, read policy,
+   boundary and access log delivery policy appear, and nothing of dev
+   changes.
+3. Build the Lambda zip,
+   `terraform -chdir=infra init -reconfigure -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"`,
+   `terraform -chdir=infra plan -var-file=environments/prod.tfvars -out=prod.tfplan`
+   (check it shows the app and `main` as imports with in place updates and
+   no replacement), `terraform -chdir=infra apply prod.tfplan`.
+4. Pin prod: `terraform -chdir=infra output -json apply_role_scope | infra/bootstrap/scripts/merge-stack-resources.sh prod`
+   (dev's entry is kept), then apply bootstrap.
+5. Only now set `AWS_PLAN_ROLE_ARN_PROD` and `AWS_APPLY_ROLE_ARN_PROD` from
+   `github_repository_variables`; until both are set a push to `main` stops
+   at the deploy's first job.
+6. Start `main`'s build through the deploy (it waits for the production
+   approval).
+
+Until bootstrap is re-applied with prod's pin, a prod deploy from GitHub
+fails closed with AccessDenied. Replacing any pinned resource later (for
+example a new certificate after a domain change) is again an owner apply
+followed by a pin and a bootstrap re-apply.
 
 ## Deploy
 
@@ -887,15 +1039,15 @@ from the runbook):
 
 | | Assumption | Verified by |
 |---|---|---|
-| A1 | Amplify decides between `amplify.yml` and the saved spec per build, from the commit being built (the docs say "in your repository"). | `first-dev-build` succeeds with the pnpm monorepo build; `verify-prod-unchanged` shows no new `main` job. |
-| A2 | A branch level `AMPLIFY_MONOREPO_APP_ROOT` is honoured for that branch and is invisible to other branches. | `first-dev-build`; `verify-prod-unchanged` (main's variables stay `{}`). |
+| A1 | Amplify decides between `amplify.yml` and the saved spec per build, from the commit being built (the docs say "in your repository"). | `first-dev-build` succeeds with the pnpm monorepo build; `verify-prod-after-first-build` shows no new `main` job. |
+| A2 | A branch level `AMPLIFY_MONOREPO_APP_ROOT` is honoured for that branch and is invisible to other branches. | `first-dev-build`; `verify-prod-after-first-build` (main's variables stay `{}`). |
 | A3 | Amplify reads `customHttp.yml` after the build's commands, so the rendered file is the one deployed. | `verify-headers`: `connect-src` names `api-dev.<domain>` and `X-Robots-Tag` is `noindex, nofollow`. If it shows production's values instead, the dev site fails closed (its API calls are blocked by the policy) and nothing is opened; the fix is a frontend change (both API origins in `connect-src`, plus a `<meta name="robots">` from `VITE_ENVIRONMENT`), not an app level setting. |
-| A4 | Headers apply to the deployment of the branch that was built, never to other branches (the docs say to "redeploy any branch that you want the new custom headers to be applied to"). | `verify-prod-unchanged`: `<domain>` and `www` still serve no `Content-Security-Policy` and no `X-Robots-Tag`. |
+| A4 | Headers apply to the deployment of the branch that was built, never to other branches (the docs say to "redeploy any branch that you want the new custom headers to be applied to"). | `verify-prod-after-first-build`, right after the first build: `<domain>` and `www` still serve no `Content-Security-Policy` and no `X-Robots-Tag`, with the same status and home page hash, and the app's `customHeaders` are unchanged. Otherwise [Rollback](#rollback) at once. |
 | A5 | The live `404-200` rule serves an existing file as itself and any missing path as `index.html` with 200 (the examples page shows the rule types but its definition page could not be read). | `verify-audio` (`audio/mpeg`) and `verify-deep-link` (`200 text/html`). |
 | A6 | Every branch is served at `https://<branch>.<app id>.amplifyapp.com` (the app's default domain is `<app id>.amplifyapp.com`, read live). | `verify-site`. |
 | A7 | Creating a branch with build on push off starts no build, and a `RELEASE` job of `dev` builds `dev`'s head. | `first-dev-build`; `aws amplify list-jobs --branch-name dev` shows only the deploy's job. |
 | A8 | Branch basic auth (`base64(user:password)`) protects every path of the branch, including `.mp3` files, while app basic auth stays off. | `verify-site` (401 without credentials) and `verify-audio`. |
-| A9 | Adding the `dev` prefix to the `<domain>` association keeps apex and `www` serving; whether Amplify re-issues its managed certificate for it is not documented. | Optional step `dev-subdomain`, with a backup and a rollback. |
+| A9 | Adding the `dev` prefix to the `<domain>` association keeps apex and `www` serving; whether Amplify re-issues its managed certificate for it is not documented. | Optional step `dev-subdomain`, with a backup, a check of the apex's and `www`'s status and `verified`, and a rollback. |
 
 ### The dev subdomain
 
@@ -905,14 +1057,25 @@ guaranteed address of dev is its Amplify branch URL; this adds
 domain association, which production uses, so it is an owner action with a
 backup and a rollback:
 
+The apex reports `verified: false` today while `www` is verified, and
+whether the update re-verifies or re-issues the managed certificate is not
+documented (A9), so the status and `verified` of both are recorded before
+and checked after, and any move of the apex away from `AVAILABLE` or of a
+`verified` value means roll back at once:
+
 ```sh
-aws amplify get-domain-association --app-id "$APP_ID" --domain-name phishai.co > ~/phishai-baseline/domain-full.json
+cd "$PHISHAI_REPO"
+aws amplify get-domain-association --app-id "$APP_ID" --domain-name phishai.co --output json > ~/phishai-baseline/domain-full.json
 jq '.domainAssociation.subDomains | map(.subDomainSetting)' ~/phishai-baseline/domain-full.json
 # Expect exactly [{"branchName":"main"},{"prefix":"www","branchName":"main"}] (the apex has no prefix).
+jq -S '.domainAssociation | {status: .domainStatus, verified: [.subDomains[] | {prefix: (.subDomainSetting.prefix // ""), verified}]}' ~/phishai-baseline/domain-full.json > ~/phishai-baseline/domain-verified.json
 # The update replaces the whole list, so it repeats both existing entries unchanged:
 aws amplify update-domain-association --app-id "$APP_ID" --domain-name phishai.co \
   --sub-domain-settings '[{"prefix":"","branchName":"main"},{"prefix":"www","branchName":"main"},{"prefix":"dev","branchName":"dev"}]'
-aws amplify get-domain-association --app-id "$APP_ID" --domain-name phishai.co --query 'domainAssociation.{status:domainStatus,sub:subDomains[].{s:subDomainSetting,v:verified}}'
+# Wait for the association to settle (status AVAILABLE), then compare the apex and www with the record:
+aws amplify get-domain-association --app-id "$APP_ID" --domain-name phishai.co --output json \
+  | jq -S '.domainAssociation | {status: .domainStatus, verified: [.subDomains[] | select((.subDomainSetting.prefix // "") != "dev") | {prefix: (.subDomainSetting.prefix // ""), verified}]}' \
+  | diff ~/phishai-baseline/domain-verified.json - && echo "apex and www unchanged" || echo "DOMAIN CHANGED: roll back now"
 curl -sS -o /dev/null -w '%{http_code}\n' https://phishai.co/ https://www.phishai.co/ https://dev.phishai.co/
 # Expect 200, 200, 401 (basic auth). Amplify creates the dev record in the zone itself.
 # Rollback: the same update with only the first two entries.
@@ -923,10 +1086,37 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://phishai.co/ https://www.phisha
 dev can be removed without touching production: in `infra`, with dev's
 backend, set `prevent_destroy = false` on the branch and the deletion
 protections (see [Destroy](#destroy)) on a branch and
-`terraform destroy -var-file=environments/dev.tfvars`. If a dev build ever
-changed production's headers (A4), delete the dev branch
-(`aws amplify delete-branch --app-id "$APP_ID" --branch-name dev`) and
-redeploy `main` from the console (Redeploy this version).
+`terraform destroy -var-file=environments/dev.tfvars`.
+
+If a production check ever differs (`dev-first-apply`,
+`verify-prod-after-first-build` or `verify-prod-unchanged` prints
+PRODUCTION CHANGED), restore production first, from the baseline taken
+before anything changed, then find out why:
+
+```sh
+cd "$PHISHAI_REPO"
+# 1. Stop dev's builds reaching anything: delete the dev branch (its
+#    resources stay; the stack recreates nothing until the owner applies).
+aws amplify delete-branch --app-id "$APP_ID" --branch-name dev
+# 2. Reset the app level custom headers to the baseline (the live baseline is "").
+aws amplify update-app --app-id "$APP_ID" --custom-headers "$(jq -r '.customHeaders // ""' ~/phishai-baseline/app.json)"
+# (If the API refuses an empty value, clear them in the console: Hosting, Custom headers.)
+# Any other app.json field that differs is restored the same way from the
+# baseline, for example the rewrite rule:
+#   aws amplify update-app --app-id "$APP_ID" --custom-rules "$(jq -c '.customRules' ~/phishai-baseline/app.json)"
+# 3. Redeploy main's baseline commit. A RELEASE job builds main's head, so
+#    use it only while main's head is still that commit; otherwise redeploy
+#    the baseline job from the console (main, the job, Redeploy this version).
+[ "$(gh api "repos/$REPO/commits/main" --jq .sha)" = "$(jq -r .commitId ~/phishai-baseline/main-last-job.json)" ] \
+  && aws amplify start-job --app-id "$APP_ID" --branch-name main --job-type RELEASE --job-reason "rollback to the baseline" \
+  || echo "main has moved on: redeploy job $(jq -r .jobId ~/phishai-baseline/main-last-job.json) from the console"
+# 4. Prove it: once main's job has succeeded, production equals the baseline again.
+infra/runbooks/prod-snapshot.sh ~/phishai-after-rollback
+diff -r ~/phishai-baseline ~/phishai-after-rollback
+```
+
+The only expected difference after a rollback is `main-last-job.json` (a
+new job of the same commit) and, in `main.json`, the job counters.
 
 ## Checks
 
@@ -942,8 +1132,11 @@ uvx --exclude-newer 2026-11-23T14:00:00Z checkov@3.4.7 --config-file .checkov.ya
 ```
 
 The workflow checks (`.github/scripts`, also run on `infra/` changes) check
-the environment definitions, the deploy workflow's environment selection and
-the header rendering, from the repository root:
+the environment definitions, the deploy workflow's environment selection,
+that no workflow that can request an OIDC token calls a reusable workflow,
+the OIDC claims workflow, the first deploy runbook (directories, order,
+secrets) and its two helper scripts, and the header rendering, from the
+repository root:
 
 ```sh
 uvx --exclude-newer 2026-11-23T14:00:00Z --with pyyaml==6.0.4 pytest@9.2.0 -p no:cacheprovider .github/scripts
