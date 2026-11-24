@@ -59,7 +59,8 @@ class IndicatorCategory(StrEnum):
 # generation's schema, each channel's targets and the analyzer's schema all read. The
 # contract can name a category before any response carries it, and a category joins this
 # set in a later release than the one that adds it to the contract (docs/architecture.md,
-# Deploys and versions). The request categories added in contract 1.5.0 are not here yet.
+# Deploys and versions). The request categories added in contract 1.5.0 joined in the
+# release after it.
 EMITTED_CATEGORIES: tuple[IndicatorCategory, ...] = (
     IndicatorCategory.LOOKALIKE_DOMAIN,
     IndicatorCategory.SUSPICIOUS_LINK,
@@ -70,7 +71,18 @@ EMITTED_CATEGORIES: tuple[IndicatorCategory, ...] = (
     IndicatorCategory.IMPERSONATION,
     IndicatorCategory.UNEXPECTED_ATTACHMENT,
     IndicatorCategory.TOO_GOOD_TO_BE_TRUE,
-    IndicatorCategory.POOR_GRAMMAR_OR_FORMATTING,
+    IndicatorCategory.CODE_REQUEST,
+    IndicatorCategory.MONEY_TRANSFER_REQUEST,
+    IndicatorCategory.REMOTE_ACCESS_REQUEST,
+    IndicatorCategory.PERSONAL_INFORMATION_REQUEST,
+    IndicatorCategory.CALLBACK_REQUEST,
+    IndicatorCategory.SECRECY_REQUEST,
+)
+# Categories no longer taught. How a message looks is no sign either way: attackers, and
+# AI, write fluent, polished text. Stored scenarios and statistics may still carry them,
+# so the enum keeps them; nothing new emits them and progress no longer shows them.
+RETIRED_CATEGORIES: frozenset[IndicatorCategory] = frozenset(
+    {IndicatorCategory.POOR_GRAMMAR_OR_FORMATTING}
 )
 
 

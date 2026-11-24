@@ -1,351 +1,35 @@
 """What a generated scenario is about, and the details that make each one different.
 
-The plan picks one pretext that fits the organization's sector, the channel and the
-answer, preferring pretexts that naturally carry the indicators the learner keeps
-missing. Names, mailboxes and caller ids are drawn here too, so two scenarios rarely
-share them; the model is told to use them as given. The attacker's domain is built in
-phishai.domain.lookalikes.
+The plan picks one researched pretext (phishai.domain.pretext_library) that fits the
+company's sector, the channel and the answer, from a window of nearby difficulty that holds
+several kinds of story (families). Families both answers use weigh more, so the kind of
+story rarely gives the answer away, and pretexts that can show an indicator the learner
+keeps missing weigh more, with the genuine stories of the same kinds (pretext_weights).
+Names, mailboxes and caller ids are drawn here too, so two scenarios rarely share them; the
+model is told to use them as given. The attacker's domain is built in phishai.domain.lookalikes.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import cache
 from random import Random
 
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.organizations import Sector
+from phishai.domain.pretext_library import PRETEXTS
+from phishai.domain.pretext_model import MAX_DIFFICULTY, Family, Pretext
 
-_ALL_SECTORS = frozenset(Sector)
-_EMAIL = ScenarioType.EMAIL
-_VOICE = ScenarioType.VOICE
-_WEB = ScenarioType.WEB
-_I = IndicatorCategory
+__all__ = [
+    "PRETEXTS",
+    "Identities",
+    "Pretext",
+    "carries",
+    "choose_pretext",
+    "draw_identities",
+    "pretext_weights",
+    "pretexts_for",
+]
 
-
-@dataclass(frozen=True, slots=True)
-class Pretext:
-    story: str  # one sentence: what the message is about, written about "the company"
-    verdict: Verdict
-    channels: frozenset[ScenarioType]
-    sectors: frozenset[Sector] = _ALL_SECTORS
-    indicators: frozenset[IndicatorCategory] = frozenset()  # signs it naturally carries
-
-
-def _phish(
-    story: str,
-    channels: set[ScenarioType],
-    indicators: set[IndicatorCategory],
-    sectors: set[Sector] | None = None,
-) -> Pretext:
-    return Pretext(
-        story,
-        Verdict.PHISHING,
-        frozenset(channels),
-        frozenset(sectors) if sectors else _ALL_SECTORS,
-        frozenset(indicators),
-    )
-
-
-def _legit(story: str, channels: set[ScenarioType], sectors: set[Sector] | None = None) -> Pretext:
-    return Pretext(
-        story,
-        Verdict.LEGITIMATE,
-        frozenset(channels),
-        frozenset(sectors) if sectors else _ALL_SECTORS,
-    )
-
-
-_S = Sector
-PRETEXTS: tuple[Pretext, ...] = (
-    # Any sector
-    _phish(
-        "an alert about a sign in from an unrecognized device that pushes the learner to "
-        "secure the account right away",
-        {_EMAIL, _WEB, _VOICE},
-        {_I.URGENCY_OR_THREAT, _I.CREDENTIAL_REQUEST, _I.LOOKALIKE_DOMAIN, _I.SUSPICIOUS_LINK},
-    ),
-    _phish(
-        "a notice that the account will be locked within 24 hours unless the learner "
-        "verifies their details",
-        {_EMAIL, _WEB},
-        {
-            _I.URGENCY_OR_THREAT,
-            _I.CREDENTIAL_REQUEST,
-            _I.SENDER_MISMATCH,
-            _I.SUSPICIOUS_LINK,
-            _I.POOR_GRAMMAR_OR_FORMATTING,
-        },
-    ),
-    _phish(
-        "a caller claiming to be from the company's security team who asks the learner to "
-        "read back the one-time code that was just texted to them",
-        {_VOICE},
-        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT, _I.SENDER_MISMATCH},
-    ),
-    _phish(
-        "an attached 'account statement' or 'invoice' file the learner is told to open",
-        {_EMAIL},
-        {_I.UNEXPECTED_ATTACHMENT, _I.SENDER_MISMATCH, _I.IMPERSONATION},
-    ),
-    _legit(
-        "a confirmation of a change the learner just made, such as a new password or a new "
-        "email address, that says to contact the company through its official site if it "
-        "was not them",
-        {_EMAIL},
-    ),
-    _legit(
-        "a routine notice, such as updated terms of service or a monthly summary, that asks "
-        "for nothing",
-        {_EMAIL},
-    ),
-    _legit("the company's normal sign in page on its true domain", {_WEB}),
-    _legit(
-        "a call returning a support request the learner opened, which asks for no codes, "
-        "passwords or payment and suggests calling back on the number on the official site",
-        {_VOICE},
-    ),
-    _legit(
-        "a courtesy call confirming that a change the learner asked for yesterday, such as "
-        "a plan change or a new address, is done, which asks for nothing",
-        {_VOICE},
-        {_S.TELECOM, _S.STREAMING, _S.ONLINE_ACCOUNT, _S.SECURITY_SOFTWARE, _S.PAYROLL},
-    ),
-    _legit(
-        "an automated reminder that a bill is due on a named date, which tells the learner "
-        "to pay in the app or on the website as usual and takes no payment on the call",
-        {_VOICE},
-        {_S.BANK, _S.TELECOM, _S.PAYMENT, _S.SECURITY_SOFTWARE},
-    ),
-    _legit(
-        "a call about the refund the learner asked for, saying when it will reach the "
-        "original payment method, which asks for no card or account details",
-        {_VOICE},
-        {_S.RETAIL, _S.PAYMENT, _S.TRAVEL_AND_DELIVERY_APPS, _S.STREAMING, _S.GAMING},
-    ),
-    _legit(
-        "a short customer satisfaction survey about the learner's recent support chat, two "
-        "questions answered by pressing a key, with no account questions at all",
-        {_VOICE},
-        {_S.RETAIL, _S.SOCIAL, _S.ONLINE_ACCOUNT, _S.GAMING, _S.TRAVEL_AND_DELIVERY_APPS},
-    ),
-    _legit(
-        "a reminder of an appointment the learner booked, such as an installation or "
-        "a store pickup, with a key to press to confirm and nothing else asked",
-        {_VOICE},
-        {_S.TELECOM, _S.RETAIL, _S.DELIVERY, _S.TAX},
-    ),
-    # Banks and cards
-    _phish(
-        "a large card purchase flagged as suspicious, asking the learner to confirm their "
-        "identity to cancel it",
-        {_EMAIL, _WEB, _VOICE},
-        {_I.URGENCY_OR_THREAT, _I.CREDENTIAL_REQUEST, _I.IMPERSONATION},
-        {_S.BANK},
-    ),
-    _phish(
-        "the 'fraud department' telling the learner to move their money to a 'safe account' "
-        "while the problem is fixed",
-        {_VOICE},
-        {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT, _I.IMPERSONATION},
-        {_S.BANK},
-    ),
-    _legit(
-        "a notice that the monthly statement is ready to view after signing in as usual",
-        {_EMAIL},
-        {_S.BANK, _S.TELECOM},
-    ),
-    _legit(
-        "an automated fraud alert call that asks the learner to confirm a recent purchase by "
-        "pressing 1 for yes or 2 for no, without asking for any code, PIN or account number",
-        {_VOICE},
-        {_S.BANK},
-    ),
-    # Payments and money apps
-    _phish(
-        "a payment the learner supposedly received that they must 'accept' by signing in "
-        "or paying a small fee",
-        {_EMAIL, _WEB},
-        {_I.TOO_GOOD_TO_BE_TRUE, _I.SUSPICIOUS_LINK, _I.PAYMENT_OR_GIFT_CARD_REQUEST},
-        {_S.PAYMENT},
-    ),
-    _phish(
-        "a refund 'sent by mistake' that the learner is asked to send back",
-        {_VOICE, _EMAIL},
-        {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT, _I.IMPERSONATION},
-        {_S.PAYMENT, _S.BANK},
-    ),
-    _legit(
-        "a receipt for a payment the learner made to a named friend or shop",
-        {_EMAIL},
-        {_S.PAYMENT, _S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS, _S.STREAMING, _S.GAMING},
-    ),
-    # Parcels and post
-    _phish(
-        "a parcel held for a small unpaid customs or redelivery fee",
-        {_EMAIL, _WEB, _VOICE},
-        {
-            _I.PAYMENT_OR_GIFT_CARD_REQUEST,
-            _I.URGENCY_OR_THREAT,
-            _I.SUSPICIOUS_LINK,
-            _I.LOOKALIKE_DOMAIN,
-        },
-        {_S.DELIVERY},
-    ),
-    _legit(
-        "a shipping update with a tracking number for an order the learner placed",
-        {_EMAIL, _WEB},
-        {_S.DELIVERY, _S.RETAIL},
-    ),
-    _legit(
-        "an automated call confirming tomorrow's delivery window for a parcel",
-        {_VOICE},
-        {_S.DELIVERY},
-    ),
-    # Subscriptions
-    _phish(
-        "a failed subscription payment that must be updated today to keep access",
-        {_EMAIL, _WEB},
-        {
-            _I.PAYMENT_OR_GIFT_CARD_REQUEST,
-            _I.URGENCY_OR_THREAT,
-            _I.LOOKALIKE_DOMAIN,
-            _I.SUSPICIOUS_LINK,
-        },
-        {_S.STREAMING, _S.ONLINE_ACCOUNT, _S.TELECOM, _S.SECURITY_SOFTWARE, _S.GAMING},
-    ),
-    _phish(
-        "an auto-renewal 'invoice' for several hundred dollars with a phone number to call "
-        "to cancel it",
-        {_EMAIL, _VOICE},
-        {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT, _I.IMPERSONATION},
-        {_S.SECURITY_SOFTWARE, _S.ONLINE_ACCOUNT, _S.STREAMING},
-    ),
-    _legit(
-        "a reminder that the subscription renews next week at the usual price, with no "
-        "action needed",
-        {_EMAIL},
-        {_S.STREAMING, _S.SECURITY_SOFTWARE, _S.ONLINE_ACCOUNT},
-    ),
-    # Online accounts
-    _phish(
-        "storage almost full or a shared document waiting, and the learner must sign in to "
-        "keep files or view it",
-        {_EMAIL, _WEB},
-        {
-            _I.CREDENTIAL_REQUEST,
-            _I.SUSPICIOUS_LINK,
-            _I.LOOKALIKE_DOMAIN,
-            _I.UNEXPECTED_ATTACHMENT,
-        },
-        {_S.ONLINE_ACCOUNT},
-    ),
-    _phish(
-        "a 'support technician' saying the learner's computer is infected and asking for "
-        "remote access or a payment to fix it",
-        {_VOICE},
-        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT},
-        {_S.ONLINE_ACCOUNT, _S.SECURITY_SOFTWARE},
-    ),
-    _legit(
-        "a document shared by a named colleague the learner is working with",
-        {_EMAIL},
-        {_S.ONLINE_ACCOUNT},
-    ),
-    # Social
-    _phish(
-        "a copyright or policy violation report threatening to remove the account unless "
-        "the learner appeals by signing in",
-        {_EMAIL, _WEB},
-        {_I.URGENCY_OR_THREAT, _I.CREDENTIAL_REQUEST, _I.LOOKALIKE_DOMAIN, _I.IMPERSONATION},
-        {_S.SOCIAL},
-    ),
-    _phish(
-        "an offer of a verified badge or a cash prize for being a top follower",
-        {_EMAIL, _WEB},
-        {_I.TOO_GOOD_TO_BE_TRUE, _I.CREDENTIAL_REQUEST, _I.SUSPICIOUS_LINK},
-        {_S.SOCIAL, _S.GAMING},
-    ),
-    _legit(
-        "a summary of notifications the learner missed this week",
-        {_EMAIL},
-        {_S.SOCIAL},
-    ),
-    # Retail
-    _phish(
-        "a gift card prize or customer survey reward that needs card details for 'shipping'",
-        {_EMAIL, _WEB},
-        {_I.TOO_GOOD_TO_BE_TRUE, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.SUSPICIOUS_LINK},
-        {_S.RETAIL, _S.TELECOM, _S.TRAVEL_AND_DELIVERY_APPS},
-    ),
-    _phish(
-        "a caller about an expensive order the learner did not place, offering to cancel it "
-        "once the learner confirms their account",
-        {_VOICE},
-        {_I.IMPERSONATION, _I.CREDENTIAL_REQUEST, _I.PAYMENT_OR_GIFT_CARD_REQUEST},
-        {_S.RETAIL, _S.PAYMENT},
-    ),
-    _legit(
-        "an order confirmation for something the learner bought, with the order number",
-        {_EMAIL, _WEB},
-        {_S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS},
-    ),
-    # Telecom
-    _phish(
-        "an overdue bill with service cut off today unless it is paid with gift cards or "
-        "through a link",
-        {_EMAIL, _VOICE},
-        {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT, _I.IMPERSONATION},
-        {_S.TELECOM},
-    ),
-    # Payroll
-    _phish(
-        "a request to update direct deposit details before payroll runs",
-        {_EMAIL, _WEB},
-        {_I.CREDENTIAL_REQUEST, _I.URGENCY_OR_THREAT, _I.SENDER_MISMATCH},
-        {_S.PAYROLL},
-    ),
-    _phish(
-        "an attached 'salary adjustment' document to open",
-        {_EMAIL},
-        {_I.UNEXPECTED_ATTACHMENT, _I.TOO_GOOD_TO_BE_TRUE, _I.SENDER_MISMATCH},
-        {_S.PAYROLL},
-    ),
-    _legit(
-        "a notice that this month's pay statement is available in the usual portal",
-        {_EMAIL, _WEB},
-        {_S.PAYROLL},
-    ),
-    _legit(
-        "a call from the payroll provider's support team returning the learner's question "
-        "about a W-2 form, asking for nothing sensitive",
-        {_VOICE},
-        {_S.PAYROLL, _S.TAX},
-    ),
-    # Tax
-    _phish(
-        "a tax refund waiting to be claimed by confirming identity and bank details",
-        {_EMAIL, _WEB, _VOICE},
-        {_I.TOO_GOOD_TO_BE_TRUE, _I.CREDENTIAL_REQUEST, _I.URGENCY_OR_THREAT},
-        {_S.TAX},
-    ),
-    _legit(
-        "a reminder that a filing deadline is coming up, with a link to sign in as usual",
-        {_EMAIL, _WEB},
-        {_S.TAX},
-    ),
-    # Gaming
-    _phish(
-        "free in-game currency or an item trade that requires signing in through a link",
-        {_EMAIL, _WEB},
-        {_I.TOO_GOOD_TO_BE_TRUE, _I.CREDENTIAL_REQUEST, _I.LOOKALIKE_DOMAIN},
-        {_S.GAMING},
-    ),
-    # Travel and delivery apps
-    _phish(
-        "a problem with a booking or order that requires re-entering card details outside the app",
-        {_EMAIL, _WEB, _VOICE},
-        {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT, _I.SUSPICIOUS_LINK},
-        {_S.TRAVEL_AND_DELIVERY_APPS},
-    ),
-)
 
 # Common given and family names, none of a public figure on its own.
 GIVEN_NAMES: tuple[str, ...] = (
@@ -401,17 +85,169 @@ def draw_identities(verdict: Verdict, rng: Random) -> Identities:
     )
 
 
-def pretexts_for(
-    sector: Sector,
-    channel: ScenarioType,
-    verdict: Verdict,
-    targets: tuple[IndicatorCategory, ...],
-) -> tuple[Pretext, ...]:
-    """Pretexts that fit; for phishing, those carrying a target indicator if any do."""
+# Selection (choose_pretext). A window of nearby difficulty holds at least WINDOW_FAMILIES
+# families, so a learner sees several kinds of story at every level, and the phishing and
+# genuine windows share at least SHARED_FAMILIES of them; a family both answers use weighs
+# more, so the kind of story alone rarely gives the answer away; and a family that can show
+# a target indicator weighs more without shutting the others out, for the genuine answer as
+# much as for phishing, so targeting does not give the answer away either. With these
+# weights, the best guess from the kind of story alone is right at most 89 percent of the
+# time in any sector, channel, difficulty and target set (always guessing phishing: 70),
+# 72 on average (tests/unit/test_pretext_library.py).
+WINDOW_FAMILIES = 4
+SHARED_FAMILIES = 2
+SHARED_FAMILY_WEIGHT = 5.0
+TARGET_WEIGHT = 8.0
+DISTANCE_DECAY = 0.5  # each step of difficulty outside an entry's range halves its weight
+
+
+@cache
+def _fitting(sector: Sector, channel: ScenarioType, verdict: Verdict) -> tuple[Pretext, ...]:
     fitting = tuple(
         p
         for p in PRETEXTS
-        if sector in p.sectors and channel in p.channels and p.verdict is verdict
+        if p.scenario_type is channel and p.verdict is verdict and sector in p.sectors
     )
-    aimed = tuple(p for p in fitting if p.indicators & set(targets))
-    return aimed or fitting
+    if not fitting:
+        raise ValueError(f"no {verdict} {channel} pretext fits the {sector} sector")
+    return fitting
+
+
+def _reach(fitting: Sequence[Pretext], difficulty: int) -> int:
+    """How far from the difficulty the window must reach to hold WINDOW_FAMILIES families,
+    or every fitting entry."""
+    for reach in range(MAX_DIFFICULTY):
+        window = [p for p in fitting if p.distance(difficulty) <= reach]
+        if len({p.family for p in window}) >= WINDOW_FAMILIES or len(window) == len(fitting):
+            return reach
+    return MAX_DIFFICULTY
+
+
+@cache
+def pretexts_for(
+    sector: Sector, channel: ScenarioType, verdict: Verdict, difficulty: int
+) -> tuple[Pretext, ...]:
+    """The pretexts a plan may use: those that fit, nearest the difficulty first. Each
+    answer's window widens one step at a time until it holds WINDOW_FAMILIES families (or
+    every fitting entry), and both widen further until they share SHARED_FAMILIES
+    families, so the kind of story alone does not give the answer away."""
+    fitting = {v: _fitting(sector, channel, v) for v in Verdict}
+    reach = {v: _reach(fitting[v], difficulty) for v in Verdict}
+
+    def window(v: Verdict) -> tuple[Pretext, ...]:
+        return tuple(p for p in fitting[v] if p.distance(difficulty) <= reach[v])
+
+    for _ in range(MAX_DIFFICULTY):
+        shared = {p.family for p in window(Verdict.PHISHING)} & {
+            p.family for p in window(Verdict.LEGITIMATE)
+        }
+        if len(shared) >= SHARED_FAMILIES or all(reach[v] >= MAX_DIFFICULTY for v in Verdict):
+            break
+        reach = {v: reach[v] + 1 for v in Verdict}
+    return window(verdict)
+
+
+# Signs that come from the drawn attacker domain, which needs a link or website to show
+# (a phishing email always shows its sender, so lookalike_domain fits any email premise).
+_LINK_SIGNS = frozenset({IndicatorCategory.SUSPICIOUS_LINK, IndicatorCategory.LOOKALIKE_DOMAIN})
+# A phishing email's sender shows a lookalike or an unrelated domain whatever its premise.
+_SENDER_SIGNS = frozenset({IndicatorCategory.LOOKALIKE_DOMAIN, IndicatorCategory.SENDER_MISMATCH})
+
+
+def carries(pretext: Pretext, target: IndicatorCategory) -> bool:
+    """A phishing pretext can show the target: from its premise, or for a domain sign,
+    through the link or website it has, or through any phishing email's sender."""
+    if pretext.verdict is not Verdict.PHISHING:
+        return False
+    if target in pretext.red_flags:
+        return True
+    if pretext.scenario_type is ScenarioType.EMAIL and target in _SENDER_SIGNS:
+        return True
+    return target in _LINK_SIGNS and pretext.has_link
+
+
+def _window(
+    sector: Sector,
+    channel: ScenarioType,
+    verdict: Verdict,
+    difficulty: int,
+    targets: Sequence[IndicatorCategory],
+) -> tuple[Pretext, ...]:
+    """The answer's window, and for phishing with targets, when no entry in it carries one,
+    the nearest entries that do, at their distance."""
+    window = pretexts_for(sector, channel, verdict, difficulty)
+    if targets and not any(carries(p, t) for p in window for t in targets):
+        aimed = [
+            p for p in _fitting(sector, channel, verdict) if any(carries(p, t) for t in targets)
+        ]
+        if aimed:
+            nearest = min(p.distance(difficulty) for p in aimed)
+            window += tuple(p for p in aimed if p.distance(difficulty) == nearest)
+    return window
+
+
+def pretext_weights(
+    sector: Sector,
+    channel: ScenarioType,
+    verdict: Verdict,
+    difficulty: int,
+    targets: Sequence[IndicatorCategory] = (),
+) -> dict[Pretext, float]:
+    """The chance of each pretext a plan may use, family first: each family's share is its
+    weight (its best entry's, times SHARED_FAMILY_WEIGHT when the other answer's window has
+    the family too), split among its entries by their own weights, so a family with many
+    entries is not drawn more often than one with few. An entry weighs DISTANCE_DECAY per
+    step of difficulty outside its range, times TARGET_WEIGHT if it is aimed: a phishing
+    entry that carries a target (when none in the window does, the nearest that do join
+    it), or a genuine entry of a family such a phishing entry belongs to. Weighing the
+    genuine stories of the same kinds alike keeps targeting from telling the answer."""
+    window = _window(sector, channel, verdict, difficulty, targets)
+    other = Verdict.LEGITIMATE if verdict is Verdict.PHISHING else Verdict.PHISHING
+    shared = {p.family for p in _window(sector, channel, other, difficulty, targets)}
+    aimed_families = {
+        p.family
+        for p in _window(sector, channel, Verdict.PHISHING, difficulty, targets)
+        if any(carries(p, t) for t in targets)
+    }
+
+    def weight(p: Pretext) -> float:
+        if p.verdict is Verdict.PHISHING:
+            aimed = any(carries(p, t) for t in targets)
+        else:
+            aimed = p.family in aimed_families
+        return DISTANCE_DECAY ** p.distance(difficulty) * (TARGET_WEIGHT if aimed else 1.0)
+
+    families: dict[Family, list[Pretext]] = {}
+    for p in sorted(window, key=lambda p: (p.family, p.id)):
+        families.setdefault(p.family, []).append(p)
+    family_weight = {
+        f: max(weight(p) for p in entries) * (SHARED_FAMILY_WEIGHT if f in shared else 1.0)
+        for f, entries in families.items()
+    }
+    total = sum(family_weight.values())
+    chances: dict[Pretext, float] = {}
+    for f, entries in families.items():
+        within = sum(weight(p) for p in entries)
+        for p in entries:
+            chances[p] = family_weight[f] / total * weight(p) / within
+    return chances
+
+
+def choose_pretext(
+    sector: Sector,
+    channel: ScenarioType,
+    verdict: Verdict,
+    difficulty: int,
+    *,
+    targets: Sequence[IndicatorCategory],
+    rng: Random,
+) -> Pretext:
+    """One pretext, drawn as pretext_weights says: the family first, then the entry."""
+    chances = pretext_weights(sector, channel, verdict, difficulty, targets)
+    by_family: dict[Family, dict[Pretext, float]] = {}
+    for p, chance in chances.items():
+        by_family.setdefault(p.family, {})[p] = chance
+    families = list(by_family)
+    family = rng.choices(families, weights=[sum(by_family[f].values()) for f in families])[0]
+    entries = by_family[family]
+    return rng.choices(list(entries), weights=list(entries.values()))[0]

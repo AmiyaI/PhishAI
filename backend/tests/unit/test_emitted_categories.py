@@ -10,7 +10,12 @@ from typing import Any
 
 from phishai.domain.analysis import analysis_schema
 from phishai.domain.generation import TYPE_INDICATORS, generation_schema
-from phishai.domain.models import EMITTED_CATEGORIES, IndicatorCategory, ScenarioType
+from phishai.domain.models import (
+    EMITTED_CATEGORIES,
+    RETIRED_CATEGORIES,
+    IndicatorCategory,
+    ScenarioType,
+)
 
 # Written out on purpose: change it only in the release that starts emitting a category.
 RELEASED = [
@@ -23,17 +28,15 @@ RELEASED = [
     "impersonation",
     "unexpected_attachment",
     "too_good_to_be_true",
-    "poor_grammar_or_formatting",
-]
-# Added to the contract in 1.5.0 and not emitted before the release after it.
-NOT_YET_EMITTED = {
     "code_request",
     "money_transfer_request",
     "remote_access_request",
     "personal_information_request",
     "callback_request",
     "secrecy_request",
-}
+]
+# In the contract, so stored scenarios and statistics may carry it, but no longer emitted.
+RETIRED = {"poor_grammar_or_formatting"}
 
 
 def _category_enum(item_schema: dict[str, Any]) -> list[str]:
@@ -43,9 +46,9 @@ def _category_enum(item_schema: dict[str, Any]) -> list[str]:
 
 def test_the_emitted_set_is_the_released_list() -> None:
     assert [c.value for c in EMITTED_CATEGORIES] == RELEASED
-    assert not NOT_YET_EMITTED & {c.value for c in EMITTED_CATEGORIES}
-    # The contract already names them, so a stored or newer response can carry them.
-    assert {c.value for c in IndicatorCategory} >= NOT_YET_EMITTED
+    assert {c.value for c in RETIRED_CATEGORIES} == RETIRED
+    # Every category the contract names is either emitted or retired.
+    assert {c.value for c in IndicatorCategory} == set(RELEASED) | RETIRED
 
 
 def test_generation_offers_only_released_categories() -> None:

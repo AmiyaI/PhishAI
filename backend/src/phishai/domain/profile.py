@@ -5,7 +5,14 @@ from typing import Annotated, Self
 from pydantic import AwareDatetime, Field, model_validator
 
 from phishai.domain.difficulty import INITIAL_DIFFICULTY, next_difficulty
-from phishai.domain.models import Difficulty, DomainModel, IndicatorCategory, Scenario, ScenarioType
+from phishai.domain.models import (
+    RETIRED_CATEGORIES,
+    Difficulty,
+    DomainModel,
+    IndicatorCategory,
+    Scenario,
+    ScenarioType,
+)
 
 MAX_RECENT = 20
 
@@ -125,7 +132,13 @@ def _type_stats(progress: TypeProgress) -> TypeStats:
 def to_progress(profile: LearnerProfile) -> Progress:
     """Project the profile onto the contract's Progress shape."""
     order = list(IndicatorCategory)
-    missed = [(c, s) for c, s in profile.indicators.items() if s.missed > 0]
+    # A retired category stays in the stored statistics but is no current weakness: it is
+    # no longer taught, so a learner could never improve on it.
+    missed = [
+        (c, s)
+        for c, s in profile.indicators.items()
+        if s.missed > 0 and c not in RETIRED_CATEGORIES
+    ]
     missed.sort(key=lambda i: (-i[1].missed, -i[1].missed / i[1].seen, order.index(i[0])))
     return Progress(
         total_attempts=profile.total_attempts,

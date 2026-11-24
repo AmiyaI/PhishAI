@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -12,7 +13,10 @@ import pytest
 from botocore.config import Config
 from botocore.exceptions import ReadTimeoutError
 
+from phishai.domain.generation import build_scenario
+from phishai.domain.models import ScenarioType, Verdict
 from tests.conftest import REGION
+from tests.plans import PHISHING_EMAIL, PHISHING_VOICE, generated, plan
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "evaluate_live.py"
 
@@ -242,3 +246,25 @@ def test_the_hook_removes_only_the_guardrail(script: ModuleType) -> None:
         "modelId": "m",
         "messages": [{"role": "user", "content": [{"text": "framing"}, {"text": "pasted"}]}],
     }
+
+
+def test_a_call_that_names_no_website_is_not_counted_as_a_lookalike_miss(
+    script: ModuleType,
+) -> None:
+    """The live evaluation showed 0/6 for voice: call premises name no website, so no
+    host is expected. Those are counted apart; a premise with a link that names no host,
+    or names an unplanned one, is still a miss."""
+    voice = plan(ScenarioType.VOICE, Verdict.PHISHING, "chase")
+    assert not voice.pretext.has_link
+    call = build_scenario(generated(PHISHING_VOICE), voice, "id-voice")
+    assert script._domain_audit(call, voice)[2] is None
+
+    email = plan()
+    sent = build_scenario(generated(PHISHING_EMAIL), email, "id-email")
+    assert script._domain_audit(sent, email)[2] is True
+    linked = replace(voice, pretext=replace(voice.pretext, has_link=True))
+    assert script._domain_audit(call, linked)[2] is False
+
+    cell = script.Cell(exactly_planned=0, accepted_phishing=6, no_host_needed=6)
+    assert script._planned_share(cell) == "0/0 (6 name no host by design)"
+    assert script._planned_share(script.Cell(exactly_planned=5, accepted_phishing=5)) == "5/5"

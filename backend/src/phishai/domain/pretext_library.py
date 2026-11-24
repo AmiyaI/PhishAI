@@ -1,0 +1,3491 @@
+"""The pretext library: researched patterns of real phishing and of the genuine messages
+it imitates, for email, phone calls and sign in pages (and text messages, kept as data
+for a later channel; no plan uses them yet).
+
+Every entry names the public source of its pattern (`basis`). The patterns were distilled
+from the project's research notes on email phishing, voice and text scams, and phishing
+pages and URLs; the notes themselves stay outside the repository. Entries are premises for
+training scenarios only: what a message is about and what it asks, never how to carry out
+a fraud. The model writes the message from the premise and the plan
+(phishai.domain.generation).
+
+Where the research supports it a family has both phishing and genuine entries, including
+genuine messages that look alarming (real security alerts, receipts, delivery notices,
+fraud alert calls), because about a third of the scenarios a learner sees are genuine.
+"""
+
+from phishai.domain.models import IndicatorCategory, Verdict
+from phishai.domain.organizations import Sector
+from phishai.domain.pretext_model import Ask, Channel, Family, Pretext
+
+_A = Ask
+_C = Channel
+_F = Family
+_I = IndicatorCategory
+_S = Sector
+
+
+def _phish(  # noqa: PLR0917 (one call per entry, read as a row)
+    id: str,  # noqa: A002 (the field's name)
+    channel: Channel,
+    family: Family,
+    ask: Ask,
+    sender_role: str,
+    story: str,
+    sectors: set[Sector],
+    difficulty: tuple[int, int],
+    red_flags: set[IndicatorCategory],
+    *,
+    link: bool,
+    basis: str,
+    sources: tuple[str, ...],
+) -> Pretext:
+    return Pretext(
+        id,
+        channel,
+        Verdict.PHISHING,
+        family,
+        ask,
+        sender_role,
+        story,
+        frozenset(sectors),
+        difficulty,
+        frozenset(red_flags),
+        has_link=link,
+        genuine_markers=(),
+        basis=basis,
+        sources=sources,
+    )
+
+
+def _legit(  # noqa: PLR0917 (one call per entry, read as a row)
+    id: str,  # noqa: A002 (the field's name)
+    channel: Channel,
+    family: Family,
+    ask: Ask,
+    sender_role: str,
+    story: str,
+    sectors: set[Sector],
+    difficulty: tuple[int, int],
+    genuine_markers: tuple[str, ...],
+    *,
+    link: bool,
+    basis: str,
+    sources: tuple[str, ...],
+) -> Pretext:
+    return Pretext(
+        id,
+        channel,
+        Verdict.LEGITIMATE,
+        family,
+        ask,
+        sender_role,
+        story,
+        frozenset(sectors),
+        difficulty,
+        frozenset(),
+        has_link=link,
+        genuine_markers=genuine_markers,
+        basis=basis,
+        sources=sources,
+    )
+
+
+PRETEXTS: tuple[Pretext, ...] = (
+    # EMAIL, phishing
+    _phish(
+        "email-x-recovery-reply-code",
+        _C.EMAIL,
+        _F.ACCOUNT_RECOVERY,
+        _A.SHARE_CODE,
+        "the company's account recovery team",
+        (
+            "a notice that someone started recovery on the learner's account, asking them to "
+            "reply with the code just texted to prove it is them and cancel it"
+        ),
+        set(_S),
+        (3, 4),
+        {_I.CODE_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis=(
+            "Apple Support (never asks for 2FA codes); Wells Fargo "
+            "guidance (never share one-time codes)"
+        ),
+        sources=("E11", "E17"),
+    ),
+    _phish(
+        "email-device-id-locked",
+        _C.EMAIL,
+        _F.ACCOUNT_SECURITY,
+        _A.SIGN_IN,
+        "a device maker's account team",
+        (
+            "a notice that the learner's device-maker account is locked or storage is full and "
+            "must be unlocked by signing in through a link"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (2, 3),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis=(
+            "Apple Support, recognising phishing; Check Point Q3 2026 (Apple 8% of brand phishing)"
+        ),
+        sources=("E11", "E3"),
+    ),
+    _phish(
+        "email-id-portal-hold",
+        _C.EMAIL,
+        _F.ACCOUNT_SECURITY,
+        _A.SIGN_IN,
+        "the company's account services team",
+        (
+            "a message saying the learner's ID or portal account has a hold or cancellation "
+            "warning that must be cleared by logging in through a link"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (1, 3),
+        {_I.CREDENTIAL_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="Cornell IT Phish Bowl; UC Berkeley Phish Tank",
+        sources=("E13", "E12"),
+    ),
+    _phish(
+        "email-mailbox-verify-final",
+        _C.EMAIL,
+        _F.ACCOUNT_SECURITY,
+        _A.SIGN_IN,
+        "the company's internal IT help desk",
+        (
+            "a final notice from the company's account team that the mailbox will be suspended "
+            "unless the learner verifies the account through a link"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.TELECOM},
+        (2, 4),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="KnowBe4 Q4 2025 Phishing Trends; Cornell IT Phish Bowl",
+        sources=("E13", "E4"),
+    ),
+    _phish(
+        "email-payment-unauthorized-account",
+        _C.EMAIL,
+        _F.ACCOUNT_SECURITY,
+        _A.SIGN_IN,
+        "the company's security team",
+        (
+            "a message that an account was opened with the learner's email address and must"
+            " be reviewed or cancelled by signing in"
+        ),
+        set(_S),
+        (2, 3),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="UC Berkeley Phish Tank; Check Point Q2 2026 brand phishing",
+        sources=("E7", "E12"),
+    ),
+    _phish(
+        "email-pw-expiry-notice",
+        _C.EMAIL,
+        _F.ACCOUNT_SECURITY,
+        _A.SIGN_IN,
+        "the company's IT or account team",
+        (
+            "a notice that the learner's account password expires today and must be "
+            "re-confirmed through an emailed button"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.SECURITY_SOFTWARE},
+        (2, 3),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="Microsoft Email Threat Landscape Q2 2026; Check Point Q3 2026 brand phishing",
+        sources=("E3", "E14"),
+    ),
+    _phish(
+        "email-bank-alert-call-back",
+        _C.EMAIL,
+        _F.BANK_FRAUD_ALERT,
+        _A.CALL_BACK,
+        "the bank's fraud team",
+        (
+            "an alert that unusual activity was seen on the learner's account, giving a phone "
+            "number to call right away to speak to the fraud team"
+        ),
+        {_S.BANK},
+        (3, 4),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC imposter scams data 2025; Wells Fargo bank-imposter guidance",
+        sources=("E26", "E17"),
+    ),
+    _phish(
+        "email-bank-alert-signin-link",
+        _C.EMAIL,
+        _F.BANK_FRAUD_ALERT,
+        _A.SIGN_IN,
+        "the bank's security team",
+        (
+            "an alert about a blocked card payment asking the learner to sign in "
+            "through a link to confirm it was theirs"
+        ),
+        {_S.BANK},
+        (2, 3),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="APWG Phishing Activity Trends Q2 2026 (financial institutions 11.4%)",
+        sources=("E24",),
+    ),
+    _phish(
+        "email-wallet-incident-report",
+        _C.EMAIL,
+        _F.CRYPTO_OR_INVESTMENT,
+        _A.SIGN_IN,
+        "a crypto wallet's security team",
+        (
+            "an attached security report claiming unusual wallet logins, urging the learner to "
+            "click a link to enable two-step protection"
+        ),
+        {_S.PAYMENT},
+        (2, 3),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.UNEXPECTED_ATTACHMENT, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="SANS Internet Storm Center diary, 17 Feb 2026",
+        sources=("E34",),
+    ),
+    _phish(
+        "email-support-ticket-form-signin",
+        _C.EMAIL,
+        _F.CUSTOMER_SUPPORT,
+        _A.SIGN_IN,
+        "a customer support notice sent via a form service",
+        (
+            "a message that a support ticket was updated, with a link to a page that asks "
+            "the learner to sign in to read the reply"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.RETAIL},
+        (4, 4),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION},
+        link=True,
+        basis=(
+            "Sublime 2026 Email Threat Research Report (32.8% from uncommon "
+            "platforms); UC Berkeley UCPath alert"
+        ),
+        sources=("E33", "E39"),
+    ),
+    _phish(
+        "email-x-support-remote-fix",
+        _C.EMAIL,
+        _F.CUSTOMER_SUPPORT,
+        _A.REMOTE_ACCESS,
+        "the company's customer support team",
+        (
+            "a support reply to a complaint saying an agent can fix the issue if the learner "
+            "approves a remote session on their device"
+        ),
+        {_S.RETAIL, _S.TELECOM},
+        (3, 4),
+        {_I.IMPERSONATION, _I.REMOTE_ACCESS_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Amazon, how to avoid scams (never remote access); Wells Fargo guidance",
+        sources=("E42", "E17"),
+    ),
+    _phish(
+        "email-esign-update-installer",
+        _C.EMAIL,
+        _F.DOCUMENT_SHARE,
+        _A.REMOTE_ACCESS,
+        "an e-signature service notice",
+        (
+            "a document-signing message that says an update must be installed before the "
+            "document can be viewed, linking to a download"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (3, 4),
+        {_I.IMPERSONATION, _I.REMOTE_ACCESS_REQUEST},
+        link=True,
+        basis="Check Point Q3 2026 brand impersonation report; Docusign, how to spot fraud",
+        sources=("E3", "E18"),
+    ),
+    _phish(
+        "email-shared-agreement-aitm",
+        _C.EMAIL,
+        _F.DOCUMENT_SHARE,
+        _A.SIGN_IN,
+        "an apparent colleague via a file-sharing notice",
+        (
+            "a message saying a colleague shared an agreement that needs the learner's work sign-"
+            "in before it opens, ending on a page that mimics the real sign-in"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (4, 5),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION},
+        link=True,
+        basis="Barracuda 2026 Email Threats Report; Microsoft Q2 2026; Push Security",
+        sources=("E38", "E14", "E32"),
+    ),
+    _phish(
+        "email-x-giveaway-login-code",
+        _C.EMAIL,
+        _F.GAMING_ITEM,
+        _A.SHARE_CODE,
+        "the company's rewards team",
+        (
+            "a giveaway message saying the learner won a rare in-game item and must reply with "
+            "the login code just sent to their phone to claim it"
+        ),
+        {_S.GAMING, _S.SOCIAL},
+        (2, 3),
+        {_I.CODE_REQUEST, _I.IMPERSONATION, _I.TOO_GOOD_TO_BE_TRUE, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis=(
+            "Kaspersky Securelist Spam and Phishing Report 2025 "
+            "(giveaways used to capture login codes)"
+        ),
+        sources=("E37",),
+    ),
+    _phish(
+        "email-calendar-autodebit-warning",
+        _C.EMAIL,
+        _F.INVOICE_OR_RENEWAL,
+        _A.CALL_BACK,
+        "an unsolicited calendar invitation",
+        (
+            "a calendar invitation whose description warns of an automatic charge in a few "
+            "hours and gives a number to call to stop it"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.PAYMENT},
+        (3, 4),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis=(
+            "Barracuda callback phishing cases (Aug 2026); Sublime (calendar invites in "
+            "over 20% of Q4 2025 callback phishing)"
+        ),
+        sources=("E45", "E33"),
+    ),
+    _phish(
+        "email-fake-reply-chain-invoice",
+        _C.EMAIL,
+        _F.INVOICE_OR_RENEWAL,
+        _A.PAY,
+        "an apparent supplier citing an executive's approval",
+        (
+            "an invoice from the company inside a forged reply chain that seems to show a "
+            "colleague of the learner already approved it, asking the learner to pay by bank "
+            "transfer"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.SECURITY_SOFTWARE, _S.TELECOM},
+        (5, 5),
+        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.UNEXPECTED_ATTACHMENT},
+        link=False,
+        basis=(
+            "Sublime 2026 Email Threat Research Report (thread hijack and fake threads "
+            "28.1% of BEC); Fortra via APWG Q2 2026"
+        ),
+        sources=("E24", "E33"),
+    ),
+    _phish(
+        "email-overdue-invoice-attachment",
+        _C.EMAIL,
+        _F.INVOICE_OR_RENEWAL,
+        _A.OPEN_ATTACHMENT,
+        "the company's accounts team",
+        (
+            "a past-due invoice from the company for a service the learner has no record of, "
+            "attached as a file to open for payment details"
+        ),
+        {_S.DELIVERY, _S.ONLINE_ACCOUNT, _S.SECURITY_SOFTWARE, _S.TELECOM},
+        (3, 3),
+        {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.UNEXPECTED_ATTACHMENT},
+        link=False,
+        basis="Barracuda 2026 Email Threats Report (payment/invoice 19% of kit themes)",
+        sources=("E38",),
+    ),
+    _phish(
+        "email-receipt-dispute-callback",
+        _C.EMAIL,
+        _F.INVOICE_OR_RENEWAL,
+        _A.CALL_BACK,
+        "an automated payment receipt",
+        (
+            "a payment receipt for a few hundred dollars the learner never authorised, with a "
+            "phone number to call to dispute it and no link"
+        ),
+        {_S.BANK, _S.PAYMENT, _S.RETAIL},
+        (2, 4),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Barracuda callback phishing cases (Aug 2026); Malwarebytes phantom-invoice research",
+        sources=("E45", "E46"),
+    ),
+    _phish(
+        "email-vendor-bank-details-change",
+        _C.EMAIL,
+        _F.INVOICE_OR_RENEWAL,
+        _A.MOVE_MONEY,
+        "an apparent regular supplier",
+        (
+            "a note from the company's billing team saying its bank details changed and asking "
+            "the learner to pay the outstanding invoice to the new account"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.PAYROLL, _S.SECURITY_SOFTWARE, _S.TELECOM},
+        (5, 5),
+        {_I.IMPERSONATION, _I.MONEY_TRANSFER_REQUEST, _I.UNEXPECTED_ATTACHMENT},
+        link=False,
+        basis=(
+            "Abnormal 2026 Attack Landscape Report (vendor email "
+            "compromise 61% of BEC); FBI IC3 2025"
+        ),
+        sources=("E29", "E2"),
+    ),
+    _phish(
+        "email-job-offer-details",
+        _C.EMAIL,
+        _F.JOB_OFFER,
+        _A.SHARE_PERSONAL_INFO,
+        "the company's recruiting team",
+        (
+            "an unsolicited, flattering remote job offer from the company's recruiting team that "
+            "asks the learner to send personal details such as an ID number to proceed"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.RETAIL, _S.SOCIAL},
+        (2, 3),
+        {_I.IMPERSONATION, _I.PERSONAL_INFORMATION_REQUEST, _I.TOO_GOOD_TO_BE_TRUE},
+        link=False,
+        basis="FBI IC3 2025 (employment 24,688 complaints, $363M); Cornell IT Phish Bowl",
+        sources=("E13", "E2"),
+    ),
+    _phish(
+        "email-x-pending-payment-release",
+        _C.EMAIL,
+        _F.MONEY_APP_TRANSFER,
+        _A.MOVE_MONEY,
+        "the company's payments team",
+        (
+            "a notice that a payment to the learner is on hold until they send a small "
+            "verification transfer, and that they should keep it private until it clears"
+        ),
+        {_S.PAYMENT},
+        (3, 4),
+        {_I.IMPERSONATION, _I.MONEY_TRANSFER_REQUEST, _I.SECRECY_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis=(
+            "Wells Fargo bank-imposter guidance (never move money to protect "
+            "it); FTC imposter scams data 2025"
+        ),
+        sources=("E26", "E17"),
+    ),
+    _phish(
+        "email-retail-payment-issue",
+        _C.EMAIL,
+        _F.ORDER_PROBLEM,
+        _A.SIGN_IN,
+        "a retailer's orders team",
+        (
+            "a message that an order cannot ship because of a payment problem, with a "
+            "button to sign in and fix the payment details"
+        ),
+        {_S.RETAIL},
+        (2, 3),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis=(
+            "Amazon, how to avoid scams (28% of 2025 impersonation reports aimed at account access)"
+        ),
+        sources=("E42",),
+    ),
+    _phish(
+        "email-postal-redelivery-fee",
+        _C.EMAIL,
+        _F.PARCEL_DELIVERY,
+        _A.PAY,
+        "a postal delivery notice",
+        (
+            "a notice that a delivery attempt failed and a small redelivery fee must be paid "
+            "through a link or the parcel is returned"
+        ),
+        {_S.DELIVERY},
+        (2, 3),
+        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="USPIS fake USPS emails; APWG Q2 2026 (logistics 9.6% of attacks)",
+        sources=("E24", "E51"),
+    ),
+    _phish(
+        "email-ai-service-billing-failed",
+        _C.EMAIL,
+        _F.PAYMENT_METHOD,
+        _A.PAY,
+        "an AI service's billing team",
+        (
+            "a message that payment failed and access to an AI service will be paused unless the "
+            "learner updates card details through a button"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (3, 4),
+        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="KnowBe4 Vol 8 (AI-brand impersonation up 228%); Check Point Q2/Q3 2026",
+        sources=("E7", "E3", "E28"),
+    ),
+    _phish(
+        "email-payroll-deposit-review-signin",
+        _C.EMAIL,
+        _F.PAYROLL_OR_HR,
+        _A.SIGN_IN,
+        "the payroll provider's employee portal",
+        (
+            "a message about new salary details or a change to the learner's direct deposit "
+            "that asks them to sign in to the payroll portal to review it before the next pay "
+            "run, after which the attacker redirects the pay"
+        ),
+        {_S.PAYROLL},
+        (3, 5),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis=(
+            "UC Berkeley UCPath payroll redirection waves; UC Berkeley fraudulent new salary "
+            "details phish"
+        ),
+        sources=("E39", "E40"),
+    ),
+    _phish(
+        "email-legal-threat-complaint",
+        _C.EMAIL,
+        _F.POLICY_VIOLATION,
+        _A.OPEN_ATTACHMENT,
+        "a purported insurer or legal office",
+        (
+            "a formal notice from the company's legal team threatening action over an alleged "
+            "complaint, with the complaint attached for the learner to open"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.SOCIAL},
+        (3, 3),
+        {_I.IMPERSONATION, _I.UNEXPECTED_ATTACHMENT, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Kaspersky Securelist Spam and Phishing Report 2025",
+        sources=("E37",),
+    ),
+    _phish(
+        "email-social-policy-violation",
+        _C.EMAIL,
+        _F.POLICY_VIOLATION,
+        _A.SIGN_IN,
+        "a social platform's trust and safety team",
+        (
+            "a notice that the learner's social account broke a policy and will be restricted "
+            "unless they sign in through a link to appeal"
+        ),
+        {_S.SOCIAL},
+        (2, 3),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="KnowBe4 Q3/Q4 2025 Phishing Trends (social platforms among top landing-page brands)",
+        sources=("E5", "E4"),
+    ),
+    _phish(
+        "email-ai-event-invite-reward",
+        _C.EMAIL,
+        _F.PRIZE_OR_REWARD,
+        _A.SIGN_IN,
+        "an event organiser",
+        (
+            "an invitation to an exclusive AI briefing that offers months of a premium plan when "
+            "the learner continues with their work account"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (3, 4),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.TOO_GOOD_TO_BE_TRUE},
+        link=True,
+        basis="Push Security analysis of AI-themed fake event campaign",
+        sources=("E32",),
+    ),
+    _phish(
+        "email-x-overpayment-refund-back",
+        _C.EMAIL,
+        _F.REFUND_OR_OVERPAYMENT,
+        _A.PAY,
+        "the company's billing team",
+        (
+            "a message that the company refunded too much by mistake and asks the learner to "
+            "return the difference in gift cards without telling their bank"
+        ),
+        {_S.PAYMENT, _S.RETAIL},
+        (2, 3),
+        {
+            _I.IMPERSONATION,
+            _I.PAYMENT_OR_GIFT_CARD_REQUEST,
+            _I.SECRECY_REQUEST,
+            _I.URGENCY_OR_THREAT,
+        },
+        link=False,
+        basis=(
+            "Fortra via APWG Q2 2026 (gift cards 54-55% of BEC cash-out); "
+            "Wells Fargo guidance (refund lures)"
+        ),
+        sources=("E24", "E17"),
+    ),
+    _phish(
+        "email-voicemail-play-signin",
+        _C.EMAIL,
+        _F.STATEMENT_OR_NOTICE,
+        _A.SIGN_IN,
+        "an automated voicemail notification",
+        (
+            "a missed-call or voicemail notice with a play button that asks the "
+            "learner to sign in to hear the message"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.TELECOM},
+        (3, 4),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION},
+        link=True,
+        basis="Barracuda 2026 Email Threats Report (voicemail 15% of kit themes); KnowBe4 Vol 8",
+        sources=("E38", "E28"),
+    ),
+    _phish(
+        "email-support-renewal-image",
+        _C.EMAIL,
+        _F.SUBSCRIPTION,
+        _A.CALL_BACK,
+        "a tech-support plan billing desk",
+        (
+            "an image-only invoice for an auto-renewed tech-support plan the learner never "
+            "bought, with a number to call to cancel and get a refund"
+        ),
+        {_S.RETAIL, _S.SECURITY_SOFTWARE},
+        (3, 4),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="IRONSCALES Geek Squad callback analysis; Barracuda callback phishing cases",
+        sources=("E45", "E54"),
+    ),
+    _phish(
+        "email-x-renewal-call-to-cancel",
+        _C.EMAIL,
+        _F.SUBSCRIPTION,
+        _A.CALL_BACK,
+        "the company's billing desk",
+        (
+            "an invoice for an auto-renewed annual streaming plan the learner never bought, with "
+            "a phone number to call to cancel for a refund"
+        ),
+        {_S.STREAMING},
+        (3, 4),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Malwarebytes phantom-invoice research (Jun 2026); Barracuda callback phishing cases",
+        sources=("E45", "E46"),
+    ),
+    _phish(
+        "email-tax-refund-protected-file",
+        _C.EMAIL,
+        _F.TAX_FILING,
+        _A.OPEN_ATTACHMENT,
+        "a tax-filing service reminder",
+        (
+            "a tax-filing reminder saying a refund file is attached and needs a temporary "
+            "password supplied in the message to open"
+        ),
+        {_S.TAX},
+        (2, 3),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.UNEXPECTED_ATTACHMENT, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="IRS Security Summit warning on impersonation emails",
+        sources=("E50",),
+    ),
+    _phish(
+        "email-mailbomb-fake-it-help",
+        _C.EMAIL,
+        _F.TECH_SUPPORT,
+        _A.REMOTE_ACCESS,
+        "the company's IT support",
+        (
+            "a message from the company's support team, after a flood of unwanted sign-up emails,"
+            " offering to stop them if the learner approves a remote session"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.SECURITY_SOFTWARE},
+        (4, 5),
+        {_I.IMPERSONATION, _I.REMOTE_ACCESS_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis=(
+            "Sublime, 5 email security trends from 2025 (email bombs); Microsoft"
+            " Q2 2026 (help-desk impersonation)"
+        ),
+        sources=("E14", "E43"),
+    ),
+    _phish(
+        "email-verify-human-fix-command",
+        _C.EMAIL,
+        _F.TECH_SUPPORT,
+        _A.REMOTE_ACCESS,
+        "a document-sharing page",
+        (
+            "a document link that says the learner must verify they are human by following on-"
+            "screen steps to run a command on their computer"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.SECURITY_SOFTWARE},
+        (3, 4),
+        {_I.IMPERSONATION, _I.REMOTE_ACCESS_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis=(
+            "Microsoft Digital Defense Report 2025 (ClickFix 47% of initial "
+            "access); Proofpoint Human Factor Vol 2"
+        ),
+        sources=("E9", "E27"),
+    ),
+    _phish(
+        "email-travel-expense-review",
+        _C.EMAIL,
+        _F.TRAVEL_BOOKING,
+        _A.SIGN_IN,
+        "a travel and expense system notice",
+        (
+            "a routine-looking travel booking or expense report for review that the learner "
+            "never requested, behind a work sign-in link"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.TRAVEL_AND_DELIVERY_APPS},
+        (3, 3),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION},
+        link=True,
+        basis="Cisco Talos phishing and MFA exploitation research (travel and logistics lures)",
+        sources=("E35",),
+    ),
+    _phish(
+        "email-x-booking-cancel-payment",
+        _C.EMAIL,
+        _F.TRAVEL_BOOKING,
+        _A.PAY,
+        "the company's reservations team",
+        (
+            "a notice that the learner's booking will be cancelled in hours unless they re-"
+            "enter their card details through a button"
+        ),
+        {_S.TRAVEL_AND_DELIVERY_APPS},
+        (2, 3),
+        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="Cisco Talos phishing research (travel and logistics lures); APWG Q2 2026",
+        sources=("E24", "E35"),
+    ),
+    # EMAIL, legitimate
+    _legit(
+        "email-password-reset-requested",
+        _C.EMAIL,
+        _F.ACCOUNT_RECOVERY,
+        _A.USE_OFFICIAL_APP,
+        "an automated account recovery message",
+        (
+            "a password reset message that arrives right after the learner asked for "
+            "one, and says to ignore it otherwise"
+        ),
+        {
+            _S.DELIVERY,
+            _S.GAMING,
+            _S.ONLINE_ACCOUNT,
+            _S.PAYMENT,
+            _S.PAYROLL,
+            _S.RETAIL,
+            _S.SECURITY_SOFTWARE,
+            _S.SOCIAL,
+            _S.STREAMING,
+            _S.TAX,
+            _S.TELECOM,
+            _S.TRAVEL_AND_DELIVERY_APPS,
+        },
+        (2, 3),
+        (
+            "matches something the learner just did",
+            "tells the learner to ignore it if they did not ask",
+            "asks for no password in the message",
+        ),
+        link=True,
+        basis="Google Gmail phishing guidance; Apple Support",
+        sources=("E11", "E41"),
+    ),
+    _legit(
+        "email-x-recovery-request-confirmed",
+        _C.EMAIL,
+        _F.ACCOUNT_RECOVERY,
+        _A.USE_OFFICIAL_APP,
+        "an automated account recovery message",
+        (
+            "a confirmation that the learner's own recovery request was received, saying to "
+            "review security settings in the app if it was not them"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.SOCIAL},
+        (3, 4),
+        (
+            "matches a request the learner just made",
+            "asks for no code in reply",
+            "points to the app the learner already uses",
+        ),
+        link=False,
+        basis="Google Gmail phishing guidance; Apple Support",
+        sources=("E11", "E41"),
+    ),
+    _legit(
+        "email-new-signin-alert",
+        _C.EMAIL,
+        _F.ACCOUNT_SECURITY,
+        _A.USE_OFFICIAL_APP,
+        "an automated account security notice",
+        (
+            "a notice that the learner's account was just signed in to from a new device, "
+            "suggesting they review activity in the app if it was not them"
+        ),
+        {
+            _S.BANK,
+            _S.DELIVERY,
+            _S.GAMING,
+            _S.ONLINE_ACCOUNT,
+            _S.PAYMENT,
+            _S.PAYROLL,
+            _S.RETAIL,
+            _S.SECURITY_SOFTWARE,
+            _S.SOCIAL,
+            _S.STREAMING,
+            _S.TAX,
+            _S.TELECOM,
+            _S.TRAVEL_AND_DELIVERY_APPS,
+        },
+        (3, 4),
+        (
+            "matches a sign-in the learner just made",
+            "asks for nothing",
+            "points to the app or site the learner already uses",
+        ),
+        link=False,
+        basis=(
+            "Google Gmail phishing guidance; Apple Support (check account's own notification page)"
+        ),
+        sources=("E11", "E41"),
+    ),
+    _legit(
+        "email-bank-fraud-alert-real",
+        _C.EMAIL,
+        _F.BANK_FRAUD_ALERT,
+        _A.CALL_OFFICIAL_NUMBER,
+        "the bank's fraud monitoring system",
+        (
+            "an alert that a card payment was declined as unusual, asking the learner to check "
+            "recent transactions in the bank's app or call the number on the back of their card"
+        ),
+        {_S.BANK},
+        (4, 5),
+        (
+            "sends the learner to the app or the number on the card",
+            "asks for no code, password or transfer",
+            "matches the learner's own account activity",
+        ),
+        link=False,
+        basis="Wells Fargo bank-imposter guidance; FTC imposter scams data 2025",
+        sources=("E26", "E17"),
+    ),
+    _legit(
+        "email-support-ticket-reply",
+        _C.EMAIL,
+        _F.CUSTOMER_SUPPORT,
+        _A.NOTHING,
+        "a company's customer support team",
+        (
+            "a reply from support to a ticket the learner opened yesterday, answering"
+            " the question and asking for nothing"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.RETAIL, _S.TELECOM},
+        (2, 3),
+        (
+            "answers a ticket the learner opened",
+            "asks for no password, code or payment",
+            "needs no sign-in to read the answer",
+        ),
+        link=False,
+        basis="Amazon, how to avoid scams; Google Gmail phishing guidance",
+        sources=("E42", "E41"),
+    ),
+    _legit(
+        "email-colleague-shared-file",
+        _C.EMAIL,
+        _F.DOCUMENT_SHARE,
+        _A.USE_OFFICIAL_APP,
+        "a file-sharing service on behalf of a colleague",
+        (
+            "a notification that a known colleague shared a file the learner"
+            " was told to expect in a meeting"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (3, 4),
+        (
+            "from a colleague the learner expects to hear from",
+            "matches something discussed earlier",
+            "the learner can open the file by signing in on the service themselves",
+        ),
+        link=True,
+        basis="Docusign, how to spot fraud; ThreatDown Docusign phishing (safe path)",
+        sources=("E18", "E19"),
+    ),
+    _legit(
+        "email-signing-request-known",
+        _C.EMAIL,
+        _F.DOCUMENT_SHARE,
+        _A.USE_OFFICIAL_APP,
+        "an e-signature service on behalf of a known sender",
+        (
+            "a signing request for a document the learner was told by the sender to expect, with "
+            "a code to enter on the service's own website"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (3, 4),
+        (
+            "expected from a known sender",
+            "no attachment, signing happens on the service's site",
+            "the learner can type the address and use the code instead",
+        ),
+        link=True,
+        basis="Docusign, how to spot fraud (never attachments or pop-ups); ThreatDown",
+        sources=("E18", "E19"),
+    ),
+    _legit(
+        "email-x-item-purchase-receipt",
+        _C.EMAIL,
+        _F.GAMING_ITEM,
+        _A.NOTHING,
+        "an automated purchase receipt",
+        (
+            "a receipt for an in-game item the learner bought minutes ago, saying it is already"
+            " in their inventory and asking for nothing"
+        ),
+        {_S.GAMING},
+        (1, 2),
+        ("matches something the learner just did", "asks for nothing", "no code or login request"),
+        link=False,
+        basis="Apple Support; Amazon, how to avoid scams",
+        sources=("E42", "E11"),
+    ),
+    _legit(
+        "email-purchase-receipt",
+        _C.EMAIL,
+        _F.INVOICE_OR_RENEWAL,
+        _A.NOTHING,
+        "an automated store receipt",
+        "a receipt for a purchase the learner just made, listing the items and asking for nothing",
+        {_S.DELIVERY, _S.PAYMENT, _S.RETAIL, _S.STREAMING},
+        (1, 2),
+        (
+            "matches something the learner just did",
+            "asks for nothing",
+            "no phone number to call to dispute it",
+        ),
+        link=False,
+        basis="Amazon, how to avoid scams; Barracuda callback phishing cases (contrast)",
+        sources=("E42", "E45"),
+    ),
+    _legit(
+        "email-item-sold-notice",
+        _C.EMAIL,
+        _F.MARKETPLACE_TRADE,
+        _A.USE_OFFICIAL_APP,
+        "a marketplace's seller notifications",
+        (
+            "a notice that an item the learner listed was sold, telling them to ship it and "
+            "check payment status in their seller account"
+        ),
+        {_S.RETAIL},
+        (2, 3),
+        (
+            "matches an item the learner listed",
+            "tells the learner to check their own account",
+            "asks for no payment or code by email",
+        ),
+        link=False,
+        basis="Amazon, how to avoid scams (checks happen in the app or site)",
+        sources=("E42",),
+    ),
+    _legit(
+        "email-x-buyer-message-waiting",
+        _C.EMAIL,
+        _F.MARKETPLACE_TRADE,
+        _A.USE_OFFICIAL_APP,
+        "a marketplace's automated notices",
+        (
+            "a notice that a buyer sent a question about the learner's listing, "
+            "telling them to reply inside the app"
+        ),
+        {_S.RETAIL},
+        (2, 3),
+        (
+            "matches a listing the learner posted",
+            "keeps the conversation inside the app",
+            "asks for no payment or code",
+        ),
+        link=False,
+        basis="Amazon, how to avoid scams (checks happen in the app or site)",
+        sources=("E42",),
+    ),
+    _legit(
+        "email-x-payment-received-notice",
+        _C.EMAIL,
+        _F.MONEY_APP_TRANSFER,
+        _A.USE_OFFICIAL_APP,
+        "an automated payment notice",
+        (
+            "a notice that a friend's payment arrived, telling the "
+            "learner to see the balance in the app"
+        ),
+        {_S.PAYMENT},
+        (2, 3),
+        (
+            "points to the app the learner already uses",
+            "asks the learner to send nothing",
+            "no urgency",
+        ),
+        link=False,
+        basis="Google Gmail phishing guidance; Wells Fargo guidance",
+        sources=("E41", "E17"),
+    ),
+    _legit(
+        "email-code-you-requested",
+        _C.EMAIL,
+        _F.ONE_TIME_CODE,
+        _A.NOTHING,
+        "an automated sign-in code message",
+        (
+            "a one-time sign-in code that arrives seconds after the learner tried to sign in, "
+            "with a line saying never to share it with anyone"
+        ),
+        {
+            _S.BANK,
+            _S.DELIVERY,
+            _S.GAMING,
+            _S.ONLINE_ACCOUNT,
+            _S.PAYMENT,
+            _S.PAYROLL,
+            _S.RETAIL,
+            _S.SECURITY_SOFTWARE,
+            _S.SOCIAL,
+            _S.STREAMING,
+            _S.TAX,
+            _S.TELECOM,
+            _S.TRAVEL_AND_DELIVERY_APPS,
+        },
+        (2, 3),
+        (
+            "matches a sign-in the learner just started",
+            "warns never to share the code",
+            "asks for nothing",
+        ),
+        link=False,
+        basis="Wells Fargo bank-imposter guidance (never share one-time codes); Apple Support",
+        sources=("E11", "E17"),
+    ),
+    _legit(
+        "email-order-delay-notice",
+        _C.EMAIL,
+        _F.ORDER_PROBLEM,
+        _A.NOTHING,
+        "a retailer's orders team",
+        (
+            "a note that an order will arrive later than first promised, with "
+            "an apology and no action required"
+        ),
+        {_S.RETAIL},
+        (1, 2),
+        (
+            "matches an order the learner placed",
+            "asks for nothing",
+            "no fee, code or sign-in request",
+        ),
+        link=False,
+        basis="Amazon, how to avoid scams",
+        sources=("E42",),
+    ),
+    _legit(
+        "email-delivery-exception-notice",
+        _C.EMAIL,
+        _F.PARCEL_DELIVERY,
+        _A.NOTHING,
+        "an automated shipping notice",
+        (
+            "a notice that a package the learner is expecting was delayed and will arrive a "
+            "day late, with nothing to pay or confirm"
+        ),
+        {_S.DELIVERY, _S.RETAIL},
+        (2, 3),
+        (
+            "matches a package the learner is expecting",
+            "asks for nothing",
+            "no fee, no personal details",
+        ),
+        link=False,
+        basis="USPIS fake USPS emails (contrast); Kaspersky Securelist 2025",
+        sources=("E37", "E51"),
+    ),
+    _legit(
+        "email-shipping-confirmation",
+        _C.EMAIL,
+        _F.PARCEL_DELIVERY,
+        _A.USE_OFFICIAL_APP,
+        "an automated shipping notice",
+        (
+            "a shipping confirmation for an order the learner placed, saying tracking is "
+            "available in the store's app or website"
+        ),
+        {_S.DELIVERY, _S.RETAIL},
+        (1, 2),
+        (
+            "matches an order the learner placed",
+            "asks for no fee or details",
+            "points to the app the learner already uses rather than a link",
+        ),
+        link=False,
+        basis="Amazon, how to avoid scams; USPIS fake USPS emails (contrast)",
+        sources=("E42", "E51"),
+    ),
+    _legit(
+        "email-card-expiring-notice",
+        _C.EMAIL,
+        _F.PAYMENT_METHOD,
+        _A.USE_OFFICIAL_APP,
+        "an automated billing notice",
+        (
+            "a reminder that the card on file expires next month, telling the learner "
+            "to update it in their account settings"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.RETAIL, _S.STREAMING},
+        (2, 3),
+        (
+            "points to the account the learner already uses",
+            "asks for no card number in the message",
+            "matches a subscription the learner holds",
+        ),
+        link=False,
+        basis="Google Gmail phishing guidance; Amazon, how to avoid scams",
+        sources=("E42", "E41"),
+    ),
+    _legit(
+        "email-open-enrollment-notice",
+        _C.EMAIL,
+        _F.PAYROLL_OR_HR,
+        _A.USE_OFFICIAL_APP,
+        "the company's HR department",
+        (
+            "an announcement from the payroll provider that benefits enrollment opens next "
+            "week in the portal the learner already uses"
+        ),
+        {_S.PAYROLL},
+        (2, 3),
+        (
+            "points to the intranet the learner already uses",
+            "asks for no sign-in or details by email",
+            "matches the yearly HR calendar",
+        ),
+        link=False,
+        basis=(
+            "KnowBe4 Q4 2025 (HR themes are heavily imitated, so this is the genuine counterpart)"
+        ),
+        sources=("E4",),
+    ),
+    _legit(
+        "email-x-refund-processed",
+        _C.EMAIL,
+        _F.REFUND_OR_OVERPAYMENT,
+        _A.NOTHING,
+        "an automated returns notice",
+        (
+            "a note that a return the learner started was received and the refund will reach "
+            "their original payment method in a few days"
+        ),
+        {_S.RETAIL},
+        (1, 2),
+        (
+            "matches a return the learner started",
+            "asks for nothing",
+            "refund goes back to the original method",
+        ),
+        link=False,
+        basis="Amazon, how to avoid scams",
+        sources=("E42",),
+    ),
+    _legit(
+        "email-maintenance-notice",
+        _C.EMAIL,
+        _F.STATEMENT_OR_NOTICE,
+        _A.NOTHING,
+        "the company's IT team",
+        (
+            "a notice that the service will be briefly unavailable for maintenance on the "
+            "weekend, with no action needed and a pointer to the status page on the company's "
+            "site"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.TELECOM},
+        (2, 3),
+        (
+            "asks for nothing",
+            "no sign-in or password request",
+            "points to the intranet the learner already uses",
+        ),
+        link=False,
+        basis="Berkeley IT guidance (credentials only on the official page)",
+        sources=("E12",),
+    ),
+    _legit(
+        "email-statement-ready",
+        _C.EMAIL,
+        _F.STATEMENT_OR_NOTICE,
+        _A.USE_OFFICIAL_APP,
+        "an automated statement notice",
+        (
+            "a notice that the monthly statement is ready, telling the learner to sign in "
+            "through the app or the address they normally use"
+        ),
+        {_S.BANK, _S.PAYMENT, _S.TELECOM},
+        (1, 2),
+        (
+            "matches the learner's normal monthly cycle",
+            "includes no link to sign in",
+            "asks for nothing",
+        ),
+        link=False,
+        basis="Wells Fargo bank-imposter guidance",
+        sources=("E17",),
+    ),
+    _legit(
+        "email-price-change-notice",
+        _C.EMAIL,
+        _F.SUBSCRIPTION,
+        _A.NOTHING,
+        "an automated subscription notice",
+        (
+            "a notice that a subscription price changes next billing cycle, with the date and "
+            "how to manage the plan in account settings"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.STREAMING},
+        (2, 3),
+        (
+            "asks for nothing",
+            "no urgency or threat",
+            "points to the account settings the learner already uses",
+        ),
+        link=False,
+        basis="Google Gmail phishing guidance; Amazon, how to avoid scams",
+        sources=("E42", "E41"),
+    ),
+    _legit(
+        "email-security-plan-renewal-receipt",
+        _C.EMAIL,
+        _F.SUBSCRIPTION,
+        _A.NOTHING,
+        "an automated renewal receipt",
+        (
+            "a receipt for the annual renewal of a security-software plan the learner already "
+            "holds, with no phone number to call and nothing to do"
+        ),
+        {_S.SECURITY_SOFTWARE},
+        (2, 3),
+        (
+            "matches a plan the learner already holds",
+            "asks for nothing",
+            "no urgency or number to call to cancel",
+        ),
+        link=False,
+        basis=(
+            "IRONSCALES Geek Squad callback analysis (contrast); Barracuda callback phishing cases"
+        ),
+        sources=("E45", "E54"),
+    ),
+    _legit(
+        "email-x-trial-ending-reminder",
+        _C.EMAIL,
+        _F.SUBSCRIPTION,
+        _A.USE_OFFICIAL_APP,
+        "an automated subscription notice",
+        (
+            "a reminder that a free trial the learner started ends in three days, with"
+            " how to manage it in account settings"
+        ),
+        {_S.STREAMING},
+        (2, 3),
+        (
+            "matches a trial the learner started",
+            "points to account settings they already use",
+            "no number to call",
+        ),
+        link=False,
+        basis="Barracuda callback phishing cases (contrast)",
+        sources=("E45",),
+    ),
+    _legit(
+        "email-tax-filing-accepted",
+        _C.EMAIL,
+        _F.TAX_FILING,
+        _A.USE_OFFICIAL_APP,
+        "a tax software provider's automated notice",
+        (
+            "a notice from the learner's tax software that their return was submitted, telling "
+            "them to see the status inside the software"
+        ),
+        {_S.TAX},
+        (2, 3),
+        (
+            "matches a filing the learner just made",
+            "points to the software the learner already uses",
+            "asks for no password or file opening",
+        ),
+        link=False,
+        basis="IRS Security Summit warning (agency never starts contact by email)",
+        sources=("E50",),
+    ),
+    _legit(
+        "email-booking-confirmation",
+        _C.EMAIL,
+        _F.TRAVEL_BOOKING,
+        _A.NOTHING,
+        "an automated booking confirmation",
+        (
+            "a booking confirmation with dates and a reference for a trip the "
+            "learner just reserved, asking for nothing"
+        ),
+        {_S.TRAVEL_AND_DELIVERY_APPS},
+        (1, 2),
+        (
+            "matches something the learner just did",
+            "asks for nothing",
+            "no payment or login request",
+        ),
+        link=False,
+        basis="Google Gmail phishing guidance (verify on the account page)",
+        sources=("E41",),
+    ),
+    _legit(
+        "email-x-trip-reminder",
+        _C.EMAIL,
+        _F.TRAVEL_BOOKING,
+        _A.NOTHING,
+        "an automated travel reminder",
+        "a reminder with the check-in details for a trip the learner booked, asking for nothing",
+        {_S.TRAVEL_AND_DELIVERY_APPS},
+        (1, 2),
+        ("matches a trip the learner booked", "asks for nothing", "no payment request"),
+        link=False,
+        basis="Google Gmail phishing guidance",
+        sources=("E41",),
+    ),
+    # VOICE, phishing
+    _phish(
+        "voice-account-hacked-password",
+        _C.VOICE,
+        _F.ACCOUNT_SECURITY,
+        _A.SIGN_IN,
+        "the company's account security team",
+        (
+            "a call saying the learner's account has been hacked and asking them to confirm "
+            "their password so the caller can lock the intruder out"
+        ),
+        set(_S),
+        (2, 4),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis=(
+            "Scamwatch phone scams (callers claim an account is hacked and ask for passwords "
+            "or codes); Wells Fargo bank imposter page (never asks for a password by phone)"
+        ),
+        sources=("V15", "V30"),
+    ),
+    _phish(
+        "voice-account-disable-code",
+        _C.VOICE,
+        _F.ACCOUNT_RECOVERY,
+        _A.SHARE_CODE,
+        "the company's account safety team",
+        (
+            "a call saying the learner's account will be disabled after a login from "
+            "elsewhere and asking the learner to read out the code it just sent"
+        ),
+        set(_S),
+        (3, 4),
+        {_I.CODE_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Malwarebytes Apple code-readout write-up; Krebs Feb 2025",
+        sources=("V13", "V11"),
+    ),
+    _phish(
+        "voice-carrier-number-transfer-pin",
+        _C.VOICE,
+        _F.ACCOUNT_SECURITY,
+        _A.SHARE_CODE,
+        "the carrier's account security team",
+        (
+            "a carrier call saying a request to move the learner's number was received and asking"
+            " them to read the account PIN and stay on the line until it is stopped"
+        ),
+        {_S.TELECOM},
+        (4, 5),
+        {_I.CODE_REQUEST, _I.IMPERSONATION, _I.SECRECY_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis=(
+            "Scamwatch phone scams (callers ask for one-time codes and PINs and claim an "
+            "account is under attack); CISA AA23-320A (SIM swapping as the goal)"
+        ),
+        sources=("V20", "V30"),
+    ),
+    _phish(
+        "voice-bank-card-pin-fraud-team",
+        _C.VOICE,
+        _F.BANK_FRAUD_ALERT,
+        _A.SHARE_PERSONAL_INFO,
+        "the bank's fraud team",
+        (
+            "a call from someone claiming to be the bank's fraud team who says two charges were "
+            "blocked and asks the learner to read out the card security code and PIN to issue a "
+            "replacement card"
+        ),
+        {_S.BANK},
+        (2, 3),
+        {_I.IMPERSONATION, _I.PERSONAL_INFORMATION_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Krebs 2018 voice phishing reader cases",
+        sources=("V14",),
+    ),
+    _phish(
+        "voice-bank-crypto-machine-deposit",
+        _C.VOICE,
+        _F.BANK_FRAUD_ALERT,
+        _A.MOVE_MONEY,
+        "a bank and government agent hand-off",
+        (
+            "a call that keeps the learner on the line while they withdraw cash and deposit it at"
+            " a named crypto machine to move the money to safety"
+        ),
+        {_S.BANK},
+        (4, 5),
+        {_I.IMPERSONATION, _I.MONEY_TRANSFER_REQUEST, _I.SECRECY_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC Data Spotlight Sep 2024 (crypto ATMs)",
+        sources=("V3",),
+    ),
+    _phish(
+        "voice-bank-hide-from-teller",
+        _C.VOICE,
+        _F.BANK_FRAUD_ALERT,
+        _A.MOVE_MONEY,
+        "the bank's security team",
+        (
+            "a call that tells the learner not to explain the reason to branch staff because an "
+            "insider may be involved, while the money is moved to a new account"
+        ),
+        {_S.BANK},
+        (4, 5),
+        {_I.IMPERSONATION, _I.MONEY_TRANSFER_REQUEST, _I.SECRECY_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Bank of America scam prevention page; FTC Data Spotlight Aug 2025",
+        sources=("V18", "V2"),
+    ),
+    _phish(
+        "voice-bank-knows-balance-coached-payee",
+        _C.VOICE,
+        _F.BANK_FRAUD_ALERT,
+        _A.MOVE_MONEY,
+        "the bank's fraud team",
+        (
+            "a patient caller who reads out the correct balance and recent transactions and then "
+            "coaches the learner through adding a new payee to protect the money"
+        ),
+        {_S.BANK},
+        (5, 5),
+        {_I.IMPERSONATION, _I.MONEY_TRANSFER_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Which? case study; Wells Fargo bank imposter page",
+        sources=("V15", "V40"),
+    ),
+    _phish(
+        "voice-bank-safe-account-transfer",
+        _C.VOICE,
+        _F.BANK_FRAUD_ALERT,
+        _A.MOVE_MONEY,
+        "the bank's fraud department",
+        (
+            "a call saying someone is accessing the account right now and the funds must be moved"
+            " to a protected account while the bank investigates"
+        ),
+        {_S.BANK},
+        (3, 4),
+        {_I.IMPERSONATION, _I.MONEY_TRANSFER_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC Data Spotlight Aug 2025 (older adults)",
+        sources=("V2",),
+    ),
+    _phish(
+        "voice-bank-screen-share-security-step",
+        _C.VOICE,
+        _F.BANK_FRAUD_ALERT,
+        _A.REMOTE_ACCESS,
+        "the bank's security desk",
+        (
+            "a call that presents installing a screen-sharing app as a routine security "
+            "step so the caller can check the account"
+        ),
+        {_S.BANK},
+        (3, 4),
+        {_I.IMPERSONATION, _I.REMOTE_ACCESS_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Wells Fargo bank imposter page",
+        sources=("V15",),
+    ),
+    _phish(
+        "voice-invoice-callback-agent-card",
+        _C.VOICE,
+        _F.INVOICE_OR_RENEWAL,
+        _A.PAY,
+        "a billing support line",
+        (
+            "a call the learner places to the number on an unexpected invoice, where the agent "
+            "asks for card details to cancel the charge"
+        ),
+        {_S.PAYMENT, _S.RETAIL},
+        (3, 4),
+        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Proofpoint TOAD callback phishing page",
+        sources=("V22",),
+    ),
+    _phish(
+        "voice-renewal-robocall-press-one",
+        _C.VOICE,
+        _F.INVOICE_OR_RENEWAL,
+        _A.CALL_BACK,
+        "an automated renewal notice",
+        (
+            "a recording saying a large security-software renewal charge will post today and "
+            "telling the learner to press 1 or call a number to cancel"
+        ),
+        {_S.RETAIL, _S.SECURITY_SOFTWARE},
+        (2, 3),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC Data Spotlight Apr 2024",
+        sources=("V4",),
+    ),
+    _phish(
+        "voice-recruiter-task-deposit",
+        _C.VOICE,
+        _F.JOB_OFFER,
+        _A.PAY,
+        "a recruiter's recorded call",
+        (
+            "a recorded recruiter call about well-paid remote work that moves to messaging and "
+            "later asks the learner to deposit crypto to unlock earnings"
+        ),
+        {_S.SOCIAL},
+        (2, 3),
+        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST},
+        link=False,
+        basis="FTC job scams page; Hiya Q1 2025 threat report",
+        sources=("V28", "V26"),
+    ),
+    _phish(
+        "voice-money-app-send-to-yourself",
+        _C.VOICE,
+        _F.MONEY_APP_TRANSFER,
+        _A.MOVE_MONEY,
+        "the bank's fraud team",
+        (
+            "a call about a payment-app transfer that was not authorised, telling the learner "
+            "to send money to themselves to reverse it"
+        ),
+        {_S.BANK, _S.PAYMENT},
+        (3, 4),
+        {_I.IMPERSONATION, _I.MONEY_TRANSFER_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Wells Fargo bank imposter page",
+        sources=("V15",),
+    ),
+    _phish(
+        "voice-bank-wallet-add-code",
+        _C.VOICE,
+        _F.ONE_TIME_CODE,
+        _A.SHARE_CODE,
+        "the bank's fraud team",
+        (
+            "a fraud-team call that has the learner read out a code the bank sends, which "
+            "actually approves adding the card to someone else's phone wallet"
+        ),
+        {_S.BANK},
+        (4, 5),
+        {_I.CODE_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Which? case study; Krebs Feb 2025",
+        sources=("V11", "V40"),
+    ),
+    _phish(
+        "voice-device-account-code-readout",
+        _C.VOICE,
+        _F.ONE_TIME_CODE,
+        _A.SHARE_CODE,
+        "a device maker's fraud prevention team",
+        (
+            "a call about a blocked high-value charge on the learner's device account that asks "
+            "them to read out the code the company just texted"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (3, 4),
+        {_I.CODE_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Malwarebytes Apple fraud-call write-up",
+        sources=("V13",),
+    ),
+    _phish(
+        "voice-read-back-code",
+        _C.VOICE,
+        _F.ONE_TIME_CODE,
+        _A.SHARE_CODE,
+        "the company's verification team",
+        (
+            "a call saying a verification code was just texted to the learner and asking them"
+            " to read it back to prove their identity"
+        ),
+        {
+            _S.BANK,
+            _S.DELIVERY,
+            _S.GAMING,
+            _S.ONLINE_ACCOUNT,
+            _S.PAYMENT,
+            _S.PAYROLL,
+            _S.RETAIL,
+            _S.SECURITY_SOFTWARE,
+            _S.SOCIAL,
+            _S.STREAMING,
+            _S.TAX,
+            _S.TELECOM,
+            _S.TRAVEL_AND_DELIVERY_APPS,
+        },
+        (2, 3),
+        {_I.CODE_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Bank of America scam prevention page; Krebs Feb 2025",
+        sources=("V18", "V11"),
+    ),
+    _phish(
+        "voice-order-robocall-fraud-agent",
+        _C.VOICE,
+        _F.ORDER_PROBLEM,
+        _A.MOVE_MONEY,
+        "an automated retailer fraud alert",
+        (
+            "a recording about an expensive order the learner did not place that connects them to"
+            " a 'fraud agent' who then says their funds must be moved"
+        ),
+        {_S.RETAIL},
+        (3, 4),
+        {_I.IMPERSONATION, _I.MONEY_TRANSFER_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC Data Spotlight May 2024 (who's who); FTC Data Spotlight Apr 2024",
+        sources=("V4", "V44"),
+    ),
+    _phish(
+        "voice-gaming-payment-failed-card",
+        _C.VOICE,
+        _F.PAYMENT_METHOD,
+        _A.SHARE_PERSONAL_INFO,
+        "a game company's billing team",
+        (
+            "a call from the game company saying a payment failed and the account will be locked "
+            "unless the learner reads out the card number and security code"
+        ),
+        {_S.GAMING},
+        (2, 3),
+        {_I.IMPERSONATION, _I.PERSONAL_INFORMATION_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC guidance on recognizing phishing (payment problem lure)",
+        sources=("V6",),
+    ),
+    _phish(
+        "voice-payroll-direct-deposit-code",
+        _C.VOICE,
+        _F.PAYROLL_OR_HR,
+        _A.SHARE_CODE,
+        "a payroll provider's account team",
+        (
+            "a payroll provider call saying the learner's paycheck is on hold and asking them to "
+            "read the code just texted to re-verify direct deposit"
+        ),
+        {_S.PAYROLL},
+        (4, 4),
+        {_I.CODE_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Okta Threat Intelligence (payroll app targeting)",
+        sources=("V23",),
+    ),
+    _phish(
+        "voice-prize-giftcard-fee",
+        _C.VOICE,
+        _F.PRIZE_OR_REWARD,
+        _A.PAY,
+        "a rewards promoter",
+        (
+            "a friendly call saying the learner won a prize but must buy gift cards for "
+            "taxes and read out the numbers to claim it"
+        ),
+        {
+            _S.RETAIL,
+            _S.STREAMING,
+            _S.TELECOM,
+            _S.GAMING,
+            _S.TRAVEL_AND_DELIVERY_APPS,
+            _S.SOCIAL,
+            _S.ONLINE_ACCOUNT,
+        },
+        (1, 2),
+        {
+            _I.IMPERSONATION,
+            _I.PAYMENT_OR_GIFT_CARD_REQUEST,
+            _I.TOO_GOOD_TO_BE_TRUE,
+            _I.URGENCY_OR_THREAT,
+        },
+        link=False,
+        basis="FTC Data Spotlight May 2024 (who's who); arXiv scam-baiting study",
+        sources=("V44", "V33"),
+    ),
+    _phish(
+        "voice-delivery-app-refund-overpay",
+        _C.VOICE,
+        _F.REFUND_OR_OVERPAYMENT,
+        _A.PAY,
+        "a delivery app's support team",
+        (
+            "a delivery-app call about a missing order saying the refund was entered too high and"
+            " the difference must be repaid with gift cards"
+        ),
+        {_S.TRAVEL_AND_DELIVERY_APPS},
+        (3, 4),
+        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC tech support scams page (overpayment twist)",
+        sources=("V38",),
+    ),
+    _phish(
+        "voice-refund-needs-remote-access",
+        _C.VOICE,
+        _F.REFUND_OR_OVERPAYMENT,
+        _A.REMOTE_ACCESS,
+        "a software brand's refund desk",
+        (
+            "a call about an unexpected renewal charge where the agent says they need to see "
+            "the learner's screen to process the refund"
+        ),
+        {_S.RETAIL, _S.SECURITY_SOFTWARE},
+        (3, 4),
+        {_I.IMPERSONATION, _I.REMOTE_ACCESS_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC Data Spotlight Apr 2024; FTC tech support scams page",
+        sources=("V4", "V38"),
+    ),
+    _phish(
+        "voice-refund-overpayment-giftcards",
+        _C.VOICE,
+        _F.REFUND_OR_OVERPAYMENT,
+        _A.PAY,
+        "a software or repair brand's refund desk",
+        (
+            "a call offering a subscription refund, then claiming the learner was refunded too "
+            "much and must repay the difference with gift cards"
+        ),
+        {
+            _S.RETAIL,
+            _S.SECURITY_SOFTWARE,
+            _S.STREAMING,
+            _S.TELECOM,
+            _S.ONLINE_ACCOUNT,
+            _S.GAMING,
+            _S.TRAVEL_AND_DELIVERY_APPS,
+        },
+        (3, 4),
+        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC Data Spotlight Apr 2024; FTC tech support scams page",
+        sources=("V4", "V38"),
+    ),
+    _phish(
+        "voice-retailer-refund-remote-secret",
+        _C.VOICE,
+        _F.REFUND_OR_OVERPAYMENT,
+        _A.REMOTE_ACCESS,
+        "a retailer's refund desk",
+        (
+            "a retailer call offering a refund for a charge the learner did not make, asking to "
+            "see their screen and not to tell anyone or hang up until it is done"
+        ),
+        {_S.RETAIL},
+        (3, 4),
+        {_I.IMPERSONATION, _I.REMOTE_ACCESS_REQUEST, _I.SECRECY_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC Data Spotlight Apr 2024; FTC tech support scams page",
+        sources=("V4", "V38"),
+    ),
+    _phish(
+        "voice-streaming-renewal-robocall",
+        _C.VOICE,
+        _F.SUBSCRIPTION,
+        _A.CALL_BACK,
+        "an automated streaming account notice",
+        (
+            "a recording from the streaming service saying an annual plan renews today at a high "
+            "price and telling the learner to press 1 or call a number to cancel"
+        ),
+        {_S.STREAMING},
+        (2, 3),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC Data Spotlight Apr 2024 (renewal scripts)",
+        sources=("V4",),
+    ),
+    _phish(
+        "voice-gold-courier-pickup",
+        _C.VOICE,
+        _F.TECH_SUPPORT,
+        _A.MOVE_MONEY,
+        "tech support, bank and agency callers",
+        (
+            "a call from the company's 'security department' saying the accounts are compromised "
+            "and the savings must be turned into cash or gold for a courier who gives a passcode"
+        ),
+        {_S.BANK},
+        (4, 5),
+        {_I.IMPERSONATION, _I.MONEY_TRANSFER_REQUEST, _I.SECRECY_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FBI PSA Jan 2024; FBI IC3 2024 Annual Report",
+        sources=("V8", "V37"),
+    ),
+    _phish(
+        "voice-it-helpdesk-quick-assist",
+        _C.VOICE,
+        _F.TECH_SUPPORT,
+        _A.REMOTE_ACCESS,
+        "a caller posing as the IT help desk",
+        (
+            "a call after a flood of spam email in which someone claiming to be the company's "
+            "support team offers a fix and asks the learner to open a remote assistance tool"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.SECURITY_SOFTWARE},
+        (4, 5),
+        {_I.IMPERSONATION, _I.REMOTE_ACCESS_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Microsoft Security blog May 2024 (Quick Assist)",
+        sources=("V35",),
+    ),
+    _phish(
+        "voice-techsupport-popup-callback",
+        _C.VOICE,
+        _F.TECH_SUPPORT,
+        _A.REMOTE_ACCESS,
+        "a fake device support line",
+        (
+            "a call placed by the learner to a number shown in a browser warning, where the agent"
+            " says the device is infected and asks to take remote control"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.SECURITY_SOFTWARE},
+        (2, 3),
+        {_I.IMPERSONATION, _I.REMOTE_ACCESS_REQUEST, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FBI IC3 2024 Annual Report; FTC tech support scams page",
+        sources=("V8", "V38"),
+    ),
+    # VOICE, legitimate
+    _legit(
+        "voice-locked-account-ticket-callback",
+        _C.VOICE,
+        _F.ACCOUNT_RECOVERY,
+        _A.USE_OFFICIAL_APP,
+        "the company's support team",
+        (
+            "the company returns a call about a locked account the learner reported and "
+            "sends the reset through the learner's own account"
+        ),
+        set(_S),
+        (2, 3),
+        ("follows a ticket the learner filed", "reset happens in the learner's own account"),
+        link=False,
+        basis=(
+            "FTC phishing guidance (check through a number or app you already know); Capital "
+            "One scam education (hang up and call the number on the card); Wells Fargo bank "
+            "imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V15", "V16", "V6"),
+    ),
+    _legit(
+        "voice-security-change-alert-app",
+        _C.VOICE,
+        _F.ACCOUNT_SECURITY,
+        _A.USE_OFFICIAL_APP,
+        "the company's automated security line",
+        (
+            "an automated call saying the phone number or SIM linked to the learner's account was"
+            " just changed, asking for nothing and telling them to open the company's app "
+            "themselves if it was not them"
+        ),
+        set(_S),
+        (3, 4),
+        ("asks for no keypress, code or details", "points to the app the learner already uses"),
+        link=False,
+        basis=(
+            "FTC phishing guidance (check through a number or app you already know); Capital "
+            "One scam education (hang up and call the number on the card); Wells Fargo bank "
+            "imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V15", "V16", "V6"),
+    ),
+    _legit(
+        "voice-bank-automated-declined-card-info",
+        _C.VOICE,
+        _F.BANK_FRAUD_ALERT,
+        _A.CONFIRM_BY_KEYPRESS,
+        "the bank's automated fraud line",
+        (
+            "an automated call letting the learner know a card was temporarily limited after "
+            "unusual use and asking them to press 1 if the purchases were theirs"
+        ),
+        {_S.BANK},
+        (3, 4),
+        ("only a keypress", "no code, PIN or transfer asked"),
+        link=False,
+        basis="Capital One scam education page",
+        sources=("V16",),
+    ),
+    _legit(
+        "voice-bank-automated-fraud-keypress",
+        _C.VOICE,
+        _F.BANK_FRAUD_ALERT,
+        _A.CONFIRM_BY_KEYPRESS,
+        "the bank's automated fraud line",
+        (
+            "an automated call about unusual activity on a card that asks the learner to press 1 "
+            "if they recognise the transaction or open the app to review it"
+        ),
+        {_S.BANK},
+        (4, 5),
+        ("asks only for a keypress", "nothing sensitive requested"),
+        link=False,
+        basis="Capital One scam education page; Wells Fargo bank imposter page",
+        sources=("V15", "V16"),
+    ),
+    _legit(
+        "voice-bank-confirms-no-money-needed",
+        _C.VOICE,
+        _F.BANK_FRAUD_ALERT,
+        _A.USE_OFFICIAL_APP,
+        "the bank's fraud team",
+        (
+            "a bank agent confirms a blocked charge, states they will never ask for codes or "
+            "transfers, and suggests the learner review the app"
+        ),
+        {_S.BANK},
+        (4, 5),
+        ("says the bank never asks for codes or transfers", "points to the app the learner uses"),
+        link=False,
+        basis="Wells Fargo bank imposter page; Bank of America scam prevention page",
+        sources=("V15", "V18"),
+    ),
+    _legit(
+        "voice-bank-fraud-check-in-app",
+        _C.VOICE,
+        _F.BANK_FRAUD_ALERT,
+        _A.USE_OFFICIAL_APP,
+        "the bank's automated fraud line",
+        (
+            "an automated call saying a charge was flagged and asking the learner to check "
+            "recent activity in the bank app themselves"
+        ),
+        {_S.BANK},
+        (4, 5),
+        ("points to the app the learner already uses", "asks for no code or money"),
+        link=False,
+        basis="Capital One scam education page",
+        sources=("V16",),
+    ),
+    _legit(
+        "voice-bank-says-call-card-number",
+        _C.VOICE,
+        _F.BANK_FRAUD_ALERT,
+        _A.CALL_OFFICIAL_NUMBER,
+        "the bank's fraud team",
+        (
+            "a bank agent who notes a flagged charge and tells the learner to hang up and call "
+            "the number on the back of the card to continue"
+        ),
+        {_S.BANK},
+        (4, 5),
+        (
+            "tells the learner to use the number on the card",
+            "never rushes or keeps them on the line",
+        ),
+        link=False,
+        basis="Capital One scam education page; Wells Fargo bank imposter page",
+        sources=("V15", "V16"),
+    ),
+    _legit(
+        "voice-bank-callback-you-requested",
+        _C.VOICE,
+        _F.CUSTOMER_SUPPORT,
+        _A.NOTHING,
+        "the bank's service team",
+        (
+            "a bank returns a call the learner requested earlier and verifies identity through "
+            "the bank's app rather than asking for codes"
+        ),
+        {_S.BANK},
+        (1, 2),
+        ("matches a call the learner requested", "verification happens in the app"),
+        link=False,
+        basis="Wells Fargo bank imposter page; Bank of America scam prevention page",
+        sources=("V15", "V18"),
+    ),
+    _legit(
+        "voice-carrier-store-appointment-reminder",
+        _C.VOICE,
+        _F.CUSTOMER_SUPPORT,
+        _A.USE_OFFICIAL_APP,
+        "a carrier's appointment reminder line",
+        (
+            "an automated reminder of a store appointment the learner booked, asking for "
+            "nothing and saying it can be changed in the carrier's app"
+        ),
+        {_S.TELECOM},
+        (1, 2),
+        ("matches a booking the learner made", "points to the app the learner already uses"),
+        link=False,
+        basis=(
+            "FTC phishing guidance (check through a number or app you already know); Capital "
+            "One scam education (hang up and call the number on the card); Wells Fargo bank "
+            "imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V15", "V16", "V6"),
+    ),
+    _legit(
+        "voice-streaming-support-returned-call",
+        _C.VOICE,
+        _F.CUSTOMER_SUPPORT,
+        _A.NOTHING,
+        "a streaming service's support team",
+        (
+            "a streaming service returns the learner's call about a billing question and "
+            "asks nothing beyond what the learner raised"
+        ),
+        {_S.STREAMING},
+        (1, 2),
+        ("learner started the contact", "asks for no codes or payments"),
+        link=False,
+        basis="Bank of America scam prevention page (verify via numbers you know)",
+        sources=("V18",),
+    ),
+    _legit(
+        "voice-support-case-callback",
+        _C.VOICE,
+        _F.CUSTOMER_SUPPORT,
+        _A.NOTHING,
+        "the company's support team",
+        (
+            "the company's support team calls back about a support case the learner "
+            "opened and asks for nothing sensitive"
+        ),
+        {
+            _S.DELIVERY,
+            _S.GAMING,
+            _S.ONLINE_ACCOUNT,
+            _S.PAYMENT,
+            _S.PAYROLL,
+            _S.RETAIL,
+            _S.SECURITY_SOFTWARE,
+            _S.SOCIAL,
+            _S.STREAMING,
+            _S.TAX,
+            _S.TELECOM,
+            _S.TRAVEL_AND_DELIVERY_APPS,
+        },
+        (1, 2),
+        ("follows a case the learner opened", "asks for nothing sensitive"),
+        link=False,
+        basis=(
+            "FTC phishing guidance (check through a number or app you already know); Capital "
+            "One scam education (hang up and call the number on the card); Wells Fargo bank "
+            "imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V6", "V16", "V15"),
+    ),
+    _legit(
+        "voice-payment-app-transfer-alert",
+        _C.VOICE,
+        _F.MONEY_APP_TRANSFER,
+        _A.USE_OFFICIAL_APP,
+        "the payment service's automated alert line",
+        (
+            "an automated call from a payment service about a recent transfer, asking for "
+            "nothing and telling the learner to review it in the app they already use"
+        ),
+        {_S.PAYMENT},
+        (3, 4),
+        ("asks for no keypress, code or transfer", "points to the app the learner already uses"),
+        link=False,
+        basis=(
+            "FTC phishing guidance (check through a number or app you already know); Capital "
+            "One scam education (hang up and call the number on the card); Wells Fargo bank "
+            "imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V15", "V16", "V6"),
+    ),
+    _legit(
+        "voice-retailer-delivery-recorded",
+        _C.VOICE,
+        _F.ORDER_PROBLEM,
+        _A.NOTHING,
+        "a retailer's delivery notice",
+        (
+            "a recorded call from the retailer giving a delivery window for an order the learner "
+            "placed, asking for nothing and saying the tracking is in their account"
+        ),
+        {_S.RETAIL},
+        (1, 2),
+        ("matches an order the learner placed", "asks for nothing, not even a keypress"),
+        link=False,
+        basis=(
+            "FTC phishing guidance (check through a number or app you already know); Capital "
+            "One scam education (hang up and call the number on the card); Wells Fargo bank "
+            "imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V15", "V16", "V6"),
+    ),
+    _legit(
+        "voice-order-callback-requested",
+        _C.VOICE,
+        _F.ORDER_PROBLEM,
+        _A.USE_OFFICIAL_APP,
+        "the company's customer support",
+        (
+            "a support agent returns the learner's call about a missing item in an order and "
+            "handles it inside the learner's own account"
+        ),
+        {_S.RETAIL, _S.GAMING, _S.TRAVEL_AND_DELIVERY_APPS, _S.DELIVERY},
+        (1, 2),
+        ("learner asked for the call", "fix happens in the learner's own account"),
+        link=False,
+        basis="Wells Fargo bank imposter page (callbacks you initiate)",
+        sources=("V15",),
+    ),
+    _legit(
+        "voice-delivery-window-reminder",
+        _C.VOICE,
+        _F.PARCEL_DELIVERY,
+        _A.NOTHING,
+        "a delivery service's automated notice",
+        (
+            "an automated call giving a delivery window for a parcel the learner is tracking, "
+            "asking for nothing and saying changes are made in the tracking account"
+        ),
+        {_S.DELIVERY, _S.RETAIL},
+        (1, 2),
+        ("matches a parcel the learner is tracking", "asks for nothing, not even a keypress"),
+        link=False,
+        basis=(
+            "FTC phishing guidance (check through a number or app you already know); Capital "
+            "One scam education (hang up and call the number on the card); Wells Fargo bank "
+            "imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V15", "V16", "V6"),
+    ),
+    _legit(
+        "voice-payroll-support-returned-call",
+        _C.VOICE,
+        _F.PAYROLL_OR_HR,
+        _A.USE_OFFICIAL_APP,
+        "a payroll provider's support team",
+        (
+            "a payroll provider returns a call about a pay-stub question and sends the "
+            "answer through the learner's existing account"
+        ),
+        {_S.PAYROLL},
+        (1, 2),
+        ("learner initiated the contact", "answer arrives in the existing account"),
+        link=False,
+        basis="Okta Threat Intelligence; CISA AA23-320A (verification practice)",
+        sources=("V20", "V23"),
+    ),
+    _legit(
+        "voice-statement-ready-recorded",
+        _C.VOICE,
+        _F.STATEMENT_OR_NOTICE,
+        _A.USE_OFFICIAL_APP,
+        "the company's billing notice",
+        (
+            "a recorded call saying a new bill or statement is ready and that "
+            "details are in the learner's account"
+        ),
+        {
+            _S.TELECOM,
+            _S.BANK,
+            _S.PAYMENT,
+            _S.STREAMING,
+            _S.SECURITY_SOFTWARE,
+            _S.ONLINE_ACCOUNT,
+            _S.PAYROLL,
+            _S.TAX,
+        },
+        (1, 2),
+        ("points to the account the learner already uses", "asks for nothing"),
+        link=False,
+        basis=(
+            "FTC phishing guidance (check through a number or app you already know); Capital "
+            "One scam education (hang up and call the number on the card); Wells Fargo bank "
+            "imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V15", "V16", "V6"),
+    ),
+    _legit(
+        "voice-tax-software-question-callback",
+        _C.VOICE,
+        _F.STATEMENT_OR_NOTICE,
+        _A.USE_OFFICIAL_APP,
+        "a tax software company's support team",
+        (
+            "a tax software company returns a call about a filing question the learner submitted "
+            "and points to the learner's own account for the answer"
+        ),
+        {_S.TAX},
+        (1, 2),
+        ("learner submitted the question", "answer is in the learner's own account"),
+        link=False,
+        basis=(
+            "Wells Fargo bank imposter page; Bank of America scam "
+            "prevention page (callbacks you initiate)"
+        ),
+        sources=("V15", "V18"),
+    ),
+    _legit(
+        "voice-security-software-cancel-callback",
+        _C.VOICE,
+        _F.SUBSCRIPTION,
+        _A.USE_OFFICIAL_APP,
+        "a security software company's support team",
+        (
+            "a security-software company calls back to confirm a cancellation the learner "
+            "requested and points to the account page for the receipt"
+        ),
+        {_S.SECURITY_SOFTWARE},
+        (2, 3),
+        ("follows a request the learner made", "points to the account the learner already uses"),
+        link=False,
+        basis="FTC tech support scams page (contrast with unsolicited renewal calls)",
+        sources=("V38",),
+    ),
+    _legit(
+        "voice-streaming-cancel-confirm-callback",
+        _C.VOICE,
+        _F.SUBSCRIPTION,
+        _A.USE_OFFICIAL_APP,
+        "a streaming service's support team",
+        (
+            "a streaming service returns the learner's cancellation request and confirms it, "
+            "with the receipt available in the account"
+        ),
+        {_S.STREAMING},
+        (1, 2),
+        ("learner requested the call", "receipt is in the learner's own account"),
+        link=False,
+        basis=(
+            "Wells Fargo bank imposter page; Bank of America scam "
+            "prevention page (callbacks you initiate)"
+        ),
+        sources=("V15", "V18"),
+    ),
+    _legit(
+        "voice-travel-booking-reminder",
+        _C.VOICE,
+        _F.TRAVEL_BOOKING,
+        _A.USE_OFFICIAL_APP,
+        "a travel app's booking line",
+        (
+            "an automated reminder of a booking the learner made, asking for nothing and saying"
+            " any change is made in the app"
+        ),
+        {_S.TRAVEL_AND_DELIVERY_APPS},
+        (1, 2),
+        ("matches a booking the learner made", "points to the app the learner already uses"),
+        link=False,
+        basis=(
+            "FTC phishing guidance (check through a number or app you already know); Capital "
+            "One scam education (hang up and call the number on the card); Wells Fargo bank "
+            "imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V15", "V16", "V6"),
+    ),
+    # WEB, phishing
+    _phish(
+        "web-signin-copy-unusual-activity",
+        _C.WEB,
+        _F.ACCOUNT_SECURITY,
+        _A.SIGN_IN,
+        "the company's sign-in page",
+        (
+            "a copy of the company's sign-in page, reached from a message about unusual "
+            "activity, that asks for the password and then the sign-in code"
+        ),
+        set(_S),
+        (2, 5),
+        {_I.CODE_REQUEST, _I.CREDENTIAL_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis=(
+            "Microsoft Security Blog, Mar 2026 (Tycoon2FA proxied sign-in pages); Netcraft on "
+            "Darcula v3 phishing kits, 2025 (pages built for any brand)"
+        ),
+        sources=("P9", "P19"),
+    ),
+    _phish(
+        "web-account-recovery-code",
+        _C.WEB,
+        _F.ACCOUNT_RECOVERY,
+        _A.SHARE_CODE,
+        "the company's account recovery team",
+        (
+            "a recovery page for a locked account that asks for the password and the code "
+            "just sent, to restore access immediately"
+        ),
+        set(_S),
+        (2, 4),
+        {_I.CODE_REQUEST, _I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="APWG Phishing Activity Trends Q2 2026 (SaaS/webmail top sector)",
+        sources=("P1",),
+    ),
+    _phish(
+        "web-company-sso-lookalike",
+        _C.WEB,
+        _F.ACCOUNT_SECURITY,
+        _A.SIGN_IN,
+        "the company IT team",
+        (
+            "a sign-in page announced as the company's 'new account portal' that asks for"
+            " the password and then a push approval"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (3, 5),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION},
+        link=True,
+        basis="Cloudflare Tycoon2FA takedown report; Okta custom domain docs",
+        sources=("P47", "P10"),
+    ),
+    _phish(
+        "web-prefilled-signin-storage",
+        _C.WEB,
+        _F.ACCOUNT_SECURITY,
+        _A.SIGN_IN,
+        "an account sign-in page",
+        (
+            "a sign-in page with the learner's address already filled in and a two-step "
+            "prompt, reached from a mailbox-storage notice"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (3, 5),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION},
+        link=True,
+        basis="Microsoft Security Blog (Tycoon2FA), Mar 2026; Push Security Tycoon2FA",
+        sources=("P12", "P9"),
+    ),
+    _phish(
+        "web-qr-pdf-mfa-update",
+        _C.WEB,
+        _F.ACCOUNT_SECURITY,
+        _A.SIGN_IN,
+        "an IT notice page",
+        (
+            "a sign-in page opened by scanning a QR code in a PDF that says multi-factor settings"
+            " must be updated, asking for the password and then a code"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (2, 4),
+        {_I.CODE_REQUEST, _I.CREDENTIAL_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="Kaspersky QR phishing release, Nov 2025; Zimperium mobile QR phishing",
+        sources=("P34", "P33"),
+    ),
+    _phish(
+        "web-bank-login-card-otp",
+        _C.WEB,
+        _F.BANK_FRAUD_ALERT,
+        _A.SHARE_PERSONAL_INFO,
+        "the bank's online banking",
+        (
+            "a bank-branded page that, after a username and password, asks for full card "
+            "details and then the text-message code just sent"
+        ),
+        {_S.BANK},
+        (2, 4),
+        {_I.CODE_REQUEST, _I.CREDENTIAL_REQUEST, _I.PERSONAL_INFORMATION_REQUEST},
+        link=True,
+        basis="Netcraft on Darcula v3 phishing kits, 2025",
+        sources=("P19",),
+    ),
+    _phish(
+        "web-crypto-airdrop-claim",
+        _C.WEB,
+        _F.CRYPTO_OR_INVESTMENT,
+        _A.SIGN_IN,
+        "a token airdrop page",
+        (
+            "an exchange-style page with a 'claim your airdrop' button that asks for a"
+            " wallet connection or recovery phrase"
+        ),
+        {_S.PAYMENT},
+        (2, 4),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.TOO_GOOD_TO_BE_TRUE},
+        link=True,
+        basis="Interisle Phishing Landscape 2025 (free-hosting subdomains)",
+        sources=("P21",),
+    ),
+    _phish(
+        "web-support-lock-call-now",
+        _C.WEB,
+        _F.CUSTOMER_SUPPORT,
+        _A.CALL_BACK,
+        "the company's support team",
+        (
+            "a full-screen warning claiming a device is infected that shows a support "
+            "number and urges the learner to call at once"
+        ),
+        {_S.SECURITY_SOFTWARE, _S.TELECOM},
+        (1, 3),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="FTC, Tech support scams (consumer.ftc.gov)",
+        sources=("V38",),
+    ),
+    _phish(
+        "web-docshare-human-check",
+        _C.WEB,
+        _F.DOCUMENT_SHARE,
+        _A.SIGN_IN,
+        "a document-sharing page",
+        (
+            "a shared-document preview that asks the learner to tick a human-verification box and"
+            " then sign in with their address already filled in"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (3, 5),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION},
+        link=True,
+        basis="Microsoft Security Blog (Tycoon2FA), Mar 2026",
+        sources=("P9",),
+    ),
+    _phish(
+        "web-esign-review-login",
+        _C.WEB,
+        _F.DOCUMENT_SHARE,
+        _A.SIGN_IN,
+        "an e-signature service",
+        (
+            "a document-signing review link whose final page demands a sign-in before showing the"
+            " file, although the learner expected no document"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (3, 5),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION},
+        link=True,
+        basis="KnowBe4 legitimate-service phishing report",
+        sources=("P31",),
+    ),
+    _phish(
+        "web-svg-voicemail-redirect",
+        _C.WEB,
+        _F.DOCUMENT_SHARE,
+        _A.SIGN_IN,
+        "a voicemail notification",
+        (
+            "a voicemail image attachment that opens a browser page, passes a human "
+            "check and lands on a work sign-in form"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (3, 5),
+        {_I.CREDENTIAL_REQUEST, _I.UNEXPECTED_ATTACHMENT},
+        link=True,
+        basis="Microsoft Security Blog (Tycoon2FA), Mar 2026 (SVG lures)",
+        sources=("P9",),
+    ),
+    _phish(
+        "web-gaming-item-giveaway",
+        _C.WEB,
+        _F.GAMING_ITEM,
+        _A.SHARE_CODE,
+        "the game's rewards team",
+        (
+            "a free in-game item giveaway page that asks for the account login and "
+            "the code the game sends to claim it"
+        ),
+        {_S.GAMING},
+        (2, 4),
+        {_I.CODE_REQUEST, _I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.TOO_GOOD_TO_BE_TRUE},
+        link=True,
+        basis=(
+            "Kaspersky Securelist, Spam and phishing in 2025 (gaming among top phished "
+            "categories; giveaways used to capture login codes)"
+        ),
+        sources=("E37",),
+    ),
+    _phish(
+        "web-money-app-pending-payment",
+        _C.WEB,
+        _F.MONEY_APP_TRANSFER,
+        _A.SIGN_IN,
+        "the payment app's security team",
+        (
+            "a payment-app page saying a payment is pending and must be accepted by"
+            " signing in and confirming the card"
+        ),
+        {_S.PAYMENT},
+        (2, 4),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="FTC Data Spotlight, Who's who in scams (May 2024) (PayPal among most impersonated)",
+        sources=("V44",),
+    ),
+    _phish(
+        "web-order-payment-issue",
+        _C.WEB,
+        _F.ORDER_PROBLEM,
+        _A.PAY,
+        "the company's orders team",
+        (
+            "a page saying an order cannot ship because of a payment problem that asks"
+            " the learner to re-enter card details"
+        ),
+        {_S.DELIVERY, _S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS},
+        (2, 4),
+        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="FTC Data Spotlight, Who's who in scams (May 2024)",
+        sources=("V44",),
+    ),
+    _phish(
+        "web-postal-redelivery-fee",
+        _C.WEB,
+        _F.PARCEL_DELIVERY,
+        _A.PAY,
+        "a parcel delivery service",
+        (
+            "a postal-brand page for a package that could not be delivered, asking for an "
+            "address, a small redelivery fee by card and then a code"
+        ),
+        {_S.DELIVERY},
+        (1, 3),
+        {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="Unit 42 global smishing campaign; Interisle Phishing Landscape 2025",
+        sources=("P21", "P17"),
+    ),
+    _phish(
+        "web-hr-open-enrollment",
+        _C.WEB,
+        _F.PAYROLL_OR_HR,
+        _A.SIGN_IN,
+        "the HR benefits team",
+        (
+            "a company-branded benefits page saying open enrollment closes today, then a "
+            "sign-in lookalike with a multi-factor code"
+        ),
+        {_S.PAYROLL},
+        (3, 5),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="Microsoft Security Blog (Tycoon2FA), Mar 2026; Cloudflare Tycoon2FA takedown report",
+        sources=("P10", "P9"),
+    ),
+    _phish(
+        "web-payroll-direct-deposit-update",
+        _C.WEB,
+        _F.PAYROLL_OR_HR,
+        _A.SHARE_PERSONAL_INFO,
+        "the HR and payroll team",
+        (
+            "a payroll portal page that says direct deposit details must be re-confirmed before "
+            "the next pay run and asks for bank account numbers"
+        ),
+        {_S.PAYROLL},
+        (3, 5),
+        {_I.IMPERSONATION, _I.PERSONAL_INFORMATION_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="UC Berkeley security: UCPath payroll redirection waves",
+        sources=("E39",),
+    ),
+    _phish(
+        "web-social-policy-appeal",
+        _C.WEB,
+        _F.POLICY_VIOLATION,
+        _A.SIGN_IN,
+        "a platform's policy team",
+        (
+            "an appeal form with a case number that says a social account violates policy and "
+            "must be appealed within a day, then asks for login and a code"
+        ),
+        {_S.SOCIAL},
+        (2, 4),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="Interisle Phishing Landscape 2025 (free-hosting subdomain pattern)",
+        sources=("P21",),
+    ),
+    _phish(
+        "web-prize-survey-shipping",
+        _C.WEB,
+        _F.PRIZE_OR_REWARD,
+        _A.PAY,
+        "the company's rewards team",
+        "a short survey that promises a prize and asks for a small shipping fee by card to send it",
+        {_S.RETAIL, _S.STREAMING},
+        (1, 3),
+        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.TOO_GOOD_TO_BE_TRUE},
+        link=True,
+        basis="Kaspersky Securelist, Spam and phishing in 2025",
+        sources=("E37",),
+    ),
+    _phish(
+        "web-refund-overpayment-card",
+        _C.WEB,
+        _F.REFUND_OR_OVERPAYMENT,
+        _A.SHARE_PERSONAL_INFO,
+        "the company's billing team",
+        (
+            "a page saying an overpayment is waiting to be refunded that asks for the full card "
+            "number and security code before releasing it"
+        ),
+        {_S.PAYMENT, _S.RETAIL},
+        (2, 4),
+        {_I.IMPERSONATION, _I.PERSONAL_INFORMATION_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="FTC Data Spotlight, Impersonation scams: not what they used to be (Apr 2024)",
+        sources=("V4",),
+    ),
+    _phish(
+        "web-streaming-payment-failed",
+        _C.WEB,
+        _F.SUBSCRIPTION,
+        _A.PAY,
+        "the company's billing team",
+        (
+            "a billing page saying a payment failed and the account is on hold, asking the "
+            "learner to sign in and enter an updated card"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.SECURITY_SOFTWARE, _S.STREAMING, _S.TELECOM},
+        (1, 3),
+        {_I.CREDENTIAL_REQUEST, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="Unit 42 cybersquatting (combosquatting examples)",
+        sources=("P2",),
+    ),
+    _phish(
+        "web-tax-refund-fee",
+        _C.WEB,
+        _F.TAX_FILING,
+        _A.SHARE_PERSONAL_INFO,
+        "a tax filing service",
+        (
+            "a tax-service page promising a refund that collects an ID number and address "
+            "and then a small processing fee by card"
+        ),
+        {_S.TAX},
+        (2, 4),
+        {
+            _I.IMPERSONATION,
+            _I.PAYMENT_OR_GIFT_CARD_REQUEST,
+            _I.PERSONAL_INFORMATION_REQUEST,
+            _I.URGENCY_OR_THREAT,
+        },
+        link=True,
+        basis=(
+            "Unit 42 global smishing campaign (government-style prefix pattern,"
+            " adapted to a tax-software brand)"
+        ),
+        sources=("P17",),
+    ),
+    _phish(
+        "web-tax-refund-id-check",
+        _C.WEB,
+        _F.TAX_FILING,
+        _A.SHARE_PERSONAL_INFO,
+        "the tax software's refunds team",
+        (
+            "a tax-software page saying a refund is ready that asks for an ID "
+            "number and bank details to release it"
+        ),
+        {_S.TAX},
+        (2, 4),
+        {_I.IMPERSONATION, _I.PERSONAL_INFORMATION_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="IRS Security Summit warning on refund and e-return reminder emails",
+        sources=("E50",),
+    ),
+    _phish(
+        "web-clickfix-browser-error",
+        _C.WEB,
+        _F.TECH_SUPPORT,
+        _A.REMOTE_ACCESS,
+        "a browser error screen",
+        (
+            "a fake browser-crash page with a 'how to fix' button that copies a"
+            " command and lists steps to run it"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (2, 4),
+        {_I.IMPERSONATION, _I.REMOTE_ACCESS_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="Microsoft Security Blog on ClickFix, Aug 2025; Proofpoint",
+        sources=("P13", "P15"),
+    ),
+    _phish(
+        "web-clickfix-human-check",
+        _C.WEB,
+        _F.TECH_SUPPORT,
+        _A.REMOTE_ACCESS,
+        "a website verification step",
+        (
+            "a 'verify you are human' page that says to open the Run box and "
+            "paste a command it has already copied"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (2, 4),
+        {_I.IMPERSONATION, _I.REMOTE_ACCESS_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="Microsoft Security Blog on ClickFix, Aug 2025; Proofpoint ClickFix brief",
+        sources=("P13", "P15"),
+    ),
+    _phish(
+        "web-fake-browser-update",
+        _C.WEB,
+        _F.TECH_SUPPORT,
+        _A.OPEN_ATTACHMENT,
+        "a browser update notice",
+        (
+            "an overlay on an ordinary site saying the browser is out of date, with "
+            "a button that downloads an installer"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (2, 4),
+        {_I.UNEXPECTED_ATTACHMENT, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="Proofpoint fake-update report (SocGholish-style injects)",
+        sources=("P16",),
+    ),
+    _phish(
+        "web-travel-booking-card-recheck",
+        _C.WEB,
+        _F.TRAVEL_BOOKING,
+        _A.PAY,
+        "the travel service's reservations team",
+        (
+            "a booking page saying the reservation will be cancelled unless the "
+            "card is re-entered within the hour"
+        ),
+        {_S.TRAVEL_AND_DELIVERY_APPS},
+        (2, 4),
+        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis=(
+            "Cisco Talos email threat reporting (travel and logistics lures surged),"
+            " as cited in email-phishing research"
+        ),
+        sources=("E35",),
+    ),
+    # WEB, legitimate
+    _legit(
+        "web-account-recovery-requested",
+        _C.WEB,
+        _F.ACCOUNT_RECOVERY,
+        _A.USE_OFFICIAL_APP,
+        "the company's account recovery page",
+        (
+            "a password-recovery page the learner opened after choosing 'forgot "
+            "password' on the real sign-in page"
+        ),
+        set(_S),
+        (2, 4),
+        (
+            "the learner started the recovery",
+            "only the account email is requested",
+            "no card or personal details asked",
+        ),
+        link=True,
+        basis=(
+            "Reynolds et al., CHI 2020 URL identity confusion: check the domain and how you arrived"
+        ),
+        sources=("P25",),
+    ),
+    _legit(
+        "web-password-reset-requested",
+        _C.WEB,
+        _F.ACCOUNT_RECOVERY,
+        _A.USE_OFFICIAL_APP,
+        "an account recovery page",
+        (
+            "a password-reset page reached from an email the learner requested seconds"
+            " earlier, on the service's own domain"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (2, 4),
+        (
+            "matches something the learner just did",
+            "the host is the service's own domain",
+            "no code or card is requested",
+        ),
+        link=True,
+        basis=(
+            "Reynolds et al., CHI 2020 URL identity confusion (check the domain and how you "
+            "arrived); Apple Support, Recognize and avoid phishing (go to the site yourself)"
+        ),
+        sources=("P30", "P25"),
+    ),
+    _legit(
+        "web-bank-signin-bookmark",
+        _C.WEB,
+        _F.ACCOUNT_SECURITY,
+        _A.USE_OFFICIAL_APP,
+        "the bank's online banking",
+        "a bank sign-in page on the bank's own domain opened from the learner's saved bookmark",
+        {_S.BANK},
+        (1, 2),
+        (
+            "the learner opened it themselves from a bookmark or typed address",
+            "the address is the bank's own domain",
+            "asks only for sign-in details",
+        ),
+        link=True,
+        basis="Reynolds et al., CHI 2020 URL identity confusion",
+        sources=("P25",),
+    ),
+    _legit(
+        "web-signin-from-bookmark",
+        _C.WEB,
+        _F.ACCOUNT_SECURITY,
+        _A.USE_OFFICIAL_APP,
+        "the company's sign-in page",
+        (
+            "the company's real sign-in page, opened from the learner's bookmark, asking "
+            "for the password and then a second step"
+        ),
+        {
+            _S.DELIVERY,
+            _S.GAMING,
+            _S.ONLINE_ACCOUNT,
+            _S.PAYMENT,
+            _S.PAYROLL,
+            _S.RETAIL,
+            _S.SECURITY_SOFTWARE,
+            _S.SOCIAL,
+            _S.STREAMING,
+            _S.TAX,
+            _S.TELECOM,
+            _S.TRAVEL_AND_DELIVERY_APPS,
+        },
+        (1, 2),
+        (
+            "the address is the company's own sign-in domain",
+            "the learner opened it themselves",
+            "the password manager offers to fill",
+        ),
+        link=True,
+        basis="Microsoft 365 endpoints documentation",
+        sources=("P29",),
+    ),
+    _legit(
+        "web-support-ticket-status",
+        _C.WEB,
+        _F.CUSTOMER_SUPPORT,
+        _A.NOTHING,
+        "the company's support page",
+        (
+            "a support-ticket status page on the company's own help site for a "
+            "ticket the learner opened earlier"
+        ),
+        set(_S),
+        (1, 3),
+        ("matches a ticket the learner opened", "asks for nothing"),
+        link=True,
+        basis=(
+            "FTC, Tech support scams (consumer.ftc.gov): real support does not cold-call or pop up"
+        ),
+        sources=("V38",),
+    ),
+    _legit(
+        "web-drive-share-from-colleague",
+        _C.WEB,
+        _F.DOCUMENT_SHARE,
+        _A.USE_OFFICIAL_APP,
+        "a document-sharing service",
+        (
+            "a document-sharing link from a colleague who just mentioned it, opening on "
+            "the cloud-storage provider's own domain"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (3, 5),
+        (
+            "the link host is the provider's",
+            "the learner expected the document from a known colleague",
+        ),
+        link=True,
+        basis=(
+            "KnowBe4 legitimate-service phishing report; Malwarebytes, Jan 2026 (verify host "
+            "and expectation)"
+        ),
+        sources=("P31", "P32"),
+    ),
+    _legit(
+        "web-game-store-purchase",
+        _C.WEB,
+        _F.GAMING_ITEM,
+        _A.USE_OFFICIAL_APP,
+        "the game's store",
+        (
+            "an in-game store checkout for an item the learner chose, on the game's own "
+            "domain, asking for the saved payment method"
+        ),
+        {_S.GAMING},
+        (1, 3),
+        ("the learner chose the item", "reached from inside the game account"),
+        link=True,
+        basis=(
+            "Kaspersky Securelist, Spam and phishing in 2025 (gaming is a top "
+            "phished category, so verify the domain)"
+        ),
+        sources=("E37",),
+    ),
+    _legit(
+        "web-marketplace-payout-settings",
+        _C.WEB,
+        _F.MARKETPLACE_TRADE,
+        _A.USE_OFFICIAL_APP,
+        "the marketplace's seller settings",
+        (
+            "a payout settings page in the seller's signed-in marketplace "
+            "account showing the bank already on file"
+        ),
+        {_S.RETAIL},
+        (2, 4),
+        ("opened by the seller from their own account", "no fee requested to receive money"),
+        link=True,
+        basis=(
+            "FTC Data Spotlight, Who's who in scams (May 2024) (marketplaces are "
+            "impersonated, so use the real account)"
+        ),
+        sources=("V44",),
+    ),
+    _legit(
+        "web-authenticator-code-prompt",
+        _C.WEB,
+        _F.ONE_TIME_CODE,
+        _A.USE_OFFICIAL_APP,
+        "the company's sign-in page",
+        (
+            "a two-step sign-in page asking for the code from the learner's own authenticator "
+            "app right after they typed their password"
+        ),
+        set(_S),
+        (2, 4),
+        (
+            "the page is on the company's own domain",
+            "the learner just signed in",
+            "the code comes from the learner's own app",
+            "matches something the learner just did",
+        ),
+        link=True,
+        basis="CISA fact sheet, Implementing phishing-resistant MFA",
+        sources=("P46",),
+    ),
+    _legit(
+        "web-device-login-self-started",
+        _C.WEB,
+        _F.ONE_TIME_CODE,
+        _A.USE_OFFICIAL_APP,
+        "a device sign-in page",
+        (
+            "a device sign-in page where the learner types a code that their own TV "
+            "app or command-line tool just displayed"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (1, 3),
+        (
+            "the page is on the company's own domain",
+            "the learner started the flow on their own device",
+            "the code came from their own device, not from a message",
+        ),
+        link=True,
+        basis="Microsoft Entra authentication flows; Microsoft Security Blog (Storm-2372)",
+        sources=("P28", "P14"),
+    ),
+    _legit(
+        "web-order-tracking-own-site",
+        _C.WEB,
+        _F.ORDER_PROBLEM,
+        _A.NOTHING,
+        "the company's tracking page",
+        (
+            "an order-tracking page on the company's own site showing a delayed delivery, "
+            "opened from the learner's order history"
+        ),
+        {_S.DELIVERY, _S.RETAIL},
+        (1, 3),
+        ("opened from the learner's own order history", "asks for nothing"),
+        link=True,
+        basis=(
+            "Apple Support, Recognize and avoid phishing: go to the site "
+            "yourself rather than follow a message"
+        ),
+        sources=("P30",),
+    ),
+    _legit(
+        "web-card-update-in-settings",
+        _C.WEB,
+        _F.PAYMENT_METHOD,
+        _A.USE_OFFICIAL_APP,
+        "the company's account settings",
+        (
+            "a card-update form inside account settings after the learner signed in"
+            " on their own, with only card fields"
+        ),
+        {_S.RETAIL, _S.STREAMING},
+        (2, 4),
+        (
+            "reached after the learner signed in",
+            "the learner chose to update the card",
+            "no code or password asked again",
+        ),
+        link=True,
+        basis="Reynolds et al., CHI 2020 URL identity confusion",
+        sources=("P25",),
+    ),
+    _legit(
+        "web-checkout-on-brand-site",
+        _C.WEB,
+        _F.PAYMENT_METHOD,
+        _A.USE_OFFICIAL_APP,
+        "a retailer checkout",
+        (
+            "a card checkout on a retailer's own site, reached by the learner "
+            "from their cart after choosing items"
+        ),
+        {_S.RETAIL},
+        (1, 3),
+        ("the learner started the purchase", "the registrable domain is the retailer's"),
+        link=True,
+        basis=(
+            "Reynolds et al., CHI 2020 URL identity confusion (the domain and how you arrived "
+            "are the signals, not a padlock or polish)"
+        ),
+        sources=("P25",),
+    ),
+    _legit(
+        "web-paystub-employer-portal",
+        _C.WEB,
+        _F.PAYROLL_OR_HR,
+        _A.USE_OFFICIAL_APP,
+        "the employer's payroll portal",
+        (
+            "a pay-stub page in the employer's payroll portal that the learner opened"
+            " from the company's intranet bookmark"
+        ),
+        {_S.PAYROLL},
+        (1, 3),
+        (
+            "the learner opened it themselves from a bookmark or typed address",
+            "shows information only",
+            "no bank details requested",
+        ),
+        link=True,
+        basis=(
+            "UC Berkeley security: UCPath payroll redirection waves "
+            "(use the real portal, not links)"
+        ),
+        sources=("E39",),
+    ),
+    _legit(
+        "web-refund-status-signed-in",
+        _C.WEB,
+        _F.REFUND_OR_OVERPAYMENT,
+        _A.NOTHING,
+        "the retailer's order history",
+        (
+            "a refund-status page in the learner's signed-in order history "
+            "showing a returned item and expected date"
+        ),
+        {_S.RETAIL},
+        (1, 3),
+        ("reached after the learner signed in", "shows status only", "asks for no card number"),
+        link=True,
+        basis="FTC Data Spotlight, Impersonation scams: not what they used to be (Apr 2024)",
+        sources=("V4",),
+    ),
+    _legit(
+        "web-statement-ready-signed-in",
+        _C.WEB,
+        _F.STATEMENT_OR_NOTICE,
+        _A.NOTHING,
+        "the company's account page",
+        (
+            "a notice inside the signed-in account that a new statement is "
+            "ready, with a button to view it"
+        ),
+        {_S.BANK, _S.PAYMENT, _S.TELECOM},
+        (1, 3),
+        (
+            "the notice sits inside an account the learner signed in to",
+            "asks for nothing beyond viewing",
+        ),
+        link=True,
+        basis="Apple Support, Recognize and avoid phishing",
+        sources=("P30",),
+    ),
+    _legit(
+        "web-tax-software-status",
+        _C.WEB,
+        _F.TAX_FILING,
+        _A.NOTHING,
+        "the tax software's account page",
+        (
+            "a filing-status page inside the learner's signed-in tax-software "
+            "account showing a return accepted"
+        ),
+        {_S.TAX},
+        (1, 3),
+        (
+            "reached after the learner signed in",
+            "shows status only",
+            "no fee or ID number requested",
+        ),
+        link=True,
+        basis="IRS Security Summit warning on refund and e-return reminder emails",
+        sources=("E50",),
+    ),
+    _legit(
+        "web-manage-booking-signed-in",
+        _C.WEB,
+        _F.TRAVEL_BOOKING,
+        _A.NOTHING,
+        "the travel service's bookings page",
+        "a manage-booking page in the learner's signed-in account showing a changed departure time",
+        {_S.TRAVEL_AND_DELIVERY_APPS},
+        (1, 3),
+        ("reached after the learner signed in", "no card or code requested"),
+        link=True,
+        basis="Reynolds et al., CHI 2020 URL identity confusion",
+        sources=("P25",),
+    ),
+    # SMS, phishing
+    _phish(
+        "sms-sso-reauthenticate-helpdesk",
+        _C.SMS,
+        _F.ACCOUNT_SECURITY,
+        _A.SIGN_IN,
+        "a caller posing as the IT help desk",
+        (
+            "a text from supposed IT saying the single sign-on session expired and asking the"
+            " learner to sign in again through a link"
+        ),
+        {_S.ONLINE_ACCOUNT, _S.PAYROLL},
+        (4, 4),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="CISA AA23-320A; Okta Threat Intelligence",
+        sources=("V20", "V23"),
+    ),
+    _phish(
+        "sms-bank-alert-card-locked-call",
+        _C.SMS,
+        _F.BANK_FRAUD_ALERT,
+        _A.CALL_BACK,
+        "the bank's fraud alert service",
+        (
+            "a text saying the debit card is locked and asking the learner to call"
+            " a number in the message right away"
+        ),
+        {_S.BANK},
+        (3, 4),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC Data Spotlight 2022 text scams",
+        sources=("V45",),
+    ),
+    _phish(
+        "sms-bank-alert-reply-yes-no",
+        _C.SMS,
+        _F.BANK_FRAUD_ALERT,
+        _A.CALL_BACK,
+        "the bank's fraud alert service",
+        (
+            "a text about a flagged purchase asking the learner to reply YES or NO and "
+            "then call a number printed in the message"
+        ),
+        {_S.BANK},
+        (3, 4),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC Data Spotlight Apr 2025 (top text scams 2024)",
+        sources=("V1",),
+    ),
+    _phish(
+        "sms-carrier-bill-overdue-link",
+        _C.SMS,
+        _F.INVOICE_OR_RENEWAL,
+        _A.SIGN_IN,
+        "a carrier's billing notice",
+        (
+            "a text saying the mobile bill is overdue and service will be suspended "
+            "unless the learner signs in through a link"
+        ),
+        {_S.TELECOM},
+        (2, 3),
+        {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="Verizon smishing and spam text page",
+        sources=("V34",),
+    ),
+    _phish(
+        "sms-renewal-call-to-cancel",
+        _C.SMS,
+        _F.INVOICE_OR_RENEWAL,
+        _A.CALL_BACK,
+        "a security software renewal notice",
+        (
+            "a text saying a costly security-software subscription renews today and asking the "
+            "learner to call a number within 24 hours to cancel"
+        ),
+        {_S.SECURITY_SOFTWARE},
+        (3, 3),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC Data Spotlight Apr 2024",
+        sources=("V4",),
+    ),
+    _phish(
+        "sms-job-task-whatsapp",
+        _C.SMS,
+        _F.JOB_OFFER,
+        _A.CALL_BACK,
+        "a recruiter",
+        (
+            "a text praising the learner's profile for a part-time remote job and asking them"
+            " to contact a manager on a messaging app"
+        ),
+        {_S.SOCIAL},
+        (2, 3),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.TOO_GOOD_TO_BE_TRUE},
+        link=False,
+        basis="FTC Data Spotlight Apr 2025 (top text scams 2024); FTC job scams page",
+        sources=("V1", "V28"),
+    ),
+    _phish(
+        "sms-payment-app-pending-call",
+        _C.SMS,
+        _F.MONEY_APP_TRANSFER,
+        _A.CALL_BACK,
+        "a payment service's alert",
+        (
+            "a text about a pending payment the learner did not make, telling "
+            "them to call a number to cancel it"
+        ),
+        {_S.PAYMENT},
+        (3, 3),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="Wells Fargo bank imposter page",
+        sources=("V15",),
+    ),
+    _phish(
+        "sms-otp-enter-code-on-page",
+        _C.SMS,
+        _F.ONE_TIME_CODE,
+        _A.SHARE_CODE,
+        "the bank's payment checks",
+        (
+            "a text saying the bank sent a code to confirm a payment and asking the "
+            "learner to enter it on a page via a link"
+        ),
+        {_S.BANK},
+        (4, 5),
+        {_I.CODE_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="Krebs Feb 2025; Which? digital wallet article",
+        sources=("V11", "V12"),
+    ),
+    _phish(
+        "sms-order-reply-one",
+        _C.SMS,
+        _F.ORDER_PROBLEM,
+        _A.CALL_BACK,
+        "a retailer's order verification alert",
+        (
+            "a text asking whether the learner ordered an expensive item and telling "
+            "them to reply 1 to confirm or 2 to cancel"
+        ),
+        {_S.RETAIL},
+        (3, 3),
+        {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis="FTC Data Spotlight 2022 text scams",
+        sources=("V45",),
+    ),
+    _phish(
+        "sms-imessage-reply-y-enable-link",
+        _C.SMS,
+        _F.PARCEL_DELIVERY,
+        _A.PAY,
+        "an automated shipping notice",
+        "a delivery text asking the learner to reply Y so that the link in it becomes tappable",
+        {_S.DELIVERY},
+        (3, 3),
+        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="Krebs Feb 2025 (smishing triad)",
+        sources=("V11",),
+    ),
+    _phish(
+        "sms-package-redelivery-fee-link",
+        _C.SMS,
+        _F.PARCEL_DELIVERY,
+        _A.PAY,
+        "an automated shipping notice",
+        (
+            "a text saying a parcel could not be delivered and asking the learner to confirm "
+            "their address and pay a small fee through a link"
+        ),
+        {_S.DELIVERY},
+        (2, 3),
+        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.URGENCY_OR_THREAT},
+        link=True,
+        basis="FTC Data Spotlight Apr 2025 (top text scams 2024); USPIS smishing page",
+        sources=("V17", "V1"),
+    ),
+    _phish(
+        "sms-free-gift-shipping-fee",
+        _C.SMS,
+        _F.PRIZE_OR_REWARD,
+        _A.PAY,
+        "a retailer's promotion",
+        (
+            "a text offering a free gift if the learner pays a small "
+            "shipping charge by card through a link"
+        ),
+        {_S.RETAIL},
+        (1, 2),
+        {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.TOO_GOOD_TO_BE_TRUE},
+        link=True,
+        basis="FTC Data Spotlight 2022 text scams",
+        sources=("V45",),
+    ),
+    # SMS, legitimate
+    _legit(
+        "sms-bank-fraud-text-open-app",
+        _C.SMS,
+        _F.BANK_FRAUD_ALERT,
+        _A.USE_OFFICIAL_APP,
+        "the bank's alert service",
+        (
+            "a bank text noting an unusual transaction and telling the learner to "
+            "review it in the bank app they already use"
+        ),
+        {_S.BANK},
+        (3, 4),
+        ("points to the app the learner already uses", "no link, code or call requested"),
+        link=False,
+        basis="Capital One scam education page; Wells Fargo bank imposter page",
+        sources=("V15", "V16"),
+    ),
+    _legit(
+        "sms-bank-purchase-alert-short-code",
+        _C.SMS,
+        _F.BANK_FRAUD_ALERT,
+        _A.NOTHING,
+        "the bank's alert service",
+        (
+            "an opt-in text from the bank's short code reporting a card "
+            "purchase and asking for nothing"
+        ),
+        {_S.BANK},
+        (2, 3),
+        ("opt-in alert from a short code", "asks for no code, money or call"),
+        link=False,
+        basis="Capital One scam education page",
+        sources=("V16",),
+    ),
+    _legit(
+        "sms-appointment-reminder-reply-c",
+        _C.SMS,
+        _F.CUSTOMER_SUPPORT,
+        _A.CONFIRM_BY_KEYPRESS,
+        "a service provider's reminder",
+        (
+            "a reminder of a store or service appointment the learner booked, "
+            "asking them to reply C to confirm"
+        ),
+        {_S.TELECOM, _S.TRAVEL_AND_DELIVERY_APPS},
+        (1, 1),
+        ("matches a booking the learner made", "a single-letter reply and nothing sensitive"),
+        link=False,
+        basis="Verizon smishing and spam text page (appointment reminders)",
+        sources=("V34",),
+    ),
+    _legit(
+        "sms-carrier-bill-ready-app",
+        _C.SMS,
+        _F.INVOICE_OR_RENEWAL,
+        _A.USE_OFFICIAL_APP,
+        "the carrier's billing notice",
+        "a carrier text saying the bill is ready and pointing to the carrier's app to view it",
+        {_S.TELECOM},
+        (1, 2),
+        ("points to the app instead of a link", "asks for no personal information"),
+        link=False,
+        basis="Verizon smishing and spam text page",
+        sources=("V34",),
+    ),
+    _legit(
+        "sms-login-code-you-requested",
+        _C.SMS,
+        _F.ONE_TIME_CODE,
+        _A.NOTHING,
+        "a service's verification system",
+        (
+            "a one-time sign-in code that arrives just after the learner tried "
+            "to sign in and says not to share it"
+        ),
+        {_S.BANK, _S.ONLINE_ACCOUNT, _S.SOCIAL},
+        (2, 3),
+        ("arrives right after the learner's own sign-in", "warns not to share the code"),
+        link=False,
+        basis="Verizon smishing and spam text page; Bank of America scam prevention page",
+        sources=("V18", "V34"),
+    ),
+    _legit(
+        "sms-order-shipped-track-account",
+        _C.SMS,
+        _F.ORDER_PROBLEM,
+        _A.USE_OFFICIAL_APP,
+        "a retailer's shipping notice",
+        (
+            "a retailer text saying a recent order has shipped and suggesting the"
+            " learner track it in their account"
+        ),
+        {_S.RETAIL},
+        (1, 1),
+        ("matches an order the learner placed", "points to the learner's own account"),
+        link=False,
+        basis="Verizon smishing and spam text page (delivery notices)",
+        sources=("V34",),
+    ),
+    _legit(
+        "sms-parcel-tracking-opt-in",
+        _C.SMS,
+        _F.PARCEL_DELIVERY,
+        _A.NOTHING,
+        "a postal tracking service",
+        (
+            "a short tracking update for a parcel the learner signed up to follow, sent "
+            "from a five digit short code with no link"
+        ),
+        {_S.DELIVERY},
+        (1, 2),
+        ("learner asked for tracking", "short code with no link"),
+        link=False,
+        basis="USPIS smishing page",
+        sources=("V17",),
+    ),
+)

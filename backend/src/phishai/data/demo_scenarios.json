@@ -14,6 +14,10 @@
     "answer": "phishing",
     "redFlags": [
       {
+        "category": "credential_request",
+        "evidence": "verify your identity using the link below"
+      },
+      {
         "category": "lookalike_domain",
         "evidence": "security@paypal-security-verify.com"
       },
@@ -26,7 +30,7 @@
         "evidence": "https://paypal-security-verify.com/account/verify?id=12345&token=abc123"
       }
     ],
-    "explanation": "PayPal's real domain is paypal.com, but this message comes from paypal-security-verify.com, a different site that only has PayPal's name in it. Anyone can register a name like that. The message threatens suspension to rush you and its link goes to the same lookalike site. A real security alert asks you to sign in through the app or a site you already use, never through a link in the message.",
+    "explanation": "The message asks you to verify your identity through its link, and that ask is the warning sign: it is how passwords are stolen. The link and the sender are on paypal-security-verify.com, not PayPal's real domain, paypal.com; anyone can register a name that contains PayPal's. The threat of suspension is there to rush you. A real security alert lets you check in the app or on a site you type yourself.",
     "organization": {
       "id": "paypal"
     }
@@ -39,18 +43,14 @@
       "fromName": "Target Rewards Center",
       "fromAddress": "prize@target-rewards-winner.com",
       "subject": "Congratulations! You've Won a $1,000 Target Gift Card!",
-      "body": "Dear Lucky Customer,\n\nYou has been randomly selected to receive a $1,000 Target gift card! To claim your prize, kindly reply with your full name, bank account number and routing number.\n\nA $49 processing fee must be paid in gift cards before the prize can be released.\n\nReply within 24 hours to claim your prize!\n\nTarget Rewards Center",
+      "body": "Dear Lucky Customer,\n\nYou have been randomly selected to receive a $1,000 Target gift card! To claim your prize, kindly reply with your full name, bank account number and routing number.\n\nA $49 processing fee must be paid in gift cards before the prize can be released.\n\nReply within 24 hours to claim your prize!\n\nTarget Rewards Center",
       "linkText": "Claim my prize",
       "linkUrl": "https://target-rewards-winner.com/claim-prize"
     },
     "answer": "phishing",
     "redFlags": [
       {
-        "category": "too_good_to_be_true",
-        "evidence": "randomly selected to receive a $1,000 Target gift card"
-      },
-      {
-        "category": "credential_request",
+        "category": "personal_information_request",
         "evidence": "bank account number and routing number"
       },
       {
@@ -58,19 +58,19 @@
         "evidence": "A $49 processing fee must be paid in gift cards"
       },
       {
-        "category": "urgency_or_threat",
-        "evidence": "Reply within 24 hours to claim your prize"
+        "category": "too_good_to_be_true",
+        "evidence": "randomly selected to receive a $1,000 Target gift card"
       },
       {
-        "category": "poor_grammar_or_formatting",
-        "evidence": "You has been randomly selected"
+        "category": "urgency_or_threat",
+        "evidence": "Reply within 24 hours to claim your prize"
       },
       {
         "category": "lookalike_domain",
         "evidence": "prize@target-rewards-winner.com"
       }
     ],
-    "explanation": "You cannot win a contest you never entered, and Target's real domain is target.com, not target-rewards-winner.com. The message offers an unrealistic prize, asks for your bank details, demands a fee paid in gift cards, and sets a short deadline. Gift card payment is a strong signal on its own: legitimate companies do not collect fees that way. The broken grammar and the generic greeting are further warning signs.",
+    "explanation": "It asks for your bank account and routing numbers and a fee paid in gift cards, and those asks give it away: no real company collects a fee in gift cards. You cannot win a contest you never entered, the 24 hour deadline is pressure, and target-rewards-winner.com is not Target's real domain, target.com. Scams like this are often written without a single mistake, so judge a message by what it asks for, not by its spelling.",
     "organization": {
       "id": "target"
     }
@@ -162,16 +162,16 @@
     "answer": "phishing",
     "redFlags": [
       {
+        "category": "personal_information_request",
+        "evidence": "confirm your full Social Security number and your date of birth"
+      },
+      {
         "category": "impersonation",
         "evidence": "Officer Moore from FedEx Security"
       },
       {
         "category": "urgency_or_threat",
         "evidence": "a warrant may be issued in your name"
-      },
-      {
-        "category": "credential_request",
-        "evidence": "confirm your full Social Security number and your date of birth"
       }
     ],
     "explanation": "Delivery companies do not call to accuse you of shipping illegal items, and no real investigator asks you to read out your Social Security number on an unexpected call. The caller uses authority and fear so you act before thinking. Hang up and contact FedEx yourself through fedex.com.",
@@ -192,20 +192,20 @@
     "answer": "phishing",
     "redFlags": [
       {
+        "category": "remote_access_request",
+        "evidence": "install our remote access tool so I can take control of your screen"
+      },
+      {
+        "category": "payment_or_gift_card_request",
+        "evidence": "pay with Apple gift cards"
+      },
+      {
         "category": "impersonation",
         "evidence": "calling from Apple Support"
       },
       {
         "category": "urgency_or_threat",
         "evidence": "accessing your iCloud photos right now"
-      },
-      {
-        "category": "credential_request",
-        "evidence": "install our remote access tool so I can take control of your screen"
-      },
-      {
-        "category": "payment_or_gift_card_request",
-        "evidence": "pay with Apple gift cards"
       }
     ],
     "explanation": "Apple does not monitor your devices and call you about breaches. This caller wants remote control of your device, which gives them access to everything on it, and then asks for payment in gift cards, which no real support desk accepts. Hang up and do not install anything. If you are worried, contact Apple Support yourself through apple.com.",
@@ -226,16 +226,16 @@
     "answer": "phishing",
     "redFlags": [
       {
-        "category": "impersonation",
-        "evidence": "Dana from the Chase fraud department"
+        "category": "code_request",
+        "evidence": "please read it back to me"
       },
       {
-        "category": "credential_request",
+        "category": "personal_information_request",
         "evidence": "verify your card number and the three-digit security code on the back"
       },
       {
-        "category": "credential_request",
-        "evidence": "please read it back to me"
+        "category": "impersonation",
+        "evidence": "Dana from the Chase fraud department"
       },
       {
         "category": "urgency_or_threat",
@@ -276,7 +276,7 @@
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "A bill reminder that matches an account you know you have, points you to the official app and the carrier's real website, verizon.com, and gives a callback number that matches the caller ID is a normal call. It asks for nothing sensitive and there is no pressure and no request for payment or personal details over the phone.",
+    "explanation": "A bill reminder that matches an account you know you have and points you to the official app and the carrier's real website, verizon.com, is a normal call. It asks for nothing: no payment, password, PIN or personal details over the phone, and there is no pressure. Caller ID proves nothing either way, so if you are ever unsure, open the app yourself rather than calling back.",
     "organization": {
       "id": "verizon"
     }
@@ -299,6 +299,10 @@
     "answer": "phishing",
     "redFlags": [
       {
+        "category": "credential_request",
+        "evidence": "Password"
+      },
+      {
         "category": "lookalike_domain",
         "evidence": "netflix-account-update.com"
       },
@@ -311,7 +315,7 @@
         "evidence": "within 15 minutes to avoid losing access"
       }
     ],
-    "explanation": "Netflix's real domain is netflix.com, and this address is a different site with Netflix's name added to it. It is also served over plain http, so anything you type travels unencrypted. A copied logo and layout prove nothing; the address bar is what tells you where you are.",
+    "explanation": "The page wants your password, and it is not on Netflix's real domain, netflix.com: netflix-account-update.com is a different site with Netflix's name added. A copied logo and layout prove nothing, and neither would a padlock, because most phishing sites use https. The address bar is what tells you where you are.",
     "organization": {
       "id": "netflix"
     }
@@ -344,6 +348,10 @@
         "evidence": "Card PIN"
       },
       {
+        "category": "personal_information_request",
+        "evidence": "Mother's maiden name"
+      },
+      {
         "category": "urgency_or_threat",
         "evidence": "Confirm your identity within 30 minutes"
       }
@@ -369,7 +377,7 @@
     },
     "answer": "legitimate",
     "redFlags": [],
-    "explanation": "The page is served over https on signin.ebay.com, a subdomain of ebay.com, the marketplace's real domain, and asks only for the email or username you use there. There is no countdown or threat. Reaching a sign-in page by typing the address or using a bookmark, rather than following a link from a message, is the safest way to sign in.",
+    "explanation": "The page is on signin.ebay.com, a subdomain of ebay.com, the marketplace's real domain, and asks only for the email or username you use there. There is no countdown or threat. A padlock alone would not prove that; the domain does. Reaching a sign-in page by typing the address or using a bookmark, rather than following a link from a message, is the safest way to sign in.",
     "organization": {
       "id": "ebay"
     }
@@ -391,6 +399,10 @@
     },
     "answer": "phishing",
     "redFlags": [
+      {
+        "category": "credential_request",
+        "evidence": "Sign in to open the file"
+      },
       {
         "category": "lookalike_domain",
         "evidence": "www.dropbox.com.dropbox-shared-files.net"
