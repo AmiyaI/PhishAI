@@ -31,7 +31,8 @@ Browser (React SPA, Amplify Hosting, phishai.co)
 API Gateway HTTP API (api.phishai.co, JWT authorizer + scope, stage throttling)
    v
 Lambda "api" (Python, arm64, reserved concurrency)
-   |-- DynamoDB single table: scenarios, attempts, profiles, daily quotas
+   |-- DynamoDB single table: scenarios, attempts, profiles, daily quotas,
+   |     learner progression, the shared scenario pool
    |-- Bedrock Converse: Claude Haiku 4.5 via global inference profile
    |     + Guardrail (Standard tier, cross-Region guardrail profile)
    |-- Polly generative voice -> S3 audio cache -> presigned URL
@@ -128,6 +129,20 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   and a refund would let a model that keeps producing unusable output turn
   into unbounded paid calls. Lowering the global quotas or raising the
   budget brings the two in line; that is the owner's call.
+
+- Practice rounds come from a shared pool of generated scenarios (owner's
+  decision, 2026-11-23: generated once, served to many, two learners may see
+  the same scenario), so starting, answering and completing a round never
+  call a model. The pool grows one scenario per `addPracticePoolItem`
+  request, which counts one `model` unit like generation and analysis and is
+  refused before counting when the pool already holds a full round for the
+  learner. The global quota therefore still caps all model spend, fills
+  included, and a fill costs what a generation costs. A learner who has
+  played through the pool needs about 8 fills a round; learners who have not
+  yet met those items play them for free, so model spend follows the most
+  active learner's pace rather than the number of learners. Fills share the
+  `model` quota with analyses, so heavy filling can use up the day's global
+  allowance; a separate pool quota is the owner's call.
 
 Expected idle cost: under one US dollar a month plus the Route 53 hosted zone,
 excluding domain registration.
@@ -444,6 +459,12 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | User daily quota | `USER#<sub>` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`). TTL a day after the UTC day ends. |
 | Audio claim | `USER#<sub>` | `AUDIOCLAIM#<scenarioId>` | Held by the one request synthesizing that scenario's audio (`claimedBy` token). `expiresAt` is 30 s after the claim, checked in the condition expression because TTL deletion is lazy, and also the TTL attribute that cleans the item up. Released (expiry set to now) if the quota refuses or synthesis fails. |
 | Global daily quota | `GLOBAL` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`). TTL a day after the UTC day ends. |
+| Learner progression | `USER#<sub>` | `PROGRESSION` | One versioned item: total XP, the day's ledger, streak, hidden skill estimate (JSON text, so its float ratings survive), achievement stats, accuracy tallies, the last 40 (answer, verdict) pairs, time zone, served count, the open round with its answers, and up to 30 misses to review (item ids only). |
+| Served set page | `USER#<sub>` | `SERVED#<n>` | String sets `ids` and `templates` of the learner's served items 2,000n to 2,000n + 1,999, forever, so an item is fresh exactly when neither set holds it. |
+| Closed round | `USER#<sub>` | `ROUND#<roundId>` | The round, its answers and its summary, so a retried completion or answer returns what was recorded. TTL 30 days after it closed. |
+| Pool index | `POOL#<use>` | `INDEX` | `count` of descriptors in the pool (`use` is `practice`; `assessment` is reserved for certificate forms). |
+| Pool index page | `POOL#<use>` | `INDEX#<n>` | Descriptors 500n to 500n + 499 (id, template, channel, answer, tier, red flag categories, use), appended in order. |
+| Pool scenario | `POOL#<use>` | `ITEM#<scenarioId>` | The full scenario with its answer and its descriptor. Shared by every learner; no TTL. |
 
 Recording an attempt is one DynamoDB transaction: put the attempt if it does
 not exist, and put the new profile if its version is unchanged. The new
@@ -454,6 +475,26 @@ a jittered backoff, and contention that outlasts the retries is a 503
 `service_unavailable` with `Retry-After` that recorded nothing. So progress can
 be neither inflated by retries nor lost to races, and `GET /v1/me/progress` is
 a single read of the profile item.
+
+Progression follows the same rule. Every event (start, answer, complete,
+review, analysis award) reads the learner's progression item, applies a pure
+transition (`backend/src/phishai/domain/progression/learner.py`) and writes
+the new state in one transaction, conditioned on the version it read,
+together with what belongs to the event: the served set additions of a new
+round and the record of a round it closed. A concurrent event fails the
+condition and is retried on a fresh read, where it either finds itself
+already recorded (a double submit, a second device, a retried completion)
+and returns that, or applies to the newer state. A pool addition is one
+transaction too: the scenario, the index count (conditioned on the count
+read) and the append to the page that count selects. Nothing queries or
+scans, so the function keeps only GetItem, PutItem and UpdateItem: the
+reader computes every page key from a count it holds.
+
+What is kept is the minimum the rules need. Pasted analyzer content is never
+stored; an analysis adds one to a counter. A learner's misses are item ids
+in the shared pool, and closed round records expire after 30 days. The
+progression item and served sets are kept with the profile for as long as
+the account exists; served sets are what keeps practice fresh.
 
 ## Monitoring
 

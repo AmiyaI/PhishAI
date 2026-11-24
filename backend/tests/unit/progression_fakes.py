@@ -16,7 +16,7 @@ class FakeProgressionStore:
         self.pool: dict[ItemUse, list[PoolEntry]] = {use: [] for use in ItemUse}
         self.writes: list[LearnerWrite] = []
         # Run before the next save, to simulate a concurrent writer (then removed).
-        self.before_save: list[Callable[[], None]] = []
+        self.before_save: list[Callable[[], object]] = []
         self.conflicts = 0  # saves to refuse as contended, before any other check
 
     def get_learner(self, user_id: str) -> ln.LearnerState:

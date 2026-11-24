@@ -1,7 +1,7 @@
 """A learner's progression as one stored aggregate, and the pure transitions on it.
 
 Everything a learner's practice changes lives in one LearnerState, stored as one versioned
-item and written in one conditional write per event (phishai.adapters.dynamodb), so every
+item and written in one conditional write per event (by the storage adapter), so every
 event is applied exactly once: a retry or a second device re-reads the state and either
 finds its event already recorded (and returns what was recorded) or applies it to the
 newer state. The transitions here are pure; the caller passes the clock.

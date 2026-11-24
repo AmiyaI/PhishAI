@@ -19,7 +19,11 @@ src/phishai/
   adapters/        DynamoDB repository, Bedrock Converse, Polly + S3 audio,
                    upstream error translation
   api/             routes, request validation, auth claim, problem+json errors
-  service.py       one use case per operation
+  service.py       one use case per operation (scenarios, audio, analyses)
+  progression_service.py
+                   one use case per operation for rounds, the shared practice pool,
+                   progression and reviews
+  quota_gate.py    the daily quota check every paid call passes first
   wiring.py        composition root: AWS clients, timeouts and adapters from settings
   settings.py      environment variables, validated once at cold start
   handler.py       Lambda entry point
@@ -147,7 +151,8 @@ it; the Terraform tests check the stack against the same file.
   request id. Each code has one status: `validation_error` 400,
   `unauthenticated` 401, `not_found` 404, `conflict` 409, `content_blocked`
   422, `quota_exceeded` 429, `upstream_error` 502, `internal_error` 500,
-  `service_unavailable` 503 (with `Retry-After`).
+  `service_unavailable` 503 (with `Retry-After`), `pool_exhausted` 409 (with
+  a `pool` member saying how many new scenarios a round needs).
   Unexpected exceptions are returned as a generic 500, so no internal text
   reaches the client, and logged with their type, AWS error code and stack
   frames for the whole cause chain but never their message, which may hold
@@ -158,6 +163,26 @@ it; the Terraform tests check the stack against the same file.
 - **Auth**: the user is the JWT `sub` claim from the authorizer context. A
   missing or malformed claim on a protected route is 401. Every read is keyed
   by that user, so one learner cannot read another's scenarios or audio.
+- **Rounds** (`POST /v1/rounds`, `GET /v1/rounds/current`,
+  `POST /v1/rounds/{roundId}/items/{itemId}/answer`,
+  `POST /v1/rounds/{roundId}/completion`) serve up to 8 items from the shared
+  practice pool, never one the learner was served before, and never call a
+  model. The client picks the round id, so a retried start returns the same
+  round; a repeated answer returns the first verdict and pays nothing more; a
+  completed round returns the summary it recorded. Every event is one
+  versioned write of the learner state, retried on conflict, 503 when the
+  conflict persists. A pool that cannot give the learner a round that counts
+  is a 409 `pool_exhausted`, never a padded or repeated round.
+- **The shared pool** grows through `POST /v1/practice-pool/items`: one
+  generated scenario per request, counted against the `model` quota, chosen in
+  code for what this learner's next full round lacks, and refused (409, not
+  counted) when the pool already holds one. Rules in `docs/progression.md`.
+- **Progression** (`GET /v1/me/progression`) is XP, level, streak,
+  achievements, accuracy per channel and red flag category, and the lean of
+  the last 40 answers, in the learner's stored time zone. Reviews of past
+  misses (`GET /v1/me/reviews`, `POST /v1/me/reviews/{itemId}/answer`) and
+  analyses (`progression` on the analysis response) pay XP within their daily
+  limits.
 - **Demo** scenarios ship in the package and are listed and graded in memory.
   The public routes touch no other service and never call a model. Each names
   its real company by `domain/organizations.py` id, which owns the company's

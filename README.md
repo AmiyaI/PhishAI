@@ -151,9 +151,10 @@ setup and the runbooks are in [infra/README.md](infra/README.md).
 ## Roadmap
 
 What comes next, and the AWS facts each step rests on, is in
-[docs/roadmap.md](docs/roadmap.md). Progression is on `dev` already as a
-tested rules engine that the API and the site do not use yet: XP, levels, a
-daily streak, achievements and certificate assessments
+[docs/roadmap.md](docs/roadmap.md). Progression (XP, levels, a daily
+streak, achievements, practice rounds from a shared scenario pool and
+reviews) is served by the API; the site does not use it yet, and certificate
+assessments are rules without an API so far
 ([docs/progression.md](docs/progression.md)).
 
 ## Contributing
