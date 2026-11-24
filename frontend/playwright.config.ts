@@ -40,9 +40,22 @@ export default defineConfig({
     // The site as deployed with accounts enabled.
     ...looks.map((look) => ({
       ...look,
-      testIgnore: /public-only\.spec\.ts/,
+      testIgnore: /public-only\.spec\.ts|scroll-fallback\.spec\.ts/,
       use: { ...look.use, baseURL: `http://localhost:${AUTH_PORT}` },
     })),
+    // A real browser without scroll driven animations (Firefox with them switched off), for the
+    // path where the envelope scene plays once as it scrolls into view instead.
+    {
+      name: 'firefox-no-scroll-timeline',
+      testMatch: /scroll-fallback\.spec\.ts/,
+      use: {
+        ...devices['Desktop Firefox'],
+        viewport: { width: 1280, height: 800 },
+        colorScheme: 'dark' as const,
+        baseURL: `http://localhost:${AUTH_PORT}`,
+        launchOptions: { firefoxUserPrefs: { 'layout.css.scroll-driven-animations.enabled': false } },
+      },
+    },
     // The same site built without Cognito: the demo must work and sign in must say it is unavailable.
     ...looks.map((look) => ({
       ...look,

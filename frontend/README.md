@@ -26,7 +26,7 @@ API contract is `../api/openapi.yaml`.
 | `pnpm check` | All of the above, in that order |
 | `pnpm generate:api` | Regenerate `src/api/schema.d.ts` from `../api/openapi.yaml` |
 
-Run `pnpm exec playwright install chromium` once before the end to end tests.
+Run `pnpm exec playwright install chromium firefox` once before the end to end tests (Firefox runs one project: the landing page without scroll driven animations).
 
 `SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts` refreshes the
 review screenshots in `docs/screenshots/` for every page in both themes at
