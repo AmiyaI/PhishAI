@@ -111,9 +111,12 @@ function TraceArt() {
       <path className="ta-flap-edge" clipPath={ref('bodyclip')} d={`M${points(topLeft)} L${points(tip)} L${points(topRight)}`} />
       <path className="ta-inset" d={bodyPath} transform={`translate(${String(cx)} ${String((top + bottom) / 2)}) scale(0.985 0.97) translate(${String(-cx)} ${String(-(top + bottom) / 2)})`} />
       <path className="ta-edge" d={bodyPath} stroke={ref('rim')} />
-      <line className="ta-rim-glow" x1={left + radius} y1={top} x2={right - radius} y2={top} />
-      <line className="ta-rim" x1={left + radius} y1={top} x2={right - radius} y2={top} />
-      <line className="ta-underglow" x1={left + radius} y1={bottom} x2={right - radius} y2={bottom} />
+      {/* Rim light along the top edge and a glow along the bottom, inside the body, so they read as its edges, not a lid. */}
+      <g clipPath={ref('bodyclip')}>
+        <line className="ta-rim-glow" x1={left + radius} y1={top + 1} x2={right - radius} y2={top + 1} />
+        <line className="ta-rim" x1={left + radius} y1={top + 1.5} x2={right - radius} y2={top + 1.5} />
+        <line className="ta-underglow" x1={left + radius} y1={bottom} x2={right - radius} y2={bottom} />
+      </g>
 
       {/* The seal: a raised glass button at the flap's tip. */}
       <circle className="ta-seal-base" cx={seal.x} cy={seal.y} r={sealRadius + 10} />
