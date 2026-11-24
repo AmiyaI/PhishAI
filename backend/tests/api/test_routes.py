@@ -92,7 +92,8 @@ LEGITIMATE_ANALYSIS = {
     "indicators": [],
     "recommendedActions": ["No action needed."],
 }
-MISMATCHED_LINK = "Your invoice: [fernhill.example/billing](https://fernhill-billing.test/pay)"
+# The target shows fernhill.example and opens billing.test: deceptive by construction.
+DECEPTIVE_LINK = "Your invoice: [fernhill.example](https://fernhill.example@billing.test/pay)"
 MP3 = b"ID3fake"
 
 
@@ -631,16 +632,16 @@ def test_progress_requires_sign_in(api: Api) -> None:
 
 def test_analyze_runs_the_checks_then_exactly_one_model_call(api: Api) -> None:
     api.bedrock.add_response("converse", text_response(ANALYSIS))
-    response = _analyze(api, f"Pay now. {MISMATCHED_LINK}", kind="sms")
+    response = _analyze(api, f"Pay now. {DECEPTIVE_LINK}", kind="sms")
     assert response.status == 200
     [request] = api.bedrock_calls
     assert "toolConfig" not in request
     checks = request["messages"][0]["content"][2]["text"]
-    assert '"mismatch":true' in checks
+    assert '"high suspicious_link"' in checks
     indicators = response.body["indicators"]
     assert indicators[0] == {
         "category": "suspicious_link",
-        "evidence": "https://fernhill-billing.test/pay",
+        "evidence": "https://fernhill.example@billing.test/pay",
         "severity": "high",
     }
     assert ANALYSIS["indicators"][0] in indicators
@@ -649,7 +650,7 @@ def test_analyze_runs_the_checks_then_exactly_one_model_call(api: Api) -> None:
 
 def test_analyze_floor_overrides_a_likely_legitimate_model_verdict(api: Api) -> None:
     api.bedrock.add_response("converse", text_response(LEGITIMATE_ANALYSIS))
-    response = _analyze(api, MISMATCHED_LINK, kind="email")
+    response = _analyze(api, DECEPTIVE_LINK, kind="email")
     assert response.status == 200
     assert response.body["verdict"] == "suspicious"
     assert response.body["summary"].startswith(FLOOR_NOTE)

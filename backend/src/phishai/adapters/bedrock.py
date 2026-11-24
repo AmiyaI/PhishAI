@@ -268,7 +268,7 @@ class BedrockMessageAnalyzer:
                                 "text": {"text": guarded, "qualifiers": ["guard_content"]}
                             }
                         },
-                        {"text": check_results_text(checks.model_dump_json())},
+                        {"text": check_results_text(checks.for_model())},
                     ],
                 }
             ],

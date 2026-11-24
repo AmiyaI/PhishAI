@@ -60,7 +60,7 @@ ANALYSIS = {
     ],
     "recommendedActions": ["Do not use the link."],
 }
-PASTED = "SECRET-MARKER-7731 Please sign in at [fernhill.example](https://evil.test/login)"
+PASTED = "SECRET-MARKER-7731 Please sign in at https://fernhill.example@evil.test/login"
 TOOL_USE = converse_response(
     [{"toolUse": {"toolUseId": "t1", "name": "parse_url", "input": {"url": "x"}}}], "tool_use"
 )
@@ -351,8 +351,10 @@ def test_analyzer_makes_one_call_with_guarded_content_and_check_results(bedrock:
         }
     }
     reported = json.loads(results["text"].split("\n", 1)[1])
-    assert reported["links"][0]["mismatch"] is True
-    assert reported["findings"][0]["severity"] == "high"
+    assert results["text"].split("\n", 1)[1] == checks.for_model()
+    [link] = reported["urls"]
+    assert link["url"] == "https://fernhill.example@evil.test/login"
+    assert link["findings"] == ["high suspicious_link"]
 
 
 def test_analyzer_rejects_a_tool_use_stop(bedrock: Bedrock) -> None:

@@ -27,9 +27,10 @@ def test_extract_urls_returns_empty_for_plain_text() -> None:
     assert extract_urls("Hi, lunch at noon?") == []
 
 
-def test_extract_urls_is_bounded() -> None:
+def test_extract_urls_reads_every_url() -> None:
+    """Rewritten for the monotone design: no cap on what is checked (it was 50 URLs)."""
     text = " ".join(f"https://a{i}.test/" for i in range(200))
-    assert len(extract_urls(text)) == 50
+    assert len(extract_urls(text)) == 200
 
 
 def test_parse_url_reports_basic_parts() -> None:

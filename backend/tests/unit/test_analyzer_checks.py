@@ -2,8 +2,8 @@ import pytest
 
 from phishai.domain.analysis import AnalysisIndicator, Level, MessageKind
 from phishai.domain.analyzer.checks import run_checks
-from phishai.domain.analyzer.headers import parse_email_headers
-from phishai.domain.analyzer.links import compare_link_text
+from phishai.domain.analyzer.headers import HeaderReport, parse_email_headers
+from phishai.domain.analyzer.urls import extract_urls
 from phishai.domain.models import IndicatorCategory
 
 HEADERS = """\
@@ -18,39 +18,22 @@ Body text here with https://fernhill-support.test/login
 """
 
 
-def test_compare_link_text_flags_html_mismatch() -> None:
+def test_markup_is_read_as_text() -> None:
+    """Pasted content is plain text: an anchor's target and label are both just URLs of the
+    text (no label against target comparison), and a relative target is no URL."""
     html = '<p>Go to <a href="https://evil.test/login">https://fernhill.example/login</a></p>'
-    [link] = compare_link_text(html)
-    assert link.text == "https://fernhill.example/login"
-    assert link.href == "https://evil.test/login"
-    assert link.text_domain == "fernhill.example"
-    assert link.href_domain == "evil.test"
-    assert link.mismatch
+    report = run_checks(MessageKind.EMAIL, html)
+    assert [u.host for u in report.urls] == ["evil.test", "fernhill.example"]
+    assert run_checks(MessageKind.EMAIL, '<a href="/login">Sign in</a>').urls == ()
 
 
-def test_compare_link_text_handles_markdown_and_plain_labels() -> None:
-    md = "[fernhill.example](https://fernhill.example/a) and [Click here](https://evil.test/x)"
-    first, second = compare_link_text(md)
-    assert not first.mismatch
-    assert second.text_domain is None
-    assert not second.mismatch
-    assert second.href_domain == "evil.test"
-
-
-def test_compare_link_text_ignores_anchors_without_href_and_nested_tags() -> None:
-    html = '<a name="top">Top</a><a href="https://a.test/"><b>a.test</b> home</a>'
-    [link] = compare_link_text(html)
-    assert link.text == "a.test home"
-    assert not link.mismatch
-
-
-def test_compare_link_text_returns_empty_without_links() -> None:
-    assert compare_link_text("no links here") == []
-
-
-def test_compare_link_text_is_bounded() -> None:
+def test_every_url_of_a_long_message_is_read() -> None:
     md = " ".join(f"[x{i}](https://a{i}.test/)" for i in range(100))
-    assert len(compare_link_text(md)) == 50
+    assert len(run_checks(MessageKind.EMAIL, md).urls) == 100
+
+
+def _results(report: HeaderReport, method: str) -> list[str]:
+    return [r.result for r in report.results(method)]
 
 
 def test_parse_email_headers_detects_mismatches_and_auth_failures() -> None:
@@ -58,13 +41,14 @@ def test_parse_email_headers_detects_mismatches_and_auth_failures() -> None:
     assert report.headers_found
     assert report.from_address == "alerts@fernhill.example"
     assert report.from_display_name == "Fernhill Savings"
-    assert report.reply_to_address == "help@fernhill-support.test"
-    assert report.return_path_address == "bounce@mailer.bulk-sender.test"
-    assert report.reply_to_mismatch
-    assert report.return_path_mismatch
-    assert report.spf == "fail"
-    assert report.dkim == "none"
-    assert report.dmarc == "fail"
+    assert [m.address for m in report.reply_to] == ["help@fernhill-support.test"]
+    assert [m.address for m in report.return_path] == ["bounce@mailer.bulk-sender.test"]
+    found = _found(HEADERS)
+    assert ("sender_mismatch", "help@fernhill-support.test", "medium") in found
+    assert ("sender_mismatch", "bounce@mailer.bulk-sender.test", "low") in found
+    assert _results(report, "spf") == ["fail"]
+    assert _results(report, "dkim") == ["none"]
+    assert _results(report, "dmarc") == ["fail"]
 
 
 def test_parse_email_headers_matching_domains_and_passing_auth() -> None:
@@ -75,22 +59,20 @@ def test_parse_email_headers_matching_domains_and_passing_auth() -> None:
         "Return-Path: <bounces@tesseracloud.example>\n\nHi"
     )
     report = parse_email_headers(text)
-    assert not report.reply_to_mismatch
-    assert not report.return_path_mismatch
-    assert (report.spf, report.dkim, report.dmarc) == ("pass", "pass", "pass")
+    assert [_results(report, m) for m in ("spf", "dkim", "dmarc")] == [["pass"]] * 3
     assert run_checks(MessageKind.EMAIL, text).findings == ()
 
 
 def test_display_name_spoofing_an_address_is_detected() -> None:
-    report = parse_email_headers('From: "billing@tesseracloud.example" <x@evil.test>\n\nhi')
-    assert report.display_name_address_mismatch
+    content = 'From: "billing@tesseracloud.example" <x@evil.test>\n\nhi'
+    assert ("sender_mismatch", "billing@tesseracloud.example", "high") in _found(content)
 
 
 def test_parse_email_headers_without_headers() -> None:
     report = parse_email_headers("Hi Sam, are we still on for lunch?")
     assert not report.headers_found
     assert report.from_address is None
-    assert report.spf is None
+    assert report.authentication == ()
 
 
 def _found(content: str, kind: MessageKind = MessageKind.EMAIL) -> set[tuple[str, str, str]]:
@@ -103,9 +85,9 @@ def test_every_check_runs_on_every_message() -> None:
     report = run_checks(MessageKind.SMS, HEADERS)
     assert [u.url for u in report.urls] == ["https://fernhill-support.test/login"]
     assert report.headers.headers_found
-    assert report.links == ()
+    # Rewritten to the severity rule: an authentication failure is medium at most.
     assert _found(HEADERS) == {
-        ("sender_mismatch", "dmarc=fail", "high"),
+        ("sender_mismatch", "dmarc=fail", "medium"),
         ("sender_mismatch", "spf=fail", "medium"),
         ("sender_mismatch", "help@fernhill-support.test", "medium"),
         ("sender_mismatch", "bounce@mailer.bulk-sender.test", "low"),
@@ -123,9 +105,9 @@ def test_every_check_runs_on_every_message() -> None:
         ("Visit https://a.b.c.d.fernhill.test/", ("suspicious_link", "medium")),
         ("Claim at https://prize.xyz/", ("suspicious_link", "medium")),
         ("Plain http://fernhill.example/", ("suspicious_link", "low")),
-        (
-            '<a href="https://evil.test/x">https://fernhill.example</a>',
-            ("suspicious_link", "high"),
+        (  # the label is no longer compared with the target: the target's host is high
+            '<a href="https://paypal-secure-login.test/x">https://www.paypal.com</a>',
+            ("lookalike_domain", "high"),
         ),
         ('From: "boss@fernhill.example" <x@evil.test>\n\nhi', ("sender_mismatch", "high")),
         ("Sign in: https://evil.test\\@fernhill.example/login", ("suspicious_link", "high")),
@@ -142,7 +124,7 @@ def test_every_check_runs_on_every_message() -> None:
         "deep-subdomains",
         "abused-tld",
         "plain-http",
-        "link-text-mismatch",
+        "lookalike-target",
         "display-name-spoof",
         "backslash",
         "percent-encoded-host",
@@ -176,8 +158,19 @@ def test_a_bare_pasted_url_is_checked() -> None:
     assert [u.host for u in report.urls] == ["fernhill.com.verify-account.test"]
     assert report.findings[0].severity is Level.HIGH
     assert run_checks(MessageKind.URL, "not a url at all").urls == ()
-    assert run_checks(MessageKind.SMS, "fernhill.com.verify-account.test/login").urls == ()
+    # Rewritten: a scheme-less host with a path is read in every kind of message now, and
+    # one without a path only in a pasted URL (a header's mx.example.net is no link).
+    assert run_checks(MessageKind.SMS, "fernhill.com.verify-account.test/login").urls
+    assert run_checks(MessageKind.SMS, "relay at mx.example.net today").urls == ()
 
 
 def test_clean_message_has_no_findings() -> None:
     assert run_checks(MessageKind.SMS, "Lunch at noon? https://cafe.example/menu").findings == ()
+
+
+def test_a_markdown_label_and_its_target_are_two_urls() -> None:
+    text = "[https://www.paypal.com/signin](https://paypal-secure-login.example/x)"
+    assert extract_urls(text) == [
+        "https://www.paypal.com/signin",
+        "https://paypal-secure-login.example/x",
+    ]

@@ -1,0 +1,353 @@
+{
+ "note": [
+  "Browser parity table for hosts (tests/unit/test_analyzer_browser_parity.py).",
+  "Each host is what the WHATWG URL parser of Node v24.14.1 (ICU 78.2, Unicode 17.0)",
+  "returned for new URL(input).hostname, null where it threw. Produced once by a",
+  "throwaway script: inputs = JSON list; rows = inputs.map(input => { let host = null;",
+  "try { host = new URL(input).hostname } catch {} return { input, host } }).",
+  "The analyzer must give each input exactly this host (brackets of an IPv6 literal and",
+  "a final dot aside) or refuse it: report it unreadable, or not attributable to anyone.",
+  "Beyond this table, the UTS 46 mapping (phishai.domain.analyzer.uts46) was compared",
+  "with the same Node for every code point U+0080..U+10FFFF in the host a<cp>b.com and",
+  "as an A-label: no host differed, none Node refused was accepted, and the rest were",
+  "refused as unverifiable (characters this Python's Unicode 16 does not know, Bidi)."
+ ],
+ "rows": [
+  {
+   "input": "https://www.chase.com/",
+   "host": "www.chase.com"
+  },
+  {
+   "input": "HTTPS://WWW.CHASE.COM/",
+   "host": "www.chase.com"
+  },
+  {
+   "input": "https://chase.com./x",
+   "host": "chase.com."
+  },
+  {
+   "input": "https://chase.com:443/x",
+   "host": "chase.com"
+  },
+  {
+   "input": "https://chase.com:00443/x",
+   "host": "chase.com"
+  },
+  {
+   "input": "https://user:pw@chase.com/",
+   "host": "chase.com"
+  },
+  {
+   "input": "https://chase.com@evil.test/",
+   "host": "evil.test"
+  },
+  {
+   "input": "https://a@b@evil.test/",
+   "host": "evil.test"
+  },
+  {
+   "input": "https://evil.test\\@chase.com/",
+   "host": "evil.test"
+  },
+  {
+   "input": "https://chase.com\\@evil.test/",
+   "host": "chase.com"
+  },
+  {
+   "input": "https:\\\\evil.test/x",
+   "host": "evil.test"
+  },
+  {
+   "input": "https:/\\evil.test",
+   "host": "evil.test"
+  },
+  {
+   "input": "https:evil.test/x",
+   "host": "evil.test"
+  },
+  {
+   "input": "https://chase.com\t.evil.test/login",
+   "host": "chase.com.evil.test"
+  },
+  {
+   "input": "https://chase.com\n.evil.test/",
+   "host": "chase.com.evil.test"
+  },
+  {
+   "input": "https://ch\tase.com/",
+   "host": "chase.com"
+  },
+  {
+   "input": "  https://chase.com/  ",
+   "host": "chase.com"
+  },
+  {
+   "input": "\u0000https://chase.com/",
+   "host": "chase.com"
+  },
+  {
+   "input": "https://ch%61se.com/",
+   "host": "chase.com"
+  },
+  {
+   "input": "https://%63%68%61%73%65.com/",
+   "host": "chase.com"
+  },
+  {
+   "input": "https://chase%2ecom/",
+   "host": "chase.com"
+  },
+  {
+   "input": "https://chase.com%2f.evil.test/",
+   "host": null
+  },
+  {
+   "input": "https://chase.com%00/",
+   "host": null
+  },
+  {
+   "input": "https://chase%ff.com/",
+   "host": null
+  },
+  {
+   "input": "http://192.0.2.7/",
+   "host": "192.0.2.7"
+  },
+  {
+   "input": "http://3221226119/",
+   "host": "192.0.2.135"
+  },
+  {
+   "input": "http://0xc0.0.2.7/",
+   "host": "192.0.2.7"
+  },
+  {
+   "input": "http://0300.0.02.07/",
+   "host": "192.0.2.7"
+  },
+  {
+   "input": "http://192.0.519/",
+   "host": "192.0.2.7"
+  },
+  {
+   "input": "http://192.0.2.7./",
+   "host": "192.0.2.7"
+  },
+  {
+   "input": "http://1.2.3.4.5/",
+   "host": null
+  },
+  {
+   "input": "http://256.0.0.1/",
+   "host": null
+  },
+  {
+   "input": "http://0x/",
+   "host": "0.0.0.0"
+  },
+  {
+   "input": "http://[2001:db8::1]/",
+   "host": "[2001:db8::1]"
+  },
+  {
+   "input": "http://[::ffff:192.0.2.7]/",
+   "host": "[::ffff:c000:207]"
+  },
+  {
+   "input": "http://[2001:DB8:0:0::1]/",
+   "host": "[2001:db8::1]"
+  },
+  {
+   "input": "https://a.1/",
+   "host": null
+  },
+  {
+   "input": "https://1.a/",
+   "host": "1.a"
+  },
+  {
+   "input": "https://xn--pypal-4ve.com/",
+   "host": "xn--pypal-4ve.com"
+  },
+  {
+   "input": "https://xn--a.com/",
+   "host": null
+  },
+  {
+   "input": "https://a..b.com/",
+   "host": "a..b.com"
+  },
+  {
+   "input": "https://a!b.com/",
+   "host": "a!b.com"
+  },
+  {
+   "input": "https://bad^host.com/",
+   "host": null
+  },
+  {
+   "input": "https://exa mple.com/",
+   "host": null
+  },
+  {
+   "input": "https://americanexpre\u00df.com/",
+   "host": "xn--americanexpre-ndb.com"
+  },
+  {
+   "input": "https://AMERICANEXPRE\u1e9e.com/",
+   "host": "xn--americanexpre-ndb.com"
+  },
+  {
+   "input": "https://\uff50\uff41\uff59\uff50\uff41\uff4c.com/",
+   "host": "paypal.com"
+  },
+  {
+   "input": "https://paypal\u3002com/",
+   "host": "paypal.com"
+  },
+  {
+   "input": "https://paypal\uff0ecom/",
+   "host": "paypal.com"
+  },
+  {
+   "input": "https://paypal\uff61com/",
+   "host": "paypal.com"
+  },
+  {
+   "input": "https://p\u0430ypal.com/",
+   "host": "xn--pypal-4ve.com"
+  },
+  {
+   "input": "https://\u03c1aypal.com/",
+   "host": "xn--aypal-2ce.com"
+  },
+  {
+   "input": "https://paypal.com\u200b.evil.test/",
+   "host": "paypal.com.evil.test"
+  },
+  {
+   "input": "https://pay\u00adpal.com/",
+   "host": "paypal.com"
+  },
+  {
+   "input": "https://chase\u2024com/",
+   "host": null
+  },
+  {
+   "input": "https://\uff11\uff19\uff12\uff0e\uff10\uff0e\uff12\uff0e\uff17/",
+   "host": "192.0.2.7"
+  },
+  {
+   "input": "https://\ud83d\udca9.la/",
+   "host": "xn--ls8h.la"
+  },
+  {
+   "input": "https://xn--ls8h.la/",
+   "host": "xn--ls8h.la"
+  },
+  {
+   "input": "https://b\u00fccher.de/",
+   "host": "xn--bcher-kva.de"
+  },
+  {
+   "input": "https://B\u00dcCHER.de/",
+   "host": "xn--bcher-kva.de"
+  },
+  {
+   "input": "https://stra\u00dfe.de/",
+   "host": "xn--strae-oqa.de"
+  },
+  {
+   "input": "https://\u03c2.com/",
+   "host": "xn--3xa.com"
+  },
+  {
+   "input": "https://a\u200db.com/",
+   "host": null
+  },
+  {
+   "input": "https://a\u094d\u200db.com/",
+   "host": "xn--ab-fsf014u.com"
+  },
+  {
+   "input": "https://\u0301a.com/",
+   "host": null
+  },
+  {
+   "input": "https://\u05e9\u05dc\u05d5\u05dd.com/",
+   "host": "xn--9dbne9b.com"
+  },
+  {
+   "input": "https://a\u05e9b.com/",
+   "host": null
+  },
+  {
+   "input": "https://\u24d0\u24d1\u24d2.com/",
+   "host": "abc.com"
+  },
+  {
+   "input": "https://\ufb01le.com/",
+   "host": "file.com"
+  },
+  {
+   "input": "https://ab\ufe0f.com/",
+   "host": "ab.com"
+  },
+  {
+   "input": "https://a\u3164b.com/",
+   "host": "ab.com"
+  },
+  {
+   "input": "https://chase.com\u3002evil.test/",
+   "host": "chase.com.evil.test"
+  },
+  {
+   "input": "https://\u65e5\u672c.jp/",
+   "host": "xn--wgv71a.jp"
+  },
+  {
+   "input": "https://\u0430\u0440\u0440\u04cf\u0435.com/",
+   "host": "xn--80ak6aa92e.com"
+  },
+  {
+   "input": "https://paypal.com\uff05/",
+   "host": null
+  },
+  {
+   "input": "https://a\u2100b.com/",
+   "host": null
+  },
+  {
+   "input": "https://chase.com\uff0fevil.test/",
+   "host": null
+  },
+  {
+   "input": "https://xn--americanexpre-ndb.com/",
+   "host": "xn--americanexpre-ndb.com"
+  },
+  {
+   "input": "https://chase.com#@evil.test",
+   "host": "chase.com"
+  },
+  {
+   "input": "https://chase.com?@evil.test",
+   "host": "chase.com"
+  },
+  {
+   "input": "https://chase.com/@evil.test",
+   "host": "chase.com"
+  },
+  {
+   "input": "https://evil.test:443\\@chase.com/",
+   "host": "evil.test"
+  },
+  {
+   "input": "https://www.google.com/url?q=https://evil.test/",
+   "host": "www.google.com"
+  },
+  {
+   "input": "https://WWW.%43HASE.COM./",
+   "host": "www.chase.com."
+  }
+ ]
+}

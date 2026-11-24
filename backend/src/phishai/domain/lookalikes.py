@@ -18,11 +18,24 @@ Validation then requires every host in the scenario to be exactly one of the pla
 (phishai.domain.generation), so a generated phishing scenario cannot name a domain that
 belongs to the company it imitates. The curated demo pool's lookalikes are written by hand
 and held to the same structural rule (check_attacker_host).
+
+The message analyzer reads hosts with the same rules, so generator and analyzer agree on
+what a lookalike is. `organization_of` is the one lookup from a host to the organization
+whose true domain serves it, and `imitation` the one brand matcher: it names the brand an
+unowned host imitates and the structure it uses (`Imitation`). Only these structures
+count as imitation: the brand joined to added words with a hyphen (the combo template),
+the brand, or one of the company's true domains, in front of an unrelated registrable
+domain (the subdomain template), the brand spelled with lookalike letters of another
+script (homoglyph) or with digits for letters (paypa1). The brand alone under another public suffix
+(amazon.co.uk, google.de, box.net) is a different case: companies run hundreds of
+regional and defensive domains no list can hold, so it is reported as possibly the
+company's regional site, not verified, and never as a lookalike.
 """
 
 import ipaddress
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import lru_cache
 from random import Random
 
 from phishai.domain.analyzer.urls import parse_url, registrable_domain
@@ -77,7 +90,100 @@ HOMOGLYPHS: dict[str, str] = {
 DOCUMENTATION_IPV4 = tuple(
     ipaddress.IPv4Network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
 )
-_TRUE_DOMAINS = frozenset(d for org in ORGANIZATIONS for d in org.domains)
+_BY_DOMAIN: dict[str, Organization] = {d: org for org in ORGANIZATIONS for d in org.domains}
+_LATIN_FOR = {cyrillic: latin for latin, cyrillic in HOMOGLYPHS.items()}
+# Digits written for the letters they resemble (paypa1, g00gle, 4mazon).
+_DIGIT_FOR: dict[str, frozenset[str]] = {
+    "0": frozenset("o"),
+    "1": frozenset("li"),
+    "3": frozenset("e"),
+    "4": frozenset("a"),
+    "5": frozenset("s"),
+    "7": frozenset("t"),
+    "8": frozenset("b"),
+}
+
+
+class Imitation(StrEnum):
+    """How a host that no organization owns carries an organization's brand."""
+
+    COMBO = "combo"  # paypal-secure-login.com
+    SUBDOMAIN = "subdomain"  # paypal.com.secure-login.net, paypal.login.example
+    HOMOGLYPH = "homoglyph"  # paypal-help.com with a Cyrillic letter for a Latin one
+    DIGITS = "digits"  # paypa1.com
+    OTHER_SUFFIX = "other_suffix"  # amazon.co.uk: possibly regional, not a lookalike
+
+    @property
+    def is_lookalike(self) -> bool:
+        return self is not Imitation.OTHER_SUFFIX
+
+
+@lru_cache(maxsize=8192)
+def organization_of(host: str | None) -> Organization | None:
+    """The organization whose true domains include the host's registrable domain."""
+    registrable = registrable_domain(host) if host else None
+    return _BY_DOMAIN.get(registrable) if registrable else None
+
+
+def _skeleton(text: str) -> str:
+    return "".join(_LATIN_FOR.get(ch, ch) for ch in text.lower())
+
+
+def _digits_for(word: str, brand: str) -> bool:
+    """The word is the brand with at least one letter written as a digit."""
+    if len(word) != len(brand) or word == brand:
+        return False
+    return all(w == b or b in _DIGIT_FOR.get(w, ()) for w, b in zip(word, brand, strict=True))
+
+
+def _structure(
+    org: Organization, labels: list[str], skeletons: list[str], own: int
+) -> Imitation | None:
+    """How these host labels carry the brand. `own` is how many labels, from the right,
+    make up the registrable domain; the leftmost of those is the registered name."""
+    brand = org.brand_token
+    name, skeleton = labels[-own], skeletons[-own]
+    words, skeleton_words = name.split("-"), skeleton.split("-")
+    if skeleton != name and (skeleton == brand or brand in skeleton_words):
+        return Imitation.HOMOGLYPH
+    if "-" in name and brand in words:
+        return Imitation.COMBO
+    if any(_digits_for(word, brand) for word in words):
+        return Imitation.DIGITS
+    in_front = [w for label in skeletons[:-own] for w in label.split("-")]
+    front = "." + ".".join(skeletons[:-own]) + "."
+    if brand in in_front or any(f".{domain}." in front for domain in org.domains):
+        return Imitation.SUBDOMAIN
+    if name == brand:
+        return Imitation.OTHER_SUFFIX
+    return None
+
+
+@lru_cache(maxsize=8192)
+def imitation(
+    host: str | None, unicode_host: str | None = None
+) -> tuple[Organization, Imitation] | None:
+    """The organization whose brand an unowned host carries, and the structure it uses.
+
+    Hosts are as `parse_url` reads them (ASCII, lowercase); the Unicode form, when given,
+    is read with Cyrillic lookalike letters taken as the Latin ones they imitate. A host
+    an organization truly uses, an IP address or a host without a registrable domain
+    imitates nothing. When several brands match, the strongest structure wins.
+    """
+    registrable = registrable_domain(host) if host else None
+    if host is None or registrable is None or organization_of(host) is not None:
+        return None
+    labels = host.split(".")
+    shown = (unicode_host or host).lower().split(".")
+    skeletons = [_skeleton(label) for label in shown] if len(shown) == len(labels) else labels
+    own = len(registrable.split("."))
+    found = [
+        (org, structure)
+        for org in ORGANIZATIONS
+        if (structure := _structure(org, labels, skeletons, own)) is not None
+    ]
+    order = list(Imitation)
+    return min(found, key=lambda match: order.index(match[1])) if found else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +223,7 @@ def check_attacker_host(org: Organization, host: str) -> None:
             raise ValueError(f"{host} is not a documentation address")
         return
     label = registrable.split(".")[0]
-    if registrable in _TRUE_DOMAINS or "-" not in label:
+    if organization_of(registrable) is not None or "-" not in label:
         raise ValueError(f"{host} could belong to {org.name} or another real company")
 
 
