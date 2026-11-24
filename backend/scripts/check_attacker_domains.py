@@ -9,9 +9,17 @@ written hosts.
 Method, per name:
 
 - RDAP, the registries' registration data service. IANA's bootstrap file
-  (https://data.iana.org/rdap/dns.json) names each ending's RDAP server. 200 means
-  registered, 404 means the registry has no such domain. Every ending construction uses
-  has RDAP; the run fails if one loses it.
+  (https://data.iana.org/rdap/dns.json) names each ending's RDAP server. Only a genuine
+  RDAP answer counts (RFC 9083: an application/rdap+json or JSON body): a 200 with the
+  domain object for that very name means registered, and a 404 with an RDAP error object
+  whose errorCode is 404 means the registry has no such domain. Any other body, such as a
+  proxy's HTML error page or a bare 404, is unknown. Every ending construction uses has
+  RDAP; the run fails if one loses it.
+- Every request, the bootstrap file's included, goes only to public HTTPS: the URL and
+  each redirect it gives (at most _MAX_REDIRECTS, followed by this script, never by the
+  library) must be https without userinfo or ambiguity, and its host must resolve only to
+  public addresses (no loopback, link-local, private, multicast or reserved one). The
+  connection then goes to the address that was checked. Any other destination is unknown.
 - For an ending without RDAP (only hand written demo hosts can have one): DNS at the
   ending's own authoritative servers, without recursion. NXDOMAIN means no delegation,
   which is weaker evidence: a registered domain without name servers answers the same.
@@ -39,22 +47,25 @@ unknown domain is not on that list, or while a construction ending has no RDAP s
 """
 
 import argparse
+import http.client
+import ipaddress
 import json
 import re
+import socket
+import ssl
 import subprocess
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path
-from urllib.parse import urlsplit
+from typing import Any
+from urllib.parse import urljoin, urlsplit
 
-from phishai.domain.analyzer.urls import parse_url
+from phishai.domain.analyzer.urls import UrlReport, parse_url
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.generation import check_safe_content
 from phishai.domain.lookalikes import (
@@ -78,24 +89,153 @@ _QUOTA_PAUSE = 300.0  # a Retry-After longer than this means a spent quota, not 
 _MAX_INTERVAL = 10.0  # the slowest a server that keeps refusing is paced
 _PROGRESS_EVERY = 250
 
-# An HTTP GET returning the status code and, for a refusal, the Retry-After seconds; None
-# for a network failure. Injected so the tests send nothing.
-HttpGet = Callable[[str], tuple[int, float | None] | None]
+_MAX_REDIRECTS = 3  # redirects followed per request, each one checked like the URL
+_MAX_BODY = 1 << 20  # bytes read from an answer; a longer one is unknown
+_REDIRECT_CODES = frozenset({301, 302, 303, 307, 308})
+_RDAP_MEDIA = frozenset({"application/rdap+json", "application/json"})
+# The status of an Answer for a request that was not sent, or whose redirect was not
+# followed, because the destination is not public HTTPS. Never retried; always unknown.
+UNSAFE_DESTINATION = 0
+
+
+@dataclass(frozen=True, slots=True)
+class Answer:
+    status: int
+    content_type: str = ""
+    body: bytes = b""
+    retry_after: float | None = None  # seconds, from a refusal's Retry-After
+
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    """A checked destination: the host for TLS and the Host header, the public address the
+    connection goes to, and the request path."""
+
+    host: str
+    port: int
+    address: str
+    path: str
+
+
+# An HTTP GET returning the answer, or None for a network failure. Injected so the tests
+# send nothing.
+HttpGet = Callable[[str], Answer | None]
 Dig = Callable[[list[str]], str]
+# The addresses a host resolves to; raises OSError when it cannot be resolved.
+Resolve = Callable[[str, int], list[str]]
+# Sends one GET to a checked target: status, headers (lowercase names) and body. Raises
+# OSError or http.client.HTTPException on a network failure. Never follows a redirect.
+Send = Callable[[Target, Mapping[str, str]], tuple[int, Mapping[str, str], bytes]]
 
 
-def http_get(url: str) -> tuple[int, float | None] | None:
-    request = urllib.request.Request(  # noqa: S310 (https URLs from IANA's bootstrap)
-        url, headers={"Accept": "application/rdap+json", "User-Agent": _USER_AGENT}
-    )
+def resolve(host: str, port: int) -> list[str]:
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    return sorted({str(info[4][0]) for info in infos})
+
+
+def is_public(address: str) -> bool:
+    """Whether an address is on the public internet: not loopback, link-local, private,
+    multicast, reserved or unspecified, also when written as an IPv4-mapped IPv6 one."""
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:  # noqa: S310
-            return response.status, None
-    except urllib.error.HTTPError as error:
-        retry = error.headers.get("Retry-After", "") if error.headers else ""
-        return error.code, float(retry) if retry.isdigit() else None
-    except urllib.error.URLError, TimeoutError, OSError:
+        ip: ipaddress.IPv4Address | ipaddress.IPv6Address = ipaddress.ip_address(
+            address.split("%", 1)[0]
+        )
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    blocked = (
+        ip.is_loopback,
+        ip.is_link_local,
+        ip.is_private,
+        ip.is_multicast,
+        ip.is_reserved,
+        ip.is_unspecified,
+    )
+    return ip.is_global and not any(blocked)
+
+
+def https_url(url: str) -> UrlReport | None:
+    """The URL as a browser reads it, if it is plain https: a host, no userinfo, nothing
+    read differently by people and browsers."""
+    report = parse_url(url)
+    if not report.valid or report.scheme != "https" or not report.host or report.ambiguities:
         return None
+    return report
+
+
+def public_target(url: str, resolve_host: Resolve = resolve) -> Target | None:
+    """Where to connect for a URL, if it is plain https and its host resolves only to
+    public addresses; None otherwise. Raises OSError when the host cannot be resolved."""
+    report = https_url(url)
+    if report is None or report.host is None:
+        return None
+    port = report.port or 443
+    addresses = resolve_host(report.host, port)
+    if not addresses or not all(is_public(a) for a in addresses):
+        return None
+    path = report.path + (f"?{report.query}" if report.query is not None else "")
+    return Target(report.host, port, addresses[0], path)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPS to the checked address, with the certificate verified for the host name, so
+    a second resolution cannot lead somewhere else."""
+
+    def __init__(self, target: Target, timeout: float) -> None:
+        self._tls = ssl.create_default_context()
+        super().__init__(target.host, target.port, timeout=timeout, context=self._tls)
+        self._address = target.address
+
+    def connect(self) -> None:
+        sock = socket.create_connection((self._address, self.port), self.timeout)
+        self.sock = self._tls.wrap_socket(sock, server_hostname=self.host)
+
+
+def send_https(target: Target, headers: Mapping[str, str]) -> tuple[int, dict[str, str], bytes]:
+    connection = _PinnedHTTPSConnection(target, timeout=20)
+    try:
+        connection.request("GET", target.path, headers=dict(headers))
+        response = connection.getresponse()
+        body = response.read(_MAX_BODY + 1)
+        return response.status, {k.lower(): v for k, v in response.getheaders()}, body
+    finally:
+        connection.close()
+
+
+def fetch(
+    url: str, accept: str, *, resolve_host: Resolve = resolve, send: Send = send_https
+) -> Answer | None:
+    """GET a public HTTPS URL, following at most _MAX_REDIRECTS redirects, each checked
+    before it is requested. A destination that is not public HTTPS, a redirect without a
+    Location and one hop too many are UNSAFE_DESTINATION; a network failure is None."""
+    headers = {"Accept": accept, "User-Agent": _USER_AGENT}
+    for _hop in range(_MAX_REDIRECTS + 1):
+        try:
+            target = public_target(url, resolve_host)
+            if target is None:
+                return Answer(UNSAFE_DESTINATION)
+            status, answer_headers, body = send(target, headers)
+        except OSError, http.client.HTTPException:
+            return None
+        if status in _REDIRECT_CODES:
+            location = answer_headers.get("location", "")
+            if not location:
+                return Answer(UNSAFE_DESTINATION)
+            url = urljoin(url, location)
+            continue
+        retry = answer_headers.get("retry-after", "")
+        return Answer(
+            status,
+            answer_headers.get("content-type", ""),
+            body,
+            float(retry) if retry.isdigit() else None,
+        )
+    return Answer(UNSAFE_DESTINATION)
+
+
+def http_get(url: str) -> Answer | None:
+    return fetch(url, "application/rdap+json")
 
 
 def dig(args: list[str]) -> str:
@@ -113,11 +253,13 @@ def dig(args: list[str]) -> str:
 
 
 def load_bootstrap(fetch_json: Callable[[str], object]) -> dict[str, str]:
-    """Each ending's RDAP base URL (https only), from IANA's bootstrap file."""
+    """Each ending's RDAP base URL, from IANA's bootstrap file: the first that is plain
+    https (https_url). An ending with none has no RDAP here. Where each request then goes
+    is checked again when it is made (fetch)."""
     data = fetch_json(BOOTSTRAP_URL)
     servers: dict[str, str] = {}
     for tlds, urls in data["services"]:  # type: ignore[index]
-        https = [u for u in urls if u.startswith("https://")]
+        https = [u for u in urls if isinstance(u, str) and https_url(u) is not None]
         if https:
             base = https[0] if https[0].endswith("/") else f"{https[0]}/"
             servers.update(dict.fromkeys((t.lower() for t in tlds), base))
@@ -125,9 +267,10 @@ def load_bootstrap(fetch_json: Callable[[str], object]) -> dict[str, str]:
 
 
 def fetch_json(url: str) -> object:
-    request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})  # noqa: S310
-    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
-        return json.load(response)
+    answer = fetch(url, "application/json")
+    if answer is None or answer.status != 200 or len(answer.body) > _MAX_BODY:  # noqa: PLR2004
+        raise SystemExit(f"{url} could not be read from a public HTTPS server; rerun later")
+    return json.loads(answer.body)
 
 
 def classify_dns(dig_output: str) -> str:
@@ -142,10 +285,35 @@ def classify_dns(dig_output: str) -> str:
     return UNKNOWN
 
 
-def classify_rdap(code: int | None) -> str:
-    if code == 200:  # noqa: PLR2004 (HTTP status)
+def _rdap_object(answer: Answer) -> dict[str, Any] | None:
+    """The answer's JSON object, if it is an RDAP response (RFC 9083) of bounded size."""
+    media = answer.content_type.split(";", 1)[0].strip().lower()
+    if media not in _RDAP_MEDIA or len(answer.body) > _MAX_BODY:
+        return None
+    try:
+        data = json.loads(answer.body)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def classify_rdap(answer: Answer | None, name: str) -> str:
+    """REGISTERED for the domain object of `name`, FREE for an RDAP not-found error, and
+    UNKNOWN for anything else, whatever its status: a 404 without the RDAP error object
+    (a proxy's or a web server's) says nothing about the name."""
+    data = None if answer is None else _rdap_object(answer)
+    if answer is None or data is None:
+        return UNKNOWN
+    ldh = data.get("ldhName")
+    if (
+        answer.status == 200  # noqa: PLR2004 (HTTP status)
+        and data.get("objectClassName") == "domain"
+        and isinstance(ldh, str)
+        and ldh.lower().rstrip(".") == name.lower()
+    ):
         return REGISTERED
-    if code == 404:  # noqa: PLR2004 (HTTP status)
+    code = data.get("errorCode")
+    if answer.status == 404 and type(code) is int and code == 404:  # noqa: PLR2004
         return FREE
     return UNKNOWN
 
@@ -181,9 +349,9 @@ class Checker:
         for attempt in range(_RETRIES):
             answer = self.get(f"{base}domain/{name}")
             self.sleep(self.pace.get(server, self.interval))
-            code, retry_after = answer if answer else (None, None)
+            code, retry_after = (answer.status, answer.retry_after) if answer else (None, None)
             if code is not None and code != 429 and code < 500:  # noqa: PLR2004
-                return classify_rdap(code)
+                return classify_rdap(answer, name)
             if code == 429:  # noqa: PLR2004 (too many requests: slow down for good)
                 self.pace[server] = min(2 * self.pace.get(server, self.interval), _MAX_INTERVAL)
                 if retry_after is not None and retry_after > _QUOTA_PAUSE:

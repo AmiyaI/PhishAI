@@ -356,18 +356,25 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   needs a new check.
   `backend/scripts/check_attacker_domains.py` looks up every one of them,
   and the demo pool's hosts, before each release: in RDAP, the registries'
-  registration data (a 200 is registered, a 404 is not), or for an ending
+  registration data (a 200 with the domain object for that name is
+  registered, a 404 with an RDAP not-found error object is not, and any other
+  body, a proxy's HTML page or a bare 404, is unclear), or for an ending
   without RDAP (only a hand written demo host can have one) in DNS at the
   ending's own servers, where NXDOMAIN is weaker evidence because a
   registered domain without name servers answers the same. Anything unclear
-  fails the run. Requests are spaced per server and made once per name.
+  fails the run. Requests are spaced per server and made once per name, and
+  go only to public HTTPS: the script follows at most three redirects itself,
+  checks each one (https, a host that resolves only to public addresses)
+  before connecting, and connects to the address it checked.
   `--write` adds registered names to
   `backend/src/phishai/data/registered_attacker_domains.txt`, which
   construction redraws around and `check_attacker_host` (the demo pool's
   rule too) refuses. The last check (2026-11-24, by RDAP; one server's
   quota ran out mid-run, so its 825 names were looked up again shortly
   after) found none of the 2,943 names (2,936 and the 7 demo domains)
-  registered and none unclear, so the list is empty.
+  registered and none unclear, so the list is empty. That run predates the
+  check of the answer's body, so the next one, before release, is the first
+  that counts only RDAP's own not-found answers as free.
   What this does not do: it is a snapshot. Anyone can register one of these
   names after the check, including someone who reads this public repository
   to find them, and the next run only finds it then. So a scenario can, now
