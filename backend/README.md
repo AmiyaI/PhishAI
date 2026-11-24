@@ -203,10 +203,12 @@ it; the Terraform tests check the stack against the same file.
 - **Generation** plans in code what the scenario is (channel, difficulty,
   answer, target indicators, a real company from `domain/organizations.py`, a
   researched pretext from `domain/pretext_library.py` with its premise, its ask
-  and whether it has a link (228 live templates, 121 phishing and 107 genuine,
+  and whether it has a link (226 live templates, 120 phishing and 106 genuine,
   every kind of story on both sides, so the channel and the kind of story
-  alone guess the answer of a half phishing round at most 57 percent of the
-  time; `docs/architecture.md`, Generated scenarios), today's date, names and
+  alone guess the answer of a half phishing round at most 59 percent of the
+  time; each premise is paired only with a company that really offers what it
+  describes, from `domain/organization_facts.py`; `docs/architecture.md`,
+  Generated scenarios), today's date, names and
   numbers, and for phishing
   the attacker's exact sender domain and link host, built by
   `domain/lookalikes.py`), then asks

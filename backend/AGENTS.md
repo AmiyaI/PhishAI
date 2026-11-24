@@ -70,6 +70,11 @@ Put each test where its layer is tested. No test reaches AWS.
   The entry rules are in `src/phishai/domain/pretext_model.py` and run on
   import. Never teach appearance (spelling, logos, a padlock, caller ID) as a
   sign either way; the ask is the sign.
+- A premise is about a company only when the company really offers or does
+  what it describes: an entry names what it needs (`requires`), and each
+  company's capabilities are in `src/phishai/domain/organization_facts.py`,
+  each with the company's own page that says so. Add a capability only from a
+  page you opened; when a fact cannot be confirmed, leave it out.
 - After changing `src/phishai/domain/organizations.py`, regenerate the
   fixture the site reads with
   `UPDATE_FIXTURES=1 uv run pytest tests/unit/test_organization_view.py --no-cov`,
