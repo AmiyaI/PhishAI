@@ -1,12 +1,16 @@
 # Amplify Hosting build for the monorepo. Only frontend/ is built here; the
 # backend and infrastructure deploy through GitHub Actions.
 #
-# The Amplify app needs AMPLIFY_MONOREPO_APP_ROOT=frontend and these build
-# environment variables (see frontend/.env.example): VITE_API_URL,
-# VITE_SITE_URL, VITE_AUDIO_MEDIA_ORIGINS, VITE_COGNITO_USER_POOL_ID,
-# VITE_COGNITO_CLIENT_ID and VITE_AWS_REGION. The build fails if any is
-# missing or invalid.
-# Response headers, including the Content-Security-Policy, are in customHttp.yml.
+# One Amplify app builds every environment, each from its own git branch
+# (infra/environments.json). Each branch carries its build environment as
+# branch level variables, set by Terraform (infra/hosting.tf):
+# AMPLIFY_MONOREPO_APP_ROOT=frontend, the web build's variables (see
+# frontend/.env.example: VITE_API_URL, VITE_SITE_URL, VITE_AUDIO_MEDIA_ORIGINS,
+# VITE_COGNITO_USER_POOL_ID, VITE_COGNITO_CLIENT_ID, VITE_AWS_REGION, and
+# VITE_ENVIRONMENT), PHISHAI_ROBOTS_TAG and PHISHAI_RELEASE_COMMIT. The build
+# fails if any is missing or invalid.
+# Response headers, including the Content-Security-Policy, are in customHttp.yml,
+# rendered for the branch by the second command below.
 version: 1
 applications:
   - appRoot: frontend
@@ -20,6 +24,11 @@ applications:
             # the deploy sets PHISHAI_RELEASE_COMMIT on the branch
             # (infra/hosting.tf). Tested by .github/scripts/test_release_guard.py.
             - 'built=$(git rev-parse HEAD) && if [ "$built" != "${PHISHAI_RELEASE_COMMIT:-unset}" ]; then echo "Refusing to build $built; the deploy released ${PHISHAI_RELEASE_COMMIT:-no commit}. Only the deploy workflow publishes the site (infra/README.md, Deploy)."; exit 1; fi'
+            # The response headers for this branch's environment: its API in
+            # connect-src and its robots tag (noindex for a preview), from the
+            # branch's build environment. Fails the build on a missing value.
+            # Tested by .github/scripts/test_custom_http.py.
+            - bash "$(git rev-parse --show-toplevel)/infra/hosting/render-custom-http.sh"
             - nvm install 24
             - nvm use 24
             # Corepack installs the pnpm version pinned in package.json's packageManager field.

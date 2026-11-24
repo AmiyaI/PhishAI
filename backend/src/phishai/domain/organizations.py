@@ -73,6 +73,10 @@ class Organization:
     color: str  # primary brand colour, six uppercase hex digits
     aliases: tuple[str, ...] = ()  # other names the company is commonly called by
     brand: str | None = None  # the brand as written in an attacker's domain; default the id
+    # Its domains also serve pages, files, profiles, listings, payment links or tenants
+    # that its users publish, so a link there says nothing about who wrote the page. The
+    # default is True: an organization nobody has thought about is treated conservatively.
+    hosts_user_content: bool = True
 
     def __post_init__(self) -> None:
         if not _ID.fullmatch(self.id) or (self.slug is not None and self.slug != self.id):
@@ -104,8 +108,9 @@ def _org(
     color: str,
     *aliases: str,
     brand: str | None = None,
+    user_content: bool = True,
 ) -> Organization:
-    return Organization(slug, name, sector, domains, slug, color, aliases, brand)
+    return Organization(slug, name, sector, domains, slug, color, aliases, brand, user_content)
 
 
 def _unlisted(
@@ -116,17 +121,34 @@ def _unlisted(
     color: str,
     *aliases: str,
     brand: str | None = None,
+    user_content: bool = True,
 ) -> Organization:
     """A brand Simple Icons has no icon for (at the version above)."""
-    return Organization(org_id, name, sector, domains, None, color, aliases, brand)
+    return Organization(org_id, name, sector, domains, None, color, aliases, brand, user_content)
 
 
 _S = Sector
 ORGANIZATIONS: tuple[Organization, ...] = (
     # Banks and cards
-    _org("chase", "Chase", _S.BANK, ("chase.com", "jpmorganchase.com"), "117ACA", "JPMorgan Chase"),
-    _org("bankofamerica", "Bank of America", _S.BANK, ("bankofamerica.com",), "012169"),
-    _org("wellsfargo", "Wells Fargo", _S.BANK, ("wellsfargo.com",), "D71E28"),
+    # Banks publish only their own pages and signed in account areas: no user content.
+    _org(
+        "chase",
+        "Chase",
+        _S.BANK,
+        ("chase.com", "jpmorganchase.com"),
+        "117ACA",
+        "JPMorgan Chase",
+        user_content=False,
+    ),
+    _org(
+        "bankofamerica",
+        "Bank of America",
+        _S.BANK,
+        ("bankofamerica.com",),
+        "012169",
+        user_content=False,
+    ),
+    _org("wellsfargo", "Wells Fargo", _S.BANK, ("wellsfargo.com",), "D71E28", user_content=False),
     _org(
         "americanexpress",
         "American Express",
@@ -134,9 +156,19 @@ ORGANIZATIONS: tuple[Organization, ...] = (
         ("americanexpress.com", "aexp.com"),
         "2E77BC",
         "Amex",
+        user_content=False,
     ),
-    _org("discover", "Discover", _S.BANK, ("discover.com", "discovercard.com"), "FF6000"),
-    # Payments and money apps
+    _org(
+        "discover",
+        "Discover",
+        _S.BANK,
+        ("discover.com", "discovercard.com"),
+        "FF6000",
+        user_content=False,
+    ),
+    # Payments and money apps: payment links, invoices and notes written by any seller
+    # or person (paypal.me, PayPal invoices, cash.app/$name, Square invoices, Coinbase
+    # Commerce pages), so all host user content. Robinhood serves only its own pages.
     _org("paypal", "PayPal", _S.PAYMENT, ("paypal.com", "paypal.me"), "002991"),
     _org("venmo", "Venmo", _S.PAYMENT, ("venmo.com",), "008CFF"),
     _org(
@@ -147,11 +179,11 @@ ORGANIZATIONS: tuple[Organization, ...] = (
         "00C244",
     ),
     _org("coinbase", "Coinbase", _S.PAYMENT, ("coinbase.com",), "0052FF"),
-    _org("robinhood", "Robinhood", _S.PAYMENT, ("robinhood.com",), "CCFF00"),
-    # Parcels and post
-    _org("ups", "UPS", _S.DELIVERY, ("ups.com",), "150400"),
-    _org("fedex", "FedEx", _S.DELIVERY, ("fedex.com",), "4D148C"),
-    _org("dhl", "DHL", _S.DELIVERY, ("dhl.com",), "FFCC00"),
+    _org("robinhood", "Robinhood", _S.PAYMENT, ("robinhood.com",), "CCFF00", user_content=False),
+    # Parcels and post: tracking, account and shipping pages of their own only.
+    _org("ups", "UPS", _S.DELIVERY, ("ups.com",), "150400", user_content=False),
+    _org("fedex", "FedEx", _S.DELIVERY, ("fedex.com",), "4D148C", user_content=False),
+    _org("dhl", "DHL", _S.DELIVERY, ("dhl.com",), "FFCC00", user_content=False),
     _org(
         "usps",
         "USPS",
@@ -161,13 +193,18 @@ ORGANIZATIONS: tuple[Organization, ...] = (
         "United States Postal Service",
         "U.S. Postal Service",
         "Postal Service",
+        user_content=False,
     ),
-    # Streaming
-    _org("netflix", "Netflix", _S.STREAMING, ("netflix.com",), "E50914"),
+    # Streaming: Netflix publishes only its own catalogue; the others serve playlists,
+    # podcasts, channels and videos anyone uploads.
+    _org("netflix", "Netflix", _S.STREAMING, ("netflix.com",), "E50914", user_content=False),
     _org("spotify", "Spotify", _S.STREAMING, ("spotify.com",), "1ED760"),
     _org("youtube", "YouTube", _S.STREAMING, ("youtube.com", "youtu.be"), "FF0000"),
     _org("twitch", "Twitch", _S.STREAMING, ("twitch.tv",), "9146FF"),
-    # Online accounts: cloud, email, documents, work software
+    # Online accounts: cloud, email, documents, work software. All serve what their users
+    # publish: shared files and forms (Google, Microsoft, Dropbox, Box), app, podcast and
+    # community pages (Apple), meeting links anyone creates (Zoom), customer tenants on
+    # subdomains (Okta), repositories, issues and releases (GitHub).
     _unlisted(
         "microsoft",
         "Microsoft",
@@ -190,7 +227,7 @@ ORGANIZATIONS: tuple[Organization, ...] = (
     _org("zoom", "Zoom", _S.ONLINE_ACCOUNT, ("zoom.us", "zoom.com"), "0B5CFF"),
     _org("okta", "Okta", _S.ONLINE_ACCOUNT, ("okta.com",), "007DC1"),
     _org("github", "GitHub", _S.ONLINE_ACCOUNT, ("github.com",), "181717"),
-    # Social
+    # Social: profiles, pages, posts and chat or group invitations by anyone.
     _org(
         "facebook",
         "Facebook",
@@ -203,19 +240,20 @@ ORGANIZATIONS: tuple[Organization, ...] = (
     _org("tiktok", "TikTok", _S.SOCIAL, ("tiktok.com",), "000000"),
     _org("snapchat", "Snapchat", _S.SOCIAL, ("snapchat.com", "snap.com"), "FFFC00"),
     _unlisted("linkedin", "LinkedIn", _S.SOCIAL, ("linkedin.com", "lnkd.in"), "0A66C2"),
-    # Retail and marketplaces
+    # Retail and marketplaces: third-party seller listings, storefronts, reviews,
+    # wish lists and gift registries.
     _unlisted("amazon", "Amazon", _S.RETAIL, ("amazon.com",), "FF9900"),
     _org("target", "Target", _S.RETAIL, ("target.com",), "CC0000"),
     _org("ebay", "eBay", _S.RETAIL, ("ebay.com",), "E53238"),
     _org("etsy", "Etsy", _S.RETAIL, ("etsy.com",), "F16521"),
-    # Telecom
+    # Telecom: community forums where anyone posts, including fake support numbers.
     _org("verizon", "Verizon", _S.TELECOM, ("verizon.com", "verizonwireless.com"), "CD040B"),
     _org("atandt", "AT&T", _S.TELECOM, ("att.com",), "009FDB", brand="att"),
-    # Payroll and HR
-    _org("adp", "ADP", _S.PAYROLL, ("adp.com",), "D0271D"),
-    _org("gusto", "Gusto", _S.PAYROLL, ("gusto.com",), "F45D48"),
-    _org("paychex", "Paychex", _S.PAYROLL, ("paychex.com",), "004B8D"),
-    # Tax and accounting
+    # Payroll and HR: their own sign in and employee portals only.
+    _org("adp", "ADP", _S.PAYROLL, ("adp.com",), "D0271D", user_content=False),
+    _org("gusto", "Gusto", _S.PAYROLL, ("gusto.com",), "F45D48", user_content=False),
+    _org("paychex", "Paychex", _S.PAYROLL, ("paychex.com",), "004B8D", user_content=False),
+    # Tax and accounting: QuickBooks invoices and payment pages written by any business.
     _org(
         "intuit",
         "Intuit",
@@ -225,7 +263,7 @@ ORGANIZATIONS: tuple[Organization, ...] = (
         "TurboTax",
         "QuickBooks",
     ),
-    # Gaming
+    # Gaming: community profiles, trade offers, games and groups made by players.
     _org(
         "steam",
         "Steam",
@@ -244,7 +282,8 @@ ORGANIZATIONS: tuple[Organization, ...] = (
         "PSN",
     ),
     _org("roblox", "Roblox", _S.GAMING, ("roblox.com",), "000000"),
-    # Security software, a favourite of fake renewal invoices
+    # Security software, a favourite of fake renewal invoices: community forums where
+    # anyone posts.
     _org(
         "norton",
         "Norton",
@@ -254,7 +293,9 @@ ORGANIZATIONS: tuple[Organization, ...] = (
         "NortonLifeLock",
     ),
     _org("mcafee", "McAfee", _S.SECURITY_SOFTWARE, ("mcafee.com",), "C01818"),
-    # Travel, rides and food delivery
+    # Travel, rides and food delivery: Airbnb listings and host profiles and Ticketmaster
+    # resale listings are published by users; Uber, DoorDash and Instacart serve only
+    # their own pages.
     _org(
         "uber",
         "Uber",
@@ -262,10 +303,25 @@ ORGANIZATIONS: tuple[Organization, ...] = (
         ("uber.com", "ubereats.com"),
         "000000",
         "Uber Eats",
+        user_content=False,
     ),
     _org("airbnb", "Airbnb", _S.TRAVEL_AND_DELIVERY_APPS, ("airbnb.com",), "FF5A5F"),
-    _org("doordash", "DoorDash", _S.TRAVEL_AND_DELIVERY_APPS, ("doordash.com",), "FF3008"),
-    _org("instacart", "Instacart", _S.TRAVEL_AND_DELIVERY_APPS, ("instacart.com",), "43B02A"),
+    _org(
+        "doordash",
+        "DoorDash",
+        _S.TRAVEL_AND_DELIVERY_APPS,
+        ("doordash.com",),
+        "FF3008",
+        user_content=False,
+    ),
+    _org(
+        "instacart",
+        "Instacart",
+        _S.TRAVEL_AND_DELIVERY_APPS,
+        ("instacart.com",),
+        "43B02A",
+        user_content=False,
+    ),
     _org(
         "ticketmaster", "Ticketmaster", _S.TRAVEL_AND_DELIVERY_APPS, ("ticketmaster.com",), "026CDF"
     ),

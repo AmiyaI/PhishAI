@@ -3,8 +3,9 @@ provider "aws" {
 
   default_tags {
     tags = {
-      Project     = var.project
-      Environment = var.environment
+      Project = var.project
+      # Bootstrap serves every environment.
+      Environment = "shared"
       ManagedBy   = "terraform"
     }
   }

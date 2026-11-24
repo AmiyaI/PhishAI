@@ -10,23 +10,44 @@ data "aws_route53_zone" "main" {
 # Created by infra/bootstrap. The deploy role may only create roles that carry
 # this boundary, so the function role can never exceed it.
 data "aws_iam_policy" "lambda_boundary" {
-  name = "${local.name}-lambda-boundary"
+  name = module.names.resources.lambda_boundary_policy
+}
+
+# Every name and ARN of this environment (infra/modules/names), shared with
+# infra/bootstrap so the deploy roles are granted exactly these.
+module "names" {
+  source = "./modules/names"
+
+  project        = var.project
+  environment    = var.environment
+  region         = var.region
+  account_id     = data.aws_caller_identity.current.account_id
+  partition      = data.aws_partition.current.partition
+  domain_name    = var.domain_name
+  amplify_app_id = var.amplify_app_id
+  model_id       = var.model_id
 }
 
 locals {
-  name       = "${var.project}-${var.environment}"
+  name       = module.names.name
+  names      = module.names.resources
+  env        = module.names.settings
   account_id = data.aws_caller_identity.current.account_id
   partition  = data.aws_partition.current.partition
 
-  api_domain_name = "api.${var.domain_name}"
+  api_domain_name = module.names.api_domain_name
   api_url         = "https://${local.api_domain_name}"
-  site_url        = "https://${var.domain_name}"
+  site_url        = module.names.site_url
+
+  # CORS on the API and the audio bucket: the environment's site origins
+  # (infra/environments.json) plus local development, unless overridden.
+  site_origins = var.site_origins == null ? concat(module.names.site_origins, ["http://localhost:5173"]) : var.site_origins
 
   # What the function may rely on, shared with the backend's tests
   # (function-contract.json).
   function_contract      = jsondecode(file("${path.module}/function-contract.json"))
   upstream_model_failure = local.function_contract.logMetrics.upstreamModelFailure
-  metrics_namespace      = "${var.project}/${var.environment}"
+  metrics_namespace      = module.names.metrics_namespace
 
   # The one origin presigned audio URLs have: the bucket's regional virtual
   # hosted origin, the form the backend signs (function-contract.json).
@@ -34,9 +55,15 @@ locals {
     replace(replace(local.function_contract.audioUrlOrigin, "<AUDIO_BUCKET>", aws_s3_bucket.audio.bucket), "<AWS_REGION>", var.region),
   ]
 
-  # Build environment of the web app (frontend/.env.example); the web build
-  # (amplify.yml) fails if any of these is missing. Amplify needs
-  # AMPLIFY_MONOREPO_APP_ROOT to equal appRoot in amplify.yml.
+  # Build environment of the web app (frontend/.env.example), set on this
+  # environment's branch only, never on the app (infra/hosting.tf): one
+  # hosting app serves every environment, and an app level value would reach
+  # the other environments' branches. The web build (amplify.yml) fails if a
+  # VITE_* value is missing. Amplify needs AMPLIFY_MONOREPO_APP_ROOT to equal
+  # appRoot in amplify.yml; on the branch it applies to this branch's builds
+  # only. PHISHAI_ROBOTS_TAG becomes the X-Robots-Tag response header
+  # (infra/hosting/render-custom-http.sh) and VITE_ENVIRONMENT lets the site
+  # label a preview.
   site_build_environment = {
     AMPLIFY_MONOREPO_APP_ROOT = var.frontend_app_root
     VITE_API_URL              = local.api_url
@@ -45,6 +72,8 @@ locals {
     VITE_COGNITO_USER_POOL_ID = aws_cognito_user_pool.main.id
     VITE_COGNITO_CLIENT_ID    = aws_cognito_user_pool_client.web.id
     VITE_AWS_REGION           = var.region
+    VITE_ENVIRONMENT          = var.environment
+    PHISHAI_ROBOTS_TAG        = local.env.robotsTag
   }
 
   # Every signed-in route requires this access token scope. A token from
@@ -82,8 +111,8 @@ locals {
     for key, op in local.operations : key if op.contract_public
   ])
 
-  # Foundation model behind the global inference profile: the profile id
-  # without its "global." prefix.
-  foundation_model_id   = trimprefix(var.model_id, "global.")
-  inference_profile_arn = "arn:${local.partition}:bedrock:${var.region}:${local.account_id}:inference-profile/${var.model_id}"
+  # The model's three ARNs, computed once (infra/modules/names) and named
+  # exactly by the function boundary as well (infra/bootstrap).
+  model_invoke_arns     = module.names.arns.model_invoke
+  inference_profile_arn = local.model_invoke_arns.inference_profile
 }

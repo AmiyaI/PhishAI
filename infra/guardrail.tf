@@ -13,7 +13,7 @@
 # https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-tiers.html
 # https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-cross-region.html
 resource "aws_bedrock_guardrail" "main" {
-  name        = local.name
+  name        = local.names.guardrail
   description = "Content and prompt attack filters for ${local.name}."
 
   blocked_input_messaging   = "This request was blocked by the content policy."

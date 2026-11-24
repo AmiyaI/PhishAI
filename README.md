@@ -1,62 +1,181 @@
 # PhishAI
 
-PhishAI is a phishing awareness trainer. It teaches people to recognize
-phishing in email, phone calls and fake sign in pages by letting them make the
-call on realistic scenarios and then showing the exact red flags that gave
-each one away.
+PhishAI is practice at telling phishing from genuine messages. You look at a
+realistic email, phone call or sign in page, decide whether it is phishing or
+legitimate, and see straight away which red flags gave it away, marked inside
+the message.
 
-Live site: [phishai.co](https://phishai.co/)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="frontend/docs/screenshots/desktop-dark/demo-email-result.png">
+  <img alt="A demo email that imitates PayPal from paypal-security-verify.com, answered as phishing, with its three red flags marked in the message and explained below it." src="frontend/docs/screenshots/desktop-light/demo-email-result.png" width="640">
+</picture>
 
-## What it does
+## What it is and is not
 
-1. **Public demo.** Anyone can classify curated email, call and website
-   scenarios as phishing or legitimate and see the red flags, marked inside
-   the scenario. No account and no model call.
-2. **Adaptive training.** Signed in learners get generated scenarios aimed at
-   the warning signs they miss most, at a difficulty that follows their
-   accuracy.
-3. **Message analyzer.** Signed in learners paste a suspicious email, text
-   message or link and get a verdict with the evidence behind it. Pasted
-   content is not stored, and links are never opened.
-4. **Progress.** Totals, accuracy by channel, the weakest warning signs and
-   recent attempts, computed from recorded answers.
+- It is a trainer for recognising phishing, with instant feedback on every
+  answer.
+- It does not claim to lower anyone's real world click rate. It has not been
+  measured against that, and nothing here should be read as if it had.
+- It never sends email, places calls or hosts pages. Scenarios exist only
+  inside the app: links are shown as text that cannot be clicked, forms take
+  no input, and phone numbers are in the fictional 555-0100 to 555-0199 range.
 
-Scenarios, generated and demo alike, are about real, well known companies,
-held to each company's true domains. A generated scenario's attacker domains
-are built by code so they can never be the company's own; the curated public
-demo's are written by hand and pass the same checks: the brand plus other
-words, never a one character typo, the brand under another ending, or a free
-mailbox. Links are shown as text that
-cannot be clicked, and phone numbers are in the fictional 555-0100 to 555-0199
-range. PhishAI cannot send email, place calls or host pages.
+The production site is [phishai.co](https://phishai.co/), served from `main`,
+which still runs the previous version of PhishAI. This README describes the
+`dev` branch, which is deployed to a password protected preview environment
+on every merge and reaches phishai.co at the production cutover described in
+[infra/README.md](infra/README.md#first-deploy-of-prod-the-cutover-later).
 
-## How it is built
+## Features
 
-A React single page app on AWS Amplify Hosting talks to an API Gateway HTTP
-API backed by one Python Lambda function. Accounts use Amazon Cognito. Scenarios
-and analyses come from Claude on Amazon Bedrock, call audio from Amazon Polly,
-and data lives in one DynamoDB table. Every model or speech call needs a signed
-in user and counts against a daily quota. The reasoning behind each choice is
-in [docs/architecture.md](docs/architecture.md), and what comes next in
-[docs/roadmap.md](docs/roadmap.md).
+- **Public demo.** Fifteen curated scenarios, five each for email, phone calls
+  (with recordings) and sign in pages. No account, no model call, and answers
+  are not saved.
+- **Adaptive training.** Signed in learners get generated scenarios aimed at
+  the warning signs they miss most, at a difficulty that follows their
+  accuracy.
+- **Message analyzer.** Paste a suspicious email, text message or link and get
+  a verdict with the evidence behind it. Deterministic checks run first and
+  the model explains them; it cannot lower a verdict they support. Pasted
+  content is not stored or logged, and links are never opened.
+- **Progress.** Totals, accuracy by channel, the weakest warning signs and
+  recent attempts.
+- **Branded scenarios.** Scenarios are about some fifty well known companies,
+  drawn with their logos and colours and held to their true domains, so a
+  genuine message really is genuine and a phishing one never uses the
+  company's own domain.
+- **Light and dark themes**, keyboard and screen reader support, and a strict
+  Content-Security-Policy.
 
-## Repository
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="frontend/docs/screenshots/desktop-dark/analyze.png">
+  <img alt="The message analyzer: a pasted payroll message judged likely phishing with high confidence, listing a lookalike domain and an urgency warning, and what to do next." src="frontend/docs/screenshots/desktop-light/analyze.png" width="640">
+</picture>
+
+## How it works
+
+```mermaid
+flowchart LR
+  Browser["React site<br>(Amplify Hosting)"] -->|access token| API["API Gateway<br>HTTP API"]
+  Browser -->|sign in| Cognito["Cognito"]
+  API --> Lambda["Lambda<br>(Python 3.14)"]
+  Lambda --> DynamoDB["DynamoDB<br>(one table)"]
+  Lambda --> Bedrock["Bedrock<br>(Claude, with a guardrail)"]
+  Lambda --> Polly["Polly"] --> S3["S3<br>(call audio cache)"]
+```
+
+The site is a single page app that talks to one Lambda function behind an
+API Gateway HTTP API. Cognito handles accounts. Scenarios and analyses come
+from Claude on Amazon Bedrock and call audio from Amazon Polly; both are paid
+per call, so every such call needs a signed in user and counts against a
+per-learner and a global daily quota that fails closed. Everything is defined
+in Terraform and deployed by GitHub Actions. The reasons behind each choice
+are in [docs/architecture.md](docs/architecture.md).
+
+## Quick start
+
+Each component has its own README with the full commands:
+[backend](backend/README.md), [frontend](frontend/README.md) and
+[infra](infra/README.md).
+
+**Backend** (needs [uv](https://docs.astral.sh/uv/) 0.13.9 or newer, which
+installs Python 3.14):
+
+```sh
+cd backend
+uv sync --frozen
+uv run pytest
+```
+
+**Frontend** (needs Node 24 and pnpm through `corepack enable`):
+
+```sh
+cd frontend
+pnpm install --frozen-lockfile
+cp .env.example .env.local
+pnpm dev
+```
+
+The demo reads its scenarios from the API, and `pnpm dev` does not start one,
+so set `VITE_API_URL` in `.env.local` to the base URL of a deployed API (the
+`api_url` output of an environment; the API allows `http://localhost:5173`,
+where the dev server runs, unless `site_origins` overrides it). The placeholder
+`https://api.example.com` in `.env.example` serves nothing. Without Cognito
+values the demo works and sign in says it is not available.
+
+**Infrastructure** (needs Terraform 1.17; no AWS credentials, the tests use a
+mocked provider):
+
+```sh
+cd infra
+terraform init -backend=false
+terraform test
+```
+
+## Running the checks
+
+CI runs each component's checks when its files change, plus a secret scan of
+the full history on every pull request. A final job, `ci-ok`, passes only when
+every other job passed or was skipped, and it is the one check a merge needs.
+The exact commands, the same for people and coding agents, are in
+[AGENTS.md](AGENTS.md#commands); `pnpm check` runs the whole frontend suite.
+
+## Deploys
+
+Normally nothing is deployed from a laptop: the one-time bootstrap and an
+environment's first apply are run by the owner, and everything after that
+goes through the workflow. Two environments, `dev` and `prod`, come
+from the same Terraform, each with its own resources, accounts, quotas and
+deploy roles. A merge into `dev` deploys the dev preview and a merge into
+`main` deploys production, through
+[the deploy workflow](.github/workflows/deploy.yml): it builds the Lambda
+package, plans with a read-only role, plans again and applies only if the
+change list matches the reviewed plan (production also waits for approval),
+and then builds that environment's site from the same commit. GitHub Actions
+reaches AWS through OIDC, with no stored keys. The environments, the one-time
+setup and the runbooks are in [infra/README.md](infra/README.md).
+
+## Project structure
 
 | Path | Contents |
 |---|---|
-| [`api/openapi.yaml`](api/openapi.yaml) | The API contract. Change it before the code. |
-| [`docs/`](docs) | Architecture decisions, the roadmap and the design rules the site follows |
-| [`frontend/`](frontend) | The website and web app ([README](frontend/README.md)) |
-| [`backend/`](backend) | The Python API on AWS Lambda ([README](backend/README.md)) |
-| [`infra/`](infra) | Terraform for the AWS resources, and the deploy setup ([README](infra/README.md)) |
-| `amplify.yml`, `customHttp.yml` | Amplify Hosting build and response headers (monorepo format) |
-| [`.github/workflows/`](.github/workflows) | CI for every component and the production deploy |
+| [`api/openapi.yaml`](api/openapi.yaml) | The API contract. It changes before the code. |
+| [`backend/`](backend) | The Python API on AWS Lambda |
+| [`frontend/`](frontend) | The website and web app |
+| [`infra/`](infra) | Terraform for both environments and the deploy roles |
+| [`docs/`](docs) | Architecture, roadmap and design rules |
+| [`.github/`](.github) | CI, the deploy workflow and their guard tests |
+| `amplify.yml`, `customHttp.yml` | Site build and response headers |
+| [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md) | Instructions for coding agents |
 
-## Branches
+## Roadmap
 
-`main` is production and deploys the site. Work lands in `dev` through
-reviewed pull requests, and `dev` is promoted to `main`.
+What comes next, and the AWS facts each step rests on, is in
+[docs/roadmap.md](docs/roadmap.md). Progression is on `dev` already as a
+tested rules engine that the API and the site do not use yet: XP, levels, a
+daily streak, achievements and certificate assessments
+([docs/progression.md](docs/progression.md)).
 
-## License
+## Contributing
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for branches, commits and the review
+every pull request goes through.
+
+## Company names and logos
+
+Training scenarios name real companies and show their logos and colours so
+that practice looks like the phishing people actually receive. Those names
+and logos belong to their owners. PhishAI is not affiliated with or endorsed
+by any of them, and the domains and addresses in examples are illustrative.
+Logos come from [Simple Icons](https://simpleicons.org/).
+
+## Security
+
+Please report vulnerabilities privately, as described in
+[SECURITY.md](SECURITY.md). The realistic phishing examples are training
+material, not vulnerabilities.
+
+## Licence
+
+PhishAI is source available under its own licence, not an open source one.
 See [LICENSE](LICENSE).

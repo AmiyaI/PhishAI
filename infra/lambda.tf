@@ -1,7 +1,7 @@
 resource "aws_cloudwatch_log_group" "lambda" {
   #checkov:skip=CKV_AWS_158:Encrypted at rest with the CloudWatch Logs service key. The function never logs submitted content or secrets, so a customer managed key adds cost without changing exposure.
-  #checkov:skip=CKV_AWS_338:Retention is a deliberate 30 days (variable) to keep logs cheap and short lived; one year is not required for this app.
-  name              = "/aws/lambda/${local.name}-api"
+  #checkov:skip=CKV_AWS_338:Retention is deliberately short (variable log_retention_days: 30 days in prod, 14 in dev) to keep logs cheap and short lived; one year is not required for this app.
+  name              = local.names.lambda_log_group
   retention_in_days = var.log_retention_days
 }
 
@@ -11,7 +11,7 @@ resource "aws_lambda_function" "api" {
   #checkov:skip=CKV_AWS_117:The function reaches only AWS public endpoints over TLS with IAM auth and has no private resources to reach; a VPC would add NAT cost.
   #checkov:skip=CKV_AWS_173:Environment variables hold resource names and settings only, never secrets, so the default service key is sufficient.
   #checkov:skip=CKV_AWS_272:Code signing needs a signing profile and a separate build trust chain; the package is built and deployed only by the OIDC-restricted deploy workflow.
-  function_name = "${local.name}-api"
+  function_name = local.names.function
   description   = "PhishAI HTTP API."
   role          = aws_iam_role.lambda.arn
 

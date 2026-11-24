@@ -48,7 +48,7 @@ own; splitting into several functions later is a packaging change.
 |---|---|---|
 | Bedrock AgentCore | Not used | Every request is short request/response. Nothing needs long sessions, code sandboxes, a browser tool or managed memory. AgentCore has no minimum fee, so this is about complexity, not cost. |
 | Lambda durable functions, MicroVMs, Managed Instances | Not used | Durable functions are for multi step workflows, MicroVMs for running untrusted code, Managed Instances for steady high traffic. None applies. |
-| Analyzer design | Deterministic checks first, then one Converse call that explains them. No tool loop, no agent framework | The checks (URL structure, lookalike and mixed script hosts, link text against target, header mismatches) are pure functions, so there is nothing for a model to decide about running them. Running them unconditionally is cheaper, and their result sets a floor on the verdict that text in the pasted message cannot talk the model out of. |
+| Analyzer design | Deterministic checks first, then one Converse call that explains them. No tool loop, no agent framework | The checks (URL structure, lookalike and mixed script hosts, header mismatches) are pure functions, so there is nothing for a model to decide about running them. Running them unconditionally is cheaper, and their result sets a floor on the verdict that text in the pasted message cannot talk the model out of. |
 | Learner "memory" | DynamoDB profile item updated on each attempt | The adaptive behaviour needs counts per indicator, not conversational memory. |
 | Runtime | `python3.14`, arm64 | Newest generally available Lambda Python runtime. `python3.9` (current) is deprecated. |
 | Model | Claude Haiku 4.5 (`global.anthropic.claude-haiku-4-5-20251001-v1:0`) through the global cross-Region inference profile. The id is the Terraform variable `model_id`, so changing models is a variable change plus a test run | The account cannot invoke the Claude 5 family yet; the owner has to request that access before moving to Claude Haiku 5.5. Haiku 4.5 supports Converse structured output and guardrails, and quality is ample for these tasks. In us-east-1 current Claude models are only reachable through inference profiles. Its model card says end of life no sooner than 2026-10-16, followed by a legacy period of at least six months; the failed model call alarm (Monitoring) reports a retired model. |
@@ -58,11 +58,11 @@ own; splitting into several functions later is a packaging change.
 | Auth | Cognito Lite tier, email and password. The SPA sends the access token; every signed in route requires its scope `aws.cognito.signin.user.admin` | 10,000 monthly users free. Passkeys need the Essentials tier and can be added later. API Gateway cannot tell an access token from an ID token and both carry the app client id; only access tokens have a scope claim, so requiring the scope rejects ID tokens, as AWS recommends. |
 | Voice | Polly generative voice, synchronous `SynthesizeSpeech`, cached in S3 | The old asynchronous task returned a URL before the file existed. Transcripts are capped below Polly's 3,000 billed character limit. |
 | SageMaker, Stable Diffusion | Removed | Never implemented, and a SageMaker endpoint bills while idle. |
-| Hosting | Amplify Hosting (existing app and domain), adopted by Terraform for its build settings; `amplify.yml` and `customHttp.yml` at the repository root in the monorepo format. Amplify does not build on push: the deploy builds the applied commit after the apply, and the build fails unless it is that commit (`PHISHAI_RELEASE_COMMIT` on the branch) | Already serving phishai.co. Building after the apply means the site never goes live before the API, the function and the build values it depends on. A `RELEASE` job builds the branch's latest commit, not a chosen one, so the commit check keeps a newer, unapplied or unapproved commit from being published. |
+| Hosting | Amplify Hosting (existing app and domain): one app, one branch per environment (`main` for prod, `dev` for dev). Each environment sets its build values on its own branch; only prod adopts the app's settings (rewrite rule). `amplify.yml` and `customHttp.yml` at the repository root in the monorepo format, the headers rendered per branch at build time. Amplify does not build on push: the deploy builds the applied commit after the apply, and the build fails unless it is that commit (`PHISHAI_RELEASE_COMMIT` on the branch) | Already serving phishai.co. Branch level values reach only that branch, so dev can never change what `main` builds. Building after the apply means the site never goes live before the API, the function and the build values it depends on. A `RELEASE` job builds the branch's latest commit, not a chosen one, so the commit check keeps a newer, unapplied or unapproved commit from being published. |
 | Web app | React 19, TypeScript 6, Vite 8 | typescript-eslint supports TypeScript up to 6.0 and openapi-typescript does not work with TypeScript 7, so the project stays on 6.0 until both do. |
 | IaC | Terraform, AWS provider 6, S3 backend with `use_lockfile` | DynamoDB state locking is deprecated. |
-| CI/CD | GitHub Actions with OIDC into AWS. CI runs each component's own commands and a gitleaks secret scan of the full history on every pull request and push (allowlist in `.gitleaks.toml`); the deploy builds the Lambda package with `backend/scripts/build_lambda.sh` only, applies, then starts the site build | No long lived AWS keys in GitHub. The account is shared, so the deploy roles have no AWS managed read policy: they read through the exact actions Terraform needs on the stack's own resources, and a deny on data plane reads backs that up (infra/README.md, Deploy roles). |
-| Deploy permissions | The owner runs the first apply of the stack with their own credentials. The apply role is then pinned by id to the stack's user pool, guardrail (and its guardrail profile), HTTP API, API domain and certificate (bootstrap variable `stack_resources`, from the stack output `apply_role_scope`) | Those resources have random ids, and ownership cannot rest on tags: a role that may create tagged resources may also tag someone else's. So the apply role can change exactly these and can never create or delete them. |
+| CI/CD | GitHub Actions with OIDC into AWS. CI runs each component's own commands and a gitleaks secret scan of the full history on every pull request and push (allowlist in `.gitleaks.toml`); one deploy workflow serves every environment: it picks the environment from the pushed branch, builds the Lambda package with `backend/scripts/build_lambda.sh` only, applies, then starts the site build | No long lived AWS keys in GitHub. The account is shared, so the deploy roles have no AWS managed read policy: they read through the exact actions Terraform needs on their environment's own resources, and a deny on data plane reads backs that up (infra/README.md, Deploy roles). One workflow keeps the reviewed plan check and the release guard written once. |
+| Deploy permissions | Each environment has its own plan and apply role, trusting only `deploy.yml` as committed on that environment's branch (and, for apply, its GitHub environment), and granted only that environment's exact resource names. Bootstrap provisions only the environments it lists (dev until prod's cutover, so prod has no role before it), creates the account wide CloudWatch Logs resource policy for API access logs itself (no deploy role may put a log resource policy), and bounds each function role to the configured model only. No workflow that can request an OIDC token may call a reusable workflow (CI check), because the roles trust `workflow_ref` and GitHub documents `job_workflow_ref` only for reusable workflow jobs. The owner runs the first apply of each environment with their own credentials; its apply role is then pinned by id to that environment's user pool, guardrail (and its guardrail profile), HTTP API, API domain and certificate (bootstrap variable `stack_resources`, from the stack output `apply_role_scope`) | Those resources have random ids, and ownership cannot rest on tags: a role that may create tagged resources may also tag someone else's. So the apply role can change exactly these and can never create or delete them. Exact names, not patterns, because the account still holds legacy `phishai-dev-*` resources. |
 
 ## Cost controls
 
@@ -112,9 +112,13 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   counts other projects. The cap is the global quotas, and at list prices
   their worst case is above the budget: about 13 dollars a month for speech
   (5 generative syntheses a day of up to 2,800 characters at 30 dollars per
-  million characters) and about 12 to 18 dollars for the model (30 calls a
-  day of Haiku 4.5, an analysis being up to about 8,000 input and 1,200 output
-  tokens, plus guardrail text units). Paid calls are never retried by the SDK
+  million characters) and up to about 28 dollars for the model (30 calls a
+  day of Haiku 4.5, plus guardrail text units). The largest analysis is about
+  25,000 input tokens (20,000 characters of content and at most 40,000
+  characters of check results, `MAX_CHECKS_JSON`) and 1,200 output tokens,
+  about 3 cents at list prices (1 and 5 dollars per million input and output
+  tokens), so 30 maximal analyses a day would cost about 28 dollars a month;
+  a typical analysis is a tenth of that. Paid calls are never retried by the SDK
   (a timed out call may already have been billed). The one exception is
   deliberate: a generated scenario that validation rejects is sent back to
   the model once with the reason (Generated scenarios, below), so one `model`
@@ -147,8 +151,70 @@ excluding domain registration.
   logs, and validation errors do not echo it. API Gateway access logs record
   no bodies. Bedrock model invocation logging is an account level setting and
   must stay off; the deploy checks this and fails if it is on.
-- The analyzer verdict cannot be lower than what the deterministic checks
-  support: a high severity finding rules out "likely legitimate".
+- The deterministic checks are a safety net under the analyzer's verdict: a
+  high severity finding rules out "likely legitimate", nothing in them ever
+  lowers a verdict, and the analysis is guidance, not a guarantee. They also
+  give the model plain facts (whose domain each link and the sender use), so
+  genuine mail is recognised by facts, but those facts come from pasted text
+  and never lower a verdict (`backend/src/phishai/domain/analyzer/evidence.py`
+  explains why). Passing Authentication-Results are never given to the model
+  as evidence: they are text anyone can type.
+- **Pasted content is plain text.** People paste what they copied from a mail
+  app or a message, and pasted HTML source is read as text like anything
+  else: there is no markup structure for the checks to read, or misread. They
+  find http(s) URLs, scheme-less ones (`www.`, `//host/`, a host name with a
+  path), URLs carried inside URLs (to the 20 redirects a browser follows),
+  email addresses and header fields, wherever they are. A URL of another
+  scheme is never a web URL or a company's link. Text with character
+  references is read once more decoded, and percent escapes in a host are
+  decoded by the URL parser.
+- **High findings are reserved for what is deceptive by construction.** Only
+  these set the floor (`analyzer/checks.py` lists them): a URL whose host is an
+  IP address; one written so that a person and a browser read different hosts
+  (userinfo, a backslash, invisible characters, an escaped host); mixed scripts
+  in a host; a host imitating a known company with the generator's lookalike
+  structures (brand joined to words, brand or true domain in front of another
+  domain, lookalike letters, digits) or a domain-shaped label in front of the
+  real domain; a From display name showing an address on another domain than
+  the field sends from; and a Reply-To elsewhere than a From on the true domain
+  of a company that hosts no user content. Everything genuine mail can show is
+  medium or low: authentication failures (the header block is attacker
+  writable, and lists and forwarders legitimately fail DMARC, so a result must
+  neither floor nor reassure), two From mailboxes on different domains,
+  tracking or unknown link domains, a URL inside another URL's query.
+- **The checks are monotone.** Adding text to a message can never take a high
+  finding away or make the positive summary true, and the checks never raise
+  and stay linear on anything the API accepts. Every finding is the union over
+  everything present, no decision depends on a position in the text, nothing
+  is capped before it is checked (only the report to the model is bounded),
+  and no fact cancels a finding. The checks are total: an unexpected internal
+  error becomes one medium finding with no text from the message, and only its
+  type is logged. `backend/tests/unit/test_analyzer_monotonicity.py` checks
+  this with Hypothesis over generated (message, edit sequence) pairs, that
+  genuine messages under benign edits produce no high finding, and that
+  arbitrary text never raises or reaches a log.
+- **Which links speak for a message.** Each company in `organizations.py`
+  says whether its domains also host what its users publish
+  (`hosts_user_content`), deciding per company with "yes" as the default. A
+  link there is reported only as "on the company's domain, which also hosts
+  content from its users". The one positive summary, "every link is on a
+  company's domain", is a statement about every link in the text: each must be
+  on a company that hosts no user content, and a link of another scheme is on
+  none. With no link it is vacuously true (noLinks says so), so added text can
+  only falsify it. The brand alone under another public suffix (amazon.co.uk)
+  is "possibly a regional site, not verified", never a lookalike.
+- **Steering text** in a pasted message is to be rated likely phishing. That
+  rule is enforced by the model instructions and the floor, not by code: no
+  check detects steering text.
+- The analyzer's instructions are general principles, written against a
+  tuning set of 36 labelled messages
+  (`backend/tests/fixtures/analyzer_eval_set.toml`) and measured on a held
+  out set (`analyzer_heldout_set.toml`) written after the instructions were
+  frozen and never tuned against. Both run live through
+  `backend/scripts/evaluate_live.py analyze --set tuning|heldout`, which
+  reports a confusion matrix, precision and recall, false alarms, misses,
+  injection successes, floor violations and pasted text in logs; CI checks
+  both sets' fixture rules.
 - Errors are returned as RFC 9457 problem details with a request id and no
   internal text.
 - IAM is scoped to the one table (`GetItem`, `PutItem`, `UpdateItem`), the
@@ -209,10 +275,17 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   complete.
 - **Hosts are read as a browser reads them.** One parser
   (`analyzer/urls.py`, the WHATWG URL Standard's host rules) serves
-  generation, the analyzer's URL checks and the demo pool: backslashes
-  end the host in http(s) URLs, the last `@` ends the userinfo, percent
-  escapes are decoded, IDN labels become A-labels, trailing dots and ports
-  are dropped, and hosts ending in a number are read as IPv4. A generated
+  generation, the analyzer's URL checks and the demo pool: tabs and
+  newlines are removed, backslashes end the host in http(s) URLs, the last
+  `@` ends the userinfo, percent escapes are decoded, domains go through
+  UTS 46 with the browsers' settings (`analyzer/uts46.py`: nontransitional,
+  so `americanexpreß.com` is `xn--americanexpre-ndb.com`, as in every current
+  browser), trailing dots and ports are dropped, and hosts ending in a
+  number are read as IPv4. The mapping was compared with Node's URL parser
+  for every code point, and `backend/tests/fixtures/whatwg_hosts.json` holds
+  a table of hosts from it that the parser must match or refuse. A host
+  written outside ASCII is never attributed to a company, and one whose
+  browser host cannot be computed with certainty is a high finding. A generated
   URL that a person would read differently from a browser (a backslash,
   userinfo, hidden characters, a percent escaped host, a hex or octal IP) is
   rejected rather than interpreted; the analyzer reports the same forms as
@@ -410,5 +483,37 @@ customHttp.yml     site response headers (monorepo format)
 
 ## Branches and environments
 
-`main` is production and auto deploys the site. Work lands in `dev` through
-reviewed pull requests; `dev` is promoted to `main`.
+Two environments come from the same Terraform (`infra/`), each with its own
+state, resources, user pool, guardrail, alarms and deploy roles, defined in
+`infra/environments.json`:
+
+| | dev | prod |
+|---|---|---|
+| Branch | `dev`, deployed on every merge | `main`, deployed after approval in the `production` environment |
+| Site | `https://dev.<app id>.amplifyapp.com` (and `dev.phishai.co` once associated), basic auth, `noindex` | `phishai.co`, `www.phishai.co` |
+| API | `api-dev.phishai.co` | `api.phishai.co` |
+| Limits | lower quotas, throttles and concurrency (`infra/environments/dev.tfvars`) | the defaults above |
+| Worst case spend a month at list prices | about 14 to 17 US dollars (15 model calls and 3 syntheses a day: half the prod model figure, three fifths of the speech one) | about 25 to 31 US dollars (Cost controls) |
+
+The two add up: with both environments live the worst case is about 40 to
+48 US dollars a month, against the one account wide 10 dollar budget alert.
+The alert is a notice, not a cap; the global quotas of each environment are
+the caps, and lowering dev's in `infra/environments/dev.tfvars` lowers its
+share.
+
+Work lands in `dev` through pull requests (branch protection requires one
+and the `ci-ok` check on `dev` and `main`; no approval, since one owner
+merges) and is live on the dev site within minutes of the merge; `dev` is promoted to `main`. dev can be
+deployed before prod has ever been applied and never changes what the
+production site depends on: it has its own branch of the one hosting app,
+sets its values on that branch only, and its deploy roles cannot touch the
+app's settings, `main` or any `phishai-prod-*` resource. Account and app
+level things exist once: the state bucket, the GitHub OIDC provider and the
+monthly budget are in `infra/bootstrap` (owner only), and the hosting app's
+app level settings belong to prod, whose first apply is the production
+cutover. Idle cost of dev is near zero: every component scales to zero;
+the only standing items are its four CloudWatch alarms (free within the
+account's ten free alarms, 0.10 US dollars each a month beyond them) and
+point in time recovery on an almost empty table. The full
+ownership table and the first deploy are in
+[infra/README.md](../infra/README.md#environments).

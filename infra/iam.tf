@@ -1,5 +1,5 @@
 resource "aws_iam_role" "lambda" {
-  name                 = "${local.name}-api"
+  name                 = local.names.function_role
   description          = "Execution role for the ${local.name} API function."
   permissions_boundary = data.aws_iam_policy.lambda_boundary.arn
 
@@ -20,7 +20,7 @@ resource "aws_iam_role" "lambda" {
 
 resource "aws_iam_role_policy" "lambda" {
   #checkov:skip=CKV_AWS_355:The only "*" resource is polly:SynthesizeSpeech, restrictable only to lexicons and custom voices. The app uses a stock voice and no lexicon, so no narrower ARN can match (enforced by tests/security.tftest.hcl).
-  name = "${local.name}-api"
+  name = local.names.function_policy
   role = aws_iam_role.lambda.id
 
   policy = jsonencode({
@@ -75,7 +75,7 @@ resource "aws_iam_role_policy" "lambda" {
         Sid      = "InvokeInRegionFoundationModel"
         Effect   = "Allow"
         Action   = "bedrock:InvokeModel"
-        Resource = "arn:${local.partition}:bedrock:${var.region}::foundation-model/${local.foundation_model_id}"
+        Resource = local.model_invoke_arns.regional_foundation_model
         Condition = { StringEquals = {
           "aws:RequestedRegion"         = var.region
           "bedrock:InferenceProfileArn" = local.inference_profile_arn
@@ -85,7 +85,7 @@ resource "aws_iam_role_policy" "lambda" {
         Sid      = "InvokeGlobalFoundationModel"
         Effect   = "Allow"
         Action   = "bedrock:InvokeModel"
-        Resource = "arn:${local.partition}:bedrock:::foundation-model/${local.foundation_model_id}"
+        Resource = local.model_invoke_arns.region_less_foundation_model
         Condition = { StringEquals = {
           "aws:RequestedRegion"         = "unspecified"
           "bedrock:InferenceProfileArn" = local.inference_profile_arn

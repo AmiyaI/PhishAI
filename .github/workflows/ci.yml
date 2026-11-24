@@ -53,6 +53,7 @@ jobs:
       infra: ${{ steps.detect.outputs.infra }}
       api: ${{ steps.detect.outputs.api }}
       workflows: ${{ steps.detect.outputs.workflows }}
+      docs: ${{ steps.detect.outputs.docs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,6 +99,11 @@ jobs:
           # and backend/tests/fixtures/organizations.json, the companies with
           # their logo slugs and colours, to check the bundled logos and
           # contrast; a backend test keeps that file equal to organizations.py)
+          # (the docs job runs .github/scripts/check_docs.py, which holds every
+          # Markdown file's links and the guides' paths, commands and privacy
+          # rules to the repository: it runs on a change to anything they
+          # name, to any Markdown file, and to LICENSE, .gitignore and
+          # .gitleaks.toml, which guides link to or rely on)
           while IFS='|' read -r name marker own prefixes; do
             present=false
             [ -f "$marker" ] && present=true
@@ -121,7 +127,8 @@ jobs:
           frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml infra/cognito.tf infra/hosting.tf backend/src/phishai/data/ backend/tests/fixtures/ .github/workflows/ci.yml
           infra|infra/versions.tf|infra/|api/openapi.yaml .github/workflows/ci.yml
           api|api/openapi.yaml|api/|.github/workflows/ci.yml
-          workflows|.github/workflows/ci.yml|.github/|amplify.yml
+          workflows|.github/workflows/ci.yml|.github/|amplify.yml customHttp.yml infra/
+          docs|.github/scripts/check_docs.py|.github/scripts/check_docs.py|README.md AGENTS.md CLAUDE.md CONTRIBUTING.md SECURITY.md LICENSE .gitignore .gitleaks.toml .claude/ docs/ api/ backend/ frontend/ infra/ amplify.yml customHttp.yml .github/
           COMPONENTS
           [ "$failed" = false ]
 
@@ -316,8 +323,11 @@ jobs:
       - name: actionlint
         run: '"$RUNNER_TEMP/actionlint" -color'
       # Artifact paths, working directories and the files steps name, which
-      # actionlint does not check (.github/scripts/check_workflows.py), and
-      # the release commit guard in amplify.yml.
+      # actionlint does not check (.github/scripts/check_workflows.py), the
+      # release commit guard and the per branch header rendering in
+      # amplify.yml, the deploy workflow's environment selection, and the
+      # environment definitions in infra/ (so these also run on infra/ and
+      # customHttp.yml changes). The guides check has its own job below.
       - name: Workflow path and release guard checks
         run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" --with "pyyaml==${PYYAML_VERSION}" "pytest@${PYTEST_VERSION}" -p no:cacheprovider .github/scripts
       # Template injection, excessive permissions, credential persistence,
@@ -327,9 +337,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" "zizmor@${ZIZMOR_VERSION}" --format=github .
 
+  # The guides and Markdown files against the repository: links, paths,
+  # commands, privacy rules (.github/scripts/check_docs.py). Cheap, so it runs
+  # on every change to anything a guide names, not only to the guides.
+  docs:
+    name: Guides
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Check the guides
+        run: uv run --no-project --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" --with "pyyaml==${PYYAML_VERSION}" python .github/scripts/check_docs.py
+      - name: Check the checker
+        run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" --with "pyyaml==${PYYAML_VERSION}" "pytest@${PYTEST_VERSION}" -p no:cacheprovider .github/scripts/test_check_docs.py
+
   # Every pull request and push, whatever changed: a secret can be added in
-  # any file, and the full history is scanned so one that was committed and
-  # then deleted is still found. Allowlisted values are in .gitleaks.toml.
+  # any file, and the full history of the commit under test is scanned so
+  # one that was committed and then deleted is still found; other branches
+  # are not, so one branch cannot fail another's pull request. Allowlisted
+  # values are in .gitleaks.toml.
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest
@@ -358,12 +394,20 @@ jobs:
         env:
           GITLEAKS_REQUIRED: "1"
         run: GITLEAKS="$RUNNER_TEMP/gitleaks" uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" --with "pyyaml==${PYYAML_VERSION}" "pytest@${PYTEST_VERSION}" -p no:cacheprovider .github/scripts/test_secret_scan.py
-      - name: Scan the full history
-        run: '"$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --no-banner --exit-code 1 .'
+      # The full history of the commit under test, and only that: HEAD is the
+      # pushed commit, or for a pull request its merge commit (the head's and
+      # the base's ancestry). Without --log-opts gitleaks runs git log
+      # --full-history --all, and the full clone above holds every branch,
+      # so one branch's content would fail every other pull request. With
+      # --log-opts it runs git log -p -U0 plus exactly these options
+      # (gitleaks v8.30.1, sources/git.go), so they keep --full-history and
+      # its default diff filter (.github/scripts/test_secret_scan.py).
+      - name: Scan the full history of the commit under test
+        run: '"$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --no-banner --exit-code 1 --log-opts="--full-history --diff-filter=tuxdb HEAD" .'
 
   ci-ok:
     name: ci-ok
-    needs: [changes, api, backend, frontend, infra, workflows, secrets]
+    needs: [changes, api, backend, frontend, infra, workflows, docs, secrets]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
