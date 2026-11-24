@@ -296,7 +296,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   calls). Knowing only the channel and the family, the best guess is right
   at most 60 percent of the time for a round that is half phishing, over the
   channel's templates (email 54, calls 57, pages 56; 71, 78 and 75 before the
-  balancing) and over its generated plans (54, 54 and 56; 56, 60 and 61
+  balancing) and over its generated plans (55, 54 and 56; 56, 60 and 61
   before). For the 70/30 mix of generated plans, always guessing phishing is
   already right 70 percent of the time, so the bound there is that the family
   adds at most one point to it (it adds none; 4 to 12 points over the

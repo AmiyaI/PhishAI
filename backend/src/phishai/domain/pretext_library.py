@@ -956,7 +956,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "a notice that the learner's reward points expire today and can be swapped for "
             "a gift if they pay a small shipping charge by card through a link"
         ),
-        {_S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS, _S.TELECOM, _S.STREAMING},
+        {_S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS, _S.TELECOM},
         (1, 3),
         {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.TOO_GOOD_TO_BE_TRUE, _I.URGENCY_OR_THREAT},
         link=True,
@@ -1729,7 +1729,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "a monthly bill notice with the amount and the date autopay will charge the "
             "learner's saved card, saying to view the bill in the app"
         ),
-        {_S.TELECOM, _S.SECURITY_SOFTWARE},
+        {_S.TELECOM},
         (1, 2),
         (
             "matches the learner's usual bill and autopay date",
