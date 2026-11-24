@@ -42,6 +42,31 @@ describe('progress', () => {
     expect(recentRows[1]).toHaveTextContent('Missed')
   })
 
+  it('counts warning signs this build does not know together, under a generic label', async () => {
+    const weakestIndicators = [
+      { category: 'future_sign_a', missed: 5, seen: 7 },
+      { category: 'lookalike_domain', missed: 4, seen: 9 },
+      { category: 'future_sign_b', missed: 1, seen: 3 },
+    ]
+    server.use(http.get(`${API_URL}/v1/me/progress`, () => HttpResponse.json({ ...progress, weakestIndicators })))
+    openProgress()
+    const region = await screen.findByRole('region', { name: 'Weakest warning signs' })
+    const rows = within(region).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent('Other warning sign')
+    expect(rows[0]).toHaveTextContent('Missed 6 of 10')
+    expect(rows[1]).toHaveTextContent('Lookalike domain')
+    expect(within(region).queryByText(/future_sign/)).toBeNull()
+  })
+
+  it('treats a category of the wrong type as a broken response', async () => {
+    const weakestIndicators = [{ category: 7, missed: 1, seen: 2 }]
+    server.use(http.get(`${API_URL}/v1/me/progress`, () => HttpResponse.json({ ...progress, weakestIndicators })))
+    openProgress()
+    expect(await screen.findByRole('alert')).toHaveTextContent('PhishAI is being updated right now.')
+    expect(screen.queryByRole('region', { name: 'Weakest warning signs' })).toBeNull()
+  })
+
   it('shows a getting started view before the first attempt', async () => {
     server.use(http.get(`${API_URL}/v1/me/progress`, () => HttpResponse.json(emptyProgress)))
     openProgress()

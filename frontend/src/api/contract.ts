@@ -8,13 +8,17 @@
 // The schemas are generated from api/openapi.yaml (responseSchemas.ts, by
 // scripts/generate-api-types.ts), so they cannot drift from the contract. The generator
 // refuses a keyword this file does not check. It drops additionalProperties: a newer API
-// may add a field, and an older page must keep working when it does.
+// may add a field, and an older page must keep working when it does. For the same reason an
+// enum the contract marks open (x-open-enum, reduced to `open: true`) takes a value outside
+// its list when the value matches the enum's pattern; every other enum is closed.
 import { RESPONSES, SCHEMAS } from './responseSchemas.ts'
 
 export type Schema = {
   $ref?: string
   type?: string | readonly string[]
   enum?: readonly unknown[]
+  /** An open enum: a value outside `enum` is allowed, still checked against `pattern`. */
+  open?: boolean
   const?: unknown
   required?: readonly string[]
   properties?: Readonly<Record<string, Schema>>
@@ -75,7 +79,7 @@ export function violation(schema: Schema, value: unknown, at = '$'): string | nu
     if (!types.some((type) => hasType(value, type))) return `${at} is ${typeOf(value)}, not ${types.join(' or ')}`
   }
   if (schema.const !== undefined && value !== schema.const) return `${at} is not ${JSON.stringify(schema.const)}`
-  if (schema.enum !== undefined && !schema.enum.includes(value)) return `${at} is not one of ${schema.enum.join(', ')}`
+  if (schema.enum !== undefined && schema.open !== true && !schema.enum.includes(value)) return `${at} is not one of ${schema.enum.join(', ')}`
 
   if (typeof value === 'string') {
     const length = codePoints(value)

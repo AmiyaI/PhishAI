@@ -5,7 +5,8 @@
 // A unit test renders both again and fails when a committed file is stale.
 import { readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import openapiTS, { astToString } from 'openapi-typescript'
+import openapiTS, { astToString, NEVER, STRING, tsIntersection, tsRecord, tsUnion } from 'openapi-typescript'
+import type ts from 'typescript'
 import { parse } from 'yaml'
 
 export const CONTRACT_URL = new URL('../../api/openapi.yaml', import.meta.url)
@@ -19,8 +20,20 @@ const HEADER = `/**
 
 `
 
+/**
+ * The contract marks an enum `x-open-enum: true` when a minor version may add values that
+ * an older site has to accept (docs/architecture.md, Deploys and versions). Its type is
+ * the known values or any other string, so code that reads one must handle a value it does
+ * not know (`KnownValues` in src/api/types.ts picks out the known ones).
+ */
+function openEnum(type: ts.TypeNode, options: { schema?: unknown }): ts.TypeNode | undefined {
+  const schema = options.schema
+  if (typeof schema !== 'object' || schema === null || !('x-open-enum' in schema) || schema['x-open-enum'] !== true) return undefined
+  return tsUnion([type, tsIntersection([STRING, tsRecord(NEVER, NEVER)])])
+}
+
 export async function renderApiTypes(): Promise<string> {
-  const ast = await openapiTS(CONTRACT_URL, { silent: true })
+  const ast = await openapiTS(CONTRACT_URL, { silent: true, postTransform: openEnum })
   return HEADER + astToString(ast)
 }
 
@@ -42,6 +55,12 @@ const CHECKED = new Set(['$ref', 'type', 'enum', 'const', 'required', 'propertie
  * working when it does.
  */
 const DROPPED = new Set(['description', 'format', 'additionalProperties'])
+/**
+ * `x-open-enum: true` becomes `open: true`: the run time check then takes a value outside
+ * the enum when it matches the pattern, which an open enum must have, so an unknown value
+ * is still a short identifier and never arbitrary text. Only a string enum can be open.
+ */
+const OPEN_ENUM = 'x-open-enum'
 const REF = /^#\/components\/schemas\/(\w+)$/
 
 function refName(ref: Json | undefined): string {
@@ -51,11 +70,18 @@ function refName(ref: Json | undefined): string {
 }
 
 /** One schema reduced to the checked keywords, with each $ref reduced to the schema's name. */
-function reduce(schema: Json | undefined, refs: Set<string>, at: string): JsonObject {
+export function reduce(schema: Json | undefined, refs: Set<string>, at: string): JsonObject {
   if (!isObject(schema)) throw new Error(`${at} is not a schema`)
   const out: JsonObject = {}
+  if (Object.hasOwn(schema, OPEN_ENUM)) {
+    if (schema[OPEN_ENUM] !== true) throw new Error(`${at}.${OPEN_ENUM} must be true when present`)
+    if (schema.type !== 'string' || !Array.isArray(schema.enum) || typeof schema.pattern !== 'string') {
+      throw new Error(`${at} is an open enum, so it needs type string, an enum and a pattern`)
+    }
+    out.open = true
+  }
   for (const [key, value] of Object.entries(schema)) {
-    if (DROPPED.has(key)) continue
+    if (DROPPED.has(key) || key === OPEN_ENUM) continue
     if (!CHECKED.has(key)) throw new Error(`${at} uses "${key}", which src/api/contract.ts does not check`)
     if (key === '$ref') {
       const name = refName(value)

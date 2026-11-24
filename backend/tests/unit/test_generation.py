@@ -6,7 +6,6 @@ import pytest
 
 from phishai.domain.generation import (
     EVIDENCE_FIELDS,
-    GENERATED_CATEGORIES,
     GENERATION_SYSTEM_PROMPT,
     SCENARIO_RETENTION,
     TYPE_INDICATORS,
@@ -24,7 +23,9 @@ from phishai.domain.generation import (
 from phishai.domain.lookalikes import Technique
 from phishai.domain.models import (
     CONTENT_MODELS,
+    EMITTED_CATEGORIES,
     REQUEST_CATEGORIES,
+    RETIRED_CATEGORIES,
     IndicatorCategory,
     ScenarioType,
     Verdict,
@@ -79,22 +80,15 @@ def _rejected(output: GeneratedScenario, scenario_plan: object = PHISHING) -> st
 def test_every_type_has_applicable_indicators() -> None:
     assert set(TYPE_INDICATORS) == set(ScenarioType)
     assert IndicatorCategory.UNEXPECTED_ATTACHMENT not in TYPE_INDICATORS[ScenarioType.VOICE]
-    assert set(TYPE_INDICATORS[ScenarioType.EMAIL]) == set(GENERATED_CATEGORIES)
+    assert set(TYPE_INDICATORS[ScenarioType.EMAIL]) == set(EMITTED_CATEGORIES)
     assert not set(TYPE_INDICATORS[ScenarioType.VOICE]) & DOMAIN_CATEGORIES
     for categories in TYPE_INDICATORS.values():
         assert len(set(categories)) == len(categories)
-        assert set(categories) <= set(GENERATED_CATEGORIES)
+        assert set(categories) <= set(EMITTED_CATEGORIES)
+        assert not set(categories) & RETIRED_CATEGORIES
         # The asks come first: a learner with no history is trained on them first.
         asks = [c in REQUEST_CATEGORIES for c in categories]
         assert asks == sorted(asks, reverse=True)
-    assert IndicatorCategory.POOR_GRAMMAR_OR_FORMATTING not in GENERATED_CATEGORIES
-
-
-def test_the_schema_offers_only_the_categories_generation_uses() -> None:
-    for scenario_type in ScenarioType:
-        schema = generation_schema(scenario_type)
-        red_flag = schema["properties"]["redFlags"]["items"]
-        assert red_flag["properties"]["category"]["enum"] == [c.value for c in GENERATED_CATEGORIES]
 
 
 def test_targets_prefer_most_missed_then_unexplored_over_mastered() -> None:

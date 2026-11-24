@@ -15,6 +15,10 @@ info:
     are `application/json` and match `GatewayError`. Clients must branch on the
     HTTP status, not on the body shape.
 
+    An enum marked `x-open-enum: true` may gain values in a minor version, and
+    clients must accept a value they do not know (see `IndicatorCategory`).
+    Every other enum is closed.
+
     Operations that write answer 503 `service_unavailable` with `Retry-After`
     when storage stays contended through the server's retries. Nothing was
     saved or counted, so the client can retry after that many seconds.
@@ -274,9 +278,16 @@ components:
         payment_or_gift_card_request, unexpected_attachment, code_request,
         money_transfer_request, remote_access_request,
         personal_information_request, callback_request and secrecy_request
-        (added in 1.5.0). poor_grammar_or_formatting is no longer used for new
-        scenarios, because spelling and formatting are not reliable signs; it
-        stays for scenarios stored before 1.5.0.
+        (the last six added in 1.5.0).
+
+        This enum is open (x-open-enum): a minor version may add a value, and
+        the API may return it before a client built from an older version of
+        this file knows it. Clients must accept any value that matches the
+        pattern, show an unknown one as a generic warning sign and count it
+        with other unknown ones, and must not reject the response. Every other
+        enum in this contract is closed.
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
       enum:
         - lookalike_domain
         - suspicious_link

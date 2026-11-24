@@ -17,7 +17,13 @@ from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
 
-from phishai.domain.models import REQUEST_CATEGORIES, IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.models import (
+    REQUEST_CATEGORIES,
+    RETIRED_CATEGORIES,
+    IndicatorCategory,
+    ScenarioType,
+    Verdict,
+)
 from phishai.domain.organizations import Sector
 
 _I = IndicatorCategory
@@ -135,8 +141,6 @@ ASK_TEXT: Mapping[Ask, str] = MappingProxyType(
 DOMAIN_CATEGORIES: frozenset[IndicatorCategory] = frozenset(
     {_I.LOOKALIKE_DOMAIN, _I.SUSPICIOUS_LINK, _I.SENDER_MISMATCH}
 )
-# How a message looks is not taught as a sign: AI writes fluent, polished text.
-RETIRED_CATEGORIES: frozenset[IndicatorCategory] = frozenset({_I.POOR_GRAMMAR_OR_FORMATTING})
 
 MIN_DIFFICULTY = 1
 MAX_DIFFICULTY = 5

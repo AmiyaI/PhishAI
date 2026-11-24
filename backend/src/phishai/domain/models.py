@@ -46,13 +46,44 @@ class IndicatorCategory(StrEnum):
     IMPERSONATION = "impersonation"
     UNEXPECTED_ATTACHMENT = "unexpected_attachment"
     TOO_GOOD_TO_BE_TRUE = "too_good_to_be_true"
-    POOR_GRAMMAR_OR_FORMATTING = "poor_grammar_or_formatting"  # stored scenarios only
+    POOR_GRAMMAR_OR_FORMATTING = "poor_grammar_or_formatting"
     CODE_REQUEST = "code_request"
     MONEY_TRANSFER_REQUEST = "money_transfer_request"
     REMOTE_ACCESS_REQUEST = "remote_access_request"
     PERSONAL_INFORMATION_REQUEST = "personal_information_request"
     CALLBACK_REQUEST = "callback_request"
     SECRECY_REQUEST = "secrecy_request"
+
+
+# The categories the model may put in a new response, in taxonomy order: the one set that
+# generation's schema, each channel's targets and the analyzer's schema all read. The
+# contract can name a category before any response carries it, and a category joins this
+# set in a later release than the one that adds it to the contract (docs/architecture.md,
+# Deploys and versions). The request categories added in contract 1.5.0 joined in the
+# release after it.
+EMITTED_CATEGORIES: tuple[IndicatorCategory, ...] = (
+    IndicatorCategory.LOOKALIKE_DOMAIN,
+    IndicatorCategory.SUSPICIOUS_LINK,
+    IndicatorCategory.URGENCY_OR_THREAT,
+    IndicatorCategory.CREDENTIAL_REQUEST,
+    IndicatorCategory.PAYMENT_OR_GIFT_CARD_REQUEST,
+    IndicatorCategory.SENDER_MISMATCH,
+    IndicatorCategory.IMPERSONATION,
+    IndicatorCategory.UNEXPECTED_ATTACHMENT,
+    IndicatorCategory.TOO_GOOD_TO_BE_TRUE,
+    IndicatorCategory.CODE_REQUEST,
+    IndicatorCategory.MONEY_TRANSFER_REQUEST,
+    IndicatorCategory.REMOTE_ACCESS_REQUEST,
+    IndicatorCategory.PERSONAL_INFORMATION_REQUEST,
+    IndicatorCategory.CALLBACK_REQUEST,
+    IndicatorCategory.SECRECY_REQUEST,
+)
+# Categories no longer taught. How a message looks is no sign either way: attackers, and
+# AI, write fluent, polished text. Stored scenarios and statistics may still carry them,
+# so the enum keeps them; nothing new emits them and progress no longer shows them.
+RETIRED_CATEGORIES: frozenset[IndicatorCategory] = frozenset(
+    {IndicatorCategory.POOR_GRAMMAR_OR_FORMATTING}
+)
 
 
 # The ask: what a message wants the learner to do. It is the strongest sign of phishing,

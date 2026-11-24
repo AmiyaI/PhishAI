@@ -28,11 +28,19 @@ from phishai.domain.analyzer.urls import (
     has_known_public_suffix,
     parse_url,
 )
-from phishai.domain.lookalikes import Lookalike, Technique, draw_lookalike, imitation
+from phishai.domain.lookalikes import (
+    CHANNEL_TECHNIQUES,
+    Lookalike,
+    Technique,
+    draw_lookalike,
+    imitation,
+)
 from phishai.domain.models import (
     CONTENT_MODELS,
+    EMITTED_CATEGORIES,
     MAX_TRANSCRIPT_CHARS,
     REQUEST_CATEGORIES,
+    RETIRED_CATEGORIES,
     Content,
     DomainModel,
     EmailContent,
@@ -48,9 +56,10 @@ from phishai.domain.models import (
     evidence_in_content,
 )
 from phishai.domain.organizations import ORGANIZATIONS, Organization
-from phishai.domain.pretext_model import ASK_CATEGORY, ASK_TEXT, RETIRED_CATEGORIES
+from phishai.domain.pretext_model import ASK_CATEGORY, ASK_TEXT
 from phishai.domain.pretexts import (
     FICTIONAL_LINES,
+    PRETEXTS,
     Identities,
     Pretext,
     choose_pretext,
@@ -68,15 +77,43 @@ GENERATION_MAX_TOKENS = 1200
 SCENARIO_RETENTION = timedelta(days=90)
 
 _I = IndicatorCategory
-# The categories a generated scenario may use, in taxonomy order: every one but those no
-# longer taught (spelling and formatting are not reliable signs).
-GENERATED_CATEGORIES: tuple[IndicatorCategory, ...] = tuple(
-    c for c in IndicatorCategory if c not in RETIRED_CATEGORIES
-)
+
+
+def pretext_red_flags(
+    pretext: Pretext, technique: Technique, channel: ScenarioType
+) -> frozenset[IndicatorCategory]:
+    """The warning signs a phishing scenario shows: those of its premise and those of the
+    attacker domain drawn for it."""
+    flags = set(pretext.red_flags)
+    if channel is ScenarioType.EMAIL:
+        # Mail comes from the link host in the brand techniques, else a brand-free domain.
+        flags.add(_I.LOOKALIKE_DOMAIN if technique.carries_brand else _I.SENDER_MISMATCH)
+    if pretext.has_link:
+        flags.add(_I.SUSPICIOUS_LINK)
+        if technique.carries_brand:
+            flags.add(_I.LOOKALIKE_DOMAIN)
+    return frozenset(flags)
+
+
+def _trainable(channel: ScenarioType, *order: IndicatorCategory) -> tuple[IndicatorCategory, ...]:
+    """The categories, in the order given, that a channel's plans can teach: emitted
+    (EMITTED_CATEGORIES) and shown by at least one of its phishing pretexts with at least
+    one of its attacker techniques. A target outside this would never be planned."""
+    shown = {
+        flag
+        for p in PRETEXTS
+        if p.scenario_type is channel and p.verdict is Verdict.PHISHING
+        for technique in CHANNEL_TECHNIQUES[channel]
+        for flag in pretext_red_flags(p, technique, channel)
+    }
+    return tuple(c for c in order if c in EMITTED_CATEGORIES and c in shown)
+
+
 # The indicators a channel can train, the asks first: what a message wants the learner to
 # do is the strongest sign, so a learner with no history is trained on it first.
 TYPE_INDICATORS: Mapping[ScenarioType, tuple[IndicatorCategory, ...]] = {
-    ScenarioType.EMAIL: (
+    ScenarioType.EMAIL: _trainable(
+        ScenarioType.EMAIL,
         _I.CREDENTIAL_REQUEST,
         _I.CODE_REQUEST,
         _I.PAYMENT_OR_GIFT_CARD_REQUEST,
@@ -95,7 +132,8 @@ TYPE_INDICATORS: Mapping[ScenarioType, tuple[IndicatorCategory, ...]] = {
     ),
     # Calls name no website (every call pretext is link-free) and caller ID proves nothing,
     # so no domain or sender sign is trained by phone.
-    ScenarioType.VOICE: (
+    ScenarioType.VOICE: _trainable(
+        ScenarioType.VOICE,
         _I.CODE_REQUEST,
         _I.MONEY_TRANSFER_REQUEST,
         _I.CREDENTIAL_REQUEST,
@@ -108,7 +146,8 @@ TYPE_INDICATORS: Mapping[ScenarioType, tuple[IndicatorCategory, ...]] = {
         _I.IMPERSONATION,
         _I.TOO_GOOD_TO_BE_TRUE,
     ),
-    ScenarioType.WEB: (
+    ScenarioType.WEB: _trainable(
+        ScenarioType.WEB,
         _I.CREDENTIAL_REQUEST,
         _I.CODE_REQUEST,
         _I.PAYMENT_OR_GIFT_CARD_REQUEST,
@@ -293,15 +332,7 @@ def planned_red_flags(plan: GenerationPlan) -> tuple[IndicatorCategory, ...]:
     its premise and those of the drawn attacker domain. Empty for a genuine plan."""
     if plan.verdict is Verdict.LEGITIMATE:
         return ()
-    flags = set(plan.pretext.red_flags)
-    technique = _attacker(plan).technique
-    if plan.scenario_type is ScenarioType.EMAIL:
-        # Mail comes from the link host in the brand techniques, else a brand-free domain.
-        flags.add(_I.LOOKALIKE_DOMAIN if technique.carries_brand else _I.SENDER_MISMATCH)
-    if plan.pretext.has_link:
-        flags.add(_I.SUSPICIOUS_LINK)
-        if technique.carries_brand:
-            flags.add(_I.LOOKALIKE_DOMAIN)
+    flags = pretext_red_flags(plan.pretext, _attacker(plan).technique, plan.scenario_type)
     return tuple(c for c in IndicatorCategory if c in flags)
 
 
@@ -497,7 +528,7 @@ def generation_schema(scenario_type: ScenarioType) -> dict[str, Any]:
     """JSON schema for Bedrock structured output. Closed objects, few optional fields."""
     red_flag = _object(
         {
-            "category": {"type": "string", "enum": [c.value for c in GENERATED_CATEGORIES]},
+            "category": {"type": "string", "enum": [c.value for c in EMITTED_CATEGORIES]},
             "evidence": _string(
                 "Text copied exactly from one content field "
                 f"({EVIDENCE_FIELDS[scenario_type]}). A quote, never a description."

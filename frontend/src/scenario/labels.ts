@@ -1,6 +1,7 @@
-import type { AnalysisKind, IndicatorCategory, ScenarioType } from '../api/types.ts'
+import type { AnalysisKind, IndicatorCategory, KnownIndicatorCategory, ScenarioType } from '../api/types.ts'
 
-export const INDICATOR_LABELS: Record<IndicatorCategory, string> = {
+/** Keyed by every category this build knows, so a category added to the contract needs a label here. */
+export const INDICATOR_LABELS: Record<KnownIndicatorCategory, string> = {
   lookalike_domain: 'Lookalike domain',
   suspicious_link: 'Suspicious link',
   urgency_or_threat: 'Urgency or threat',
@@ -17,6 +18,43 @@ export const INDICATOR_LABELS: Record<IndicatorCategory, string> = {
   personal_information_request: 'Asks for personal information',
   callback_request: 'Asks you to call a number it gives',
   secrecy_request: 'Asks you to keep it secret',
+}
+
+/** What a category this build does not know is called: a newer API may send one. */
+export const OTHER_INDICATOR_LABEL = 'Other warning sign'
+
+export function isKnownIndicator(category: IndicatorCategory): category is KnownIndicatorCategory {
+  return Object.hasOwn(INDICATOR_LABELS, category)
+}
+
+/** The label of a red flag category, or a neutral generic one for a category this build does not know. */
+export function indicatorLabel(category: IndicatorCategory): string {
+  return isKnownIndicator(category) ? INDICATOR_LABELS[category] : OTHER_INDICATOR_LABEL
+}
+
+export type IndicatorCount = { category: IndicatorCategory; missed: number; seen: number }
+export type IndicatorRow = { key: string; label: string; missed: number; seen: number }
+
+/**
+ * Per category counts as rows to show, in the order given. Categories this build does not
+ * know are counted together in one generic row, where the first of them stood, so they
+ * neither repeat a label nor disappear.
+ */
+export function indicatorRows(counts: readonly IndicatorCount[]): IndicatorRow[] {
+  const rows: IndicatorRow[] = []
+  let other: IndicatorRow | undefined
+  for (const { category, missed, seen } of counts) {
+    if (isKnownIndicator(category)) {
+      rows.push({ key: category, label: INDICATOR_LABELS[category], missed, seen })
+    } else if (other) {
+      other.missed += missed
+      other.seen += seen
+    } else {
+      other = { key: 'other', label: OTHER_INDICATOR_LABEL, missed, seen }
+      rows.push(other)
+    }
+  }
+  return rows
 }
 
 export const CHANNEL_LABELS: Record<ScenarioType, string> = {
