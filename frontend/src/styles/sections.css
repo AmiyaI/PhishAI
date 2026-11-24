@@ -157,6 +157,12 @@
       font-variant-numeric: tabular-nums;
       text-wrap: balance;
     }
+    /* From the two column ledger up a figure is short enough to stay on one line, so no word is left alone and the labels line up across a row (B1). */
+    @media (min-width: 48rem) {
+      .stakes-figure {
+        white-space: nowrap;
+      }
+    }
 
     /* A source beside every figure: an underlined link that names who published it and when. */
     .stakes-source {
@@ -226,7 +232,10 @@
       overflow-x: auto;
       scroll-snap-type: x mandatory;
       scroll-padding-inline: calc(var(--spacing) * 4);
-      scrollbar-width: none;
+      /* A visible, thin scrollbar so a mouse user can see and drag the row; touch and keyboard users scroll it as before. */
+      scrollbar-width: thin;
+      scrollbar-color: var(--ink-muted) transparent;
+      padding-bottom: calc(var(--spacing) * 3);
       border-radius: var(--radius-2xl);
     }
     .stakes-stories {

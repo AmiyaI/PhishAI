@@ -11,11 +11,9 @@
 export type Source = {
   /** The publisher or report, as a reader would search for it. */
   name: string
-  /** The year of the publication the figure comes from. */
+  /** The year the linked page is dated. When a test or survey ran in an earlier year, the name says so. */
   year: number
   url: string
-  /** True when this is the source the one before it quotes: "INTERPOL, 2026, citing the Global Anti-Scam Alliance estimate, 2025". */
-  cites?: boolean
 }
 
 /** One figure: the big number, the line that says exactly what it counts, and its sources. */
@@ -50,7 +48,7 @@ const PEW_2025: Source = {
   url: 'https://www.pewresearch.org/internet/2025/07/31/online-scams-and-attacks-in-america-today/',
 }
 
-const HEADING_LINES = ["Scams aren't rare.", 'For most people,', 'they arrive every week.'] as const
+const HEADING_LINES = ["Scams aren't rare.", 'Most American adults say they get scam calls every week.'] as const
 
 export const stakes = {
   heading: HEADING_LINES.join(' '),
@@ -64,13 +62,13 @@ export const stakes = {
     {
       id: 'weekly',
       figure: 'Every week',
-      label: 'Most American adults get scam calls (68%), emails (63%) or texts (61%) at least once a week.',
+      label: 'Most American adults say they get scam calls (68%), emails (63%) or texts (61%) at least once a week.',
       sources: [PEW_2025],
     },
     {
       id: 'reported-losses',
       figure: '$20.9 billion',
-      label: 'Reported lost to online crime in complaints to the FBI in 2025. Phishing was the crime reported most, with 191,561 complaints.',
+      label: 'Reported lost to online crime in complaints to the FBI in 2025. The combined Phishing/Spoofing category was reported most, with 191,561 complaints.',
       sources: [FBI_2025],
     },
     {
@@ -93,22 +91,16 @@ export const stakes = {
     },
   ] satisfies readonly Stat[],
 
-  /** The worldwide total: an estimate, and INTERPOL's citation of the Global Anti-Scam Alliance's survey. */
+  /** The worldwide total: an estimate, which INTERPOL's footnote attributes to the Global Anti-Scam Alliance's 2025 estimate. */
   global: {
     id: 'global',
     figure: '$442 billion',
     label: 'Estimated amount lost to scams and fraud worldwide in 2025.',
     sources: [
       {
-        name: 'INTERPOL Global Financial Fraud Threat Assessment',
+        name: 'INTERPOL Global Financial Fraud Threat Assessment, giving the Global Anti-Scam Alliance estimate',
         year: 2026,
         url: 'https://www.interpol.int/fr/content/download/24272/file/EN%20-%202nd%20INTERPOL%20Global%20Financial%20Fraud%20Threat%20Assessment.pdf',
-      },
-      {
-        name: 'Global Anti-Scam Alliance estimate',
-        cites: true,
-        year: 2025,
-        url: 'https://www.feedzai.com/blog/gasa-global-state-of-scams-report/',
       },
     ],
   } satisfies Stat,
@@ -120,7 +112,7 @@ export const stakes = {
       {
         id: 'ai-email',
         figure: '54%',
-        label: 'Of people in a study clicked a phishing email written entirely by AI, as many as for emails written by human experts.',
+        label: 'Of the people sent a phishing email written entirely by AI in a study, 54% clicked it. Emails written by human experts got the same 54%.',
         sources: [{ name: 'Heiding et al., study of 101 people', year: 2024, url: 'https://arxiv.org/abs/2412.00586' }],
       },
       {
@@ -129,8 +121,8 @@ export const stakes = {
         label: "Of audio was enough for researchers to make an 85% match of someone's voice.",
         sources: [
           {
-            name: 'McAfee Labs test',
-            year: 2023,
+            name: 'McAfee Labs blog on its 2023 test',
+            year: 2024,
             url: 'https://www.mcafee.com/blogs/privacy-identity-protection/artificial-imposters-cybercriminals-turn-to-ai-voice-cloning-for-a-new-breed-of-scam/',
           },
         ],
@@ -150,8 +142,8 @@ export const stakes = {
       {
         id: 'arup',
         place: 'Arup, 2024',
-        title: 'The $25 million video call',
-        body: "A finance worker at the engineering firm Arup joined a video call with what looked and sounded like his company's finance chief and coworkers. Every one of them was an AI fake. He made 15 transfers worth about US$25 million before the company found out.",
+        title: 'The $25.6 million video call',
+        body: "An employee at Arup's Hong Kong office joined a video call with deepfakes of the company's chief financial officer and other staff members. After putting aside his first suspicions, he transferred US$25.6 million (HK$200 million) to the fraudsters over 15 transactions.",
         sources: [{ name: 'Fortune', year: 2024, url: 'https://fortune.com/europe/2024/05/17/arup-deepfake-fraud-scam-victim-hong-kong-25-million-cfo/' }],
       },
       {
@@ -195,7 +187,7 @@ export const stakes = {
 /** Every figure on the page, in reading order. */
 export const allStats: readonly Stat[] = [...stakes.stats, stakes.global, ...stakes.ai.stats]
 
-/** How a source reads next to its figure: "FBI Internet Crime Report, 2025", or "citing the ..." for a quoted one. */
+/** How a source reads next to its figure: "FBI Internet Crime Report, 2025". */
 export function sourceLabel(source: Source): string {
-  return `${source.cites ? 'citing the ' : ''}${source.name}, ${String(source.year)}`
+  return `${source.name}, ${String(source.year)}`
 }

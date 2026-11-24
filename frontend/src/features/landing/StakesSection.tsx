@@ -12,7 +12,7 @@ function Sources({ sources }: { sources: readonly Source[] }) {
       <span className="sr-only">Source: </span>
       {sources.map((source, index) => (
         <span key={source.url}>
-          {index > 0 ? (source.cites ? ', ' : '; ') : null}
+          {index > 0 ? '; ' : null}
           <a href={source.url} target="_blank" rel="noopener noreferrer" className="stakes-source">
             {sourceLabel(source)}
             <ArrowUpRightIcon aria-hidden size={12} weight="bold" className="stakes-source-icon" />
@@ -28,13 +28,13 @@ function Sources({ sources }: { sources: readonly Source[] }) {
 function Figure({ stat, size }: { stat: Stat; size: 'lead' | 'stat' | 'ai' }) {
   const figure = {
     lead: 'heading-3 sm:heading-2 lg:heading-1',
-    stat: 'heading-3 lg:heading-2',
+    stat: 'heading-3 md:heading-4 lg:heading-3 xl:heading-2',
     ai: 'heading-3',
   }[size]
   return (
     <>
       <p className={`stakes-figure ${figure}`}>{stat.figure}</p>
-      <p className={size === 'lead' ? 'body-3 text-ink sm:title-2' : 'body-3 text-ink'}>{stat.label}</p>
+      <p className={size === 'lead' ? 'body-5 text-ink sm:title-2' : 'body-5 text-ink sm:body-3'}>{stat.label}</p>
       <Sources sources={stat.sources} />
     </>
   )
@@ -101,7 +101,7 @@ export function StakesSection() {
   return (
     <section ref={root} id="why-it-matters" aria-labelledby="stakes-heading" className="stakes-stage" data-motion={motion}>
       <div aria-hidden className="stakes-grain" />
-      <div className="relative mx-auto w-full max-w-6xl px-4 py-24 sm:px-6">
+      <div className="relative mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
         <div className="grid gap-6 lg:grid-cols-12 lg:items-end lg:gap-12">
           <Reveal className="lg:col-span-7">
             <h2 id="stakes-heading" className="heading-4 max-w-[680px] sm:heading-3 lg:heading-2">
@@ -118,19 +118,19 @@ export function StakesSection() {
           </Reveal>
         </div>
 
-        <ul className="stakes-ledger mt-12 grid overflow-hidden rounded-3xl sm:grid-cols-2">
+        <ul className="stakes-ledger mt-8 grid overflow-hidden rounded-3xl sm:mt-12 md:grid-cols-2">
           {stakes.stats.map((stat, index) => (
-            <Reveal as="li" key={stat.id} delay={index * 80} className="stakes-cell flex flex-col gap-3 p-6 sm:p-8">
+            <Reveal as="li" key={stat.id} delay={index * 80} className="stakes-cell flex flex-col gap-2 p-4 sm:gap-3 sm:p-8">
               <Figure stat={stat} size="stat" />
             </Reveal>
           ))}
-          <Reveal as="li" className="stakes-cell stakes-global flex flex-col gap-3 p-6 sm:col-span-2 sm:p-8 lg:p-12">
+          <Reveal as="li" className="stakes-cell stakes-global flex flex-col gap-2 p-4 sm:gap-3 sm:p-8 md:col-span-2 lg:p-12">
             <Figure stat={stakes.global} size="lead" />
           </Reveal>
         </ul>
 
-        <section aria-labelledby="stakes-ai-heading" className="stakes-ai mt-16 rounded-3xl p-6 sm:p-8 lg:p-12">
-          <div className="grid gap-8 lg:grid-cols-12 lg:items-center lg:gap-12">
+        <section aria-labelledby="stakes-ai-heading" className="stakes-ai mt-12 rounded-3xl p-4 sm:mt-16 sm:p-8 lg:p-12">
+          <div className="grid gap-6 lg:grid-cols-12 lg:items-center lg:gap-12">
             <Reveal className="lg:col-span-5">
               <h3 id="stakes-ai-heading" className="heading-5 max-w-[680px] sm:heading-4">
                 {stakes.ai.heading}
@@ -142,26 +142,26 @@ export function StakesSection() {
               ))}
             </div>
           </div>
-          <ul className="mt-8 grid gap-8 md:grid-cols-3 lg:mt-12 lg:gap-12">
+          <ul className="mt-6 grid gap-6 md:mt-8 md:grid-cols-3 md:gap-8 lg:mt-12 lg:gap-12">
             {stakes.ai.stats.map((stat, index) => (
-              <Reveal as="li" key={stat.id} delay={index * 80} className="flex flex-col gap-3">
+              <Reveal as="li" key={stat.id} delay={index * 80} className="flex flex-col gap-2 sm:gap-3">
                 <Figure stat={stat} size="ai" />
               </Reveal>
             ))}
           </ul>
         </section>
 
-        <section aria-labelledby="stakes-stories-heading" className="mt-16">
+        <section aria-labelledby="stakes-stories-heading" className="mt-12 sm:mt-16">
           <Reveal>
             <h3 id="stakes-stories-heading" className="heading-5 sm:heading-4">
               {stakes.stories.heading}
             </h3>
           </Reveal>
           {/* Below lg the three cases sit side by side in a row that scrolls sideways, so the section stays short on a phone. */}
-          <div ref={storiesRow} className="stakes-stories-scroll mt-8" {...scrolling}>
+          <div ref={storiesRow} className="stakes-stories-scroll mt-6 sm:mt-8" {...scrolling}>
             <ul className="stakes-stories gap-4">
               {stakes.stories.items.map((story, index) => (
-                <Reveal as="li" key={story.id} delay={index * 80} className="stakes-story flex flex-col gap-3 rounded-2xl p-6">
+                <Reveal as="li" key={story.id} delay={index * 80} className="stakes-story flex flex-col gap-3 rounded-2xl p-4 sm:p-6">
                 <p className="caption-3 text-ink-muted">{story.place}</p>
                 <h4 className="heading-6">{story.title}</h4>
                 <p className="body-6 text-ink">{story.body}</p>
@@ -180,7 +180,7 @@ export function StakesSection() {
           </div>
         </section>
 
-        <Reveal className="mt-16 flex flex-col items-center gap-6 text-center">
+        <Reveal className="mt-12 flex flex-col items-center gap-6 text-center sm:mt-16">
           <p className="max-w-[680px] body-3 text-ink sm:title-2">{stakes.bridge.body}</p>
           <Link to="/#demo" className="btn btn-primary btn-lg">
             {stakes.bridge.cta}
