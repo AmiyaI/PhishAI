@@ -269,7 +269,9 @@ def _domain_audit(scenario: Scenario, plan: GenerationPlan) -> tuple[bool, bool,
     None for a phishing scenario that names no host because its premise has no link or
     website; one that names none although its premise has one is a miss (False)."""
     hosts = check_safe_content(scenario.content)
-    true = [h.registrable in plan.organization.domains for h in hosts]
+    # A company's true hosts include where its purposes live (Organization.services).
+    related = {s.host for s in plan.organization.services}
+    true = [h.registrable in plan.organization.domains or h.name in related for h in hosts]
     if plan.verdict is Verdict.PHISHING and plan.lookalike is not None:
         names = {h.name for h in hosts}
         if not names and not plan.pretext.has_link:
@@ -399,6 +401,7 @@ def run_generation(
                     "pretext": plan.pretext.id,
                     "lookalike": asdict(plan.lookalike) if plan.lookalike else None,
                     "identities": asdict(plan.identities),
+                    "teaching_point": plan.teaching_point.quote if plan.teaching_point else None,
                 },
                 "outcome": outcome,
                 "rejections": reasons,

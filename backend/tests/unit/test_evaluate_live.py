@@ -14,7 +14,7 @@ import pytest
 from botocore.config import Config
 from botocore.exceptions import ReadTimeoutError
 
-from phishai.domain.generation import build_scenario
+from phishai.domain.generation import GeneratedScenario, build_scenario
 from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.pretexts import serves
 from tests.conftest import REGION
@@ -332,3 +332,28 @@ def test_template_ids_are_read_one_per_line(script: ModuleType, tmp_path: Path) 
         "email-shipping-label-receipt",
         "web-crypto-purchase-own-account",
     ]
+
+
+def test_a_page_where_the_companys_purpose_lives_audits_as_its_own(script: ModuleType) -> None:
+    """A genuine YouTube code page is on accounts.google.com (Organization.services), so the
+    audit counts that host as YouTube's, not as another domain."""
+    youtube = plan(
+        ScenarioType.WEB,
+        Verdict.LEGITIMATE,
+        organization="youtube",
+        pretext_id="web-authenticator-code-prompt",
+    )
+    page = {
+        "content": {
+            "url": "https://accounts.google.com/signin/challenge/totp",
+            "pageTitle": "2-Step Verification",
+            "brandName": "YouTube",
+            "formFields": ["Enter code"],
+            "submitLabel": "Next",
+            "notice": "Enter the code from your authenticator app to continue to YouTube.",
+        },
+        "redFlags": [],
+        "explanation": "Google's own account host, which YouTube signs in with.",
+    }
+    scenario = build_scenario(GeneratedScenario.model_validate(page), youtube, "id-page")
+    assert script._domain_audit(scenario, youtube) == (False, False, False)
