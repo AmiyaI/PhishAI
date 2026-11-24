@@ -98,6 +98,9 @@ jobs:
           # and backend/tests/fixtures/organizations.json, the companies with
           # their logo slugs and colours, to check the bundled logos and
           # contrast; a backend test keeps that file equal to organizations.py)
+          # (the workflows job also runs .github/scripts/check_docs.py, which
+          # holds the guides to every path they name, so a guide or any folder
+          # a guide names triggers it)
           while IFS='|' read -r name marker own prefixes; do
             present=false
             [ -f "$marker" ] && present=true
@@ -121,7 +124,7 @@ jobs:
           frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml infra/cognito.tf infra/hosting.tf backend/src/phishai/data/ backend/tests/fixtures/ .github/workflows/ci.yml
           infra|infra/versions.tf|infra/|api/openapi.yaml .github/workflows/ci.yml
           api|api/openapi.yaml|api/|.github/workflows/ci.yml
-          workflows|.github/workflows/ci.yml|.github/|amplify.yml customHttp.yml infra/
+          workflows|.github/workflows/ci.yml|.github/|amplify.yml customHttp.yml README.md AGENTS.md CLAUDE.md CONTRIBUTING.md SECURITY.md .claude/ docs/ api/ backend/ frontend/ infra/
           COMPONENTS
           [ "$failed" = false ]
 
@@ -318,9 +321,10 @@ jobs:
       # Artifact paths, working directories and the files steps name, which
       # actionlint does not check (.github/scripts/check_workflows.py), the
       # release commit guard and the per branch header rendering in
-      # amplify.yml, the deploy workflow's environment selection, and the
-      # environment definitions in infra/ (so these also run on infra/ and
-      # customHttp.yml changes).
+      # amplify.yml, the deploy workflow's environment selection, the
+      # environment definitions in infra/, and the guides' links, paths and
+      # commands (.github/scripts/check_docs.py). So these also run on changes
+      # to infra/, customHttp.yml, the guides and the folders they name.
       - name: Workflow path and release guard checks
         run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" --with "pyyaml==${PYYAML_VERSION}" "pytest@${PYTEST_VERSION}" -p no:cacheprovider .github/scripts
       # Template injection, excessive permissions, credential persistence,
