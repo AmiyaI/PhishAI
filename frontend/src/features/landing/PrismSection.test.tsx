@@ -58,7 +58,7 @@ describe('prism section', () => {
     expect(glass?.querySelector('img')).toBeNull()
     const svg = glass?.querySelector('svg.prism-glass')
     expect(svg).toHaveAttribute('viewBox', `0 0 ${String(PRISM_SHAPE.width)} ${String(PRISM_SHAPE.height)}`)
-    // Every fill is a gradient defined in the drawing, its colours set by the theme (index.css).
+    // Every fill is a gradient defined in the drawing, its colours set by the theme (index.css and sections.css).
     const fills = [...(svg?.querySelectorAll('polygon[fill]') ?? [])].map((node) => node.getAttribute('fill'))
     expect(fills.length).toBeGreaterThan(4)
     for (const fill of fills) expect(fill).toMatch(/^url\(#/)

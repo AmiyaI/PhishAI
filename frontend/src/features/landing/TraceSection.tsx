@@ -19,7 +19,7 @@ function hookPath(x: number, y: number): string {
  * a cool rim along the top edge, a violet underglow along the bottom, a
  * raised glass seal), a fishing line lowering a polished steel hook, and the
  * scan ring that reads the seal. Colours are theme tokens (.trace-scene in
- * index.css). Decoration only.
+ * sections.css). Decoration only.
  */
 function TraceArt() {
   const id = useId()

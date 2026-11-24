@@ -37,8 +37,10 @@ const SPACING_CLASS =
 
 const CSS_FILES = files.filter((file) => file.path.endsWith('.css'))
 const INDEX_CSS = CSS_FILES.find((file) => file.path === 'styles/index.css')?.text ?? ''
-/** The stylesheet as the browser resolves it: nesting flattened, colours and durations normalised (css-guards.ts). */
-const RULES = parseRules(INDEX_CSS)
+/** The luminous sections after the hero, split out so they load with their chunk (BelowTheFold.tsx). */
+const SECTIONS_CSS = CSS_FILES.find((file) => file.path === 'styles/sections.css')?.text ?? ''
+/** The stylesheet as the browser resolves it, both files as one: nesting flattened, colours and durations normalised (css-guards.ts). */
+const RULES = parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}`)
 const DOCS = readFileSync(new URL('../../docs/design-rules.md', import.meta.url), 'utf8')
 
 /** The component files that render each luminous section's root, and how many times. */
@@ -92,6 +94,20 @@ describe('design rules', () => {
     }
   })
 
+  it('keeps the sections after the hero out of the first paint\'s stylesheet', () => {
+    expect(SECTIONS_CSS).not.toBe('')
+    const css = CSS_FILES.filter((file) => file.path.startsWith('styles/')).map((file) => file.path).sort()
+    expect(css).toEqual(['styles/index.css', 'styles/sections.css'])
+    // index.css (loaded before the first paint) styles the hero; every later section lives in sections.css.
+    const later = SECTION_ROOTS.filter((root) => root !== 'hero-stage')
+    const lateIndex = parseRules(INDEX_CSS).filter((rule) => later.some((root) => rule.selector.startsWith(`.${root}`)))
+    expect(lateIndex.map((rule) => rule.selector)).toEqual([])
+    expect(parseRules(SECTIONS_CSS).some((rule) => rule.selector.includes('hero-'))).toBe(false)
+    for (const root of later) expect(SECTIONS_CSS, root).toContain(`.${root} {`)
+    // Only the chunk after the hero brings it in.
+    expect(files.filter((file) => file.text.includes("styles/sections.css'")).map((file) => file.path)).toEqual(['features/landing/BelowTheFold.tsx'])
+  })
+
   it('reads the stylesheet as the browser resolves it, nested rules included', () => {
     expect(RULES.length).toBeGreaterThan(100)
     // A rule nested under its section comes out with its full selector.
@@ -104,7 +120,7 @@ describe('design rules', () => {
   it('keeps surfaces flat: light lives only in the luminous sections (B4)', () => {
     // No gradient utilities in markup, and no gradient anywhere but the stylesheet.
     expect(findAll(/(?<![\w-])(?:bg-(?:gradient|linear|radial|conic)\S*|from-\S+|via-\S+|to-\S+)/g)).toEqual([])
-    for (const file of files.filter((candidate) => candidate.path !== 'styles/index.css')) {
+    for (const file of files.filter((candidate) => candidate.path !== 'styles/index.css' && candidate.path !== 'styles/sections.css')) {
       expect(file.text.match(/(?:linear|radial|conic)-gradient\(/g) ?? [], `${file.path} gradients`).toEqual([])
     }
     // Every gradient sits under a section root, painted only with the brand light stops.

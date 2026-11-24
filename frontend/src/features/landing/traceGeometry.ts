@@ -3,7 +3,7 @@
  * envelope's corners (seen slightly from above, so its top edge is the
  * shorter), the seal's centre and the scan ring's radius, and the fishing
  * line, which ends where the hook hangs, its bend coming to rest just above
- * the envelope's top edge. index.css turns the hook and the sweep about these
+ * the envelope's top edge. sections.css turns the hook and the sweep about these
  * same points.
  */
 export const TRACE = {

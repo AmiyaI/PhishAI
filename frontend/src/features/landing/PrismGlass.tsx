@@ -13,7 +13,7 @@ const points = (...corners: readonly Point[]) => corners.map(([x, y]) => `${Stri
  * bevel (lit on the left, in shadow on the right, a faint iridescent fringe
  * along the base), its far edges seen through the glass, a violet core, a
  * cool rim light on the right and fine highlight lines along every edge. Its colours are theme tokens set in
- * index.css (.prism-glass), so it reads as clear glass on the black panel and
+ * sections.css (.prism-glass), so it reads as clear glass on the black panel and
  * as tinted glass on the light one. Decoration only.
  */
 export function PrismGlass() {
