@@ -28,7 +28,9 @@ reads) into plain text. Everything else in each request is exactly what the adap
 "generate" plans random scenarios over every channel and answer, or with --template (by
 id, repeatable) or --template-file (one id per line) --per-cell plans of each named library
 entry, each about a company the entry fits (make_pinned_plan), for a targeted evaluation
-of new or changed entries. An id no plan can use stops the run before any call.
+of new or changed entries. An id no plan can use, or a selection that names no entry (a
+file of comments only), stops the run before any call: an explicit selection never falls
+back to random plans.
 
 Usage:
     uv run python scripts/evaluate_live.py --confirm-cost --ledger /path/ledger.json \
@@ -310,7 +312,10 @@ def pinned_plans(
 ) -> list[GenerationPlan]:
     """per_template plans for each named library entry, round robin over the entries so a
     run cut short by the call cap still reaches every one. Validates every id first, so a
-    typo stops the run before any call."""
+    typo, or a selection that names nothing (a file of comments only), stops the run before
+    any call: an explicit selection never falls back to random plans."""
+    if not template_ids:
+        raise SampleError("the template selection names no entry")
     by_id = {p.id: p for p in PRETEXTS}
     unknown = [t for t in template_ids if t not in by_id]
     if unknown:
@@ -337,13 +342,15 @@ def run_generation(
     per_cell: int,
     seed: int,
     dump: Path | None,
-    templates: Sequence[str] = (),
+    templates: Sequence[str] | None = None,
 ) -> str:
     rng = Random(seed)  # noqa: S311 (a printed seed makes a run reproducible)
-    # Named templates are planned first, so an id no plan can use stops the run before a
-    # client exists or any call is made.
+    # Named templates (None: none were asked for) are planned first, so an id no plan can
+    # use, or an empty selection, stops the run before a client exists or any call is made.
     plans: Iterable[GenerationPlan] = (
-        pinned_plans(templates, per_cell, rng) if templates else generation_plans(per_cell, rng)
+        generation_plans(per_cell, rng)
+        if templates is None
+        else pinned_plans(templates, per_cell, rng)
     )
     generator = scenario_generator(
         live_model(meter, UPSTREAM_CONFIG), live_model(meter, REGENERATION_CONFIG)
@@ -759,9 +766,11 @@ def main(argv: list[str]) -> int:
         if args.command == "generate":
             seed = args.seed if args.seed is not None else secrets.randbits(32)
             sys.stdout.write(f"Plan seed: {seed}\n\n")
-            templates = list(args.template)
-            if args.template_file is not None:
-                templates += read_template_ids(args.template_file)
+            templates: list[str] | None = None
+            if args.template or args.template_file is not None:
+                templates = list(args.template)
+                if args.template_file is not None:
+                    templates += read_template_ids(args.template_file)
             table = run_generation(meter, args.per_cell, seed, args.dump, templates)
         else:
             table = run_analyzer(meter, args.dump, args.sample, args.group, SETS[args.set])

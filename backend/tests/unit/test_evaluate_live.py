@@ -290,7 +290,7 @@ def test_named_templates_are_planned_each_in_turn(script: ModuleType) -> None:
         ("email-nope", "unknown template ids: email-nope"),
         ("voice-travel-booking-reminder", "not an entry plans use"),  # retired
         ("sms-parcel-tracking-opt-in", "not an entry plans use"),
-        ("voice-streaming-renewal-robocall", "no company playing voice fits"),
+        ("voice-gaming-payment-failed-card", "no company playing voice fits"),
     ],
 )
 def test_a_template_no_plan_can_use_stops_the_run_before_any_call(
@@ -305,6 +305,22 @@ def test_a_template_no_plan_can_use_stops_the_run_before_any_call(
     assert script.main(args) == 2
     assert message in capsys.readouterr().err
     assert not ledger.exists()
+
+
+def test_an_empty_template_selection_stops_the_run_before_any_call(
+    script: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The reviewed gap: a --template-file of comments only used to fall back to random
+    generation, spending the permitted calls on templates nobody asked for."""
+    listed = tmp_path / "templates.txt"
+    listed.write_text("# nothing yet\n\n")
+    ledger = tmp_path / "ledger.json"
+    args = ["--confirm-cost", "--ledger", str(ledger), "generate", "--template-file", str(listed)]
+    assert script.main(args) == 2
+    assert "the template selection names no entry" in capsys.readouterr().err
+    assert not ledger.exists()
+    with pytest.raises(script.SampleError, match="names no entry"):
+        script.pinned_plans([], 1, Random(0))
 
 
 def test_template_ids_are_read_one_per_line(script: ModuleType, tmp_path: Path) -> None:

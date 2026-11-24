@@ -3460,7 +3460,7 @@ PRETEXTS: tuple[Pretext, ...] = (
     _legit(
         "voice-learner-calls-support-plan-renewal",
         _C.VOICE,
-        _F.INVOICE_OR_RENEWAL,
+        _F.SUBSCRIPTION,
         _A.NOTHING,
         "the company's member support line",
         (
@@ -3493,7 +3493,7 @@ PRETEXTS: tuple[Pretext, ...] = (
     _legit(
         "voice-learner-calls-crypto-withdrawal-pending",
         _C.VOICE,
-        _F.CRYPTO_OR_INVESTMENT,
+        _F.CUSTOMER_SUPPORT,
         _A.NOTHING,
         "the company's support line",
         (
@@ -4841,6 +4841,32 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V44",),
         needs=(_K.MARKETPLACE_SALES,),
+    ),
+    _legit(
+        "web-second-step-after-bookmark-signin",
+        _C.WEB,
+        _F.ONE_TIME_CODE,
+        _A.USE_OFFICIAL_APP,
+        "the company's sign-in page",
+        (
+            "on the company's site, opened from the learner's bookmark, the page after the "
+            "password asks for the code of the second step they set up, sent to their phone, "
+            "email or the company's own app"
+        ),
+        set(_S),
+        (1, 3),
+        (
+            "the learner opened the site themselves and just typed their password",
+            "the code is the second step they set up",
+            "the page is on the company's own domain",
+        ),
+        link=True,
+        basis=(
+            "CISA fact sheet, Implementing phishing-resistant MFA; Apple Support, Recognize "
+            "and avoid phishing (go to the site yourself)"
+        ),
+        sources=("P46", "P30"),
+        needs=(_K.TWO_STEP,),
     ),
     _legit(
         "web-authenticator-code-prompt",

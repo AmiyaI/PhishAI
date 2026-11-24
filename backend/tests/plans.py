@@ -13,7 +13,7 @@ from typing import Any
 from phishai.domain.generation import GeneratedScenario, GenerationPlan
 from phishai.domain.lookalikes import Lookalike, Technique
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
-from phishai.domain.organizations import ORGANIZATIONS_BY_ID
+from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID
 from phishai.domain.pretexts import PRETEXTS, Identities, Pretext
 
 TODAY = date(2026, 11, 23)
@@ -34,6 +34,43 @@ DEFAULT_PRETEXTS = {
     (ScenarioType.VOICE, Verdict.LEGITIMATE): "voice-support-case-callback",
     (ScenarioType.WEB, Verdict.PHISHING): "web-streaming-payment-failed",
     (ScenarioType.WEB, Verdict.LEGITIMATE): "web-signin-from-bookmark",
+}
+
+
+# Which companies play which channel, pinned so an unintended loss (a fact removed, an
+# entry retired) fails the tests rather than shrinking the trainer silently. Calls: every company
+# confirmed to place a call (bank fraud alerts) or to take calls at a line it publishes or
+# a call back the customer asks for; Google and Spotify only in the never-calls lane.
+EVERY_COMPANY = frozenset(o.id for o in ORGANIZATIONS)
+PLAYS = {
+    ScenarioType.EMAIL: EVERY_COMPANY,
+    ScenarioType.WEB: EVERY_COMPANY,
+    ScenarioType.VOICE: frozenset(
+        {
+            "airbnb",
+            "amazon",
+            "americanexpress",
+            "apple",
+            "atandt",
+            "bankofamerica",
+            "cashapp",
+            "chase",
+            "coinbase",
+            "discover",
+            "doordash",
+            "etsy",
+            "fedex",
+            "gusto",
+            "intuit",
+            "microsoft",
+            "netflix",
+            "paypal",
+            "robinhood",
+            "usps",
+            "verizon",
+            "wellsfargo",
+        }
+    ),
 }
 
 

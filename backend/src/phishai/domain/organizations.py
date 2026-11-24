@@ -73,6 +73,9 @@ class Purpose(StrEnum):
 
     ACCOUNT = "account"  # signing in, two-step codes, security alerts and recovery
     FILES = "files"  # stored files opened and shared in a browser
+    # The company's own pages about itself (help, news) on its parent's or a corporate
+    # domain, which organization_facts cites; no premise lives there.
+    COMPANY_PAGES = "company_pages"
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +223,8 @@ ORGANIZATIONS: tuple[Organization, ...] = (
         "Amex",
         user_content=False,
     ),
+    # Discover is part of Capital One (www.discover.com/company/, read 2026-11-24) and still
+    # serves its cards from its own domains.
     _org(
         "discover",
         "Discover",
@@ -272,6 +277,11 @@ ORGANIZATIONS: tuple[Organization, ...] = (
             ServiceHost(
                 Purpose.ACCOUNT,
                 "accounts.google.com",
+                "https://support.google.com/youtube/answer/69961",
+            ),
+            ServiceHost(
+                Purpose.COMPANY_PAGES,
+                "support.google.com",
                 "https://support.google.com/youtube/answer/69961",
             ),
         ),
@@ -327,14 +337,42 @@ ORGANIZATIONS: tuple[Organization, ...] = (
         ("facebook.com", "facebookmail.com", "fb.com", "meta.com"),
         "0866FF",
     ),
-    _org("instagram", "Instagram", _S.SOCIAL, ("instagram.com",), "FF0069"),
+    # Instagram's account features (passkeys) are Meta account features, on Meta's pages.
+    _org(
+        "instagram",
+        "Instagram",
+        _S.SOCIAL,
+        ("instagram.com",),
+        "FF0069",
+        services=(
+            ServiceHost(
+                Purpose.COMPANY_PAGES,
+                "www.meta.com",
+                "https://www.meta.com/help/meta-account/1991801474748071/",
+            ),
+        ),
+    ),
     _org("whatsapp", "WhatsApp", _S.SOCIAL, ("whatsapp.com", "wa.me"), "25D366"),
     _org("tiktok", "TikTok", _S.SOCIAL, ("tiktok.com",), "000000"),
     _org("snapchat", "Snapchat", _S.SOCIAL, ("snapchat.com", "snap.com"), "FFFC00"),
     _unlisted("linkedin", "LinkedIn", _S.SOCIAL, ("linkedin.com", "lnkd.in"), "0A66C2"),
     # Retail and marketplaces: third-party seller listings, storefronts, reviews,
     # wish lists and gift registries.
-    _unlisted("amazon", "Amazon", _S.RETAIL, ("amazon.com",), "FF9900"),
+    # Amazon publishes its news, Prime and passkey announcements on its corporate site.
+    _unlisted(
+        "amazon",
+        "Amazon",
+        _S.RETAIL,
+        ("amazon.com",),
+        "FF9900",
+        services=(
+            ServiceHost(
+                Purpose.COMPANY_PAGES,
+                "www.aboutamazon.com",
+                "https://www.aboutamazon.com/news/retail/prime-membership-cost-benefits",
+            ),
+        ),
+    ),
     _org("target", "Target", _S.RETAIL, ("target.com",), "CC0000"),
     _org("ebay", "eBay", _S.RETAIL, ("ebay.com",), "E53238"),
     _org("etsy", "Etsy", _S.RETAIL, ("etsy.com",), "F16521"),

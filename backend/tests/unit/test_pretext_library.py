@@ -9,12 +9,14 @@ from typing import Any
 
 import pytest
 
+from phishai.domain.call_statements import CALL_STATEMENTS, statement_for
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.generation import (
     DIFFICULTY_GUIDE,
     FORMLESS_ASKS,
     GENERATION_SYSTEM_PROMPT,
     GENUINE_DIFFICULTY_GUIDE,
+    NEVER_CALLS_SHARE,
     NON_TELLS,
     PHISHING_SHARE,
     TARGET_COUNT,
@@ -55,30 +57,36 @@ from phishai.domain.pretext_model import (
 )
 from phishai.domain.pretext_sources import SOURCES
 from phishai.domain.pretexts import (
+    MAX_AIMED_FAMILY_SHARE,
+    MAX_FAMILY_SHARE,
     MIN_FAMILIES,
     PRETEXTS,
     SHARED_FAMILIES,
     carries,
     channel_organizations,
     choose_pretext,
+    never_calls_organizations,
     pretext_weights,
     pretexts_for,
     profile,
     serves,
 )
 from phishai.domain.profile import LearnerProfile
-from tests.plans import TODAY, generated, plan, pretext
+from tests.plans import PLAYS, TODAY, generated, plan, pretext
 
 _I = IndicatorCategory
 
 
 def _reachable(p: Pretext) -> bool:
     """A plan can use it: live, in a channel plans use, and about a company that plays
-    that channel."""
-    return (
-        p.live
-        and p.scenario_type is not None
-        and any(p.fits(o) and serves(o, p.scenario_type) for o in ORGANIZATIONS)
+    that channel, or for a phishing call, a never-calls company whose statement covers it."""
+    channel = p.scenario_type
+    if not p.live or channel is None:
+        return False
+    if any(p.fits(o) and serves(o, channel) for o in ORGANIZATIONS):
+        return True
+    return p.verdict is Verdict.PHISHING and any(
+        p.fits(o) and statement_for(o.id, p) is not None for o in never_calls_organizations(channel)
     )
 
 
@@ -88,10 +96,7 @@ SUPPORTED = [p for p in PRETEXTS if _reachable(p)]
 # no company playing the voice channel fits them. They are valid premises and are served
 # as soon as such a company's calls are confirmed (phishai.domain.organization_facts).
 WAITING_FOR_A_COMPANY = {
-    "voice-delivery-app-refund-overpay",  # no delivery app confirmed to phone customers
-    "voice-gaming-payment-failed-card",  # no game company confirmed to phone players
-    "voice-streaming-renewal-robocall",  # no streaming service confirmed to phone members
-    "voice-tax-software-question-callback",  # Intuit's callback is confirmed, its line not
+    "voice-gaming-payment-failed-card",  # no game company confirmed to take or place calls
 }
 # One company per selection profile (sector and capabilities): companies alike in both
 # have the same windows, so measuring one measures them all.
@@ -431,7 +436,11 @@ def test_every_plan_names_a_valid_pretext_for_its_channel_and_company() -> None:
         assert chosen.scenario_type is p.scenario_type
         assert chosen.verdict is p.verdict
         assert chosen.fits(p.organization)
-        assert serves(p.organization, p.scenario_type)
+        assert serves(p.organization, p.scenario_type) or (
+            p.verdict is Verdict.PHISHING
+            and p.organization in never_calls_organizations(p.scenario_type)
+            and statement_for(p.organization.id, chosen) is not None
+        )
         # From the window near the learner's difficulty.
         offered = pretext_weights(p.organization, p.scenario_type, p.verdict, difficulty, p.targets)
         assert offered[chosen] > 0
@@ -542,7 +551,7 @@ MAX_CHANNEL_GUESS_ACCURACY = 0.6
 MAX_CHANNEL_GUESS_LIFT = 0.01
 # Within one cell (the company's sector and the learner's difficulty also known) the best
 # guess for a balanced round, on average over every cell and target set.
-# Measured: 61.6 (email), 63.3 (voice) and 60.5 (web), with and without targets; the bound
+# Measured untargeted: 61.3 (email), 62.3 (voice) and 58.8 (web); the bound
 # leaves 2.7 points.
 MEAN_BALANCED_CELL_ACCURACY = 0.66
 
@@ -573,7 +582,7 @@ def test_channel_and_kind_of_story_alone_guess_little_better_than_chance(
 ) -> None:
     assert measure(channel, BALANCED) <= MAX_CHANNEL_GUESS_ACCURACY, channel
     lift = measure(channel, PHISHING_SHARE) - max(PHISHING_SHARE, 1 - PHISHING_SHARE)
-    assert lift <= MAX_CHANNEL_GUESS_LIFT, (channel, lift)
+    assert lift <= MAX_CHANNEL_GUESS_LIFT + 1e-9, (channel, lift)  # 1e-9: float rounding
 
 
 @pytest.mark.parametrize("channel", list(ScenarioType))
@@ -594,19 +603,31 @@ def test_in_a_balanced_round_the_kind_of_story_tells_little_within_a_cell(
 
 
 def test_the_company_does_not_give_the_answer_away_under_targeting() -> None:
-    """Both answers draw the company alike, so with any target set the company drawn says
-    nothing about the answer (before, a sector that teaches a target was phishing up to 84
-    percent of the time under some pairs)."""
+    """Both answers draw the companies that play the channel alike, so with any target set
+    the company drawn says nothing about the answer (before, a sector that teaches a target
+    was phishing up to 84 percent of the time under some pairs). The one exception is the
+    never-calls lane: NEVER_CALLS_SHARE of phishing calls, about companies whose own words
+    say the call is phishing (test_the_never_calls_lane_tells_at_most_half_its_share)."""
     for channel in ScenarioType:
-        for targets in _target_sets(channel)[:: max(1, len(_target_sets(channel)) // 12)]:
-            drawn = {
-                verdict: Counter(
-                    make_plan(channel, 1, verdict, targets, Random(s), today=TODAY).organization.id
-                    for s in range(300)
-                )
-                for verdict in Verdict
-            }
-            assert drawn[Verdict.PHISHING] == drawn[Verdict.LEGITIMATE], (channel, targets)
+        lane = set(never_calls_organizations(channel))
+        share = NEVER_CALLS_SHARE if lane else 0.0
+        for targets in _target_sets(channel):
+            genuine = organization_weights(channel, targets, Verdict.LEGITIMATE)
+            phishing = organization_weights(channel, targets, Verdict.PHISHING)
+            assert set(genuine) == set(channel_organizations(channel))
+            assert set(phishing) == set(genuine) | lane
+            for org, weight in genuine.items():
+                assert phishing[org] == pytest.approx(weight * (1 - share)), (channel, org.id)
+            assert sum(phishing[o] for o in lane) == pytest.approx(share)
+        drawn = {
+            verdict: Counter(
+                make_plan(channel, 1, verdict, (), Random(s), today=TODAY).organization.id
+                for s in range(300)
+            )
+            for verdict in Verdict
+        }
+        assert set(drawn[Verdict.LEGITIMATE]) <= {o.id for o in channel_organizations(channel)}
+        assert set(drawn[Verdict.PHISHING]) - set(drawn[Verdict.LEGITIMATE]) <= {o.id for o in lane}
 
 
 def test_targeting_weighs_genuine_stories_of_the_aimed_kinds_alike() -> None:
@@ -852,7 +873,21 @@ def test_every_pairing_selection_can_produce_is_true_of_the_company() -> None:
     for _, sampled in _plans(1500, seed=7):
         assert sampled.pretext.fits(sampled.organization)
         assert sampled.pretext.live
-        assert serves(sampled.organization, sampled.scenario_type)
+        assert serves(sampled.organization, sampled.scenario_type) or (
+            sampled.organization in never_calls_organizations(sampled.scenario_type)
+        )
+
+
+def test_a_never_calls_company_gets_only_the_calls_its_own_words_cover() -> None:
+    rng = Random(23)
+    for channel in ScenarioType:
+        for org in never_calls_organizations(channel):
+            for difficulty in range(1, 6):
+                for targets in [(), *rng.sample(_target_sets(channel), 3)]:
+                    for p in pretext_weights(org, channel, Verdict.PHISHING, difficulty, targets):
+                        assert p.live, p.id
+                        assert p.fits(org), (org.id, p.id)
+                        assert statement_for(org.id, p) is not None, (org.id, p.id)
 
 
 def test_a_company_plays_a_channel_only_with_both_answers_there() -> None:
@@ -867,12 +902,17 @@ def test_a_company_plays_a_channel_only_with_both_answers_there() -> None:
                     if p.fits(org) and p.scenario_type is channel and p.verdict is verdict
                 }
                 assert len(families) >= MIN_FAMILIES, (org.id, channel, verdict)
-        # The company is drawn alike for both answers, so it never tells the answer.
-        assert set(companies) == {
-            make_plan(channel, 3, v, (), Random(s), today=TODAY).organization
+        # The company is drawn alike for both answers, so it never tells the answer, but
+        # for the never-calls lane of phishing calls.
+        drawn = {
+            v: {
+                make_plan(channel, 3, v, (), Random(s), today=TODAY).organization
+                for s in range(400)
+            }
             for v in Verdict
-            for s in range(400)
         }
+        assert drawn[Verdict.LEGITIMATE] == set(companies)
+        assert drawn[Verdict.PHISHING] == set(companies) | set(never_calls_organizations(channel))
 
 
 _K = Capability
@@ -902,9 +942,15 @@ def test_genuine_calls_need_a_company_that_really_phones_or_takes_calls() -> Non
 @pytest.mark.parametrize(
     ("pid", "needs"),
     [
-        ("email-repair-appointment-booked", {_K.STORE_APPOINTMENTS}),
-        ("web-esign-access-code-typed-site", {_K.E_SIGNATURE, _K.E_SIGNATURE_ACCESS_CODE}),
-        ("email-signing-request-known", {_K.E_SIGNATURE, _K.E_SIGNATURE_ACCESS_CODE}),
+        ("email-repair-appointment-booked", {_K.DEVICE_REPAIR}),
+        ("web-esign-request-access-code", {_K.E_SIGNATURE, _K.E_SIGNATURE_ACCESS_CODE}),
+        ("email-signing-request-expected", {_K.E_SIGNATURE, _K.E_SIGNATURE_ACCESS_CODE}),
+        ("email-delivered-notice-photo", {_K.DELIVERY_PHOTO}),
+        ("web-help-chat-opened-in-app", {_K.LIVE_CHAT}),
+        ("email-code-you-requested", {_K.EMAIL_SIGNIN_CODES}),
+        ("email-address-verification-code", {_K.EMAIL_VERIFICATION_CODES}),
+        ("email-maintenance-notice", {_K.STATUS_PAGE, _K.WORK_ACCOUNTS}),
+        ("web-repair-status-signed-in", {_K.DEVICE_MAKER, _K.DEVICE_REPAIR}),
         ("web-trip-change-accept-or-refund", {_K.BOOKINGS}),
         ("email-marketplace-overpaid-send-back", {_K.MARKETPLACE_SALES}),
         ("email-marketplace-payment-held-signin", {_K.MARKETPLACE_SALES}),
@@ -922,7 +968,7 @@ def test_the_reviewed_premises_need_what_they_describe(pid: str, needs: set[Capa
     assert needs <= entry.requires, pid
     fitting = {o.id for o in ORGANIZATIONS if entry.fits(o)}
     assert fitting, pid
-    assert not fitting & {"etsy", "github", "okta"} or _K.STORE_APPOINTMENTS not in needs
+    assert not fitting & {"etsy", "github", "okta"} or _K.DEVICE_REPAIR not in needs
 
 
 def test_reviewed_wrong_pairings_are_gone() -> None:
@@ -937,12 +983,16 @@ def test_reviewed_wrong_pairings_are_gone() -> None:
 
 
 def test_the_reviewed_premises_say_what_their_plan_can_show() -> None:
-    # The human check page has no input fields, as its ask's prompt says.
-    check = pretext("web-human-check-tick-box")
-    assert check.ask in FORMLESS_ASKS
-    assert "tick" not in check.story
-    # A support call is phishing because of where the number came from (the FTC alerts).
-    assert "search ad" in pretext("voice-support-callback-screen-share").story
+    # No company was confirmed to show a human check page, so its genuine one is retired.
+    assert pretext("web-human-check-tick-box").retired
+    assert pretext("web-repair-status-signed-in").ask in FORMLESS_ASKS
+    # A support call is phishing because of where the number came from and what the agent
+    # then asks (the FTC alerts): a learner can justify the answer from the premise.
+    support = pretext("voice-support-callback-screen-share")
+    assert "search ad" in support.story
+    assert "not the company's own site" in support.story
+    assert re.search(r"remote access app and then .*(sign in|pay)", support.story)
+    assert support.learner_calls
     # A marker true of every company the alert can be about.
     assert not any(
         "security emails" in m for m in pretext("email-blocked-signin-attempt").genuine_markers
@@ -1026,10 +1076,11 @@ def _guess_from(key: Any, channel: ScenarioType) -> float:
     return _best_guess(mass, BALANCED)
 
 
-# Measured: from the link alone 53.0 (email; before, every genuine email was link-free and
-# the link alone guessed 76.4), 50 (calls never have one, pages always do); with the family
-# too, 59.8, 58.6 and 55.5. Many families hold two or three entries per answer, so the
-# finer split by link adds a little by chance; the bounds leave 2 to 4 points.
+# Measured over templates, each counted once: from the link alone 53.5 (email; before, every
+# genuine email was link-free and the link alone guessed 76.4), 50 (calls never have one,
+# pages always do); with the family too, 60.4, 57.4 and 55.8. Many families hold two or
+# three entries per answer, so the finer split by link adds a little by chance; the bounds
+# leave 1.6 to 4 points. What a learner's plans see is measured below.
 MAX_LINK_GUESS_ACCURACY = 0.57
 MAX_LINK_AND_FAMILY_GUESS_ACCURACY = 0.62
 
@@ -1042,41 +1093,136 @@ def test_whether_a_message_has_a_link_guesses_little(channel: ScenarioType) -> N
 
 
 # What a learner's plans actually see: the cohort of one channel, difficulty and target
-# set, with the company drawn as production draws it (organization_weights) and the story
-# as choose_pretext draws it. This is the distribution plan_generation serves; the measures
-# above average over templates or over companies drawn alike.
+# set, with the company drawn as production draws it for each answer (organization_weights,
+# never-calls lane included) and the story as choose_pretext draws it. This is the
+# distribution of generation plans plan_generation serves, and what is observed is the kind
+# of story and whether the message has a link; the measures above average over templates
+# or over companies drawn alike. Rounds are not modelled: they draw from the shared
+# practice pool these plans fill (docs/architecture.md, Generated scenarios).
 
 
 def _cohort_mass(
-    channel: ScenarioType, difficulty: int, targets: tuple[IndicatorCategory, ...]
-) -> dict[Verdict, dict[Family, float]]:
-    mass: dict[Verdict, dict[Family, float]] = {v: {} for v in Verdict}
-    for org, share in organization_weights(channel, targets).items():
-        for verdict in Verdict:
-            chances = pretext_weights(org, channel, verdict, difficulty, targets)
-            for family, m in _family_mass(chances).items():
-                mass[verdict][family] = mass[verdict].get(family, 0.0) + share * m
+    channel: ScenarioType,
+    difficulty: int,
+    targets: tuple[IndicatorCategory, ...],
+    key: Any = lambda org, p: (p.family, p.has_link),
+) -> dict[Verdict, dict[Any, float]]:
+    mass: dict[Verdict, dict[Any, float]] = {v: {} for v in Verdict}
+    for verdict in Verdict:
+        for org, share in organization_weights(channel, targets, verdict).items():
+            for p, chance in pretext_weights(org, channel, verdict, difficulty, targets).items():
+                k = key(org, p)
+                mass[verdict][k] = mass[verdict].get(k, 0.0) + share * chance
     return mass
 
 
-# Measured, worst cohort at 50/50: 65.6 (email), 70.4 (voice: the reviewed difficulty 1 to
-# 2, credential and payment targets, was 75.5) and 71.1 (web); means 57.4, 60.4 and 58.9.
-# At 70/30 the family adds at most 4.7 points over always guessing phishing. A targeted
-# cohort narrows the stories to those that teach its targets, so it is the worst case the
-# library has; these bounds hold it there with 2 to 4 points to spare.
+def _cohorts(channel: ScenarioType, key: Any = None) -> list[dict[Verdict, dict[Any, float]]]:
+    args = () if key is None else (key,)
+    return [
+        _cohort_mass(channel, difficulty, targets, *args)
+        for difficulty in range(1, 6)
+        for targets in _target_sets(channel)
+    ]
+
+
+# Measured with the kind of story and the link observed: worst cohort at 50/50 71.9 (email,
+# difficulty 5, code and remote access targets: was 80.0 before the link-free phishing code
+# email and the wider recovery ranges), 67.7 (voice) and 63.4 (web); means 62.0, 60.9 and
+# 57.0; at 70/30 the story and link add at most 6.5 points over always guessing phishing.
+# A targeted cohort narrows the stories to those that teach its targets, so it is the worst
+# case the library has; these bounds hold it there with 1.5 to 3 points to spare.
 MAX_COHORT_BALANCED_ACCURACY = 0.75
-MEAN_COHORT_BALANCED_ACCURACY = 0.62
-MAX_COHORT_LIFT = 0.06
+MEAN_COHORT_BALANCED_ACCURACY = 0.64
+MAX_COHORT_LIFT = 0.08
 
 
 @pytest.mark.parametrize("channel", list(ScenarioType))
 def test_what_a_learners_plans_see_tells_the_answer_little(channel: ScenarioType) -> None:
-    balanced, lifts = [], []
-    for difficulty in range(1, 6):
-        for targets in _target_sets(channel):
-            mass = _cohort_mass(channel, difficulty, targets)
-            balanced.append(_best_guess(mass, BALANCED))
-            lifts.append(_best_guess(mass, PHISHING_SHARE) - PHISHING_SHARE)
+    cohorts = _cohorts(channel)
+    balanced = [_best_guess(mass, BALANCED) for mass in cohorts]
+    lifts = [_best_guess(mass, PHISHING_SHARE) - PHISHING_SHARE for mass in cohorts]
     assert max(balanced) <= MAX_COHORT_BALANCED_ACCURACY, (channel, max(balanced))
     assert sum(balanced) / len(balanced) <= MEAN_COHORT_BALANCED_ACCURACY, channel
     assert max(lifts) <= MAX_COHORT_LIFT, (channel, max(lifts))
+
+
+def test_the_never_calls_lane_tells_at_most_half_its_share() -> None:
+    """A phishing call about a company that says it never phones about this has no genuine
+    call to balance it, so knowing such a company is calling tells the answer, for the
+    reason the company itself gives. Over a balanced round that adds at most half the
+    lane's share (NEVER_CALLS_SHARE / 2, 10 points) to what the story and link tell, in
+    every cohort; measured, at most 6.8 and on average 4.8 points (the kind of story already
+    tells part of it)."""
+    lane = {o.id for o in never_calls_organizations(ScenarioType.VOICE)}
+    assert lane == {"google", "spotify"}
+    flagged = _cohorts(ScenarioType.VOICE, lambda org, p: (org.id in lane, p.family, p.has_link))
+    plain = _cohorts(ScenarioType.VOICE)
+    for with_company, without in zip(flagged, plain, strict=True):
+        gain = _best_guess(with_company, BALANCED) - _best_guess(without, BALANCED)
+        assert 0 <= gain <= NEVER_CALLS_SHARE / 2 + 1e-9, gain
+    # Every lane call carries the company's own words; no genuine call is about them.
+    for _, sampled in _plans(1500, seed=11):
+        if sampled.scenario_type is ScenarioType.VOICE and sampled.organization.id in lane:
+            assert sampled.verdict is Verdict.PHISHING
+            assert sampled.teaching_point is CALL_STATEMENTS[sampled.organization.id]
+            assert sampled.teaching_point.quote in build_generation_prompt(sampled)
+
+
+# Measured with the company observed too (a learner who remembers, per company, which kinds
+# of story were phishing): worst cohort 78.9 (email), 75.7 (voice) and 65.8 (web) at 50/50.
+# Finer cells fit any split better by chance, so this is a ceiling on what memorising
+# companies could gain, held so it cannot grow unnoticed.
+MAX_COMPANY_COHORT_BALANCED_ACCURACY = 0.82
+
+
+@pytest.mark.parametrize("channel", list(ScenarioType))
+def test_knowing_the_company_too_tells_the_answer_little(channel: ScenarioType) -> None:
+    cohorts = _cohorts(channel, lambda org, p: (org.id, p.family, p.has_link))
+    worst = max(_best_guess(mass, BALANCED) for mass in cohorts)
+    assert worst <= MAX_COMPANY_COHORT_BALANCED_ACCURACY, (channel, worst)
+
+
+# Beginners: no kind of story takes over a learner's first rounds. Per company, answer and
+# difficulty, the largest family is at most MAX_FAMILY_SHARE of the window (or an equal
+# share where a company has fewer families), MAX_AIMED_FAMILY_SHARE when it is aimed at the
+# learner's targets; over the channel, as production draws companies, at most this much.
+# Measured for difficulty 1 to 2: untargeted 27.7 (email, job applications: was 32.0, and
+# 55.6 of some companies' genuine emails), 27.0 (voice) and 29.8 (web); with a new
+# learner's targets (the channel's first indicators) 19.0, 39.5 and 37.6.
+MAX_CHANNEL_FAMILY_SHARE = 0.30
+MAX_TARGETED_CHANNEL_FAMILY_SHARE = 0.42
+
+
+@pytest.mark.parametrize("channel", list(ScenarioType))
+def test_no_kind_of_story_floods_a_beginners_rounds(channel: ScenarioType) -> None:
+    new_learner = target_indicators(LearnerProfile(), channel)
+    for targets, bound in (
+        ((), MAX_CHANNEL_FAMILY_SHARE),
+        (new_learner, MAX_TARGETED_CHANNEL_FAMILY_SHARE),
+    ):
+        for difficulty in range(1, 6):
+            overall: Counter[Family] = Counter()
+            for verdict in Verdict:
+                for org, share in organization_weights(channel, targets, verdict).items():
+                    chances = pretext_weights(org, channel, verdict, difficulty, targets)
+                    families = _family_mass(chances)
+                    cap = MAX_AIMED_FAMILY_SHARE if targets else MAX_FAMILY_SHARE
+                    assert max(families.values()) <= max(cap, 1 / len(families)) + 1e-9, (
+                        org.id,
+                        verdict,
+                        difficulty,
+                    )
+                    for family, m in families.items():
+                        overall[family] += share * m / 2
+            if difficulty <= 2:
+                assert max(overall.values()) <= bound, (
+                    channel,
+                    targets,
+                    difficulty,
+                    overall.most_common(1),
+                )
+
+
+@pytest.mark.parametrize("channel", list(ScenarioType))
+def test_the_companies_that_play_each_channel_are_pinned(channel: ScenarioType) -> None:
+    assert {o.id for o in channel_organizations(channel)} == PLAYS[channel]

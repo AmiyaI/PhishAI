@@ -114,7 +114,7 @@ SHARED_FAMILY_WEIGHT = 5.0
 # times more, and where a company's genuine stories are few, the one story every company
 # shares (a job application received) took over half its first emails. Measured in
 # tests/unit/test_pretext_library.py.
-MAX_FAMILY_SHARE = 0.25
+MAX_FAMILY_SHARE = 0.3
 # A family that can show a target the learner keeps missing may take more, since teaching
 # it is the point of targeting, but not the whole window: a new learner's targets are the
 # channel's first indicators, and a window all of one aimed family would be their first

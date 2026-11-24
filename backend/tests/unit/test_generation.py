@@ -4,6 +4,7 @@ from random import Random
 
 import pytest
 
+from phishai.domain.call_statements import CALL_STATEMENTS, statement_for
 from phishai.domain.generation import (
     EVIDENCE_FIELDS,
     FORMLESS_ASKS,
@@ -19,6 +20,7 @@ from phishai.domain.generation import (
     build_scenario,
     correction_prompt,
     generation_schema,
+    make_pinned_plan,
     make_plan,
     plan_generation,
     scenario_expiry,
@@ -36,10 +38,10 @@ from phishai.domain.models import (
     Verdict,
     WebContent,
 )
-from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID, Organization
+from phishai.domain.organizations import ORGANIZATIONS_BY_ID
 from phishai.domain.output_schema import UNEXPECTED_FIELD, field_names, safe_location
 from phishai.domain.pretext_model import DOMAIN_CATEGORIES, Ask
-from phishai.domain.pretexts import PRETEXTS, channel_organizations, pretext_weights, serves
+from phishai.domain.pretexts import PRETEXTS, channel_organizations, pretext_weights
 from phishai.domain.profile import IndicatorStats, LearnerProfile, TypeProgress
 from tests.plans import (
     ASK_FLAG,
@@ -47,6 +49,7 @@ from tests.plans import (
     PHISHING_EMAIL,
     PHISHING_VOICE,
     PHISHING_WEB,
+    PLAYS,
     TARGETS,
     TODAY,
     attacker,
@@ -54,6 +57,7 @@ from tests.plans import (
     plan,
     with_flags,
 )
+from tests.plans import pretext as pretext_by_id
 from tests.schema_rules import assert_structured_output_schema
 
 ID = "4b8e7c1e-2f7a-4d55-9c1b-5b7c3c0f9a10"
@@ -909,24 +913,19 @@ def test_evidence_of_only_punctuation_is_rejected(evidence: str) -> None:
     assert _rejected(output) == "evidence_not_quoted"
 
 
-# Every channel a company plays can produce a valid scenario of either answer.
+# Every channel a company is pinned to play produces plans of either answer about it.
 
 
-@pytest.mark.parametrize("organization", ORGANIZATIONS, ids=lambda o: o.id)
-def test_every_company_has_stories_of_both_answers_in_each_channel_it_plays(
-    organization: Organization,
-) -> None:
-    played = [c for c in ScenarioType if serves(organization, c)]
-    assert played, organization.id
-    for scenario_type in played:
-        for verdict in Verdict:
-            assert any(
-                p.fits(organization)
-                and p.live
-                and p.scenario_type is scenario_type
-                and p.verdict is verdict
-                for p in PRETEXTS
-            )
+@pytest.mark.parametrize("scenario_type", list(ScenarioType))
+def test_every_pinned_company_is_planned_in_its_channels(scenario_type: ScenarioType) -> None:
+    """Not circular: the companies come from the pinned list (tests/plans.py, PLAYS), not
+    from `serves`, so a company that stops being plannable fails here."""
+    for verdict in Verdict:
+        drawn = {
+            make_plan(scenario_type, 1 + s % 5, verdict, (), Random(s), today=TODAY).organization.id
+            for s in range(800)
+        }
+        assert PLAYS[scenario_type] <= drawn, (scenario_type, verdict, PLAYS[scenario_type] - drawn)
 
 
 def test_scenarios_expire_ninety_days_after_creation() -> None:
@@ -999,18 +998,238 @@ def test_a_learner_who_misses_lookalikes_gets_more_of_them_within_the_mix(
 # A genuine email's link is planned like a phishing one's, so having one tells nothing.
 
 
+_DELIVERY = plan(
+    verdict=Verdict.LEGITIMATE, organization="fedex", pretext_id="email-delivery-exception-notice"
+)
+_FEDEX_NOTICE = {
+    **LEGITIMATE_EMAIL,
+    "content": {
+        "fromName": "FedEx",
+        "fromAddress": "fixture-only@fedex.com",
+        "subject": "Delivery exception for your parcel",
+        "body": "Hi Priya, your parcel A7Q-4471 could not be delivered today and will be "
+        "attempted again tomorrow. No action is needed.",
+        "linkText": "Track your parcel",
+        "linkUrl": "https://www.fedex.com/fedextrack/A7Q-4471",
+    },
+}
+
+
 def test_a_genuine_email_has_a_link_exactly_when_its_premise_plans_one() -> None:
-    linked = plan(
-        verdict=Verdict.LEGITIMATE,
-        organization="fedex",
-        pretext_id="email-delivery-exception-notice",
-    )
-    prompt = build_generation_prompt(linked)
+    prompt = build_generation_prompt(_DELIVERY)
     assert "Put the single link in linkText and linkUrl. linkUrl is on fedex.com" in prompt
-    assert "never a sign in form" in prompt
+    assert "linkText never asks the learner to sign in" in prompt
+    assert "never a sign in form" not in prompt  # a reset or file page is fine
     unlinked = build_generation_prompt(LEGITIMATE)
     assert not LEGITIMATE.pretext.has_link
     assert "It has no link: leave out linkText and linkUrl." in unlinked
+    # Validation holds it, not only the prompt: the planned link is there, on fedex.com.
+    assert build_scenario(generated(_FEDEX_NOTICE), _DELIVERY, ID).answer is Verdict.LEGITIMATE
+    missing = generated(_FEDEX_NOTICE, linkText=None, linkUrl=None)
+    assert _rejected(missing, _DELIVERY) == "missing_link"
+    foreign = generated(_FEDEX_NOTICE, linkUrl="https://example.com/track")
+    assert _rejected(foreign, _DELIVERY) == "legitimate_foreign_domain"
+
+
+@pytest.mark.parametrize(
+    ("text", "url"),
+    [
+        ("Sign in to check delivery", "https://www.fedex.com/login"),
+        ("Sign in to check delivery", "https://www.fedex.com/fedextrack/A7Q-4471"),
+        ("Log in to your account", "https://www.fedex.com/fedextrack/A7Q-4471"),
+        ("Verify your account", "https://www.fedex.com/fedextrack/A7Q-4471"),
+        ("Track your parcel", "https://www.fedex.com/secure/login?next=track"),
+        ("Track your parcel", "https://www.fedex.com/en-us/sign-in.html"),
+    ],
+)
+def test_a_genuine_email_never_asks_to_sign_in_through_its_link(text: str, url: str) -> None:
+    output = generated(_FEDEX_NOTICE, linkText=text, linkUrl=url)
+    assert _rejected(output, _DELIVERY) == "genuine_sign_in"
+
+
+def test_a_reset_link_the_learner_asked_for_is_not_a_sign_in() -> None:
+    reset = plan(
+        verdict=Verdict.LEGITIMATE,
+        organization="paypal",
+        pretext_id="email-password-reset-requested",
+    )
+    output = generated(
+        LEGITIMATE_EMAIL,
+        subject="Reset your password",
+        body="Hi Priya, you asked to reset your PayPal password. The link works for 30 minutes.",
+        linkText="Reset your password",
+        linkUrl="https://www.paypal.com/authflow/password-recovery",
+    )
+    assert build_scenario(output, reset, ID).answer is Verdict.LEGITIMATE
+
+
+_PAGE = {
+    "content": {
+        "url": "https://www.netflix.com/account/membership",
+        "pageTitle": "Membership",
+        "brandName": "Netflix",
+        "formFields": [],
+        "submitLabel": "Done",
+        "notice": "Your plan renews on 1 December.",
+    },
+    "redFlags": [],
+    "explanation": "The page is netflix.com, which you opened yourself.",
+}
+
+
+def test_only_a_genuine_sign_in_page_asks_for_the_password() -> None:
+    membership = plan(
+        ScenarioType.WEB,
+        Verdict.LEGITIMATE,
+        organization="netflix",
+        pretext_id="web-membership-page-signed-in",
+    )
+    assert build_scenario(generated(_PAGE), membership, ID).answer is Verdict.LEGITIMATE
+    asking = generated(_PAGE, formFields=["Email", "Password"])
+    assert _rejected(asking, membership) == "genuine_sign_in"
+    sign_in = plan(ScenarioType.WEB, Verdict.LEGITIMATE, organization="netflix")
+    assert sign_in.pretext.sign_in_page
+    assert build_scenario(asking, sign_in, ID).answer is Verdict.LEGITIMATE
+    reset = plan(
+        ScenarioType.WEB,
+        Verdict.LEGITIMATE,
+        organization="netflix",
+        pretext_id="web-password-reset-requested",
+    )
+    new_password = generated(_PAGE, formFields=["New password", "Confirm new password"])
+    assert build_scenario(new_password, reset, ID).answer is Verdict.LEGITIMATE
+
+
+# Where a purpose lives off the company's own domains (Organization.services)
+
+_YOUTUBE_CODE = plan(
+    ScenarioType.WEB,
+    Verdict.LEGITIMATE,
+    organization="youtube",
+    pretext_id="web-authenticator-code-prompt",
+)
+_GOOGLE_PAGE = {
+    **_PAGE,
+    "content": {
+        "url": "https://accounts.google.com/signin/challenge/totp",
+        "pageTitle": "2-Step Verification",
+        "brandName": "Google Account for YouTube",
+        "formFields": ["Enter code"],
+        "submitLabel": "Next",
+        "notice": "Get a code from the Google Authenticator app to continue to YouTube.",
+    },
+}
+
+
+def test_a_youtube_code_page_is_on_googles_account_host() -> None:
+    """The reviewed blocker: YouTube signs in with a Google Account, so its genuine code
+    page is on accounts.google.com, and the same page on youtube.com is false."""
+    prompt = build_generation_prompt(_YOUTUBE_CODE)
+    assert "The address bar URL is on exactly the host accounts.google.com" in prompt
+    assert "or on accounts.google.com, Google's host that YouTube uses" in prompt
+    built = build_scenario(generated(_GOOGLE_PAGE), _YOUTUBE_CODE, ID)
+    assert built.organization is not None
+    assert built.organization.id == "youtube"
+    on_youtube = generated(_GOOGLE_PAGE, url="https://www.youtube.com/signin")
+    assert _rejected(on_youtube, _YOUTUBE_CODE) == "service_host"
+    elsewhere = generated(_GOOGLE_PAGE, url="https://myaccount.google.com/security")
+    assert _rejected(elsewhere, _YOUTUBE_CODE) == "legitimate_foreign_domain"
+    # Its subscription page is still on youtube.com.
+    membership = plan(
+        ScenarioType.WEB,
+        Verdict.LEGITIMATE,
+        organization="youtube",
+        pretext_id="web-membership-page-signed-in",
+    )
+    assert membership.service is None
+    page = generated(_PAGE, url="https://www.youtube.com/paid_memberships", brandName="YouTube")
+    assert build_scenario(page, membership, ID).answer is Verdict.LEGITIMATE
+    # A Google security alert is Google's email, so no genuine YouTube one is planned.
+    assert not pretext_by_id("email-new-signin-alert").fits(ORGANIZATIONS_BY_ID["youtube"])
+
+
+def test_a_phishing_scenario_never_names_where_the_companys_purpose_lives() -> None:
+    output = with_flags(
+        {
+            **PHISHING_WEB,
+            "content": {
+                **PHISHING_WEB["content"],
+                "brandName": "YouTube",
+                "url": "https://youtube-secure-login.test/account",
+                "notice": "Sign in at accounts.google.com first.",
+            },
+        },
+        [{"category": "credential_request", "evidence": "Password"}],
+    )
+    phishing = plan(ScenarioType.WEB, organization="youtube")
+    assert _rejected(output, phishing) == "phishing_true_domain"
+
+
+def test_an_apple_shared_file_opens_on_icloud() -> None:
+    files = plan(
+        ScenarioType.WEB,
+        Verdict.LEGITIMATE,
+        organization="apple",
+        pretext_id="web-drive-share-from-colleague",
+    )
+    page = generated(
+        _PAGE,
+        url="https://www.icloud.com/iclouddrive/0A7Q4471",
+        brandName="Apple iCloud",
+        pageTitle="Budget.numbers",
+    )
+    assert "on exactly the host www.icloud.com" in build_generation_prompt(files)
+    assert build_scenario(page, files, ID).answer is Verdict.LEGITIMATE
+    on_apple = generated(_PAGE, url="https://www.apple.com/icloud/drive", brandName="Apple iCloud")
+    assert _rejected(on_apple, files) == "service_host"
+    # Only that host: an icloud.com mailbox is anyone's.
+    mailbox = generated(
+        _PAGE,
+        url="https://www.icloud.com/iclouddrive/0A7Q4471",
+        brandName="Apple iCloud",
+        notice="Questions? Write to fixture-only@icloud.com.",
+    )
+    assert _rejected(mailbox, files) == "legitimate_foreign_domain"
+    # Apple's sharing invitations are not Apple's own email, so none is planned.
+    assert not pretext_by_id("email-colleague-shared-file").fits(ORGANIZATIONS_BY_ID["apple"])
+
+
+# The never-calls lane: the company's own words are the lesson
+
+
+def test_a_call_from_a_company_that_never_calls_quotes_its_own_words() -> None:
+    lane = make_pinned_plan(pretext_by_id("voice-account-hacked-password"), Random(3), today=TODAY)
+    google = replace(
+        lane,
+        organization=ORGANIZATIONS_BY_ID["google"],
+        lookalike=attacker("google"),
+        teaching_point=CALL_STATEMENTS["google"],
+    )
+    quote = "Google will never call you about your account security."
+    assert quote in build_generation_prompt(google)
+    call = {
+        **PHISHING_VOICE,
+        "content": {
+            "callerId": "(312) 555-0142",
+            "claimedIdentity": "Google account security",
+            "transcript": "This is Marcus from Google. Your account was hacked; confirm your "
+            "password so I can lock the intruder out.",
+        },
+        "redFlags": [
+            {"category": "credential_request", "evidence": "confirm your password"},
+            {"category": "urgency_or_threat", "evidence": "Your account was hacked"},
+        ],
+    }
+    without = generated(call)
+    assert _rejected(without, google) == "teaching_point_missing"
+    with_quote = GeneratedScenario.model_validate(
+        {**call, "explanation": f"Google says: {quote.replace("'", '\u2019')} Hang up."}
+    )
+    assert build_scenario(with_quote, google, ID).answer is Verdict.PHISHING
+    # A call the learner placed is not one the company would have made.
+    placed = pretext_by_id("voice-support-callback-screen-share")
+    assert statement_for("microsoft", placed) is None
+    assert statement_for("google", pretext_by_id("voice-recruiter-task-deposit")) is None
 
 
 def test_a_link_in_a_link_free_genuine_email_is_rejected() -> None:
