@@ -4,6 +4,7 @@ import { ApiProvider } from '../api/ApiProvider.tsx'
 import { AuthProvider } from '../auth/AuthProvider.tsx'
 import type { AuthService } from '../auth/service.ts'
 import { SiteUrlContext } from '../site/siteUrl.ts'
+import { MotionProvider } from '../motion/MotionProvider.tsx'
 import { ThemeProvider } from '../theme/theme.tsx'
 
 type Props = {
@@ -19,11 +20,13 @@ export function AppProviders({ apiUrl, siteUrl, auth, queryClient, children }: P
   return (
     <SiteUrlContext value={siteUrl}>
     <ThemeProvider>
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider service={auth}>
-          <ApiProvider baseUrl={apiUrl}>{children}</ApiProvider>
-        </AuthProvider>
-      </QueryClientProvider>
+      <MotionProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider service={auth}>
+            <ApiProvider baseUrl={apiUrl}>{children}</ApiProvider>
+          </AuthProvider>
+        </QueryClientProvider>
+      </MotionProvider>
     </ThemeProvider>
     </SiteUrlContext>
   )

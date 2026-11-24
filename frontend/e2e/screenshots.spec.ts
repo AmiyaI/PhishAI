@@ -2,6 +2,7 @@
 // SCREENSHOTS=1, so the regular suite never rewrites the committed images.
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Scenario } from '../src/api/types.ts'
+import { stakes } from '../src/features/landing/stakes.ts'
 import { served } from '../src/test/served.ts'
 import { BRAND_CASES } from './brands.ts'
 import { E2E_API_URL } from './env.ts'
@@ -86,6 +87,48 @@ test('public pages', async ({ page }, testInfo) => {
   }
 })
 
+/**
+ * The landing page's luminous sections, each on its own: the hero as the
+ * first screen shows it (and at 1440 wide, and on a short laptop screen, on
+ * desktop), why this matters, the benefits, how it works, the tagline's envelope once its
+ * scroll sequence has played, the prism, and the final call to action.
+ */
+test('landing moments', async ({ page }, testInfo) => {
+  await mockApi(page, { demo: 'shipped' })
+  const project = testInfo.project.name
+  const dir = `docs/screenshots/${project}`
+  const sizes = project.startsWith('desktop')
+    ? ([[null, 'hero'], [{ width: 1440, height: 900 }, 'hero-1440'], [{ width: 1366, height: 657 }, 'hero-1366x657']] as const)
+    : ([[null, 'hero']] as const)
+  for (const [size, name] of sizes) {
+    if (size) await page.setViewportSize(size)
+    await page.goto('/')
+    await expect(page.locator('[data-art="hero-fish"] img')).toHaveJSProperty('complete', true)
+    await page.waitForTimeout(1600)
+    await page.screenshot({ path: `${dir}/${name}.png` })
+  }
+  if (project.startsWith('desktop')) await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+  await revealAll(page)
+  for (const [region, name] of [
+    [stakes.heading, 'why-it-matters'],
+    ['Training that shows its work', 'benefits'],
+    ['How it works', 'how-it-works'],
+    ['What PhishAI teaches', 'trace'],
+    ['One message in. Its red flags out.', 'prism'],
+    ['Ready to test your instincts?', 'final-cta'],
+  ] as const) {
+    const section = page.getByRole('region', { name: region })
+    await section.scrollIntoViewIfNeeded()
+    // Centre it, so a scroll driven sequence is at its composed state.
+    await section.evaluate((element) => {
+      element.scrollIntoView({ block: 'center', behavior: 'instant' })
+    })
+    await page.waitForTimeout(900)
+    await shootElement(page, section, `${dir}/${name}.png`)
+  }
+})
+
 test('signed in pages', async ({ page }, testInfo) => {
   await signIn(page)
   await mockApi(page, { generate: (route) => json(route, generatedScenario, 201) })
@@ -93,6 +136,9 @@ test('signed in pages', async ({ page }, testInfo) => {
 
   await page.goto('/app/train')
   await page.getByRole('button', { name: 'Generate scenario' }).click()
+  // The scenario as the learner first sees it, in its frame, before the answer.
+  await expect(page.getByRole('button', { name: 'Phishing' })).toBeVisible()
+  await capture(page, 'train-scenario', project)
   await page.getByRole('button', { name: 'Phishing' }).click()
   await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
   await capture(page, 'train', project)

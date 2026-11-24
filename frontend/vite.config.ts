@@ -1,7 +1,11 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { defineConfig, type Plugin } from 'vite'
 import { parseEnv } from './src/config/env.ts'
+import { routePreloadSource } from './scripts/route-preload.ts'
+import { HERO_PICTURES, HERO_ROUTE } from './src/features/landing/heroPictures.ts'
 import { SITE_ONLY_MEDIA_POLICY, mediaPolicy } from './src/config/mediaPolicy.ts'
 
 /**
@@ -36,11 +40,94 @@ function siteEnvironment(): Plugin {
   }
 }
 
+/** The landing page's module: the route's code is split from the shell (src/app/routes.tsx) and preloaded on that route only. */
+const LANDING_MODULE = 'src/features/landing/LandingPage.tsx'
+
+/** The theme bootstrap the shell loads, synchronously, before anything paints (public/theme-init.js). */
+const THEME_INIT = '/theme-init.js'
+
+/**
+ * Preloads the landing route's code and the hero's pictures, on that route
+ * only, with no extra request.
+ *
+ * The site is one HTML shell for every route, so a preload link written into
+ * it would make the sign in, legal and app pages download landing code and
+ * art they never show. The shell already loads one small classic script
+ * before anything paints: the theme bootstrap. The build emits that script
+ * again, fingerprinted, with the route preload appended (script-src 'self',
+ * no inline script) and points the shell at it. So on the landing route the
+ * landing chunk and the hero's pictures start downloading the moment the
+ * bootstrap runs, in parallel with the app's bundle and stylesheet (which the
+ * browser found in the same HTML), at no cost of a request of their own. The
+ * image links carry the page's own files, widths and sizes hints
+ * (heroPictures.ts), so nothing is fetched twice. The development server
+ * serves the plain bootstrap.
+ */
+function routePreload(): Plugin {
+  let fileName: string | null = null
+  return {
+    name: 'phishai:route-preload',
+    apply: 'build',
+    generateBundle: {
+      // Before the HTML is written, so the shell can name the script.
+      order: 'pre',
+      handler(_options, bundle) {
+        const outputs = Object.values(bundle)
+        const assets = outputs.filter((output) => output.type === 'asset')
+        const chunks = outputs.filter((output) => output.type === 'chunk')
+        const url = (stem: string, width: number) => {
+          const original = `src/features/landing/art/${stem}-${String(width)}.avif`
+          const asset = assets.find((output) => output.originalFileNames.includes(original))
+          if (!asset) throw new Error(`The route preload cannot find ${original} in the build.`)
+          return `/${asset.fileName}`
+        }
+        // The landing chunk and every chunk it imports statically, less the entry and what the shell already preloads.
+        const landing = chunks.find((chunk) => chunk.facadeModuleId?.endsWith(LANDING_MODULE))
+        if (!landing) throw new Error(`The route preload cannot find the chunk for ${LANDING_MODULE}; is it still split from the shell?`)
+        const shell = new Set(chunks.filter((chunk) => chunk.isEntry).flatMap((chunk) => [chunk.fileName, ...chunk.imports]))
+        const modules = new Set<string>()
+        const visit = (name: string) => {
+          const chunk = chunks.find((candidate) => candidate.fileName === name)
+          if (!chunk || shell.has(name) || modules.has(name)) return
+          modules.add(name)
+          chunk.imports.forEach(visit)
+        }
+        visit(landing.fileName)
+        const bootstrap = readFileSync(new URL(`./public${THEME_INIT}`, import.meta.url), 'utf8')
+        const source = `${bootstrap}\n${routePreloadSource(
+          HERO_ROUTE,
+          [...modules].map((name) => `/${name}`),
+          HERO_PICTURES.map((picture) => ({
+            srcset: picture.widths.map((width) => `${url(picture.stem, width)} ${String(width)}w`).join(', '),
+            sizes: picture.sizes,
+            high: picture.highPriority,
+          })),
+        )}`
+        const hash = createHash('sha256').update(source).digest('hex').slice(0, 8)
+        fileName = `assets/boot-${hash}.js`
+        this.emitFile({ type: 'asset', fileName, source })
+      },
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        if (!fileName) return html
+        const tag = `<script src="${THEME_INIT}"></script>`
+        if (!html.includes(tag)) throw new Error(`The route preload expects the shell to load ${THEME_INIT} as ${tag}.`)
+        return html.replace(tag, `<script src="/${fileName}"></script>`)
+      },
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), siteEnvironment()],
+  plugins: [react(), tailwindcss(), siteEnvironment(), routePreload()],
   build: {
     // No source maps in the published site.
     sourcemap: false,
+    // The landing art is always a file served from the site, however small, never inlined
+    // into the bundle: art.test.tsx checks the URLs and the byte budgets per file.
+    assetsInlineLimit: (file) => (file.includes('/src/features/landing/art/') ? false : undefined),
     // The polyfill fetches preloads with fetch(), which the CSP's connect-src
     // (API and Cognito only) blocks; every supported browser has modulepreload.
     modulePreload: { polyfill: false },

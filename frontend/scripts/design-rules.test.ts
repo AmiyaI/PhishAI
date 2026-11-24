@@ -3,6 +3,18 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import {
+  SECTION_ROOTS,
+  animationViolations,
+  animationsIn,
+  keyframeViolations,
+  gradientViolations,
+  lightColourViolations,
+  motionRulesPresent,
+  parseRules,
+  sectionOf,
+  themeTokens,
+} from './css-guards.ts'
 
 const SRC = new URL('../src/', import.meta.url).pathname
 
@@ -22,6 +34,33 @@ const markup = files.filter((file) => file.path.endsWith('.tsx'))
 const SPACING = new Set(['0', '0.5', '1', '2', '3', '4', '6', '8', '10', '12', '16', '20', '24'])
 const SPACING_CLASS =
   /(?<![\w-])-?(?:p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy]|inset(?:-[xy])?|top|right|bottom|left|start|end)-(\[[^\]]*\]|[\d.]+)(?![\w.-])/g
+
+const CSS_FILES = files.filter((file) => file.path.endsWith('.css'))
+const INDEX_CSS = CSS_FILES.find((file) => file.path === 'styles/index.css')?.text ?? ''
+/** The luminous sections after the hero, split out so they load with their chunk (BelowTheFold.tsx). */
+const SECTIONS_CSS = CSS_FILES.find((file) => file.path === 'styles/sections.css')?.text ?? ''
+/** The stylesheet as the browser resolves it, both files as one: nesting flattened, colours and durations normalised (css-guards.ts). */
+const RULES = parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}`)
+const DOCS = readFileSync(new URL('../../docs/design-rules.md', import.meta.url), 'utf8')
+
+/** The component files that render each luminous section's root, and how many times. */
+function rootUses(root: string): { path: string; count: number }[] {
+  const pattern = new RegExp(`className=[^>]*?(?<![\\w-])${root}(?![\\w-])`, 'g')
+  return markup.map((file) => ({ path: file.path, count: (file.text.match(pattern) ?? []).length })).filter((use) => use.count > 0)
+}
+
+/**
+ * Strengths of light that sit behind text, and their caps (design rules B4):
+ * 35% in the dark theme (20% for cyan), 18% in the light theme. The hero
+ * halo's core, the bloom behind the card and a card's corner glow peak where
+ * no text sits; e2e/hero.spec.ts measures the text on all of them.
+ */
+const TEXT_GLOW: Record<string, { dark: number; light: number }> = {
+  '--halo-mid': { dark: 35, light: 18 },
+  '--halo-edge': { dark: 35, light: 18 },
+  '--cta-glow-a': { dark: 35, light: 18 },
+  '--cta-glow-b': { dark: 35, light: 18 },
+}
 
 function findAll(pattern: RegExp): string[] {
   return markup.flatMap((file) => [...file.text.matchAll(pattern)].map((match) => `${file.path}: ${match[0]}`))
@@ -55,13 +94,141 @@ describe('design rules', () => {
     }
   })
 
-  it('keeps backgrounds flat (B4)', () => {
+  it('keeps the sections after the hero out of the first paint\'s stylesheet', () => {
+    expect(SECTIONS_CSS).not.toBe('')
+    const css = CSS_FILES.filter((file) => file.path.startsWith('styles/')).map((file) => file.path).sort()
+    expect(css).toEqual(['styles/index.css', 'styles/sections.css'])
+    // index.css (loaded before the first paint) styles the hero; every later section lives in sections.css.
+    const later = SECTION_ROOTS.filter((root) => root !== 'hero-stage')
+    const lateIndex = parseRules(INDEX_CSS).filter((rule) => later.some((root) => rule.selector.startsWith(`.${root}`)))
+    expect(lateIndex.map((rule) => rule.selector)).toEqual([])
+    expect(parseRules(SECTIONS_CSS).some((rule) => rule.selector.includes('hero-'))).toBe(false)
+    for (const root of later) expect(SECTIONS_CSS, root).toContain(`.${root} {`)
+    // Only the chunk after the hero brings it in.
+    expect(files.filter((file) => file.text.includes("styles/sections.css'")).map((file) => file.path)).toEqual(['features/landing/BelowTheFold.tsx'])
+  })
+
+  it('reads the stylesheet as the browser resolves it, nested rules included', () => {
+    expect(RULES.length).toBeGreaterThan(100)
+    // A rule nested under its section comes out with its full selector.
+    expect(RULES.some((rule) => rule.selector === '.hero-stage .hero-halo')).toBe(true)
+    // A block's own declarations are kept when it also holds nested rules.
+    const stage = RULES.find((rule) => rule.selector === '.hero-stage' && rule.declarations.some((d) => d.property === 'isolation'))
+    expect(stage?.declarations.map((d) => d.property)).toContain('overflow')
+  })
+
+  it('keeps surfaces flat: light lives only in the luminous sections (B4)', () => {
+    // No gradient utilities in markup, and no gradient anywhere but the stylesheet.
     expect(findAll(/(?<![\w-])(?:bg-(?:gradient|linear|radial|conic)\S*|from-\S+|via-\S+|to-\S+)/g)).toEqual([])
-    for (const file of files) {
-      const gradients = file.text.match(/(?:linear|radial|conic)-gradient\(/g) ?? []
-      const allowed = file.path === 'styles/index.css' ? 1 : 0
-      expect(gradients.length, `${file.path} gradients`).toBeLessThanOrEqual(allowed)
+    for (const file of files.filter((candidate) => candidate.path !== 'styles/index.css' && candidate.path !== 'styles/sections.css')) {
+      expect(file.text.match(/(?:linear|radial|conic)-gradient\(/g) ?? [], `${file.path} gradients`).toEqual([])
     }
+    // Every gradient sits under a section root, painted only with the brand light stops.
+    expect(gradientViolations(RULES)).toEqual([])
+    const lit = new Set(RULES.filter((rule) => rule.declarations.some((d) => d.value.includes('gradient('))).map((rule) => sectionOf(rule.selector)))
+    lit.delete(null)
+    expect([...lit].sort()).toEqual([...SECTION_ROOTS].sort())
+    // Each section root is one element in one component: a name alone cannot spread the light.
+    for (const root of SECTION_ROOTS) {
+      const uses = rootUses(root)
+      expect(uses.map((use) => use.count), root).toEqual([1])
+      expect(uses[0]?.path, root).toMatch(/^features\/landing\/\w+\.tsx$/)
+    }
+  })
+
+  it('catches the known ways round the light rule', () => {
+    const caught = (css: string) => gradientViolations(parseRules(css))
+    // A gradient in a rule that also holds a nested rule.
+    expect(caught('.demo { background: linear-gradient(#f00, #00f); &:hover { opacity: 0.9; } }')).not.toEqual([])
+    // A sibling combinator from a section root paints the sections next to it.
+    expect(caught('.hero-stage ~ * { background: linear-gradient(var(--glow-violet), transparent); }')).not.toEqual([])
+    expect(caught('.hero-stage + section { background: linear-gradient(var(--glow-violet), transparent); }')).not.toEqual([])
+    // A class that only borrows a section's prefix.
+    expect(caught('.hero-promo { background: radial-gradient(var(--glow-violet), transparent); }')).not.toEqual([])
+    // Colours that are not the light stops: named, system, functional, other tokens.
+    for (const colour of ['yellow', 'rebeccapurple', 'gold', 'Canvas', 'ButtonFace', 'rgb(255 0 0)', 'oklch(70% 0.2 30)', 'var(--accent)']) {
+      expect(caught(`.hero-stage .x { background: radial-gradient(${colour}, transparent); }`), colour).not.toEqual([])
+    }
+    // A gradient inside keyframes, where no section scopes it.
+    expect(caught('@keyframes shift { from { background: linear-gradient(red, blue); } }')).not.toEqual([])
+    // And the real thing passes.
+    expect(caught('.hero-stage .x { background: radial-gradient(color-mix(in srgb, var(--glow-violet) var(--halo-core), transparent), transparent); }')).toEqual([])
+  })
+
+  it('never uses the light colours for text, icons, control borders or focus rings (B4)', () => {
+    expect(findAll(/(?<![\w-])(?:text|border|outline|ring|fill|stroke|decoration|caret|accent)-glow-\w+/g)).toEqual([])
+    expect(lightColourViolations(RULES)).toEqual([])
+    const caught = (css: string) => lightColourViolations(parseRules(css))
+    expect(caught('.text-link { color: var(--glow-cyan); }')).not.toEqual([])
+    expect(caught('.hero-stage .label { color: var(--glow-cyan); }')).not.toEqual([])
+    expect(caught('.prism-stage .chip { border: 1px solid var(--glow-pink); }')).not.toEqual([])
+    expect(caught('.faq-item { box-shadow: 0 0 8px var(--glow-violet); }')).not.toEqual([])
+    expect(caught('@keyframes glow { to { box-shadow: 0 0 8px var(--glow-violet); } }')).not.toEqual([])
+  })
+
+  it('keeps Display 1 for the hero heading (B1)', () => {
+    const uses = markup.filter((file) => /(?<![\w-])display-1(?![\w-])/.test(file.text)).map((file) => file.path)
+    expect(uses).toEqual(['features/landing/HeroStage.tsx'])
+  })
+
+  it('only animates inside the luminous sections or as an interface state, and loops slowly (B7)', () => {
+    expect(animationViolations(RULES)).toEqual([])
+    const { loops } = animationsIn(RULES)
+    expect(loops.length).toBeGreaterThan(4)
+    // No Tailwind animation utilities in markup, and scripted animation only through the motion hook.
+    expect(findAll(/(?<![\w-])animate-[a-z]/g)).toEqual([])
+    expect(files.filter((file) => file.text.includes('.animate(')).map((file) => file.path)).toEqual(['motion/useScriptedMotion.ts'])
+    const caught = (css: string) => animationViolations(parseRules(css))
+    // A loop written with longhands, outside any section.
+    expect(caught('.demo { animation-name: hero-float; animation-duration: 1s; animation-iteration-count: infinite; }')).not.toEqual([])
+    // A fast loop inside a section, and an alternating one whose cycle is still too short.
+    expect(caught('.hero-stage .x { animation: hero-float 1000ms var(--ease-sine) infinite; }')).not.toEqual([])
+    expect(caught('.hero-stage .x { animation: hero-float 1.5s var(--ease-sine) infinite alternate; }')).not.toEqual([])
+    // A one off animation outside a section.
+    expect(caught('.faq-item { animation: hero-rise 600ms var(--ease-base) both; }')).not.toEqual([])
+    // A selector that only mentions the motion state attribute is not a motion state rule.
+    expect(caught('.demo[data-motion="running"] { animation: spin 100ms linear infinite; }')).not.toEqual([])
+    // The still state may only swap an interface state's own animation, never animate anything else.
+    expect(caught(":root[data-motion='still'] .demo { animation: fade 1s both; }")).not.toEqual([])
+    expect(caught(":root[data-motion='still'] .enter { animation-name: enter-fade; }")).toEqual([])
+    // Every animation in a list is checked, not just the first.
+    expect(caught('.hero-stage .x { animation: slow 6s infinite, fast 100ms infinite; }')).not.toEqual([])
+    expect(caught('.hero-stage .x { animation-name: a, b; animation-duration: 6s, 100ms; animation-iteration-count: infinite; }')).not.toEqual([])
+    expect(caught('.hero-stage .x { animation: hero-float 3500ms var(--ease-sine) infinite alternate both; }')).toEqual([])
+  })
+
+  it('animates only transform and opacity in every keyframe (B7)', () => {
+    expect(keyframeViolations(RULES)).toEqual([])
+    expect(keyframeViolations(parseRules('@keyframes grow { from { width: 0; } }'))).not.toEqual([])
+    expect(keyframeViolations(parseRules('@keyframes glow { to { box-shadow: 0 0 8px black; } }'))).not.toEqual([])
+    expect(keyframeViolations(parseRules('@keyframes fade { from { opacity: 0; transform: translateY(8px); } }'))).toEqual([])
+  })
+
+  it('makes every animation obey the motion state of its section: held off screen, gone when paused or reduced (B7)', () => {
+    expect(motionRulesPresent(RULES)).toEqual({ paused: true, still: true })
+    expect(motionRulesPresent(parseRules("[data-motion='paused'] .x { animation-play-state: paused; }"))).toEqual({ paused: false, still: false })
+    // Every section that animates renders its motion state on its root, from the shared controller.
+    const animatedSections = new Set(animationsIn(RULES).animated.map(sectionOf))
+    animatedSections.delete(null)
+    expect(animatedSections.size).toBeGreaterThan(2)
+    for (const root of animatedSections) {
+      const [use] = rootUses(String(root))
+      const file = markup.find((candidate) => candidate.path === use?.path)
+      expect(file?.text, String(root)).toMatch(/useSectionMotion\(/)
+      expect(file?.text, String(root)).toMatch(/data-motion=\{motion\}/)
+    }
+    // Before the app knows the setting, reduced motion still stops every section.
+    expect(INDEX_CSS).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*:is\(\.hero-stage, \.stakes-stage, \.benefits-stage, \.steps-stage, \.trace-stage, \.prism-stage, \.cta-stage\)/)
+  })
+
+  it('keeps the glow behind text within the caps the rules state (B4)', () => {
+    const { dark, light } = themeTokens(RULES)
+    for (const [token, cap] of Object.entries(TEXT_GLOW)) {
+      expect(Number.parseFloat(dark.get(token) ?? 'NaN'), `${token} dark`).toBeLessThanOrEqual(cap.dark)
+      expect(Number.parseFloat(light.get(token) ?? 'NaN'), `${token} light`).toBeLessThanOrEqual(cap.light)
+    }
+    // The rules state the same caps.
+    expect(DOCS).toMatch(/35% alpha in dark \(20% for cyan\) and 18% in light/)
   })
 
   it('never borders only one side of a box (B4)', () => {

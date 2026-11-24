@@ -232,9 +232,10 @@ jobs:
           VITE_COGNITO_CLIENT_ID: citestclient00000000000000
           VITE_AWS_REGION: us-east-1
         run: pnpm build
-      # Every Playwright project runs Desktop Chrome, so only Chromium is needed.
+      # Every Playwright project runs Desktop Chrome but one: Firefox with scroll
+      # driven animations switched off, for the landing page's fallback path.
       - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps chromium firefox
       - name: End-to-end tests
         run: pnpm test:e2e
       # Also on success: a test that failed and then passed on retry is a flake

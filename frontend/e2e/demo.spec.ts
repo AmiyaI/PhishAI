@@ -6,7 +6,7 @@ import { expectAccessible, expectNoHorizontalOverflow, json, mockApi } from './s
 
 const CHANNELS = [
   { tab: 'Email', article: /^Email:/, plural: 'emails' },
-  { tab: 'Phone call', article: /^Incoming call from/, plural: 'phone calls' },
+  { tab: 'Phone call', article: /^Phone call from/, plural: 'phone calls' },
   { tab: 'Website', article: /^Website:/, plural: 'websites' },
 ] as const
 
@@ -81,7 +81,7 @@ test('demo calls show the transcript', async ({ page }) => {
   await page.goto('/#demo')
   const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
   await demo.getByRole('tab', { name: 'Phone call' }).click()
-  const call = demo.getByRole('article', { name: /^Incoming call from/ })
+  const call = demo.getByRole('article', { name: /^Phone call from/ })
   await expect(call.getByText('Transcript')).toBeVisible()
 })
 
@@ -92,7 +92,7 @@ async function openDemoCall(page: Page) {
   await page.goto('/#demo')
   const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
   await demo.getByRole('tab', { name: 'Phone call' }).click()
-  return demo.getByRole('article', { name: /^Incoming call from/ })
+  return demo.getByRole('article', { name: /^Phone call from/ })
 }
 
 /** Starts the player as the visitor's play button does (muted, so the test makes no sound). */

@@ -17,7 +17,8 @@
 #                from the site and that bucket only.
 # The pattern '**/*' is the documented form for every path.
 #   style-src    'self' is enough: fonts are bundled, nothing loads from a CDN.
-# There is no inline script anywhere: the theme bootstrap is /theme-init.js.
+# There is no inline script anywhere: the theme bootstrap is /theme-init.js
+# (in the build, /assets/boot-<hash>.js, the same file with the landing preload).
 #
 # One hosting app serves every environment (infra/environments.json), each
 # from its own branch, and Amplify reads this file from the commit it builds.

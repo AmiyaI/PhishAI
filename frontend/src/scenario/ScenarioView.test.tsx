@@ -34,7 +34,7 @@ describe('ScenarioView', () => {
 
   it('renders a call with the caller and a transcript', () => {
     renderScenario(voiceScenario)
-    const call = screen.getByRole('article', { name: 'Incoming call from +1 555 0100' })
+    const call = screen.getByRole('article', { name: 'Phone call from +1 555 0100' })
     expect(within(call).getByText('Fraud team, Chase')).toBeInTheDocument()
     expect(within(call).getByText(/six digit code/)).toBeInTheDocument()
   })
@@ -70,7 +70,7 @@ describe('ScenarioView', () => {
     // A call whose content also carries a subject field is still a call.
     const odd = { ...voiceScenario, content: { ...voiceScenario.content, subject: 'not an email' } } as unknown as Scenario
     renderScenario(odd)
-    expect(screen.getByRole('article', { name: 'Incoming call from +1 555 0100' })).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: 'Phone call from +1 555 0100' })).toBeInTheDocument()
   })
 
   it('refuses to guess a view for an unknown type', () => {
@@ -164,17 +164,19 @@ describe('ScenarioView', () => {
 
   it('shows the caller as a phone does, with the company picture named for assistive technology', () => {
     renderScenario(shipped('demo-voice-02'))
-    const call = screen.getByRole('article', { name: /^Incoming call from/ })
+    const call = screen.getByRole('article', { name: /^Phone call from/ })
     const picture = within(call).getByRole('img', { name: 'Apple' })
     expect(picture.querySelector('svg[data-logo="apple"] path')).not.toBeNull()
-    expect(within(call).getByText('Incoming call')).toBeInTheDocument()
+    expect(within(call).getByText('Phone call')).toBeInTheDocument()
   })
 
-  it('names the page in a browser tab with the site icon, above the address bar', () => {
+  it('names the page in a browser tab with the site icon and its page title, above the address bar', () => {
     renderScenario(shipped('demo-web-01'))
     const page = screen.getByRole('article', { name: 'Website: Sign in to Netflix' })
-    expect(within(page).getByText('Tab:')).toHaveClass('sr-only')
-    expect(within(page).getByText('Netflix', { selector: 'span:not(.sr-only):not(.sim-band-name)' })).toBeInTheDocument()
+    const tab = within(page).getByText('Tab:')
+    expect(tab).toHaveClass('sr-only')
+    // A real tab shows the page's title, not the company's name on its own.
+    expect(tab.nextElementSibling).toHaveTextContent(/^Sign in to Netflix$/)
     expect(page.querySelectorAll('svg[data-logo="netflix"] path')).toHaveLength(2)
     expect(within(page).getByText('Sign In')).toHaveClass('sim-button')
   })

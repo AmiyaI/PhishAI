@@ -1,11 +1,15 @@
 import { Link } from 'react-router'
 import { footer } from '../features/landing/content.ts'
+import { MotionToggle } from '../motion/MotionToggle.tsx'
 import { Logo } from './Logo.tsx'
 
 const LINKS = [
   { label: 'Privacy', to: '/privacy' },
   { label: 'Terms', to: '/terms' },
 ] as const
+
+const FOOTER_ACTION =
+  'rounded-full px-3 py-2 body-5 text-ink-muted transition-colors duration-300 ease-base hover:bg-surface-2 hover:text-ink'
 
 /** The footer of every page, public and signed in. */
 export function Footer() {
@@ -22,16 +26,14 @@ export function Footer() {
               <ul className="flex gap-1">
                 {LINKS.map((link) => (
                   <li key={link.to}>
-                    <Link
-                      to={link.to}
-                      className="rounded-full px-3 py-2 body-5 text-ink-muted transition-colors duration-300 ease-base hover:bg-surface-2 hover:text-ink"
-                    >
+                    <Link to={link.to} className={FOOTER_ACTION}>
                       {link.label}
                     </Link>
                   </li>
                 ))}
               </ul>
             </nav>
+            <MotionToggle className={`${FOOTER_ACTION} inline-flex items-center gap-2 self-start sm:self-end`} />
             <p className="caption-5 px-3 text-ink-muted">© {new Date().getFullYear()} PhishAI</p>
           </div>
         </div>

@@ -62,6 +62,36 @@ describe('site header', () => {
     expect(skip).toHaveAttribute('href', '#main')
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main')
   })
+
+  it('offers the animation control as the second keyboard stop, besides the one in the footer', async () => {
+    renderApp('/privacy')
+    await screen.findByRole('link', { name: 'Skip to content' })
+    const user = userEvent.setup()
+    await user.tab()
+    expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveFocus()
+    await user.tab()
+    const early = screen.getAllByRole('button', { name: 'Pause animations' })
+    expect(early).toHaveLength(2)
+    expect(early[0]).toHaveFocus()
+    await user.keyboard('{Enter}')
+    // Both controls follow the one setting; only the pressed one announces it.
+    expect(screen.getAllByRole('button', { name: 'Play animations' })).toHaveLength(2)
+    expect(screen.getAllByRole('status').filter((status) => status.textContent === 'Animations paused.')).toHaveLength(1)
+    await user.keyboard('{Enter}')
+  })
+
+  it('announces a change once, whichever control was used before', async () => {
+    renderApp('/privacy')
+    await screen.findByRole('link', { name: 'Skip to content' })
+    const user = userEvent.setup()
+    const [early, footer] = screen.getAllByRole('button', { name: 'Pause animations' })
+    if (!early || !footer) throw new Error('two controls expected')
+    await user.click(early)
+    await user.click(footer)
+    // One live region for the setting, so the second change is not read out by both controls.
+    const said = screen.getAllByRole('status').filter((status) => /^Animations (paused|playing)\.$/.test(status.textContent))
+    expect(said.map((status) => status.textContent)).toEqual(['Animations playing.'])
+  })
 })
 
 describe('pages', () => {

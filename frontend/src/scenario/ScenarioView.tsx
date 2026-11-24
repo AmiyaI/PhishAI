@@ -1,7 +1,9 @@
-import { GlobeSimpleIcon, LinkSimpleIcon, PhoneIncomingIcon } from '@phosphor-icons/react'
+import { DotsNineIcon, LinkSimpleIcon, MicrophoneSlashIcon, PhoneIcon, SpeakerHighIcon } from '@phosphor-icons/react'
+import { useState, type ReactNode } from 'react'
 import type { EmailContent, Organization, Scenario, VoiceContent, WebContent } from '../api/types.ts'
 import { BrandBadge, BrandBand, SenderAvatar } from './brand/Brand.tsx'
 import { brandPalette, simStyle } from './brand/palette.ts'
+import { BrowserAddressBar, BrowserTabStrip, Frame, MailToolbar, ScrollBody } from './frames.tsx'
 import { Highlighted } from './Highlighted.tsx'
 import { AUDIO_FAILED_MESSAGE } from './labels.ts'
 import { safeMediaUrl } from './media.ts'
@@ -16,6 +18,12 @@ type Props = {
   onAudioError?: (() => void) | undefined
   /** The recording failed to load: a plain message replaces the player, the transcript stays. */
   audioFailed?: boolean | undefined
+  /**
+   * Fit the frame to the room left on screen, so the answer buttons below it stay in view
+   * (the demo). Elsewhere (the hero's example, the signed in Train page) the frame is as
+   * tall as its message.
+   */
+  fit?: boolean | undefined
 }
 
 /*
@@ -31,62 +39,66 @@ type Props = {
  * legitimate scenarios about one company use the same layout and colours, so only their
  * content tells them apart.
  */
-const frame = 'overflow-hidden rounded-2xl border border-line bg-surface'
-
 /** Small print under the company's email or page: template text, the same for every scenario. */
 const SMALL_PRINT = 'Help center · Privacy · Terms'
 
-type EmailProps = { content: EmailContent; organization: Organization; evidence: readonly string[] }
+type EmailProps = { content: EmailContent; organization: Organization; evidence: readonly string[]; fit: boolean }
 
-function EmailView({ content, organization, evidence }: EmailProps) {
+function EmailView({ content, organization, evidence, fit }: EmailProps) {
   return (
-    <article aria-label={`Email: ${content.subject}`} className={frame} data-ui>
-      <header className="flex flex-col gap-4 bg-surface-2 px-4 py-4 sm:px-6">
-        <h3 className="title-1 break-words">
+    <Frame label={`Email: ${content.subject}`} fit={fit}>
+      <MailToolbar />
+      <header className="flex flex-col gap-3 bg-surface-2 px-4 py-3 sm:gap-2 sm:px-6 sm:py-2">
+        <h3 className="title-2 break-words">
           <Highlighted text={content.subject} evidence={evidence} />
         </h3>
         <div className="flex min-w-0 items-center gap-3">
           <SenderAvatar name={content.fromName} />
-          <p className="flex min-w-0 flex-col">
-            <span className="title-4 break-words">
-              <Highlighted text={content.fromName} evidence={evidence} />
-            </span>
-            <span data-address className="caption-2 wrap-anywhere text-ink-muted">
-              <Highlighted text={content.fromAddress} evidence={evidence} />
-            </span>
-          </p>
+          <div className="flex min-w-0 flex-1 flex-col">
+            {/* Only what the scenario carries: no recipient and no time, which it does not have. */}
+            <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+              <span className="title-4 break-words">
+                <Highlighted text={content.fromName} evidence={evidence} />
+              </span>
+              <span data-address className="caption-2 wrap-anywhere text-ink-muted">
+                <Highlighted text={content.fromAddress} evidence={evidence} />
+              </span>
+            </p>
+          </div>
         </div>
       </header>
-      <div className="sim bg-sim-canvas px-2 py-4 sm:px-6 sm:py-8" data-sim="email" data-page="light" style={simStyle(brandPalette(organization))}>
-        <div className="mx-auto flex max-w-xl flex-col gap-4">
-          <div className="overflow-hidden rounded-lg bg-sim-paper">
-            <BrandBand organization={organization} />
-            <div className="flex flex-col items-start gap-6 px-4 pb-8 pt-4 sm:px-8">
-              <p className="body-3 max-w-full whitespace-pre-line break-words">
-                <Highlighted text={content.body} evidence={evidence} />
-              </p>
-              {content.linkText !== undefined && (
-                <span className="sim-button max-w-full rounded-md px-6 py-3 text-center button-md break-words">
-                  <Highlighted text={content.linkText} evidence={evidence} />
-                </span>
-              )}
+      <ScrollBody label="Message">
+        <div className="sim bg-sim-canvas px-2 py-4 sm:px-6 sm:py-6" data-sim="email" data-page="light" style={simStyle(brandPalette(organization))}>
+          <div className="mx-auto flex max-w-xl flex-col gap-4">
+            <div className="overflow-hidden rounded-lg bg-sim-paper">
+              <BrandBand organization={organization} />
+              <div className="flex flex-col items-start gap-6 px-4 pb-8 pt-4 sm:px-8">
+                <p className="body-3 max-w-full whitespace-pre-line break-words">
+                  <Highlighted text={content.body} evidence={evidence} />
+                </p>
+                {content.linkText !== undefined && (
+                  <span className="sim-button max-w-full rounded-md px-6 py-3 text-center button-md break-words">
+                    <Highlighted text={content.linkText} evidence={evidence} />
+                  </span>
+                )}
+              </div>
             </div>
+            <p className="px-4 text-center caption-5 text-sim-muted">{SMALL_PRINT}</p>
           </div>
-          <p className="px-4 text-center caption-5 text-sim-muted">{SMALL_PRINT}</p>
         </div>
-      </div>
+      </ScrollBody>
       {content.linkUrl !== undefined && (
-        <p className="flex items-start gap-2 bg-surface-2 px-4 py-3 caption-2 text-ink-muted sm:px-6">
+        <p className="flex items-start gap-2 bg-surface-2 px-4 py-2 caption-2 text-ink-muted sm:px-6">
           <LinkSimpleIcon aria-hidden size={16} className="mt-0.5 shrink-0" />
-          <span className="flex min-w-0 flex-col">
-            <span>Link goes to</span>
+          <span className="flex min-w-0 flex-col sm:flex-row sm:gap-2">
+            <span className="shrink-0">Link goes to</span>
             <span data-address className="wrap-anywhere text-ink">
               <Highlighted text={content.linkUrl} evidence={evidence} />
             </span>
           </span>
         </p>
       )}
-    </article>
+    </Frame>
   )
 }
 
@@ -97,21 +109,51 @@ type VoiceProps = {
   audioUrl: string | undefined
   onAudioError: (() => void) | undefined
   audioFailed: boolean
+  fit: boolean
 }
 
-function VoiceView({ content, organization, evidence, audioUrl, onAudioError, audioFailed }: VoiceProps) {
+/** Elapsed time as m:ss. */
+function clock(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds))
+  return `${String(Math.floor(whole / 60))}:${String(whole % 60).padStart(2, '0')}`
+}
+
+/** A call screen's round control: a picture with its caption, nothing to press. */
+function CallControl({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="flex flex-col items-center gap-1">
+      <span className="grid size-10 place-items-center rounded-full bg-surface-3 text-ink-muted">{children}</span>
+      <span className="caption-5 text-ink-muted">{label}</span>
+    </span>
+  )
+}
+
+function VoiceView({ content, organization, evidence, audioUrl, onAudioError, audioFailed, fit }: VoiceProps) {
   const source = audioUrl ?? content.audioUrl
   const audio = safeMediaUrl(source)
+  /*
+   * The scenario carries no call state or duration, so the screen claims none: it says
+   * "Phone call", and shows elapsed time only while the recording plays, as the recording's
+   * own position, never a made up timer or countdown.
+   */
+  const [playing, setPlaying] = useState(false)
+  const [elapsed, setElapsed] = useState(0)
   return (
-    <article aria-label={`Incoming call from ${content.callerId}`} className={frame} data-ui>
+    <Frame label={`Phone call from ${content.callerId}`} fit={fit} className="sm:flex-row">
       {/*
-       * The phone's incoming call screen, with the company's picture as a caller ID app
-       * shows it: a spoofed number gets the same picture, which is the lesson of a call.
+       * The phone's call screen, with the company's picture as a caller ID app shows it: a
+       * spoofed number gets the same picture, which is the lesson of a call. Beside it, the
+       * recording and its transcript.
        */}
-      <header className="flex flex-col items-center gap-4 bg-surface-2 px-4 py-8 text-center sm:px-6">
+      <header className="flex shrink-0 flex-col items-center gap-3 bg-surface-2 px-4 py-4 text-center sm:w-72 sm:justify-center sm:px-6">
         <p className="flex items-center gap-2 caption-1 text-ink-muted">
-          <PhoneIncomingIcon aria-hidden size={16} weight="bold" className="text-accent-ink" />
-          Incoming call
+          <PhoneIcon aria-hidden size={16} weight="bold" className="text-accent-ink" />
+          Phone call
+          {playing && (
+            <span aria-hidden data-call-timer className="tabular-nums">
+              {clock(elapsed)}
+            </span>
+          )}
         </p>
         <BrandBadge organization={organization} kind="caller" label={organization.name} />
         <div className="flex min-w-0 max-w-full flex-col gap-1">
@@ -125,8 +167,19 @@ function VoiceView({ content, organization, evidence, audioUrl, onAudioError, au
             </span>
           </p>
         </div>
+        <div aria-hidden className="flex items-start gap-6" data-frame="call-controls">
+          <CallControl label="Mute">
+            <MicrophoneSlashIcon size={18} />
+          </CallControl>
+          <CallControl label="Keypad">
+            <DotsNineIcon size={18} weight="bold" />
+          </CallControl>
+          <CallControl label="Speaker">
+            <SpeakerHighIcon size={18} />
+          </CallControl>
+        </div>
       </header>
-      <div className="flex flex-col gap-6 px-4 py-6 sm:px-6">
+      <ScrollBody label="Recording and transcript" className="flex flex-col gap-4 px-4 py-4 sm:px-6">
         {audio && audioFailed ? (
           <p role="status" className="caption-2 text-ink-muted">
             {AUDIO_FAILED_MESSAGE}
@@ -139,7 +192,19 @@ function VoiceView({ content, organization, evidence, audioUrl, onAudioError, au
             preload="none"
             src={audio}
             onError={onAudioError}
-            className="w-full"
+            onPlaying={() => {
+              setPlaying(true)
+            }}
+            onPause={() => {
+              setPlaying(false)
+            }}
+            onEnded={() => {
+              setPlaying(false)
+            }}
+            onTimeUpdate={(event) => {
+              setElapsed(event.currentTarget.currentTime)
+            }}
+            className="w-full shrink-0"
             aria-label="Recording of the call"
           >
             Your browser cannot play this recording. The transcript below has every word.
@@ -153,39 +218,47 @@ function VoiceView({ content, organization, evidence, audioUrl, onAudioError, au
             <Highlighted text={content.transcript} evidence={evidence} />
           </blockquote>
         </figure>
-      </div>
-    </article>
+      </ScrollBody>
+    </Frame>
   )
 }
 
-type WebProps = { content: WebContent; organization: Organization; evidence: readonly string[] }
+type WebProps = { content: WebContent; organization: Organization; evidence: readonly string[]; fit: boolean }
 
-function WebView({ content, organization, evidence }: WebProps) {
+function WebView({ content, organization, evidence, fit }: WebProps) {
   const palette = brandPalette(organization)
   return (
-    <article aria-label={`Website: ${content.pageTitle}`} className={frame} data-ui>
-      {/* The browser: a tab with the site's icon and name, then the address bar. */}
-      <div className="flex flex-col gap-2 bg-surface-2 px-3 py-3">
-        <p className="flex max-w-full items-center gap-2 self-start rounded-lg bg-surface px-3 py-2 caption-1">
-          <BrandBadge organization={organization} kind="tab" />
-          <span className="sr-only">Tab: </span>
-          <span className="min-w-0 break-words">
-            <Highlighted text={content.brandName} evidence={evidence} />
-          </span>
-        </p>
-        <p className="flex min-w-0 items-center gap-2 rounded-full bg-surface-3 px-3 py-2 caption-2">
-          <GlobeSimpleIcon aria-hidden size={16} className="shrink-0 text-ink-muted" />
-          <span className="sr-only">Address: </span>
+    <Frame label={`Website: ${content.pageTitle}`} fit={fit}>
+      {/* The browser window: tab strip with the site's icon and its page title, as a real tab shows it, then the address bar. */}
+      <BrowserTabStrip
+        tab={
+          <>
+            <BrandBadge organization={organization} kind="tab" />
+            <span className="sr-only">Tab: </span>
+            <span className="min-w-0 truncate">
+              <Highlighted text={content.pageTitle} evidence={evidence} />
+            </span>
+          </>
+        }
+      />
+      <BrowserAddressBar
+        url={content.url}
+        address={
           <span data-address className="min-w-0 wrap-anywhere">
             <Highlighted text={content.url} evidence={evidence} />
           </span>
-        </p>
-      </div>
+        }
+      />
+      <ScrollBody label="Web page">
       <div className="sim bg-sim-canvas" data-sim="web" data-page={palette.page} style={simStyle(palette)}>
         <BrandBand organization={organization} surface={palette.page} />
         <div className="flex flex-col items-center gap-6 px-4 py-8 sm:py-12">
           <div className="flex w-full max-w-sm flex-col gap-6 rounded-xl border border-sim-line bg-sim-paper p-6 sm:p-8">
             <div className="flex flex-col gap-2">
+              {/* The company name the page itself shows, which a red flag may quote. */}
+              <p className="title-4 break-words text-sim-muted" data-brand-name>
+                <Highlighted text={content.brandName} evidence={evidence} />
+              </p>
               <h3 className="heading-6 break-words">
                 <Highlighted text={content.pageTitle} evidence={evidence} />
               </h3>
@@ -213,15 +286,16 @@ function WebView({ content, organization, evidence }: WebProps) {
           <p className="text-center caption-5 text-sim-muted">{SMALL_PRINT}</p>
         </div>
       </div>
-    </article>
+      </ScrollBody>
+    </Frame>
   )
 }
 
 /** Picks the view by the contract's discriminator, `type`. */
-export function ScenarioView({ scenario, evidence, audioUrl, onAudioError, audioFailed = false }: Props) {
+export function ScenarioView({ scenario, evidence, audioUrl, onAudioError, audioFailed = false, fit = false }: Props) {
   switch (scenario.type) {
     case 'email':
-      return <EmailView content={scenario.content} organization={scenario.organization} evidence={evidence} />
+      return <EmailView content={scenario.content} organization={scenario.organization} evidence={evidence} fit={fit} />
     case 'voice':
       return (
         <VoiceView
@@ -231,10 +305,11 @@ export function ScenarioView({ scenario, evidence, audioUrl, onAudioError, audio
           audioUrl={audioUrl}
           onAudioError={onAudioError}
           audioFailed={audioFailed}
+          fit={fit}
         />
       )
     case 'web':
-      return <WebView content={scenario.content} organization={scenario.organization} evidence={evidence} />
+      return <WebView content={scenario.content} organization={scenario.organization} evidence={evidence} fit={fit} />
     default:
       return unknownScenario(scenario)
   }

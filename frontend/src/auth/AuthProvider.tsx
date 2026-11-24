@@ -1,7 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { queryKeys } from '../api/queryKeys.ts'
+import { AuthError } from './errors.ts'
 import type { AuthService } from './service.ts'
+import { AMPLIFY_STORAGE_PREFIX } from './storedSession.ts'
 import { AuthContext, type AuthState } from './useAuth.ts'
 
 /** Reads the session. Fails closed: if it cannot be read, the visitor is treated as signed out. */
@@ -11,6 +13,8 @@ async function readSession(service: AuthService): Promise<AuthState> {
     return user ? { status: 'signed-in', user } : { status: 'signed-out', reason: 'none' }
   } catch (error) {
     console.error('Could not read the current session.', error)
+    // The code that reads sessions never arrived: say so, so the pages can offer a reload.
+    if (error instanceof AuthError && error.code === 'load-failed') return { status: 'load-failed' }
     return { status: 'signed-out', reason: 'none' }
   }
 }
@@ -19,8 +23,6 @@ function userIdOf(state: AuthState): string | null {
   return state.status === 'signed-in' ? state.user.userId : null
 }
 
-/** Amplify keeps its tokens in localStorage under this prefix, shared by every tab of the site. */
-const AMPLIFY_STORAGE_PREFIX = 'CognitoIdentityServiceProvider.'
 
 /**
  * Amplify writes a session as several keys, one after another, and other tabs

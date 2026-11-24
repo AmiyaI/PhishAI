@@ -91,6 +91,33 @@ test('the public site runs under the deployed policy', async ({ page }) => {
   expect(browserErrors).toEqual([])
 })
 
+test('the landing pictures, light and motion render under the deployed policy', async ({ page }) => {
+  // The hero art, the envelope and the prism load from the site; the grain is a data: image in
+  // the stylesheet; the travelling light is scripted through the Web Animations API.
+  await page.goto('/')
+  const hero = page.getByRole('region', { name: 'Spot phishing without learning it the hard way' })
+  for (const art of ['hero-fish', 'hero-conduits']) {
+    const image = hero.locator(`[data-art="${art}"] img:visible`).first()
+    await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBeGreaterThan(0)
+  }
+  const dark = (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark'
+  if (dark) await expect(hero.locator('.hero-grain')).toHaveCSS('background-image', /^url\("data:image\/png;base64,/)
+  // The light travelling the conduits is a Web Animation: transform and opacity only, no style markup.
+  await expect.poll(() => hero.locator('.hero-packet:visible').first().evaluate((element) => element.getAnimations().length)).toBeGreaterThan(0)
+  await page.getByRole('contentinfo').getByRole('button', { name: 'Pause animations' }).click()
+  await expect(hero).toHaveAttribute('data-motion', 'still')
+  await page.getByRole('region', { name: 'What PhishAI teaches' }).locator('.trace-panel').scrollIntoViewIfNeeded()
+  const prism = page.getByRole('region', { name: 'One message in. Its red flags out.' })
+  await prism.locator('.prism-panel').scrollIntoViewIfNeeded()
+  // The drawn prism and its measured rays: SVG with presentation attributes and class rules only.
+  await expect(prism.locator('svg.prism-glass')).toBeVisible()
+  await expect(prism.locator('.prism-ray')).toHaveCount(4)
+  await page.getByRole('region', { name: 'Ready to test your instincts?' }).scrollIntoViewIfNeeded()
+  await page.getByRole('button', { name: /^Switch to (light|dark) theme$/ }).click()
+  expect(await violations(page)).toEqual([])
+  expect(browserErrors).toEqual([])
+})
+
 test('company logos and brand colours render under the deployed policy', async ({ page }) => {
   // The shipped demo names real companies: their logos load as a script chunk from the
   // site, and their colours are set through the style property, not inline style markup.

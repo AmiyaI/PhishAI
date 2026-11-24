@@ -32,10 +32,20 @@ const GRADE_ERRORS: ErrorCopy = {
   fallback: 'Your answer was not graded. Try again.',
 }
 
+/** The channel's scenarios; the panel and the progress row above it share this one cached query. */
+function useChannelScenarios(channel: ScenarioType) {
+  const api = useApi()
+  return useQuery({
+    queryKey: queryKeys.demoScenarios(channel),
+    queryFn: () => api.listDemoScenarios(channel),
+    staleTime: Infinity,
+  })
+}
+
 function StepMeter({ progress, scenarios }: { progress: ChannelProgress; scenarios: readonly Scenario[] }) {
   const total = scenarios.length
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex min-w-48 flex-1 items-center gap-3">
       <p className="caption-1 shrink-0 text-ink-muted">
         Scenario {Math.min(progress.index + 1, total)} of {total}
       </p>
@@ -120,11 +130,7 @@ function ChannelPanel({
   onSwitch: (type: ScenarioType) => void
 }) {
   const api = useApi()
-  const scenarios = useQuery({
-    queryKey: queryKeys.demoScenarios(channel),
-    queryFn: () => api.listDemoScenarios(channel),
-    staleTime: Infinity,
-  })
+  const scenarios = useChannelScenarios(channel)
   const grade = useMutation({
     mutationFn: ({ scenario, verdict }: { scenario: Scenario; verdict: Verdict; round: number }) =>
       api.submitDemoAttempt(scenario.id, verdict),
@@ -180,10 +186,10 @@ function ChannelPanel({
   const pending = grade.isPending ? grade.variables.verdict : null
 
   return (
-    <div className="flex flex-col gap-4">
-      <StepMeter progress={progress} scenarios={list} />
+    <div className="flex flex-col gap-3">
       <div key={scenario.id} className="enter">
         <ScenarioView
+          fit
           scenario={scenario}
           evidence={result ? result.redFlags.map((flag) => flag.evidence) : []}
           audioFailed={failedAudio === scenario.id}
@@ -229,26 +235,33 @@ export function DemoSection() {
     if (state[type].finished) dispatch({ type: 'restart', channel: type })
   }
 
+  const scenarios = useChannelScenarios(channel)
+  const progress = state[channel]
+
   return (
-    <section id="demo" aria-labelledby={headingId} className="mx-auto w-full max-w-6xl px-4 py-24 sm:px-6">
-      <div className="grid gap-12 lg:grid-cols-12">
-        <Reveal className="flex flex-col gap-4 lg:sticky lg:top-24 lg:col-span-4 lg:self-start">
-          <h2 id={headingId} className="heading-4 sm:heading-3">
-            {demo.heading}
-          </h2>
-          <p className="body-3 text-ink-muted">{demo.subheading}</p>
-        </Reveal>
-        <Reveal className="flex min-w-0 flex-col gap-6 lg:col-span-8" delay={80}>
+    <section aria-labelledby={headingId} className="mx-auto w-full max-w-6xl px-4 pb-16 pt-24 sm:px-6">
+      {/* The hero's action lands here (/#demo), below the floating header: the heading and the whole unit in view. */}
+      <div id="demo" className="flex flex-col gap-6 lg:gap-4">
+      <Reveal className="flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between lg:gap-12">
+        <h2 id={headingId} className="heading-4 sm:heading-3 lg:shrink-0">
+          {demo.heading}
+        </h2>
+        <p className="body-3 max-w-xl text-ink-muted">{demo.subheading}</p>
+      </Reveal>
+      <Reveal className="flex min-w-0 flex-col gap-3" delay={80} data-demo-unit="">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <ChannelTabs idPrefix={idPrefix} selected={channel} onSelect={switchTo} />
-          <div
-            role="tabpanel"
-            id={panelId(idPrefix, channel)}
-            aria-labelledby={tabId(idPrefix, channel)}
-            className="min-w-0"
-          >
-            <ChannelPanel key={channel} channel={channel} progress={state[channel]} dispatch={dispatch} onSwitch={switchTo} />
-          </div>
-        </Reveal>
+          {scenarios.data && !progress.finished && <StepMeter progress={progress} scenarios={scenarios.data} />}
+        </div>
+        <div
+          role="tabpanel"
+          id={panelId(idPrefix, channel)}
+          aria-labelledby={tabId(idPrefix, channel)}
+          className="min-w-0"
+        >
+          <ChannelPanel key={channel} channel={channel} progress={progress} dispatch={dispatch} onSwitch={switchTo} />
+        </div>
+      </Reveal>
       </div>
     </section>
   )

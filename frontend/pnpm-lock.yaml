@@ -264,6 +264,9 @@ importers:
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
+      lightningcss:
+        specifier: 1.33.0
+        version: 1.33.0
       msw:
         specifier: ^3.0.7
         version: 3.0.7(@types/node@24.19.2)(supports-color@10.2.2)(typescript@6.0.3)(vite@8.3.8(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))

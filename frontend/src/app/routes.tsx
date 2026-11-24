@@ -3,7 +3,6 @@ import { ConfirmPage } from '../features/auth/ConfirmPage.tsx'
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage.tsx'
 import { SignInPage } from '../features/auth/SignInPage.tsx'
 import { SignUpPage } from '../features/auth/SignUpPage.tsx'
-import { LandingPage } from '../features/landing/LandingPage.tsx'
 import { privacy, terms } from '../features/legal/content.ts'
 import { LegalPage } from '../features/legal/LegalPage.tsx'
 import { NotFoundPage } from '../features/notfound/NotFoundPage.tsx'
@@ -24,11 +23,16 @@ export const routes: RouteObject[] = [
   {
     element: <SiteLayout />,
     errorElement: <RouteError standalone />,
+    // While the landing chunk arrives on a first visit (it is preloaded with the bundle): an empty
+    // page of the site's own colour, no spinner that would flash before the hero.
+    hydrateFallbackElement: <div aria-busy="true" className="min-h-svh" />,
     children: [
       {
         errorElement: <RouteError />,
         children: [
-          { index: true, element: <LandingPage /> },
+          // The landing page is its own chunk, so no other route downloads it; on the landing
+          // route the shell's preload script fetches it alongside the app's bundle (vite.config.ts).
+          { index: true, lazy: async () => ({ Component: (await import('../features/landing/LandingPage.tsx')).LandingPage }) },
           { path: 'sign-in', element: <SignInPage /> },
           { path: 'sign-up', element: <SignUpPage /> },
           { path: 'confirm', element: <ConfirmPage /> },
