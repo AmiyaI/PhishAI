@@ -2,6 +2,7 @@
 // SCREENSHOTS=1, so the regular suite never rewrites the committed images.
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Scenario } from '../src/api/types.ts'
+import { stakes } from '../src/features/landing/stakes.ts'
 import { served } from '../src/test/served.ts'
 import { BRAND_CASES } from './brands.ts'
 import { E2E_API_URL } from './env.ts'
@@ -110,7 +111,7 @@ test('landing moments', async ({ page }, testInfo) => {
   await page.goto('/')
   await revealAll(page)
   for (const [region, name] of [
-    ["Scams aren't rare. For most people, they arrive every week.", 'why-it-matters'],
+    [stakes.heading, 'why-it-matters'],
     ['Training that shows its work', 'benefits'],
     ['How it works', 'how-it-works'],
     ['What PhishAI teaches', 'trace'],
