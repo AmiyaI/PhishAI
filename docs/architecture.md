@@ -291,9 +291,10 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   learner's targets weighs eight times as much (the nearest such premise
   joins the window if none is in it), and so does a genuine entry of the same
   family, so targeting a weakness does not make the kind of story give the
-  answer away. For phishing, a company whose sector can teach a target is
-  drawn three times as often, and a lookalike target makes the brand
-  templates three times as likely. Every channel's targets are only the
+  answer away. A company whose sector can teach a target is drawn three
+  times as often, for both answers alike, so the company says nothing about
+  the answer either, and a lookalike target makes the brand templates three
+  times as likely. Every channel's targets are only the
   categories its premises and attacker domains can show. The tests measure
   the result over every sector, channel and difficulty and every target set
   a plan can have (none, one, or any pair the channel trains: 17,355 cells):
@@ -331,28 +332,47 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   most of the rest. When `lookalike_domain` is one of the learner's targets
   the brand templates weigh three times as much (about two plans in five),
   so the lesson they need comes up more often inside the same realistic mix.
-- **A constructed domain is never knowingly a real third party's.** Short
-  dictionary pairs are often registered (a sample of 200 two-word domains
-  such as login-help.com had 16 registered), so a brand-free domain takes
-  three distinct lure words and a two or three digit number
-  (account-notice-verify42.com), the shape of real throwaway phishing
-  domains, from a space of hundreds of millions of names; reserved test
-  endings would look nothing like real attacks. The six hosting services
-  are coined names. `backend/scripts/check_attacker_domains.py` looks up a
-  seeded sample of every technique's output for every company and channel,
-  the hosting services and the demo pool's hosts in public DNS (free `dig`
-  queries, no paid service), and fails on a registered or unclear answer;
-  `--write` adds registered ones to
+- **Attacker domains look real, and registration is checked, not ruled out.**
+  The owner chose realistic constructed domains over reserved test endings
+  (.test, .example), which would look nothing like real attacks and teach
+  nothing about them. A realistic name can belong to someone, so the
+  constructor keeps the space small and checkable. Short dictionary pairs are
+  often registered (16 of 200 two-word samples such as login-help.com were),
+  so a brand-free domain takes three distinct lure words and a two or three
+  digit number (account-notice-verify42.com). Every registrable domain the
+  constructor can produce comes from a finite set drawn once from a fixed
+  seed: 2,000 brand-free names, 12 combo and up to 6 homoglyph names per
+  company, and six coined hosting services (2,936 names), under seven
+  endings (com, net, online, site, help, xyz, app) whose registries answer
+  RDAP for every name the check asks about. Dropped: `.co` (no RDAP),
+  `.top` (its RDAP refuses after a few lookups) and `.info`, `.support` and
+  `.live` (their registry's RDAP allows too few lookups a day). A test pins
+  a fingerprint of that set, so any change to it shows up in review and
+  needs a new check.
+  `backend/scripts/check_attacker_domains.py` looks up every one of them,
+  and the demo pool's hosts, before each release: in RDAP, the registries'
+  registration data (a 200 is registered, a 404 is not), or for an ending
+  without RDAP (only a hand written demo host can have one) in DNS at the
+  ending's own servers, where NXDOMAIN is weaker evidence because a
+  registered domain without name servers answers the same. Anything unclear
+  fails the run. Requests are spaced per server and made once per name.
+  `--write` adds registered names to
   `backend/src/phishai/data/registered_attacker_domains.txt`, which
   construction redraws around and `check_attacker_host` (the demo pool's
-  rule too) refuses. Run it before each release. The last run (9,892
-  distinct registrable domains: 7,280 brand-free, 1,580 combo, 1,019
-  homoglyph, the 6 hosting services and the 7 demo domains) found none
-  registered. Residual risk: the check samples rather than enumerates the
-  space, someone can register a name after the check, and a registered
-  domain without name servers answers like an unregistered one, so a
-  collision stays possible, only very unlikely; the list keeps one from
-  recurring once found.
+  rule too) refuses. The last check (2026-11-24, by RDAP; one server's
+  quota ran out mid-run, so its 825 names were looked up again shortly
+  after) found none of the 2,943 names (2,936 and the 7 demo domains)
+  registered and none unclear, so the list is empty.
+  What this does not do: it is a snapshot. Anyone can register one of these
+  names after the check, including someone who reads this public repository
+  to find them, and the next run only finds it then. So a scenario can, now
+  or later, show a name that belongs to a real third party, the same risk
+  class as the brand-carrying lookalikes (paypal-secure-login.com) the
+  generator already builds. The harm is limited by what the product does:
+  scenario links are never clickable and forms are inert, the product never
+  sends mail or contacts anyone, and a scenario only ever presents the name
+  as an example of an attacker's address in a training exercise. The owner
+  accepted this residual risk in favour of realism; there is no guarantee.
   A phishing scenario must name exactly the planned hosts and no others, so
   it can never present one of the company's unlisted official domains (a
   company owns hundreds) as the attacker's, without the list having to be

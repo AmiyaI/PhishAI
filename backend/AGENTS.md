@@ -58,9 +58,11 @@ Put each test where its layer is tested. No test reaches AWS.
   `src/phishai/domain/lookalikes.py`: hyphenated words, with or without the
   brand, never a one character typo, the brand under another ending or a free
   mailbox, and never a short dictionary pair: a brand-free domain has three
-  words and a number. Before each release run
-  `uv run python scripts/check_attacker_domains.py` (free DNS lookups) and
-  list any registered domain it finds with `--write`.
+  words and a number, drawn from a fixed, finite set under endings with
+  RDAP. Before each release, and after any change to that set (a test pins
+  its fingerprint), run `uv run python scripts/check_attacker_domains.py`
+  (free RDAP lookups of every name) and list any registered domain it finds
+  with `--write`. A clean run is a snapshot, not a guarantee.
 - What a scenario is about comes from the pretext library,
   `src/phishai/domain/pretext_library.py`. Every entry names the public source
   of its pattern (`basis`) and is a premise, never instructions for a fraud.

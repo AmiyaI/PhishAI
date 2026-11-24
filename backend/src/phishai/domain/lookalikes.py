@@ -19,14 +19,18 @@ add a hyphen and a word:
   service anyone can publish on
 - IP address: a documentation address (RFC 5737) for links
 
-A constructed domain must never be a real third party's. The brand-free ones are the
-majority of draws, and a short dictionary pair (login-help.com) is very often registered,
-so they take three distinct words and a two or three digit number, the shape of real
-throwaway phishing domains, from a space of hundreds of millions of names: an existing
-registration is very unlikely, though never impossible. scripts/check_attacker_domains.py
-looks up a large seeded sample of every technique's output, the hosting services and the
-demo pool's hosts in public DNS before each release, and any registered one goes into
-data/registered_attacker_domains.txt, which construction and check_attacker_host refuse.
+A constructed domain should not be a real third party's. Every registrable domain the
+constructor can produce comes from a finite set, small enough to look up in full: a pool of
+BRAND_FREE_POOL_SIZE brand-free names (three distinct lure words and a two or three digit
+number, the shape of real throwaway phishing domains, never a short dictionary pair such as
+login-help.com, which is very often registered), for each company COMBO_POOL_SIZE combo and
+up to HOMOGLYPH_POOL_SIZE homoglyph names, and the six hosting services. Each pool is drawn
+once from a fixed seed (`attacker_registrables` lists them all) and only under endings
+whose registry answers RDAP, so every name can be checked against registration data.
+scripts/check_attacker_domains.py looks every one of them up, with the demo pool's hosts,
+before each release, and any registered one goes into data/registered_attacker_domains.txt,
+which construction and check_attacker_host refuse. That is a check at one moment, not a
+guarantee: anyone can register a name afterwards (docs/architecture.md, residual risk).
 
 The techniques are drawn with weights that follow the research rather than the textbook:
 only about one phishing domain in eleven contains the brand it imitates (Interisle,
@@ -55,7 +59,7 @@ company's regional site, not verified, and never as a lookalike.
 """
 
 import ipaddress
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache, lru_cache
@@ -122,15 +126,29 @@ LURE_WORDS: tuple[str, ...] = (
     "notice", "protect", "claim", "safety", "refund", "online", "auth", "check", "desk",
     "team", "resolve", "confirm", "status", "pay",
 )  # fmt: skip
+# Endings an attacker domain is built under: common in phishing, and each registry answers
+# RDAP (IANA's bootstrap file) for every name the check asks about, so it reads registration
+# data rather than only DNS; it fails if one of them loses its RDAP service. Not used: .co,
+# which has no RDAP; .top, whose RDAP refuses after a few lookups; and .info, .support and
+# .live, whose registry's RDAP allows too few lookups a day for a full check.
 ATTACKER_TLDS: tuple[str, ...] = (
-    "com", "net", "info", "co", "online", "support", "help", "xyz", "top", "site", "live",
-    "app",
+    "com", "net", "online", "site", "help", "xyz", "app",
 )  # fmt: skip
 # A brand-free attacker domain: this many distinct lure words, the last followed by a
 # number of NUMBER_DIGITS digits (account-notice-verify42.com).
 BRAND_FREE_WORDS = 3
 NUMBER_DIGITS = (2, 3)
 _NUMBERS = tuple(str(n) for n in range(10, 1000))
+# The finite sets construction draws from (module docstring). About nine plans in ten use a
+# brand-free domain, so its pool is large enough that repeats stay uncommon, and small
+# enough that a full check stays within the registries' daily RDAP quotas; the
+# brand-carrying names are a fifth of plans spread over 52 companies, so a dozen each is
+# plenty. Changing a size, the seed, the words or the endings changes the names: run the
+# check again (tests/unit/test_lookalikes.py pins a fingerprint of the set to catch that).
+BRAND_FREE_POOL_SIZE = 2000
+COMBO_POOL_SIZE = 12
+HOMOGLYPH_POOL_SIZE = 6
+_POOL_SEED = "phishai-attacker-domains-1"
 # Fictional free website-hosting services: a registrable domain the attacker publishes a
 # site under, so the address is the hosting service's, not the company's. Coined names, not
 # dictionary pairs, and unregistered when last checked (scripts/check_attacker_domains.py).
@@ -341,13 +359,85 @@ def draw_technique(channel: ScenarioType, rng: Random, *, favour_brand: bool = F
     return rng.choices(tuple(weights), weights=tuple(weights.values()))[0]
 
 
+def _pool_rng(name: str) -> Random:
+    # A string seed is hashed with SHA-512, so the pools are the same in every process.
+    return Random(f"{_POOL_SEED}:{name}")  # noqa: S311 (a fixed, reproducible set)
+
+
+def _distinct(make: Callable[[], str], size: int) -> tuple[str, ...]:
+    names: dict[str, None] = {}
+    while len(names) < size:
+        names[make()] = None
+    return tuple(names)
+
+
+def _two_words(rng: Random) -> tuple[str, str]:
+    # Two choices rather than rng.sample, which never ends with an RNG that always returns
+    # the same number (as test doubles do).
+    word = rng.choice(LURE_WORDS)
+    return word, rng.choice([w for w in LURE_WORDS if w != word])
+
+
+@cache
+def brand_free_pool() -> tuple[str, ...]:
+    """Every brand-free registrable domain construction can use (module docstring)."""
+    rng = _pool_rng("brand-free")
+
+    def make() -> str:
+        words: list[str] = []
+        for _ in range(BRAND_FREE_WORDS):
+            words.append(rng.choice([w for w in LURE_WORDS if w not in words]))
+        return f"{'-'.join(words)}{rng.choice(_NUMBERS)}.{rng.choice(ATTACKER_TLDS)}"
+
+    return _distinct(make, BRAND_FREE_POOL_SIZE)
+
+
+@cache
+def combo_pool(org: Organization) -> tuple[str, ...]:
+    """The brand joined to two lure words: every combo domain construction can use for it."""
+    rng = _pool_rng(f"combo:{org.id}")
+
+    def make() -> str:
+        word, other = _two_words(rng)
+        return f"{org.brand_token}-{word}-{other}.{rng.choice(ATTACKER_TLDS)}"
+
+    return _distinct(make, COMBO_POOL_SIZE)
+
+
+@cache
+def homoglyph_pool(org: Organization) -> tuple[str, ...]:
+    """Combo domains with one brand letter in Cyrillic, written in Unicode: every homoglyph
+    domain construction can use for it. Empty when no brand letter has a lookalike."""
+    rng = _pool_rng(f"homoglyph:{org.id}")
+    token = org.brand_token
+    if not any(ch in HOMOGLYPHS for ch in token):
+        return ()
+
+    def make() -> str:
+        swapped = _homoglyph(token, rng)
+        if swapped is None:  # pragma: no cover (the token has a letter to swap)
+            raise AssertionError(token)
+        word, other = _two_words(rng)
+        return f"{swapped[0]}-{word}-{other}.{rng.choice(ATTACKER_TLDS)}"
+
+    return _distinct(make, HOMOGLYPH_POOL_SIZE)
+
+
+def attacker_registrables() -> dict[str, str]:
+    """Every registrable domain construction can produce, as a browser resolves it (ASCII),
+    with the set it comes from: what the release check looks up."""
+    found = dict.fromkeys(brand_free_pool(), "brand-free")
+    for org in ORGANIZATIONS:
+        found.update(dict.fromkeys(combo_pool(org), "combo"))
+        found.update(dict.fromkeys((_host(h) for h in homoglyph_pool(org)), "homoglyph"))
+    found.update(dict.fromkeys(HOSTING_PLATFORMS, "hosting service"))
+    return found
+
+
 def brand_free_domain(rng: Random) -> str:
-    """A registrable domain with no brand in it: three distinct lure words and a short
-    number under an attacker TLD, such as account-notice-verify42.com (module docstring)."""
-    words: list[str] = []
-    for _ in range(BRAND_FREE_WORDS):
-        words.append(rng.choice([w for w in LURE_WORDS if w not in words]))
-    return f"{'-'.join(words)}{rng.choice(_NUMBERS)}.{rng.choice(ATTACKER_TLDS)}"
+    """A registrable domain with no brand in it, from the brand-free pool, such as
+    account-notice-verify42.com (module docstring)."""
+    return rng.choice(brand_free_pool())
 
 
 def _registrables(lookalike: Lookalike) -> set[str]:
@@ -376,16 +466,12 @@ def draw_lookalike(
 def _construct(  # noqa: PLR0911 (one return per template)
     org: Organization, channel: ScenarioType, rng: Random, technique: Technique
 ) -> Lookalike:
-    # Two choices rather than rng.sample, which never ends with an RNG that always returns
-    # the same number (as test doubles do).
-    word = rng.choice(LURE_WORDS)
-    other = rng.choice([w for w in LURE_WORDS if w != word])
-    tld = rng.choice(ATTACKER_TLDS)
+    word, other = _two_words(rng)
     token = org.brand_token
-    combo = f"{token}-{word}-{other}.{tld}"
+    combo = rng.choice(combo_pool(org))
     unrelated = brand_free_domain(rng)
-    swapped = _homoglyph(token, rng) if technique is _T.HOMOGLYPH else None
-    if technique is _T.HOMOGLYPH and swapped is None:
+    spoofed = homoglyph_pool(org)
+    if technique is _T.HOMOGLYPH and not spoofed:
         technique = _T.COMBO
     if technique not in TECHNIQUE_WEIGHTS[channel]:
         raise ValueError(f"{technique} is not used for {channel}")
@@ -435,15 +521,14 @@ def _construct(  # noqa: PLR0911 (one return per template)
                 f"the bare IP address {address} for every link instead of a domain, and "
                 f"{unrelated}, a domain unrelated to {org.name}, for mail",
             )
-        case _T.HOMOGLYPH if swapped is not None:
-            spoofed, letter = swapped
-            host = f"{spoofed}-{word}-{other}.{tld}"
+        case _T.HOMOGLYPH:
+            host = rng.choice(spoofed)
             return Lookalike(
                 technique,
                 host,
                 host,
-                f"{host}: {token}-{word}-{other}.{tld} with the Latin '{letter}' replaced by "
-                f"a Cyrillic letter that looks the same (a browser shows it as {_host(host)})",
+                f"{host}: {_skeleton(host)} with one Latin letter replaced by a Cyrillic "
+                f"letter that looks the same (a browser shows it as {_host(host)})",
             )
         case _:
             return Lookalike(_T.COMBO, combo, combo, f"{combo}: the brand joined to added words")

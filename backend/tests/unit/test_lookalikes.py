@@ -1,5 +1,6 @@
 """The attacker's hosts are built by code, and can never be the company's own domain."""
 
+import hashlib
 import ipaddress
 import re
 from random import Random
@@ -10,19 +11,27 @@ from phishai.domain import lookalikes
 from phishai.domain.analyzer.urls import parse_url, registrable_domain
 from phishai.domain.lookalikes import (
     ATTACKER_TLDS,
+    BRAND_FREE_POOL_SIZE,
     BRAND_FREE_WORDS,
     CHANNEL_TECHNIQUES,
+    COMBO_POOL_SIZE,
     DOCUMENTATION_IPV4,
+    HOMOGLYPH_POOL_SIZE,
     HOMOGLYPHS,
     HOSTING_PLATFORMS,
     LURE_WORDS,
     NUMBER_DIGITS,
     TECHNIQUE_WEIGHTS,
+    Imitation,
     Lookalike,
     Technique,
-    brand_free_domain,
+    attacker_registrables,
+    brand_free_pool,
     check_attacker_host,
+    combo_pool,
     draw_lookalike,
+    homoglyph_pool,
+    imitation,
     registered_domains,
     technique_weights,
 )
@@ -195,11 +204,64 @@ def _assert_brand_free_shape(registrable: str) -> None:
 
 
 def test_brand_free_domains_have_three_words_and_a_number() -> None:
-    rng = Random(7)
-    drawn = [brand_free_domain(rng) for _ in range(2000)]
-    for registrable in drawn:
+    pool = brand_free_pool()
+    assert len(pool) == len(set(pool)) == BRAND_FREE_POOL_SIZE
+    for registrable in pool:
         _assert_brand_free_shape(registrable)
-    assert len(set(drawn)) >= 1990  # hundreds of millions of names: repeats are rare
+    # The pool spreads over every word and ending, not a corner of the space.
+    assert {r.rsplit(".", 1)[1] for r in pool} == set(ATTACKER_TLDS)
+    assert {w for r in pool for w in re.split(r"[-\d.]", r)} >= set(LURE_WORDS)
+
+
+def test_brand_names_come_from_each_companys_small_pools() -> None:
+    for org in ORGANIZATIONS:
+        combos, glyphs = combo_pool(org), homoglyph_pool(org)
+        assert len(combos) == len(set(combos)) == COMBO_POOL_SIZE, org.id
+        assert len(set(glyphs)) == len(glyphs) <= HOMOGLYPH_POOL_SIZE, org.id
+        assert bool(glyphs) == any(ch in HOMOGLYPHS for ch in org.brand_token), org.id
+        for name in combos:
+            assert imitation(name) == (org, Imitation.COMBO), name
+            assert name.rsplit(".", 1)[1] in ATTACKER_TLDS, name
+        for name in glyphs:
+            host = parse_url(name).host
+            assert host is not None
+            assert host.startswith("xn--"), name
+            plain = name.translate({ord(c): latin for latin, c in HOMOGLYPHS.items()})
+            assert plain != name, name
+            assert plain.split(".")[0].startswith(f"{org.brand_token}-"), name
+            found = imitation(host, name)
+            assert found is not None, name
+            assert found[1].is_lookalike, name
+
+
+def test_every_registrable_a_plan_uses_is_in_the_checked_set() -> None:
+    """The release check looks up attacker_registrables(); construction never leaves it."""
+    checked = attacker_registrables()
+    rng = Random(11)
+    for org in ORGANIZATIONS:
+        for channel, techniques in CHANNEL_TECHNIQUES.items():
+            for technique in techniques:
+                for _ in range(6):
+                    built = draw_lookalike(org, channel, rng, technique=technique)
+                    for host in built.hosts:
+                        registrable = registrable_domain(host)
+                        assert registrable is None or registrable in checked, host
+
+
+# The set the release check last looked up (scripts/check_attacker_domains.py). A change to
+# the words, endings, pool sizes, seed or companies changes it: run the check again, list
+# what it finds, and only then update this fingerprint and the count.
+CHECKED_SET_SIZE = 2936
+CHECKED_SET_SHA256 = "3ecf630ad2d5285d4913c340015f5ce952288b9802efa6c1ef6a403b53e237df"
+
+
+def test_the_constructible_set_is_the_one_last_checked() -> None:
+    names = sorted(attacker_registrables())
+    digest = hashlib.sha256("\n".join(names).encode()).hexdigest()
+    assert (len(names), digest) == (CHECKED_SET_SIZE, CHECKED_SET_SHA256), (
+        "the attacker domain set changed: run scripts/check_attacker_domains.py, then update "
+        "CHECKED_SET_SIZE and CHECKED_SET_SHA256"
+    )
 
 
 @pytest.mark.parametrize("channel", list(ScenarioType))

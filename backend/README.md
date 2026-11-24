@@ -44,7 +44,7 @@ Requires [uv](https://docs.astral.sh/uv/) 0.13.9 or newer. uv installs Python
 | Type check (mypy strict) | `uv run mypy` |
 | Tests with coverage (fails under 90 percent) | `uv run pytest` |
 | Build the Lambda zip | `./scripts/build_lambda.sh` |
-| Check constructed attacker domains in public DNS, before each release (free; needs `dig`) | `uv run python scripts/check_attacker_domains.py` |
+| Look up every constructable attacker domain in RDAP registration data, before each release (free; needs `dig` only for an ending without RDAP) | `uv run python scripts/check_attacker_domains.py` |
 
 Full check suite, as CI should run it:
 
