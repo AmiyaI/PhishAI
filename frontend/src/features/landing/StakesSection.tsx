@@ -142,7 +142,7 @@ export function StakesSection() {
               ))}
             </div>
           </div>
-          <ul className="mt-8 grid gap-8 lg:mt-12 lg:grid-cols-3 lg:gap-12">
+          <ul className="mt-8 grid gap-8 md:grid-cols-3 lg:mt-12 lg:gap-12">
             {stakes.ai.stats.map((stat, index) => (
               <Reveal as="li" key={stat.id} delay={index * 80} className="flex flex-col gap-3">
                 <Figure stat={stat} size="ai" />
