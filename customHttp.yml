@@ -18,6 +18,18 @@
 # The pattern '**/*' is the documented form for every path.
 #   style-src    'self' is enough: fonts are bundled, nothing loads from a CDN.
 # There is no inline script anywhere: the theme bootstrap is /theme-init.js.
+#
+# One hosting app serves every environment (infra/environments.json), each
+# from its own branch, and Amplify reads this file from the commit it builds.
+# The committed values are production's. The build's second command,
+# infra/hosting/render-custom-http.sh, rewrites three lines from the branch's
+# build environment (infra/hosting.tf) before anything is built: connect-src
+# (VITE_API_URL and Cognito in VITE_AWS_REGION), media-src (S3 in
+# VITE_AWS_REGION) and X-Robots-Tag (PHISHAI_ROBOTS_TAG: all for prod,
+# noindex for a preview). With production's values it leaves this file
+# byte for byte unchanged (.github/scripts/test_custom_http.py). Keep those
+# three lines in their current one line form; the renderer refuses a file
+# where any of them is missing or repeated.
 applications:
   - appRoot: frontend
     customHeaders:
@@ -49,3 +61,4 @@ applications:
             value: DENY
           - key: Cross-Origin-Opener-Policy
             value: same-origin
+          - { key: X-Robots-Tag, value: 'all' }

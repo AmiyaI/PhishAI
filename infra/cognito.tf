@@ -1,5 +1,5 @@
 resource "aws_cognito_user_pool" "main" {
-  name                     = local.name
+  name                     = local.names.user_pool
   user_pool_tier           = "LITE"
   username_attributes      = ["email"]
   auto_verified_attributes = ["email"]
@@ -54,7 +54,7 @@ resource "aws_cognito_user_pool" "main" {
 
 # Public client for the single page app: no secret, SRP sign in only.
 resource "aws_cognito_user_pool_client" "web" {
-  name         = "${local.name}-web"
+  name         = local.names.user_pool_client
   user_pool_id = aws_cognito_user_pool.main.id
 
   generate_secret               = false
