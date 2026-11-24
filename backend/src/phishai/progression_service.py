@@ -24,6 +24,7 @@ from random import Random
 from phishai.backoff import full_jitter
 from phishai.domain.errors import (
     ContentBlockedError,
+    CountedNotSavedError,
     QuotaExceededError,
     ScenarioNotFoundError,
     ServiceBusyError,
@@ -115,7 +116,8 @@ class StockOutcome(StrEnum):
     STOCKED = "stocked"  # every cell is at its target or used up: nothing generated
     QUOTA = "quota"  # the day's pool quota is used up: nothing generated
     BUSY = "busy"  # the pool stayed contended: nothing generated, the next run retries
-    FAILED = "failed"  # the model's output was unusable or blocked: counted, not retried
+    FAILED = "failed"  # the model's output was unusable or blocked, or could not be saved:
+    # counted, not retried
 
 
 @dataclass(frozen=True, slots=True)
@@ -372,7 +374,13 @@ class ProgressionService:
             self._release(token)
             raise
         item = pool_item(scenario, reservation.template_id, PRACTICE)
-        outcome = self._store.add_pool_item(PRACTICE, scenario, item, token)
+        try:
+            outcome = self._store.add_pool_item(PRACTICE, scenario, item, token)
+        except ServiceBusyError as error:
+            # Paid and counted, but neither published nor parked: say so, and free the
+            # template now rather than when the reservation lapses.
+            self._release(token)
+            raise CountedNotSavedError from error
         if outcome is not PoolAddOutcome.ADDED:
             # Counts only: no scenario text, no learner.
             logger.warning("pool item not indexed", extra={"pool_outcome": outcome})
@@ -415,7 +423,9 @@ class ProgressionService:
             )
 
         fill = self._fill(choose, lambda: self._quota.consume(user_id, QuotaKind.POOL))
-        pool = [*fill.pool, fill.item] if fill.outcome is PoolAddOutcome.ADDED else fill.pool
+        # A parked item is part of the pool as read, as an indexed one is.
+        kept = fill.outcome is not PoolAddOutcome.DUPLICATE
+        pool = [*fill.pool, fill.item] if kept else fill.pool
         return PoolFillView(items_needed=items_needed(pool, seen.ids, seen.templates))
 
     def stock_pool(self, charge: Callable[[], None] | None = None) -> StockResult:
@@ -447,6 +457,9 @@ class ProgressionService:
             return StockResult(StockOutcome.STOCKED, adopted)
         except QuotaExceededError:
             return StockResult(StockOutcome.QUOTA, adopted)
+        except CountedNotSavedError:
+            logger.warning("pool stock run could not save its item")
+            return StockResult(StockOutcome.FAILED, adopted)
         except ServiceBusyError:
             return StockResult(StockOutcome.BUSY, adopted)
         except (UpstreamError, ContentBlockedError) as error:

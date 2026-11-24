@@ -472,6 +472,7 @@ def test_persistent_contention_is_a_503_that_saved_nothing(
     response = seeded.call(operation, **kwargs)
     assert response.status == 503
     assert response.body["code"] == "service_unavailable"
+    assert "Nothing was saved or counted" in response.body["detail"]
 
 
 def test_contention_on_answers_and_reviews_is_a_503(
@@ -500,6 +501,9 @@ def test_a_busy_pool_write_is_a_503(api: Api, monkeypatch: pytest.MonkeyPatch) -
     api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
     response = api.call("addPracticePoolItem")
     assert response.status == 503
+    # The model was paid and the fill counted: the problem must not say otherwise.
+    assert "Nothing was saved or counted" not in response.body["detail"]
+    assert "counted toward today's limit" in response.body["detail"]
 
 
 def test_an_analysis_still_answers_when_its_award_cannot_be_recorded(

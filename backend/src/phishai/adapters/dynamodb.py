@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
+from uuid import UUID, uuid5
 
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 from botocore.exceptions import ClientError
@@ -117,6 +118,8 @@ def pool_template_sort_key(template_id: str) -> str:
 
 
 POOL_PARKED_SK = "PARKED"
+# Namespace of the idempotency tokens of parking transactions (any fixed UUID).
+_PARK_TOKENS = UUID("4f1d1c52-6b1e-4f7a-9a52-0c9e8d6a1b37")
 _RESERVATIONS = TypeAdapter(list[Reservation])
 
 
@@ -499,6 +502,10 @@ class DynamoRepository:
         for page in range(-(-index.count // POOL_PAGE)):
             values = self._get(pool_pk(use), pool_page_sort_key(page)) or {}
             items += [PoolItem.model_validate(d) for d in values.get("items", [])]
+        # Read after the index: an item adopted in between is in the pages or still listed
+        # here, and a reservation planned from this read fails on the revision it moved.
+        indexed = {i.id for i in items}
+        items += [p for p in self._parked(use) if p.id not in indexed]
         return PoolSnapshot(
             items=tuple(items), reserved=index.reserved, revision=index.revision, count=index.count
         )
@@ -608,8 +615,7 @@ class DynamoRepository:
         outcome = self._publish(use, item, put, token)
         if outcome is not None:
             return outcome
-        self._park(use, stored, item.id)
-        return PoolAddOutcome.PARKED
+        return self._park(use, put, item)
 
     def _publish(
         self,
@@ -621,7 +627,7 @@ class DynamoRepository:
         """The publishing transaction, retried on contention; None when contention
         outlasted the retries (nothing was written)."""
         template = _key(pool_pk(use), pool_template_sort_key(item.template_id)) | _serialize(
-            {"itemId": item.id}
+            {"itemId": item.id, "indexed": True}
         )
         for attempt in range(POOL_WRITE_RETRIES):
             if attempt:
@@ -635,7 +641,11 @@ class DynamoRepository:
                     "Put": {
                         "TableName": self._table,
                         "Item": template,
-                        "ConditionExpression": "attribute_not_exists(pk)",
+                        # Unclaimed, or claimed by this very item while it was parked.
+                        "ConditionExpression": "attribute_not_exists(pk)"
+                        " OR (#item = :item AND attribute_not_exists(#indexed))",
+                        "ExpressionAttributeNames": {"#item": "itemId", "#indexed": "indexed"},
+                        "ExpressionAttributeValues": {":item": {"S": item.id}},
                     }
                 },
                 self._index_update(use, index, kept, count=count + 1),
@@ -675,35 +685,71 @@ class DynamoRepository:
         claim = self._get(pool_pk(use), pool_template_sort_key(item.template_id)) or {}
         return PoolAddOutcome.ADDED if claim.get("itemId") == item.id else PoolAddOutcome.DUPLICATE
 
-    def _park(self, use: ItemUse, stored: Item, item_id: str) -> None:
-        """Store the scenario and list it for adoption, two single item writes that do not
-        touch the contended index."""
-        try:
-            self._client.put_item(
-                TableName=self._table, Item=stored, ConditionExpression="attribute_not_exists(pk)"
-            )
-            self._client.update_item(
-                TableName=self._table,
-                Key=_key(pool_pk(use), POOL_PARKED_SK),
-                UpdateExpression="ADD #ids :id",
-                ExpressionAttributeNames={"#ids": "ids"},
-                ExpressionAttributeValues={":id": {"SS": [item_id]}},
-            )
-        except ClientError as error:
-            if _error_code(error) in _THROTTLED | {_TRANSACTION_CONFLICT}:
-                raise ServiceBusyError from error
-            raise
+    def _parked(self, use: ItemUse) -> list[PoolItem]:
+        listed = (self._get(pool_pk(use), POOL_PARKED_SK) or {}).get("items", set())
+        return sorted((PoolItem.model_validate_json(d) for d in listed), key=lambda i: i.id)
+
+    def _park(self, use: ItemUse, put: TransactWriteItemTypeDef, item: PoolItem) -> PoolAddOutcome:
+        """Store the scenario, claim its template and list its descriptor for adoption in
+        one transaction that does not touch the contended index: all of it or nothing, so a
+        paid item is never stored where no one finds it. From then on it is part of the
+        pool as read (get_pool) and its claim keeps every other fill off its template.
+        The request token makes the SDK's retry of a lost response a no-op. Contention or
+        throttling that outlasts the retries is ServiceBusyError with nothing written."""
+        claim = _key(pool_pk(use), pool_template_sort_key(item.template_id)) | _serialize(
+            {"itemId": item.id}
+        )
+        items: list[TransactWriteItemTypeDef] = [
+            put,
+            {
+                "Put": {
+                    "TableName": self._table,
+                    "Item": claim,
+                    "ConditionExpression": "attribute_not_exists(pk)",
+                }
+            },
+            {
+                "Update": {
+                    "TableName": self._table,
+                    "Key": _key(pool_pk(use), POOL_PARKED_SK),
+                    "UpdateExpression": "ADD #items :item",
+                    "ExpressionAttributeNames": {"#items": "items"},
+                    "ExpressionAttributeValues": {":item": {"SS": [item.model_dump_json()]}},
+                }
+            },
+        ]
+        for attempt in range(POOL_WRITE_RETRIES):
+            if attempt:
+                self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
+            try:
+                self._client.transact_write_items(
+                    TransactItems=items,
+                    ClientRequestToken=str(uuid5(_PARK_TOKENS, f"{item.id}/{attempt}")),
+                )
+            except ClientError as error:
+                code = _error_code(error)
+                if code in _THROTTLED:
+                    raise ServiceBusyError from error
+                reasons = _cancellation_reasons(error)
+                if reasons is None or len(reasons) != len(items):
+                    raise
+                if reasons[1] == _CONDITION_FAILED:
+                    return self._already_published(use, item)
+                if _CONTENTION.intersection(reasons):
+                    continue
+                raise
+            return PoolAddOutcome.PARKED
+        raise ServiceBusyError
 
     def adopt_parked(self, use: ItemUse) -> int:
-        parked = (self._get(pool_pk(use), POOL_PARKED_SK) or {}).get("ids", set())
         adopted = 0
-        for item_id in sorted(parked):
-            entry = self.get_pool_entry(use, item_id)
+        for item in self._parked(use):
+            entry = self.get_pool_entry(use, item.id)
             outcome = PoolAddOutcome.DUPLICATE
             if entry is not None:
                 # A Put of the same content that requires the item to exist: no new IAM
                 # action (ConditionCheck would need one) and nothing changes if it does.
-                stored = _key(pool_pk(use), pool_item_sort_key(item_id)) | _serialize(
+                stored = _key(pool_pk(use), pool_item_sort_key(item.id)) | _serialize(
                     {"scenario": _json(entry.scenario), "item": entry.item.model_dump(mode="json")}
                 )
                 exists: TransactWriteItemTypeDef = {
@@ -720,9 +766,9 @@ class DynamoRepository:
             self._client.update_item(
                 TableName=self._table,
                 Key=_key(pool_pk(use), POOL_PARKED_SK),
-                UpdateExpression="DELETE #ids :id",
-                ExpressionAttributeNames={"#ids": "ids"},
-                ExpressionAttributeValues={":id": {"SS": [item_id]}},
+                UpdateExpression="DELETE #items :item",
+                ExpressionAttributeNames={"#items": "items"},
+                ExpressionAttributeValues={":item": {"SS": [item.model_dump_json()]}},
             )
             adopted += outcome is PoolAddOutcome.ADDED
         return adopted

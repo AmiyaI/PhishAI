@@ -11,6 +11,7 @@ from phishai import progression_service
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.errors import (
     ContentBlockedError,
+    CountedNotSavedError,
     ModelOutputError,
     QuotaExceededError,
     ScenarioNotFoundError,
@@ -496,6 +497,42 @@ def test_a_parked_item_is_adopted_by_the_next_filler_run(
     result = service.stock_pool()
     assert result.adopted == 1
     assert len(store.pool[ItemUse.PRACTICE]) == 2
+
+
+def test_a_parked_item_keeps_its_template_and_counts_toward_readiness(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """Until adopted, a parked item is in the pool as read: no fill plans its template
+    again (so it is never paid for twice) and the learner's count of items needed drops."""
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    store.busy_publishes = 1
+    assert service.add_pool_item(USER).items_needed == 5
+    parked = store.parked[ItemUse.PRACTICE][0].item
+    clock.now += timedelta(minutes=10)  # its reservation has long lapsed
+    store.adopt_parked = lambda _use: 0  # type: ignore[method-assign,assignment] # index busy
+    for _ in range(5):
+        service.add_pool_item(USER)
+    templates = [e.item.template_id for e in store.pool[ItemUse.PRACTICE]]
+    assert parked.template_id not in templates
+    assert len(set(templates)) == len(templates) == 5
+
+
+def test_an_item_that_cannot_be_saved_says_it_was_counted(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """Storage busy after the paid call: the 503 is the counted kind, the template is free
+    again at once, and the filler ends its run as failed (counted, never retried)."""
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    store.unsaved_publishes = 1
+    with pytest.raises(CountedNotSavedError):
+        service.add_pool_item(USER)
+    assert quota.charged == [(USER, QuotaKind.POOL)]
+    assert store.reserved[ItemUse.PRACTICE] == []
+    store.unsaved_publishes = 1
+    assert service.stock_pool().outcome is StockOutcome.FAILED
+    assert store.reserved[ItemUse.PRACTICE] == []
 
 
 def test_the_seed_script_can_charge_its_own_cap(store: FakeProgressionStore, clock: Clock) -> None:

@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from datetime import datetime
 
+from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import Scenario
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
@@ -34,6 +35,7 @@ class FakeProgressionStore:
         # Run before the next reservation, to simulate a concurrent fill (then removed).
         self.before_reserve: list[Callable[[], object]] = []
         self.busy_publishes = 0  # publishes that stay contended (the item is parked)
+        self.unsaved_publishes = 0  # publishes that can neither publish nor park
 
     def get_learner(self, user_id: str) -> ln.LearnerState:
         return self.learners.get(user_id, ln.LearnerState())
@@ -65,12 +67,13 @@ class FakeProgressionStore:
         return self.closed.get((user_id, round_id))
 
     def get_pool(self, use: ItemUse) -> PoolSnapshot:
-        items = tuple(entry.item for entry in self.pool[use])
+        indexed = tuple(entry.item for entry in self.pool[use])
+        parked = tuple(entry.item for entry in self.parked[use])
         return PoolSnapshot(
-            items=items,
+            items=indexed + parked,  # parked items are part of the pool as read
             reserved=tuple(self.reserved[use]),
             revision=self.revision[use],
-            count=len(items),
+            count=len(indexed),
         )
 
     def get_pool_entry(self, use: ItemUse, item_id: str) -> PoolEntry | None:
@@ -100,8 +103,15 @@ class FakeProgressionStore:
     def add_pool_item(
         self, use: ItemUse, scenario: Scenario, item: PoolItem, token: str | None = None
     ) -> PoolAddOutcome:
+        if self.unsaved_publishes:
+            self.unsaved_publishes -= 1
+            raise ServiceBusyError  # neither published nor parked
         if self.busy_publishes:
             self.busy_publishes -= 1
+            key = (use, item.template_id)
+            if key in self.templates:
+                return PoolAddOutcome.DUPLICATE
+            self.templates[key] = item.id  # parking claims the template too
             self.parked[use].append(PoolEntry(scenario=scenario, item=item))
             return PoolAddOutcome.PARKED
         return self._publish(use, PoolEntry(scenario=scenario, item=item), token)
@@ -110,9 +120,10 @@ class FakeProgressionStore:
         key = (use, entry.item.template_id)
         self.reserved[use] = [r for r in self.reserved[use] if r.token != token]
         self.revision[use] += 1
-        if key in self.templates:
-            same = self.templates[key] == entry.item.id
-            return PoolAddOutcome.ADDED if same else PoolAddOutcome.DUPLICATE
+        if key in self.templates and self.templates[key] != entry.item.id:
+            return PoolAddOutcome.DUPLICATE
+        if any(e.item.id == entry.item.id for e in self.pool[use]):
+            return PoolAddOutcome.ADDED
         self.templates[key] = entry.item.id
         self.pool[use].append(entry)
         return PoolAddOutcome.ADDED

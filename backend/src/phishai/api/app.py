@@ -26,6 +26,7 @@ from phishai.api.requests import (
 )
 from phishai.domain.errors import (
     ContentBlockedError,
+    CountedNotSavedError,
     NotAVoiceScenarioError,
     PhishAIError,
     QuotaExceededError,
@@ -104,6 +105,15 @@ def _retry_later_problem(error: PhishAIError) -> Documented | None:
                 _retry_after(error.retry_after_seconds),
                 # Which limit refused the call, so clients need not parse detail.
                 {"quota": {"kind": error.kind.value, "scope": error.scope.value}},
+            )
+        case CountedNotSavedError():
+            logger.warning("storage busy", extra={"retry_after": error.retry_after_seconds})
+            return (
+                ProblemCode.SERVICE_UNAVAILABLE,
+                "PhishAI is busy right now and could not save the new scenario. It counted"
+                " toward today's limit; try again shortly.",
+                _retry_after(error.retry_after_seconds),
+                None,
             )
         case ServiceBusyError():
             logger.warning("storage busy", extra={"retry_after": error.retry_after_seconds})

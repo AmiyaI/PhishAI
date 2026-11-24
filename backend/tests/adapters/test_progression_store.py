@@ -16,15 +16,13 @@ from phishai.adapters.dynamodb import (
     SERVED_PAGE,
     TTL_ATTRIBUTE,
     DynamoRepository,
-    _json,
     _key,
-    _serialize,
-    pool_item_sort_key,
     pool_page_sort_key,
     pool_pk,
     round_sort_key,
 )
 from phishai.domain.demo import load_demo_pool
+from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
@@ -375,8 +373,8 @@ def test_pool_adds_retry_a_concurrent_write_then_park_the_item(dynamodb: DynamoD
             stub.add_client_error(
                 "transact_write_items", **_canceled("None", "None", "TransactionConflict", "None")
             )
-        stub.add_response("put_item", {})
-        stub.add_response("update_item", {})
+        # Parking is one transaction: the scenario, its template claim and the parked list.
+        stub.add_response("transact_write_items", {})
         assert repo.add_pool_item(PRACTICE, SCENARIOS[0], descriptor) is PoolAddOutcome.PARKED
         stub.assert_no_pending_responses()
     with Stubber(dynamodb) as stub:
@@ -388,23 +386,87 @@ def test_pool_adds_retry_a_concurrent_write_then_park_the_item(dynamodb: DynamoD
             repo.add_pool_item(PRACTICE, SCENARIOS[0], descriptor)
 
 
-def test_parked_items_are_adopted_once(repo: DynamoRepository, dynamodb: DynamoDBClient) -> None:
+def _contended(repo: DynamoRepository, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The index stays contended through every publishing retry."""
+    monkeypatch.setattr(repo, "_publish", lambda *_args: None)
+
+
+def test_a_parked_item_is_stored_claimed_and_listed_in_one_write(
+    repo: DynamoRepository, dynamodb: DynamoDBClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A parked item is part of the pool as read (its template unavailable to every plan)
+    and holds its template claim, so no later fill can pay for that template again; the
+    next adoption indexes it once."""
     descriptor = pool_item(SCENARIOS[0], "tpl-a", PRACTICE)
-    duplicate = pool_item(SCENARIOS[2], "tpl-b", PRACTICE)
-    repo.add_pool_item(PRACTICE, SCENARIOS[1], pool_item(SCENARIOS[1], "tpl-b", PRACTICE))
-    for scenario, item in ((SCENARIOS[0], descriptor), (SCENARIOS[2], duplicate)):
-        stored = _key(pool_pk(PRACTICE), pool_item_sort_key(item.id)) | _serialize(
-            {"scenario": _json(scenario), "item": item.model_dump(mode="json")}
-        )
-        repo._park(PRACTICE, stored, item.id)
-    assert repo.get_pool(PRACTICE).count == 1
-    assert repo.adopt_parked(PRACTICE) == 1  # the duplicate is dropped, never indexed
-    assert [i.id for i in repo.get_pool(PRACTICE).items] == [SCENARIOS[1].id, SCENARIOS[0].id]
+    with monkeypatch.context() as patch:
+        _contended(repo, patch)
+        assert repo.add_pool_item(PRACTICE, SCENARIOS[0], descriptor) is PoolAddOutcome.PARKED
+    pool = repo.get_pool(PRACTICE)
+    assert pool.items == (descriptor,)
+    assert pool.count == 0  # not in the paged index yet
+    assert repo.get_pool_entry(PRACTICE, descriptor.id) == PoolEntry(SCENARIOS[0], descriptor)
+    other = pool_item(SCENARIOS[1], "tpl-a", PRACTICE)
+    assert repo.add_pool_item(PRACTICE, SCENARIOS[1], other) is PoolAddOutcome.DUPLICATE
+    with monkeypatch.context() as patch:
+        _contended(repo, patch)
+        assert repo.add_pool_item(PRACTICE, SCENARIOS[1], other) is PoolAddOutcome.DUPLICATE
+    assert repo.get_pool_entry(PRACTICE, other.id) is None  # never stored
+    assert repo.adopt_parked(PRACTICE) == 1
+    pool = repo.get_pool(PRACTICE)
+    assert pool.items == (descriptor,)
+    assert pool.count == 1
     assert repo.adopt_parked(PRACTICE) == 0
     parked = dynamodb.get_item(
         TableName=TABLE, Key=_key(pool_pk(PRACTICE), POOL_PARKED_SK), ConsistentRead=True
     )["Item"]
-    assert "ids" not in parked
+    assert "items" not in parked
+
+
+def test_a_parked_item_already_indexed_is_dropped_from_the_list_once(
+    repo: DynamoRepository, dynamodb: DynamoDBClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Adoption that indexed an item but failed before clearing it from the parked list
+    finds it indexed next time and indexes nothing twice."""
+    descriptor = pool_item(SCENARIOS[0], "tpl-a", PRACTICE)
+    with monkeypatch.context() as patch:
+        _contended(repo, patch)
+        repo.add_pool_item(PRACTICE, SCENARIOS[0], descriptor)
+
+    def lost(**_: object) -> None:
+        raise RuntimeError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dynamodb, "update_item", lost)
+        with pytest.raises(RuntimeError):
+            repo.adopt_parked(PRACTICE)
+    repo.adopt_parked(PRACTICE)
+    pool = repo.get_pool(PRACTICE)
+    assert pool.items == (descriptor,)
+    assert pool.count == 1
+    assert repo._parked(PRACTICE) == []
+
+
+def test_a_park_that_cannot_be_written_writes_nothing(dynamodb: DynamoDBClient) -> None:
+    """One transaction or nothing: a throttled or persistently contended park stores no
+    scenario, claim or list entry (no second write is ever attempted), and is busy."""
+    repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
+    descriptor = pool_item(SCENARIOS[0], "tpl-a", PRACTICE)
+    for park_errors in (
+        [{"service_error_code": "ThrottlingException", "http_status_code": 400}],
+        [_canceled("None", "None", "TransactionConflict")] * POOL_WRITE_RETRIES,
+    ):
+        with Stubber(dynamodb) as stub:
+            for _ in range(POOL_WRITE_RETRIES):
+                stub.add_response("get_item", {})
+                stub.add_client_error(
+                    "transact_write_items",
+                    **_canceled("None", "None", "TransactionConflict", "None"),
+                )
+            for error in park_errors:
+                stub.add_client_error("transact_write_items", **error)
+            with pytest.raises(ServiceBusyError):
+                repo.add_pool_item(PRACTICE, SCENARIOS[0], descriptor)
+            stub.assert_no_pending_responses()
 
 
 def test_every_progression_and_pool_read_is_strongly_consistent(
