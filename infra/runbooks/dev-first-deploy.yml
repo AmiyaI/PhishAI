@@ -86,14 +86,28 @@ steps:
     expect: '{"use_default":false,"include_claim_keys":["repo","repository_id","context","workflow_ref"]}'
     done: false
 
-  - id: github-variables
-    title: Repository variables for every environment
+  - id: github-environment-development
+    title: GitHub environment development, deployable from dev only
     run: |
+      gh api -X PUT "repos/$REPO/environments/development" --input - <<'JSON'
+      {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+      JSON
+      gh api -X POST "repos/$REPO/environments/development/deployment-branch-policies" -f name=dev -f type=branch
+      gh api "repos/$REPO/environments/development/deployment-branch-policies" --jq '.branch_policies[].name'
+    expect: dev is the only deployment branch of development. (production, main only with required reviewers, is set up before prod's first apply.)
+    done: false
+
+  - id: github-variables
+    title: Repository variables for dev (prod's stay unset until its cutover)
+    run: |
+      # Not the *_PROD role variables: without them a push to main stops at
+      # the deploy's first job, so nothing can deploy prod before its
+      # cutover (infra/README.md, First deploy of prod).
       (cd infra/bootstrap && terraform output -json github_repository_variables) \
-        | jq -r 'to_entries[] | "\(.key)\t\(.value)"' \
+        | jq -r 'to_entries[] | select(.key | endswith("_PROD") | not) | "\(.key)\t\(.value)"' \
         | while IFS=$'\t' read -r name value; do gh variable set "$name" --repo "$REPO" --body "$value"; done
       gh variable list --repo "$REPO"
-    expect: TF_STATE_BUCKET, AMPLIFY_APP_ID, AWS_PLAN_ROLE_ARN_DEV, AWS_APPLY_ROLE_ARN_DEV, AWS_PLAN_ROLE_ARN_PROD and AWS_APPLY_ROLE_ARN_PROD are set.
+    expect: TF_STATE_BUCKET, AMPLIFY_APP_ID, AWS_PLAN_ROLE_ARN_DEV and AWS_APPLY_ROLE_ARN_DEV are set; no AWS_*_ROLE_ARN_PROD.
     done: false
 
   - id: github-secrets
@@ -105,17 +119,6 @@ steps:
       printf '%s' "$TF_VAR_site_basic_auth_password" | gh secret set SITE_BASIC_AUTH_PASSWORD_DEV --repo "$REPO"
       gh secret list --repo "$REPO"
     expect: ALERT_EMAIL and SITE_BASIC_AUTH_PASSWORD_DEV are listed.
-    done: false
-
-  - id: github-environment-development
-    title: GitHub environment development, deployable from dev only
-    run: |
-      gh api -X PUT "repos/$REPO/environments/development" --input - <<'JSON'
-      {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
-      JSON
-      gh api -X POST "repos/$REPO/environments/development/deployment-branch-policies" -f name=dev -f type=branch
-      gh api "repos/$REPO/environments/development/deployment-branch-policies" --jq '.branch_policies[].name'
-    expect: dev is the only deployment branch of development. (production, main only with required reviewers, is set up before prod's first apply.)
     done: false
 
   - id: dev-first-apply

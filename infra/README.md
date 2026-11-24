@@ -361,9 +361,14 @@ them as commands; in short:
 2. Set the repository's OIDC subject claim template from the output
    `github_oidc_subject_claim_keys`. This changes the `sub` claim of every
    workflow in the repository; only `deploy.yml` uses OIDC.
-3. **Variables:** everything in the output `github_repository_variables`:
+3. **Variables:** from the output `github_repository_variables`:
    `TF_STATE_BUCKET`, `AMPLIFY_APP_ID`, and per environment
-   `AWS_PLAN_ROLE_ARN_<ENV>` and `AWS_APPLY_ROLE_ARN_<ENV>`.
+   `AWS_PLAN_ROLE_ARN_<ENV>` and `AWS_APPLY_ROLE_ARN_<ENV>`, an environment's
+   only when it is meant to deploy. A missing role variable stops the deploy
+   at its first job, so leaving prod's unset keeps every push to `main` from
+   deploying prod until its cutover. Set prod's only after the `production`
+   environment exists with its rules: GitHub creates an environment named by
+   a job on first use, without reviewers.
 4. **Secrets:** `ALERT_EMAIL`, and `SITE_BASIC_AUTH_PASSWORD_DEV` (dev's
    preview password).
 5. **Environments:** `development` with *Deployment branches* `dev` only;
@@ -463,26 +468,7 @@ cd ../..
 gh api "repos/$REPO/actions/oidc/customization/sub"
 ```
 
-7. `github-variables` Repository variables for every environment. Expect: TF_STATE_BUCKET, AMPLIFY_APP_ID, AWS_PLAN_ROLE_ARN_DEV, AWS_APPLY_ROLE_ARN_DEV, AWS_PLAN_ROLE_ARN_PROD and AWS_APPLY_ROLE_ARN_PROD are set.
-
-```sh
-(cd infra/bootstrap && terraform output -json github_repository_variables) \
-  | jq -r 'to_entries[] | "\(.key)\t\(.value)"' \
-  | while IFS=$'\t' read -r name value; do gh variable set "$name" --repo "$REPO" --body "$value"; done
-gh variable list --repo "$REPO"
-```
-
-8. `github-secrets` Repository secrets (alert email, dev preview password). Expect: ALERT_EMAIL and SITE_BASIC_AUTH_PASSWORD_DEV are listed.
-
-```sh
-export TF_VAR_site_basic_auth_password=$(openssl rand -base64 30 | tr -d '/+=\n' | cut -c1-24)
-echo "Store this preview password in your password manager: $TF_VAR_site_basic_auth_password"
-printf '%s' "$TF_VAR_alert_email" | gh secret set ALERT_EMAIL --repo "$REPO"
-printf '%s' "$TF_VAR_site_basic_auth_password" | gh secret set SITE_BASIC_AUTH_PASSWORD_DEV --repo "$REPO"
-gh secret list --repo "$REPO"
-```
-
-9. `github-environment-development` GitHub environment development, deployable from dev only. Expect: dev is the only deployment branch of development. (production, main only with required reviewers, is set up before prod's first apply.)
+7. `github-environment-development` GitHub environment development, deployable from dev only. Expect: dev is the only deployment branch of development. (production, main only with required reviewers, is set up before prod's first apply.)
 
 ```sh
 gh api -X PUT "repos/$REPO/environments/development" --input - <<'JSON'
@@ -490,6 +476,28 @@ gh api -X PUT "repos/$REPO/environments/development" --input - <<'JSON'
 JSON
 gh api -X POST "repos/$REPO/environments/development/deployment-branch-policies" -f name=dev -f type=branch
 gh api "repos/$REPO/environments/development/deployment-branch-policies" --jq '.branch_policies[].name'
+```
+
+8. `github-variables` Repository variables for dev (prod's stay unset until its cutover). Expect: TF_STATE_BUCKET, AMPLIFY_APP_ID, AWS_PLAN_ROLE_ARN_DEV and AWS_APPLY_ROLE_ARN_DEV are set; no AWS_*_ROLE_ARN_PROD.
+
+```sh
+# Not the *_PROD role variables: without them a push to main stops at
+# the deploy's first job, so nothing can deploy prod before its
+# cutover (infra/README.md, First deploy of prod).
+(cd infra/bootstrap && terraform output -json github_repository_variables) \
+  | jq -r 'to_entries[] | select(.key | endswith("_PROD") | not) | "\(.key)\t\(.value)"' \
+  | while IFS=$'\t' read -r name value; do gh variable set "$name" --repo "$REPO" --body "$value"; done
+gh variable list --repo "$REPO"
+```
+
+9. `github-secrets` Repository secrets (alert email, dev preview password). Expect: ALERT_EMAIL and SITE_BASIC_AUTH_PASSWORD_DEV are listed.
+
+```sh
+export TF_VAR_site_basic_auth_password=$(openssl rand -base64 30 | tr -d '/+=\n' | cut -c1-24)
+echo "Store this preview password in your password manager: $TF_VAR_site_basic_auth_password"
+printf '%s' "$TF_VAR_alert_email" | gh secret set ALERT_EMAIL --repo "$REPO"
+printf '%s' "$TF_VAR_site_basic_auth_password" | gh secret set SITE_BASIC_AUTH_PASSWORD_DEV --repo "$REPO"
+gh secret list --repo "$REPO"
 ```
 
 10. `dev-first-apply` First apply of dev with owner credentials. Expect: Only creates (no update, no delete, no import), all named phishai-dev-* or api-dev.<domain>, plus aws_amplify_branch.site for branch dev. The jq check prints true.
@@ -622,8 +630,10 @@ the production cutover: it sets `main`'s build environment, turns off its
 build on push and replaces the app's rewrite rule with the single page app
 rule. `main` must already hold the monorepo layout with `amplify.yml` (a
 promotion of `dev`). Then, as for dev, with owner credentials: create the
-`production` GitHub environment (`main` only, required reviewers), build the
-Lambda zip,
+`production` GitHub environment (`main` only, required reviewers) before
+anything else, then set `AWS_PLAN_ROLE_ARN_PROD` and `AWS_APPLY_ROLE_ARN_PROD`
+(until both are set a push to `main` stops at the deploy's first job), build
+the Lambda zip,
 `terraform init -reconfigure -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"`,
 `terraform plan -var-file=environments/prod.tfvars -out=prod.tfplan`
 (check it shows the app and `main` as imports with in place updates and no

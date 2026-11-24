@@ -150,3 +150,10 @@ def test_the_runbook_verifies_everything_the_first_deploy_must_prove() -> None:
     run = {s["id"]: s["run"] for s in RUNBOOK["steps"]}
     assert "backend/dev.s3.tfbackend" in run["dev-first-apply"] and "environments/dev.tfvars" in run["dev-first-apply"]
     assert "diff -r ~/phishai-baseline ~/phishai-after" in run["verify-prod-unchanged"]
+    # Nothing may arm a prod deploy before its cutover: prod's role variables
+    # stay unset (a push to main then stops at the deploy's first job), and
+    # dev's GitHub environment exists, with its branch rule, before any
+    # variable lets a dev deploy run (GitHub creates a missing environment on
+    # first use, without rules).
+    assert 'select(.key | endswith("_PROD") | not)' in run["github-variables"]
+    assert ids.index("github-environment-development") < ids.index("github-variables")
