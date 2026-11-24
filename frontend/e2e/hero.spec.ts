@@ -329,6 +329,15 @@ for (const width of [1280, 768]) {
     // Nothing decorative is drawn over the steps.
     await expect(steps.locator('.constellation')).toHaveCount(0)
     await expect(steps.locator('sup')).toHaveCount(0)
+    // One accent, in the hero's colours: no wash behind the steps, and no orange (#e3895f) anywhere in the band.
+    const paint = await steps.evaluate((element) =>
+      [element, ...element.querySelectorAll('*')].map((node) => {
+        const style = getComputedStyle(node)
+        return `${style.backgroundImage} ${style.backgroundColor} ${style.boxShadow}`
+      }),
+    )
+    expect(paint.filter((value) => value.includes('227, 137, 95'))).toEqual([])
+    expect(paint.filter((value) => value.includes('conic-gradient'))).toEqual([])
   })
 }
 

@@ -61,8 +61,8 @@ const VISUALS: readonly ReactNode[] = [<ScenarioMini key="scenario" />, <Verdict
 /**
  * How it works, as a real progression: numbered steps joined by a line of
  * light that fills as they scroll past, each with a small piece of the
- * product. A soft conic wash of the brand's light colours lights the band
- * from one corner and nothing else competes with the steps. Side by side, the
+ * product, on the page's own calm surface; the line, in the hero's violet,
+ * blue and cyan, is the section's one accent. Side by side, the
  * steps share their rows (a subgrid), so the previews are one height and the
  * headings and paragraphs each start on one line. Running text here is in the
  * full ink colour, as it sits on light (design rules B4).
@@ -72,8 +72,6 @@ export function StepsSection() {
   const motion = useSectionMotion(section)
   return (
     <section ref={section} id="how-it-works" aria-labelledby="how-heading" className="steps-stage" data-motion={motion}>
-      <div aria-hidden className="steps-light" />
-      <div aria-hidden className="steps-grain" />
       <div className="mx-auto w-full max-w-6xl px-4 py-24 sm:px-6">
         <Reveal>
           <h2 id="how-heading" className="heading-4 sm:heading-3">

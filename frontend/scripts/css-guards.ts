@@ -130,7 +130,7 @@ const isTheme = (rule: FlatRule) => rule.selector.startsWith('@theme') || /^:roo
 
 /** The colours a luminous gradient may use: the brand light stops and their per theme strengths, and the masks' black and transparent. */
 export const LIGHT_TOKENS =
-  /^--(?:glow-(?:violet|blue|cyan|pink|orange)|tone|pulse-core|hero-(?:from|to)|halo-[\w-]+|stage-bloom-[abc]|tone-glow|sweep-(?:violet|orange|cyan|blue)|cta-glow-[ab]|reed-light|spacing|fish-w|intro-top)$/
+  /^--(?:glow-(?:violet|blue|cyan|pink|orange)|tone|pulse-core|hero-(?:from|to)|halo-[\w-]+|stage-bloom-[abc]|tone-glow|cta-glow-[ab]|reed-light|spacing|fish-w|intro-top)$/
 /**
  * The only words a luminous gradient may hold besides the light tokens: its
  * own syntax and the masks' black and transparent. Any other word (a named

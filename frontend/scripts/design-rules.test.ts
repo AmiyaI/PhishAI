@@ -56,10 +56,6 @@ function rootUses(root: string): { path: string; count: number }[] {
 const TEXT_GLOW: Record<string, { dark: number; light: number }> = {
   '--halo-mid': { dark: 35, light: 18 },
   '--halo-edge': { dark: 35, light: 18 },
-  '--sweep-violet': { dark: 35, light: 18 },
-  '--sweep-orange': { dark: 35, light: 18 },
-  '--sweep-blue': { dark: 35, light: 18 },
-  '--sweep-cyan': { dark: 20, light: 18 },
   '--cta-glow-a': { dark: 35, light: 18 },
   '--cta-glow-b': { dark: 35, light: 18 },
 }

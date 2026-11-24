@@ -123,10 +123,6 @@
   --stage-bloom-b: 50%;
   --stage-bloom-c: 18%;
   --tone-glow: 30%;
-  --sweep-violet: 16%;
-  --sweep-orange: 14%;
-  --sweep-cyan: 10%;
-  --sweep-blue: 14%;
   --cta-glow-a: 35%;
   --cta-glow-b: 26%;
   --reed-light: rgb(255 255 255 / 0.08);
@@ -168,10 +164,6 @@
   --stage-bloom-b: 20%;
   --stage-bloom-c: 25%;
   --tone-glow: 16%;
-  --sweep-violet: 10%;
-  --sweep-orange: 9%;
-  --sweep-cyan: 7%;
-  --sweep-blue: 9%;
   --cta-glow-a: 18%;
   --cta-glow-b: 14%;
   --reed-light: rgb(0 0 0 / 0.035);
@@ -1200,42 +1192,14 @@
   }
 
   /*
-   * How it works: a soft conic wash of violet, orange, cyan and blue lights
-   * the band from one corner, the way the owner's own site does, and nothing
-   * else competes with the three steps. Running text on it uses the full ink
-   * colour (B4).
+   * How it works: calm and clean. The page's own surface, the three steps
+   * side by side, and one accent: the numbered line, lit in the hero's violet,
+   * blue and cyan. Running text uses the full ink colour (B4).
    */
   .steps-stage {
     position: relative;
-    isolation: isolate;
-    overflow: hidden;
     background-color: var(--surface);
 
-    .steps-light {
-      position: absolute;
-      inset: 0;
-      z-index: -2;
-      pointer-events: none;
-      background: conic-gradient(
-        from 200deg at 82% 12%,
-        color-mix(in srgb, var(--glow-violet) var(--sweep-violet), transparent),
-        color-mix(in srgb, var(--glow-orange) var(--sweep-orange), transparent) 22%,
-        color-mix(in srgb, var(--glow-cyan) var(--sweep-cyan), transparent) 42%,
-        color-mix(in srgb, var(--glow-blue) var(--sweep-blue), transparent) 62%,
-        color-mix(in srgb, var(--glow-violet) var(--sweep-violet), transparent)
-      );
-      mask-image: radial-gradient(110% 130% at 82% 12%, black 25%, transparent 80%);
-    }
-    .steps-grain {
-      position: absolute;
-      inset: 0;
-      z-index: -1;
-      pointer-events: none;
-      background-image: var(--grain-image);
-      background-size: 128px 128px;
-      opacity: var(--grain-opacity);
-      mix-blend-mode: overlay;
-    }
     /* The 1, 2, 3 progression, joined by a line that fills as the steps scroll past. */
     .steps-track {
       position: relative;
@@ -1253,13 +1217,9 @@
     .step-number {
       grid-row: span 3;
     }
-    /* Each step's piece of the product, in one glass card per step. */
+    /* Each step's piece of the product, shown as it is, with no frame around it. */
     .step-preview {
       max-width: var(--container-sm);
-      padding: calc(var(--spacing) * 3);
-      border: 1px solid var(--glass-edge);
-      border-radius: var(--radius-3xl);
-      background-color: var(--glass-fill);
     }
     /*
      * Side by side: four shared rows (number, preview, heading, paragraph), so
@@ -1305,7 +1265,7 @@
       inset: 0;
       border-radius: inherit;
       transform-origin: top;
-      background: linear-gradient(to bottom, var(--glow-violet), var(--glow-blue) 45%, var(--glow-cyan) 75%, var(--glow-orange));
+      background: linear-gradient(to bottom, var(--glow-violet), var(--glow-blue) 55%, var(--glow-cyan));
       box-shadow: 0 0 calc(var(--spacing) * 3) color-mix(in srgb, var(--glow-violet) 60%, transparent);
     }
     @media (min-width: 768px) {
@@ -1319,7 +1279,7 @@
       }
       .steps-line-fill {
         transform-origin: left;
-        background: linear-gradient(to right, var(--glow-violet), var(--glow-blue) 45%, var(--glow-cyan) 75%, var(--glow-orange));
+        background: linear-gradient(to right, var(--glow-violet), var(--glow-blue) 55%, var(--glow-cyan));
       }
     }
     .step-number {
@@ -1362,9 +1322,6 @@
     from {
       transform: scaleY(0);
     }
-  }
-  :root[data-theme='light'] .steps-stage .steps-grain {
-    display: none;
   }
 
   /*
