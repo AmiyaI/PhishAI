@@ -64,7 +64,8 @@ test('the hero pictures are fetched at the size they render at', async ({ page }
         document.body.append(probe)
         const width = probe.getBoundingClientRect().width
         probe.remove()
-        return { hinted: width, rendered: element.getBoundingClientRect().width }
+        // The laid out width, which the fish's entrance scale and float do not change.
+        return { hinted: width, rendered: Number.parseFloat(getComputedStyle(element).width) }
       })
       // Never smaller (the picture would be soft), and at most a classic scrollbar wider.
       expect(hinted).toBeGreaterThanOrEqual(rendered - 0.5)

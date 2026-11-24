@@ -51,7 +51,8 @@ for (const [id, section, panelSelector] of [
       document.body.append(probe)
       const width = probe.getBoundingClientRect().width
       probe.remove()
-      return { hinted: width, rendered: image.getBoundingClientRect().width }
+      // The laid out width: a transform (the prism tilts with the scroll) changes the box, not the slot.
+      return { hinted: width, rendered: Number.parseFloat(getComputedStyle(image).width) }
     })
     // Never smaller (the picture would be soft), and at most a classic
     // scrollbar wider (100vw counts it) so the smaller file is not skipped.
