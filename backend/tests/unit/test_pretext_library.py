@@ -1,0 +1,639 @@
+"""The pretext library: researched entries, the rules each follows, and how plans use them."""
+
+import re
+from collections import Counter
+from dataclasses import replace
+from itertools import combinations
+from random import Random
+from typing import Any
+
+import pytest
+
+from phishai.domain.demo import load_demo_pool
+from phishai.domain.generation import (
+    DIFFICULTY_GUIDE,
+    GENERATION_SYSTEM_PROMPT,
+    GENUINE_DIFFICULTY_GUIDE,
+    NON_TELLS,
+    PHISHING_SHARE,
+    TARGET_COUNT,
+    TYPE_INDICATORS,
+    GeneratedScenario,
+    GenerationPlan,
+    GenerationRejectedError,
+    build_generation_prompt,
+    build_scenario,
+    make_plan,
+    planned_red_flags,
+    target_indicators,
+)
+from phishai.domain.lookalikes import Technique
+from phishai.domain.models import (
+    REQUEST_CATEGORIES,
+    RETIRED_CATEGORIES,
+    IndicatorCategory,
+    ScenarioType,
+    Verdict,
+)
+from phishai.domain.organizations import ORGANIZATIONS, Sector
+from phishai.domain.pretext_model import (
+    ASK_CATEGORY,
+    DOMAIN_CATEGORIES,
+    Ask,
+    Channel,
+    Family,
+    Pretext,
+)
+from phishai.domain.pretext_sources import SOURCES
+from phishai.domain.pretexts import (
+    PRETEXTS,
+    carries,
+    choose_pretext,
+    pretext_weights,
+    pretexts_for,
+)
+from phishai.domain.profile import LearnerProfile
+from tests.plans import TODAY, generated, plan, pretext
+
+_I = IndicatorCategory
+SUPPORTED = [p for p in PRETEXTS if p.scenario_type is not None]
+SECTORS = sorted({o.sector for o in ORGANIZATIONS})
+# Appearance and trust cues the research finds unreliable; the trainer never teaches them.
+FALSE_TELLS = re.compile(
+    r"(broken|poor|bad) (grammar|spelling)|typos? (is|are) a|generic greeting|served over "
+    r"https|plain http|matches the caller id|number that matches",
+    re.IGNORECASE,
+)
+
+
+# The entries
+
+
+def test_the_library_is_large_and_about_a_third_genuine() -> None:
+    assert len(SUPPORTED) >= 150
+    for channel in ScenarioType:
+        entries = [p for p in SUPPORTED if p.scenario_type is channel]
+        assert len(entries) >= 40, channel
+        genuine = sum(p.verdict is Verdict.LEGITIMATE for p in entries) / len(entries)
+        assert 0.25 <= genuine <= 0.5, channel
+
+
+def test_every_entry_traces_to_a_named_source() -> None:
+    for p in PRETEXTS:
+        assert len(p.basis) >= 10, p.id
+        assert not re.search(
+            r"\bS\d+\b|unverified|no source|derived from|section \d", p.basis, re.I
+        ), p.id
+        # Its sources are keys of the controlled list, which holds only opened sources.
+        assert p.sources, p.id
+        assert len(set(p.sources)) == len(p.sources), p.id
+        assert set(p.sources) <= set(SOURCES), p.id
+    used = {key for p in PRETEXTS for key in p.sources}
+    assert used == set(SOURCES)  # no source listed that nothing rests on
+    for key, url in SOURCES.items():
+        assert re.fullmatch(r"[EVP][1-9]\d*", key), key
+        assert url.startswith("https://"), key
+
+
+def test_bases_name_what_their_sources_say() -> None:
+    # A text message page is no basis for a call, and no basis cites a year its source
+    # does not carry or a source the research marked unverified.
+    for p in PRETEXTS:
+        if p.channel is Channel.VOICE:
+            assert "V34" not in p.sources, p.id  # Verizon's page is about texts
+        assert "Consumer Sentinel" not in p.basis, p.id
+        assert not re.search(r"KnowBe4 legitimate-service[^;]*20\d\d", p.basis), p.id
+
+
+# Every field of an entry is read into the prompt, so none may name a brand, give a domain
+# or number, or ask for something the plan forbids.
+_FIELDS = ("story", "sender_role", "genuine_markers")
+_BRANDS = sorted(
+    {n for org in ORGANIZATIONS for n in org.names if n[0].isupper()} | {"Microsoft", "Google"},
+    key=len,
+    reverse=True,
+)
+_CONTRADICTIONS = re.compile(
+    r"webmail|gmail|outlook\.com|yahoo|personal (e-?mail|address)|free (mail|e-?mail)"
+    r"|https?://|\.(com|net|org)\b|\d{3}-\d{4}",
+    re.IGNORECASE,
+)
+
+
+def _text(p: Pretext, field: str) -> str:
+    value = getattr(p, field)
+    return " ; ".join(value) if isinstance(value, tuple) else value
+
+
+def test_no_field_names_a_brand_or_contradicts_the_plan() -> None:
+    for p in PRETEXTS:
+        for field in _FIELDS:
+            text = _text(p, field)
+            named = [n for n in _BRANDS if re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", text)]
+            assert not named, (p.id, field, named)
+            found = _CONTRADICTIONS.search(text)
+            assert not found, (p.id, field, found.group(0) if found else None)
+            if p.verdict is Verdict.LEGITIMATE and p.ask is not Ask.CONFIRM_BY_KEYPRESS:
+                assert not re.search(r"press (1|2|one|a key)", text, re.I), (p.id, field)
+
+
+def test_genuine_entries_ask_for_no_keypress_except_the_researched_bank_alert() -> None:
+    # Pressing a key on an unexpected robocall can bring more calls (FTC); only the bank's
+    # automated fraud alert has a researched genuine form.
+    keypress = {p.id for p in SUPPORTED if p.ask is Ask.CONFIRM_BY_KEYPRESS}
+    assert keypress
+    assert all(p.family is Family.BANK_FRAUD_ALERT for p in PRETEXTS if p.id in keypress)
+
+
+def test_a_page_that_asks_for_a_code_is_genuine_only_on_the_companys_domain() -> None:
+    for p in PRETEXTS:
+        if p.verdict is Verdict.LEGITIMATE and p.family is Family.ONE_TIME_CODE and p.has_link:
+            markers = " ".join(p.genuine_markers)
+            assert re.search(r"own domain|company's domain|own site", markers), p.id
+
+
+def test_many_real_attacks_have_no_link() -> None:
+    email = [p for p in SUPPORTED if p.channel is Channel.EMAIL and p.verdict is Verdict.PHISHING]
+    assert sum(not p.has_link for p in email) / len(email) >= 0.3
+    calls = [p for p in SUPPORTED if p.channel is Channel.VOICE]
+    assert not any(p.has_link for p in calls)
+    assert all(p.has_link for p in SUPPORTED if p.channel is Channel.WEB)
+
+
+def test_every_phishing_entry_names_its_ask_and_only_premise_signs() -> None:
+    for p in PRETEXTS:
+        assert not p.red_flags & (DOMAIN_CATEGORIES | RETIRED_CATEGORIES), p.id
+        if p.verdict is Verdict.PHISHING:
+            assert ASK_CATEGORY[p.ask] in p.red_flags, p.id
+            assert p.red_flags & REQUEST_CATEGORIES, p.id
+            assert not p.genuine_markers, p.id
+        else:
+            assert p.ask not in ASK_CATEGORY, p.id
+            assert not p.red_flags, p.id
+            assert p.genuine_markers, p.id
+
+
+def test_every_ask_and_request_category_is_used() -> None:
+    phishing = [p for p in SUPPORTED if p.verdict is Verdict.PHISHING]
+    assert {p.ask for p in phishing} == set(ASK_CATEGORY)
+    assert set().union(*(p.red_flags for p in phishing)) >= REQUEST_CATEGORIES
+    genuine = {p.ask for p in SUPPORTED if p.verdict is Verdict.LEGITIMATE}
+    assert genuine == set(Ask) - set(ASK_CATEGORY)
+
+
+def test_genuine_messages_that_look_alarming_are_in_every_channel() -> None:
+    for channel in ScenarioType:
+        alarming = [
+            p
+            for p in SUPPORTED
+            if p.scenario_type is channel
+            and p.verdict is Verdict.LEGITIMATE
+            and p.difficulty[1] >= 4
+        ]
+        assert len(alarming) >= 3, channel
+
+
+def test_most_families_hold_both_answers() -> None:
+    families = {p.family for p in SUPPORTED}
+    both = {
+        f
+        for f in families
+        if {p.verdict for p in SUPPORTED if p.family is f} == {Verdict.PHISHING, Verdict.LEGITIMATE}
+    }
+    assert len(both) / len(families) >= 0.75
+
+
+def test_stories_are_premises_about_the_company_not_a_named_brand() -> None:
+    # Stories are lowercase prose, so a capitalised company name would stand out.
+    names = [n for org in ORGANIZATIONS for n in org.names if n[0].isupper()]
+    for p in PRETEXTS:
+        named = [n for n in names if re.search(rf"(?<!\w){re.escape(n)}(?!\w)", p.story)]
+        assert not named, (p.id, named)
+        assert p.story[0].islower(), p.id
+        assert not re.search(r"https?://|\.com\b|\d{3}-\d{4}", p.story), p.id
+
+
+def test_sms_is_library_data_and_no_plan_uses_it() -> None:
+    assert Channel.SMS.scenario_type is None
+    sms = [p for p in PRETEXTS if p.channel is Channel.SMS]
+    assert len(sms) >= 10
+    assert all(p.scenario_type is None for p in sms)
+    for sector in SECTORS:
+        for channel in ScenarioType:
+            for verdict in Verdict:
+                for p in pretexts_for(sector, channel, verdict, 3):
+                    assert p.channel is not Channel.SMS
+
+
+_PHISH = "email-pw-expiry-notice"
+_LEGIT = "email-new-signin-alert"
+_ASK = pretext(_PHISH).red_flags
+
+
+@pytest.mark.parametrize(
+    ("base", "changes", "problem"),
+    [
+        (_PHISH, {"red_flags": frozenset({_I.URGENCY_OR_THREAT})}, "its ask"),
+        (_PHISH, {"ask": Ask.NOTHING}, "not a phishing ask"),
+        (_PHISH, {"genuine_markers": ("asks for nothing",)}, "genuine markers"),
+        (_PHISH, {"red_flags": _ASK | {_I.LOOKALIKE_DOMAIN}}, "drawn domain"),
+        (_PHISH, {"red_flags": _ASK | {_I.POOR_GRAMMAR_OR_FORMATTING}}, "appearance"),
+        (_PHISH, {"id": "web-pw-expiry-notice"}, "starts with email-"),
+        (_PHISH, {"difficulty": (4, 2)}, "difficulty"),
+        (_PHISH, {"difficulty": (0, 2)}, "difficulty"),
+        (_PHISH, {"sectors": frozenset()}, "sector"),
+        (_PHISH, {"basis": ""}, "basis"),
+        (_PHISH, {"sources": ()}, "source"),
+        (_PHISH, {"sources": ("E999",)}, "source"),
+        (_LEGIT, {"red_flags": frozenset({_I.CREDENTIAL_REQUEST})}, "no red flags"),
+        (_LEGIT, {"ask": Ask.SIGN_IN}, "is a phishing ask"),
+        (_LEGIT, {"genuine_markers": ()}, "what makes it genuine"),
+        ("web-signin-from-bookmark", {"has_link": False}, "always has an address"),
+    ],
+)
+def test_a_malformed_entry_is_refused_when_it_is_built(
+    base: str, changes: dict[str, Any], problem: str
+) -> None:
+    with pytest.raises(ValueError, match=problem):
+        replace(pretext(base), **changes)
+
+
+# Plans
+
+
+def _plans(count: int, seed: int = 0) -> list[tuple[int, GenerationPlan]]:
+    """Plans across channels, answers and difficulties, each with zero, one or two targets
+    drawn from what its channel trains."""
+    rng = Random(seed)
+    plans = []
+    for _ in range(count):
+        # Independent draws, so every channel meets every target count and answer.
+        channel = rng.choice(list(ScenarioType))
+        verdict = rng.choice(list(Verdict))
+        difficulty = rng.randint(1, 5)
+        targets = tuple(rng.sample(TYPE_INDICATORS[channel], rng.randint(0, TARGET_COUNT)))
+        plans.append(
+            (
+                difficulty,
+                make_plan(channel, difficulty, verdict, targets, Random(rng.random()), today=TODAY),
+            )
+        )
+    return plans
+
+
+def test_the_plan_sample_covers_every_channel_with_every_target_count() -> None:
+    seen = {(p.scenario_type, len(p.targets), p.verdict) for _, p in _plans(600)}
+    assert seen == {
+        (c, k, v) for c in ScenarioType for k in range(TARGET_COUNT + 1) for v in Verdict
+    }
+
+
+@pytest.mark.parametrize("channel", list(ScenarioType))
+def test_every_target_a_channel_trains_is_planned_more_often_when_targeted(
+    channel: ScenarioType,
+) -> None:
+    # A target no premise or attacker domain of the channel can show would never be taught;
+    # targeting is a preference, so it raises the rate without shutting other stories out.
+    def rate(target: IndicatorCategory, targets: tuple[IndicatorCategory, ...]) -> float:
+        plans = [
+            make_plan(channel, d, Verdict.PHISHING, targets, Random(s), today=TODAY)
+            for d in range(1, 6)
+            for s in range(60)
+        ]
+        return sum(target in planned_red_flags(p) for p in plans) / len(plans)
+
+    for target in TYPE_INDICATORS[channel]:
+        targeted, untargeted = rate(target, (target,)), rate(target, ())
+        assert targeted >= 0.1, (channel, target, targeted)
+        # A rare sign comes up at least half as often again; a common one stays common.
+        floor = 1.5 * untargeted if untargeted < 0.5 else untargeted - 0.03
+        assert targeted >= floor, (channel, target, targeted, untargeted)
+
+
+def test_every_plan_names_a_valid_pretext_for_its_channel_and_company() -> None:
+    for difficulty, p in _plans(600):
+        chosen = p.pretext
+        assert chosen in SUPPORTED
+        assert chosen.scenario_type is p.scenario_type
+        assert chosen.verdict is p.verdict
+        assert p.organization.sector in chosen.sectors
+        # From the window near the learner's difficulty.
+        offered = pretext_weights(
+            p.organization.sector, p.scenario_type, p.verdict, difficulty, p.targets
+        )
+        assert offered[chosen] > 0
+        assert f"Premise: {chosen.story}." in build_generation_prompt(p)
+
+
+# Variety: per company sector, channel and difficulty, several kinds of story, and kinds
+# both answers use, so the kind of story alone does not give the answer away.
+
+MIN_FAMILIES = 3
+CELLS = [(s, c, d) for s in SECTORS for c in ScenarioType for d in range(1, 6)]
+OTHER = {Verdict.PHISHING: Verdict.LEGITIMATE, Verdict.LEGITIMATE: Verdict.PHISHING}
+
+
+def _family_mass(chances: dict[Pretext, float]) -> dict[Family, float]:
+    mass: dict[Family, float] = {}
+    for p, chance in chances.items():
+        mass[p.family] = mass.get(p.family, 0.0) + chance
+    return mass
+
+
+def _targets(channel: ScenarioType) -> tuple[IndicatorCategory, ...]:
+    """A new learner's targets: the channel's first two indicators."""
+    return target_indicators(LearnerProfile(), channel)
+
+
+@pytest.mark.parametrize("targeted", [False, True])
+def test_every_cell_offers_several_kinds_of_story(targeted: bool) -> None:
+    for sector, channel, difficulty in CELLS:
+        for verdict in Verdict:
+            targets = _targets(channel) if targeted else ()
+            chances = pretext_weights(sector, channel, verdict, difficulty, targets)
+            assert abs(sum(chances.values()) - 1) < 1e-9
+            families = {f for f, m in _family_mass(chances).items() if m > 0}
+            assert len(families) >= MIN_FAMILIES, (sector, channel, difficulty, verdict)
+
+
+def _guess_accuracy(
+    sector: Sector,
+    channel: ScenarioType,
+    difficulty: int,
+    targets: tuple[IndicatorCategory, ...] = (),
+) -> float:
+    """How often the best guess from the kind of story alone is right, with phishing at its
+    real share of plans, for a learner with these targets."""
+    mass = {
+        v: _family_mass(pretext_weights(sector, channel, v, difficulty, targets)) for v in Verdict
+    }
+    share = {Verdict.PHISHING: PHISHING_SHARE, Verdict.LEGITIMATE: 1 - PHISHING_SHARE}
+    families = set(mass[Verdict.PHISHING]) | set(mass[Verdict.LEGITIMATE])
+    return sum(max(share[v] * mass[v].get(f, 0.0) for v in Verdict) for f in families)
+
+
+def _target_sets(channel: ScenarioType) -> list[tuple[IndicatorCategory, ...]]:
+    """Every target set a plan can have: none, one, or any two the channel trains
+    (target_indicators returns its TARGET_COUNT weakest, which can be any pair)."""
+    indicators = TYPE_INDICATORS[channel]
+    return [(), *((i,) for i in indicators), *combinations(indicators, TARGET_COUNT)]
+
+
+# The documented bound (phishai.domain.pretexts): the kind of story alone guesses the answer
+# right at most this often in any cell, and little more often than always guessing phishing
+# on average.
+MAX_GUESS_ACCURACY = 0.89
+MEAN_GUESS_ACCURACY = PHISHING_SHARE + 0.05
+
+
+def test_phishing_and_genuine_share_kinds_of_story() -> None:
+    for s, c, d in CELLS:
+        shared = {p.family for p in pretext_weights(s, c, Verdict.PHISHING, d)} & {
+            p.family for p in pretext_weights(s, c, Verdict.LEGITIMATE, d)
+        }
+        assert len(shared) >= 2, (s, c, d)
+
+
+def test_the_kind_of_story_does_not_give_the_answer_away_with_or_without_targets() -> None:
+    # Always guessing phishing is right PHISHING_SHARE of the time; knowing the kind of
+    # story must add little to that, on average and in every cell, whatever the targets.
+    accuracy = {
+        (s, c, d, t): _guess_accuracy(s, c, d, t) for s, c, d in CELLS for t in _target_sets(c)
+    }
+    assert len(accuracy) > 17_000
+    worst = max(accuracy, key=accuracy.__getitem__)
+    assert accuracy[worst] <= MAX_GUESS_ACCURACY, (worst, accuracy[worst])
+    assert sum(accuracy.values()) / len(accuracy) <= MEAN_GUESS_ACCURACY
+    untargeted = [a for (_, _, _, t), a in accuracy.items() if not t]
+    assert sum(untargeted) / len(untargeted) <= MEAN_GUESS_ACCURACY
+
+
+def test_the_company_does_not_give_the_answer_away_under_targeting() -> None:
+    """Both answers draw the company alike, so with any target set the company drawn says
+    nothing about the answer (before, a sector that teaches a target was phishing up to 84
+    percent of the time under some pairs)."""
+    for channel in ScenarioType:
+        for targets in _target_sets(channel)[:: max(1, len(_target_sets(channel)) // 12)]:
+            drawn = {
+                verdict: Counter(
+                    make_plan(channel, 1, verdict, targets, Random(s), today=TODAY).organization.id
+                    for s in range(300)
+                )
+                for verdict in Verdict
+            }
+            assert drawn[Verdict.PHISHING] == drawn[Verdict.LEGITIMATE], (channel, targets)
+
+
+def test_targeting_weighs_genuine_stories_of_the_aimed_kinds_alike() -> None:
+    """The reviewed leak: voice, travel apps, difficulty 1, two ask targets. Without the
+    genuine side weighed alike, the kind of story alone guessed right 93 percent of the time."""
+    targets = (IndicatorCategory.CREDENTIAL_REQUEST, IndicatorCategory.PAYMENT_OR_GIFT_CARD_REQUEST)
+    sector = Sector.TRAVEL_AND_DELIVERY_APPS
+    plain = _family_mass(pretext_weights(sector, ScenarioType.VOICE, Verdict.LEGITIMATE, 1))
+    aimed = _family_mass(
+        pretext_weights(sector, ScenarioType.VOICE, Verdict.LEGITIMATE, 1, targets)
+    )
+    phishing = pretext_weights(sector, ScenarioType.VOICE, Verdict.PHISHING, 1, targets)
+    carried = {p.family for p in phishing if any(carries(p, t) for t in targets)}
+    assert carried & set(aimed)
+    assert sum(aimed[f] for f in carried & set(aimed)) > sum(plain.get(f, 0) for f in carried)
+    assert _guess_accuracy(sector, ScenarioType.VOICE, 1, targets) <= MAX_GUESS_ACCURACY
+
+
+def test_family_first_draws_follow_the_family_weights_not_the_entry_counts() -> None:
+    """choose_pretext draws the family first: a family with many entries is not drawn more
+    often than its weight says. Drawing an entry directly from the window would follow the
+    entry counts instead, which these cells are chosen to tell apart."""
+    checked = 0
+    for sector, channel, difficulty in CELLS:
+        verdict = Verdict.PHISHING
+        chances = pretext_weights(sector, channel, verdict, difficulty)
+        mass = _family_mass(chances)
+        by_count = {f: sum(p.family is f for p in chances) / len(chances) for f in mass}
+        if max(abs(mass[f] - by_count[f]) for f in mass) < 0.15:
+            continue
+        draws = 3000
+        drawn = [
+            choose_pretext(sector, channel, verdict, difficulty, targets=(), rng=Random(n))
+            for n in range(draws)
+        ]
+        seen = {f: sum(p.family is f for p in drawn) / draws for f in mass}
+        assert max(abs(seen[f] - mass[f]) for f in mass) < 0.04, (sector, channel, difficulty)
+        checked += 1
+        if checked == 4:
+            break
+    assert checked == 4
+
+
+def test_the_same_seed_chooses_the_same_pretext() -> None:
+    sector = ORGANIZATIONS[0].sector
+    first = [
+        choose_pretext(sector, ScenarioType.EMAIL, Verdict.PHISHING, 3, targets=(), rng=Random(s))
+        for s in range(20)
+    ]
+    again = [
+        choose_pretext(sector, ScenarioType.EMAIL, Verdict.PHISHING, 3, targets=(), rng=Random(s))
+        for s in range(20)
+    ]
+    assert first == again
+
+
+def test_planned_red_flags_never_contradict_the_plan() -> None:
+    for _, p in _plans(900, seed=1):
+        flags = set(planned_red_flags(p))
+        chosen = p.pretext
+        if p.verdict is Verdict.LEGITIMATE:
+            assert not flags
+            continue
+        assert p.lookalike is not None
+        technique = p.lookalike.technique
+        assert ASK_CATEGORY[chosen.ask] in flags
+        assert chosen.red_flags <= flags
+        assert not flags & RETIRED_CATEGORIES
+        assert (_I.SUSPICIOUS_LINK in flags) is chosen.has_link
+        if _I.LOOKALIKE_DOMAIN in flags:
+            assert technique.carries_brand
+        if p.scenario_type is ScenarioType.VOICE:
+            assert not flags & DOMAIN_CATEGORIES
+
+
+# Prompts teach the ask, never false tells
+
+
+def test_difficulty_comes_from_the_premise_not_planted_mistakes() -> None:
+    for guide in (DIFFICULTY_GUIDE, GENUINE_DIFFICULTY_GUIDE):
+        assert set(guide) == {1, 2, 3, 4, 5}
+        for text in guide.values():
+            assert not re.search(r"typo|spelling|grammar|mistake", text), text
+    assert "Never plant spelling" in GENERATION_SYSTEM_PROMPT
+    assert "prove nothing" in GENERATION_SYSTEM_PROMPT
+    assert "The ask" in GENERATION_SYSTEM_PROMPT
+
+
+def test_every_prompt_names_the_ask_and_the_channel_non_tells() -> None:
+    for _, p in _plans(120, seed=2):
+        prompt = build_generation_prompt(p)
+        assert "The ask: the message " in prompt
+        assert NON_TELLS[p.scenario_type] in prompt
+        assert not re.search(r"typo|spelling mistake|poor grammar", prompt, re.IGNORECASE)
+        if p.verdict is Verdict.PHISHING:
+            assert f"The ask, {ASK_CATEGORY[p.pretext.ask].value}, is the main one" in prompt
+        else:
+            assert "What makes it genuine:" in prompt
+
+
+def test_link_free_phishing_prompts_ask_for_no_link() -> None:
+    email = build_generation_prompt(
+        plan(pretext_id="email-bank-alert-call-back", organization="chase")
+    )
+    assert "It has no link: leave out linkText and linkUrl." in email
+    voice = build_generation_prompt(plan(ScenarioType.VOICE, organization="chase"))
+    assert "The caller names no website." in voice
+
+
+def test_the_demo_pool_teaches_no_false_tells() -> None:
+    for scenario in load_demo_pool():
+        assert not FALSE_TELLS.search(scenario.explanation), scenario.id
+        categories = {f.category for f in scenario.red_flags}
+        assert not categories & RETIRED_CATEGORIES, scenario.id
+        if scenario.answer is Verdict.PHISHING:
+            assert categories & REQUEST_CATEGORIES, scenario.id
+
+
+def test_demo_secrecy_flags_quote_a_request_for_secrecy() -> None:
+    # "Please stay on the line" asks for no secrecy; the flag must show the ask it names.
+    secrecy = re.compile(r"secret|tell (anyone|no one|nobody)|between us|do not (share|discuss)")
+    for scenario in load_demo_pool():
+        for flag in scenario.red_flags:
+            if flag.category is _I.SECRECY_REQUEST:
+                assert secrecy.search(flag.evidence.lower()), (scenario.id, flag.evidence)
+    voice = next(s for s in load_demo_pool() if s.id == "demo-voice-01")
+    assert _I.SECRECY_REQUEST not in {f.category for f in voice.red_flags}
+
+
+# Validation holds red flags to the content
+
+
+_CALLBACK: dict[str, Any] = {
+    "content": {
+        "fromName": "Chase Fraud Alerts",
+        "fromAddress": "fixture-only@secure-login.test",
+        "subject": "Unusual activity on your account",
+        "body": "We saw unusual activity. Call our fraud team now at (312) 555-0142.",
+    },
+    "redFlags": [
+        {"category": "callback_request", "evidence": "Call our fraud team now at (312) 555-0142"},
+        {"category": "sender_mismatch", "evidence": "fixture-only@secure-login.test"},
+    ],
+    "explanation": "It asks you to call a number it gives; call the number on your card.",
+}
+
+
+def _callback_plan() -> GenerationPlan:
+    return plan(
+        organization="chase", technique=Technique.GENERIC, pretext_id="email-bank-alert-call-back"
+    )
+
+
+def _rejected(output: GeneratedScenario, scenario_plan: GenerationPlan) -> str:
+    with pytest.raises(GenerationRejectedError) as raised:
+        build_scenario(output, scenario_plan, "4b8e7c1e-2f7a-4d55-9c1b-5b7c3c0f9a10")
+    return raised.value.code
+
+
+def test_a_link_free_phishing_email_with_its_ask_is_accepted() -> None:
+    scenario = build_scenario(
+        generated(_CALLBACK),
+        _callback_plan(),
+        "4b8e7c1e-2f7a-4d55-9c1b-5b7c3c0f9a10",
+    )
+    assert scenario.answer is Verdict.PHISHING
+
+
+def test_a_link_in_a_link_free_phishing_premise_is_rejected() -> None:
+    output = generated(_CALLBACK, linkText="Review", linkUrl="https://secure-login.test/review")
+    assert _rejected(output, _callback_plan()) == "unplanned_link"
+
+
+def test_phishing_without_a_request_flag_is_rejected() -> None:
+    output = generated({**_CALLBACK, "redFlags": _CALLBACK["redFlags"][1:]})
+    assert _rejected(output, _callback_plan()) == "no_request_flag"
+
+
+@pytest.mark.parametrize(
+    "other",
+    sorted(c.value for c in REQUEST_CATEGORIES - {_I.CALLBACK_REQUEST}),
+)
+def test_another_request_category_for_the_ask_is_rejected(other: str) -> None:
+    # The words are in the message, but the planned ask is a call back, not this.
+    callback = _CALLBACK["redFlags"][0]
+    flags = [{**callback, "category": other}, *_CALLBACK["redFlags"][1:]]
+    assert _rejected(generated({**_CALLBACK, "redFlags": flags}), _callback_plan()) == (
+        "ask_not_flagged"
+    )
+
+
+def test_every_phishing_plan_requires_its_own_ask_category() -> None:
+    for _, p in _plans(300, seed=3):
+        if p.verdict is Verdict.PHISHING:
+            ask = ASK_CATEGORY[p.pretext.ask]
+            assert f"The ask, {ask.value}, is the main one." in build_generation_prompt(p)
+
+
+def test_a_retired_category_is_rejected() -> None:
+    flags = [*_CALLBACK["redFlags"], {"category": "poor_grammar_or_formatting", "evidence": "now"}]
+    assert _rejected(generated({**_CALLBACK, "redFlags": flags}), _callback_plan()) == (
+        "retired_category"
+    )
+
+
+@pytest.mark.parametrize(
+    "flag",
+    [
+        {"category": "suspicious_link", "evidence": "fixture-only@secure-login.test"},
+        {"category": "lookalike_domain", "evidence": "fixture-only@secure-login.test"},
+    ],
+)
+def test_a_flag_the_content_cannot_show_is_rejected(flag: dict[str, str]) -> None:
+    output = generated({**_CALLBACK, "redFlags": [*_CALLBACK["redFlags"], flag]})
+    assert _rejected(output, _callback_plan()) == "flag_contradicts_content"

@@ -212,4 +212,4 @@ class TrainingService:
         self._consume_quota(user_id, QuotaKind.MODEL)
         checks = run_checks(kind, content)
         analysis = self._analyzer.analyze(kind, content, checks)
-        return apply_verdict_floor(analysis, checks.findings)
+        return apply_verdict_floor(analysis, checks.findings, checks_failed=checks.checks_failed)

@@ -46,7 +46,8 @@ Put each test where its layer is tested. No test reaches AWS.
 - A paid request (Bedrock, Polly) increments the learner's and the global
   daily counter in one transaction before it runs. If the counters cannot be
   updated the request is refused (fail closed). One unit can cover two
-  Converse calls: a generated scenario that validation rejects is sent back to
+  Converse calls: a generated scenario that validation (schema or content
+  rules) rejects is sent back to
   the model once (`docs/architecture.md`), so do not count calls per unit. Paid clients make exactly one
   attempt and are never retried by the SDK.
 - The analyzer never fetches a URL. Its checks only parse strings, and their
@@ -55,8 +56,20 @@ Put each test where its layer is tested. No test reaches AWS.
   that follows the browser's rules. Never extract a host another way.
 - Companies come only from `src/phishai/domain/organizations.py`, with only
   domains the company certainly uses. Attacker domains are built by
-  `src/phishai/domain/lookalikes.py`: the brand plus words, never a one
-  character typo, the brand under another ending or a free mailbox.
+  `src/phishai/domain/lookalikes.py`: hyphenated words, with or without the
+  brand, never a one character typo, the brand under another ending or a free
+  mailbox, and never a short dictionary pair: a brand-free domain has three
+  words and a number, drawn from a fixed, finite set under endings with
+  RDAP. Before each release, and after any change to that set (a test pins
+  its fingerprint), run `uv run python scripts/check_attacker_domains.py`
+  (free RDAP lookups of every name) and list any registered domain it finds
+  with `--write`. A clean run is a snapshot, not a guarantee.
+- What a scenario is about comes from the pretext library,
+  `src/phishai/domain/pretext_library.py`. Every entry names the public source
+  of its pattern (`basis`) and is a premise, never instructions for a fraud.
+  The entry rules are in `src/phishai/domain/pretext_model.py` and run on
+  import. Never teach appearance (spelling, logos, a padlock, caller ID) as a
+  sign either way; the ask is the sign.
 - After changing `src/phishai/domain/organizations.py`, regenerate the
   fixture the site reads with
   `UPDATE_FIXTURES=1 uv run pytest tests/unit/test_organization_view.py --no-cov`,

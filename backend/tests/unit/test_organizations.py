@@ -88,8 +88,9 @@ def test_identity_pools_are_varied_and_safe() -> None:
 
 
 def test_pretexts_are_distinct() -> None:
-    assert len(PRETEXTS) >= 30
+    assert len(PRETEXTS) >= 150
     assert len({p.story for p in PRETEXTS}) == len(PRETEXTS)
+    assert len({p.id for p in PRETEXTS}) == len(PRETEXTS)
 
 
 @pytest.mark.parametrize("org", ORGANIZATIONS, ids=lambda o: o.id)
@@ -98,7 +99,7 @@ def test_legitimate_calls_have_more_than_one_story(org: Organization) -> None:
         p
         for p in PRETEXTS
         if p.verdict is Verdict.LEGITIMATE
-        and ScenarioType.VOICE in p.channels
+        and p.scenario_type is ScenarioType.VOICE
         and org.sector in p.sectors
     ]
     assert len(stories) >= 2, org.id

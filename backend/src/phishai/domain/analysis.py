@@ -23,6 +23,7 @@ from enum import StrEnum
 from typing import Any
 
 from phishai.domain.models import EMITTED_CATEGORIES, DomainModel, IndicatorCategory, Text
+from phishai.domain.output_schema import text
 
 # Output budget for the one analysis call. Keeps the response, and so its latency,
 # well inside the Bedrock client's read timeout.
@@ -124,7 +125,13 @@ domain is common for companies that send bulk mail;
 - a domain the checks call possibly a regional site of the company;
 - missing headers or authentication results: a pasted SMS, URL or email body never \
 has them, so their absence says nothing;
-- a message in another language.
+- a message in another language;
+- spelling, grammar, formatting or the greeting: attackers, and AI, write fluent and \
+polished text, while real companies make mistakes too, so how a message is written \
+proves nothing either way. Judge what it asks and where it leads.
+
+If the check results say the checks failed (checksFailed), they found nothing because \
+they could not run, not because the message is clean.
 
 The facts that speak for a message have limits. From, Reply-To and \
 Authentication-Results lines are text anyone can type, so a pass in them is never \
@@ -149,6 +156,25 @@ FLOOR_NOTE = (
     "Automated checks found a high severity warning sign, so this message is not rated "
     "likely legitimate. The checks can only raise a verdict, and the result is guidance, "
     "not a guarantee."
+)
+# When the deterministic checks could not run, the answer rests on the model alone, so it
+# says so, and it is never rated likely legitimate: a failure must not reassure.
+CHECKS_FAILED_NOTE = (
+    "The automated checks of this message's links and headers could not run, so this "
+    "answer rests on the model's reading alone and the message is not rated likely "
+    "legitimate. Treat it with care; the result is guidance, not a guarantee."
+)
+# When a verdict had to be raised from likely_legitimate, the model's own words argued
+# for the verdict it no longer has, so its summary and actions are replaced by this fixed
+# guidance rather than shown under a verdict they contradict. Its indicators stay.
+RAISED_ACTIONS = (
+    "Treat this message with caution until you have checked it.",
+    "Check it through a channel you already trust, such as the company's own app or a "
+    "number you already have, never through the links, numbers or addresses it gives.",
+)
+CHECKS_FAILED_ACTIONS = (
+    *RAISED_ACTIONS,
+    "Try the analysis again later, when the automated checks can run.",
 )
 
 
@@ -196,7 +222,7 @@ def analysis_schema() -> dict[str, Any]:
         "properties": {
             "verdict": {"type": "string", "enum": [v.value for v in AnalysisVerdict]},
             "confidence": levels,
-            "summary": {"type": "string", "description": "Two or three plain sentences."},
+            "summary": text("Two or three plain sentences."),
             "indicators": {
                 "type": "array",
                 "items": {
@@ -206,11 +232,10 @@ def analysis_schema() -> dict[str, Any]:
                             "type": "string",
                             "enum": [c.value for c in EMITTED_CATEGORIES],
                         },
-                        "evidence": {
-                            "type": "string",
-                            "description": "The exact text from the message, or the value "
-                            "from the check results, that shows the warning sign.",
-                        },
+                        "evidence": text(
+                            "The exact text from the message, or the value from the check "
+                            "results, that shows the warning sign."
+                        ),
                         "severity": levels,
                     },
                     "required": ["category", "evidence", "severity"],
@@ -219,10 +244,7 @@ def analysis_schema() -> dict[str, Any]:
             },
             "recommendedActions": {
                 "type": "array",
-                "items": {
-                    "type": "string",
-                    "description": "One short, safe step. Never open the link or reply.",
-                },
+                "items": text("One short, safe step. Never open the link or reply."),
             },
         },
         "required": ["verdict", "confidence", "summary", "indicators", "recommendedActions"],
@@ -238,22 +260,36 @@ def _merge(
     return findings + tuple(i for i in model if (i.category, i.evidence) not in seen)
 
 
-def apply_verdict_floor(analysis: Analysis, findings: tuple[AnalysisIndicator, ...]) -> Analysis:
+def apply_verdict_floor(
+    analysis: Analysis, findings: tuple[AnalysisIndicator, ...], *, checks_failed: bool
+) -> Analysis:
     """The final answer: the model's analysis bounded below by the deterministic findings.
 
-    Every finding is reported. If any is high severity and the model said
-    likely_legitimate, the verdict is raised to suspicious and the summary says why.
+    Every finding is reported, and nothing lowers a verdict. If any finding is high
+    severity and the model said likely_legitimate, the verdict is raised to suspicious.
+    If the checks could not run (`checks_failed`), a likely_legitimate verdict becomes
+    suspicious with low confidence, since nothing but the model stands behind it, and
+    a stronger verdict keeps the model's text after CHECKS_FAILED_NOTE.
+
+    A raised verdict never carries the model's summary or recommended actions: they
+    were written for likely_legitimate and would reassure under a warning. They are
+    replaced by the fixed note and actions for the reason it was raised.
     """
-    verdict, summary = analysis.verdict, analysis.summary
-    floored = verdict is AnalysisVerdict.LIKELY_LEGITIMATE and any(
-        f.severity is Level.HIGH for f in findings
-    )
-    if floored:
-        verdict, summary = AnalysisVerdict.SUSPICIOUS, f"{FLOOR_NOTE} {summary}"
+    reassuring = analysis.verdict is AnalysisVerdict.LIKELY_LEGITIMATE
+    verdict, confidence = analysis.verdict, analysis.confidence
+    summary, actions = analysis.summary, analysis.recommended_actions
+    if checks_failed:
+        if reassuring:
+            verdict, confidence = AnalysisVerdict.SUSPICIOUS, Level.LOW
+            summary, actions = CHECKS_FAILED_NOTE, CHECKS_FAILED_ACTIONS
+        else:
+            summary = f"{CHECKS_FAILED_NOTE} {summary}"
+    elif reassuring and any(f.severity is Level.HIGH for f in findings):
+        verdict, summary, actions = AnalysisVerdict.SUSPICIOUS, FLOOR_NOTE, RAISED_ACTIONS
     return Analysis(
         verdict=verdict,
-        confidence=analysis.confidence,
+        confidence=confidence,
         summary=summary,
         indicators=_merge(findings, analysis.indicators),
-        recommended_actions=analysis.recommended_actions,
+        recommended_actions=actions,
     )

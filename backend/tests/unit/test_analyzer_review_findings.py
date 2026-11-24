@@ -56,7 +56,7 @@ def _final(content: str, kind: MessageKind = MessageKind.EMAIL) -> AnalysisVerdi
         indicators=(),
         recommended_actions=(),
     )
-    return apply_verdict_floor(answer, _checks(content, kind).findings).verdict
+    return apply_verdict_floor(answer, _checks(content, kind).findings, checks_failed=False).verdict
 
 
 # Codex 1 and 2: added text must not remove the floor ------------------------------------

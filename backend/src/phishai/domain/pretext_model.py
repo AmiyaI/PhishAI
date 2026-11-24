@@ -1,0 +1,219 @@
+"""The shape of a pretext: what a scenario is about, and the rules every entry follows.
+
+A pretext is one researched pattern of a real phishing message, or of the genuine message
+it imitates (phishai.domain.pretext_library holds them). It fixes the premise, the ask
+(what the message wants the learner to do), who sends it, which companies it fits, how
+hard the premise is to judge, and the warning signs that come from the premise itself. The
+signs that come from the attacker's domain (a lookalike, a link, a sender that is not the
+company's) are not part of it: code draws the domain for each plan
+(phishai.domain.lookalikes) and adds them there (phishai.domain.generation).
+
+Entries are checked when the library loads, so a broken entry fails the import and the
+tests, never a learner's lesson.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from types import MappingProxyType
+
+from phishai.domain.models import (
+    REQUEST_CATEGORIES,
+    RETIRED_CATEGORIES,
+    IndicatorCategory,
+    ScenarioType,
+    Verdict,
+)
+from phishai.domain.organizations import Sector
+from phishai.domain.pretext_sources import SOURCES
+
+_I = IndicatorCategory
+
+
+class Channel(StrEnum):
+    """Where a message arrives. SMS is library data for a later channel: no plan uses it."""
+
+    EMAIL = "email"
+    VOICE = "voice"
+    WEB = "web"
+    SMS = "sms"
+
+    @property
+    def scenario_type(self) -> ScenarioType | None:
+        """The scenario type that serves this channel, or None while it has none."""
+        return _SCENARIO_TYPES.get(self)
+
+
+_SCENARIO_TYPES: Mapping[Channel, ScenarioType] = MappingProxyType(
+    {
+        Channel.EMAIL: ScenarioType.EMAIL,
+        Channel.VOICE: ScenarioType.VOICE,
+        Channel.WEB: ScenarioType.WEB,
+    }
+)
+
+
+class Family(StrEnum):
+    """The kind of story. Most families hold phishing and genuine entries alike, so the
+    premise alone does not give the answer away."""
+
+    ACCOUNT_SECURITY = "account_security"
+    ONE_TIME_CODE = "one_time_code"
+    PAYMENT_METHOD = "payment_method"
+    INVOICE_OR_RENEWAL = "invoice_or_renewal"
+    REFUND_OR_OVERPAYMENT = "refund_or_overpayment"
+    PARCEL_DELIVERY = "parcel_delivery"
+    BANK_FRAUD_ALERT = "bank_fraud_alert"
+    MONEY_APP_TRANSFER = "money_app_transfer"
+    TECH_SUPPORT = "tech_support"
+    DOCUMENT_SHARE = "document_share"
+    POLICY_VIOLATION = "policy_violation"
+    PRIZE_OR_REWARD = "prize_or_reward"
+    PAYROLL_OR_HR = "payroll_or_hr"
+    TAX_FILING = "tax_filing"
+    ORDER_PROBLEM = "order_problem"
+    SUBSCRIPTION = "subscription"
+    ACCOUNT_RECOVERY = "account_recovery"
+    JOB_OFFER = "job_offer"
+    MARKETPLACE_TRADE = "marketplace_trade"
+    CRYPTO_OR_INVESTMENT = "crypto_or_investment"
+    TRAVEL_BOOKING = "travel_booking"
+    GAMING_ITEM = "gaming_item"
+    CUSTOMER_SUPPORT = "customer_support"
+    STATEMENT_OR_NOTICE = "statement_or_notice"
+
+
+class Ask(StrEnum):
+    """What the message wants the learner to do."""
+
+    # Phishing: each is the request-based red flag in ASK_CATEGORY.
+    SIGN_IN = "sign_in"
+    SHARE_CODE = "share_code"
+    PAY = "pay"
+    MOVE_MONEY = "move_money"
+    REMOTE_ACCESS = "remote_access"
+    SHARE_PERSONAL_INFO = "share_personal_info"
+    CALL_BACK = "call_back"
+    OPEN_ATTACHMENT = "open_attachment"
+    # Genuine messages ask for nothing sensitive.
+    NOTHING = "nothing"
+    USE_OFFICIAL_APP = "use_official_app"
+    CONFIRM_BY_KEYPRESS = "confirm_by_keypress"
+    CALL_OFFICIAL_NUMBER = "call_official_number"
+
+
+ASK_CATEGORY: Mapping[Ask, IndicatorCategory] = MappingProxyType(
+    {
+        Ask.SIGN_IN: _I.CREDENTIAL_REQUEST,
+        Ask.SHARE_CODE: _I.CODE_REQUEST,
+        Ask.PAY: _I.PAYMENT_OR_GIFT_CARD_REQUEST,
+        Ask.MOVE_MONEY: _I.MONEY_TRANSFER_REQUEST,
+        Ask.REMOTE_ACCESS: _I.REMOTE_ACCESS_REQUEST,
+        Ask.SHARE_PERSONAL_INFO: _I.PERSONAL_INFORMATION_REQUEST,
+        Ask.CALL_BACK: _I.CALLBACK_REQUEST,
+        Ask.OPEN_ATTACHMENT: _I.UNEXPECTED_ATTACHMENT,
+    }
+)
+
+# How the prompt states the ask: "The ask: the message <text>."
+ASK_TEXT: Mapping[Ask, str] = MappingProxyType(
+    {
+        Ask.SIGN_IN: "asks the learner to sign in or enter a password",
+        Ask.SHARE_CODE: "asks the learner to share or enter a one-time code",
+        Ask.PAY: "asks the learner to pay, by card, gift card, cryptocurrency or transfer",
+        Ask.MOVE_MONEY: "asks the learner to move money or change where money is paid",
+        Ask.REMOTE_ACCESS: "asks the learner to install something, run a command or allow "
+        "remote access",
+        Ask.SHARE_PERSONAL_INFO: "asks the learner for personal or financial details",
+        Ask.CALL_BACK: "asks the learner to call a phone number it gives",
+        Ask.OPEN_ATTACHMENT: "asks the learner to open an attached file",
+        Ask.NOTHING: "asks the learner for nothing",
+        Ask.USE_OFFICIAL_APP: "tells the learner to check in the app or on the site they "
+        "already use, on their own",
+        Ask.CONFIRM_BY_KEYPRESS: "asks the learner only to press a key to confirm or deny, "
+        "and for nothing sensitive",
+        Ask.CALL_OFFICIAL_NUMBER: "tells the learner to call the number on their card or on "
+        "the official site",
+    }
+)
+
+# Red flags that come from the attacker's domain, which code draws per plan, never from
+# the premise.
+DOMAIN_CATEGORIES: frozenset[IndicatorCategory] = frozenset(
+    {_I.LOOKALIKE_DOMAIN, _I.SUSPICIOUS_LINK, _I.SENDER_MISMATCH}
+)
+
+MIN_DIFFICULTY = 1
+MAX_DIFFICULTY = 5
+_ALL_SECTORS = frozenset(Sector)
+
+
+@dataclass(frozen=True, slots=True)
+class Pretext:
+    id: str  # stable, prefixed by the channel: "email-new-device-signin"
+    channel: Channel
+    verdict: Verdict
+    family: Family
+    ask: Ask
+    sender_role: str  # who the message says it is from: "the company's fraud team"
+    story: str  # one sentence written about "the company"
+    sectors: frozenset[Sector]  # the companies it plausibly fits
+    # How plausible and well targeted the premise is, never planted mistakes. For genuine
+    # entries, how alarming the message looks.
+    difficulty: tuple[int, int]
+    red_flags: frozenset[IndicatorCategory]  # from the premise; phishing only
+    has_link: bool  # a link or website the learner is pushed to (always for web)
+    genuine_markers: tuple[str, ...]  # what makes a genuine message of this kind genuine
+    basis: str  # the public source of the researched pattern, in words
+    sources: tuple[str, ...]  # its keys in phishai.domain.pretext_sources.SOURCES
+
+    def __post_init__(self) -> None:
+        problems = _problems(self)
+        if problems:
+            raise ValueError(f"pretext {self.id}: {'; '.join(problems)}")
+
+    @property
+    def scenario_type(self) -> ScenarioType | None:
+        return self.channel.scenario_type
+
+    def distance(self, difficulty: int) -> int:
+        """How far the difficulty is outside this pretext's range; 0 inside it."""
+        low, high = self.difficulty
+        return max(low - difficulty, 0, difficulty - high)
+
+
+def _problems(p: Pretext) -> list[str]:  # noqa: PLR0912 (one flat list of entry rules)
+    problems = []
+    if not p.id.startswith(f"{p.channel.value}-"):
+        problems.append(f"the id starts with {p.channel.value}-")
+    if not (p.story and p.sender_role and p.basis):
+        problems.append("story, sender role and basis are required")
+    if not p.sources or any(key not in SOURCES for key in p.sources):
+        problems.append("it names at least one source, each a key of SOURCES")
+    if not p.sectors or not p.sectors <= _ALL_SECTORS:
+        problems.append("it fits at least one sector")
+    low, high = p.difficulty
+    if not MIN_DIFFICULTY <= low <= high <= MAX_DIFFICULTY:
+        problems.append(f"difficulty is a range within {MIN_DIFFICULTY} to {MAX_DIFFICULTY}")
+    if p.channel is Channel.WEB and not p.has_link:
+        problems.append("a page always has an address")
+    if p.red_flags & (DOMAIN_CATEGORIES | RETIRED_CATEGORIES):
+        problems.append("domain signs come from the drawn domain, and appearance is no sign")
+    if p.verdict is Verdict.PHISHING:
+        category = ASK_CATEGORY.get(p.ask)
+        if category is None:
+            problems.append(f"{p.ask} is not a phishing ask")
+        elif category not in p.red_flags:
+            problems.append(f"its red flags include its ask, {category}")
+        if not p.red_flags & REQUEST_CATEGORIES:
+            problems.append("a phishing pretext has a request-based red flag")
+        if p.genuine_markers:
+            problems.append("only genuine pretexts have genuine markers")
+    else:
+        if p.ask in ASK_CATEGORY:
+            problems.append(f"{p.ask} is a phishing ask")
+        if p.red_flags:
+            problems.append("a genuine pretext has no red flags")
+        if not p.genuine_markers:
+            problems.append("a genuine pretext says what makes it genuine")
+    return problems
