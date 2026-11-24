@@ -970,9 +970,7 @@ run "deploy_roles_read_only_the_stack" {
   }
 
   # Only actions with no resource-level permissions are allowed on "*", and
-  # none of them returns data: invocation logging settings, policy names, log
-  # group names and settings, hosted zone names, and the log delivery calls
-  # HTTP API access logging requires.
+  # each is on the allowlist of run no_deploy_role_holds_an_unscopable_write.
   assert {
     condition = toset(flatten([
       for p in concat(values(aws_iam_role_policy.plan), values(aws_iam_role_policy.apply), values(aws_iam_policy.read_stack), values(aws_iam_policy.apply_stack_resources)) : [
@@ -984,15 +982,14 @@ run "deploy_roles_read_only_the_stack" {
       "iam:ListPolicies",
       "logs:DescribeLogGroups",
       "route53:ListHostedZones",
-      "logs:CreateLogDelivery",
+      "logs:DescribeResourcePolicies",
       "logs:GetLogDelivery",
+      "logs:ListLogDeliveries",
+      "logs:CreateLogDelivery",
       "logs:UpdateLogDelivery",
       "logs:DeleteLogDelivery",
-      "logs:ListLogDeliveries",
-      "logs:PutResourcePolicy",
-      "logs:DescribeResourcePolicies",
     ])
-    error_message = "Only reads without resource-level permissions (and HTTP API log delivery) may be allowed on every resource."
+    error_message = "Only reads without resource-level permissions (and the permission-only log delivery actions HTTP API access logging checks) may be allowed on every resource."
   }
 
   # No data plane read is allowed anywhere except this environment's state
@@ -1172,5 +1169,164 @@ run "environments_cannot_touch_each_other_or_the_legacy_stack" {
       one([for s in jsondecode(p.policy).Statement : s.NotResource if s.Sid == "DenyObjectReadsOutsideState"]) == "arn:aws:s3:::phishai-tfstate-111122223333/phishai/${e}/*"
     ])
     error_message = "Each environment's data read guard must exempt only its own function and its own state prefix."
+  }
+}
+
+# No deploy role of any environment may hold a write that IAM cannot scope
+# to a resource: such a grant reaches every other project in the shared
+# account. An Allow on "*" (or on a whole service in a Region and account)
+# may carry only the actions below, each justified:
+#
+# Read only metadata, no resource-level permissions in the Service
+# Authorization Reference, and none returns data:
+#   bedrock:GetModelInvocationLoggingConfiguration  the deploy's logging guard
+#   iam:ListPolicies                                data.aws_iam_policy by name; names and ARNs only
+#   logs:DescribeLogGroups                          log group names and settings, never events
+#   route53:ListHostedZones                         data.aws_route53_zone by name; zone names
+#   logs:DescribeResourcePolicies                   listed by API Gateway for HTTP API access logging
+#                                                   (apply role only); policy documents, never events
+#   logs:GetLogDelivery, logs:ListLogDeliveries     permission-only reads of log delivery configuration
+#
+# Permission-only writes: "not directly invocable through any API
+# operation" (Service Authorization Reference, CloudWatch Logs), so the role
+# can exercise them only through a service it may call that sets up a log
+# delivery for it, and the only such call it may make is API Gateway on its
+# own HTTP API's stage (local.http_api_arns). AWS requires
+# logs:CreateLogDelivery for HTTP API access logging even when the log
+# group's resource policy already exists; Update and Delete follow the
+# stage's access log settings. Apply role only.
+#   logs:CreateLogDelivery, logs:UpdateLogDelivery, logs:DeleteLogDelivery
+#
+# The CloudWatch Logs resource policy that lets the log delivery service
+# write the stage's access logs is account wide state, so the owner creates
+# it in bootstrap (aws_cloudwatch_log_resource_policy.api_access_log_delivery)
+# and no deploy role may put or delete any resource policy.
+run "no_deploy_role_holds_an_unscopable_write" {
+  command = apply
+
+  variables {
+    stack_resources = {
+      prod = {
+        user_pool_id          = "us-east-1_EXAMPLE"
+        guardrail_id          = "gr0example"
+        http_api_id           = "api0example"
+        api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+        guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      }
+      dev = {
+        user_pool_id          = "us-east-1_DEVEXAMPLE"
+        guardrail_id          = "gr0devexample"
+        http_api_id           = "api0devexample"
+        api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/11111111-1111-1111-1111-111111111111"
+        guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      }
+    }
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for p in concat(values(aws_iam_role_policy.plan), values(aws_iam_role_policy.apply), values(aws_iam_policy.read_stack), values(aws_iam_policy.apply_stack_resources)) : [
+        for s in jsondecode(p.policy).Statement : [
+          for a in flatten([s.Action]) : contains([
+            "bedrock:GetModelInvocationLoggingConfiguration",
+            "iam:ListPolicies",
+            "logs:DescribeLogGroups",
+            "route53:ListHostedZones",
+            "logs:DescribeResourcePolicies",
+            "logs:GetLogDelivery",
+            "logs:ListLogDeliveries",
+            "logs:CreateLogDelivery",
+            "logs:UpdateLogDelivery",
+            "logs:DeleteLogDelivery",
+          ], a)
+        ]
+        if s.Effect == "Allow" && anytrue([for r in flatten([try(s.Resource, [])]) : r == "*" || can(regex("^arn:[^:]*:[^:]*:[^:]*:[^:]*:\\*$", r))])
+      ]
+    ]))
+    error_message = "A deploy role may hold an action that cannot be scoped to a resource only if it is on the justified allowlist: read only metadata, or a permission-only log delivery action."
+  }
+
+  # The permission-only log delivery writes and the resource policy read are
+  # the apply role's only; the plan role and the read policy never hold them.
+  assert {
+    condition = alltrue(flatten([
+      for p in concat(values(aws_iam_role_policy.plan), values(aws_iam_policy.read_stack), values(aws_iam_policy.apply_stack_resources)) : [
+        for s in jsondecode(p.policy).Statement : [
+          for a in flatten([s.Action]) : !contains(["logs:CreateLogDelivery", "logs:UpdateLogDelivery", "logs:DeleteLogDelivery", "logs:DescribeResourcePolicies"], a)
+        ]
+      ]
+    ]))
+    error_message = "Only the apply role may hold the log delivery actions HTTP API access logging checks."
+  }
+
+  # No role may change a CloudWatch Logs resource or account policy, or any
+  # newer log delivery resource, by any action pattern.
+  assert {
+    condition = alltrue(flatten([
+      for p in concat(values(aws_iam_role_policy.plan), values(aws_iam_role_policy.apply), values(aws_iam_policy.read_stack), values(aws_iam_policy.apply_stack_resources)) : [
+        for s in jsondecode(p.policy).Statement : [
+          for a in flatten([s.Action]) : [
+            for forbidden in ["logs:PutResourcePolicy", "logs:DeleteResourcePolicy", "logs:PutAccountPolicy", "logs:DeleteAccountPolicy", "logs:PutDeliverySource", "logs:PutDeliveryDestination", "logs:PutDeliveryDestinationPolicy", "logs:CreateDelivery", "logs:DeleteDelivery"] :
+            !can(regex("(?i)^${replace(replace(a, "*", ".*"), "?", ".")}$", forbidden))
+          ]
+        ]
+        if s.Effect == "Allow"
+      ]
+    ]))
+    error_message = "No deploy role may put or delete a CloudWatch Logs resource or account policy, or a delivery source, destination or delivery: they are account wide."
+  }
+
+  assert {
+    condition = alltrue([
+      for p in values(aws_iam_role_policy.apply) : anytrue([
+        for s in jsondecode(p.policy).Statement :
+        s.Effect == "Deny" && s.Resource == "*" && toset(flatten([s.Action])) == toset(["logs:PutResourcePolicy", "logs:DeleteResourcePolicy"])
+      ])
+    ])
+    error_message = "Every apply role must be explicitly denied putting or deleting CloudWatch Logs resource policies, so a broader policy attached later still cannot."
+  }
+}
+
+# The one time, account level setup that lets each environment's HTTP API
+# stage deliver access logs to its own log group: the resource policy AWS
+# would otherwise create with PutResourcePolicy at the first stage update
+# (CloudWatch Logs User Guide, Logs sent to CloudWatch Logs), created here by
+# the owner with exactly that shape and only that environment's log group.
+run "api_access_log_delivery_is_allowed_by_the_owner_per_environment" {
+  command = apply
+
+  assert {
+    condition     = toset(keys(aws_cloudwatch_log_resource_policy.api_access_log_delivery)) == toset(["dev", "prod"])
+    error_message = "Every provisioned environment needs its access log delivery policy."
+  }
+
+  assert {
+    condition = {
+      for e, p in aws_cloudwatch_log_resource_policy.api_access_log_delivery : e => {
+        name     = p.policy_name
+        document = jsondecode(p.policy_document)
+      }
+      } == {
+      for e in ["dev", "prod"] : e => {
+        name = "phishai-${e}-api-access-log-delivery"
+        document = {
+          Version = "2012-10-17"
+          Statement = [
+            {
+              Sid       = "AWSLogDeliveryWrite20150319"
+              Effect    = "Allow"
+              Principal = { Service = ["delivery.logs.amazonaws.com"] }
+              Action    = ["logs:CreateLogStream", "logs:PutLogEvents"]
+              Resource  = ["arn:aws:logs:us-east-1:111122223333:log-group:/aws/apigateway/phishai-${e}-access:log-stream:*"]
+              Condition = {
+                StringEquals = { "aws:SourceAccount" = ["111122223333"] }
+                ArnLike      = { "aws:SourceArn" = ["arn:aws:logs:us-east-1:111122223333:*"] }
+              }
+            },
+          ]
+        }
+      }
+    }
+    error_message = "Each environment's access log delivery policy must let only the log delivery service of this account write log streams of that environment's API access log group."
   }
 }

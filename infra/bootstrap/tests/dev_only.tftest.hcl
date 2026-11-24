@@ -82,9 +82,10 @@ run "the_default_provisions_dev_only" {
         keys(aws_iam_role_policy_attachments_exclusive.apply),
         keys(aws_iam_role_policies_exclusive.plan),
         keys(aws_iam_role_policies_exclusive.apply),
+        keys(aws_cloudwatch_log_resource_policy.api_access_log_delivery),
       ] : toset(resources) == toset(["dev"])
     ])
-    error_message = "A dev only bootstrap must create every per environment role, policy and boundary for dev and for nothing else."
+    error_message = "A dev only bootstrap must create every per environment role, policy, boundary and access log delivery policy for dev and for nothing else."
   }
 
   assert {
@@ -95,12 +96,15 @@ run "the_default_provisions_dev_only" {
   # Not one ARN or name of prod anywhere: no role, no boundary, no policy
   # names a prod resource, and no output hands out a prod role.
   assert {
-    condition = alltrue(flatten([
-      for p in concat(
-        values(aws_iam_role_policy.plan), values(aws_iam_role_policy.apply), values(aws_iam_policy.read_stack),
-        values(aws_iam_policy.lambda_boundary), values(aws_iam_role_policy.deny_data_reads_apply),
-      ) : !strcontains(p.policy, "phishai-prod")
-    ]))
+    condition = alltrue(concat(
+      [
+        for p in concat(
+          values(aws_iam_role_policy.plan), values(aws_iam_role_policy.apply), values(aws_iam_policy.read_stack),
+          values(aws_iam_policy.lambda_boundary), values(aws_iam_role_policy.deny_data_reads_apply),
+        ) : !strcontains(p.policy, "phishai-prod")
+      ],
+      [for p in values(aws_cloudwatch_log_resource_policy.api_access_log_delivery) : !strcontains(p.policy_document, "phishai-prod")],
+    ))
     error_message = "A dev only bootstrap must not name any prod resource."
   }
 

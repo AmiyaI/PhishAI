@@ -83,10 +83,13 @@ locals {
       ]
     ])
     lambda_log_streams = "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${local.resources.lambda_log_group}:log-stream:*"
-    alerts_topic       = "arn:${local.p}:sns:${local.r}:${local.a}:${local.resources.alerts_topic}"
-    alarms             = [for n in values(local.alarms) : "arn:${local.p}:cloudwatch:${local.r}:${local.a}:alarm:${n}"]
-    amplify_app        = local.amplify_app_arn
-    amplify_branch     = local.amplify_branch_arn
-    amplify_jobs       = "${local.amplify_branch_arn}/jobs/*"
+    # Where the HTTP API stage's access logs are delivered (the log delivery
+    # service writes them; infra/bootstrap allows it).
+    api_access_log_streams = "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${local.resources.api_access_log_group}:log-stream:*"
+    alerts_topic           = "arn:${local.p}:sns:${local.r}:${local.a}:${local.resources.alerts_topic}"
+    alarms                 = [for n in values(local.alarms) : "arn:${local.p}:cloudwatch:${local.r}:${local.a}:alarm:${n}"]
+    amplify_app            = local.amplify_app_arn
+    amplify_branch         = local.amplify_branch_arn
+    amplify_jobs           = "${local.amplify_branch_arn}/jobs/*"
   }
 }

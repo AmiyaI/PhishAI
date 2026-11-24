@@ -623,9 +623,18 @@ resource "aws_iam_role_policy" "apply" {
         ]
         Resource = each.value.arns.log_groups
       },
-      # Required to turn on HTTP API access logging; these actions have no
-      # resource-level permissions.
-      # https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-logging.html
+      # HTTP API access logging checks these for the caller
+      # (http-api-logging.html). They have no resource-level permissions,
+      # and the log delivery ones are permission-only: "not directly
+      # invocable through any API operation" (Service Authorization
+      # Reference, CloudWatch Logs), so this role exercises them only
+      # through API Gateway on its own API's stage. CreateLogDelivery is
+      # needed even when the log group's resource policy exists ("you only
+      # need the logs:CreateLogDelivery permission", AWS-logs-infrastructure-
+      # CWL.html). No logs:PutResourcePolicy: that resource policy is
+      # account wide, so the owner creates it in bootstrap
+      # (aws_cloudwatch_log_resource_policy.api_access_log_delivery) and
+      # DenyAccountWideLogPolicies below keeps every apply role from it.
       {
         Sid    = "ApiAccessLogDelivery"
         Effect = "Allow"
@@ -635,7 +644,6 @@ resource "aws_iam_role_policy" "apply" {
           "logs:UpdateLogDelivery",
           "logs:DeleteLogDelivery",
           "logs:ListLogDeliveries",
-          "logs:PutResourcePolicy",
           "logs:DescribeResourcePolicies",
           "logs:DescribeLogGroups",
         ]
@@ -712,6 +720,16 @@ resource "aws_iam_role_policy" "apply" {
         Effect   = "Allow"
         Action   = ["cloudwatch:PutMetricAlarm", "cloudwatch:DeleteAlarms", "cloudwatch:TagResource", "cloudwatch:UntagResource"]
         Resource = each.value.arns.alarms
+      },
+      # A CloudWatch Logs resource policy is account wide and IAM cannot
+      # scope these to a resource: one role could replace another project's
+      # log delivery policy. Denied, so a broader policy attached later still
+      # cannot.
+      {
+        Sid      = "DenyAccountWideLogPolicies"
+        Effect   = "Deny"
+        Action   = ["logs:PutResourcePolicy", "logs:DeleteResourcePolicy"]
+        Resource = "*"
       },
       {
         Sid      = "DenyBoundaryRemoval"

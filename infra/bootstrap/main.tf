@@ -129,6 +129,37 @@ resource "aws_s3_bucket_policy" "state" {
   })
 }
 
+# Lets the log delivery service write each environment's HTTP API access
+# logs to that environment's own log group. AWS creates this policy itself
+# at the first stage update when the caller holds logs:PutResourcePolicy
+# (https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/AWS-logs-infrastructure-CWL.html);
+# that action cannot be scoped to a resource and a resource policy is account
+# wide, so no deploy role holds it and the owner creates the policy here,
+# in the documented shape, naming only the environment's access log group.
+# One account level policy per environment (CloudWatch Logs allows 10 per
+# Region).
+resource "aws_cloudwatch_log_resource_policy" "api_access_log_delivery" {
+  for_each = local.environments
+
+  policy_name = "${module.names[each.key].name}-api-access-log-delivery"
+  policy_document = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AWSLogDeliveryWrite20150319"
+        Effect    = "Allow"
+        Principal = { Service = ["delivery.logs.amazonaws.com"] }
+        Action    = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource  = [module.names[each.key].arns.api_access_log_streams]
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = [local.account_id] }
+          ArnLike      = { "aws:SourceArn" = ["arn:${local.partition}:logs:${var.region}:${local.account_id}:*"] }
+        }
+      },
+    ]
+  })
+}
+
 # AWS validates GitHub's certificate chain itself, so no thumbprint is pinned.
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://${local.github_oidc_host}"
