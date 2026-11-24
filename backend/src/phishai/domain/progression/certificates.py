@@ -179,9 +179,9 @@ class AssessmentForm(DomainModel):
 # to the pool never makes a form harder. A flow through a template can pair the tier of
 # one of its items with the class or channel of another, a cell where it has no item
 # (never when its items share a class and a tier, or a class and a channel); the
-# template is then restricted to each of its cells in turn, or left out, and the largest
-# choice found wins. A restriction never enlarges the flow, so branches that cannot beat
-# the best are cut.
+# template is then restricted to each of its cells in turn (the flow may still leave it
+# out), and the largest choice found wins. A restriction never enlarges the flow, so
+# branches that cannot beat the best are cut.
 Cell = tuple[Verdict, int, ScenarioType]  # class, tier, channel
 _SOURCE, _SINK = ("source",), ("sink",)
 
@@ -265,38 +265,26 @@ def _largest_choice(
         if unreal is None:
             best = {template: cell for template, cell in routes.items() if cell is not None}
             return
-        for cell in cells_of[unreal]:
+        for cell in cells_of[unreal]:  # each still lets the flow leave it out
             search({t: (cell,) if t == unreal else c for t, c in cells_of.items()})
-        search({t: c for t, c in cells_of.items() if t != unreal})
 
     search(cells_of)
     return best
 
 
 def _completion(chosen: Collection[Cell], spec: AssessmentSpec) -> list[MissingItems]:
-    """The items to generate to complete a choice into a form: in each class, each
-    channel's shortfall first, then what each tier still lacks, in the emptiest channel."""
-    room = {
-        (v, t): q - sum(c[:2] == (v, t) for c in chosen)
-        for v in Verdict
-        for t, q in spec.tier_mix.items()
-    }
+    """The items to generate to complete a choice into a form: what each tier still lacks,
+    each in the class's emptiest channel. That meets every channel minimum: a channel left
+    short would mean every generated item went to a channel no fuller than it, so the
+    form would hold fewer items than the choice's room allows."""
     have = Counter((c[0], c[2]) for c in chosen)
     need = Counter[tuple[Verdict, ScenarioType, int]]()
-
-    def generate(verdict: Verdict, channel: ScenarioType, tier: int) -> None:
-        room[verdict, tier] -= 1
-        have[verdict, channel] += 1
-        need[verdict, channel, tier] += 1
-
     for verdict in Verdict:
-        for channel in ScenarioType:
-            while have[verdict, channel] < spec.min_per_channel:
-                tier = next(t for (v, t), left in room.items() if v is verdict and left > 0)
-                generate(verdict, channel, tier)
-        for tier in spec.tier_mix:
-            while room[verdict, tier] > 0:
-                generate(verdict, min(ScenarioType, key=lambda c: have[verdict, c]), tier)
+        for tier, quota in spec.tier_mix.items():
+            for _ in range(quota - sum(c[:2] == (verdict, tier) for c in chosen)):
+                channel = min(ScenarioType, key=lambda c: have[verdict, c])
+                have[verdict, channel] += 1
+                need[verdict, channel, tier] += 1
     return [
         MissingItems(verdict=verdict, channel=channel, tier=tier, count=count)
         for (verdict, channel, tier), count in sorted(need.items())

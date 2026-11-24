@@ -1,6 +1,6 @@
 """The time rules, checked at every clock change of every IANA zone the machine has."""
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from random import Random
 from zoneinfo import ZoneInfo
 
@@ -220,3 +220,12 @@ def test_zone_hopping_opens_at_most_three_days_in_24_hours_and_34_in_30_days() -
             instant += timedelta(minutes=rng.choice([1, 7, 30, 90, 240, 600]))
         assert max(sum(d <= o < d + DAY for o in opened) for d in opened) <= 3
         assert len(opened) <= 34
+
+
+def test_a_zone_that_names_no_offset_is_refused() -> None:
+    class Nowhere(tzinfo):
+        def utcoffset(self, dt: datetime | None) -> timedelta | None:
+            return None
+
+    with pytest.raises(ValueError, match="aware"):
+        utc(datetime(2026, 1, 1, tzinfo=Nowhere()))

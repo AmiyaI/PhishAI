@@ -226,6 +226,29 @@ def _sibling_pool(rng: Random) -> list[PoolItem]:
     ]
 
 
+def _best_split(pool: list[PoolItem], made: Counter[Verdict], *, seed: int) -> bool:
+    """Independently: whether `made` is a best split. By Hall's theorem, p phishing and q
+    legitimate items, one per template, exist exactly when p and q are each at most the
+    templates of their class and p + q at most all the templates; among those with at
+    most 5 of a class and 8 in all, a best split has the most items, then is the nearest
+    the wanted split (ties are equally good)."""
+    legitimate = Random(seed).randint(3, 5)  # the composer's first draw
+    wanted = {PHISHING: 8 - legitimate, LEGITIMATE: legitimate}
+    of = {v: {i.template_id for i in pool if i.answer is v} for v in Verdict}
+    every = len(of[PHISHING] | of[LEGITIMATE])
+
+    def score(p: int, q: int) -> tuple[int, int]:
+        return p + q, -abs(p - wanted[PHISHING]) - abs(q - wanted[LEGITIMATE])
+
+    best = max(
+        score(p, q)
+        for p in range(min(5, len(of[PHISHING])) + 1)
+        for q in range(min(5, len(of[LEGITIMATE])) + 1)
+        if p + q <= min(8, every)
+    )
+    return score(made[PHISHING], made[LEGITIMATE]) == best
+
+
 def test_adding_an_item_to_the_pool_never_shrinks_a_round() -> None:
     rng = Random(5)
     for case in range(400):
@@ -233,6 +256,7 @@ def test_adding_an_item_to_the_pool_never_shrinks_a_round() -> None:
         extra = item("extra", answer=rng.choice(list(Verdict)), template=f"t{rng.randint(0, 10)}")
         before, after = compose(pool, seed=case), compose([*pool, extra], seed=case)
         assert len(after.items) >= len(before.items), case
+        assert _best_split([*pool, extra], counts(after), seed=case), case
         assert len({i.template_id for i in after.items}) == len(after.items)
         for verdict in Verdict:  # a class that was filled still is
             if not any(s.verdict is verdict for s in before.shortfalls):
@@ -445,6 +469,7 @@ def test_a_closed_round_may_close_the_instant_it_opens_but_must_expire_after() -
         ((True,) * 4, (True, True, False, False), Bias.CAUTIOUS),  # a lean of a half
         ((True,) * 3, (True, True, True, True, False), Bias.BALANCED),  # a fifth
         ((True, True, False), (True,) * 5, Bias.BALANCED),  # exactly a third
+        ((True,) * 3, (True, True, False), Bias.BALANCED),  # exactly a third, other way
         ((True, False, False), (True,) * 5, Bias.TRUSTING),
     ],
 )

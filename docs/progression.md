@@ -389,12 +389,14 @@ class's excess node with what the minimums leave. One item per template is
 chosen inside the flow, never before it, so every item of a template stays
 available and adding an item to the pool never makes a form harder. When the
 flow pairs the tier of one item of a template with the class or channel of
-another, the template is tried in each of its real cells and left out, and
-the largest real choice wins (branch and bound; never needed when a
-template's items share a class and a tier, or a class and a channel). A form
-is refused only when no valid form exists, and `FormUnavailableError.missing`
-completes the largest choice: the fewest items, by class, channel and tier,
-whose generation makes one possible. Tests check this against brute force
+another, the template is restricted to each of its real cells in turn (the
+flow may still leave it out), and the largest real choice wins (branch and
+bound; never needed when a template's items share a class and a tier, or a
+class and a channel). A form is refused only when no valid form exists, and
+`FormUnavailableError.missing` completes the largest choice, each missing
+item of a tier in the class's emptiest channel (which always meets the
+channel minimums): the fewest items, by class, channel and tier, whose
+generation makes one possible. Tests check this against brute force
 over random pools, with and without templates shared across tiers, channels
 and classes, and check that feasibility and the missing count only improve
 as the pool grows. No feedback until the end.

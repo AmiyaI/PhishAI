@@ -1,5 +1,6 @@
 from collections import Counter
 from collections.abc import Collection, Iterator, Mapping
+from dataclasses import FrozenInstanceError
 from datetime import UTC, date, datetime, time, timedelta
 from fractions import Fraction
 from functools import cache
@@ -14,7 +15,7 @@ from pydantic import ValidationError
 
 from phishai.domain.errors import PhishAIError
 from phishai.domain.models import ScenarioType, Verdict
-from phishai.domain.progression.achievements import ACHIEVEMENTS
+from phishai.domain.progression.achievements import ACHIEVEMENTS, DEFAULT_ACHIEVEMENT_RULES
 from phishai.domain.progression.certificates import (
     ASSESSMENTS,
     CERTIFICATE_DISCLAIMER,
@@ -38,6 +39,9 @@ from phishai.domain.progression.certificates import (
 from phishai.domain.progression.days import utc
 from phishai.domain.progression.items import TIERS, ItemUse, PoolItem
 from phishai.domain.progression.levels import TITLES
+from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES
+from phishai.domain.progression.skill import DEFAULT_SKILL_RULES
+from phishai.domain.progression.xp import DEFAULT_XP_RULES
 
 from .factories import LEGITIMATE, PHISHING, item
 from .zones import transition_sites, zone
@@ -215,6 +219,20 @@ def test_too_few_hard_items_names_the_hard_item_to_generate() -> None:
     with pytest.raises(FormUnavailableError, match=r"1 legitimate .* tier 3"):
         form_of(DEFENDER, pool)
     assert len(form_of(DEFENDER, with_missing(pool, (missing,))).items) == 40
+
+
+def test_a_channel_with_no_items_gets_its_whole_minimum_generated() -> None:
+    """Phishing: no email items, voice exactly at its minimum, web with all the slack. The
+    3 email items must be generated, not 2 there and 1 in voice."""
+    cells = dict.fromkeys(product([LEGITIMATE], CHANNELS, TIERS), 4)
+    cells[PHISHING, ScenarioType.VOICE, 1] = 3
+    cells[PHISHING, ScenarioType.WEB, 1] = 2
+    cells[PHISHING, ScenarioType.WEB, 2] = 6
+    cells[PHISHING, ScenarioType.WEB, 3] = 1
+    pool = pool_with(cells)
+    assert missing_for(SPOTTER, pool) == (
+        MissingItems(verdict=PHISHING, channel=ScenarioType.EMAIL, tier=3, count=3),
+    )
 
 
 def test_an_empty_or_fully_seen_pool_lists_a_whole_form() -> None:
@@ -740,6 +758,27 @@ def test_a_certificate_belongs_to_a_submitted_attempt_at_its_tier() -> None:
 
 
 # Validity: fixed when the certificate is issued
+
+
+def test_a_certificate_is_issued_then_due_then_expires() -> None:
+    good = issue_certificate(SPOTTER, T0, UTC)
+    for fields in ({"refresh_at": good.issued_at}, {"expires_at": good.refresh_at}):
+        with pytest.raises(ValidationError, match="issued, then due"):
+            Certificate.model_validate(good.model_dump(by_alias=False) | fields)
+
+
+def test_rules_objects_are_frozen_constants() -> None:
+    rules = [
+        DEFAULT_XP_RULES,
+        DEFAULT_ROUND_RULES,
+        DEFAULT_SKILL_RULES,
+        DEFAULT_ACHIEVEMENT_RULES,
+        *ASSESSMENTS.values(),
+    ]
+    for rule in rules:
+        assert not hasattr(rule, "__dict__")  # slotted: no stray attributes
+        with pytest.raises(FrozenInstanceError):
+            rule.__setattr__(next(iter(rule.__slots__)), None)
 
 
 def test_renewal_is_fixed_when_the_certificate_is_issued() -> None:
