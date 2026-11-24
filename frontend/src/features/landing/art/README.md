@@ -15,8 +15,6 @@ The full resolution masters are not in the repository, so they never reach the b
 | --- | --- |
 | `fish-hero.png` (1448x1086, alpha) | `hero-fish-480/800/1200` (AVIF, WebP with alpha; PNG fallback at 480), `public/brand/logo-mark.webp` (192x144) |
 | `conduits-dark.png` (1672x941, black) | `hero-conduits-836/1672` (AVIF, WebP with alpha; PNG fallback at 836) |
-| `prism-v2/prism-solo.png` (1254x1254) | `prism-480/960` (AVIF, WebP, JPEG) |
-| `envelope-v2/envelope-solo.png` (1672x941) | `trace-envelope-720/1172` (AVIF, WebP, JPEG) |
 | `channels-v2/channels-3d.png` (1672x941) | `channels-720/1440` (AVIF, WebP, JPEG) |
 
 To rebuild every file here, use Python 3.12+ with numpy and Pillow, and `avifenc` (libavif 1.4) and `cwebp` (libwebp) on the PATH. From `frontend/`:
@@ -29,15 +27,17 @@ With the same masters and encoders, the output matches the committed files byte 
 
 - **Fish:** stray alpha below 8 goes to 0 and alpha of 245 or more to 255, clearing the generator's faint matte noise. Then a 1228x921 crop centred on the fish, with an even margin.
 - **Conduits:** the black background becomes transparency by un-premultiplying against black (alpha is the brightest channel, colour is rgb divided by alpha, values under 6/255 are dropped). Over black this is the original pixel for pixel; over white it reads as saturated tubes, so one file serves both themes.
-- **Prism:** a square crop (93, 77, 1153, 1137) around the glass.
-- **Envelope:** a 1172x659 crop (250, 100, 1422, 759) around the envelope.
 - **Channels:** full frame.
 - **Encoding:** Lanczos resizing, then:
-  - `avifenc -s 3`: quality 62 (fish), 34 with alpha quality 49 (conduits), 56 (prism, channels), 52 (envelope); 4:4:4 with alpha, 4:2:0 without.
-  - `cwebp -m 6 -sharp_yuv`: quality 82 (fish), 40 with alpha quality 30 (conduits), 78 (prism, channels), 76 (envelope).
+  - `avifenc -s 3`: quality 62 (fish), 34 with alpha quality 49 (conduits), 56 (channels); 4:4:4 with alpha, 4:2:0 without.
+  - `cwebp -m 6 -sharp_yuv`: quality 82 (fish), 40 with alpha quality 30 (conduits), 78 (channels).
   - Fallbacks: JPEG quality 70, progressive; PNG fallbacks quantised to 256 colours.
 
-`src/features/landing/art.test.tsx` checks every file's real pixel size and transparency, that no file goes unused, and the byte budgets.
+`src/features/landing/art.test.tsx` checks every file's real pixel size and transparency, that no file goes unused, and the byte budgets. `e2e/landing-art.spec.ts` checks, in a real browser, that the file each device picks has at least as many pixels as the picture covers on screen: phones at 2x and 3x, a tablet, and laptops and a wide desktop at 2x. The fish (1228px of detail for at most 480 CSS pixels) and the channels (1440px for at most 720) pass everywhere. The conduits are the one exception, named in `heroPictures.ts` (`SOFT_FOCUS_ART`): they are soft, blooming light with no edge to resolve, and 1672px is the largest render the image model gives, so a bigger file could only be an upscale.
+
+## The prism and the envelope scene are drawn
+
+The prism (`PrismGlass.tsx`) and the tagline's envelope, seal, fishing line and hook (`TraceSection.tsx`) were renders until 24 November 2026. At 2x and 3x they looked soft: the renders topped out at 1254 and 1672 pixels and the generator's glass was blurry inside. They are now drawn in SVG by hand, after those renders (the same composition, materials and brand light colours), so their edges are sharp at any size and density, and their colours are theme tokens in `index.css`: on the black panel in dark, on a light panel in light. Nothing in them is generated. The old masters (`prism-v2/`, `envelope-v2/`) stay in the design assets folder for reference only.
 
 ## The prompts
 
@@ -53,6 +53,8 @@ With the same masters and encoders, the output matches the committed files byte 
 > The reference image is ONLY a material/style cue for thick soft glowing tubular shapes. Do not copy its composition, website UI, pale background or text. Several thick soft luminous tubes, like smooth glowing glass conduits, sweep in from the left and right edges and top corners, curving toward but NEVER entering the empty upper central area. Use only 4 to 5 calm broad tubular curves primarily at the outer edges. Protect a central vertical band comprising 35 percent of total image width (x=32.5% to 67.5%) as absolutely pure black empty negative space, with no tubes, glow, haze, dots or decoration in that band; a logo and headline will be added there later. Keep generous black negative space elsewhere as well.
 > Tubes have rounded volume, soft satin-glass bloom, gentle blur and inner light, predominantly deep violet #9333ea flowing through blue #0676f2 with small cyan #5dc3db highlights and a hint of pink #f56aa3 at their far ends. Smooth curves, cinematic, minimal, calm, luxurious. Avoid thin fiber-optic lines or busy tangled wires. No text, no letters, no logos, no people.
 
+The prism and envelope prompts below are kept for the record; those two renders no longer ship.
+
 **prism-v2/prism-solo.png** (with the first prism render and a reference prism attached as material cues). It replaced the first prism, whose rays were part of the picture; the page now draws the beam and rays itself:
 
 > Make a NEW original render: a single clear glass TRIANGULAR PRISM (a real triangular prism with a triangular cross section, not a pyramid), seen almost straight on so its front face reads as a near equilateral triangle with the apex pointing up, turned only slightly so a little of the side depth and bevels show. Centred, filling about 70 percent of the frame height, with generous even margins. Thick clear glass with softly bevelled edges, crisp white highlights along the bevels, thin iridescent dispersion fringes (lilac, mint, pale gold) on the edges, a soft deep violet (#9333ea) glow inside the glass and a faint cool cyan (#5dc3db) rim light on the right edge. Studio light from the upper left. NO light beams, NO rays, NO lasers, NO spectrum, nothing entering or leaving the prism. Pure black #000000 background. No floor, no shadow, no text, no letters, no logos, no people. Square 1:1.
@@ -65,4 +67,4 @@ With the same masters and encoders, the output matches the committed files byte 
 
 > KEEP the composition and the envelope's recognisable shape exactly: a closed dark envelope seen slightly from above so it reads as a wide trapezoid, the flap closed, thin crisp white edge lines tracing its outline and the flap seams, and a round raised wax seal button at the centre where the flap meets. Borrow the fish's glossy black obsidian glass with a subtle deep violet tint, soft violet (#9333ea) underglow and a thin cool cyan (#5dc3db) rim light along the top edge. Make a new, richer render of the envelope ALONE with more depth and premium studio lighting. Remove EVERYTHING else: NO fishing line, NO hook, NO violet scan ring or circle around the seal, no other objects. Envelope centred horizontally, lots of empty black space above it. 16:9 landscape, pure black #000000 background, no floor, no shadow, no text, no letters, no logos, no people.
 
-The line, hook and scan ring beside the tagline, and the beam and rays through the prism, are drawn in SVG by the page (`TraceSection.tsx`, `PrismSection.tsx`), not generated.
+The whole envelope scene beside the tagline, the prism, and the beam and rays through it are drawn in SVG by the page (`TraceSection.tsx`, `PrismGlass.tsx`, `PrismSection.tsx`), not generated.

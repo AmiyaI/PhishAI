@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Art, Rendition } from '../../components/Artwork.tsx'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { renderApp } from '../../test/render.tsx'
-import { channelsArt, gridSizes, heroConduitsArt, heroFishArt, prismArt, traceEnvelopeArt } from './art.ts'
+import { channelsArt, gridSizes, heroConduitsArt, heroFishArt } from './art.ts'
 import { HERO_PICTURES, HERO_ROUTE } from './heroPictures.ts'
 import { benefits } from './content.ts'
 
@@ -92,7 +92,7 @@ function urls(rendition: Rendition): string[] {
   return [rendition.avif, rendition.webp, ...(rendition.fallback ? [rendition.fallback] : [])]
 }
 
-const ART: readonly Art[] = [heroFishArt, heroConduitsArt, prismArt, traceEnvelopeArt, channelsArt]
+const ART: readonly Art[] = [heroFishArt, heroConduitsArt, channelsArt]
 const KB = 1024
 
 describe('landing pictures', () => {
@@ -123,7 +123,7 @@ describe('landing pictures', () => {
       for (const url of art.renditions.flatMap(urls)) expect(hasAlpha(bytesOf(url), formatOf(url)), url).toBe(true)
       expect(formatOf(art.renditions[0].fallback)).toBe('png')
     }
-    for (const art of [prismArt, traceEnvelopeArt, channelsArt]) expect(formatOf(art.renditions[0].fallback)).toBe('jpg')
+    for (const art of [channelsArt]) expect(formatOf(art.renditions[0].fallback)).toBe('jpg')
   })
 
   it('keeps no file in the art folder that the page does not use', () => {
@@ -178,7 +178,7 @@ describe('landing pictures', () => {
     expect(channelsArt.sizes).toBe(
       '(min-width: 1152px) 720px, (min-width: 1024px) calc((100vw - 576px) * 8 / 12 + 336px), (min-width: 640px) calc(100vw - 48px), calc(100vw - 32px)',
     )
-    expect(traceEnvelopeArt.sizes).toBe(
+    expect(gridSizes(7, 680)).toBe(
       '(min-width: 1152px) 624px, (min-width: 1024px) calc((100vw - 576px) * 7 / 12 + 288px), (min-width: 728px) 680px, (min-width: 640px) calc(100vw - 48px), calc(100vw - 32px)',
     )
     expect(() => gridSizes(4, 400)).toThrow(/narrower than the content/)

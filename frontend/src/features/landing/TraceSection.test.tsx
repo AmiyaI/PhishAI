@@ -4,7 +4,6 @@ import { MotionProvider } from '../../motion/MotionProvider.tsx'
 import { MOTION_STORAGE_KEY, REDUCED_MOTION_QUERY } from '../../motion/motionStore.ts'
 import { mockMatchMedia } from '../../test/media.ts'
 import { mockIntersection } from '../../test/motion.ts'
-import { traceEnvelopeArt } from './art.ts'
 import { tagline } from './content.ts'
 import { TraceSection } from './TraceSection.tsx'
 import { TRACE } from './traceGeometry.ts'
@@ -24,16 +23,18 @@ describe('trace section', () => {
     const section = renderTrace()
     const words = [...screen.getByRole('heading', { level: 2 }).querySelectorAll('.tagline-word')].map((word) => word.textContent)
     expect(words.join(' ')).toBe(tagline.join(' '))
-    const panel = section.querySelector(`[data-art="${traceEnvelopeArt.id}"]`)
+    const panel = section.querySelector('.trace-panel')
     expect(panel).toHaveAttribute('aria-hidden', 'true')
-    expect(panel?.querySelector('img')).toHaveAttribute('loading', 'lazy')
+    // Drawn, not rendered: no picture to go soft at a high density.
+    expect(panel?.querySelector('img')).toBeNull()
+    expect(panel?.querySelector('svg.trace-art')).not.toBeNull()
   })
 
-  it('draws the line, the hook and the scan ring as their own layers, over the envelope render', () => {
+  it('draws the envelope, the seal, the line, the hook and the scan ring, each as its own layer', () => {
     const section = renderTrace()
-    const overlay = section.querySelector('.trace-overlay')
+    const overlay = section.querySelector('.trace-art')
     expect(overlay).toHaveAttribute('viewBox', `0 0 ${String(TRACE.width)} ${String(TRACE.height)}`)
-    for (const layer of ['.trace-line', '.trace-hook', '.trace-ring', '.trace-sweep']) expect(overlay?.querySelector(layer)).not.toBeNull()
+    for (const layer of ['.ta-edge', '.ta-seal-edge', '.trace-line', '.trace-hook', '.trace-hook-metal', '.ta-hook-barb', '.trace-ring', '.trace-sweep']) expect(overlay?.querySelector(layer)).not.toBeNull()
     // The ring sits on the seal; the line hangs over it.
     expect(overlay?.querySelector('.trace-ring')).toHaveAttribute('cx', String(TRACE.seal.x))
     expect(overlay?.querySelector('.trace-line')).toHaveAttribute('x1', String(TRACE.lineX))

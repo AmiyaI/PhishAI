@@ -1,9 +1,13 @@
 // The landing pictures below the hero, in every look the suite runs (dark and
-// light, at 390px and 1280px): the channels illustration and the prism load
-// from the site's own origin in a modern format, sit on a pure black panel
-// that matches the art, and leave the page accessible with no sideways scroll.
-// The hero's own pictures are covered by hero.spec.ts.
+// light, at 390px and 1280px): the channels illustration loads from the
+// site's own origin in a modern format on a pure black panel that matches the
+// art; the prism and the envelope scene are drawn, not rendered, on a black
+// panel in dark and a light one in light. Every raster on the page ships
+// enough pixels for the size it renders at, at 2x and at 3x on phones, and
+// the page stays accessible with no sideways scroll. The hero's own pictures
+// are covered by hero.spec.ts.
 import { expect, test } from '@playwright/test'
+import { SOFT_FOCUS_ART } from '../src/features/landing/heroPictures.ts'
 import { expectAccessible, expectNoHorizontalOverflow, mockApi } from './support.ts'
 
 test.beforeEach(async ({ page }) => {
@@ -11,8 +15,6 @@ test.beforeEach(async ({ page }) => {
 })
 
 for (const [id, section, panelSelector] of [
-  ['prism', 'One message in. Its red flags out.', '.prism-panel'],
-  ['trace-envelope', 'What PhishAI teaches', '.trace-panel'],
   ['channels', 'Training that shows its work', '[data-art="channels"]'],
 ] as const) {
   test(`the ${id} illustration loads in the "${section}" section`, async ({ page, baseURL }) => {
@@ -62,15 +64,90 @@ for (const [id, section, panelSelector] of [
   })
 }
 
+for (const [name, section, panelSelector, drawing] of [
+  ['prism', 'One message in. Its red flags out.', '.prism-panel', 'svg.prism-glass'],
+  ['envelope scene', 'What PhishAI teaches', '.trace-panel', 'svg.trace-art'],
+] as const) {
+  test(`the ${name} is drawn, so it stays sharp at any density, on a panel that suits the theme`, async ({ page }, testInfo) => {
+    await page.goto('/')
+    const panel = page.getByRole('region', { name: section }).locator(panelSelector)
+    await panel.scrollIntoViewIfNeeded()
+    await expect(panel.locator('img')).toHaveCount(0)
+    await expect(panel.locator(drawing)).toBeVisible()
+    const background = await panel.evaluate((element) => getComputedStyle(element).backgroundColor)
+    // Black in dark, where it vanishes into the canvas; a light surface in light, beside the airy hero.
+    if (testInfo.project.name.includes('dark')) expect(background).toBe('rgb(0, 0, 0)')
+    else expect(background).not.toBe('rgb(0, 0, 0)')
+  })
+}
+
+/**
+ * The devices the landing page is sized for: phones at 2x and 3x, a tablet,
+ * and laptops and a wide desktop at 2x (no desktop display runs at 3x).
+ */
+const DENSITIES = [
+  { width: 360, height: 780, scale: 3 },
+  { width: 390, height: 844, scale: 2 },
+  { width: 390, height: 844, scale: 3 },
+  { width: 430, height: 932, scale: 3 },
+  { width: 768, height: 1024, scale: 2 },
+  { width: 1366, height: 657, scale: 2 },
+  { width: 1440, height: 900, scale: 2 },
+  { width: 1920, height: 1080, scale: 2 },
+] as const
+
+for (const { width, height, scale } of DENSITIES) {
+  test(`every picture ships the pixels it renders at, at ${String(width)}x${String(height)} and ${String(scale)}x`, async ({ browser }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-dark', 'One look is enough: pixel density does not depend on the theme.')
+    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, baseURL: testInfo.project.use.baseURL ?? '' })
+    const page = await context.newPage()
+    await mockApi(page)
+    await page.goto('/')
+    // Scroll the whole page so every lazy picture loads.
+    await page.evaluate(async () => {
+      for (let y = 0; y < document.body.scrollHeight; y += 400) {
+        window.scrollTo(0, y)
+        await new Promise((resolve) => setTimeout(resolve, 40))
+      }
+    })
+    const pictures = await page.locator('[data-art] img').evaluateAll(
+      async (images: HTMLImageElement[], dpr) =>
+        Promise.all(
+          images
+            .filter((image) => image.getBoundingClientRect().width > 0)
+            .map(async (image) => {
+              await image.decode().catch(() => undefined)
+              // The file's own pixels: the chosen source loaded on its own, without the density srcset implies.
+              const probe = new Image()
+              probe.src = image.currentSrc
+              await probe.decode()
+              return {
+                art: image.closest('[data-art]')?.getAttribute('data-art') ?? '',
+                file: probe.naturalWidth,
+                needed: Math.round(image.getBoundingClientRect().width * dpr),
+              }
+            }),
+        ),
+      scale,
+    )
+    expect(pictures.length).toBeGreaterThan(0)
+    for (const picture of pictures) {
+      if (SOFT_FOCUS_ART.has(picture.art)) continue
+      expect(picture.file, `${picture.art} at ${String(width)}px and ${String(scale)}x`).toBeGreaterThanOrEqual(picture.needed * 0.98)
+    }
+    await context.close()
+  })
+}
+
 test('the landing page stays accessible and never scrolls sideways with every picture loaded', async ({ page }) => {
   await page.goto('/')
   // Scrolls the whole page, which loads every picture and runs every reveal.
   await expectAccessible(page)
-  // Every picture that shows has loaded: the fish, the conduits (one or two copies by width), the channels and the prism.
+  // Every picture that shows has loaded: the fish, the conduits (one or two copies by width) and the channels.
   const loaded = await page
     .locator('[data-art] img:visible')
     .evaluateAll((images: HTMLImageElement[]) => images.map((image) => image.complete && image.naturalWidth > 0))
-  expect(loaded.length).toBeGreaterThanOrEqual(4)
+  expect(loaded.length).toBeGreaterThanOrEqual(3)
   expect(loaded.every(Boolean)).toBe(true)
   await expectNoHorizontalOverflow(page)
 })

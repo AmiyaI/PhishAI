@@ -4,9 +4,8 @@ import { MotionProvider } from '../../motion/MotionProvider.tsx'
 import { MOTION_STORAGE_KEY } from '../../motion/motionStore.ts'
 import { mockMatchMedia } from '../../test/media.ts'
 import { mockWebAnimations } from '../../test/motion.ts'
-import { prismArt } from './art.ts'
 import { prism } from './content.ts'
-import { PRISM_PORTS, measurePrism, windowedGlow, windowedTravel } from './prismGeometry.ts'
+import { PRISM_PORTS, PRISM_SHAPE, measurePrism, stackedRays, windowedGlow, windowedTravel } from './prismGeometry.ts'
 import { PrismSection } from './PrismSection.tsx'
 import { prismFlags, prismMessage } from './prismSample.ts'
 
@@ -52,14 +51,17 @@ describe('prism section', () => {
     expect(items.map((item) => item.dataset['ray'])).toEqual(['violet', 'blue', 'cyan', 'pink'])
   })
 
-  it('draws the prism as a lazy, decorative picture', () => {
+  it('draws the prism as vector glass, decoration only, so it is sharp at any density', () => {
     const section = renderPrism()
-    const art = section.querySelector(`[data-art="${prismArt.id}"]`)
-    expect(art).toHaveAttribute('aria-hidden', 'true')
-    const image = art?.querySelector('img')
-    expect(image).toHaveAttribute('loading', 'lazy')
-    expect(image).toHaveAttribute('alt', '')
-    expect(image).toHaveAttribute('width', String(prismArt.renditions[0].width))
+    const glass = section.querySelector('.prism-object')
+    expect(glass).toHaveAttribute('aria-hidden', 'true')
+    expect(glass?.querySelector('img')).toBeNull()
+    const svg = glass?.querySelector('svg.prism-glass')
+    expect(svg).toHaveAttribute('viewBox', `0 0 ${String(PRISM_SHAPE.width)} ${String(PRISM_SHAPE.height)}`)
+    // Every fill is a gradient defined in the drawing, its colours set by the theme (index.css).
+    const fills = [...(svg?.querySelectorAll('polygon[fill]') ?? [])].map((node) => node.getAttribute('fill'))
+    expect(fills.length).toBeGreaterThan(4)
+    for (const fill of fills) expect(fill).toMatch(/^url\(#/)
   })
 
   it('sends a ray from the prism to each label side by side, and drops the light through it when stacked', () => {
@@ -93,11 +95,40 @@ describe('prism section', () => {
     if (!down) throw new Error('No geometry.')
     expect(down.beam[0]).toEqual([179, 324])
     expect(down.inner[0]?.[0]).toBeCloseTo(down.inner[1]?.[0] ?? 0)
-    // The fan ends above the list, inside its width.
+    // Stacked, every ray leaves the base and ends at its own label's mark.
     for (const ray of down.rays) {
-      expect(ray[1]?.[1]).toBe(664)
-      expect(ray[1]?.[0]).toBeGreaterThan(24)
-      expect(ray[1]?.[0]).toBeLessThan(334)
+      expect(ray[0]).toEqual(down.inner[1])
+      expect(ray[ray.length - 1]).toEqual([20, 696])
+    }
+  })
+
+  it('stacked, runs the rays down a gutter beside the list without ever crossing', () => {
+    const marks = [0, 1, 2, 3].map((index): [number, number] => [64, 700 + index * 90])
+    const rays = stackedRays([180, 620], 640, marks)
+    rays.forEach((ray, index) => {
+      expect(ray[ray.length - 1]).toEqual(marks[index])
+      // Every point stays within the spread below the base, or left of it, and above its own mark.
+      for (const [x, y] of ray) {
+        expect(x).toBeLessThanOrEqual(196)
+        expect(y).toBeLessThanOrEqual(marks[index]?.[1] ?? 0)
+      }
+    })
+    type P = readonly [number, number]
+    const crosses = (a: P, b: P, c: P, d: P) => {
+      const side = (p: P, q: P, r: P) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
+      return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0
+    }
+    for (let i = 0; i < rays.length; i++) {
+      for (let j = i + 1; j < rays.length; j++) {
+        const first = rays[i] ?? []
+        const second = rays[j] ?? []
+        for (let p = 1; p < first.length; p++) {
+          for (let q = 1; q < second.length; q++) {
+            const [a, b, c, d] = [first[p - 1], first[p], second[q - 1], second[q]]
+            if (a && b && c && d) expect(crosses(a, b, c, d), `rays ${String(i)} and ${String(j)}`).toBe(false)
+          }
+        }
+      }
     }
   })
 

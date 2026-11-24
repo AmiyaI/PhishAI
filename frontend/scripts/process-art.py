@@ -17,14 +17,13 @@ deterministic for the same masters and encoder versions.
   against black (alpha = brightest channel, colour = rgb / alpha). Over black
   it is pixel for pixel the original; over white it reads as saturated tubes
   with a soft glow, so one file serves both themes.
-* prism-v2/prism-solo.png: the prism alone (no rays: the page draws the beam
-  and rays itself), cropped square around the glass, shipped at 480 and 960.
-* envelope-v2/envelope-solo.png: the envelope alone (the page draws the line,
-  hook and scan ring), cropped to 1172x659 around it, shipped at 720 and 1172.
 * channels-v2/channels-3d.png: the three channels, full frame, shipped at 720
-  and 1440.
-  These three have no alpha: each sits on its own black panel in both themes,
-  so they ship as AVIF, WebP and JPEG.
+  and 1440. No alpha: it sits on its own black panel in both themes, so it
+  ships as AVIF, WebP and JPEG.
+
+The prism and the tagline's envelope scene are no longer renders: the page
+draws them (PrismGlass.tsx, TraceSection.tsx), so they are sharp at any pixel
+density. Their old masters are kept with the design assets for reference.
 """
 import io
 import subprocess
@@ -91,18 +90,6 @@ def conduits() -> Image.Image:
     return Image.fromarray((rgba * 255 + 0.5).astype(np.uint8), 'RGBA')
 
 
-def prism() -> Image.Image:
-    # The glass spans x 125..1122, y 171..1044 of the 1254 square; an even margin around it.
-    return Image.open(masters() / 'prism-v2' / 'prism-solo.png').convert('RGB').crop((93, 77, 1153, 1137))
-
-
-def envelope() -> Image.Image:
-    # The envelope spans x 495..1174, y 413..727 of the 1672x941 frame, seal centre
-    # at x 839, y 577. Cropped to 1172x659 (still 16:9) so it fills more of its panel:
-    # seal at x 589, y 477 of the crop, envelope top edge at y 315.
-    return Image.open(masters() / 'envelope-v2' / 'envelope-solo.png').convert('RGB').crop((250, 100, 1422, 759))
-
-
 def channels() -> Image.Image:
     return Image.open(masters() / 'channels-v2' / 'channels-3d.png').convert('RGB')
 
@@ -118,12 +105,6 @@ def main() -> None:
     c = conduits()
     for width in (836, 1672):
         encode(c, out, 'hero-conduits', width, 'png' if width == 836 else None, 34, 40, 30)
-    p = prism()
-    for width in (480, 960):
-        encode(p, out, 'prism', width, 'jpg', 56, 78)
-    e = envelope()
-    for width in (720, 1172):
-        encode(e, out, 'trace-envelope', width, 'jpg', 52, 76)
     c = channels()
     for width in (720, 1440):
         encode(c, out, 'channels', width, 'jpg', 56, 78)

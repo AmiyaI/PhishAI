@@ -284,9 +284,12 @@ test('the hook lowers toward the envelope as the page scrolls, and stops in the 
   expect(during).toBeLessThan(after)
   expect(after).toBeCloseTo(0, 0)
   await expect(trace(page).locator('.trace-ring')).toHaveCSS('opacity', '1')
-  const image = trace(page).locator('[data-art="trace-envelope"] img')
-  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBeGreaterThan(0)
-  await expect(trace(page).locator('.trace-panel')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  // At rest the hook hangs just clear of the envelope: caught before the click.
+  const [hook, envelope] = await Promise.all([trace(page).locator('.trace-hook-metal').boundingBox(), trace(page).locator('.ta-edge').boundingBox()])
+  if (!hook || !envelope) throw new Error('The scene is not drawn.')
+  expect(hook.y + hook.height).toBeLessThan(envelope.y)
+  // And it has presence: at least a tenth of the envelope's width.
+  expect(hook.width).toBeGreaterThan(envelope.width / 10)
   await expectNoHorizontalOverflow(page)
 })
 
@@ -367,9 +370,8 @@ test('the prism sends one ray to each red flag, light travels them, and the labe
   await panel.evaluate((element) => {
     element.scrollIntoView({ block: 'center', behavior: 'instant' })
   })
-  const image = section.locator('[data-art="prism"] img')
-  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBeGreaterThan(0)
-  await expect(panel).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  // The rays are measured and drawn once the panel nears the viewport.
+  await expect(panel.locator('.prism-ray')).toHaveCount(4)
   const flags = section.getByRole('list', { name: 'Its red flags' }).getByRole('listitem')
   await expect(flags).toHaveCount(4)
   // Labels at Title 2 (18px), examples never under 16px.
@@ -387,9 +389,8 @@ test('the prism sends one ray to each red flag, light travels them, and the labe
       const end = path.getPointAtLength(path.getTotalLength())
       const mark = marks[index]?.getBoundingClientRect()
       if (!mark) return Infinity
-      const wide = window.matchMedia('(min-width: 1024px)').matches
-      // Side by side the ray meets the mark; stacked it fans out just above the list.
-      return wide ? Math.hypot(end.x - (mark.left - origin.left - 4), end.y - (mark.top - origin.top + mark.height / 2)) : 0
+      // Side by side and stacked alike, every ray ends at its own label's mark.
+      return Math.hypot(end.x - (mark.left - origin.left - 4), end.y - (mark.top - origin.top + mark.height / 2))
     })
   })
   for (const miss of misses) expect(miss).toBeLessThan(2)

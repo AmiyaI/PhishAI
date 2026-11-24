@@ -25,18 +25,6 @@ import fish480Webp from './art/hero-fish-480.webp'
 import fish800Avif from './art/hero-fish-800.avif'
 import fish800Webp from './art/hero-fish-800.webp'
 import { HERO_CONDUITS_SIZES, HERO_FISH_SIZES } from './heroPictures.ts'
-import prism480Avif from './art/prism-480.avif'
-import prism480Jpg from './art/prism-480.jpg'
-import prism480Webp from './art/prism-480.webp'
-import prism960Avif from './art/prism-960.avif'
-import prism960Jpg from './art/prism-960.jpg'
-import prism960Webp from './art/prism-960.webp'
-import envelope1172Avif from './art/trace-envelope-1172.avif'
-import envelope1172Jpg from './art/trace-envelope-1172.jpg'
-import envelope1172Webp from './art/trace-envelope-1172.webp'
-import envelope720Avif from './art/trace-envelope-720.avif'
-import envelope720Jpg from './art/trace-envelope-720.jpg'
-import envelope720Webp from './art/trace-envelope-720.webp'
 
 /**
  * The landing sections' layout, as Tailwind lays it out: `max-w-6xl` (1152px)
@@ -72,38 +60,6 @@ export function gridSizes(span: number, cap: number = Number.POSITIVE_INFINITY):
 }
 
 /**
- * The glass prism alone, front on: the page draws the beam that enters it and
- * the rays that leave it (PrismSection.tsx), so they line up with the labels
- * at every width. Shown 260px wide on phones, 320px from sm and 360px from lg
- * (.prism-object in index.css).
- */
-export const PRISM_WIDTH = { base: 260, sm: 320, lg: 360 } as const
-
-export const prismArt: Art = {
-  id: 'prism',
-  sizes: `(min-width: 1024px) ${String(PRISM_WIDTH.lg)}px, (min-width: 640px) ${String(PRISM_WIDTH.sm)}px, ${String(PRISM_WIDTH.base)}px`,
-  renditions: [
-    { width: 480, height: 480, avif: prism480Avif, webp: prism480Webp, fallback: prism480Jpg },
-    { width: 960, height: 960, avif: prism960Avif, webp: prism960Webp, fallback: prism960Jpg },
-  ],
-}
-
-/**
- * The envelope alone (its render cropped to 1172x659 around it), beside the tagline: the page draws the fishing line,
- * the hook and the scan ring over it and moves them with the scroll
- * (TraceSection.tsx). Seven of twelve columns on large screens, the content
- * width capped at 680px below that.
- */
-export const traceEnvelopeArt: Art = {
-  id: 'trace-envelope',
-  sizes: gridSizes(7, 680),
-  renditions: [
-    { width: 720, height: 405, avif: envelope720Avif, webp: envelope720Webp, fallback: envelope720Jpg },
-    { width: 1172, height: 659, avif: envelope1172Avif, webp: envelope1172Webp, fallback: envelope1172Jpg },
-  ],
-}
-
-/**
  * The fish, the brand mark, rendered as a glossy object: the hero's one
  * picture, loaded eagerly at high priority. It shows at 240px wide on phones,
  * 320px from sm and from lg as large as the screen's height allows (240px to
@@ -125,9 +81,7 @@ export const heroFishArt: Art = {
  * lights the black stage and sits as saturated tubes on the white one. The
  * layer is wider than the screen (index.css, .hero-conduit-box): below lg two
  * copies show one upper corner each, twice the stage wide on phones and 1.4
- * times from sm, and from lg one centred copy at least 1280px wide. Soft
- * enough that the 1672px render
- * stays crisp at those sizes.
+ * times from sm, and from lg one centred copy at least 1280px wide.
  */
 export const heroConduitsArt: Art = {
   id: 'hero-conduits',
@@ -153,3 +107,4 @@ export const channelsArt: Art = {
     { width: 1440, height: 810, avif: channels1440Avif, webp: channels1440Webp, fallback: channels1440Jpg },
   ],
 }
+

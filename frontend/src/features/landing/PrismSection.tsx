@@ -1,11 +1,10 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Picture } from '../../components/Artwork.tsx'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Reveal } from '../../components/Reveal.tsx'
 import { useScriptedMotion } from '../../motion/useScriptedMotion.ts'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
-import { prismArt } from './art.ts'
 import { prism } from './content.ts'
-import { measurePrism, pathOf, prismAnimations, type PrismGeometry } from './prismGeometry.ts'
+import { PrismGlass } from './PrismGlass.tsx'
+import { measurePrism, pathOf, prismAnimations, sameGeometry, type PrismGeometry } from './prismGeometry.ts'
 import { prismFlags, prismMessage } from './prismSample.ts'
 
 /** A red flag's words in the message, marked as the trainer marks them, with a glow that lights in step with its label. */
@@ -55,43 +54,88 @@ function Message() {
   )
 }
 
+/** How far ahead of the viewport the panel starts measuring: about a screen, so the rays are drawn before they are seen. */
+const NEAR = '100% 0px'
+
+/**
+ * The panel's geometry, measured once it is near the viewport and never
+ * before, so the hero's first paint pays nothing for it. One measurement
+ * per frame at most, shared by the drawn paths and the light's keyframes. It
+ * is taken again whenever the panel, the message, the glass or the list
+ * changes size (a label rewrapping moves the marks, and changes the list's
+ * height), and once the web fonts are ready.
+ */
+function usePrismGeometry(panel: RefObject<HTMLDivElement | null>): PrismGeometry | null {
+  const [geometry, setGeometry] = useState<PrismGeometry | null>(null)
+  useEffect(() => {
+    const element = panel.current
+    if (!element) return
+    let frame = 0
+    let active = true
+    const measure = () => {
+      frame = 0
+      const next = measurePrism(element)
+      setGeometry((previous) => (sameGeometry(previous, next) ? previous : next))
+    }
+    const schedule = () => {
+      if (active && frame === 0) frame = window.requestAnimationFrame(measure)
+    }
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
+    // Not every environment has the font loading API (jsdom has none).
+    const fonts = 'fonts' in document ? (document.fonts as FontFaceSet | undefined) : undefined
+    const start = () => {
+      for (const target of [element, ...element.querySelectorAll('.prism-message, .prism-object, .prism-flags')]) resize?.observe(target)
+      schedule()
+      void fonts?.ready.then(schedule)
+      fonts?.addEventListener('loadingdone', schedule)
+    }
+    let near: IntersectionObserver | null = null
+    if (typeof IntersectionObserver === 'undefined') start()
+    else {
+      near = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return
+          near?.disconnect()
+          start()
+        },
+        { rootMargin: NEAR },
+      )
+      near.observe(element)
+    }
+    return () => {
+      active = false
+      near?.disconnect()
+      resize?.disconnect()
+      fonts?.removeEventListener('loadingdone', schedule)
+      if (frame !== 0) window.cancelAnimationFrame(frame)
+    }
+  }, [panel])
+  return geometry
+}
+
 /**
  * One message in, its red flags out: the idea of the product at a glance.
  * A suspicious email sits on the left, its red flags marked; its light runs
  * into the prism, the page's object here, and splits into one ray per red
  * flag, each landing on a large label with the words from the message that
- * show it. The beam and rays are drawn over the picture from the measured
- * layout, so they meet the labels at every width, and light travels along
- * them in a loop that follows the section's motion state. On phones the
- * message, the prism and the list stack, each at a readable size.
+ * show it. The prism is drawn (PrismGlass), so it is sharp at any density;
+ * the beam and rays are drawn over it from the measured layout, so they meet
+ * the labels at every width, and light travels along them in a loop that
+ * follows the section's motion state. On phones the message, the prism and
+ * the list stack, and the rays run down beside the list to their labels.
  */
 export function PrismSection() {
   const section = useRef<HTMLElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const motion = useSectionMotion(section)
-  const [geometry, setGeometry] = useState<PrismGeometry | null>(null)
+  const geometry = usePrismGeometry(panel)
 
-  useLayoutEffect(() => {
-    const element = panel.current
-    if (!element) return
-    const update = () => {
-      setGeometry(measurePrism(element))
-    }
-    update()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(update)
-    observer.observe(element)
-    return () => {
-      observer.disconnect()
-    }
-  }, [])
-
+  // The light's keyframes come from the same measurement as the paths.
   const build = useCallback(() => {
     const element = panel.current
-    const measured = element ? measurePrism(element) : null
-    return element && measured ? prismAnimations(element, measured) : []
-  }, [])
-  useScriptedMotion(panel, motion, build)
+    return element && geometry ? prismAnimations(element, geometry) : []
+  }, [geometry])
+  useScriptedMotion(panel, motion, build, { observe: false })
 
   return (
     <section ref={section} aria-labelledby="prism-heading" className="prism-stage mx-auto w-full max-w-6xl px-4 py-24 sm:px-6" data-motion={motion}>
@@ -125,12 +169,12 @@ export function PrismSection() {
 
         <Message />
 
-        <div aria-hidden className="prism-object justify-self-center" data-art={prismArt.id}>
+        <div aria-hidden className="prism-object justify-self-center">
           <div className="prism-halo" />
-          <Picture art={prismArt} className="block h-auto w-full" />
+          <PrismGlass />
         </div>
 
-        <ol aria-label="Its red flags" className="prism-flags relative z-[2] flex flex-col gap-6 lg:gap-8">
+        <ol aria-label="Its red flags" className="prism-flags relative z-[2] flex flex-col gap-6 pl-10 lg:gap-8 lg:pl-0">
           {prismFlags.map((flag) => (
             <li key={flag.category} className="prism-flag flex items-start gap-4" data-ray={flag.ray}>
               <span aria-hidden className="prism-flag-glow" />

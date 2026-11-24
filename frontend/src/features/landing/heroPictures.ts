@@ -19,3 +19,13 @@ export const HERO_PICTURES: readonly HeroPicture[] = [
 
 /** The only route that shows the hero, and so the only one that preloads its pictures. */
 export const HERO_ROUTE = '/'
+
+/**
+ * Pictures with no edge to resolve: the conduits are soft, blooming light by
+ * design, and the image model's largest render (1672px) is all the detail
+ * they have; a larger file would only be an upscale of it. Every other
+ * picture ships enough pixels for the size it renders at, at 2x and at 3x on
+ * phones (e2e/landing-art.spec.ts). The prism and the envelope scene are
+ * drawn, not rendered, so they are sharp at any density.
+ */
+export const SOFT_FOCUS_ART: ReadonlySet<string> = new Set(['hero-conduits'])
