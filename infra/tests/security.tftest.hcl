@@ -351,6 +351,16 @@ run "audio_bucket_is_private_and_tls_only" {
     error_message = "Objects under audio/ must expire after 30 days."
   }
 
+  # A pool item's clip is rendered once and serves every learner for as long as the item
+  # exists, so no rule may expire, transition or delete it.
+  assert {
+    condition = alltrue([
+      for rule in aws_s3_bucket_lifecycle_configuration.audio.rule :
+      length(rule.expiration) == 0 || startswith(one(rule.filter).prefix, "audio/")
+    ])
+    error_message = "Only objects under audio/ may expire; pooled clips (pool-audio/) are kept."
+  }
+
   assert {
     condition = alltrue([
       for rule in aws_s3_bucket_server_side_encryption_configuration.audio.rule :
@@ -403,11 +413,14 @@ run "lambda_policy_is_least_privilege" {
   }
 
   assert {
-    condition = one([
-      for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : s
+    condition = toset([
+      for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : s.Resource
       if contains(flatten([s.Action]), "s3:PutObject")
-    ]).Resource == "arn:aws:s3:::phishai-prod-audio-111122223333/audio/*"
-    error_message = "S3 access must be limited to the audio/ prefix of this bucket."
+      ]) == toset([
+      "arn:aws:s3:::phishai-prod-audio-111122223333/audio/*",
+      "arn:aws:s3:::phishai-prod-audio-111122223333/pool-audio/*",
+    ])
+    error_message = "S3 object access must be limited to the audio/ and pool-audio/ prefixes of this bucket."
   }
 
   assert {
@@ -618,6 +631,14 @@ run "function_matches_the_shared_backend_contract" {
   assert {
     condition = toset(flatten([
       for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : flatten([s.Action])
+      if s.Resource == "${aws_s3_bucket.audio.arn}/${jsondecode(file("function-contract.json")).permissions.poolAudioObjectPrefix}*"
+    ])) == toset(jsondecode(file("function-contract.json")).permissions.audioObjects)
+    error_message = "The function's object actions must be exactly those in infra/function-contract.json, on the pooled clips' prefix."
+  }
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : flatten([s.Action])
       if s.Resource == aws_s3_bucket.audio.arn
     ])) == toset(jsondecode(file("function-contract.json")).permissions.audioBucket)
     error_message = "The function's bucket actions must be exactly those in infra/function-contract.json."
@@ -626,7 +647,7 @@ run "function_matches_the_shared_backend_contract" {
   assert {
     condition = toset(flatten([
       for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : flatten([s.Action])
-    ])) == toset(concat(["logs:CreateLogStream", "logs:PutLogEvents"], flatten(values({ for k, v in jsondecode(file("function-contract.json")).permissions : k => v if k != "audioObjectPrefix" }))))
+    ])) == toset(concat(["logs:CreateLogStream", "logs:PutLogEvents"], flatten(values({ for k, v in jsondecode(file("function-contract.json")).permissions : k => v if !endswith(k, "ObjectPrefix") }))))
     error_message = "The function may be granted only the actions in infra/function-contract.json (plus writing its own logs)."
   }
 }

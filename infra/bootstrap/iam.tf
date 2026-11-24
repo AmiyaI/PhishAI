@@ -347,10 +347,14 @@ resource "aws_iam_policy" "lambda_boundary" {
         Resource = each.value.arns.table
       },
       {
-        Sid      = "AudioCache"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
-        Resource = "${each.value.arns.audio_bucket}/audio/*"
+        Sid    = "AudioCache"
+        Effect = "Allow"
+        Action = ["s3:GetObject", "s3:PutObject"]
+        # Learners' cached clips, and the pooled clips kept as long as their item.
+        Resource = [
+          "${each.value.arns.audio_bucket}/audio/*",
+          "${each.value.arns.audio_bucket}/pool-audio/*",
+        ]
       },
       # Lets HeadObject on a missing cached clip return 404 instead of 403.
       # No s3:prefix condition: HeadObject's context has no prefix, so such a

@@ -17,8 +17,15 @@ _SYNTHESIS_FAILURES = frozenset({"ServiceFailureException", "TextLengthExceededE
 
 
 def audio_key(owner: str, scenario_id: str) -> str:
-    """audio/<learner id>/<id>.mp3 for a learner's own scenario, audio/pool/<use>/<id>.mp3
-    for a pool item (phishai.ports.pool_audio_owner), both under the prefix IAM grants."""
+    """audio/<learner id>/<id>.mp3 for a learner's own scenario, a cache that expires;
+    pool-audio/<use>/<id>.mp3 for a pool item (phishai.ports.pool_audio_owner), kept as
+    long as the item so it is rendered once. Both prefixes are granted by IAM, and only
+    audio/ expires (infra/s3.tf)."""
+    pool, _, use = owner.partition("/")
+    if use:
+        if pool != "pool":
+            raise ValueError("an audio owner is a learner id or a pool owner")
+        return f"pool-audio/{use}/{scenario_id}.mp3"
     return f"audio/{owner}/{scenario_id}.mp3"
 
 

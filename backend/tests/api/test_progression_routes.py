@@ -547,8 +547,8 @@ def test_pool_voice_audio_is_rendered_once_for_every_learner(api: Api) -> None:
     first = api.call("createPoolItemAudio", itemId=shared)
     second = api.call("createPoolItemAudio", user=OTHER_USER, itemId=shared)
     assert first.status == second.status == 200
-    assert f"audio/pool/practice/{shared}.mp3" in first.body["url"]
-    assert f"audio/pool/practice/{shared}.mp3" in second.body["url"]
+    assert f"pool-audio/practice/{shared}.mp3" in first.body["url"]
+    assert f"pool-audio/practice/{shared}.mp3" in second.body["url"]
     api.polly.assert_no_pending_responses()
     assert _counter(api, f"USER#{USER}", "audio") == 1
     assert _counter(api, f"USER#{OTHER_USER}", "audio") == 0

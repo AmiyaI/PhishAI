@@ -46,6 +46,7 @@
       "s3:PutObject"
     ],
     "audioObjectPrefix": "audio/",
+    "poolAudioObjectPrefix": "pool-audio/",
     "audioBucket": [
       "s3:ListBucket"
     ],

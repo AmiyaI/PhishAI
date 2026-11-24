@@ -532,12 +532,14 @@ run "boundary_limits_the_function_role" {
         "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-dev-api:log-stream:*",
         "arn:aws:dynamodb:us-east-1:111122223333:table/phishai-dev",
         "arn:aws:s3:::phishai-dev-audio-111122223333/audio/*",
+        "arn:aws:s3:::phishai-dev-audio-111122223333/pool-audio/*",
         "arn:aws:s3:::phishai-dev-audio-111122223333",
       ])
       prod = sort([
         "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-api:log-stream:*",
         "arn:aws:dynamodb:us-east-1:111122223333:table/phishai-prod",
         "arn:aws:s3:::phishai-prod-audio-111122223333/audio/*",
+        "arn:aws:s3:::phishai-prod-audio-111122223333/pool-audio/*",
         "arn:aws:s3:::phishai-prod-audio-111122223333",
       ])
     }
@@ -1223,6 +1225,7 @@ run "environments_cannot_touch_each_other_or_the_legacy_stack" {
           "arn:aws:dynamodb:us-east-1:111122223333:table/phishai-prod",
           "arn:aws:s3:::phishai-prod-audio-111122223333",
           "arn:aws:s3:::phishai-prod-audio-111122223333/audio/x.mp3",
+          "arn:aws:s3:::phishai-prod-audio-111122223333/pool-audio/practice/x.mp3",
           "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api",
           "arn:aws:iam::111122223333:role/phishai-prod-api",
           "arn:aws:iam::111122223333:policy/phishai-prod-lambda-boundary",

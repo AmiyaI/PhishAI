@@ -680,7 +680,7 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Pool scenario | `POOL#<use>` | `ITEM#<scenarioId>` | The full scenario with its answer and its descriptor. Shared by every learner; no TTL. |
 | Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>` | `itemId` of the one item that may have this template; put with `attribute_not_exists` in the publishing transaction, so a template is published once. |
 | Parked pool items | `POOL#<use>` | `PARKED` | String set `ids` of paid items stored but not yet indexed because the index stayed contended; the scheduled filler indexes them. |
-| Pool audio claim | `POOL#<use>` | `AUDIOCLAIM#<itemId>` | As the learner's audio claim, one per pool item whoever asks; the clip is `audio/pool/<use>/<itemId>.mp3`. |
+| Pool audio claim | `POOL#<use>` | `AUDIOCLAIM#<itemId>` | As the learner's audio claim, one per pool item whoever asks; the clip is `pool-audio/<use>/<itemId>.mp3`, which no lifecycle rule expires (a learner's own clips under `audio/` expire after 30 days). |
 
 Recording an attempt is one DynamoDB transaction: put the attempt if it does
 not exist, and put the new profile if its version is unchanged. The new
