@@ -181,19 +181,21 @@ run "deploy_roles_trust_only_this_repository_per_environment" {
     error_message = "The OIDC provider must be GitHub Actions with the STS audience."
   }
 
-  # AWS cannot evaluate GitHub's other claims, so the repository's subject
-  # claim template carries them (output github_oidc_subject_claim_keys): the
+  # AWS cannot evaluate workflow_ref, so the repository's subject claim
+  # template carries it (output github_oidc_subject_claim_keys): the
   # repository id survives a rename or a re-created repository of the same
   # name, and workflow_ref pins the deploy workflow file on the environment's
-  # branch, so no role depends on a GitHub setting alone. GitHub documents
-  # job_workflow_ref only for jobs that call a reusable workflow; deploy.yml
-  # runs its jobs itself, and workflow_ref ("The ref path to the workflow") is
-  # the claim every job has.
+  # branch, so no role depends on a GitHub setting alone. job_workflow_ref,
+  # which AWS does evaluate, must name the same workflow: in a job that calls a
+  # reusable workflow it is the called workflow while workflow_ref stays the
+  # caller's, so the subject alone would accept a reusable workflow called by
+  # deploy.yml.
   assert {
     condition = one(jsondecode(aws_iam_role.plan["prod"].assume_role_policy).Statement).Condition == {
       StringEquals = {
-        "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-        "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:repository_id:123456789:ref:refs/heads/main:workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/main"
+        "token.actions.githubusercontent.com:aud"              = "sts.amazonaws.com"
+        "token.actions.githubusercontent.com:sub"              = "repo:example-owner/example-repo:repository_id:123456789:ref:refs/heads/main:workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/main"
+        "token.actions.githubusercontent.com:job_workflow_ref" = "example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/main"
       }
     }
     error_message = "The prod plan role must be assumable only by the deploy workflow on main of this repository (by name and id)."
@@ -202,8 +204,9 @@ run "deploy_roles_trust_only_this_repository_per_environment" {
   assert {
     condition = one(jsondecode(aws_iam_role.apply["prod"].assume_role_policy).Statement).Condition == {
       StringEquals = {
-        "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-        "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:repository_id:123456789:environment:production:workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/main"
+        "token.actions.githubusercontent.com:aud"              = "sts.amazonaws.com"
+        "token.actions.githubusercontent.com:sub"              = "repo:example-owner/example-repo:repository_id:123456789:environment:production:workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/main"
+        "token.actions.githubusercontent.com:job_workflow_ref" = "example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/main"
       }
     }
     error_message = "The prod apply role must be assumable only by the deploy workflow on main, in the production environment of this repository (by name and id)."
@@ -212,8 +215,9 @@ run "deploy_roles_trust_only_this_repository_per_environment" {
   assert {
     condition = one(jsondecode(aws_iam_role.plan["dev"].assume_role_policy).Statement).Condition == {
       StringEquals = {
-        "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-        "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:repository_id:123456789:ref:refs/heads/dev:workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/dev"
+        "token.actions.githubusercontent.com:aud"              = "sts.amazonaws.com"
+        "token.actions.githubusercontent.com:sub"              = "repo:example-owner/example-repo:repository_id:123456789:ref:refs/heads/dev:workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/dev"
+        "token.actions.githubusercontent.com:job_workflow_ref" = "example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/dev"
       }
     }
     error_message = "The dev plan role must be assumable only by the deploy workflow on dev of this repository (by name and id)."
@@ -222,8 +226,9 @@ run "deploy_roles_trust_only_this_repository_per_environment" {
   assert {
     condition = one(jsondecode(aws_iam_role.apply["dev"].assume_role_policy).Statement).Condition == {
       StringEquals = {
-        "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-        "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:repository_id:123456789:environment:development:workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/dev"
+        "token.actions.githubusercontent.com:aud"              = "sts.amazonaws.com"
+        "token.actions.githubusercontent.com:sub"              = "repo:example-owner/example-repo:repository_id:123456789:environment:development:workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/dev"
+        "token.actions.githubusercontent.com:job_workflow_ref" = "example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/dev"
       }
     }
     error_message = "The dev apply role must be assumable only by the deploy workflow on dev, in the development environment of this repository (by name and id)."
@@ -237,6 +242,31 @@ run "deploy_roles_trust_only_this_repository_per_environment" {
       one(jsondecode(r.assume_role_policy).Statement).Condition.StringEquals["token.actions.githubusercontent.com:sub"]
     ])) == 4
     error_message = "Every deploy role must trust a different subject."
+  }
+
+  # Derived, not copied: every role requires job_workflow_ref to be the very
+  # workflow its subject names, whatever the repository, file or branch.
+  assert {
+    condition = alltrue([
+      for r in concat(values(aws_iam_role.plan), values(aws_iam_role.apply)) :
+      endswith(
+        one(jsondecode(r.assume_role_policy).Statement).Condition.StringEquals["token.actions.githubusercontent.com:sub"],
+        ":workflow_ref:${one(jsondecode(r.assume_role_policy).Statement).Condition.StringEquals["token.actions.githubusercontent.com:job_workflow_ref"]}",
+      )
+    ])
+    error_message = "Every deploy role must require job_workflow_ref to equal the workflow_ref of its subject, so a reusable workflow called by the deploy workflow cannot assume it."
+  }
+
+  assert {
+    condition = alltrue([
+      for r in concat(values(aws_iam_role.plan), values(aws_iam_role.apply)) :
+      keys(one(jsondecode(r.assume_role_policy).Statement).Condition.StringEquals) == [
+        "token.actions.githubusercontent.com:aud",
+        "token.actions.githubusercontent.com:job_workflow_ref",
+        "token.actions.githubusercontent.com:sub",
+      ]
+    ])
+    error_message = "A deploy role's trust must condition on exactly aud, sub and job_workflow_ref."
   }
 
   assert {

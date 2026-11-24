@@ -281,25 +281,35 @@ locals {
     })
   }
 
-  # AWS evaluates only the aud and sub claims of a GitHub token, so the
-  # repository's subject claim template (set once by the owner, see
-  # README.md) puts the repository id and the running workflow into sub.
-  # Each environment's roles require the deploy workflow as committed on
-  # that environment's git branch (infra/environments.json, gitBranch),
-  # whatever the GitHub environment's branch rules say: a workflow edited on
-  # dev can never assume a prod role, and the reverse.
-  # The workflow is identified by workflow_ref, which GitHub defines for
-  # every job as "The ref path to the workflow" (owner/repo/<path>@<ref>).
-  # Not job_workflow_ref: GitHub documents it only "For jobs using a reusable
-  # workflow", and deploy.yml runs its jobs itself (one workflow for every
-  # environment, so the reviewed plan and release guard steps exist once).
-  # https://docs.github.com/en/actions/reference/security/oidc
+  # The trust of each deploy role is three claims of the GitHub token:
+  #
+  # - aud, and sub. The repository's subject claim template (set once by the
+  #   owner, see README.md) puts the repository id and the running workflow
+  #   into sub. AWS has no condition key for workflow_ref, so sub is the only
+  #   way to pin it. Each environment's roles require the deploy workflow as
+  #   committed on that environment's git branch (infra/environments.json,
+  #   gitBranch), whatever the GitHub environment's branch rules say: a
+  #   workflow edited on dev can never assume a prod role, and the reverse.
+  #   workflow_ref is "The ref path to the workflow" (owner/repo/<path>@<ref>).
+  # - job_workflow_ref, a condition key AWS supports for GitHub tokens
+  #   (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html,
+  #   "Available keys for AWS OIDC federation"), required to equal the same
+  #   workflow. In a job that runs its own workflow the two claims are equal
+  #   (checked on real tokens, in the first deploy's claims
+  #   check, infra/README.md). In a job that calls a reusable workflow,
+  #   workflow_ref stays the caller's and job_workflow_ref is the called workflow
+  #   (https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-with-reusable-workflows),
+  #   so sub alone would accept a reusable workflow from anywhere called by
+  #   deploy.yml, and this condition rejects it in IAM. It is the second layer
+  #   behind .github/scripts/check_workflows.py, which fails CI on any
+  #   `jobs.<id>.uses` in deploy.yml.
   github_subject_claim_keys = ["repo", "repository_id", "context", "workflow_ref"]
   github_subject_prefix     = "repo:${var.github_repository}:repository_id:${var.github_repository_id}"
   github_trust = {
     for e, v in local.envs : e => {
-      plan  = "${local.github_subject_prefix}:ref:refs/heads/${v.settings.gitBranch}:workflow_ref:${var.github_repository}/${var.github_deploy_workflow}@refs/heads/${v.settings.gitBranch}"
-      apply = "${local.github_subject_prefix}:environment:${v.settings.githubEnvironment}:workflow_ref:${var.github_repository}/${var.github_deploy_workflow}@refs/heads/${v.settings.gitBranch}"
+      workflow = "${var.github_repository}/${var.github_deploy_workflow}@refs/heads/${v.settings.gitBranch}"
+      plan     = "${local.github_subject_prefix}:ref:refs/heads/${v.settings.gitBranch}:workflow_ref:${var.github_repository}/${var.github_deploy_workflow}@refs/heads/${v.settings.gitBranch}"
+      apply    = "${local.github_subject_prefix}:environment:${v.settings.githubEnvironment}:workflow_ref:${var.github_repository}/${var.github_deploy_workflow}@refs/heads/${v.settings.gitBranch}"
     }
   }
 }
@@ -393,8 +403,9 @@ resource "aws_iam_role" "plan" {
         Action    = "sts:AssumeRoleWithWebIdentity"
         Condition = {
           StringEquals = {
-            "${local.github_oidc_host}:aud" = "sts.amazonaws.com"
-            "${local.github_oidc_host}:sub" = local.github_trust[each.key].plan
+            "${local.github_oidc_host}:aud"              = "sts.amazonaws.com"
+            "${local.github_oidc_host}:sub"              = local.github_trust[each.key].plan
+            "${local.github_oidc_host}:job_workflow_ref" = local.github_trust[each.key].workflow
           }
         }
       },
@@ -418,8 +429,9 @@ resource "aws_iam_role" "apply" {
         Action    = "sts:AssumeRoleWithWebIdentity"
         Condition = {
           StringEquals = {
-            "${local.github_oidc_host}:aud" = "sts.amazonaws.com"
-            "${local.github_oidc_host}:sub" = local.github_trust[each.key].apply
+            "${local.github_oidc_host}:aud"              = "sts.amazonaws.com"
+            "${local.github_oidc_host}:sub"              = local.github_trust[each.key].apply
+            "${local.github_oidc_host}:job_workflow_ref" = local.github_trust[each.key].workflow
           }
         }
       },

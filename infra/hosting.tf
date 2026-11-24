@@ -12,9 +12,11 @@
 #   exactly one environment owns them: the one with manageHostingApp in
 #   infra/environments.json (prod). Every other environment leaves the app as
 #   it is and its deploy role has no amplify:UpdateApp (infra/bootstrap).
-#   The live app's rule (/<*> to /index.html, 404-200) already serves a
-#   preview: an existing file such as an .mp3 is served as itself and a deep
-#   link gets index.html with 200.
+#   The live app's rule (/<*> to /index.html, 404-200) stays until prod's
+#   first apply, the production cutover. Until then it serves an existing
+#   file such as an .mp3 as itself, but a deep link gets a 301 to its
+#   trailing slash and then index.html with status 404 was observed (an
+#   inference, known gap, infra/README.md, Hosting).
 #
 # Adopting the app must never replace it, since it serves phishai.co:
 # - name and repository are kept exactly as they are, and description and
@@ -73,6 +75,17 @@ resource "aws_amplify_app" "site" {
   # file exists, so every file type the site ships must be listed: the demo's
   # call recordings are .mp3 and a missing one answers 404 instead of index.html.
   # tests/security.tftest.hcl and frontend/scripts/spa-rewrite.test.ts check it.
+  # Why a deep link should get 200 and no trailing slash redirect (an
+  # inference, verified at the cutover by infra/runbooks/check-site-routes.sh,
+  # not stated by the docs): Amplify documents the trailing slash only for a
+  # path whose file returns 404 ("Trailing slashes and clean URLs"), and a 200
+  # rewrite is answered on the server, so the path should not 404; the
+  # source's first alternative matches a path with or without a trailing slash,
+  # so no redirect loop is expected. Rules apply from the top down
+  # ("Understanding the order of redirects"); this is the only one.
+  # https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#redirects-for-single-page-web-apps-spa
+  # https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#trailing-slashes-and-clean-urls
+  # https://docs.aws.amazon.com/amplify/latest/userguide/redirects.html
   # Rewrites are app wide: this replaces the live rule for every branch when
   # prod is first applied, which is the production cutover.
   custom_rule {

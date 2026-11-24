@@ -26,11 +26,13 @@ real deploy would notice. So, for every workflow under .github/workflows:
    workflow), and a called workflow's jobs carry the caller's standard
    claims (GitHub, "Using OpenID Connect with reusable workflows"), so a
    reusable workflow from another repository or ref, called from deploy.yml
-   with `id-token: write`, would receive a token the roles accept. GitHub
-   does not document `job_workflow_ref` for jobs that are not reusable
-   workflow calls, so the trust cannot require it without risking every
-   deploy; this rule is what keeps `workflow_ref` sufficient, and branch
-   protection (the required `ci-ok` check) is what makes it binding.
+   with `id-token: write`, would receive a token the roles' subject accepts.
+   The roles also require `job_workflow_ref` to be the deploy workflow
+   (infra/bootstrap/iam.tf), which a called workflow is not; this rule is the
+   second layer, kept so that a bootstrap that has not yet been re-applied, or
+   a claim GitHub stops sending, never leaves the subject alone as the
+   guard, and branch protection (the required `ci-ok` check) is what makes it
+   binding.
    A workflow or job without a `permissions` key gets the repository's
    default token permissions, which this check cannot see, so it counts as
    able to request a token.
