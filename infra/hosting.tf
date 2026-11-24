@@ -109,8 +109,11 @@ resource "aws_amplify_branch" "site" {
   })
 
   # Amplify branch basic auth: the credentials are base64 of user:password.
+  # The password variable's validation refuses a missing one while basic
+  # auth is on; try() only keeps linters, which evaluate both branches with
+  # the null default, from failing.
   enable_basic_auth      = var.site_basic_auth_enabled
-  basic_auth_credentials = var.site_basic_auth_enabled ? base64encode("${var.site_basic_auth_username}:${var.site_basic_auth_password}") : null
+  basic_auth_credentials = var.site_basic_auth_enabled ? try(base64encode("${var.site_basic_auth_username}:${var.site_basic_auth_password}"), null) : null
 
   # As the live main branch has them (read on 2026-11-23), so adopting it
   # changes nothing else; the stage names the environment.

@@ -1,5 +1,8 @@
 # Security-critical properties of the bootstrap root, asserted against a
-# mocked AWS provider.
+# mocked AWS provider. Bootstrap creates the account level resources once
+# (state bucket, GitHub OIDC provider, budget) and a separate set of deploy
+# roles and a function boundary for each environment in
+# infra/environments.json (dev and prod).
 
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
@@ -33,30 +36,46 @@ mock_provider "aws" {
       arn = "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"
     }
   }
-
-  mock_resource "aws_iam_policy" {
-    defaults = {
-      arn = "arn:aws:iam::111122223333:policy/phishai-prod-lambda-boundary"
-    }
-  }
 }
 
-# Distinct ARNs for the other managed policies, so assertions on which
-# policies a role holds cannot pass by two policies sharing a mocked ARN.
+# Distinct ARNs for every managed policy of every environment, so assertions
+# on which policies a role holds cannot pass by two policies sharing a mocked
+# ARN.
 override_resource {
-  target = aws_iam_policy.read_stack
+  target = aws_iam_policy.lambda_boundary["prod"]
+  values = { arn = "arn:aws:iam::111122223333:policy/phishai-prod-lambda-boundary" }
+}
+
+override_resource {
+  target = aws_iam_policy.lambda_boundary["dev"]
+  values = { arn = "arn:aws:iam::111122223333:policy/phishai-dev-lambda-boundary" }
+}
+
+override_resource {
+  target = aws_iam_policy.read_stack["prod"]
   values = { arn = "arn:aws:iam::111122223333:policy/github-phishai-prod-read-stack" }
 }
 
 override_resource {
-  target = aws_iam_policy.apply_stack_resources
+  target = aws_iam_policy.read_stack["dev"]
+  values = { arn = "arn:aws:iam::111122223333:policy/github-phishai-dev-read-stack" }
+}
+
+override_resource {
+  target = aws_iam_policy.apply_stack_resources["prod"]
   values = { arn = "arn:aws:iam::111122223333:policy/github-phishai-prod-apply-stack-resources" }
+}
+
+override_resource {
+  target = aws_iam_policy.apply_stack_resources["dev"]
+  values = { arn = "arn:aws:iam::111122223333:policy/github-phishai-dev-apply-stack-resources" }
 }
 
 variables {
   github_repository    = "example-owner/example-repo"
   github_repository_id = 123456789
   amplify_app_id       = "d0example0app"
+  alert_email          = "alerts@example.com"
 }
 
 run "state_bucket_is_versioned_private_and_tls_only" {
@@ -94,7 +113,64 @@ run "state_bucket_is_versioned_private_and_tls_only" {
   }
 }
 
-run "deploy_roles_trust_only_this_repository" {
+# Account and repository level things exist once, whatever the number of
+# environments: one state bucket, one OIDC provider every role trusts, one
+# budget. Each environment gets exactly its own pair of roles and boundary.
+run "shared_resources_exist_once_and_each_environment_has_its_own_roles" {
+  command = apply
+
+  assert {
+    condition     = toset(keys(aws_iam_role.plan)) == toset(["dev", "prod"]) && toset(keys(aws_iam_role.apply)) == toset(["dev", "prod"]) && toset(keys(aws_iam_policy.lambda_boundary)) == toset(["dev", "prod"])
+    error_message = "Every environment in infra/environments.json must get its own plan role, apply role and function boundary."
+  }
+
+  assert {
+    condition = alltrue([
+      for r in concat(values(aws_iam_role.plan), values(aws_iam_role.apply)) :
+      one(jsondecode(r.assume_role_policy).Statement).Principal.Federated == aws_iam_openid_connect_provider.github.arn
+    ])
+    error_message = "Every deploy role must trust the one GitHub OIDC provider of the account."
+  }
+
+  assert {
+    condition     = aws_budgets_budget.monthly.name == "phishai-monthly" && output.budget_name == "phishai-monthly"
+    error_message = "The account budget must exist once, named for the project, not for an environment."
+  }
+
+  assert {
+    condition     = length(distinct([for r in concat(values(aws_iam_role.plan), values(aws_iam_role.apply)) : r.name])) == 4
+    error_message = "Each environment's roles must have their own names."
+  }
+}
+
+# The account budget alerts the owner; it is an alert, not a cap (the global
+# quotas are the cap, docs/architecture.md).
+run "budget_reaches_the_owner" {
+  command = apply
+
+  assert {
+    condition = toset([
+      for n in aws_budgets_budget.monthly.notification : "${n.notification_type}:${n.threshold}"
+    ]) == toset(["ACTUAL:50", "ACTUAL:80", "ACTUAL:100", "FORECASTED:100"])
+    error_message = "Budget must notify at 50, 80 and 100 percent actual and 100 percent forecast."
+  }
+
+  assert {
+    condition     = aws_budgets_budget.monthly.limit_amount == "10" && aws_budgets_budget.monthly.time_unit == "MONTHLY" && aws_budgets_budget.monthly.budget_type == "COST"
+    error_message = "Budget must be a monthly 10 USD cost budget by default."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for p in concat(values(aws_iam_role_policy.apply), values(aws_iam_policy.read_stack)) : [
+        for s in jsondecode(p.policy).Statement : [for a in flatten([s.Action]) : !startswith(a, "budgets:")]
+      ]
+    ]))
+    error_message = "No deploy role may read or change the account budget; only the owner's bootstrap apply does."
+  }
+}
+
+run "deploy_roles_trust_only_this_repository_per_environment" {
   command = apply
 
   assert {
@@ -105,34 +181,76 @@ run "deploy_roles_trust_only_this_repository" {
   # AWS cannot evaluate GitHub's other claims, so the repository's subject
   # claim template carries them (output github_oidc_subject_claim_keys): the
   # repository id survives a rename or a re-created repository of the same
-  # name, and workflow_ref pins the deploy workflow file on main, so neither
-  # role depends on a GitHub setting alone. GitHub documents job_workflow_ref
-  # only for jobs that call a reusable workflow; deploy.yml runs its jobs
-  # itself, and workflow_ref ("The ref path to the workflow") is the claim
-  # every job has.
+  # name, and workflow_ref pins the deploy workflow file on the environment's
+  # branch, so no role depends on a GitHub setting alone. GitHub documents
+  # job_workflow_ref only for jobs that call a reusable workflow; deploy.yml
+  # runs its jobs itself, and workflow_ref ("The ref path to the workflow") is
+  # the claim every job has.
   assert {
-    condition = one(jsondecode(aws_iam_role.plan.assume_role_policy).Statement).Condition == {
+    condition = one(jsondecode(aws_iam_role.plan["prod"].assume_role_policy).Statement).Condition == {
       StringEquals = {
         "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
         "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:repository_id:123456789:ref:refs/heads/main:workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/main"
       }
     }
-    error_message = "The plan role must be assumable only by the deploy workflow on main of this repository (by name and id)."
+    error_message = "The prod plan role must be assumable only by the deploy workflow on main of this repository (by name and id)."
   }
 
   assert {
-    condition = one(jsondecode(aws_iam_role.apply.assume_role_policy).Statement).Condition == {
+    condition = one(jsondecode(aws_iam_role.apply["prod"].assume_role_policy).Statement).Condition == {
       StringEquals = {
         "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
         "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:repository_id:123456789:environment:production:workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/main"
       }
     }
-    error_message = "The apply role must be assumable only by the deploy workflow on main, in the production environment of this repository (by name and id)."
+    error_message = "The prod apply role must be assumable only by the deploy workflow on main, in the production environment of this repository (by name and id)."
+  }
+
+  assert {
+    condition = one(jsondecode(aws_iam_role.plan["dev"].assume_role_policy).Statement).Condition == {
+      StringEquals = {
+        "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+        "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:repository_id:123456789:ref:refs/heads/dev:workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/dev"
+      }
+    }
+    error_message = "The dev plan role must be assumable only by the deploy workflow on dev of this repository (by name and id)."
+  }
+
+  assert {
+    condition = one(jsondecode(aws_iam_role.apply["dev"].assume_role_policy).Statement).Condition == {
+      StringEquals = {
+        "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+        "token.actions.githubusercontent.com:sub" = "repo:example-owner/example-repo:repository_id:123456789:environment:development:workflow_ref:example-owner/example-repo/.github/workflows/deploy.yml@refs/heads/dev"
+      }
+    }
+    error_message = "The dev apply role must be assumable only by the deploy workflow on dev, in the development environment of this repository (by name and id)."
+  }
+
+  # A subject that one environment's role accepts is never accepted by
+  # another's, so a run on dev can never assume a prod role.
+  assert {
+    condition = length(distinct([
+      for r in concat(values(aws_iam_role.plan), values(aws_iam_role.apply)) :
+      one(jsondecode(r.assume_role_policy).Statement).Condition.StringEquals["token.actions.githubusercontent.com:sub"]
+    ])) == 4
+    error_message = "Every deploy role must trust a different subject."
   }
 
   assert {
     condition     = output.github_oidc_subject_claim_keys == ["repo", "repository_id", "context", "workflow_ref"]
     error_message = "The subject claim template must produce exactly the subjects the trust policies expect."
+  }
+
+  assert {
+    condition = output.github_repository_variables == {
+      TF_STATE_BUCKET         = "phishai-tfstate-111122223333"
+      AMPLIFY_APP_ID          = "d0example0app"
+      AWS_PLAN_ROLE_ARN_DEV   = aws_iam_role.plan["dev"].arn
+      AWS_APPLY_ROLE_ARN_DEV  = aws_iam_role.apply["dev"].arn
+      AWS_PLAN_ROLE_ARN_PROD  = aws_iam_role.plan["prod"].arn
+      AWS_APPLY_ROLE_ARN_PROD = aws_iam_role.apply["prod"].arn
+    }
+    error_message = "The repository variables output must name the variables the deploy workflow reads."
   }
 }
 
@@ -141,8 +259,8 @@ run "deploy_policies_do_not_escalate" {
 
   assert {
     condition = alltrue(flatten([
-      for p in [aws_iam_role_policy.apply.policy, aws_iam_role_policy.plan.policy, aws_iam_policy.read_stack.policy, aws_iam_role_policy.deny_data_reads_plan.policy, aws_iam_role_policy.deny_data_reads_apply.policy] : [
-        for s in jsondecode(p).Statement : [
+      for p in concat(values(aws_iam_role_policy.apply), values(aws_iam_role_policy.plan), values(aws_iam_policy.read_stack), values(aws_iam_role_policy.deny_data_reads_plan), values(aws_iam_role_policy.deny_data_reads_apply)) : [
+        for s in jsondecode(p.policy).Statement : [
           for a in flatten([try(s.Action, [])]) : a != "*" && !endswith(a, ":*")
         ]
       ]
@@ -153,59 +271,95 @@ run "deploy_policies_do_not_escalate" {
   # NotAction or NotResource in an Allow grants everything not listed.
   assert {
     condition = alltrue(flatten([
-      for p in [aws_iam_role_policy.apply.policy, aws_iam_role_policy.plan.policy, aws_iam_policy.read_stack.policy, aws_iam_role_policy.deny_data_reads_plan.policy] : [
-        for s in jsondecode(p).Statement : s.Effect == "Deny" || (try(s.NotAction, null) == null && try(s.NotResource, null) == null)
+      for p in concat(values(aws_iam_role_policy.apply), values(aws_iam_role_policy.plan), values(aws_iam_policy.read_stack), values(aws_iam_role_policy.deny_data_reads_plan)) : [
+        for s in jsondecode(p.policy).Statement : s.Effect == "Deny" || (try(s.NotAction, null) == null && try(s.NotResource, null) == null)
       ]
     ]))
     error_message = "Only Deny statements may use NotAction or NotResource."
   }
 
+  # Each environment's roles may only create roles carrying its own boundary.
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_iam_role_policy.apply.policy).Statement :
-      try(s.Condition.StringEquals["iam:PermissionsBoundary"], "") == aws_iam_policy.lambda_boundary.arn
-      if length(setintersection(toset(flatten([s.Action])), toset(["iam:CreateRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:PutRolePermissionsBoundary"]))) > 0
-    ])
-    error_message = "Roles may only be created or given policies when they carry the Lambda permissions boundary."
+    condition = alltrue(flatten([
+      for e, p in aws_iam_role_policy.apply : [
+        for s in jsondecode(p.policy).Statement :
+        try(s.Condition.StringEquals["iam:PermissionsBoundary"], "") == aws_iam_policy.lambda_boundary[e].arn
+        if length(setintersection(toset(flatten([s.Action])), toset(["iam:CreateRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:PutRolePermissionsBoundary"]))) > 0
+      ]
+    ]))
+    error_message = "Roles may only be created or given policies when they carry the environment's own Lambda permissions boundary."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for p in values(aws_iam_role_policy.apply) : [
+        for s in jsondecode(p.policy).Statement :
+        !contains(flatten([s.Action]), "iam:AttachRolePolicy") && !contains(flatten([s.Action]), "iam:CreatePolicy") && !contains(flatten([s.Action]), "iam:CreatePolicyVersion")
+        if s.Effect == "Allow"
+      ]
+    ]))
+    error_message = "The apply roles must not attach or author managed policies."
   }
 
   assert {
     condition = alltrue([
-      for s in jsondecode(aws_iam_role_policy.apply.policy).Statement :
-      !contains(flatten([s.Action]), "iam:AttachRolePolicy") && !contains(flatten([s.Action]), "iam:CreatePolicy") && !contains(flatten([s.Action]), "iam:CreatePolicyVersion")
-      if s.Effect == "Allow"
-    ])
-    error_message = "The apply role must not attach or author managed policies."
-  }
-
-  assert {
-    condition = anytrue([
-      for s in jsondecode(aws_iam_role_policy.apply.policy).Statement :
-      s.Effect == "Deny" && contains(flatten([s.Action]), "iam:DeleteRolePermissionsBoundary")
+      for p in values(aws_iam_role_policy.apply) : anytrue([
+        for s in jsondecode(p.policy).Statement :
+        s.Effect == "Deny" && contains(flatten([s.Action]), "iam:DeleteRolePermissionsBoundary")
+      ])
     ])
     error_message = "Removing the permissions boundary must be explicitly denied."
   }
 
+  # No apply role may change any environment's boundary.
   assert {
-    condition = one([
-      for s in jsondecode(aws_iam_role_policy.apply.policy).Statement : s
-      if contains(flatten([s.Action]), "iam:PassRole")
-    ]).Condition == { StringEquals = { "iam:PassedToService" = "lambda.amazonaws.com" } }
-    error_message = "The apply role may pass roles to Lambda only."
-  }
-
-  assert {
-    condition = one([
-      for s in jsondecode(aws_iam_role_policy.apply.policy).Statement : s
-      if contains(flatten([s.Action]), "route53:ChangeResourceRecordSets")
-    ]).Resource == "arn:aws:route53:::hostedzone/Z0EXAMPLE0ZONE"
-    error_message = "DNS changes must be limited to the project hosted zone."
+    condition = alltrue([
+      for p in values(aws_iam_role_policy.apply) : anytrue([
+        for s in jsondecode(p.policy).Statement :
+        s.Effect == "Deny" && contains(flatten([s.Action]), "iam:CreatePolicyVersion") && toset(flatten([s.Resource])) == toset([for b in values(aws_iam_policy.lambda_boundary) : b.arn])
+      ])
+    ])
+    error_message = "Every apply role must be denied changes to every environment's function boundary."
   }
 
   assert {
     condition = alltrue([
-      for s in jsondecode(aws_iam_role_policy.deny_data_reads_plan.policy).Statement : s.Effect == "Deny"
+      for p in values(aws_iam_role_policy.apply) : one([
+        for s in jsondecode(p.policy).Statement : s
+        if contains(flatten([s.Action]), "iam:PassRole")
+      ]).Condition == { StringEquals = { "iam:PassedToService" = "lambda.amazonaws.com" } }
     ])
+    error_message = "The apply roles may pass roles to Lambda only."
+  }
+
+  assert {
+    condition = alltrue([
+      for p in values(aws_iam_role_policy.apply) : one([
+        for s in jsondecode(p.policy).Statement : s
+        if contains(flatten([s.Action]), "route53:ChangeResourceRecordSets")
+      ]).Resource == "arn:aws:route53:::hostedzone/Z0EXAMPLE0ZONE"
+    ])
+    error_message = "DNS changes must be limited to the project hosted zone."
+  }
+
+  # Each environment may change only its own API host's records.
+  assert {
+    condition = {
+      for e, p in aws_iam_role_policy.apply : e => one([
+        for s in jsondecode(p.policy).Statement : s.Condition["ForAllValues:StringLike"]["route53:ChangeResourceRecordSetsNormalizedRecordNames"]
+        if contains(flatten([s.Action]), "route53:ChangeResourceRecordSets")
+      ])
+      } == {
+      dev  = ["api-dev.phishai.co", "_*.api-dev.phishai.co"]
+      prod = ["api.phishai.co", "_*.api.phishai.co"]
+    }
+    error_message = "Each apply role may change only its environment's API record and certificate validation records."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for p in values(aws_iam_role_policy.deny_data_reads_plan) : [for s in jsondecode(p.policy).Statement : s.Effect == "Deny"]
+    ]))
     error_message = "The data read guard must only deny."
   }
 }
@@ -215,13 +369,13 @@ run "deploy_roles_can_verify_bedrock_invocation_logging_is_off" {
 
   assert {
     condition = alltrue([
-      for p in [aws_iam_policy.read_stack.policy] :
+      for p in values(aws_iam_policy.read_stack) :
       anytrue([
-        for s in jsondecode(p).Statement :
+        for s in jsondecode(p.policy).Statement :
         s.Effect == "Allow" && contains(flatten([s.Action]), "bedrock:GetModelInvocationLoggingConfiguration")
       ])
     ])
-    error_message = "Both deploy roles must be able to read the Bedrock invocation logging setting the deploy checks."
+    error_message = "Every deploy role must be able to read the Bedrock invocation logging setting the deploy checks."
   }
 }
 
@@ -230,24 +384,28 @@ run "boundary_limits_the_function_role" {
 
   assert {
     condition = alltrue(flatten([
-      for s in jsondecode(aws_iam_policy.lambda_boundary.policy).Statement : [
-        for a in flatten([s.Action]) : contains(["logs", "dynamodb", "s3", "bedrock", "polly"], split(":", a)[0]) && !strcontains(a, "*")
+      for b in values(aws_iam_policy.lambda_boundary) : [
+        for s in jsondecode(b.policy).Statement : [
+          for a in flatten([s.Action]) : contains(["logs", "dynamodb", "s3", "bedrock", "polly"], split(":", a)[0]) && !strcontains(a, "*")
+        ]
       ]
     ]))
     error_message = "The boundary may only allow the services the function uses, with explicit actions."
   }
 
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_iam_policy.lambda_boundary.policy).Statement :
-      alltrue([for r in flatten([s.Resource]) : r != "*"]) || toset(flatten([s.Action])) == toset(["polly:SynthesizeSpeech"])
-    ])
+    condition = alltrue(flatten([
+      for b in values(aws_iam_policy.lambda_boundary) : [
+        for s in jsondecode(b.policy).Statement :
+        alltrue([for r in flatten([s.Resource]) : r != "*"]) || toset(flatten([s.Action])) == toset(["polly:SynthesizeSpeech"])
+      ]
+    ]))
     error_message = "Only polly:SynthesizeSpeech may use Resource \"*\" in the boundary."
   }
 
   assert {
     condition = toset(flatten([
-      for s in jsondecode(aws_iam_policy.lambda_boundary.policy).Statement : flatten([s.Action])
+      for s in jsondecode(aws_iam_policy.lambda_boundary["prod"].policy).Statement : flatten([s.Action])
       if startswith(flatten([s.Action])[0], "dynamodb:")
     ])) == toset(["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"])
     error_message = "The boundary must allow exactly the DynamoDB item actions the function uses."
@@ -255,7 +413,7 @@ run "boundary_limits_the_function_role" {
 
   assert {
     condition = one([
-      for s in jsondecode(aws_iam_policy.lambda_boundary.policy).Statement : s
+      for s in jsondecode(aws_iam_policy.lambda_boundary["prod"].policy).Statement : s
       if contains(flatten([s.Action]), "s3:ListBucket")
       ]) == {
       Sid      = "AudioCacheLookup"
@@ -268,7 +426,7 @@ run "boundary_limits_the_function_role" {
 
   assert {
     condition = toset(flatten([
-      for s in jsondecode(aws_iam_policy.lambda_boundary.policy).Statement : flatten([s.Action])
+      for s in jsondecode(aws_iam_policy.lambda_boundary["prod"].policy).Statement : flatten([s.Action])
       if startswith(flatten([s.Action])[0], "s3:")
     ])) == toset(["s3:GetObject", "s3:PutObject", "s3:ListBucket"])
     error_message = "The boundary must allow exactly the S3 actions the function uses."
@@ -279,13 +437,37 @@ run "boundary_limits_the_function_role" {
   # profiles, in any Region, and its guardrails in the stack's Region.
   assert {
     condition = toset(one([
-      for s in jsondecode(aws_iam_policy.lambda_boundary.policy).Statement : s
+      for s in jsondecode(aws_iam_policy.lambda_boundary["prod"].policy).Statement : s
       if contains(flatten([s.Action]), "bedrock:ApplyGuardrail")
       ]).Resource) == toset([
       "arn:aws:bedrock:us-east-1:111122223333:guardrail/*",
       "arn:aws:bedrock:*:111122223333:guardrail-profile/*",
     ])
     error_message = "The boundary must allow ApplyGuardrail on this account's guardrails and guardrail profiles only."
+  }
+
+  # Each environment's boundary names only that environment's table, bucket
+  # and log group, exactly.
+  assert {
+    condition = {
+      for e, b in aws_iam_policy.lambda_boundary : e => sort(flatten([
+        for s in jsondecode(b.policy).Statement : flatten([s.Resource]) if contains(["Logs", "Table", "AudioCache", "AudioCacheLookup"], s.Sid)
+      ]))
+      } == {
+      dev = sort([
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-dev-api:log-stream:*",
+        "arn:aws:dynamodb:us-east-1:111122223333:table/phishai-dev",
+        "arn:aws:s3:::phishai-dev-audio-111122223333/audio/*",
+        "arn:aws:s3:::phishai-dev-audio-111122223333",
+      ])
+      prod = sort([
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-api:log-stream:*",
+        "arn:aws:dynamodb:us-east-1:111122223333:table/phishai-prod",
+        "arn:aws:s3:::phishai-prod-audio-111122223333/audio/*",
+        "arn:aws:s3:::phishai-prod-audio-111122223333",
+      ])
+    }
+    error_message = "Each boundary must name exactly its environment's log group, table and bucket."
   }
 }
 
@@ -296,14 +478,16 @@ run "apply_role_manages_the_function_log_metric_filter" {
     condition = alltrue([
       for action in ["logs:PutMetricFilter", "logs:DeleteMetricFilter"] :
       anytrue([
-        for s in jsondecode(aws_iam_role_policy.apply.policy).Statement :
+        for s in jsondecode(aws_iam_role_policy.apply["prod"].policy).Statement :
         s.Effect == "Allow" && contains(flatten([s.Action]), action) && toset(flatten([s.Resource])) == toset([
-          "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-*",
-          "arn:aws:logs:us-east-1:111122223333:log-group:/aws/apigateway/phishai-prod-*",
+          "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-api",
+          "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-api:*",
+          "arn:aws:logs:us-east-1:111122223333:log-group:/aws/apigateway/phishai-prod-access",
+          "arn:aws:logs:us-east-1:111122223333:log-group:/aws/apigateway/phishai-prod-access:*",
         ])
       ])
     ])
-    error_message = "The apply role must manage metric filters on the stack's log groups only."
+    error_message = "The apply role must manage metric filters on the stack's own log groups only, by exact name."
   }
 }
 
@@ -312,23 +496,71 @@ run "rejects_a_wildcard_guardrail_profile" {
 
   variables {
     stack_resources = {
-      user_pool_id          = "us-east-1_EXAMPLE"
-      guardrail_id          = "gr0example"
-      http_api_id           = "api0example"
-      api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
-      guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/*"
+      prod = {
+        user_pool_id          = "us-east-1_EXAMPLE"
+        guardrail_id          = "gr0example"
+        http_api_id           = "api0example"
+        api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+        guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/*"
+      }
     }
   }
 
   expect_failures = [var.stack_resources]
 }
 
-run "apply_role_can_update_but_never_replace_the_hosting_app" {
+run "rejects_stack_resources_for_an_unknown_environment" {
+  command = plan
+
+  variables {
+    stack_resources = {
+      staging = {
+        user_pool_id          = "us-east-1_EXAMPLE"
+        guardrail_id          = "gr0example"
+        http_api_id           = "api0example"
+        api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+        guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      }
+    }
+  }
+
+  expect_failures = [var.stack_resources]
+}
+
+# prod's scope pasted under dev would let the dev apply role change prod.
+run "rejects_one_environments_resources_under_another_environment" {
+  command = plan
+
+  variables {
+    stack_resources = {
+      dev = {
+        user_pool_id          = "us-east-1_EXAMPLE"
+        guardrail_id          = "gr0example"
+        http_api_id           = "api0example"
+        api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+        guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      }
+      prod = {
+        user_pool_id          = "us-east-1_EXAMPLE"
+        guardrail_id          = "gr0example"
+        http_api_id           = "api0example"
+        api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+        guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      }
+    }
+  }
+
+  expect_failures = [var.stack_resources]
+}
+
+run "apply_roles_can_update_but_never_replace_the_hosting_app" {
   command = apply
 
+  # prod owns the app level settings (infra/environments.json,
+  # manageHostingApp) and its main branch.
   assert {
     condition = [
-      for s in jsondecode(aws_iam_role_policy.apply.policy).Statement : s
+      for s in jsondecode(aws_iam_role_policy.apply["prod"].policy).Statement : s
       if anytrue([for a in flatten([s.Action]) : startswith(a, "amplify:")])
       ] == [
       {
@@ -350,7 +582,37 @@ run "apply_role_can_update_but_never_replace_the_hosting_app" {
         Resource = "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/main/jobs/*"
       },
     ]
-    error_message = "The apply role may only update and tag the existing hosting app and its site branch, and start and follow that branch's builds; it must never create or delete an app or a branch."
+    error_message = "The prod apply role may only update and tag the existing hosting app and its main branch, and start and follow main's builds; it must never create or delete an app or a branch."
+  }
+
+  # dev may touch only its own branch: never the app's settings (which reach
+  # main) and never main.
+  assert {
+    condition = [
+      for s in jsondecode(aws_iam_role_policy.apply["dev"].policy).Statement : s
+      if anytrue([for a in flatten([s.Action]) : startswith(a, "amplify:")])
+      ] == [
+      {
+        Sid      = "HostingBranchSettings"
+        Effect   = "Allow"
+        Action   = ["amplify:UpdateBranch", "amplify:TagResource", "amplify:UntagResource"]
+        Resource = "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/dev"
+      },
+      {
+        Sid      = "HostingRelease"
+        Effect   = "Allow"
+        Action   = ["amplify:StartJob", "amplify:GetJob"]
+        Resource = "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/dev/jobs/*"
+      },
+    ]
+    error_message = "The dev apply role may only update and tag the dev branch and start and follow its builds; never the app or another branch."
+  }
+
+  assert {
+    condition = one([
+      for s in jsondecode(aws_iam_policy.read_stack["dev"].policy).Statement : s.Resource if s.Sid == "ReadHostingBranch"
+    ]) == ["arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/dev"]
+    error_message = "The dev deploy roles may read only the dev branch of the hosting app."
   }
 }
 
@@ -374,6 +636,16 @@ run "rejects_malformed_repository" {
   expect_failures = [var.github_repository]
 }
 
+run "rejects_invalid_alert_email" {
+  command = plan
+
+  variables {
+    alert_email = "not-an-email"
+  }
+
+  expect_failures = [var.alert_email]
+}
+
 # Tags cannot mark ownership for the apply role: Cognito, Bedrock and ACM
 # authorize tag-on-create through their TagResource action, so a role that may
 # create tagged resources may also put the stack's tags on anyone's resource.
@@ -384,18 +656,27 @@ run "apply_role_ownership_never_rests_on_tags" {
 
   variables {
     stack_resources = {
-      user_pool_id          = "us-east-1_EXAMPLE"
-      guardrail_id          = "gr0example"
-      http_api_id           = "api0example"
-      api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
-      guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      prod = {
+        user_pool_id          = "us-east-1_EXAMPLE"
+        guardrail_id          = "gr0example"
+        http_api_id           = "api0example"
+        api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+        guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      }
+      dev = {
+        user_pool_id          = "us-east-1_DEVEXAMPLE"
+        guardrail_id          = "gr0devexample"
+        http_api_id           = "api0devexample"
+        api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/11111111-1111-1111-1111-111111111111"
+        guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      }
     }
   }
 
   assert {
     condition = alltrue(flatten([
-      for p in [aws_iam_role_policy.apply.policy, one(aws_iam_policy.apply_stack_resources).policy] : [
-        for s in jsondecode(p).Statement :
+      for p in concat(values(aws_iam_role_policy.apply), values(aws_iam_policy.apply_stack_resources)) : [
+        for s in jsondecode(p.policy).Statement :
         !strcontains(jsonencode(try(s.Condition, {})), "aws:ResourceTag/")
       ]
     ]))
@@ -404,8 +685,8 @@ run "apply_role_ownership_never_rests_on_tags" {
 
   assert {
     condition = alltrue(flatten([
-      for p in [aws_iam_role_policy.apply.policy, one(aws_iam_policy.apply_stack_resources).policy] : [
-        for s in jsondecode(p).Statement : [
+      for p in concat(values(aws_iam_role_policy.apply), values(aws_iam_policy.apply_stack_resources)) : [
+        for s in jsondecode(p.policy).Statement : [
           for r in flatten([s.Resource]) : r != "*"
         ]
         if s.Effect == "Allow" && anytrue([for a in flatten([s.Action]) : can(regex("(?i)(tagresource|addtags|tagrole|taglog)", a))])
@@ -416,18 +697,18 @@ run "apply_role_ownership_never_rests_on_tags" {
 
   assert {
     condition = alltrue(flatten([
-      for p in [aws_iam_role_policy.apply.policy, one(aws_iam_policy.apply_stack_resources).policy] : [
-        for s in jsondecode(p).Statement : [
-          for a in flatten([s.Action]) : !contains(["cognito-idp:CreateUserPool", "cognito-idp:DeleteUserPool", "bedrock:CreateGuardrail", "acm:RequestCertificate", "acm:DeleteCertificate"], a)
+      for p in concat(values(aws_iam_role_policy.apply), values(aws_iam_policy.apply_stack_resources)) : [
+        for s in jsondecode(p.policy).Statement : [
+          for a in flatten([s.Action]) : !contains(["cognito-idp:CreateUserPool", "cognito-idp:DeleteUserPool", "bedrock:CreateGuardrail", "acm:RequestCertificate", "acm:DeleteCertificate", "amplify:CreateApp", "amplify:DeleteApp", "amplify:CreateBranch", "amplify:DeleteBranch"], a)
         ]
         if s.Effect == "Allow"
       ]
     ]))
-    error_message = "The apply role must not create or delete user pools, guardrails or certificates; the owner's first apply creates them."
+    error_message = "The apply roles must not create or delete user pools, guardrails, certificates, hosting apps or branches; the owner's first apply creates them."
   }
 
   assert {
-    condition = jsonencode({ for s in jsondecode(one(aws_iam_policy.apply_stack_resources).policy).Statement : s.Sid => sort(flatten([s.Resource])) }) == jsonencode({
+    condition = jsonencode({ for s in jsondecode(aws_iam_policy.apply_stack_resources["prod"].policy).Statement : s.Sid => sort(flatten([s.Resource])) }) == jsonencode({
       UserPool = ["arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_EXAMPLE"]
       # The Standard tier guardrail names its cross-Region guardrail profile,
       # so updating it needs the profile too (guardrail-profiles-permissions).
@@ -446,33 +727,83 @@ run "apply_role_ownership_never_rests_on_tags" {
       ])
       ApiCertificate = ["arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"]
     })
-    error_message = "User pool, guardrail, HTTP API, custom domain and certificate permissions must name exactly the stack's resources."
+    error_message = "User pool, guardrail, HTTP API, custom domain and certificate permissions must name exactly the prod stack's resources."
   }
 
   assert {
-    condition     = aws_iam_role_policy_attachment.apply_stack_resources[0].role == aws_iam_role.apply.name
-    error_message = "The pinned permissions must be attached to the apply role."
+    condition = jsonencode({ for s in jsondecode(aws_iam_policy.apply_stack_resources["dev"].policy).Statement : s.Sid => sort(flatten([s.Resource])) }) == jsonencode({
+      UserPool = ["arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_DEVEXAMPLE"]
+      Guardrail = sort([
+        "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0devexample",
+        "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0devexample:*",
+        "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0",
+      ])
+      HttpApi = sort([
+        "arn:aws:apigateway:us-east-1::/apis/api0devexample",
+        "arn:aws:apigateway:us-east-1::/apis/api0devexample/*",
+        "arn:aws:apigateway:us-east-1::/domainnames/api-dev.phishai.co",
+        "arn:aws:apigateway:us-east-1::/domainnames/api-dev.phishai.co/*",
+        "arn:aws:apigateway:us-east-1::/tags/*apis*api0devexample*",
+        "arn:aws:apigateway:us-east-1::/tags/*domainnames*api-dev.phishai.co",
+      ])
+      ApiCertificate = ["arn:aws:acm:us-east-1:111122223333:certificate/11111111-1111-1111-1111-111111111111"]
+    })
+    error_message = "User pool, guardrail, HTTP API, custom domain and certificate permissions must name exactly the dev stack's resources."
+  }
+
+  assert {
+    condition     = aws_iam_role_policy_attachment.apply_stack_resources["prod"].role == aws_iam_role.apply["prod"].name && aws_iam_role_policy_attachment.apply_stack_resources["dev"].role == aws_iam_role.apply["dev"].name
+    error_message = "Each environment's pinned permissions must be attached to that environment's apply role."
   }
 }
 
-# Before the owner's first apply of the stack there is nothing to pin to, so
-# the apply role gets no permission on those resource types at all.
+# Before the owner's first apply of an environment there is nothing to pin
+# to, so its apply role gets no permission on those resource types at all;
+# an environment that is pinned does not change that for the others.
 run "apply_role_has_no_access_to_unpinned_resource_types" {
   command = apply
 
+  variables {
+    stack_resources = {
+      dev = {
+        user_pool_id          = "us-east-1_DEVEXAMPLE"
+        guardrail_id          = "gr0devexample"
+        http_api_id           = "api0devexample"
+        api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/11111111-1111-1111-1111-111111111111"
+        guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      }
+    }
+  }
+
   assert {
-    condition     = length(aws_iam_policy.apply_stack_resources) == 0 && length(aws_iam_role_policy_attachment.apply_stack_resources) == 0
-    error_message = "Without stack_resources the apply role must have no user pool, guardrail, HTTP API or certificate permissions."
+    condition     = toset(keys(aws_iam_policy.apply_stack_resources)) == toset(["dev"]) && toset(keys(aws_iam_role_policy_attachment.apply_stack_resources)) == toset(["dev"])
+    error_message = "Only an environment with stack_resources may have user pool, guardrail, HTTP API or certificate permissions."
   }
 
   assert {
     condition = alltrue(flatten([
-      for s in jsondecode(aws_iam_role_policy.apply.policy).Statement : [
+      for p in values(aws_iam_role_policy.apply) : [
+        for s in jsondecode(p.policy).Statement : [
+          for a in flatten([s.Action]) : !contains(["cognito-idp", "apigateway", "acm"], split(":", a)[0]) && !strcontains(a, "Guardrail")
+        ]
+        if s.Effect == "Allow"
+      ]
+    ]))
+    error_message = "The base apply policies must not touch user pools, guardrails, HTTP APIs or certificates."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for s in jsondecode(aws_iam_policy.read_stack["prod"].policy).Statement : [
         for a in flatten([s.Action]) : !contains(["cognito-idp", "apigateway", "acm"], split(":", a)[0]) && !strcontains(a, "Guardrail")
       ]
-      if s.Effect == "Allow"
     ]))
-    error_message = "The base apply policy must not touch user pools, guardrails, HTTP APIs or certificates."
+    error_message = "Without stack_resources the prod read policy must not read user pools, guardrails, HTTP APIs or certificates."
+  }
+
+  assert {
+    condition     = toset(aws_iam_role_policy_attachments_exclusive.apply["prod"].policy_arns) == toset([aws_iam_policy.read_stack["prod"].arn]) && toset(aws_iam_role_policy_attachments_exclusive.apply["dev"].policy_arns) == toset([aws_iam_policy.read_stack["dev"].arn, aws_iam_policy.apply_stack_resources["dev"].arn])
+    error_message = "Each apply role must hold read-stack and, once its environment is pinned, only its own pinned resources policy."
   }
 }
 
@@ -481,11 +812,13 @@ run "rejects_malformed_stack_resources" {
 
   variables {
     stack_resources = {
-      user_pool_id          = "*"
-      guardrail_id          = "gr0example"
-      http_api_id           = "api0example"
-      api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
-      guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      prod = {
+        user_pool_id          = "*"
+        guardrail_id          = "gr0example"
+        http_api_id           = "api0example"
+        api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+        guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      }
     }
   }
 
@@ -497,11 +830,13 @@ run "rejects_wildcard_api_id" {
 
   variables {
     stack_resources = {
-      user_pool_id          = "us-east-1_EXAMPLE"
-      guardrail_id          = "gr0example"
-      http_api_id           = "*"
-      api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
-      guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      prod = {
+        user_pool_id          = "us-east-1_EXAMPLE"
+        guardrail_id          = "gr0example"
+        http_api_id           = "*"
+        api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+        guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      }
     }
   }
 
@@ -518,18 +853,20 @@ run "deploy_roles_read_only_the_stack" {
 
   variables {
     stack_resources = {
-      user_pool_id          = "us-east-1_EXAMPLE"
-      guardrail_id          = "gr0example"
-      http_api_id           = "api0example"
-      api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
-      guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      prod = {
+        user_pool_id          = "us-east-1_EXAMPLE"
+        guardrail_id          = "gr0example"
+        http_api_id           = "api0example"
+        api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+        guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      }
     }
   }
 
   # No AWS managed policy (ReadOnlyAccess or any other): the roles hold only
   # the policies this file asserts, and bootstrap removes any other.
   assert {
-    condition     = toset(aws_iam_role_policy_attachments_exclusive.plan.policy_arns) == toset([aws_iam_policy.read_stack.arn]) && toset(aws_iam_role_policy_attachments_exclusive.apply.policy_arns) == toset([aws_iam_policy.read_stack.arn, one(aws_iam_policy.apply_stack_resources).arn])
+    condition     = toset(aws_iam_role_policy_attachments_exclusive.plan["prod"].policy_arns) == toset([aws_iam_policy.read_stack["prod"].arn]) && toset(aws_iam_role_policy_attachments_exclusive.apply["prod"].policy_arns) == toset([aws_iam_policy.read_stack["prod"].arn, aws_iam_policy.apply_stack_resources["prod"].arn])
     error_message = "The deploy roles may hold no managed policy but read-stack (and, for the apply role, its pinned stack resources policy): no AWS managed policy."
   }
 
@@ -538,54 +875,74 @@ run "deploy_roles_read_only_the_stack" {
   # none).
   # https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html
   assert {
-    condition = (
-      length(aws_iam_role_policy.plan.policy) + length(aws_iam_role_policy.deny_data_reads_plan.policy) <= 10240 &&
-      length(aws_iam_role_policy.apply.policy) + length(aws_iam_role_policy.deny_data_reads_apply.policy) <= 10240 &&
-      length(aws_iam_policy.read_stack.policy) <= 6144 &&
-      length(one(aws_iam_policy.apply_stack_resources).policy) <= 6144
-    )
+    condition = alltrue([
+      for e in keys(aws_iam_role.plan) : (
+        length(aws_iam_role_policy.plan[e].policy) + length(aws_iam_role_policy.deny_data_reads_plan[e].policy) <= 10240 &&
+        length(aws_iam_role_policy.apply[e].policy) + length(aws_iam_role_policy.deny_data_reads_apply[e].policy) <= 10240 &&
+        length(aws_iam_policy.read_stack[e].policy) <= 6144
+      )
+    ]) && length(aws_iam_policy.apply_stack_resources["prod"].policy) <= 6144
     error_message = "Deploy role policies must fit IAM's limits: 10,240 characters of inline policy per role, 6,144 per managed policy."
   }
 
   assert {
-    condition = (
-      toset(aws_iam_role_policies_exclusive.plan.policy_names) == toset(["terraform-plan", "deny-data-reads"]) &&
-      toset(aws_iam_role_policies_exclusive.apply.policy_names) == toset(["terraform-apply", "deny-data-reads"])
-    )
+    condition = alltrue([
+      for e in keys(aws_iam_role.plan) : (
+        toset(aws_iam_role_policies_exclusive.plan[e].policy_names) == toset(["terraform-plan", "deny-data-reads"]) &&
+        toset(aws_iam_role_policies_exclusive.apply[e].policy_names) == toset(["terraform-apply", "deny-data-reads"])
+      )
+    ])
     error_message = "The deploy roles must hold exactly their own inline policies."
   }
 
   assert {
-    condition     = aws_iam_role_policy_attachment.read_stack_plan.policy_arn == aws_iam_policy.read_stack.arn && aws_iam_role_policy_attachment.read_stack_apply.policy_arn == aws_iam_policy.read_stack.arn && aws_iam_role_policy.deny_data_reads_plan.policy == aws_iam_role_policy.deny_data_reads_apply.policy
-    error_message = "Both deploy roles must read through the same policy and carry the same data read guard."
+    condition = alltrue([
+      for e in keys(aws_iam_role.plan) :
+      aws_iam_role_policy_attachment.read_stack_plan[e].policy_arn == aws_iam_policy.read_stack[e].arn && aws_iam_role_policy_attachment.read_stack_apply[e].policy_arn == aws_iam_policy.read_stack[e].arn && aws_iam_role_policy.deny_data_reads_plan[e].policy == aws_iam_role_policy.deny_data_reads_apply[e].policy
+    ])
+    error_message = "Both deploy roles of an environment must read through its read policy and carry the same data read guard."
   }
 
   assert {
     condition = alltrue(flatten([
-      for s in jsondecode(aws_iam_policy.read_stack.policy).Statement : [
-        for a in flatten([s.Action]) : s.Effect == "Allow" && !strcontains(a, "*") && !strcontains(a, "?")
+      for p in values(aws_iam_policy.read_stack) : [
+        for s in jsondecode(p.policy).Statement : [
+          for a in flatten([s.Action]) : s.Effect == "Allow" && !strcontains(a, "*") && !strcontains(a, "?")
+        ]
       ]
     ]))
-    error_message = "The read policy must only allow, and only exact actions."
+    error_message = "The read policies must only allow, and only exact actions."
   }
 
   # Each read names exactly the stack's resources.
   assert {
-    condition = jsonencode({ for s in jsondecode(aws_iam_policy.read_stack.policy).Statement : s.Sid => sort(flatten([s.Resource])) }) == jsonencode({
+    condition = jsonencode({ for s in jsondecode(aws_iam_policy.read_stack["prod"].policy).Statement : s.Sid => sort(flatten([s.Resource])) }) == jsonencode({
       ReadTable                    = ["arn:aws:dynamodb:us-east-1:111122223333:table/phishai-prod"]
       ReadAudioBucketConfiguration = ["arn:aws:s3:::phishai-prod-audio-111122223333"]
-      ReadFunction                 = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-*"]
-      ReadFunctionRole             = ["arn:aws:iam::111122223333:role/phishai-prod-*"]
-      ReadFunctionBoundary         = ["arn:aws:iam::111122223333:policy/phishai-prod-lambda-boundary"]
-      ReadLogGroups = sort([
-        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-*",
-        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/apigateway/phishai-prod-*",
+      ReadFunction = sort([
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api",
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api:*",
       ])
-      ReadAlarms      = ["arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-*"]
-      ReadAlertsTopic = ["arn:aws:sns:us-east-1:111122223333:phishai-prod-*"]
-      ReadBudget      = ["arn:aws:budgets::111122223333:budget/phishai-prod-*"]
-      ReadHostedZone  = ["arn:aws:route53:::hostedzone/Z0EXAMPLE0ZONE"]
-      ReadHostingApp = sort([
+      ReadFunctionRole     = ["arn:aws:iam::111122223333:role/phishai-prod-api"]
+      ReadFunctionBoundary = ["arn:aws:iam::111122223333:policy/phishai-prod-lambda-boundary"]
+      ReadLogGroups = sort([
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-api",
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-api:*",
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/apigateway/phishai-prod-access",
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/apigateway/phishai-prod-access:*",
+      ])
+      ReadAlarms = sort([
+        "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-api-errors",
+        "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-api-throttles",
+        "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-api-5xx",
+        "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-upstream-model-failures",
+      ])
+      ReadAlertsTopic = sort([
+        "arn:aws:sns:us-east-1:111122223333:phishai-prod-alerts",
+        "arn:aws:sns:us-east-1:111122223333:phishai-prod-alerts:*",
+      ])
+      ReadHostedZone = ["arn:aws:route53:::hostedzone/Z0EXAMPLE0ZONE"]
+      ReadHostingBranch = sort([
         "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app",
         "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/main",
       ])
@@ -615,8 +972,8 @@ run "deploy_roles_read_only_the_stack" {
   # HTTP API access logging requires.
   assert {
     condition = toset(flatten([
-      for p in [aws_iam_role_policy.plan.policy, aws_iam_role_policy.apply.policy, aws_iam_policy.read_stack.policy, one(aws_iam_policy.apply_stack_resources).policy] : [
-        for s in jsondecode(p).Statement : flatten([s.Action])
+      for p in concat(values(aws_iam_role_policy.plan), values(aws_iam_role_policy.apply), values(aws_iam_policy.read_stack), values(aws_iam_policy.apply_stack_resources)) : [
+        for s in jsondecode(p.policy).Statement : flatten([s.Action])
         if s.Effect == "Allow" && contains(flatten([s.Resource]), "*")
       ]
       ])) == toset([
@@ -668,23 +1025,26 @@ run "deploy_roles_read_only_the_stack" {
         "bedrock:ApplyGuardrail"                = []
         "bedrock:GetAsyncInvoke"                = []
         "polly:SynthesizeSpeech"                = []
-        "lambda:GetFunction"                    = ["arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-*"]
-        "lambda:GetLayerVersion"                = []
-        "lambda:InvokeFunction"                 = []
-        "logs:GetLogEvents"                     = []
-        "logs:FilterLogEvents"                  = []
-        "logs:StartQuery"                       = []
-        "logs:GetQueryResults"                  = []
-        "logs:GetLogRecord"                     = []
-        "logs:StartLiveTail"                    = []
-        "logs:Unmask"                           = []
-        "cognito-idp:ListUsers"                 = []
-        "cognito-idp:AdminGetUser"              = []
-        "sqs:ReceiveMessage"                    = []
-        "kinesis:GetRecords"                    = []
+        "lambda:GetFunction" = [
+          "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api",
+          "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api:*",
+        ]
+        "lambda:GetLayerVersion"   = []
+        "lambda:InvokeFunction"    = []
+        "logs:GetLogEvents"        = []
+        "logs:FilterLogEvents"     = []
+        "logs:StartQuery"          = []
+        "logs:GetQueryResults"     = []
+        "logs:GetLogRecord"        = []
+        "logs:StartLiveTail"       = []
+        "logs:Unmask"              = []
+        "cognito-idp:ListUsers"    = []
+        "cognito-idp:AdminGetUser" = []
+        "sqs:ReceiveMessage"       = []
+        "kinesis:GetRecords"       = []
       } :
       alltrue(flatten([
-        for p in [aws_iam_role_policy.plan.policy, aws_iam_role_policy.apply.policy, aws_iam_policy.read_stack.policy, one(aws_iam_policy.apply_stack_resources).policy] : [
+        for p in [aws_iam_role_policy.plan["prod"].policy, aws_iam_role_policy.apply["prod"].policy, aws_iam_policy.read_stack["prod"].policy, aws_iam_policy.apply_stack_resources["prod"].policy] : [
           for s in jsondecode(p).Statement : [
             for r in flatten([s.Resource]) : contains(exempt, r)
           ]
@@ -694,7 +1054,7 @@ run "deploy_roles_read_only_the_stack" {
         ]
       ])) &&
       anytrue([
-        for s in jsondecode(aws_iam_role_policy.deny_data_reads_plan.policy).Statement :
+        for s in jsondecode(aws_iam_role_policy.deny_data_reads_plan["prod"].policy).Statement :
         s.Effect == "Deny" &&
         (try(s.Resource, null) == "*" || toset(flatten([try(s.NotResource, [])])) == toset(exempt)) &&
         anytrue([for a in flatten([s.Action]) : can(regex("(?i)^${replace(replace(a, "*", ".*"), "?", ".")}$", action))])
@@ -704,33 +1064,110 @@ run "deploy_roles_read_only_the_stack" {
   }
 }
 
-# Before the owner's first apply there are no ids to pin, so the roles read
-# no user pool, guardrail, HTTP API or certificate at all (and a deploy fails
-# closed until bootstrap is re-applied with stack_resources).
-run "deploy_roles_read_no_unpinned_resource_types" {
+# The roles of one environment can neither change nor read another
+# environment's resources, nor the legacy phishai-dev-* stack still in the
+# account (infra/README.md, Legacy resources). Every resource an allowed
+# statement names is matched as IAM matches it (* is any text) against the
+# other environment's exact ARNs, its state and its API host, and the legacy
+# ARNs.
+run "environments_cannot_touch_each_other_or_the_legacy_stack" {
   command = apply
+
+  variables {
+    stack_resources = {
+      prod = {
+        user_pool_id          = "us-east-1_EXAMPLE"
+        guardrail_id          = "gr0example"
+        http_api_id           = "api0example"
+        api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+        guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      }
+      dev = {
+        user_pool_id          = "us-east-1_DEVEXAMPLE"
+        guardrail_id          = "gr0devexample"
+        http_api_id           = "api0devexample"
+        api_certificate_arn   = "arn:aws:acm:us-east-1:111122223333:certificate/11111111-1111-1111-1111-111111111111"
+        guardrail_profile_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail-profile/us.guardrail.v1:0"
+      }
+    }
+  }
 
   assert {
     condition = alltrue(flatten([
-      for s in jsondecode(aws_iam_policy.read_stack.policy).Statement : [
-        for a in flatten([s.Action]) : !contains(["cognito-idp", "apigateway", "acm"], split(":", a)[0]) && !strcontains(a, "Guardrail")
+      for e, others in {
+        dev = [
+          "arn:aws:dynamodb:us-east-1:111122223333:table/phishai-prod",
+          "arn:aws:s3:::phishai-prod-audio-111122223333",
+          "arn:aws:s3:::phishai-prod-audio-111122223333/audio/x.mp3",
+          "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api",
+          "arn:aws:iam::111122223333:role/phishai-prod-api",
+          "arn:aws:iam::111122223333:policy/phishai-prod-lambda-boundary",
+          "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-api",
+          "arn:aws:logs:us-east-1:111122223333:log-group:/aws/apigateway/phishai-prod-access",
+          "arn:aws:sns:us-east-1:111122223333:phishai-prod-alerts",
+          "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-api-errors",
+          "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app",
+          "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/main",
+          "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/main/jobs/0000000001",
+          "arn:aws:s3:::phishai-tfstate-111122223333/phishai/prod/terraform.tfstate",
+          "arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_EXAMPLE",
+          "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0example",
+          "arn:aws:apigateway:us-east-1::/apis/api0example",
+          "arn:aws:apigateway:us-east-1::/domainnames/api.phishai.co",
+          "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000",
+          # The legacy stack, whose names start with phishai-dev-.
+          "arn:aws:lambda:us-east-1:111122223333:function:phishai-dev-backend",
+          "arn:aws:iam::111122223333:role/phishai-dev-lambda-role",
+          "arn:aws:iam::111122223333:policy/phishai-dev-lambda-custom",
+          "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-dev-backend",
+          "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-dev-backend:*",
+          "arn:aws:dynamodb:us-east-1:111122223333:table/phishai-dev-interactions",
+          "arn:aws:s3:::phishai-dev-audio-files",
+        ]
+        prod = [
+          "arn:aws:dynamodb:us-east-1:111122223333:table/phishai-dev",
+          "arn:aws:s3:::phishai-dev-audio-111122223333",
+          "arn:aws:lambda:us-east-1:111122223333:function:phishai-dev-api",
+          "arn:aws:iam::111122223333:role/phishai-dev-api",
+          "arn:aws:iam::111122223333:policy/phishai-dev-lambda-boundary",
+          "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-dev-api",
+          "arn:aws:sns:us-east-1:111122223333:phishai-dev-alerts",
+          "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-dev-api-errors",
+          "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/dev",
+          "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/dev/jobs/0000000001",
+          "arn:aws:s3:::phishai-tfstate-111122223333/phishai/dev/terraform.tfstate",
+          "arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_DEVEXAMPLE",
+          "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0devexample",
+          "arn:aws:apigateway:us-east-1::/apis/api0devexample",
+          "arn:aws:apigateway:us-east-1::/domainnames/api-dev.phishai.co",
+          "arn:aws:acm:us-east-1:111122223333:certificate/11111111-1111-1111-1111-111111111111",
+          "arn:aws:lambda:us-east-1:111122223333:function:phishai-dev-backend",
+        ]
+        } : [
+        for p in [aws_iam_role_policy.plan[e].policy, aws_iam_role_policy.apply[e].policy, aws_iam_policy.read_stack[e].policy, aws_iam_policy.apply_stack_resources[e].policy] : [
+          for s in jsondecode(p).Statement : [
+            for r in flatten([s.Resource]) : [
+              for other in others : !can(regex("^${replace(replace(r, ".", "\\."), "*", ".*")}$", other))
+            ]
+          ]
+          if s.Effect == "Allow" && !contains(flatten([s.Resource]), "*")
+        ]
       ]
     ]))
-    error_message = "Without stack_resources the read policy must not read user pools, guardrails, HTTP APIs or certificates."
+    error_message = "An environment's deploy roles must not name any resource of another environment, nor the legacy phishai-dev-* resources."
   }
 
+  # The function code deny exempts only the environment's own function, so a
+  # broader policy could still never read another function's code.
   assert {
-    condition     = toset(aws_iam_role_policy_attachments_exclusive.plan.policy_arns) == toset([aws_iam_policy.read_stack.arn]) && toset(aws_iam_role_policy_attachments_exclusive.apply.policy_arns) == toset([aws_iam_policy.read_stack.arn])
-    error_message = "Without stack_resources the deploy roles may hold no managed policy but read-stack."
+    condition = alltrue([
+      for e, p in aws_iam_role_policy.deny_data_reads_apply :
+      toset(one([for s in jsondecode(p.policy).Statement : s.NotResource if s.Sid == "DenyOtherFunctionsCode"])) == toset([
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-${e}-api",
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-${e}-api:*",
+      ]) &&
+      one([for s in jsondecode(p.policy).Statement : s.NotResource if s.Sid == "DenyObjectReadsOutsideState"]) == "arn:aws:s3:::phishai-tfstate-111122223333/phishai/${e}/*"
+    ])
+    error_message = "Each environment's data read guard must exempt only its own function and its own state prefix."
   }
-}
-
-run "rejects_wildcard_amplify_branch" {
-  command = plan
-
-  variables {
-    amplify_branch_name = "*"
-  }
-
-  expect_failures = [var.amplify_branch_name]
 }

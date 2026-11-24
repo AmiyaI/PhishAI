@@ -8,20 +8,35 @@ data "aws_route53_zone" "main" {
 }
 
 locals {
-  name       = "${var.project}-${var.environment}"
   account_id = data.aws_caller_identity.current.account_id
   partition  = data.aws_partition.current.partition
 
-  # Names the main stack uses; the deploy and boundary policies are scoped to
-  # them. Keep in sync with infra/*.tf.
-  state_prefix      = "${var.project}/${var.environment}"
-  audio_bucket_name = "${local.name}-audio-${local.account_id}"
-  api_domain_name   = "api.${var.domain_name}"
+  # Every environment of the main stack (dev and prod) gets its own deploy
+  # roles and function boundary here; the account level resources below
+  # (state bucket, OIDC provider, budget) exist once.
+  environments = jsondecode(file("${path.module}/../environments.json")).environments
 
   github_oidc_host = "token.actions.githubusercontent.com"
 }
 
-# Terraform state for every root except this one's first apply.
+# The names and ARNs each environment's stack creates (the same module the
+# stack uses), so each environment's roles are granted exactly those.
+module "names" {
+  source   = "../modules/names"
+  for_each = local.environments
+
+  project        = var.project
+  environment    = each.key
+  region         = var.region
+  account_id     = local.account_id
+  partition      = local.partition
+  domain_name    = var.domain_name
+  amplify_app_id = var.amplify_app_id
+}
+
+# Terraform state for every root except this one's first apply. Each
+# environment's state is under its own prefix (<project>/<environment>/) and
+# its roles can read and write only that prefix.
 resource "aws_s3_bucket" "state" {
   #checkov:skip=CKV_AWS_18:Access logging would need a second bucket; state access is limited to two OIDC roles and the owner, and CloudTrail records the API calls.
   #checkov:skip=CKV_AWS_144:Cross-region replication is not needed; versioning protects against bad writes and the stack can be re-imported.
@@ -114,4 +129,35 @@ resource "aws_s3_bucket_policy" "state" {
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://${local.github_oidc_host}"
   client_id_list = ["sts.amazonaws.com"]
+}
+
+# One account wide budget, whatever the number of environments. Account wide
+# on purpose: Bedrock and Polly on-demand calls carry no resource tags, so a
+# tag-filtered budget would miss the main spend (and reports zero until cost
+# allocation tags are activated). It also counts other projects in the
+# account. An alert, not a cap: the cap is each environment's global quotas
+# (docs/architecture.md, Cost controls). No deploy role may change it.
+resource "aws_budgets_budget" "monthly" {
+  name         = "${var.project}-monthly"
+  budget_type  = "COST"
+  limit_amount = tostring(var.monthly_budget_usd)
+  limit_unit   = "USD"
+  time_unit    = "MONTHLY"
+
+  dynamic "notification" {
+    for_each = {
+      actual_50      = { type = "ACTUAL", threshold = 50 }
+      actual_80      = { type = "ACTUAL", threshold = 80 }
+      actual_100     = { type = "ACTUAL", threshold = 100 }
+      forecasted_100 = { type = "FORECASTED", threshold = 100 }
+    }
+
+    content {
+      comparison_operator        = "GREATER_THAN"
+      notification_type          = notification.value.type
+      threshold                  = notification.value.threshold
+      threshold_type             = "PERCENTAGE"
+      subscriber_email_addresses = [var.alert_email]
+    }
+  }
 }
