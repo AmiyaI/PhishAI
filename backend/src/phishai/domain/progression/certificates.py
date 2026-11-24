@@ -42,7 +42,9 @@ Time. The time limit, the grace and the retake wait are elapsed time on UTC inst
 validity is calendar months on local dates: a certificate issued on a local date is due
 for a refresh 6 months later and expires 12 months later, on the same day of the month
 or the month's last day when it is shorter (training gains fade by about six months:
-Reinheimer et al., SOUPS 2020); renewing is a new assessment.
+Reinheimer et al., SOUPS 2020); renewing is a new assessment. The dates, and the instants
+they start in the learner's zone at issue, are fixed when the certificate is issued and
+stored with it: a zone given later never moves them.
 """
 
 import calendar
@@ -394,6 +396,67 @@ def score_form(
     )
 
 
+def add_months(day: date, months: int) -> date:
+    """The same day of the month `months` later, or that month's last day if it is short."""
+    index = day.month - 1 + months
+    year, month = day.year + index // 12, index % 12 + 1
+    return day.replace(
+        year=year, month=month, day=min(day.day, calendar.monthrange(year, month)[1])
+    )
+
+
+class CertificateStatus(StrEnum):
+    ACTIVE = "active"
+    REFRESH_DUE = "refresh_due"  # still valid; remind the learner to renew
+    EXPIRED = "expired"
+
+
+class Certificate(DomainModel):
+    """A passed assessment, with its dates fixed at issue (`issue_certificate`). Revocation
+    is stored beside it, not computed."""
+
+    tier: CertificateTier
+    issued_at: Instant  # when the passing form was submitted
+    issued_on: date  # its local date in the learner's zone then
+    refresh_at: Instant  # the start of refresh_due_on in that zone
+    expires_at: Instant  # the start of expires_on in that zone
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if not self.issued_at < self.refresh_at < self.expires_at:
+            raise ValueError("a certificate is issued, then due for a refresh, then expires")
+        return self
+
+    @property
+    def refresh_due_on(self) -> date:
+        return add_months(self.issued_on, REFRESH_AFTER_MONTHS)
+
+    @property
+    def expires_on(self) -> date:
+        """The first local date on which it is no longer valid."""
+        return add_months(self.issued_on, VALID_FOR_MONTHS)
+
+    def status(self, now: datetime) -> CertificateStatus:
+        instant = utc(now)
+        if instant >= self.expires_at:
+            return CertificateStatus.EXPIRED
+        if instant >= self.refresh_at:
+            return CertificateStatus.REFRESH_DUE
+        return CertificateStatus.ACTIVE
+
+
+def issue_certificate(tier: CertificateTier, passed_at: datetime, zone: tzinfo) -> Certificate:
+    """The certificate for a pass submitted at `passed_at` by a learner in `zone`."""
+    issued_on = local_date(passed_at, zone)
+    return Certificate(
+        tier=tier,
+        issued_at=passed_at,
+        issued_on=issued_on,
+        refresh_at=day_start(add_months(issued_on, REFRESH_AFTER_MONTHS), zone),
+        expires_at=day_start(add_months(issued_on, VALID_FOR_MONTHS), zone),
+    )
+
+
 class AttemptSummary(DomainModel):
     """What eligibility needs to know about the learner's latest attempt at a tier."""
 
@@ -401,12 +464,13 @@ class AttemptSummary(DomainModel):
     issued_at: Instant
     expires_at: Instant
     submitted_at: Instant | None = None
-    passed: bool | None = None  # set when submitted
+    certificate: Certificate | None = None  # set when it passed
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
-        if (self.submitted_at is None) != (self.passed is None):
-            raise ValueError("an attempt is scored exactly when it is submitted")
+        cert = self.certificate
+        if cert and (cert.issued_at != self.submitted_at or cert.tier is not self.tier):
+            raise ValueError("a certificate is issued by a submitted attempt at its tier")
         return self
 
 
@@ -425,12 +489,18 @@ class Eligibility(DomainModel):
     available_at: Instant | None = None  # when a new form can start, if not now
 
 
-def attempt_eligibility(last: AttemptSummary | None, now: datetime, zone: tzinfo) -> Eligibility:
-    """Whether the learner may start a new form of the tier of `last` (their latest).
-    `zone` is the learner's, for the refresh date of a passed attempt."""
+def attempt_eligibility(last: AttemptSummary | None, now: datetime) -> Eligibility:
+    """Whether the learner may start a new form of the tier of `last` (their latest)."""
     if last is None:
         return Eligibility(allowed=True, reason=EligibilityReason.FIRST_ATTEMPT)
     instant = utc(now)
+    if last.certificate is not None:
+        refresh_at = last.certificate.refresh_at
+        if instant < refresh_at:
+            return Eligibility(
+                allowed=False, reason=EligibilityReason.CERTIFICATE_CURRENT, available_at=refresh_at
+            )
+        return Eligibility(allowed=True, reason=EligibilityReason.RENEWAL_DUE)
     if last.submitted_at is None:
         # A form left open fails when it expires, so opening forms to see items and
         # abandoning them waits as long as failing does.
@@ -441,16 +511,6 @@ def attempt_eligibility(last: AttemptSummary | None, now: datetime, zone: tzinfo
                 reason=EligibilityReason.FORM_IN_PROGRESS,
                 available_at=failed_at + RETAKE_WAIT,
             )
-    elif last.passed:
-        issued_on = local_date(last.submitted_at, zone)
-        refresh_at = day_start(add_months(issued_on, REFRESH_AFTER_MONTHS), zone)
-        if instant < refresh_at:
-            return Eligibility(
-                allowed=False,
-                reason=EligibilityReason.CERTIFICATE_CURRENT,
-                available_at=refresh_at,
-            )
-        return Eligibility(allowed=True, reason=EligibilityReason.RENEWAL_DUE)
     else:
         failed_at = last.submitted_at
     retake_at = failed_at + RETAKE_WAIT
@@ -459,42 +519,6 @@ def attempt_eligibility(last: AttemptSummary | None, now: datetime, zone: tzinfo
             allowed=False, reason=EligibilityReason.WAITING_AFTER_FAIL, available_at=retake_at
         )
     return Eligibility(allowed=True, reason=EligibilityReason.RETAKE_AVAILABLE)
-
-
-class CertificateStatus(StrEnum):
-    ACTIVE = "active"
-    REFRESH_DUE = "refresh_due"  # still valid; remind the learner to renew
-    EXPIRED = "expired"
-
-
-class Validity(DomainModel):
-    issued_on: date
-    refresh_due_on: date
-    expires_on: date  # the first local date on which it is no longer valid
-    status: CertificateStatus
-
-
-def add_months(day: date, months: int) -> date:
-    """The same day of the month `months` later, or that month's last day if it is short."""
-    index = day.month - 1 + months
-    year, month = day.year + index // 12, index % 12 + 1
-    return day.replace(
-        year=year, month=month, day=min(day.day, calendar.monthrange(year, month)[1])
-    )
-
-
-def certificate_validity(issued_on: date, today: date) -> Validity:
-    """A certificate's dates, from the learner's local date of issue, and its status on the
-    learner's local date `today`. Revocation is stored, not computed."""
-    refresh = add_months(issued_on, REFRESH_AFTER_MONTHS)
-    expires = add_months(issued_on, VALID_FOR_MONTHS)
-    if today >= expires:
-        status = CertificateStatus.EXPIRED
-    elif today >= refresh:
-        status = CertificateStatus.REFRESH_DUE
-    else:
-        status = CertificateStatus.ACTIVE
-    return Validity(issued_on=issued_on, refresh_due_on=refresh, expires_on=expires, status=status)
 
 
 def _at_least(n: int, k: int, p: Fraction) -> Fraction:

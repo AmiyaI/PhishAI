@@ -1,8 +1,9 @@
 from collections import Counter
 from collections.abc import Collection, Iterator, Mapping
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from fractions import Fraction
 from functools import cache
+from inspect import signature
 from itertools import product
 from random import Random
 from types import MappingProxyType
@@ -20,6 +21,7 @@ from phishai.domain.progression.certificates import (
     AssessmentForm,
     AssessmentSpec,
     AttemptSummary,
+    Certificate,
     CertificateStatus,
     CertificateTier,
     EligibilityReason,
@@ -29,7 +31,7 @@ from phishai.domain.progression.certificates import (
     add_months,
     attempt_eligibility,
     build_form,
-    certificate_validity,
+    issue_certificate,
     pass_probability,
     score_form,
 )
@@ -44,6 +46,7 @@ SPOTTER, DEFENDER = CertificateTier.SPOTTER, CertificateTier.DEFENDER
 T0 = datetime(2026, 11, 23, 15, tzinfo=UTC)
 CHANNELS = list(ScenarioType)
 NEW_YORK = ZoneInfo("America/New_York")
+TICK = timedelta(microseconds=1)
 Cells = Mapping[tuple[Verdict, ScenarioType, int], int]
 
 
@@ -614,20 +617,21 @@ def test_rates_must_be_probabilities() -> None:
 def attempt(
     *,
     submitted: datetime | None = None,
-    passed: bool | None = None,
+    passed: bool = False,
     tier: CertificateTier = SPOTTER,
 ) -> AttemptSummary:
+    certificate = issue_certificate(tier, submitted, NEW_YORK) if submitted and passed else None
     return AttemptSummary(
         tier=tier,
         issued_at=T0,
         expires_at=T0 + timedelta(minutes=30),
         submitted_at=submitted,
-        passed=passed,
+        certificate=certificate,
     )
 
 
 def test_the_first_attempt_is_always_allowed() -> None:
-    result = attempt_eligibility(None, T0, UTC)
+    result = attempt_eligibility(None, T0)
     assert (result.allowed, result.reason, result.available_at) == (
         True,
         EligibilityReason.FIRST_ATTEMPT,
@@ -636,14 +640,14 @@ def test_the_first_attempt_is_always_allowed() -> None:
 
 
 def test_a_failed_attempt_waits_24_hours() -> None:
-    failed = attempt(submitted=T0 + timedelta(minutes=25), passed=False)
-    waiting = attempt_eligibility(failed, T0 + timedelta(hours=2), UTC)
+    failed = attempt(submitted=T0 + timedelta(minutes=25))
+    waiting = attempt_eligibility(failed, T0 + timedelta(hours=2))
     assert (waiting.allowed, waiting.reason) == (False, EligibilityReason.WAITING_AFTER_FAIL)
     assert waiting.available_at == datetime(2026, 11, 24, 15, 25, tzinfo=UTC)
     just_before = datetime(2026, 11, 24, 15, 24, 59, tzinfo=UTC)
-    assert not attempt_eligibility(failed, just_before, UTC).allowed
+    assert not attempt_eligibility(failed, just_before).allowed
     assert (
-        attempt_eligibility(failed, waiting.available_at, UTC).reason
+        attempt_eligibility(failed, waiting.available_at).reason
         is EligibilityReason.RETAKE_AVAILABLE
     )
 
@@ -656,35 +660,34 @@ def test_the_retake_wait_is_24_elapsed_hours_when_clocks_go_forward() -> None:
         issued_at=datetime(2026, 3, 7, 11, 30, tzinfo=NEW_YORK),
         expires_at=datetime(2026, 3, 7, 12, 0, tzinfo=NEW_YORK),
         submitted_at=datetime(2026, 3, 7, 12, 0, tzinfo=NEW_YORK),
-        passed=False,
     )
-    noon = attempt_eligibility(failed, datetime(2026, 3, 8, 12, 0, tzinfo=NEW_YORK), NEW_YORK)
+    noon = attempt_eligibility(failed, datetime(2026, 3, 8, 12, 0, tzinfo=NEW_YORK))
     assert (noon.allowed, noon.reason) == (False, EligibilityReason.WAITING_AFTER_FAIL)
     assert noon.available_at == datetime(2026, 3, 8, 13, 0, tzinfo=NEW_YORK)  # 17:00 UTC
-    assert attempt_eligibility(failed, noon.available_at, NEW_YORK).allowed
+    assert attempt_eligibility(failed, noon.available_at).allowed
 
 
 def test_an_open_form_blocks_a_new_one_and_an_abandoned_form_waits_like_a_fail() -> None:
     open_form = attempt()
-    during = attempt_eligibility(open_form, T0 + timedelta(minutes=10), UTC)
+    during = attempt_eligibility(open_form, T0 + timedelta(minutes=10))
     assert (during.allowed, during.reason) == (False, EligibilityReason.FORM_IN_PROGRESS)
     failed_at = datetime(2026, 11, 23, 15, 30, 30, tzinfo=UTC)  # the limit and its grace
     assert during.available_at == datetime(2026, 11, 24, 15, 30, 30, tzinfo=UTC)
-    after = attempt_eligibility(open_form, failed_at + timedelta(hours=1), UTC)
+    after = attempt_eligibility(open_form, failed_at + timedelta(hours=1))
     assert (after.allowed, after.reason) == (False, EligibilityReason.WAITING_AFTER_FAIL)
-    assert attempt_eligibility(open_form, during.available_at, UTC).allowed
+    assert attempt_eligibility(open_form, during.available_at).allowed
     assert not attempt_eligibility(
-        open_form, during.available_at - timedelta(microseconds=1), UTC
+        open_form, during.available_at - timedelta(microseconds=1)
     ).allowed
 
 
 def test_a_pass_needs_no_retake_until_the_refresh_is_due() -> None:
     passed = attempt(submitted=T0 + timedelta(minutes=20), passed=True)
-    current = attempt_eligibility(passed, T0 + timedelta(days=30), NEW_YORK)
+    current = attempt_eligibility(passed, T0 + timedelta(days=30))
     assert (current.allowed, current.reason) == (False, EligibilityReason.CERTIFICATE_CURRENT)
     # Passed on 23 November 2026 in New York: refresh due from the start of 23 May 2027 there.
     assert current.available_at == datetime(2027, 5, 23, tzinfo=NEW_YORK)
-    renewal = attempt_eligibility(passed, datetime(2027, 5, 23, 0, 0, tzinfo=NEW_YORK), NEW_YORK)
+    renewal = attempt_eligibility(passed, datetime(2027, 5, 23, 0, 0, tzinfo=NEW_YORK))
     assert (renewal.allowed, renewal.reason) == (True, EligibilityReason.RENEWAL_DUE)
 
 
@@ -714,31 +717,111 @@ def test_durations_are_exact_elapsed_time_at_every_clock_change() -> None:
                 issued_at=failed_at,
                 expires_at=utc(failed_at) + timedelta(minutes=30),
                 submitted_at=failed_at,
-                passed=False,
             )
             reopen = utc(failed_at) + timedelta(hours=24)
             before = (reopen - timedelta(microseconds=1)).astimezone(tz)
-            waiting = attempt_eligibility(failed, before, tz)
+            waiting = attempt_eligibility(failed, before)
             assert (waiting.allowed, waiting.available_at) == (False, reopen), name
-            assert attempt_eligibility(failed, reopen.astimezone(tz), tz).allowed, name
+            assert attempt_eligibility(failed, reopen.astimezone(tz)).allowed, name
 
 
-def test_an_attempt_is_scored_exactly_when_submitted() -> None:
-    with pytest.raises(ValidationError, match="scored exactly"):
-        attempt(submitted=T0)
-    with pytest.raises(ValidationError, match="scored exactly"):
-        attempt(passed=True)
+def test_a_certificate_belongs_to_a_submitted_attempt_at_its_tier() -> None:
+    passed = issue_certificate(SPOTTER, T0 + timedelta(minutes=20), UTC)
+    for fields in (
+        {"certificate": passed},  # not submitted
+        {"certificate": passed, "submitted_at": T0 + timedelta(minutes=21)},  # another time
+        {"certificate": passed, "submitted_at": passed.issued_at, "tier": DEFENDER},
+    ):
+        with pytest.raises(ValidationError, match="certificate"):
+            AttemptSummary.model_validate(
+                {"tier": SPOTTER, "issued_at": T0, "expires_at": T0 + timedelta(minutes=30)}
+                | fields
+            )
 
 
-# Validity
+# Validity: fixed when the certificate is issued
+
+
+def test_renewal_is_fixed_when_the_certificate_is_issued() -> None:
+    """Review (Codex 6): a pass at 00:30 UTC on 1 March was renewable from 1 September for a
+    learner in UTC, but asking later with New York as the zone read the pass as 28 February
+    there and made the renewal due at once on 28 August. The dates are now worked out once,
+    in the zone at issue, and stored; nothing asks for the zone again."""
+    passed_at = datetime(2026, 3, 1, 0, 30, tzinfo=UTC)
+    certificate = issue_certificate(SPOTTER, passed_at, UTC)
+    assert (certificate.issued_on, certificate.refresh_due_on, certificate.expires_on) == (
+        date(2026, 3, 1),
+        date(2026, 9, 1),
+        date(2027, 3, 1),
+    )
+    last = AttemptSummary(
+        tier=SPOTTER,
+        issued_at=passed_at - timedelta(minutes=20),
+        expires_at=passed_at + timedelta(minutes=10),
+        submitted_at=passed_at,
+        certificate=certificate,
+    )
+    now = datetime(2026, 8, 28, 4, tzinfo=UTC)
+    eligibility = attempt_eligibility(last, now)
+    assert (eligibility.reason, eligibility.available_at) == (
+        EligibilityReason.CERTIFICATE_CURRENT,
+        datetime(2026, 9, 1, tzinfo=UTC),
+    )
+    assert certificate.status(now) is CertificateStatus.ACTIVE
+    assert "zone" not in signature(attempt_eligibility).parameters  # nothing to reinterpret
+    assert "zone" not in signature(Certificate.status).parameters
+    # A learner in New York when they passed got 28 February, and keeps it.
+    there = issue_certificate(SPOTTER, passed_at, NEW_YORK)
+    assert (there.issued_on, there.refresh_due_on) == (date(2026, 2, 28), date(2026, 8, 28))
+    assert there.refresh_at == datetime(2026, 8, 28, tzinfo=NEW_YORK)
+
+
+def test_validity_is_a_function_of_the_stored_certificate_and_the_instant() -> None:
+    """For any pass instant and zone at issue: the stored certificate (through JSON) gives
+    the same status and eligibility at every later instant, the refresh opens at the start
+    of the local refresh date in the zone at issue, and the status changes exactly then and
+    at expiry."""
+    rng = Random(41)
+    names = [name for name, _ in SITES[:60]]
+    for _ in range(300):
+        tz = zone(rng.choice(names))
+        passed_at = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=rng.randint(0, 10**8))
+        certificate = issue_certificate(SPOTTER, passed_at, tz)
+        stored = Certificate.model_validate(certificate.model_dump(mode="json"))
+        assert stored == certificate
+        assert certificate.issued_on == passed_at.astimezone(tz).date()
+        assert certificate.refresh_at == utc(
+            datetime.combine(certificate.refresh_due_on, time(), tz)
+        )
+        assert certificate.expires_at == utc(datetime.combine(certificate.expires_on, time(), tz))
+        last = AttemptSummary(
+            tier=SPOTTER,
+            issued_at=passed_at - timedelta(minutes=5),
+            expires_at=passed_at + timedelta(minutes=25),
+            submitted_at=passed_at,
+            certificate=stored,
+        )
+        for edge, before, after in (
+            (certificate.refresh_at, CertificateStatus.ACTIVE, CertificateStatus.REFRESH_DUE),
+            (certificate.expires_at, CertificateStatus.REFRESH_DUE, CertificateStatus.EXPIRED),
+        ):
+            assert certificate.status(edge - TICK) is before
+            assert certificate.status(edge) is after
+        assert not attempt_eligibility(last, certificate.refresh_at - TICK).allowed
+        assert (
+            attempt_eligibility(last, certificate.refresh_at).reason
+            is EligibilityReason.RENEWAL_DUE
+        )
 
 
 def test_validity_twelve_months_with_a_reminder_at_six_on_local_dates() -> None:
-    issued = date(2026, 11, 23)
+    certificate = issue_certificate(
+        SPOTTER, datetime(2026, 11, 23, 23, 30, tzinfo=NEW_YORK), NEW_YORK
+    )
     states = [
-        certificate_validity(issued, today).status
-        for today in (
-            issued,
+        certificate.status(datetime.combine(day, time(), NEW_YORK))
+        for day in (
+            date(2026, 11, 23),
             date(2027, 5, 22),
             date(2027, 5, 23),
             date(2027, 11, 22),
@@ -752,8 +835,7 @@ def test_validity_twelve_months_with_a_reminder_at_six_on_local_dates() -> None:
         CertificateStatus.REFRESH_DUE,
         CertificateStatus.EXPIRED,
     ]
-    validity = certificate_validity(issued, issued)
-    assert (validity.issued_on, validity.refresh_due_on, validity.expires_on) == (
+    assert (certificate.issued_on, certificate.refresh_due_on, certificate.expires_on) == (
         date(2026, 11, 23),
         date(2027, 5, 23),
         date(2027, 11, 23),
@@ -773,8 +855,8 @@ def test_validity_twelve_months_with_a_reminder_at_six_on_local_dates() -> None:
 def test_months_are_calendar_months_clamped_to_short_months(
     issued: date, refresh: date, expires: date
 ) -> None:
-    validity = certificate_validity(issued, issued)
-    assert (validity.refresh_due_on, validity.expires_on) == (refresh, expires)
+    certificate = issue_certificate(SPOTTER, datetime.combine(issued, time(12), UTC), UTC)
+    assert (certificate.refresh_due_on, certificate.expires_on) == (refresh, expires)
 
 
 def test_add_months_crosses_years_both_ways() -> None:
@@ -884,5 +966,5 @@ def test_a_form_can_be_submitted_the_instant_it_is_issued() -> None:
 def test_an_open_form_stops_blocking_the_instant_it_fails() -> None:
     open_form = attempt()
     failed_at = datetime(2026, 11, 23, 15, 30, 30, tzinfo=UTC)
-    at_failure = attempt_eligibility(open_form, failed_at, UTC)
+    at_failure = attempt_eligibility(open_form, failed_at)
     assert at_failure.reason is EligibilityReason.WAITING_AFTER_FAIL
