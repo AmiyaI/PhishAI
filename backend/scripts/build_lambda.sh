@@ -11,7 +11,8 @@
 # run on glibc 2.34, so that tag is listed second. The phishai package goes in from its
 # built wheel, so only files the package declares are shipped (no stray local
 # files). The zip is reproducible: same lockfile and source give the same bytes,
-# and the build fails if any file in it mentions the build machine's paths.
+# and the build fails if any file in it mentions the build machine's paths
+# (a wheel's own build record, its sboms directory, excepted: see below).
 set -euo pipefail
 
 PIP_VERSION="26.3"
@@ -78,8 +79,20 @@ for required in phishai/handler.py phishai/data/demo_scenarios.json; do
     exit 1
   fi
 done
+# No packaged file may mention this machine's paths: that is how a package
+# comes to depend on the machine that built it (a console script's first line,
+# a direct_url.json, a .pth file). Every file is searched, with one exemption:
+# a wheel's "sboms" directory (PEP 770) describes how the WHEEL was built, and
+# pydantic-core's names /home/runner, its own CI runner's home directory,
+# which is also this project's CI runner's. Wheels are installed with
+# --require-hashes and --only-binary, so that file is identical on every
+# machine and says nothing about this one.
 for machine_path in "${backend_dir}" "${HOME}"; do
-  if grep -rIlF -- "${machine_path}" "${build_dir}" >&2; then
+  if [[ -z "${machine_path}" || "${machine_path}" == "/" ]]; then
+    echo "cannot check for machine paths: '${machine_path}' is not a usable path" >&2
+    exit 1
+  fi
+  if grep -rIlF --exclude-dir=sboms -- "${machine_path}" "${build_dir}" >&2; then
     echo "the files above mention ${machine_path}; the package must not depend on this machine" >&2
     exit 1
   fi
