@@ -15,6 +15,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "boto3-stubs[bedrock-runtime,dynamodb,polly,s3]==1.44.9",
+    "hypothesis==6.170.15",
     "jsonschema[format-nongpl]==4.26.0",
     "moto[dynamodb,s3]==5.2.6",
     "mypy==2.4.1",
