@@ -5,10 +5,14 @@ name: deploy
 # dev. The jobs, the reviewed plan check and the release guard are the same
 # for both; the config job picks the environment, and with it the state
 # key, the variables file, the deploy roles and the GitHub environment.
-# Not a reusable workflow: the deploy roles trust workflow_ref, the
-# workflow that runs, and a reusable one would also need job_workflow_ref,
-# which GitHub documents only for callers of reusable workflows
-# (infra/bootstrap/iam.tf).
+# Neither a reusable workflow nor a caller of one: the deploy roles trust
+# workflow_ref, this workflow as committed on the environment's branch, and
+# a job that called a reusable workflow would hand that workflow's code a
+# token carrying this workflow's claims. GitHub documents job_workflow_ref
+# (the called workflow) only for reusable workflow jobs, so the trust cannot
+# require it; instead .github/scripts/check_workflows.py fails CI on any
+# `jobs.<id>.uses` here or in any workflow that can request an OIDC token
+# (infra/README.md, Deploy roles).
 on:
   push:
     # Exactly the gitBranch of each environment in infra/environments.json
