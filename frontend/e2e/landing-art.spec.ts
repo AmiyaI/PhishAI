@@ -141,6 +141,8 @@ for (const { width, height, scale } of DENSITIES) {
 
 test('the landing page stays accessible and never scrolls sideways with every picture loaded', async ({ page }) => {
   await page.goto('/')
+  // The sections below the demo are the page's second chunk: let them arrive first.
+  await expect(page.getByRole('region', { name: 'Ready to test your instincts?' })).toBeAttached()
   // Scrolls the whole page, which loads every picture and runs every reveal.
   await expectAccessible(page)
   // Every picture that shows has loaded: the fish, the conduits (one or two copies by width) and the channels.

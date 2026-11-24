@@ -82,12 +82,18 @@ test('the built shell preloads the landing code and hero pictures on the landing
   expect(onLanding.filter((link) => link.startsWith('preload ') && link.includes('hero-fish-'))).toHaveLength(1)
   expect(onLanding.filter((link) => link.startsWith('preload ') && link.includes('hero-conduits-'))).toHaveLength(2)
 
-  // Another route downloads neither the landing code nor its pictures.
+  // A first visit to another route downloads neither the landing code nor its pictures.
+  const other = await page.context().newPage()
+  await mockApi(other)
   const fetched: string[] = []
-  page.on('request', (request) => fetched.push(request.url()))
-  await page.goto('/privacy')
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  expect((await preloads()).filter((link) => link.includes('LandingPage-') || link.includes('hero-'))).toEqual([])
+  other.on('request', (request) => fetched.push(request.url()))
+  await other.goto('/privacy')
+  await expect(other.getByRole('heading', { level: 1 })).toBeVisible()
+  await other.waitForLoadState('load')
+  const otherPreloads = await other
+    .locator('link[rel="preload"][as="image"], link[rel="modulepreload"]')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href') ?? link.getAttribute('imagesrcset') ?? ''))
+  expect(otherPreloads.filter((link) => link.includes('LandingPage-') || link.includes('hero-'))).toEqual([])
   expect(fetched.filter((url) => /LandingPage-|BelowTheFold-|hero-(fish|conduits)-/.test(url))).toEqual([])
 })
 
@@ -228,12 +234,17 @@ test('a keyboard user reaches the animation control on the second Tab, beside th
   await page.goto('/')
   await fishLoaded(page)
   const early = page.getByRole('button', { name: 'Pause animations' }).first()
-  // Hidden from sight (not from assistive technology) until focused: no button in the hero.
-  expect(await early.evaluate((element) => element.getBoundingClientRect().width)).toBeLessThanOrEqual(1)
+  // Hidden from sight (clipped away, not from assistive technology) until focused: no button in the hero.
+  const clipped = (element: Element) => {
+    const style = getComputedStyle(element)
+    return style.position === 'absolute' && (style.clip !== 'auto' || style.clipPath !== 'none')
+  }
+  expect(await early.evaluate(clipped)).toBe(true)
   await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(early).toBeFocused()
+  expect(await early.evaluate(clipped)).toBe(false)
   const box = await early.boundingBox()
   expect(box && box.width > 100 && box.y < 80).toBe(true)
   await page.keyboard.press('Enter')
@@ -297,6 +308,22 @@ test('nothing moves under reduced motion: everything simply appears', async ({ p
   )
   expect(transformed).toBe(0)
   await expect(hero(page).locator('.hero-packet').first()).toHaveCSS('opacity', '0')
+  // Down the page too: every reveal is simply there, with no fade or rise, while scrolling and after.
+  for (let y = 0; y < 6000; y += 500) {
+    await page.evaluate((top) => {
+      window.scrollTo(0, top)
+    }, y)
+    await page.waitForTimeout(60)
+    expect(await page.evaluate(movingOnPage)).toBe(0)
+  }
+  const reveals = await page.locator('.reveal').evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const style = getComputedStyle(node)
+      return `${style.transitionDuration} ${style.opacity} ${style.transform}`
+    }),
+  )
+  expect(reveals.length).toBeGreaterThan(4)
+  expect(new Set(reveals)).toEqual(new Set(['0s 1 none']))
 })
 
 const trace = (page: Page) => page.getByRole('region', { name: 'What PhishAI teaches' })
@@ -600,6 +627,8 @@ test('the text on the light keeps WCAG AA contrast against what is painted under
 test('the page stays accessible with the luminous moments rendered', async ({ page }) => {
   await page.goto('/')
   await fishLoaded(page)
+  // The sections below the demo are the page's second chunk: let them arrive first.
+  await expect(page.getByRole('region', { name: 'Ready to test your instincts?' })).toBeAttached()
   await expectAccessible(page)
   await expectNoHorizontalOverflow(page)
 })
