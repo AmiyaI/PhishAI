@@ -52,7 +52,7 @@ def test_1_a_malformed_base_url_is_text_and_never_raises() -> None:
 
 
 def test_1_an_internal_error_becomes_a_finding_without_pasted_text(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     def broken(*_: object, **__: object) -> None:
         raise ValueError(f"{CANARY} does not appear to be an IPv4 or IPv6 address")
@@ -63,9 +63,10 @@ def test_1_an_internal_error_becomes_a_finding_without_pasted_text(
     assert finding.severity is Level.MEDIUM
     assert CANARY not in finding.evidence
     assert CANARY not in report.for_model()
-    logged = capsys.readouterr()
-    assert "ValueError" in logged.out + logged.err
-    assert CANARY not in logged.out + logged.err
+    [record] = [r for r in caplog.records if r.name == "phishai"]
+    assert record.__dict__["error_type"] == "ValueError"
+    assert CANARY not in caplog.text
+    assert all(CANARY not in str(value) for value in record.__dict__.values())
 
 
 # 2. Every relative link resolved against every base: quadratic --------------------------
@@ -135,7 +136,9 @@ def test_5_a_list_that_keeps_from_is_not_floored() -> None:
 
 
 def test_6_a_tracked_link_is_not_floored() -> None:
-    content = '<a href="https://example.us1.list-manage.com/track/click?u=abc&id=def">example.org</a>'
+    content = (
+        '<a href="https://example.us1.list-manage.com/track/click?u=abc&id=def">example.org</a>'
+    )
     assert _checks(content).high_targets() == frozenset()
     assert _final(content) is AnalysisVerdict.LIKELY_LEGITIMATE
 

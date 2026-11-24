@@ -11,11 +11,11 @@ a declared destination.
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, unquote
 
-from phishai.domain.analyzer.urls import UrlReport, parse_url, starts_with_host
+from phishai.domain.analyzer.urls import UrlReport, starts_with_host
 
 # Browsers stop following redirects after 20 (Chromium's and Firefox's limit), so a URL
-# nested deeper than that in declared destinations is never reached; the checks read every
-# URL carried to that depth and report that there is more (checks).
+# nested deeper than that is never reached; the checks read every URL carried to that depth
+# and report that there is more (checks).
 MAX_REDIRECTS = 20
 # Endpoints that send the browser on to a URL they carry: (registrable domain, path, the
 # query parameters holding the target, or None when the target follows the path).
@@ -95,28 +95,3 @@ def carried_urls(report: UrlReport) -> list[Carried]:
             if url is not None:
                 found[url] = found.get(url, False) or destination
     return [Carried(url, destination) for url, destination in found.items()]
-
-
-def final_domains(report: UrlReport) -> frozenset[str | None]:
-    """The registrable domains a browser lands on: the declared destinations of a known
-    endpoint, followed through further endpoints, or else the URL's own domain."""
-    domains: set[str | None] = set()
-    seen = {report.url}
-    stack = [(report, 0)]
-    while stack:
-        current, hops = stack.pop()
-        destinations = [
-            inner
-            for carried in carried_urls(current)
-            if carried.destination and (inner := parse_url(carried.url)).valid
-        ]
-        if not destinations:
-            domains.add(current.registrable_domain)
-        elif hops == MAX_REDIRECTS:
-            domains.add(None)  # a browser gives up here: it lands nowhere known
-            continue
-        for inner in destinations:
-            if inner.url not in seen:
-                seen.add(inner.url)
-                stack.append((inner, hops + 1))
-    return frozenset(domains)

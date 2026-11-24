@@ -22,7 +22,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from functools import cache, lru_cache
-from urllib.parse import unquote_to_bytes
+from urllib.parse import unquote, unquote_to_bytes
 
 from publicsuffixlist import PublicSuffixList
 from pydantic import Field
@@ -73,13 +73,14 @@ _CCTLD_LENGTH = 2
 
 # A URL ends at whitespace, quotes and angle brackets, and before "](", where a Markdown
 # link's label ends and its target begins: [https://bank.example](https://evil.test).
-_URL = re.compile(r"(?:\b(?:https?|ftp)://|\bwww\.)(?:(?!\]\()[^\s<>\"'`])+", re.IGNORECASE)
+_URL = re.compile(r"(?:\bhttps?://|(?<![\w.-])www\.)(?:(?!\]\()[^\s<>\"'`])+", re.IGNORECASE)
+_OTHER_SCHEME = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 # What may follow a URL token and still be read into it by a browser handed the text: tabs
 # and carriage returns with at most one line break (a blank line ends any link), then more
 # URL characters.
 _GAP = re.compile(r"[\t\r]*\n?[\t\r]*")
 _CONTINUATION = re.compile(r"(?:(?!\]\()[^\s<>\"'`])+")
-# A whitespace separated token, for text that is only a URL (a pasted link may lack a scheme).
+# A token between whitespace, quotes or angle brackets: a URL may lack a scheme.
 _TOKEN = re.compile(r"(?<![^\s<>\"'`])[^\s<>\"'`]+")
 _HOST_END = re.compile(r"[/?#\\:]")
 _HOST_LABEL = re.compile(r"[\w-]+")
@@ -192,22 +193,47 @@ class TextUrl:
         return self.cut is not None
 
 
-def starts_with_host(text: str) -> bool:
+def starts_with_host(text: str, *, ip: bool = True) -> bool:
     """The text starts with a host name ending in a known or reserved suffix, as in a
-    scheme-less link ("bank-login.example/verify"); a file name (report.pdf) does not."""
-    host = _HOST_END.split(text, maxsplit=1)[0].lower().rstrip(".")
+    scheme-less link ("bank-login.example/verify"); a file name (report.pdf) does not. With
+    `ip`, a dotted IPv4 address counts too (192.0.2.7/login). Percent escapes in the host
+    are decoded first, as the URL parser decodes them."""
+    host = _HOST_END.split(text, maxsplit=1)[0].lower()
+    host = unquote(host).rstrip(".") if "%" in host else host.rstrip(".")
     labels = host.split(".")
     if len(labels) < 2 or len(host) > MAX_HOST_LENGTH:  # noqa: PLR2004 - a name and a suffix
         return False
     if not all(_HOST_LABEL.fullmatch(label) for label in labels):
         return False
     if len(labels) == _IPV4_PARTS and all(label.isdecimal() for label in labels):
-        return _ipv4(host) is not None  # a dotted IPv4 address: 192.0.2.7/login
+        return ip and _ipv4(host) is not None
     return has_known_public_suffix(host) or labels[-1] in RESERVED_TLDS
 
 
-def _starts_url(token: str, *, bare_hosts: bool) -> bool:
-    return _URL.match(token) is not None or (bare_hosts and starts_with_host(token))
+def classify(token: str) -> tuple[str, str] | None:
+    """("web", text to parse) for a web URL, ("other", token) for a URL of another scheme,
+    or None. A web URL starts with http:// or https://, or has no scheme: "www.", "//host"
+    or a host name. "mailto:", "javascript:" and "www.attacker://" are never web URLs."""
+    lowered = token.lower()
+    if lowered.startswith(("http://", "https://")):
+        return "web", token
+    if _OTHER_SCHEME.match(token):
+        return "other", token
+    if token.startswith("//"):
+        return ("web", "https:" + token) if starts_with_host(token[2:]) else None
+    if lowered.startswith("www.") or starts_with_host(token):
+        return "web", token
+    return None
+
+
+def _starts_url(token: str, *, any_host: bool) -> bool:
+    """A token that starts a URL: http(s), www., another scheme, //host, or a host name;
+    outside a pasted link a host name only with a path (bank-login.example/verify), so
+    a bare word such as mx.example.net in a header is not read as a link."""
+    if _URL.match(token) or _OTHER_SCHEME.match(token) or token.startswith("//"):
+        return True
+    cut = token.rstrip(_TRAILING)
+    return (any_host or "/" in cut) and starts_with_host(cut, ip=any_host or "/" in cut)
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,30 +245,33 @@ class UrlRun:
     parts: tuple[str, ...]  # the token, then each joined continuation
 
 
-def url_runs(text: str, *, bare_hosts: bool = False) -> list[UrlRun]:
-    """Every URL token in free text, with the continuations a browser would join to it.
+def url_runs(text: str, *, tokens: bool = True, any_host: bool = False) -> list[UrlRun]:
+    """Every URL token in the text, with the continuations a browser would join to it.
 
-    A browser's URL parser removes tabs and newlines anywhere, so `https://bank.example<tab>
-    .evil.test/` is the host bank.example.evil.test to it. A token followed by tabs and at
-    most one line break and then more URL characters is therefore joined with them, up to
-    the first space, blank line or next URL. With `bare_hosts` (text that is only a link), a
-    token that starts with a host name counts as a URL too. A continuation is never the
-    start of a URL, so each character is joined by at most one run: linear.
+    URL tokens are http(s) and www. URLs wherever they start, and (with `tokens`) every
+    token between whitespace, quotes and angle brackets that starts a URL (`_starts_url`;
+    with `any_host` a host name without a path counts, as in a pasted link). A browser's
+    URL parser removes tabs and newlines anywhere, so `https://bank.example<tab>.evil.test/`
+    is the host bank.example.evil.test to it: a token followed by tabs and at most one line
+    break and more URL characters is joined with them, up to the first space, blank line or
+    next URL. A continuation never starts a URL, so each character is joined by at most one
+    run: linear.
     """
-    starts = [(m.start(), m.group(0)) for m in _URL.finditer(text)]
-    if bare_hosts:
-        starts += [
-            (m.start(), m.group(0)) for m in _TOKEN.finditer(text) if starts_with_host(m.group(0))
-        ]
-        starts = sorted(set(starts))
+    starts = {(m.start(), m.group(0)) for m in _URL.finditer(text)}
+    if tokens:
+        starts |= {
+            (m.start(), m.group(0))
+            for m in _TOKEN.finditer(text)
+            if _starts_url(m.group(0), any_host=any_host)
+        }
     runs: list[UrlRun] = []
-    for start, token in starts:
+    for start, token in sorted(starts):
         parts, end = [token], start + len(token)
         while (gap := _GAP.match(text, end)) is not None and gap.end() > end:
             more = _CONTINUATION.match(text, gap.end())
             if more is None or _URL.search(more.group(0)):
                 break
-            if bare_hosts and _starts_url(more.group(0), bare_hosts=True):
+            if tokens and _starts_url(more.group(0), any_host=any_host):
                 break
             parts.append(more.group(0))
             end = more.end()
@@ -250,12 +279,12 @@ def url_runs(text: str, *, bare_hosts: bool = False) -> list[UrlRun]:
     return runs
 
 
-def text_urls(text: str, *, bare_hosts: bool = False) -> list[TextUrl]:
-    """Every distinct URL token in free text, in order, each also read joined with its
+def text_urls(text: str, *, any_host: bool = False) -> list[TextUrl]:
+    """Every distinct URL token in the text, in order, each also read joined with its
     continuations (`url_runs`): the token as cut and the joined reading are both URLs of
     the message."""
     found: dict[str, str | None] = {}
-    for run in url_runs(text, bare_hosts=bare_hosts):
+    for run in url_runs(text, any_host=any_host):
         if cut := run.parts[0].rstrip(_TRAILING):
             found.setdefault(cut, None)
         if len(run.parts) > 1 and (reading := "".join(run.parts).rstrip(_TRAILING)) and cut:
@@ -264,8 +293,9 @@ def text_urls(text: str, *, bare_hosts: bool = False) -> list[TextUrl]:
 
 
 def extract_urls(text: str) -> list[str]:
-    """Every distinct http(s), ftp and www. URL token in the text, in order of appearance."""
-    return [found.url for found in text_urls(text) if not found.joined]
+    """Every distinct http(s) and www. URL token in the text, in order of appearance."""
+    runs = url_runs(text, tokens=False)
+    return list(dict.fromkeys(cut for run in runs if (cut := run.parts[0].rstrip(_TRAILING))))
 
 
 @lru_cache(maxsize=8192)

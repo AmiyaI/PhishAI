@@ -20,7 +20,11 @@ example database, so CI runs the same examples every time; a failure is shrunk t
 minimal base and edit list, printed with the edited message.
 """
 
+import io
+import logging
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import pytest
 from hypothesis import HealthCheck, given, note, settings
@@ -29,7 +33,8 @@ from hypothesis import strategies as st
 from phishai.api.requests import MAX_ANALYSIS_CHARS
 from phishai.domain.analysis import Level, MessageKind
 from phishai.domain.analyzer.checks import MAX_CHECKS_JSON, CheckReport, run_checks, url_target
-from phishai.domain.lookalikes import organization_of
+from phishai.domain.analyzer.urls import UrlReport
+from phishai.domain.lookalikes import imitation, organization_of
 from tests.analyzer_corpus import (
     BASES,
     BENIGN,
@@ -39,6 +44,7 @@ from tests.analyzer_corpus import (
     SYNTHETIC,
     Edit,
     apply,
+    run_ends,
 )
 
 TIME_BOUND_SECONDS = 1.0  # per call, on a slow CI runner; measured at about 1 ms
@@ -144,6 +150,11 @@ def test_genuine_messages_and_their_benign_edits_have_no_high_finding(
 # The corpus ----------------------------------------------------------------------------
 
 
+def _imitates(url: UrlReport) -> bool:
+    found = imitation(url.host, url.unicode_host)
+    return found is not None and found[1].is_lookalike
+
+
 def _high_kinds(report: CheckReport) -> set[str]:
     """What made each high finding high."""
     kinds: set[str] = set()
@@ -152,8 +163,8 @@ def _high_kinds(report: CheckReport) -> set[str]:
         if finding.severity is not Level.HIGH:
             continue
         prefix = finding.target.split(":", 1)[0]
-        if finding.target.startswith(("dmarc=", "display:", "from-domains:", "label:")):
-            kinds.add(prefix.split("=", 1)[0])
+        if prefix in ("display", "reply-to"):
+            kinds.add(prefix)
             continue
         url = by_target.get(finding.target)
         if url is None:
@@ -165,6 +176,7 @@ def _high_kinds(report: CheckReport) -> set[str]:
             ("mixed_script", url.mixed_script),
             ("embedded_domain", url.embedded_domain),
             ("deviation", bool(url.transitional_host and organization_of(url.transitional_host))),
+            ("lookalike", _imitates(url)),
         ):
             if present:
                 kinds.add(name)
@@ -195,38 +207,89 @@ def test_every_genuine_message_has_no_high_finding(
     assert not report.high_targets(), (name, report.high_targets())
 
 
-# Pinned cases: each was a way to break M1 that the edit families can reach only by
-# chance, kept here so the defence against it cannot regress unnoticed.
-
-_FOLDED_FAILURE = (
-    "Authentication-Results: mx.example.net;\n spf=pass;\n"
-    ' dmarc=fail header.from=chase.com;\n reason="policy"\n'
-    "From: <fixture-a@chase.com>\n\nHi"
-)
+# Pinned cases ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    ("opened", "closed"),
+    "added",
     [
-        (' "', ""),  # pairs with the quote of reason="policy" in a strict reading
-        (" (", ""),  # an unclosed parenthesis
-        (" (", " )"),  # one closed after the result: the result is inside a comment
+        ' "',  # an unterminated quote in a strict reading
+        " (",  # an unclosed parenthesis
+        ' ("',
     ],
 )
-def test_an_added_quote_or_parenthesis_cannot_wrap_a_result(opened: str, closed: str) -> None:
-    content = _FOLDED_FAILURE.replace(" spf=pass;", f" spf=pass;\n{opened}", 1)
-    if closed:
-        content = content.replace(' reason="policy"', f' reason="policy"\n{closed}')
-    base = run_checks(MessageKind.EMAIL, _FOLDED_FAILURE).high_targets()
-    assert base
-    assert base <= run_checks(MessageKind.EMAIL, content).high_targets()
-
-
-def test_text_that_breaks_the_markup_around_a_link_keeps_its_label_finding() -> None:
-    """An unclosed tag before an anchor makes the HTML parser read the anchor as part of it;
-    the anchor is still read without parsing (links._loose_anchors)."""
-    base = '<p><a href="https://evil.test/x">https://www.chase.com/login</a></p>'
-    added = "<b\n" + base
+def test_an_added_quote_or_parenthesis_cannot_hide_a_display_name(added: str) -> None:
+    """The loose reading of an address field (quotes and parentheses read as spaces) keeps
+    the address a display name shows, whatever quote or parenthesis is added."""
+    base = 'From: "Chase fixture-support@chase.com"\n <fixture-x@evil.test>\n\nHi'
+    content = base.replace("\n <fixture", f"\n{added}\n <fixture")
     before = run_checks(MessageKind.EMAIL, base).high_targets()
     assert before
-    assert before <= run_checks(MessageKind.EMAIL, added).high_targets()
+    assert before <= run_checks(MessageKind.EMAIL, content).high_targets()
+
+
+def _blank_line_variants(content: str) -> list[str]:
+    """The content with one blank line inserted at each line boundary, except before an
+    indented line (a blank line ends a header block, RFC 5322, so the indented line after it
+    is text of its own) and inside a URL a browser joins across a line break."""
+    lines = content.split("\n")
+    inside = run_ends(content)
+    offsets = [sum(len(line) + 1 for line in lines[:i]) for i in range(len(lines) + 1)]
+    return [
+        "\n".join([*lines[:i], "", *lines[i:]])
+        for i in range(len(lines) + 1)
+        if (i == len(lines) or lines[i][:1] not in (" ", "\t")) and offsets[i] not in inside
+    ]
+
+
+@pytest.mark.parametrize(("name", "kind", "content"), BASES, ids=[b[0] for b in BASES])
+def test_a_blank_line_removes_no_high_finding(name: str, kind: MessageKind, content: str) -> None:
+    """The fourth review's finding 3 was a blank line hiding an authentication result. No
+    authentication result is high any more, and no other high finding depends on lines
+    staying together."""
+    before = run_checks(kind, content).high_targets()
+    for variant in _blank_line_variants(content):
+        assert before <= run_checks(kind, variant).high_targets(), (name, variant)
+
+
+# Totality: the checks never raise, and nothing from the message reaches a log or an error.
+
+_CANARY = "CANARY-7731-PASTED"
+_REVIEW_INPUTS = (
+    f'<base href="https://[{_CANARY}]"><a href="/login">Continue</a>',
+    "".join(f'<base href="https://x{i}.example/">' for i in range(220))
+    + "".join(f'<a href="/{i}">x</a>' for i in range(550)),
+    f"https://[{_CANARY}]/ http://[::{_CANARY}]/ //[{_CANARY}]/",
+    f"From: =?x-unknown?b?{_CANARY}?= <{_CANARY}@[{_CANARY}]>",
+    f"Authentication-Results: {_CANARY}; dmarc=fail header.from=[{_CANARY}]",
+)
+
+
+@settings(_SETTINGS, max_examples=300)
+@given(
+    text=st.one_of(
+        st.text(max_size=2000),
+        st.text(alphabet=st.sampled_from(_ALPHABET), max_size=2000),
+        st.sampled_from(_REVIEW_INPUTS),
+    ),
+    kind=st.sampled_from(list(MessageKind)),
+)
+def test_the_checks_never_raise_and_log_nothing_pasted(text: str, kind: MessageKind) -> None:
+    content = f"{_CANARY} {text} {_CANARY}"[:MAX_ANALYSIS_CHARS]
+    with _log_capture() as logged:
+        report = _checks(kind, content)
+    assert _CANARY not in logged.getvalue()
+    assert all("could not read" not in f.evidence for f in report.findings), "an internal error"
+
+
+@contextmanager
+def _log_capture() -> Iterator[io.StringIO]:
+    """Every record of the service's logger, as written."""
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    service = logging.getLogger("phishai")
+    service.addHandler(handler)
+    try:
+        yield stream
+    finally:
+        service.removeHandler(handler)

@@ -16,13 +16,16 @@ Parsing is local and never atomic. Both parsers here are linear scanners written
 not the standard library's (which is not linear on some hostile input), and both read what
 they can: a malformed part is recorded as a problem (an "unreadable" finding is added) and
 everything around it is still read. Nothing is truncated before it is read; the checks'
-report to the model bounds what it shows.
+report to the model bounds what it shows. A field is a header field only as text: a pasted
+header block is written by whoever sent or pasted it, which is why no authentication
+result found here is more than a medium finding (checks).
 
 Addresses (RFC 5322): every mailbox of every From, Reply-To, Sender and Return-Path field,
 groups included, with quoted strings, comments, angle addresses and RFC 2047 encoded words.
 Besides the mailboxes, every address written anywhere in a field's value is kept
-(`AddressField.addresses_in_text`), so an address shown in a display name counts as one the
-From field shows.
+(`AddressField.addresses_in_text`). Address fields are also read loosely, with quotes and
+parentheses as spaces, so no quote or parenthesis added to a field can hide the address a
+display name shows.
 
 Authentication-Results and ARC-Authentication-Results (RFC 8601, RFC 8617): comments are
 removed (only balanced ones; an unbalanced parenthesis is a problem and ignored), then every
@@ -120,9 +123,6 @@ class AuthenticationHeader(DomainModel):
     field: str  # Authentication-Results or ARC-Authentication-Results
     authserv_id: str | None = None
     results: tuple[AuthResult, ...] = ()
-    # The results of the loose reading (quotes and parentheses read as spaces): a superset
-    # that added quotes or parentheses cannot shrink. Findings read both.
-    loose_results: tuple[AuthResult, ...] = ()
     problems: tuple[str, ...] = ()  # what could not be read; the rest was
 
     @property
@@ -409,16 +409,10 @@ class _Building:
 
 
 def parse_authentication_results(value: str, name: str = AUTH_HEADERS[0]) -> AuthenticationHeader:
-    """Every result in one Authentication-Results (or ARC) value, read strictly and loosely
-    (`_lex`). Never raises."""
-    authserv_id, results, problems = _authentication(value, name, loose=False)
-    _, loose, _ = _authentication(value, name, loose=True)
+    """Every result in one Authentication-Results (or ARC) value. Never raises."""
+    authserv_id, results, problems = _authentication(value, name)
     return AuthenticationHeader(
-        field=name,
-        authserv_id=authserv_id,
-        results=results,
-        loose_results=loose,
-        problems=problems,
+        field=name, authserv_id=authserv_id, results=results, problems=problems
     )
 
 
@@ -469,18 +463,17 @@ class _ResultReader:
 
 
 def _authentication(
-    value: str, name: str, *, loose: bool
+    value: str, name: str
 ) -> tuple[str | None, tuple[AuthResult, ...], tuple[str, ...]]:
     """(authserv-id, results, problems) of one value.
 
     A result starts at `method=result` where the method is registered, or at the first
     `keyword=value` of a ";" separated part. A `ptype.property=value` item and `reason=`
     belong to the result before them, wherever the ";" are. Anything else is a problem, and
-    reading goes on after it, so no added text can hide a result. (Text added between a
-    result and its property can attach the property to another result; checks therefore
-    read a failure as being about every header.from of its header.)
+    reading goes on after it, so no added text can hide a result. The results only ever
+    count as medium findings (checks), so no stricter reading is needed.
     """
-    tokens, problems = _lex(value, angles=False, loose=loose)
+    tokens, problems = _lex(value, angles=False)
     tokens = [t for t in tokens if t.kind != "comment"]
     reader = _ResultReader(arc=name == AUTH_HEADERS[1])
     i = 0
@@ -597,7 +590,7 @@ def _chunk(chunk: list[_Token]) -> tuple[list[Mailbox], list[str]]:
         # angle one), so adding an angle address never turns a mailbox into text.
         display = [t.text for t in chunk if t.kind in ("word", "quoted", "comment")]
         addresses = [_route_removed(a.text.strip()) for a in angles if a.text.strip()]
-        bare = [t.text for t in chunk if t.kind == "word" and "@" in t.text.strip("@")]
+        bare = [t.text for t in chunk if t.kind == "word" and "@" in t.text]
         return _mailboxes(addresses, display) + _mailboxes(bare, []), display
     addresses = []
     used: set[int] = set()

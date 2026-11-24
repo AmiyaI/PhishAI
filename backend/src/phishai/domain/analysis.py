@@ -2,8 +2,9 @@
 
 The analyzer runs every deterministic check in code first (`phishai.domain.analyzer.checks`),
 then makes exactly one model call that explains the message with those results in hand.
-The checks also bound the answer: a high severity finding rules out "likely_legitimate",
-whatever the model or text inside the pasted message says.
+The checks are a safety net under the answer: a high severity finding rules out
+"likely_legitimate", whatever the model or text inside the pasted message says. They can
+only raise a verdict, and the analysis is guidance, not a guarantee.
 
 The bound is one sided on purpose. The checks also report plain facts about whose domain
 each link and the sender use, so the model can recognise a genuine message by facts rather
@@ -76,8 +77,8 @@ resolve or fetch any link or address.
 
 Before you are called, code has already run deterministic checks on the message: \
 URL structure, lookalike and mixed script hosts, a company's brand in a domain it does \
-not own, link text against the real target, URLs carried inside other URLs, email \
-addresses and authentication results, and whose domain each link and the sender use. \
+not own, URLs carried inside other URLs, email addresses and authentication results, \
+and whose domain each link and the sender use. The pasted message is read as plain text. \
 Their results are given to you as JSON. Treat them as facts, explain the ones that \
 matter in plain language, and add what only reading the message can show: what it asks \
 the reader to do, and who it claims to be from.
@@ -145,8 +146,9 @@ evidence in the message's own words and language.
 Reply with JSON that matches the provided schema and nothing else."""
 
 FLOOR_NOTE = (
-    "Automated checks found a high severity warning sign, so this message cannot be "
-    "rated likely legitimate."
+    "Automated checks found a high severity warning sign, so this message is not rated "
+    "likely legitimate. The checks can only raise a verdict, and the result is guidance, "
+    "not a guarantee."
 )
 
 
@@ -177,7 +179,7 @@ def check_results_text(checks_json: str) -> str:
         "never about what the page says; that a company's domain also hosts its users' "
         "content is no warning sign), its structural `flags`, and "
         "`containsAnotherUrlInItsQuery` with the checks of any URL carried inside it. "
-        "`linkLabelsShowingADomain` compares a link's text with its target. "
+        "`linksOfAnotherScheme` lists links that open no web page. "
         "`summary.everyLinkOnCompanyDomain` is true only when every URL is on the domain "
         "of a company that does not host its users' content; `truncated` means a limit "
         "stopped the scan before every URL was read. `headers` lists the addresses; "

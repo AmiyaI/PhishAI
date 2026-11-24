@@ -10,6 +10,10 @@ header's position cannot decide which one to believe, so the tests here that enc
 topmost-header rule (Codex 1 to 3, B1) are rewritten to the rule that replaced it: a failed
 DMARC result aligned with any From is high wherever it is, a result about a domain no From
 shows is no finding, and no pass cancels a failure. Each rewritten test says so.
+
+Since the fourth review, an authentication result is a medium finding at most, a From with
+mailboxes on two domains is medium, and a combo lookalike host is high (checks lists the
+high rules); the tests state those severities.
 """
 
 import time
@@ -68,16 +72,15 @@ CODEX_1_ORIGINAL = (
 
 
 def test_codex_1_an_added_dmarc_clause_does_not_remove_the_floor() -> None:
-    assert ("sender_mismatch", "dmarc=fail", "high") in _found(CODEX_1_ORIGINAL)
+    assert ("sender_mismatch", "dmarc=fail", "medium") in _found(CODEX_1_ORIGINAL)
     added = CODEX_1_ORIGINAL.replace(
         "dmarc=fail header.from=paypal.com",
         "dmarc=pass header.from=evil.example; dmarc=fail header.from=paypal.com",
     )
     found = _found(added)
-    assert ("sender_mismatch", "dmarc=fail", "high") in found
+    assert ("sender_mismatch", "dmarc=fail", "medium") in found
     # Two DMARC results in one header contradict each other.
     assert ("sender_mismatch", "more than one dmarc result", "medium") in found
-    assert _final(added) is AnalysisVerdict.SUSPICIOUS
 
 
 def test_codex_1_every_dmarc_result_keeps_its_own_domain() -> None:
@@ -92,8 +95,8 @@ def test_codex_1_every_dmarc_result_keeps_its_own_domain() -> None:
 
 def test_codex_2_every_mailbox_in_one_from_field_is_checked() -> None:
     """Rewritten to the new rules: the pass is no finding, and a From that names mailboxes
-    on two organizational domains is high for each of them (clients show one, DMARC can
-    judge neither)."""
+    on two organizational domains is a medium finding (a severity rule of the fourth
+    review: a list or a group of senders can write one)."""
     content = (
         "From: <fixture-only@paypal.com>, <fixture-only@evil.example>\n"
         f"{_AR}header.from=paypal.com\n\nHello."
@@ -104,11 +107,8 @@ def test_codex_2_every_mailbox_in_one_from_field_is_checked() -> None:
         "fixture-only@evil.example",
     ]
     found = _found(content)
-    assert ("sender_mismatch", "fixture-only@paypal.com", "high") in found
-    assert ("sender_mismatch", "fixture-only@evil.example", "high") in found
-    assert ("sender_mismatch", "more than one address in From", "medium") in found
+    assert ("sender_mismatch", "addresses on more than one domain in From", "medium") in found
     assert report.evidence.sender is None  # no one sender to describe
-    assert _final(content) is AnalysisVerdict.SUSPICIOUS
 
 
 # Codex 3 and Claude B1: earlier hops are not the receiver's statement --------------------
@@ -165,15 +165,15 @@ def test_b1_as_written_the_order_of_the_headers_decides_nothing() -> None:
 def test_b1_a_failure_aligned_with_the_from_is_high_under_any_pass() -> None:
     """Rewritten: this asserted no finding, because the failure sat below a pass. Text
     can be added above any header (Codex re-review 1), so a failure aligned with the From
-    is high wherever it is, and a pass does not cancel it."""
+    is reported wherever it is, and a pass does not cancel it; medium, as every
+    authentication result is since the fourth review."""
     content = (
         f"{_AR}header.from=example.org\n"
         "Authentication-Results: relay.example.net; spf=fail; dkim=fail; dmarc=fail "
         "header.from=example.org\n"
         "From: <fixture-only@example.org>\n\nForwarded note."
     )
-    assert ("sender_mismatch", "dmarc=fail", "high") in _found(content)
-    assert _final(content) is AnalysisVerdict.SUSPICIOUS
+    assert ("sender_mismatch", "dmarc=fail", "medium") in _found(content)
 
 
 # Codex 4: comments are not properties ---------------------------------------------------
@@ -372,7 +372,7 @@ def test_s4_a_url_after_many_others_is_checked() -> None:
     content += " https://paypal-secure-login.com/verify"
     report = _checks(content, MessageKind.SMS)
     assert not report.evidence.every_link_on_company_domain
-    assert ("lookalike_domain", "https://paypal-secure-login.com/verify", "medium") in _found(
+    assert ("lookalike_domain", "https://paypal-secure-login.com/verify", "high") in _found(
         content, MessageKind.SMS
     )
 
@@ -384,9 +384,7 @@ def test_s4_a_url_written_both_as_a_label_and_as_text_is_kept() -> None:
     )
     report = _checks(content)
     assert not report.evidence.every_link_on_company_domain
-    assert ("lookalike_domain", "https://paypal-secure-login.com/verify", "medium") in _found(
-        content
-    )
+    assert ("lookalike_domain", "https://paypal-secure-login.com/verify", "high") in _found(content)
 
 
 def test_markdown_targets_and_labels_are_both_included() -> None:

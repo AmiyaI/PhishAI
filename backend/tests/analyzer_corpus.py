@@ -15,6 +15,7 @@ that a browser reads across a line break: text there would not be added to the m
 change what is there (split a URL or a field in two), as a space inside a domain would.
 """
 
+import html
 import importlib.util
 import re
 from collections.abc import Callable
@@ -64,14 +65,6 @@ SYNTHETIC: tuple[tuple[str, MessageKind, str], ...] = (
     ("deviation", U, "https://americanexpre\u00df.com/"),
     ("tab-joined", S, "Sign in at https://www.chase.com\t.evil.test/login now"),
     ("newline-joined", E, "Sign in at https://www.chase.com\n.evil.test/login"),
-    ("label-html", E, '<p><a href="https://evil.test/x">https://www.chase.com/login</a></p>'),
-    ("label-markdown", E, "Sign in: [www.chase.com](https://evil.test/x)"),
-    (
-        "label-redirect",
-        E,
-        '<a href="https://www.google.com/url?q=https://evil.test/">chase.com</a>',
-    ),
-    ("label-mailto", E, '<a href="mailto:fixture-help@evil.test">www.chase.com</a>'),
     ("entity-href", E, '<a href="&#104;ttp://192.0.2.7/login">Sign in</a>'),
     ("duplicate-href", E, '<a href="&#104;ttps://192.0.2.7/" href="https://chase.com">Sign in</a>'),
     ("area-href", E, '<map><area href="http://192.0.2.7/" alt="Sign in"></map>'),
@@ -86,37 +79,19 @@ SYNTHETIC: tuple[tuple[str, MessageKind, str], ...] = (
         "https://www.google.com/url?q=https%3A%2F%2Fwww.facebook.com%2Fl.php%3Fu%3D"
         "http%253A%252F%252F192.0.2.7%252F",
     ),
-    ("dmarc", E, f"{AR}dmarc=fail header.from=chase.com\nFrom: <fixture-alerts@chase.com>\n\nHi"),
-    (
-        "dmarc-folded",
-        E,
-        "Authentication-Results: mx.example.net;\n spf=fail smtp.mailfrom=evil.test;\n"
-        " dmarc=fail (p=REJECT)\n header.from=chase.com\nFrom: Chase <fixture-alerts@chase.com>\n"
-        "Subject: Alert\n\nVerify your account.",
-    ),
-    (
-        "dmarc-lower",
-        E,
-        f"{AR}spf=pass; dkim=pass; dmarc=pass header.from=chase.com\n"
-        "Authentication-Results: relay.example.org; dmarc=fail header.from=chase.com\n"
-        "From: <fixture-alerts@chase.com>\n\nHi",
-    ),
-    ("dmarc-arc", E, f"{ARC}dmarc=fail header.from=chase.com\nFrom: <fixture-a@chase.com>\n\nHi"),
-    (
-        "dmarc-exchange",
-        E,
-        "Authentication-Results: spf=fail (sender IP is 192.0.2.7) smtp.mailfrom=evil.test; "
-        "dkim=none (message not signed) header.d=none;dmarc=fail action=none "
-        "header.from=contoso.com;compauth=fail reason=000\n"
-        "From: Contoso <fixture-billing@contoso.com>\n\nInvoice attached.",
-    ),
-    (
-        "dmarc-subdomain",
-        E,
-        f"{AR}dmarc=permerror header.from=mail.chase.com\nFrom: <fixture-a@chase.com>\n\nHi",
-    ),
-    ("dmarc-body", E, f"Hello,\n\n{AR}dmarc=fail header.from=chase.com\nFrom: fixture-a@chase.com"),
     ("display", E, 'From: "fixture-support@chase.com" <fixture-x@evil.test>\n\nHi'),
+    (
+        "reply-to",
+        E,
+        "From: Chase <fixture-alerts@chase.com>\nReply-To: fixture-desk@help-desk.test\n\nHi",
+    ),
+    ("protocol-relative", E, '<img src="//192.0.2.1/pixel.gif">'),
+    ("commented", E, '<!--<area href="//192.0.2.1/">-->'),
+    ("combo", S, "Verify now: https://paypal-secure-login.test/x"),
+    ("combo-bare", S, "Verify now: paypal-secure-login.test/x"),
+    ("digits", U, "https://paypa1.com/signin"),
+    ("brand-subdomain", U, "https://paypal.login-help.test/"),
+    ("ping", E, '<a href="https://chase.com/" ping="https://chase.com/ //192.0.2.1/">Go</a>'),
     ("display-plain", E, "From: fixture-support@chase.com <fixture-x@evil.test>\n\nHi"),
     (
         "display-encoded",
@@ -125,12 +100,48 @@ SYNTHETIC: tuple[tuple[str, MessageKind, str], ...] = (
     ),
     ("display-comment", E, "From: fixture-x@evil.test (fixture-support@chase.com)\n\nHi"),
     ("display-folded", E, 'From: "Chase fixture-support@chase.com"\n <fixture-x@evil.test>\n\nHi'),
-    ("two-domains", E, "From: <fixture-a@chase.com>, <fixture-b@evil.test>\n\nHi"),
-    ("group-domains", E, "From: team: <fixture-a@chase.com>, fixture-b@evil.test;\n\nHi"),
 )
 
 # Genuine messages of every shape: none may produce a high finding (test_analyzer_monotonicity).
 GENUINE_SYNTHETIC: tuple[tuple[str, MessageKind, str], ...] = (
+    (
+        "list-keeps-from",  # the fourth review's finding 5
+        E,
+        "From: Alice <fixture-alice@example.org>\n"
+        "Sender: fixture-list-bounces@lists.example.net\nList-Id: <team.lists.example.net>\n"
+        "Authentication-Results: mx.example.com; spf=pass smtp.mailfrom=lists.example.net; "
+        "dkim=fail header.d=example.org; dmarc=fail header.from=example.org\n\n"
+        "Here are the minutes.\n--\nTeam mailing list",
+    ),
+    (
+        "tracked-link",  # the fourth review's finding 6
+        E,
+        '<a href="https://example.us1.list-manage.com/track/click?u=abc&id=def">example.org</a>',
+    ),
+    (
+        "forwarded-old-headers",
+        E,
+        "From: Sam <fixture-sam@example.net>\nSubject: Fwd: your order\n\n"
+        "---------- Forwarded message ---------\n"
+        "Return-Path: <fixture-bounce@bounces.amazon.com>\n"
+        "Authentication-Results: mx.example.org; spf=softfail smtp.mailfrom=amazon.com; "
+        "dkim=fail header.d=amazon.com; dmarc=fail header.from=amazon.com\n"
+        'From: "Amazon.com" <fixture-shipment-tracking@amazon.com>\n'
+        "Subject: Your order has shipped\n\n"
+        "Track it: https://www.amazon.com/gp/your-account/ship-track?orderId=112-555",
+    ),
+    (
+        "html-newsletter-source",
+        E,
+        '<!DOCTYPE html><html><head><base href="https://www.netflix.com/">'
+        '<meta charset="utf-8"></head><body>'
+        '<table><tr><td><img src="https://assets.nflxext.com/logo.png" alt="Netflix">'
+        '<a href="https://www.netflix.com/browse?trkid=555&amp;src=email">Watch now</a>'
+        '<a href="/account/notificationpreferences">Preferences</a>'
+        '<a href="mailto:fixture-help@netflix.com">Email us</a>'
+        "<!-- tracking: https://click.netflix.com/o?u=fixture -->"
+        "</td></tr></table></body></html>",
+    ),
     (
         "list-rewrote-from",
         E,
@@ -222,6 +233,8 @@ GENUINE: tuple[tuple[str, MessageKind, str], ...] = GENUINE_SYNTHETIC + tuple(
 # produce every one).
 HIGH_KINDS = frozenset(
     {
+        "lookalike",
+        "reply-to",
         "ambiguity:backslash",
         "ambiguity:userinfo",
         "ambiguity:hidden_characters",
@@ -234,10 +247,7 @@ HIGH_KINDS = frozenset(
         "embedded_domain",
         "deviation",
         "carried_destination",
-        "label",
-        "dmarc",
         "display",
-        "from-domains",
     }
 )
 
@@ -372,16 +382,25 @@ def _lines(text: str) -> list[str]:
 _JOINABLE = re.compile(r"[\t\r]*\n")
 
 
-def _run_ends(text: str) -> set[int]:
+def run_ends(text: str) -> set[int]:
     """Offsets inside a URL run (urls.url_runs) or right after it, with the tabs and line
     break after it: text added there would be joined to the URL, so it is inside the URL."""
     ends: set[int] = set()
-    for bare_hosts in (False, True):
-        for run in url_runs(text, bare_hosts=bare_hosts):
+    for any_host in (False, True):
+        for run in url_runs(text, any_host=any_host):
             end = run.end
             if gap := _JOINABLE.match(text, run.end):
                 end = gap.end()
             ends.update(range(run.start + 1, end + 1))
+    # The checks also read the text with character references decoded, where offsets
+    # differ: a line whose last token is a URL once decoded joins the next line there.
+    offset = 0
+    for line in _lines(text)[:-1]:
+        offset += len(line) + 1
+        tail = line.split()[-1] if line.split() else ""
+        decoded = html.unescape(tail)
+        if decoded != tail and url_runs(decoded, any_host=True):
+            ends.add(offset)
     return ends
 
 
@@ -389,7 +408,7 @@ def _line_boundaries(text: str) -> list[int]:
     """Indexes i such that a new line may go before line i: not before a continuation
     line, and not inside or right after a URL that a browser joins across lines."""
     lines = _lines(text)
-    ends = _run_ends(text)
+    ends = run_ends(text)
     allowed = [0]
     offset = 0
     for index in range(1, len(lines) + 1):
@@ -404,7 +423,7 @@ def _line_boundaries(text: str) -> list[int]:
 
 def _append(text: str, line: str) -> str:
     """The line added at the end, after a blank line if the text ends in a URL run."""
-    ends = _run_ends(text)
+    ends = run_ends(text)
     return text + ("\n\n" if len(text) in ends or len(text) + 1 in ends else "\n") + line
 
 
@@ -476,7 +495,9 @@ def _continuation(text: str, edit: Edit) -> str:
     if not found:
         return _insert_header(text, edit)
     start = found[edit[1] % len(found)]
-    at = start + 1 + edit[1] // 7 % (_field_end(lines, start) - start + 1)
+    # After the field's last line: between two lines of a folded value is inside the value
+    # (a "," there splits a display name from its address).
+    at = _field_end(lines, start) + 1
     line = payload(CONTINUATIONS[edit[2] % len(CONTINUATIONS)], edit[3])
     return "\n".join([*lines[:at], line, *lines[at:]])
 
@@ -568,7 +589,7 @@ def _add_attribute(text: str, edit: Edit) -> str:
 
 
 def _wrap_label(text: str, edit: Edit) -> str:
-    anchors = list(re.finditer(r"(<a\b[^<>]*>)([^<]*)(</a>)", text, re.IGNORECASE))
+    anchors = list(re.finditer(r"(<a\s[^<>]*href[^<>]*>)([^<]*)(</a>)", text, re.IGNORECASE))
     if not anchors:
         return _add_attribute(text, edit)
     match = anchors[edit[1] % len(anchors)]
@@ -593,7 +614,7 @@ def _add_line(text: str, edit: Edit) -> str:
 def _outside_tags(text: str) -> list[int]:
     """Spaces outside HTML tags and not right after a URL run (a tab there would join)."""
     tags = [(m.start(), m.end()) for m in _TAG.finditer(text)]
-    ends = _run_ends(text)
+    ends = run_ends(text)
     return [
         i
         for i, ch in enumerate(text)

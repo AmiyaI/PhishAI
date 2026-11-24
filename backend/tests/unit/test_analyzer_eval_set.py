@@ -15,7 +15,6 @@ import pytest
 
 from phishai.domain.analysis import MessageKind
 from phishai.domain.analyzer.checks import run_checks
-from phishai.domain.analyzer.links import compare_link_text
 from phishai.domain.analyzer.urls import extract_urls, parse_url, registrable_domain
 from phishai.domain.generation import _check_phone_numbers
 from phishai.domain.lookalikes import Imitation, check_attacker_host, imitation
@@ -146,11 +145,12 @@ def test_genuine_samples_name_only_true_or_declared_domains(samples: tuple[Any, 
 
 
 def _link_targets(content: str) -> list[str]:
-    """Hosts the links open: bare URLs and decoded hrefs, not a label showing an address."""
-    links = compare_link_text(content)
-    labels = {link.text for link in links}
-    urls = [u for u in extract_urls(content) if u not in labels] + [link.href for link in links]
-    return [host for u in (urls or [content.strip()]) if (host := parse_url(u).host)]
+    """Hosts the message's links open: every web URL the checks read, but a label."""
+    report = run_checks(MessageKind.EMAIL, content)
+    # A URL written as an anchor's text (right after ">") is what the label shows.
+    targets = [r for r in report.urls if r.host and f">{r.url}" not in content]
+    urls = targets or [parse_url(content.strip())]
+    return [r.host for r in urls if r.host]
 
 
 def _carried_hosts(sample: Any) -> list[str]:

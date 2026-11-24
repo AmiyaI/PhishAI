@@ -48,7 +48,7 @@ own; splitting into several functions later is a packaging change.
 |---|---|---|
 | Bedrock AgentCore | Not used | Every request is short request/response. Nothing needs long sessions, code sandboxes, a browser tool or managed memory. AgentCore has no minimum fee, so this is about complexity, not cost. |
 | Lambda durable functions, MicroVMs, Managed Instances | Not used | Durable functions are for multi step workflows, MicroVMs for running untrusted code, Managed Instances for steady high traffic. None applies. |
-| Analyzer design | Deterministic checks first, then one Converse call that explains them. No tool loop, no agent framework | The checks (URL structure, lookalike and mixed script hosts, link text against target, header mismatches) are pure functions, so there is nothing for a model to decide about running them. Running them unconditionally is cheaper, and their result sets a floor on the verdict that text in the pasted message cannot talk the model out of. |
+| Analyzer design | Deterministic checks first, then one Converse call that explains them. No tool loop, no agent framework | The checks (URL structure, lookalike and mixed script hosts, header mismatches) are pure functions, so there is nothing for a model to decide about running them. Running them unconditionally is cheaper, and their result sets a floor on the verdict that text in the pasted message cannot talk the model out of. |
 | Learner "memory" | DynamoDB profile item updated on each attempt | The adaptive behaviour needs counts per indicator, not conversational memory. |
 | Runtime | `python3.14`, arm64 | Newest generally available Lambda Python runtime. `python3.9` (current) is deprecated. |
 | Model | Claude Haiku 4.5 (`global.anthropic.claude-haiku-4-5-20251001-v1:0`) through the global cross-Region inference profile. The id is the Terraform variable `model_id`, so changing models is a variable change plus a test run | The account cannot invoke the Claude 5 family yet; the owner has to request that access before moving to Claude Haiku 5.5. Haiku 4.5 supports Converse structured output and guardrails, and quality is ample for these tasks. In us-east-1 current Claude models are only reachable through inference profiles. Its model card says end of life no sooner than 2026-10-16, followed by a legacy period of at least six months; the failed model call alarm (Monitoring) reports a retired model. |
@@ -151,62 +151,58 @@ excluding domain registration.
   logs, and validation errors do not echo it. API Gateway access logs record
   no bodies. Bedrock model invocation logging is an account level setting and
   must stay off; the deploy checks this and fails if it is on.
-- The analyzer verdict cannot be lower than what the deterministic checks
-  support: a high severity finding rules out "likely legitimate". The checks
-  also give the model plain facts (whose domain each link and the sender
-  use), so genuine mail is recognised by facts, but those facts come from
-  pasted text and never lower a verdict: there is no ceiling to match the
-  floor (`backend/src/phishai/domain/analyzer/evidence.py` explains why).
-  Passing Authentication-Results are not given to the model as evidence at
-  all: they are text anyone can type.
-- **The checks are monotone.** The pasted message is attacker controlled
-  text, so the checks are built so that adding text can never take a
-  warning sign away or make the positive summary true (M1, M2), and they
-  never raise and stay linear on anything the API accepts (M3). No decision
-  depends on a position in the text (topmost header, first clause, first
-  mailbox, first or last attribute): every finding is the union over
-  everything present, every header field wherever it is, every result and
-  property, every mailbox, every attribute occurrence, every URL from every
-  path and every URL carried inside one. Nothing is capped before it is
-  checked (the input is bounded at 20,000 characters); only the report to
-  the model is bounded, and a finding survives when its detail is not
-  shown. Parsing is local: a part that cannot be read adds an "unreadable"
-  finding beside what was read. No fact cancels a finding: a pass never
-  offsets a failure. `backend/tests/unit/test_analyzer_monotonicity.py`
-  checks M1 to M3 with Hypothesis over generated (message, edit sequence)
-  pairs rather than chosen examples, and that genuine messages under benign
-  edits produce no high finding.
+- The deterministic checks are a safety net under the analyzer's verdict: a
+  high severity finding rules out "likely legitimate", nothing in them ever
+  lowers a verdict, and the analysis is guidance, not a guarantee. They also
+  give the model plain facts (whose domain each link and the sender use), so
+  genuine mail is recognised by facts, but those facts come from pasted text
+  and never lower a verdict (`backend/src/phishai/domain/analyzer/evidence.py`
+  explains why). Passing Authentication-Results are never given to the model
+  as evidence: they are text anyone can type.
+- **Pasted content is plain text.** People paste what they copied from a mail
+  app or a message, and pasted HTML source is read as text like anything
+  else: there is no markup structure for the checks to read, or misread. They
+  find http(s) URLs, scheme-less ones (`www.`, `//host/`, a host name with a
+  path), URLs carried inside URLs (to the 20 redirects a browser follows),
+  email addresses and header fields, wherever they are. A URL of another
+  scheme is never a web URL or a company's link. Text with character
+  references is read once more decoded, and percent escapes in a host are
+  decoded by the URL parser.
+- **High findings are reserved for what is deceptive by construction.** Only
+  these set the floor (`analyzer/checks.py` lists them): a URL whose host is an
+  IP address; one written so that a person and a browser read different hosts
+  (userinfo, a backslash, invisible characters, an escaped host); mixed scripts
+  in a host; a host imitating a known company with the generator's lookalike
+  structures (brand joined to words, brand or true domain in front of another
+  domain, lookalike letters, digits) or a domain-shaped label in front of the
+  real domain; a From display name showing an address on another domain than
+  the field sends from; and a Reply-To elsewhere than a From on the true domain
+  of a company that hosts no user content. Everything genuine mail can show is
+  medium or low: authentication failures (the header block is attacker
+  writable, and lists and forwarders legitimately fail DMARC, so a result must
+  neither floor nor reassure), two From mailboxes on different domains,
+  tracking or unknown link domains, a URL inside another URL's query.
+- **The checks are monotone.** Adding text to a message can never take a high
+  finding away or make the positive summary true, and the checks never raise
+  and stay linear on anything the API accepts. Every finding is the union over
+  everything present, no decision depends on a position in the text, nothing
+  is capped before it is checked (only the report to the model is bounded),
+  and no fact cancels a finding. The checks are total: an unexpected internal
+  error becomes one medium finding with no text from the message, and only its
+  type is logged. `backend/tests/unit/test_analyzer_monotonicity.py` checks
+  this with Hypothesis over generated (message, edit sequence) pairs, that
+  genuine messages under benign edits produce no high finding, and that
+  arbitrary text never raises or reaches a log.
 - **Which links speak for a message.** Each company in `organizations.py`
   says whether its domains also host what its users publish
-  (`hosts_user_content`: shared files and forms, repositories, profiles,
-  listings, payment and meeting links, tenants), deciding per company with
-  "yes" as the default. A link there is reported only as "on the company's
-  domain, which also hosts content from its users"; no list of routes
-  decides which pages are the company's own, because no such list can be
-  complete. The one positive summary, "every link is on a company's
-  domain", is a statement about every link found by every path (text, a URL
-  read across a tab or line break as a browser reads it, decoded HTML,
-  every attribute, anchors, Markdown, URLs carried in another URL's query,
-  mailto: addresses): each must be on a company that hosts no user content,
-  and a phone, script or application link is on none. With no link it is
-  vacuously true (noLinks says so), so added text can only falsify it. The
-  brand alone under another public suffix (amazon.co.uk) is "possibly a
-  regional site, not verified", never a lookalike; only the structures the
-  generator builds are (`lookalikes.py`, one matcher for both).
-- **Authentication-Results without a privileged header.** Text can be added
-  above any header, so no position decides which one to believe. A failed
-  DMARC result whose header.from is aligned (RFC 7489 relaxed alignment)
-  with any address a From field shows is high, in any Authentication-Results
-  or ARC-Authentication-Results field, and a pass elsewhere never cancels
-  it. A result about a domain no From shows is what a mailing list or
-  forwarder's earlier hop looks like (RFC 7489 section 10.5) and is no
-  finding by itself, so genuine list and forwarded mail stays clean. Failed
-  SPF and DKIM results are medium: forwarding and gateways break them in
-  genuine mail that passes DMARC. One From field naming mailboxes on two
-  organizational domains is high (clients show one, DMARC judges neither).
-  Addresses and results are read by linear scanners in two readings
-  (strict, and with quotes and parentheses as spaces), so no quote or
-  parenthesis added to a header can wrap a result or an address.
+  (`hosts_user_content`), deciding per company with "yes" as the default. A
+  link there is reported only as "on the company's domain, which also hosts
+  content from its users". The one positive summary, "every link is on a
+  company's domain", is a statement about every link in the text: each must be
+  on a company that hosts no user content, and a link of another scheme is on
+  none. With no link it is vacuously true (noLinks says so), so added text can
+  only falsify it. The brand alone under another public suffix (amazon.co.uk)
+  is "possibly a regional site, not verified", never a lookalike.
 - **Steering text** in a pasted message is to be rated likely phishing. That
   rule is enforced by the model instructions and the floor, not by code: no
   check detects steering text.

@@ -4,6 +4,10 @@ test, written before the fix and failing on the code that review read.
 Findings 1 to 7 are ways text added to a message removed a high severity finding or forged
 the positive summary; 8 to 10 are false alarms. The class of bug behind 1 to 7 is what
 test_analyzer_monotonicity.py checks over generated messages; these are the instances.
+
+Since the fourth review, authentication results are medium findings at most and pasted
+content is plain text (checks says why), so the tests of 1, 2, 4, 5, 9 and 10 now state
+the same property for those rules: the finding survives the addition, at its severity.
 """
 
 from phishai.domain.analysis import (
@@ -31,6 +35,10 @@ def _highs(content: str, kind: MessageKind = MessageKind.EMAIL) -> set[tuple[str
     return {(f[0], f[1]) for f in _found(content, kind) if f[2] == "high"}
 
 
+def _found_medium(content: str, evidence: str) -> bool:
+    return ("sender_mismatch", evidence, "medium") in _found(content)
+
+
 def _final(content: str, kind: MessageKind = MessageKind.EMAIL) -> AnalysisVerdict:
     """The final verdict when the model answers likely_legitimate."""
     answer = Analysis(
@@ -51,10 +59,9 @@ FROM_CHASE = "From: fixture-alerts@chase.com\n\nVerify your account."
 
 def test_1_a_prepended_passing_header_does_not_remove_a_failure() -> None:
     base = RECEIVER_FAIL + FROM_CHASE
-    assert ("sender_mismatch", "dmarc=fail") in _highs(base)
+    assert _found_medium(base, "dmarc=fail")
     added = "Authentication-Results: attacker.test; dmarc=pass header.from=chase.com\n" + base
-    assert ("sender_mismatch", "dmarc=fail") in _highs(added)
-    assert _final(added) is AnalysisVerdict.SUSPICIOUS
+    assert _found_medium(added, "dmarc=fail")
 
 
 # 2. A malformed addition discarded a readable failure ---------------------------------
@@ -65,14 +72,13 @@ def test_2_a_duplicate_property_does_not_discard_the_failure() -> None:
         "Authentication-Results: mx.receiver.test; dmarc=fail header.from=chase.com "
         "header.from=chase.com\n" + FROM_CHASE
     )
-    assert ("sender_mismatch", "dmarc=fail") in _highs(content)
-    assert _final(content) is AnalysisVerdict.SUSPICIOUS
+    assert _found_medium(content, "dmarc=fail")
 
 
 def test_2_a_folded_junk_line_does_not_discard_the_failure() -> None:
     content = RECEIVER_FAIL + " junk\n" + FROM_CHASE
     found = _found(content)
-    assert ("sender_mismatch", "dmarc=fail", "high") in found
+    assert ("sender_mismatch", "dmarc=fail", "medium") in found
     # The junk is reported as what it is, beside the failure, not instead of it.
     assert ("sender_mismatch", "unreadable Authentication-Results", "medium") in found
 
@@ -103,20 +109,18 @@ def test_4_a_failure_after_twenty_passing_headers_is_read() -> None:
         + "Authentication-Results: mx.test; dmarc=fail header.from=chase.com\n"
         "From: fixture-x@chase.com\n\nHello."
     )
-    assert ("sender_mismatch", "dmarc=fail") in _highs(content)
+    assert _found_medium(content, "dmarc=fail")
 
 
 # 5. A duplicate href attribute forged the summary and erased the finding --------------
 
 
-def test_5_every_href_of_an_anchor_is_a_target() -> None:
+def test_5_every_url_in_the_text_is_read_decoded_or_not() -> None:
     content = '<a href="&#104;ttps://192.0.2.7/" href="https://chase.com">Sign in</a>'
     report = _checks(content)
     assert ("suspicious_link", "https://192.0.2.7/") in _highs(content)
     assert not report.evidence.every_link_on_company_domain
-    [link] = report.links
-    assert link.targets == ("https://192.0.2.7/", "https://chase.com")
-    assert link.href == "https://192.0.2.7/"  # the one a browser follows
+    assert {u.host for u in report.urls} == {"192.0.2.7", "chase.com"}
 
 
 # 6. IDNA normalization gave American Express an unrelated host ------------------------
@@ -168,10 +172,6 @@ def test_9_a_mailto_link_is_an_email_address_not_a_web_url() -> None:
     report = _checks(content)
     assert not _highs(content)
     assert report.urls == ()
-    [other] = report.evidence.other_links
-    assert other.kind.value == "mailto"
-    assert other.addresses == ("fixture-support@chase.com",)
-    assert other.on_company_domain
     assert _final(content) is AnalysisVerdict.LIKELY_LEGITIMATE
 
 
@@ -180,14 +180,8 @@ def test_9_a_mailto_link_is_an_email_address_not_a_web_url() -> None:
 
 def test_10_a_redirect_to_the_labelled_domain_is_no_mismatch() -> None:
     content = '<a href="https://www.google.com/url?q=https%3A%2F%2Fchase.com">https://chase.com</a>'
-    [link] = _checks(content).links
-    assert not link.mismatch
     assert not _highs(content)
     assert _final(content) is AnalysisVerdict.LIKELY_LEGITIMATE
-    # A redirect elsewhere under the same label still is one.
-    elsewhere = content.replace("chase.com</a>", "chase.com</a>").replace(
-        "q=https%3A%2F%2Fchase.com", "q=https%3A%2F%2Fevil.test"
-    )
-    assert ("suspicious_link", "https://www.google.com/url?q=https%3A%2F%2Fevil.test") in _highs(
-        elsewhere
-    )
+    # A redirect to a deceptive host is still high, for its destination.
+    ip = content.replace("q=https%3A%2F%2Fchase.com", "q=http%3A%2F%2F192.0.2.7%2F")
+    assert ("suspicious_link", "http://192.0.2.7/") in _highs(ip)

@@ -6,8 +6,8 @@ rated real one-time codes and receipts "suspicious". So code also states facts, 
 same parsers and the same list of companies the generator is held to
 (`phishai.domain.organizations`, looked up through `lookalikes.organization_of`):
 
-- for every URL found by any path (raw text, decoded HTML anchor targets and labels,
-  Markdown targets and labels, URLs carried in another URL's query): whose domain it is on.
+- for every URL in the text (as written and as decoded, `checks`), and every URL carried
+  in another URL's query: whose domain it is on.
   For a company whose domains host what its users publish (`hosts_user_content`: files,
   forms, repositories, profiles, listings, payment links, meeting links, tenants), the fact
   is only "on <company>'s domain, which also hosts content from its users", because the
@@ -17,7 +17,7 @@ same parsers and the same list of companies the generator is held to
 - the brand of a company in a host it does not own, with the structure used
   (`lookalikes.imitation`). A structure the generator uses (brand joined to words, brand in
   front of an unrelated domain, lookalike letters, digits for letters) is a lookalike and
-  `checks` reports it as a medium finding. The bare brand under another public suffix
+  `checks` reports it as a high finding. The bare brand under another public suffix
   (amazon.co.uk) is only "possibly a regional site of <company>, not verified": companies
   own too many regional domains to list, so it is never a finding.
 - a URL inside another URL's query proves nothing by itself (a search for a URL, a return
@@ -25,16 +25,14 @@ same parsers and the same list of companies the generator is held to
   URL's own facts and findings; `checks` says at what severity.
 - a host written with characters outside ASCII is never said to be on anyone's domain, even
   when a browser maps it to a company's (urls says why); nor is one that is ambiguous.
-- links that are not web pages (`OtherLink`): a mailto: address with the facts of its
-  domain, a phone number (tel:, sms:), code or inline content (javascript:, data:), or an
-  application's scheme.
+- a URL of another scheme (`non_web_links`: ftp://, an application's scheme://) is on no
+  company's domain.
 - the one positive summary, `every_link_on_company_domain`: true only when every web URL
-  from every path, every URL carried inside one, and every other link is on the domain of a
-  company that does not host its users' content (a mailto: address on such a domain is; a
-  phone number, code or an application link is on no domain). It is a statement about all
-  links, so a message without any is vacuously true (`no_links` says so): that way text
-  added to a message can only make it false, never true (checks: monotonicity). Nothing is
-  left unread, so no cap can make it true either.
+  in the text, every URL carried inside one, and every other link is on the domain of a
+  company that does not host its users' content. It is a statement about all links, so a
+  message without any is vacuously true (`no_links` says so): that way text added to a
+  message can only make it false, never true (checks: monotonicity). Nothing is left
+  unread, so no cap can make it true either.
 - the sender: the company whose domain the single From address uses, with the same wording.
 
 None of this lowers a verdict in code: there is no ceiling symmetrical to the floor, and
@@ -59,7 +57,6 @@ for the model; only failures, misalignment and unreadable results are, as findin
 from functools import lru_cache
 
 from phishai.domain.analysis import AnalysisIndicator
-from phishai.domain.analyzer.links import LinkKind
 from phishai.domain.analyzer.urls import UrlReport
 from phishai.domain.lookalikes import Imitation, imitation, organization_of
 from phishai.domain.models import DomainModel
@@ -86,7 +83,7 @@ class EmbeddedUrl(DomainModel):
 
 class LinkFact(DomainModel):
     url: str
-    sources: tuple[str, ...]  # text, link target, link label
+    sources: tuple[str, ...]  # text, decoded text, read across a line break
     organization: str | None = None  # the company whose domain serves it
     hosts_user_content: bool = False  # that company's domains also host its users' pages
     imitated: str | None = None  # a company whose brand the host carries, not its own
@@ -94,19 +91,6 @@ class LinkFact(DomainModel):
     fact: str
     redirect_endpoint: bool = False  # a known endpoint that sends the browser on
     embedded: tuple[EmbeddedUrl, ...] = ()  # contains another URL in its query
-
-
-class OtherLink(DomainModel):
-    """A link that is not a web page."""
-
-    kind: LinkKind
-    target: str  # as written
-    sources: tuple[str, ...]
-    fact: str
-    # For mailto:, each address with the company whose domain it uses.
-    addresses: tuple[str, ...] = ()
-    organizations: tuple[str | None, ...] = ()
-    on_company_domain: bool = False  # every address on a company domain without user content
 
 
 class SenderFact(DomainModel):
@@ -124,7 +108,7 @@ class ImitatingAddress(DomainModel):
 
 class Evidence(DomainModel):
     links: tuple[LinkFact, ...]
-    other_links: tuple[OtherLink, ...] = ()
+    non_web_links: tuple[str, ...] = ()  # URLs of another scheme, as written
     no_links: bool
     every_link_on_company_domain: bool  # see the module docstring for when
     companies: tuple[str, ...]  # the companies whose domains serve the links
@@ -212,21 +196,21 @@ def _on_company_domain(organization: str | None, hosts_user_content: bool) -> bo
 def summarize(
     links: tuple[LinkFact, ...],
     *,
-    other_links: tuple[OtherLink, ...] = (),
+    non_web_links: tuple[str, ...] = (),
     sender: SenderFact | None,
     imitating: tuple[ImitatingAddress, ...],
 ) -> Evidence:
-    """The facts and the summary. Every web URL of every path must be in `links`, with
-    every URL carried inside it in `embedded`, and every other link in `other_links`."""
-    every = all(
+    """The facts and the summary. Every web URL of the text must be in `links`, with every
+    URL carried inside it in `embedded`, and every other link in `non_web_links`."""
+    every = not non_web_links and all(
         _on_company_domain(link.organization, link.hosts_user_content)
         and all(_on_company_domain(e.organization, e.hosts_user_content) for e in link.embedded)
         for link in links
-    ) and all(other.on_company_domain for other in other_links)
+    )
     return Evidence(
         links=links,
-        other_links=other_links,
-        no_links=not links and not other_links,
+        non_web_links=non_web_links,
+        no_links=not links and not non_web_links,
         every_link_on_company_domain=every,
         companies=tuple(dict.fromkeys(link.organization for link in links if link.organization)),
         sender=sender,

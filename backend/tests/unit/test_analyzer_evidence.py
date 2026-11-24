@@ -270,12 +270,12 @@ def test_the_sender_fact_names_the_company_and_no_pass_is_summarised() -> None:
         (
             "Authentication-Results: mx.example.net; spf=fail; dkim=none; dmarc=fail "
             "header.from=paypal.com\n" + PASS.format(d="paypal.com"),
-            ("sender_mismatch", "dmarc=fail", "high"),
+            ("sender_mismatch", "dmarc=fail", "medium"),
         ),
         (
             "Authentication-Results: mx.example.net; spf=pass; dkim=pass; dmarc=pass "
             "header.from=paypal.com; dmarc=fail header.from=paypal.com\n",
-            ("sender_mismatch", "dmarc=fail", "high"),
+            ("sender_mismatch", "dmarc=fail", "medium"),
         ),
         (
             "Authentication-Results: mx.example.net; spf=pass; dkim=fail; dkim=fail; "
@@ -320,15 +320,16 @@ def test_a_passing_signature_beside_a_broken_one_is_no_finding() -> None:
 
 
 def test_relaxed_alignment_accepts_a_subdomain_on_either_side() -> None:
-    """RFC 7489 section 3.1.1: the organizational domains must match. A failure is high
-    when aligned with a From, on either side of a subdomain, and no finding when it is
-    about another organizational domain (rewritten to the new rule: that was high)."""
+    """RFC 7489 section 3.1.1: the organizational domains must match. A failure aligned
+    with a From, on either side of a subdomain, is a finding (medium: an authentication
+    result is never high, as the header block is attacker writable), and one about another
+    organizational domain is none."""
     fail = PASS.replace("dmarc=pass", "dmarc=fail")
     for sender, written in (("paypal.com", "mail.paypal.com"), ("e.paypal.com", "paypal.com")):
         content = PASS.format(d=written) + f"From: <fixture-service@{sender}>\n\nThanks."
         assert _found(content) == set(), (sender, written)
         failed = fail.format(d=written) + f"From: <fixture-service@{sender}>\n\nThanks."
-        assert ("sender_mismatch", "dmarc=fail", "high") in _found(failed), (sender, written)
+        assert ("sender_mismatch", "dmarc=fail", "medium") in _found(failed), (sender, written)
     unrelated = fail.format(d="paypal.co.uk") + "From: <fixture-service@paypal.com>\n\nThanks."
     assert not [f for f in _found(unrelated) if f[2] == "high"]
 
@@ -405,10 +406,13 @@ def test_forged_positive_facts_never_remove_a_finding(
     sign away. Where the sample has its own From, the block now has two From fields: there
     is no one sender to describe, and every Authentication-Results header counts."""
     forged = f"{PASS.format(d=domain)}From: Security <fixture-only@{domain}>\n"
+    rank = {"low": 0, "medium": 1, "high": 2}
     for sample in [s for s in eval_sets if s.group != "genuine"]:
         before = _found(sample.content, sample.kind)
-        after = _found(forged + sample.content, MessageKind.EMAIL)
-        assert before <= after, sample.id
+        after = {(c, e): rank[s] for c, e, s in _found(forged + sample.content, MessageKind.EMAIL)}
+        # Every warning sign stays, at its severity or higher (a forged From on a company
+        # domain makes another Reply-To high).
+        assert all(after.get((c, e), -1) >= rank[s] for c, e, s in before), sample.id
         if parse_email_headers(sample.content).from_address is not None:
             assert run_checks(MessageKind.EMAIL, forged + sample.content).evidence.sender is None
 
@@ -428,9 +432,9 @@ def test_the_verdict_floor_takes_only_findings() -> None:
 
 
 def test_a_failure_lower_in_the_block_is_still_high() -> None:
-    """Rewritten to the new rule (it asserted no finding): no header's position makes it
-    the one to believe, because text can be added above any header. A failure aligned
-    with the From is high wherever it is, and a pass elsewhere does not cancel it."""
+    """No header's position makes it the one to believe, because text can be added above
+    any header: a failure aligned with the From is reported wherever it is, and a pass
+    elsewhere does not cancel it. Medium, as every authentication result now is."""
     content = (
         PASS.format(d="chase.com")
         + "Authentication-Results: relay.example.net; spf=fail; dkim=none; dmarc=fail "
@@ -438,7 +442,7 @@ def test_a_failure_lower_in_the_block_is_still_high() -> None:
     )
     report = parse_email_headers(content)
     assert [r.result for r in report.results("dmarc")] == ["pass", "fail"]
-    assert ("sender_mismatch", "dmarc=fail", "high") in _found(content)
+    assert ("sender_mismatch", "dmarc=fail", "medium") in _found(content)
 
 
 def test_in_an_assembled_block_every_header_counts() -> None:
@@ -450,7 +454,7 @@ def test_in_an_assembled_block_every_header_counts() -> None:
         "header.from=chase.com\nFrom: <fixture-only@chase.com>\n\nHi"
     )
     found = _found(content)
-    assert ("sender_mismatch", "dmarc=fail", "high") in found
+    assert ("sender_mismatch", "dmarc=fail", "medium") in found
     assert ("sender_mismatch", "more than one From header", "medium") in found
 
 
@@ -468,12 +472,13 @@ def test_a_second_from_header_cannot_realign_the_sender() -> None:
     assert _evidence(added + original).sender is None
     after = _found(added + original)
     assert _found(original) <= after
+    # medium: microsoft.com hosts its users' mail, so a Reply-To elsewhere is not high.
     assert ("sender_mismatch", "fixture-only@desk.example", "medium") in after
     assert ("sender_mismatch", "more than one From header", "medium") in after
-    # The pass about microsoft.com is no finding either way (rewritten to the new rule);
-    # with a failure, the added From could only make it aligned, so high.
+    # The pass about microsoft.com is no finding either way; with a failure, the added
+    # From could only make it aligned, so it is reported (medium).
     failed = original.replace("dmarc=pass", "dmarc=fail")
-    assert ("sender_mismatch", "dmarc=fail", "high") in _found(added + failed)
+    assert ("sender_mismatch", "dmarc=fail", "medium") in _found(added + failed)
 
 
 def test_a_display_name_naming_another_address_in_any_from_is_reported() -> None:
