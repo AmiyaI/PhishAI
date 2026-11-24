@@ -20,6 +20,20 @@ real deploy would notice. So, for every workflow under .github/workflows:
    other job in the workflow and runs with `if: always()`. A job missing from
    its `needs` can fail without blocking a merge; without `always()` a failed
    job makes the gate skip, and a skipped required check counts as passing.
+5. No job calls a reusable workflow (`jobs.<id>.uses`) in a workflow that
+   can request an OIDC token, nor anywhere in the deploy workflow the AWS
+   deploy roles trust. The roles match the `workflow_ref` claim (the running
+   workflow), and a called workflow's jobs carry the caller's standard
+   claims (GitHub, "Using OpenID Connect with reusable workflows"), so a
+   reusable workflow from another repository or ref, called from deploy.yml
+   with `id-token: write`, would receive a token the roles accept. GitHub
+   does not document `job_workflow_ref` for jobs that are not reusable
+   workflow calls, so the trust cannot require it without risking every
+   deploy; this rule is what keeps `workflow_ref` sufficient, and branch
+   protection (the required `ci-ok` check) is what makes it binding.
+   A workflow or job without a `permissions` key gets the repository's
+   default token permissions, which this check cannot see, so it counts as
+   able to request a token.
 
 Run from the repository root: python .github/scripts/check_workflows.py
 """
@@ -44,6 +58,9 @@ ABSOLUTE_ROOTS = {
 }
 FILE_INPUTS = ("cache-dependency-path", "cache-dependency-glob", "package_json_file")
 GATE_JOB = "ci-ok"
+# The workflow the AWS deploy roles trust (infra/bootstrap, variable
+# github_deploy_workflow).
+TRUSTED_DEPLOY_WORKFLOW = ".github/workflows/deploy.yml"
 WORKSPACE = "$GITHUB_WORKSPACE"
 
 
@@ -121,8 +138,36 @@ def _gate_problems(workflow: Mapping[str, Any], name: str) -> list[str]:
     return found
 
 
+def _can_request_token(permissions: Any) -> bool:
+    """Whether a `permissions` value lets the job request an OIDC token (None: key absent)."""
+    if permissions is None:
+        return True
+    if isinstance(permissions, str):
+        return permissions == "write-all"
+    if isinstance(permissions, Mapping):
+        return permissions.get("id-token") == "write"
+    return True
+
+
+def _reusable_call_problems(workflow: Mapping[str, Any], name: str) -> list[str]:
+    jobs = {job_id: job for job_id, job in (workflow.get("jobs") or {}).items() if isinstance(job, Mapping)}
+    top = workflow.get("permissions")
+    # A job's token has the job's permissions, or the workflow's when the job
+    # sets none.
+    can_request = any(_can_request_token(job["permissions"] if "permissions" in job else top) for job in jobs.values())
+    if not (can_request or name == TRUSTED_DEPLOY_WORKFLOW):
+        return []
+    return [
+        f"{name}: job {job_id} calls the reusable workflow {job['uses']} in a workflow that can request an OIDC token; "
+        "the called jobs would carry this workflow's workflow_ref, which the AWS deploy roles trust "
+        "(infra/README.md, Deploy roles)"
+        for job_id, job in jobs.items()
+        if job.get("uses")
+    ]
+
+
 def problems_in(workflow: Mapping[str, Any], name: str, repo_root: Path) -> list[str]:
-    found: list[str] = _gate_problems(workflow, name)
+    found: list[str] = _gate_problems(workflow, name) + _reusable_call_problems(workflow, name)
     for directory in [((workflow.get("defaults") or {}).get("run") or {}).get("working-directory")]:
         if directory and not (repo_root / str(directory)).is_dir():
             found.append(f"{name}: defaults.run.working-directory {directory!r} is not a directory in the repository")

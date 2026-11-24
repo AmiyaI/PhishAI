@@ -6,7 +6,7 @@ resource "aws_s3_bucket" "audio" {
   #checkov:skip=CKV_AWS_144:Cross-region replication is pointless for a cache of regenerable objects.
   #checkov:skip=CKV_AWS_145:SSE-S3 is used. SSE-KMS would add KMS charges and a kms:Decrypt grant to every presigned read for no added control in a single account.
   #checkov:skip=CKV2_AWS_62:Nothing consumes object events from this cache.
-  bucket = "${local.name}-audio-${local.account_id}"
+  bucket = local.names.audio_bucket
 }
 
 resource "aws_s3_bucket_ownership_controls" "audio" {
@@ -68,7 +68,7 @@ resource "aws_s3_bucket_cors_configuration" "audio" {
 
   cors_rule {
     allowed_methods = ["GET"]
-    allowed_origins = var.site_origins
+    allowed_origins = local.site_origins
     max_age_seconds = 3600
   }
 }

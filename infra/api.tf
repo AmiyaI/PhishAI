@@ -1,5 +1,5 @@
 resource "aws_apigatewayv2_api" "main" {
-  name          = local.name
+  name          = local.names.http_api
   description   = "PhishAI HTTP API. Routes follow api/openapi.yaml."
   protocol_type = "HTTP"
 
@@ -7,7 +7,7 @@ resource "aws_apigatewayv2_api" "main" {
   disable_execute_api_endpoint = true
 
   cors_configuration {
-    allow_origins = var.site_origins
+    allow_origins = local.site_origins
     allow_methods = ["GET", "POST"]
     allow_headers = ["authorization", "content-type"]
     # The app reads Retry-After on 429 quota responses (api/openapi.yaml).
@@ -67,8 +67,8 @@ resource "aws_apigatewayv2_route" "operation" {
 
 resource "aws_cloudwatch_log_group" "api_access" {
   #checkov:skip=CKV_AWS_158:Access logs hold request metadata only (no bodies, no tokens), encrypted with the CloudWatch Logs service key.
-  #checkov:skip=CKV_AWS_338:Retention is a deliberate 30 days (variable) to keep logs cheap and short lived.
-  name              = "/aws/apigateway/${local.name}-access"
+  #checkov:skip=CKV_AWS_338:Retention is deliberately short (variable log_retention_days: 30 days in prod, 14 in dev) to keep logs cheap and short lived.
+  name              = local.names.api_access_log_group
   retention_in_days = var.log_retention_days
 }
 

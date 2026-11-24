@@ -1,5 +1,7 @@
-# Security-critical properties of the stack, asserted against a mocked AWS
-# provider. No AWS credentials are needed and nothing is created.
+# Security-critical properties of the stack in the prod environment, asserted
+# against a mocked AWS provider. No AWS credentials are needed and nothing is
+# created. The dev environment, and what keeps the two apart, is in
+# environments.tftest.hcl.
 
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
@@ -133,15 +135,19 @@ mock_provider "aws" {
   }
 }
 
+# What environments/prod.tfvars sets, plus the values the deploy passes.
 variables {
-  alert_email     = "alerts@example.com"
-  lambda_zip_path = "tests/fixtures/fake-lambda-package"
+  environment             = "prod"
+  site_basic_auth_enabled = false
+  alert_email             = "alerts@example.com"
+  lambda_zip_path         = "tests/fixtures/fake-lambda-package"
+  amplify_app_id          = "d0example0app"
   # A mocked provider cannot import, and an import whose configuration
-  # depends on values that are only known after apply (the Cognito ids)
-  # cannot be planned against it. So these runs take the "no app to adopt"
-  # path; the hosting app's arguments are identical on both paths.
-  amplify_app_id = null
-  release_commit = "0123456789abcdef0123456789abcdef01234567"
+  # depends on values only known after apply (the Cognito ids on the branch)
+  # cannot be planned against it, so these runs create the app and branch
+  # instead of adopting them. Their arguments are identical on both paths.
+  import_existing_hosting = false
+  release_commit          = "0123456789abcdef0123456789abcdef01234567"
 }
 
 run "every_non_demo_route_requires_the_jwt_authorizer" {
@@ -711,18 +717,7 @@ run "guardrail_blocks_prompt_attacks_but_not_training_content" {
 run "alerts_reach_the_owner" {
   command = apply
 
-  assert {
-    condition = toset([
-      for n in aws_budgets_budget.monthly.notification : "${n.notification_type}:${n.threshold}"
-    ]) == toset(["ACTUAL:50", "ACTUAL:80", "ACTUAL:100", "FORECASTED:100"])
-    error_message = "Budget must notify at 50, 80 and 100 percent actual and 100 percent forecast."
-  }
-
-  assert {
-    condition     = aws_budgets_budget.monthly.limit_amount == "10" && aws_budgets_budget.monthly.time_unit == "MONTHLY"
-    error_message = "Budget must be a monthly 10 USD cost budget by default."
-  }
-
+  # The account budget is in infra/bootstrap, once per account.
   assert {
     condition = alltrue([
       for alarm in [
@@ -732,7 +727,20 @@ run "alerts_reach_the_owner" {
         aws_cloudwatch_metric_alarm.upstream_model_failures,
       ] : alarm.alarm_actions == toset([aws_sns_topic.alerts.arn]) && startswith(alarm.alarm_name, "phishai-prod-")
     ])
-    error_message = "Every alarm must notify the alerts topic, and be named so the topic policy admits it."
+    error_message = "Every alarm must notify the alerts topic and carry the environment's name."
+  }
+
+  # The topic accepts exactly this environment's alarms, by ARN.
+  assert {
+    condition = toset(one(jsondecode(aws_sns_topic_policy.alerts.policy).Statement).Condition.ArnEquals["aws:SourceArn"]) == toset([
+      for alarm in [
+        aws_cloudwatch_metric_alarm.lambda_errors,
+        aws_cloudwatch_metric_alarm.lambda_throttles,
+        aws_cloudwatch_metric_alarm.api_5xx,
+        aws_cloudwatch_metric_alarm.upstream_model_failures,
+      ] : "arn:aws:cloudwatch:us-east-1:111122223333:alarm:${alarm.alarm_name}"
+    ])
+    error_message = "The alerts topic must admit exactly this environment's alarms."
   }
 }
 
@@ -779,19 +787,33 @@ run "failed_model_calls_raise_an_alarm" {
 run "hosting_app_is_wired_to_the_stack" {
   command = apply
 
+  # prod owns the app level settings (infra/environments.json,
+  # manageHostingApp): exactly one app, adopted, never replaced.
+  assert {
+    condition     = length(aws_amplify_app.site) == 1 && output.manages_hosting_app
+    error_message = "prod must own the hosting app's app level settings."
+  }
+
   # The existing app is adopted, never replaced: same id, name and repository.
   assert {
-    condition     = aws_amplify_app.site.name == "PhishAI" && aws_amplify_app.site.repository == "https://github.com/AmiyaI/PhishAI" && aws_amplify_app.site.platform == "WEB"
+    condition     = aws_amplify_app.site[0].name == "PhishAI" && aws_amplify_app.site[0].repository == "https://github.com/AmiyaI/PhishAI" && aws_amplify_app.site[0].platform == "WEB"
     error_message = "The hosting app must keep the existing app's name, repository and platform so the import is an in place update."
   }
 
   assert {
-    condition     = aws_amplify_app.site.description == null && aws_amplify_app.site.iam_service_role_arn == null
+    condition     = aws_amplify_app.site[0].description == null && aws_amplify_app.site[0].iam_service_role_arn == null
     error_message = "description and iam_service_role_arn must stay unset: clearing either on the existing app forces a replacement."
   }
 
+  # An app level variable applies to every branch, so the build environment
+  # is on the branch only. The live app has none, so adopting removes nothing.
   assert {
-    condition = aws_amplify_app.site.environment_variables == tomap({
+    condition     = length(aws_amplify_app.site[0].environment_variables) == 0
+    error_message = "The hosting app must have no app level environment variables; each environment sets its own on its branch."
+  }
+
+  assert {
+    condition = output.site_build_environment == tomap({
       AMPLIFY_MONOREPO_APP_ROOT = "frontend"
       VITE_API_URL              = "https://api.phishai.co"
       VITE_SITE_URL             = "https://phishai.co"
@@ -799,14 +821,16 @@ run "hosting_app_is_wired_to_the_stack" {
       VITE_COGNITO_CLIENT_ID    = "exampleclientid0123456789"
       VITE_AWS_REGION           = "us-east-1"
       VITE_AUDIO_MEDIA_ORIGINS  = "https://phishai-prod-audio-111122223333.s3.us-east-1.amazonaws.com"
+      VITE_ENVIRONMENT          = "prod"
+      PHISHAI_ROBOTS_TAG        = "all"
     })
-    error_message = "Build environment variables must be the monorepo app root, the site origin, the audio media origins and the API and Cognito settings from this stack; the web build (amplify.yml) fails if any is missing."
+    error_message = "Build environment variables must be the monorepo app root, the site origin, the audio media origins, the API and Cognito settings from this stack, the environment and the robots tag; the web build (amplify.yml) fails if any is missing."
   }
 
   # Amplify's documented single page app rule (Redirects for single page web
   # apps), extended with avif and mp3.
   assert {
-    condition = [for r in aws_amplify_app.site.custom_rule : { source = r.source, target = r.target, status = r.status }] == [
+    condition = [for r in aws_amplify_app.site[0].custom_rule : { source = r.source, target = r.target, status = r.status }] == [
       {
         source = "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp|avif|mp3)$)([^.]+$)/>"
         target = "/index.html"
@@ -822,19 +846,14 @@ run "hosting_app_is_wired_to_the_stack" {
   assert {
     condition = length(setsubtract(
       ["css", "js", "json", "map", "txt", "png", "jpg", "gif", "svg", "ico", "webp", "avif", "woff", "woff2", "ttf", "mp3"],
-      split("|", one(regex("\\(\\?!\\(([a-z0-9|]+)\\)\\$\\)", one(aws_amplify_app.site.custom_rule).source))),
+      split("|", one(regex("\\(\\?!\\(([a-z0-9|]+)\\)\\$\\)", one(aws_amplify_app.site[0].custom_rule).source))),
     )) == 0
     error_message = "The single page app rewrite must exclude every static extension the site ships (css, js, json, map, txt, png, jpg, gif, svg, ico, webp, avif, woff, woff2, ttf, mp3), so those files are served as files and not as index.html."
   }
 
   assert {
-    condition     = !aws_amplify_app.site.enable_basic_auth && !aws_amplify_app.site.enable_auto_branch_creation
-    error_message = "Basic auth and automatic branch creation must stay off."
-  }
-
-  assert {
-    condition     = output.site_build_environment == aws_amplify_app.site.environment_variables
-    error_message = "The site build environment output must show what the hosting app builds with."
+    condition     = !aws_amplify_app.site[0].enable_basic_auth && !aws_amplify_app.site[0].enable_auto_branch_creation
+    error_message = "App wide basic auth and automatic branch creation must stay off."
   }
 
   # The backend presigns on the bucket's regional virtual hosted origin
@@ -853,7 +872,7 @@ run "hosting_app_is_wired_to_the_stack" {
   }
 
   assert {
-    condition     = aws_amplify_app.site.environment_variables["VITE_AUDIO_MEDIA_ORIGINS"] == join(" ", output.audio_media_origins)
+    condition     = aws_amplify_branch.site.environment_variables["VITE_AUDIO_MEDIA_ORIGINS"] == join(" ", output.audio_media_origins)
     error_message = "The site must build with the audio media origins the stack outputs, space separated."
   }
 }
@@ -866,7 +885,7 @@ run "site_is_built_only_after_the_apply" {
   command = apply
 
   assert {
-    condition     = aws_amplify_branch.site.app_id == aws_amplify_app.site.id && aws_amplify_branch.site.branch_name == "main" && output.site_branch_name == "main"
+    condition     = aws_amplify_branch.site.app_id == "d0example0app" && aws_amplify_branch.site.branch_name == "main" && output.site_branch_name == "main"
     error_message = "The site branch (main) of the hosting app must be managed by the stack and output for the deploy workflow."
   }
 
@@ -876,28 +895,35 @@ run "site_is_built_only_after_the_apply" {
   }
 
   # As the live branch has them (read on 2026-11-23), so adopting it changes
-  # only the automatic build.
+  # only the automatic build and the branch's build environment.
   assert {
     condition = (
       aws_amplify_branch.site.stage == "PRODUCTION" &&
       aws_amplify_branch.site.framework == "Web" &&
       aws_amplify_branch.site.ttl == "5" &&
       aws_amplify_branch.site.enable_basic_auth == false &&
+      aws_amplify_branch.site.basic_auth_credentials == null &&
       aws_amplify_branch.site.enable_notification == false &&
       aws_amplify_branch.site.enable_performance_mode == false &&
       aws_amplify_branch.site.enable_pull_request_preview == false &&
       aws_amplify_branch.site.description == null
     )
-    error_message = "The adopted branch must keep the live branch's settings; only enable_auto_build changes."
+    error_message = "The adopted branch must keep the live branch's settings: public (no basic auth), production stage, no notifications, performance mode or previews."
   }
 
   # A RELEASE job builds whatever the branch points to when it starts, so the
   # branch names the one commit the deploy applied, and amplify.yml refuses
-  # to build any other (.github/scripts/test_release_guard.py). The branch
-  # carries nothing else, so no branch value can override the app's VITE_*.
+  # to build any other (.github/scripts/test_release_guard.py). Besides it the
+  # branch carries exactly the site build environment.
   assert {
-    condition     = aws_amplify_branch.site.environment_variables == tomap({ PHISHAI_RELEASE_COMMIT = "0123456789abcdef0123456789abcdef01234567" })
-    error_message = "The site branch must carry exactly the released commit (PHISHAI_RELEASE_COMMIT), which the build checks."
+    condition     = aws_amplify_branch.site.environment_variables == tomap(merge(output.site_build_environment, { PHISHAI_RELEASE_COMMIT = "0123456789abcdef0123456789abcdef01234567" }))
+    error_message = "The site branch must carry exactly the site build environment and the released commit (PHISHAI_RELEASE_COMMIT), which the build checks."
+  }
+
+  # The public site is indexable; only previews say noindex.
+  assert {
+    condition     = aws_amplify_branch.site.environment_variables["PHISHAI_ROBOTS_TAG"] == "all"
+    error_message = "The production site must not be marked noindex."
   }
 }
 
@@ -911,14 +937,28 @@ run "rejects_a_release_that_is_not_a_full_commit_id" {
   expect_failures = [var.release_commit]
 }
 
-run "rejects_wildcard_amplify_branch" {
+run "rejects_an_environment_that_is_not_defined" {
   command = plan
 
   variables {
-    amplify_branch_name = "*"
+    environment = "staging"
   }
 
-  expect_failures = [var.amplify_branch_name]
+  expect_failures = [var.environment]
+}
+
+# Basic auth defaults to on, so an environment is public only when its
+# tfvars says so; without a password the plan fails rather than publishing
+# an open preview.
+run "basic_auth_defaults_to_on_and_needs_a_password" {
+  command = plan
+
+  variables {
+    environment             = "prod"
+    site_basic_auth_enabled = null
+  }
+
+  expect_failures = [var.site_basic_auth_password]
 }
 
 run "outputs_name_every_resource_the_apply_role_is_pinned_to" {

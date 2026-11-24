@@ -58,11 +58,11 @@ own; splitting into several functions later is a packaging change.
 | Auth | Cognito Lite tier, email and password. The SPA sends the access token; every signed in route requires its scope `aws.cognito.signin.user.admin` | 10,000 monthly users free. Passkeys need the Essentials tier and can be added later. API Gateway cannot tell an access token from an ID token and both carry the app client id; only access tokens have a scope claim, so requiring the scope rejects ID tokens, as AWS recommends. |
 | Voice | Polly generative voice, synchronous `SynthesizeSpeech`, cached in S3 | The old asynchronous task returned a URL before the file existed. Transcripts are capped below Polly's 3,000 billed character limit. |
 | SageMaker, Stable Diffusion | Removed | Never implemented, and a SageMaker endpoint bills while idle. |
-| Hosting | Amplify Hosting (existing app and domain), adopted by Terraform for its build settings; `amplify.yml` and `customHttp.yml` at the repository root in the monorepo format. Amplify does not build on push: the deploy builds the applied commit after the apply, and the build fails unless it is that commit (`PHISHAI_RELEASE_COMMIT` on the branch) | Already serving phishai.co. Building after the apply means the site never goes live before the API, the function and the build values it depends on. A `RELEASE` job builds the branch's latest commit, not a chosen one, so the commit check keeps a newer, unapplied or unapproved commit from being published. |
+| Hosting | Amplify Hosting (existing app and domain): one app, one branch per environment (`main` for prod, `dev` for dev). Each environment sets its build values on its own branch; only prod adopts the app's settings (rewrite rule). `amplify.yml` and `customHttp.yml` at the repository root in the monorepo format, the headers rendered per branch at build time. Amplify does not build on push: the deploy builds the applied commit after the apply, and the build fails unless it is that commit (`PHISHAI_RELEASE_COMMIT` on the branch) | Already serving phishai.co. Branch level values reach only that branch, so dev can never change what `main` builds. Building after the apply means the site never goes live before the API, the function and the build values it depends on. A `RELEASE` job builds the branch's latest commit, not a chosen one, so the commit check keeps a newer, unapplied or unapproved commit from being published. |
 | Web app | React 19, TypeScript 6, Vite 8 | typescript-eslint supports TypeScript up to 6.0 and openapi-typescript does not work with TypeScript 7, so the project stays on 6.0 until both do. |
 | IaC | Terraform, AWS provider 6, S3 backend with `use_lockfile` | DynamoDB state locking is deprecated. |
-| CI/CD | GitHub Actions with OIDC into AWS. CI runs each component's own commands and a gitleaks secret scan of the full history on every pull request and push (allowlist in `.gitleaks.toml`); the deploy builds the Lambda package with `backend/scripts/build_lambda.sh` only, applies, then starts the site build | No long lived AWS keys in GitHub. The account is shared, so the deploy roles have no AWS managed read policy: they read through the exact actions Terraform needs on the stack's own resources, and a deny on data plane reads backs that up (infra/README.md, Deploy roles). |
-| Deploy permissions | The owner runs the first apply of the stack with their own credentials. The apply role is then pinned by id to the stack's user pool, guardrail (and its guardrail profile), HTTP API, API domain and certificate (bootstrap variable `stack_resources`, from the stack output `apply_role_scope`) | Those resources have random ids, and ownership cannot rest on tags: a role that may create tagged resources may also tag someone else's. So the apply role can change exactly these and can never create or delete them. |
+| CI/CD | GitHub Actions with OIDC into AWS. CI runs each component's own commands and a gitleaks secret scan of the full history on every pull request and push (allowlist in `.gitleaks.toml`); one deploy workflow serves every environment: it picks the environment from the pushed branch, builds the Lambda package with `backend/scripts/build_lambda.sh` only, applies, then starts the site build | No long lived AWS keys in GitHub. The account is shared, so the deploy roles have no AWS managed read policy: they read through the exact actions Terraform needs on their environment's own resources, and a deny on data plane reads backs that up (infra/README.md, Deploy roles). One workflow keeps the reviewed plan check and the release guard written once. |
+| Deploy permissions | Each environment has its own plan and apply role, trusting only `deploy.yml` as committed on that environment's branch (and, for apply, its GitHub environment), and granted only that environment's exact resource names. Bootstrap provisions only the environments it lists (dev until prod's cutover, so prod has no role before it), creates the account wide CloudWatch Logs resource policy for API access logs itself (no deploy role may put a log resource policy), and bounds each function role to the configured model only. No workflow that can request an OIDC token may call a reusable workflow (CI check), because the roles trust `workflow_ref` and GitHub documents `job_workflow_ref` only for reusable workflow jobs. The owner runs the first apply of each environment with their own credentials; its apply role is then pinned by id to that environment's user pool, guardrail (and its guardrail profile), HTTP API, API domain and certificate (bootstrap variable `stack_resources`, from the stack output `apply_role_scope`) | Those resources have random ids, and ownership cannot rest on tags: a role that may create tagged resources may also tag someone else's. So the apply role can change exactly these and can never create or delete them. Exact names, not patterns, because the account still holds legacy `phishai-dev-*` resources. |
 
 ## Cost controls
 
@@ -483,5 +483,37 @@ customHttp.yml     site response headers (monorepo format)
 
 ## Branches and environments
 
-`main` is production and auto deploys the site. Work lands in `dev` through
-reviewed pull requests; `dev` is promoted to `main`.
+Two environments come from the same Terraform (`infra/`), each with its own
+state, resources, user pool, guardrail, alarms and deploy roles, defined in
+`infra/environments.json`:
+
+| | dev | prod |
+|---|---|---|
+| Branch | `dev`, deployed on every merge | `main`, deployed after approval in the `production` environment |
+| Site | `https://dev.<app id>.amplifyapp.com` (and `dev.phishai.co` once associated), basic auth, `noindex` | `phishai.co`, `www.phishai.co` |
+| API | `api-dev.phishai.co` | `api.phishai.co` |
+| Limits | lower quotas, throttles and concurrency (`infra/environments/dev.tfvars`) | the defaults above |
+| Worst case spend a month at list prices | about 14 to 17 US dollars (15 model calls and 3 syntheses a day: half the prod model figure, three fifths of the speech one) | about 25 to 31 US dollars (Cost controls) |
+
+The two add up: with both environments live the worst case is about 40 to
+48 US dollars a month, against the one account wide 10 dollar budget alert.
+The alert is a notice, not a cap; the global quotas of each environment are
+the caps, and lowering dev's in `infra/environments/dev.tfvars` lowers its
+share.
+
+Work lands in `dev` through pull requests (branch protection requires one
+and the `ci-ok` check on `dev` and `main`; no approval, since one owner
+merges) and is live on the dev site within minutes of the merge; `dev` is promoted to `main`. dev can be
+deployed before prod has ever been applied and never changes what the
+production site depends on: it has its own branch of the one hosting app,
+sets its values on that branch only, and its deploy roles cannot touch the
+app's settings, `main` or any `phishai-prod-*` resource. Account and app
+level things exist once: the state bucket, the GitHub OIDC provider and the
+monthly budget are in `infra/bootstrap` (owner only), and the hosting app's
+app level settings belong to prod, whose first apply is the production
+cutover. Idle cost of dev is near zero: every component scales to zero;
+the only standing items are its four CloudWatch alarms (free within the
+account's ten free alarms, 0.10 US dollars each a month beyond them) and
+point in time recovery on an almost empty table. The full
+ownership table and the first deploy are in
+[infra/README.md](../infra/README.md#environments).
