@@ -170,7 +170,10 @@ def test_plans_vary_the_company_story_and_identities(
     plans = [
         make_plan(scenario_type, 3, verdict, TARGETS, Random(s), today=TODAY) for s in range(40)
     ]
-    assert len({p.organization.id for p in plans}) >= 20
+    # Most of the companies that play the channel come up in 40 plans (voice plays only
+    # the companies confirmed to phone customers or take calls: phishai.domain.pretexts).
+    companies = len(channel_organizations(scenario_type))
+    assert len({p.organization.id for p in plans}) >= min(20, companies * 3 // 4)
     assert len({p.pretext.id for p in plans}) >= 4
     assert len({p.identities.caller_id for p in plans}) >= 30
     assert len({p.identities.sender_local_part for p in plans}) >= 8

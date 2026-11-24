@@ -504,12 +504,12 @@ PRETEXTS: tuple[Pretext, ...] = (
         _C.EMAIL,
         _F.ORDER_PROBLEM,
         _A.SIGN_IN,
-        "a retailer's orders team",
+        "the company's orders team",
         (
-            "a message that an order cannot ship because of a payment problem, with a "
+            "a message that an order is on hold because of a payment problem, with a "
             "button to sign in and fix the payment details"
         ),
-        {_S.RETAIL},
+        {_S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS},
         (2, 3),
         {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
         link=True,
@@ -2432,7 +2432,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "a recorded recruiter call about well-paid remote work that moves to messaging and "
             "later asks the learner to deposit crypto to unlock earnings"
         ),
-        {_S.SOCIAL},
+        set(_S),
         (2, 3),
         {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST},
         link=False,
@@ -2557,6 +2557,26 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="FTC guidance on recognizing phishing (payment problem lure)",
         sources=("V6",),
+    ),
+    _phish(
+        "voice-autopay-failed-card-readout",
+        _C.VOICE,
+        _F.PAYMENT_METHOD,
+        _A.SHARE_PERSONAL_INFO,
+        "the company's billing team",
+        (
+            "a caller says the learner's automatic payment failed and service will stop today "
+            "unless they read out a new card number, expiry date and security code"
+        ),
+        {_S.TELECOM, _S.BANK, _S.RETAIL},
+        (1, 3),
+        {_I.PERSONAL_INFORMATION_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis=(
+            "FTC data spotlight, impersonation scams (business impersonators who say an account "
+            "has a problem); FTC phishing guidance (requests to confirm card details)"
+        ),
+        sources=("V4", "V6"),
     ),
     _phish(
         "voice-payroll-direct-deposit-code",
@@ -2734,6 +2754,32 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Microsoft Security blog May 2024 (Quick Assist)",
         sources=("V35",),
+    ),
+    _legit(
+        "voice-scheduled-support-call-device",
+        _C.VOICE,
+        _F.TECH_SUPPORT,
+        _A.NOTHING,
+        "the company's support team",
+        (
+            "the company's support calls at the time the learner booked on its support site about "
+            "a device problem, walks them through the settings and asks them to install nothing "
+            "and share no password"
+        ),
+        {_S.ONLINE_ACCOUNT},
+        (2, 4),
+        (
+            "the learner booked the call on the company's own support site",
+            "asks them to install nothing",
+            "asks for no password or one-time code",
+        ),
+        link=False,
+        basis=(
+            "Microsoft Security blog May 2024 on Quick Assist (contrast: the scam is support the "
+            "learner never asked for)"
+        ),
+        sources=("V35",),
+        needs=(_K.SUPPORT_CALLBACK, _K.DEVICE_MAKER),
     ),
     _phish(
         "voice-techsupport-popup-callback",
@@ -3157,6 +3203,56 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("V16", "V15"),
         needs=(_K.PHONE_SUPPORT,),
+    ),
+    _legit(
+        "voice-learner-calls-bank-wrong-payee",
+        _C.VOICE,
+        _F.MONEY_APP_TRANSFER,
+        _A.NOTHING,
+        "the bank's payments line",
+        (
+            "a call the learner placed to the number on the back of their card about a "
+            "person-to-person payment sent to the wrong person, where the agent explains how to "
+            "ask for it back and moves no money"
+        ),
+        {_S.BANK},
+        (2, 4),
+        (
+            "the learner placed the call to the number on their card",
+            "asks for no transfer, PIN, password or one-time code",
+        ),
+        link=False,
+        basis=(
+            "Capital One scam education (call the number on the back of the card); Wells Fargo "
+            "bank imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V16", "V15"),
+        needs=(_K.PHONE_SUPPORT, _K.P2P_PAYMENTS),
+    ),
+    _legit(
+        "voice-learner-calls-card-number-redeem-points",
+        _C.VOICE,
+        _F.PRIZE_OR_REWARD,
+        _A.NOTHING,
+        "the bank's rewards line",
+        (
+            "a call the learner placed to the number on the back of their card to turn reward "
+            "points into a statement credit, where the agent does it and asks for no fee, PIN or "
+            "one-time code"
+        ),
+        {_S.BANK},
+        (1, 2),
+        (
+            "the learner placed the call to the number on their card",
+            "asks for no fee, PIN or one-time code",
+        ),
+        link=False,
+        basis=(
+            "Capital One scam education (call the number on the back of the card); Wells Fargo "
+            "bank imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V16", "V15"),
+        needs=(_K.PHONE_SUPPORT, _K.REWARDS_POINTS),
     ),
     _legit(
         "voice-bank-callback-you-requested",
@@ -3752,6 +3848,31 @@ PRETEXTS: tuple[Pretext, ...] = (
         sources=("P21",),
         needs=(_K.CRYPTO,),
     ),
+    _legit(
+        "web-crypto-purchase-own-account",
+        _C.WEB,
+        _F.CRYPTO_OR_INVESTMENT,
+        _A.NOTHING,
+        "the crypto page of the learner's account",
+        (
+            "the crypto page of the learner's own account, opened from their bookmark, shows a "
+            "purchase they just made and asks for nothing"
+        ),
+        {_S.PAYMENT},
+        (1, 2),
+        (
+            "the learner opened it from their own bookmark",
+            "the page is on the company's own domain",
+            "asks for no recovery phrase, wallet connection or code",
+        ),
+        link=True,
+        basis=(
+            "Interisle Phishing Landscape 2025 (contrast: fake exchange pages on free-hosting "
+            "subdomains)"
+        ),
+        sources=("P21",),
+        needs=(_K.CRYPTO,),
+    ),
     _phish(
         "web-support-lock-call-now",
         _C.WEB,
@@ -3762,7 +3883,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "a full-screen warning claiming a device is infected that shows a support "
             "number and urges the learner to call at once"
         ),
-        {_S.SECURITY_SOFTWARE, _S.TELECOM},
+        {_S.SECURITY_SOFTWARE, _S.TELECOM, _S.ONLINE_ACCOUNT},
         (1, 3),
         {_I.CALLBACK_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
         link=True,

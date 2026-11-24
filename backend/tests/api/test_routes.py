@@ -17,6 +17,7 @@ from mypy_boto3_dynamodb import DynamoDBClient
 
 from phishai.adapters.dynamodb import GLOBAL_PK, QUOTA_CONFLICT_RETRIES, TTL_ATTRIBUTE
 from phishai.api.problems import ProblemCode, problem
+from phishai.domain import generation
 from phishai.domain.analysis import (
     CHECKS_FAILED_ACTIONS,
     CHECKS_FAILED_NOTE,
@@ -48,6 +49,7 @@ from tests.bedrock_stubs import converse_response, text_response
 from tests.conftest import TABLE
 from tests.contract.openapi import operations, validate_problem
 from tests.contract.test_contract import LAMBDA_STATUSES
+from tests.plans import pretext
 
 THIRD_USER = "6f1c2d3e-4b5a-4c7d-8e9f-111111111111"
 VOICE_OUTPUT = {
@@ -329,9 +331,15 @@ def _missed_line(api: Api) -> str:
     return str(prompt.split("the learner often misses: ")[1].split(".")[0])
 
 
-def test_generate_targets_the_learners_weakest_indicator(api: Api) -> None:
-    # A new learner's email targets are the first two asks; of those the planned email
-    # (the harness takes the first entry of the window) shows credential_request only.
+def test_generate_targets_the_learners_weakest_indicator(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The plan's story is pinned to one named entry, so growing the library does not move
+    # it: a bank sign-in alert, whose signs are credential_request, impersonation and
+    # urgency. A new learner's email targets are the first two asks; of those it shows
+    # credential_request only.
+    pinned = pretext("email-bank-alert-signin-link")
+    monkeypatch.setattr(generation, "choose_pretext", lambda *_, **__: pinned)
     _generate(api, EMAIL_OUTPUT, "email", user=THIRD_USER)
     assert _missed_line(api) == "credential_request"
     # This learner misses an email that flags impersonation, which no new learner targets:
