@@ -1,7 +1,9 @@
 """DynamoDB single table repository. Key layout is documented in docs/architecture.md.
 
-The function's role may only GetItem, PutItem and UpdateItem on the table; the two
-transactions below are authorized through those per item actions.
+The function's role may only GetItem, PutItem and UpdateItem on the table; the
+transactions below are authorized through those per item actions. Nothing here queries
+or scans: the pool and the served sets are kept in pages whose keys are computed from a
+count, so every read is a GetItem.
 """
 
 import secrets
@@ -18,8 +20,16 @@ from phishai.domain.errors import ServiceBusyError
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario
 from phishai.domain.profile import LearnerProfile
+from phishai.domain.progression.items import ItemUse, PoolItem
+from phishai.domain.progression.learner import ClosedRecord, LearnerState
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
-from phishai.ports import AttemptAlreadyRecordedError, ProfileVersionConflictError, StoredScenario
+from phishai.ports import (
+    AttemptAlreadyRecordedError,
+    LearnerWrite,
+    ProfileVersionConflictError,
+    ServedSets,
+    StoredScenario,
+)
 
 if TYPE_CHECKING:
     from mypy_boto3_dynamodb import DynamoDBClient
@@ -38,6 +48,14 @@ GLOBAL_PK = "GLOBAL"
 # quota write is retried a few times before the request is refused (closed) as busy.
 QUOTA_CONFLICT_RETRIES = 4
 QUOTA_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
+
+# Pages. A pool index page holds POOL_PAGE descriptors (a few hundred bytes each at most,
+# well inside the 400 KB item limit; tests/adapters pins the worst case) and a served page
+# the ids and templates of SERVED_PAGE served items. Page n of either is keyed by n, so a
+# reader computes every key from the count it holds.
+POOL_PAGE = 500
+SERVED_PAGE = 2000
+POOL_WRITE_RETRIES = 4
 
 _serializer = TypeSerializer()
 _deserializer = TypeDeserializer()
@@ -62,6 +80,30 @@ def quota_sort_key(kind: QuotaKind, day: str) -> str:
 
 def audio_claim_sort_key(scenario_id: str) -> str:
     return f"AUDIOCLAIM#{scenario_id}"
+
+
+def pool_pk(use: ItemUse) -> str:
+    return f"POOL#{use.value}"
+
+
+def served_sort_key(page: int) -> str:
+    return f"SERVED#{page}"
+
+
+def round_sort_key(round_id: str) -> str:
+    return f"ROUND#{round_id}"
+
+
+PROGRESSION_SK = "PROGRESSION"
+POOL_INDEX_SK = "INDEX"
+
+
+def pool_page_sort_key(page: int) -> str:
+    return f"INDEX#{page}"
+
+
+def pool_item_sort_key(item_id: str) -> str:
+    return f"ITEM#{item_id}"
 
 
 def _key(pk: str, sk: str) -> Item:
@@ -307,4 +349,182 @@ class DynamoRepository:
                     continue
                 raise
             return None
+        raise ServiceBusyError
+
+    # Progression
+
+    def _get(self, pk: str, sk: str) -> dict[str, Any] | None:
+        response = self._client.get_item(
+            TableName=self._table, Key=_key(pk, sk), ConsistentRead=True
+        )
+        item = response.get("Item")
+        return _deserialize(item) if item else None
+
+    def get_learner(self, user_id: str) -> LearnerState:
+        values = self._get(_user(user_id), PROGRESSION_SK)
+        if values is None:
+            return LearnerState()
+        # Stored as JSON text: the skill ratings are floats, which DynamoDB numbers reject.
+        return LearnerState.model_validate_json(values["state"])
+
+    def get_served(self, user_id: str, served_count: int) -> ServedSets:
+        ids: set[str] = set()
+        templates: set[str] = set()
+        pages = -(-served_count // SERVED_PAGE)
+        for page in range(pages):
+            values = self._get(_user(user_id), served_sort_key(page)) or {}
+            ids |= values.get("ids", set())
+            templates |= values.get("templates", set())
+        return ServedSets(ids=frozenset(ids), templates=frozenset(templates))
+
+    def save_learner(self, user_id: str, write: LearnerWrite) -> None:
+        state_item = _key(_user(user_id), PROGRESSION_SK) | _serialize(
+            {"version": write.state.version, "state": write.state.model_dump_json()}
+        )
+        state_put: TransactWriteItemTypeDef = (
+            {
+                "Put": {
+                    "TableName": self._table,
+                    "Item": state_item,
+                    "ConditionExpression": "attribute_not_exists(pk)",
+                }
+            }
+            if write.expected_version == 0
+            else {
+                "Put": {
+                    "TableName": self._table,
+                    "Item": state_item,
+                    "ConditionExpression": "version = :expected",
+                    "ExpressionAttributeValues": {":expected": {"N": str(write.expected_version)}},
+                }
+            }
+        )
+        items: list[TransactWriteItemTypeDef] = [state_put]
+        pages: dict[int, list[PoolItem]] = {}
+        for offset, served in enumerate(write.served):
+            pages.setdefault((write.served_from + offset) // SERVED_PAGE, []).append(served)
+        for page, served_items in pages.items():
+            items.append(
+                {
+                    "Update": {
+                        "TableName": self._table,
+                        "Key": _key(_user(user_id), served_sort_key(page)),
+                        # ADD to a string set is idempotent, so a served id is kept once.
+                        "UpdateExpression": "ADD ids :ids, templates :templates",
+                        "ExpressionAttributeValues": {
+                            ":ids": {"SS": sorted({i.id for i in served_items})},
+                            ":templates": {"SS": sorted({i.template_id for i in served_items})},
+                        },
+                    }
+                }
+            )
+        if write.closed is not None:
+            if write.closed_expires_at is None:
+                raise ValueError("a closed round is stored with its expiry")
+            record = _key(_user(user_id), round_sort_key(write.closed.round.id)) | _serialize(
+                {
+                    "record": write.closed.model_dump_json(),
+                    TTL_ATTRIBUTE: int(write.closed_expires_at.timestamp()),
+                }
+            )
+            items.append(
+                {
+                    "Put": {
+                        "TableName": self._table,
+                        "Item": record,
+                        "ConditionExpression": "attribute_not_exists(pk)",
+                    }
+                }
+            )
+        try:
+            self._client.transact_write_items(TransactItems=items)
+        except ClientError as error:
+            reasons = _cancellation_reasons(error)
+            if reasons is None:
+                raise
+            if _CONDITION_FAILED in reasons or _CONTENTION.intersection(reasons):
+                raise ProfileVersionConflictError from error
+            raise
+
+    def get_closed_round(self, user_id: str, round_id: str) -> ClosedRecord | None:
+        values = self._get(_user(user_id), round_sort_key(round_id))
+        return ClosedRecord.model_validate_json(values["record"]) if values else None
+
+    # The shared pool
+
+    def get_pool(self, use: ItemUse) -> list[PoolItem]:
+        meta = self._get(pool_pk(use), POOL_INDEX_SK)
+        count = int(meta["count"]) if meta else 0
+        items: list[PoolItem] = []
+        for page in range(-(-count // POOL_PAGE)):
+            values = self._get(pool_pk(use), pool_page_sort_key(page)) or {}
+            items += [PoolItem.model_validate(d) for d in values.get("items", [])]
+        return items
+
+    def get_pool_scenario(self, use: ItemUse, item_id: str) -> Scenario | None:
+        values = self._get(pool_pk(use), pool_item_sort_key(item_id))
+        return Scenario.model_validate(values["scenario"]) if values else None
+
+    def add_pool_item(self, use: ItemUse, scenario: Scenario, item: PoolItem) -> None:
+        """Put the scenario, bump the index count from the value read, and append the
+        descriptor to the page that count selects, in one transaction. A concurrent add
+        fails the count condition; it is re-read and retried with jittered backoff."""
+        if item.id != scenario.id or item.use is not use:
+            raise ValueError("a pool descriptor describes its own scenario and pool")
+        stored = _key(pool_pk(use), pool_item_sort_key(item.id)) | _serialize(
+            {"scenario": _json(scenario), "item": item.model_dump(mode="json")}
+        )
+        for attempt in range(POOL_WRITE_RETRIES):
+            if attempt:
+                self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
+            meta = self._get(pool_pk(use), POOL_INDEX_SK)
+            count = int(meta["count"]) if meta else 0
+            count_condition = "attribute_not_exists(#count)" if count == 0 else "#count = :expected"
+            values: Item = {":next": {"N": str(count + 1)}}
+            if count:
+                values[":expected"] = {"N": str(count)}
+            items: list[TransactWriteItemTypeDef] = [
+                {
+                    "Put": {
+                        "TableName": self._table,
+                        "Item": stored,
+                        "ConditionExpression": "attribute_not_exists(pk)",
+                    }
+                },
+                {
+                    "Update": {
+                        "TableName": self._table,
+                        "Key": _key(pool_pk(use), POOL_INDEX_SK),
+                        "UpdateExpression": "SET #count = :next",
+                        "ConditionExpression": count_condition,
+                        "ExpressionAttributeNames": {"#count": "count"},
+                        "ExpressionAttributeValues": values,
+                    }
+                },
+                {
+                    "Update": {
+                        "TableName": self._table,
+                        "Key": _key(pool_pk(use), pool_page_sort_key(count // POOL_PAGE)),
+                        "UpdateExpression": "SET #items = list_append("
+                        "if_not_exists(#items, :empty), :new)",
+                        "ExpressionAttributeNames": {"#items": "items"},
+                        "ExpressionAttributeValues": {
+                            ":empty": {"L": []},
+                            ":new": {"L": [_serializer.serialize(item.model_dump(mode="json"))]},
+                        },
+                    }
+                },
+            ]
+            try:
+                self._client.transact_write_items(TransactItems=items)
+            except ClientError as error:
+                reasons = _cancellation_reasons(error)
+                if reasons is None or len(reasons) != len(items):
+                    raise
+                if reasons[0] == _CONDITION_FAILED:
+                    raise  # the scenario id is already in the pool: a defect, never a retry
+                if reasons[1] == _CONDITION_FAILED or _CONTENTION.intersection(reasons):
+                    continue
+                raise
+            return
         raise ServiceBusyError

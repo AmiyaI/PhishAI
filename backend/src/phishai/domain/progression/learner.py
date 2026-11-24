@@ -172,7 +172,7 @@ class AchievementView(DomainModel):
     earned: bool
 
     @classmethod
-    def of(cls, achievement: ach.Achievement, *, earned: bool) -> "AchievementView":
+    def of(cls, achievement: ach.Achievement, *, earned: bool) -> AchievementView:
         return cls(
             id=achievement.id,
             name=achievement.name,
@@ -483,8 +483,10 @@ def weakest_categories(state: LearnerState) -> tuple[IndicatorCategory, ...]:
 
     def rank(category: IndicatorCategory) -> tuple[float, int, int]:
         tally = state.by_category.get(category, CategoryTally())
-        return -(tally.seen - tally.caught + 1) / (tally.seen + 2), tally.seen, order.index(
-            category
+        return (
+            -(tally.seen - tally.caught + 1) / (tally.seen + 2),
+            tally.seen,
+            order.index(category),
         )
 
     return tuple(sorted(order, key=rank))

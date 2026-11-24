@@ -6,7 +6,7 @@ import pytest
 
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
-from phishai.domain.progression.items import ItemUse, PoolItem
+from phishai.domain.progression.items import ItemUse, PoolItem, tier_for_difficulty
 from phishai.domain.progression.pool import (
     MAX_PLAN_DRAWS,
     TIER_DIFFICULTIES,
@@ -21,7 +21,6 @@ from phishai.domain.progression.pool import (
     pool_item,
     template_id,
 )
-from phishai.domain.progression.items import tier_for_difficulty
 from phishai.domain.progression.rounds import compose_round
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, T0, item
 
@@ -96,7 +95,9 @@ def test_fill_target_picks_the_class_furthest_short_and_its_emptiest_channel() -
     ]
     tiers = {EMAIL: 1, ScenarioType.VOICE: 3, ScenarioType.WEB: 2}
     for seed in range(20):
-        target = fill_target(pool, seen_ids=set(), seen_templates=set(), tiers=tiers, rng=Random(seed))
+        target = fill_target(
+            pool, seen_ids=set(), seen_templates=set(), tiers=tiers, rng=Random(seed)
+        )
         assert target == FillTarget(verdict=LEGITIMATE, channel=ScenarioType.VOICE, tier=3)
 
 

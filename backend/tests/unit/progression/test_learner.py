@@ -1,6 +1,6 @@
 """The stored learner aggregate: every event applied once, XP never lost or paid twice."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from random import Random
 
 import pytest
@@ -30,7 +30,7 @@ def _items(prefix: str = "a", legitimate: int = 4, size: int = 8) -> list[PoolIt
 
 
 def _started(
-    state: ln.LearnerState | None = None, prefix: str = "a", at=T0, **kwargs: int
+    state: ln.LearnerState | None = None, prefix: str = "a", at: datetime = T0, **kwargs: int
 ) -> ln.LearnerState:
     state = state or ln.LearnerState()
     served = ln.serve(_items(prefix, **kwargs), set(), set())
@@ -102,7 +102,8 @@ def test_answering_twice_records_and_pays_once() -> None:
     again, second = ln.answer(
         state, round_id="round-a", item_id=target.id, verdict=other(target.answer), now=T0
     )
-    assert first.new and not second.new
+    assert first.new
+    assert not second.new
     assert second.recorded == first.recorded
     assert again == state
     assert state.total_xp == 10
@@ -148,7 +149,9 @@ def test_starting_a_round_closes_the_open_one_first() -> None:
     state = _started()
     assert state.open_round is not None
     target = state.open_round.round.items[0].item
-    state, _ = ln.answer(state, round_id="round-a", item_id=target.id, verdict=target.answer, now=T0)
+    state, _ = ln.answer(
+        state, round_id="round-a", item_id=target.id, verdict=target.answer, now=T0
+    )
     served = ln.serve(_items("b"), set(), set())
     state, closed = ln.start(state, served, round_id="round-b", now=T0 + timedelta(minutes=1))
     assert closed is not None
@@ -212,7 +215,8 @@ def test_a_wrong_review_pays_nothing_and_stays_pending() -> None:
     entry = ln.pending_reviews(state)[0]
     target = next(s for s in _items() if s.id == entry.item_id)
     state, outcome = ln.review(state, target, other(target.answer), T0 + timedelta(hours=1))
-    assert not outcome.correct and outcome.xp == 0
+    assert not outcome.correct
+    assert outcome.xp == 0
     assert entry.item_id in {r.item_id for r in ln.pending_reviews(state)}
     with pytest.raises(ln.ReviewItemNotFoundError):
         ln.review(state, item("nope"), PHISHING, T0)
@@ -251,7 +255,8 @@ def test_the_streak_follows_the_learners_local_date() -> None:
     after_midnight = evening + timedelta(minutes=20)
     state = _play(_started(state, "b", at=after_midnight))
     state, second = ln.close_open_round(state, after_midnight + timedelta(minutes=5))
-    assert first is not None and second is not None
+    assert first is not None
+    assert second is not None
     assert first.summary.streak.days == 1
     assert second.summary.streak.change is StreakChange.EXTENDED
     assert second.summary.streak.days == 2
@@ -322,8 +327,8 @@ def test_property_xp_never_decreases_and_equals_what_was_paid() -> None:
             elif event < 0.9 and ln.pending_reviews(state):
                 entry = rng.choice(ln.pending_reviews(state))
                 target = item(entry.item_id, answer=rng.choice(list(Verdict)))
-                state, outcome = ln.review(state, target, rng.choice(list(Verdict)), now)
-                paid += outcome.xp
+                state, reviewed = ln.review(state, target, rng.choice(list(Verdict)), now)
+                paid += reviewed.xp
             elif event < 0.95:
                 state, award = ln.record_analysis(state, now)
                 paid += award.xp
