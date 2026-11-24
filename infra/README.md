@@ -1,22 +1,117 @@
 # PhishAI infrastructure
 
 Terraform for PhishAI: the HTTP API, its Lambda function and the AWS resources
-behind it, plus the build settings of the existing Amplify Hosting app that
-serves the site (adopted in place, never recreated; see [Hosting](#hosting)).
+behind it, for each environment (`dev` and `prod`, from the same code), plus
+each environment's branch of the existing Amplify Hosting app that serves the
+site (the app is adopted in place, never recreated; see [Hosting](#hosting)).
 Decisions and their reasons are in
 [`docs/architecture.md`](../docs/architecture.md); the API routes are generated
 from [`api/openapi.yaml`](../api/openapi.yaml).
 
 | Path | What it is |
 |---|---|
-| `infra/` | The stack: DynamoDB, S3 audio cache, Cognito, Bedrock guardrail, Lambda, HTTP API on `api.<domain>`, budget and alarms, and the Amplify Hosting app's build settings. |
-| `infra/bootstrap/` | Run once per account by the owner: the state bucket, the GitHub OIDC provider, the deploy roles and the function permissions boundary. |
-| `infra/backend/prod.s3.tfbackend` | Backend settings for the stack (the bucket is passed at init). |
+| `infra/` | The stack, applied once per environment: DynamoDB, S3 audio cache, Cognito, Bedrock guardrail, Lambda, HTTP API on `<apiHost>.<domain>`, alarms, the environment's site branch, and (prod only) the hosting app's app level settings. |
+| `infra/environments.json` | The environments and what identifies each: git branch, GitHub environment, Amplify branch, API host, site hosts, robots tag, and whether it owns the hosting app. |
+| `infra/environments/<env>.tfvars` | Each environment's tunable, non-secret values (quotas, throttles, basic auth on or off). Committed. |
+| `infra/backend/<env>.s3.tfbackend` | Each environment's state key in the shared state bucket (the bucket is passed at init). |
+| `infra/modules/names/` | Every resource name and ARN of an environment, computed once and used by both the stack and bootstrap. |
+| `infra/hosting/render-custom-http.sh` | Renders `customHttp.yml` for the branch Amplify is building. |
+| `infra/bootstrap/` | Run by the owner: the state bucket, the GitHub OIDC provider and the account budget (once), and for each environment its deploy roles and function permissions boundary. |
+| `infra/runbooks/dev-first-deploy.yml` | The first deploy of dev as a machine readable checklist (the same steps as [First deploy of dev](#first-deploy-of-dev)). |
 | `infra/tests/`, `infra/bootstrap/tests/` | `terraform test` suites against a mocked provider. No AWS access needed. |
 
 Versions: Terraform `~> 1.17`, AWS provider `~> 6.73` (exact version in the
 committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
 `linux_amd64`).
+
+## Environments
+
+| | dev | prod |
+|---|---|---|
+| Git branch, deployed on every push | `dev` | `main` |
+| GitHub environment of the apply | `development` (no reviewers, `dev` only) | `production` (required reviewers, `main` only) |
+| State | `phishai/dev/terraform.tfstate` | `phishai/prod/terraform.tfstate` |
+| Resource names | `phishai-dev-*` (exact, `modules/names`) | `phishai-prod-*` |
+| API | `https://api-dev.<domain>`, its own certificate and records | `https://api.<domain>` |
+| Site | `https://dev.<app id>.amplifyapp.com` (canonical), `https://dev.<domain>` once [associated](#the-dev-subdomain) | `https://<domain>`, `https://www.<domain>` |
+| Amplify branch | `dev`, created by dev's first apply | `main`, adopted |
+| Site access | Amplify branch basic auth, `noindex` | public, indexable |
+| Paid call quotas per day (learner / all) | model 10 / 15, audio 2 / 3 | model 20 / 30, audio 3 / 5 |
+| Reserved concurrency, route throttles | 40; burst 5, 2 per second | 80; burst 10, 5 per second |
+| Log retention | 14 days | 30 days |
+| User pool, guardrail, alarms, topic | its own, same settings | its own |
+
+Every plan names its environment: `-var-file=environments/<env>.tfvars`
+(which sets `environment`) and `-backend-config=backend/<env>.s3.tfbackend`.
+`environment` has no default, so a plan without the file fails.
+`tests/environments.tftest.hcl` checks that the two environments share no
+resource name, API host, site branch or state key, that dev references none
+of prod's resources and changes no app level setting, and that the test
+values equal `environments/dev.tfvars`.
+
+### Who owns what
+
+One AWS account and one Amplify app serve both environments. Everything that
+exists once per account or per app has exactly one owner:
+
+| Thing | Level | Owner | Changed by |
+|---|---|---|---|
+| State bucket | account | `infra/bootstrap` | owner; each environment's roles read and write only their own prefix |
+| GitHub OIDC provider | account | `infra/bootstrap` (one, trusted by every role) | owner |
+| Monthly budget (`phishai-monthly`) | account | `infra/bootstrap` (one, account wide) | owner; no deploy role can read or change it |
+| Bedrock model invocation logging | account setting, not managed | checked by every plan and apply job of every environment; must stay off | owner |
+| Route 53 zone `<domain>` | existing, looked up | nobody (data source in each root) | each apply role only its own API host's records |
+| Deploy roles, read and deny policies, function boundary | per environment | `infra/bootstrap` (`for_each` over `environments.json`) | owner |
+| Amplify app: name, repository, rewrite rule, app wide basic auth, automatic branch creation, app variables (none) | app | the prod stack (`aws_amplify_app.site`, `manageHostingApp`) | prod's apply role, behind the production approval |
+| Amplify app's saved build spec (console) | app | not managed | the legacy `main` uses it until cutover; any commit with `amplify.yml` overrides it |
+| Branch `main`: build environment, released commit, build on push | branch | the prod stack | prod's apply role |
+| Branch `dev`: build environment, released commit, basic auth, build on push | branch | the dev stack | created by the owner's first dev apply; then dev's apply role |
+| Domain association `<domain>` (apex and `www` to `main`) | app | no root | owner, by hand ([The dev subdomain](#the-dev-subdomain)) |
+| Response headers | per build | `customHttp.yml`, rendered per branch | code review |
+| SNS alert topic and its email subscription | per environment | each stack | each apply role |
+
+Why this split keeps the blast radius smallest:
+
+- **Bootstrap** holds what no GitHub workflow may ever change: the roles
+  themselves, the state, the identity provider and the budget. It is applied
+  only with the owner's credentials, so a merged change cannot weaken them.
+- **The hosting app's app level settings** apply to every branch, and they
+  are what the production site depends on. They belong to prod, because they
+  must change exactly when production changes: the first prod apply (the
+  cutover) replaces the legacy rewrite rule in the same approved deploy that
+  builds `main`'s new site. dev's roles have no permission on the app at all,
+  only on the `dev` branch, so nothing a merge to `dev` does can reach `main`.
+  A third root for the app would add a third state and credentials and split
+  the cutover into two applies that must be coordinated.
+  (`frontend/scripts/spa-rewrite.test.ts` reads the rule from
+  `infra/hosting.tf`.)
+- **Everything per environment** (build environment, basic auth, released
+  commit) is set on the environment's branch, never on the app, so an
+  environment's apply changes only its own branch.
+
+### Access to dev
+
+The dev site is a public URL, so its branch has Amplify basic auth
+(`site_basic_auth_enabled`, default `true`; `environments/prod.tfvars` sets
+`false`). The user name is `site_basic_auth_username` (`preview`); the
+password comes from `TF_VAR_site_basic_auth_password` (the deploy reads the
+`SITE_BASIC_AUTH_PASSWORD_DEV` repository secret; at least 16 characters, a
+plan with basic auth on and no password fails) and is never committed. It is
+kept in dev's state, which only the owner and dev's deploy roles can read. A
+phone asks for it once. The branch also builds with
+`PHISHAI_ROBOTS_TAG=noindex, nofollow`, served as `X-Robots-Tag`, and with
+`VITE_ENVIRONMENT=dev`, which the site can use to show a preview badge (the
+badge itself is a frontend task).
+
+The API is not behind basic auth: the site calls it from the browser. It is
+protected exactly as prod's is, with dev's own resources: every signed in
+route needs an access token of dev's user pool (the JWT authorizer with the
+`aws.cognito.signin.user.admin` scope, so ID tokens are refused); the public
+demo routes never call a model; every route has its own throttle (burst 5, 2
+per second); paid calls are capped by dev's global daily quotas (15 model
+calls, 3 syntheses), which are the ceiling on dev's spend; the function has
+40 reserved slots; the guardrail and the four alarms are the same. CORS
+allows only dev's site origins and `http://localhost:5173`.
 
 ## How it fits together
 
@@ -42,12 +137,13 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
   guardrail profile (`guardrail_profile_id`, default `us.guardrail.v1:0`), so
   prompts may be evaluated in any of `guardrail_profile_destination_regions`
   (us-east-1, us-east-2, us-west-2); the guardrail stays in the stack's Region.
-- **Alarms.** Email (SNS) on function errors, function throttles, API 5xx and
-  failed model calls. The backend writes one `upstream model failure` record
-  per failed Converse call (502 or 500, including a retired or inaccessible
-  model); a log metric filter counts them in the `<project>/<environment>`
-  namespace (`function-contract.json`, `logMetrics`) and the alarm fires on the
-  first one.
+- **Alarms.** Email (SNS, one topic per environment) on function errors,
+  function throttles, API 5xx and failed model calls. The backend writes one
+  `upstream model failure` record per failed Converse call (502 or 500,
+  including a retired or inaccessible model); a log metric filter counts them
+  in the `<project>/<environment>` namespace (`function-contract.json`,
+  `logMetrics`) and the alarm fires on the first one. The topic accepts
+  exactly its environment's four alarms, by ARN.
 - **Rate and spend limits.** Each route has its own throttling bucket (demo
   and signed-in limits are separate variables), the function has reserved
   concurrency above twice the global paid call quotas (two UTC days overlap
@@ -55,54 +151,64 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
   per-learner and a global counter: `model` (scenario generation and message
   analysis; `USER_DAILY_QUOTA`, `GLOBAL_DAILY_QUOTA`) and `audio` (speech
   synthesis that actually runs; `USER_DAILY_AUDIO_QUOTA`,
-  `GLOBAL_DAILY_AUDIO_QUOTA`). A monthly AWS Budget emails at 50, 80 and 100
-  percent actual and 100 percent forecast.
+  `GLOBAL_DAILY_AUDIO_QUOTA`). The account's monthly AWS Budget (bootstrap)
+  emails at 50, 80 and 100 percent actual and 100 percent forecast.
 - **Least privilege.** The function role may touch only this table, the
   `audio/` prefix of this bucket (plus listing this one bucket, so a cache
   miss is a 404), this guardrail and its guardrail profile, the configured global
   inference profile and the foundation model ARNs it routes to (the
   three-statement shape from the
   [Bedrock docs](https://docs.aws.amazon.com/bedrock/latest/userguide/global-cross-region-inference.html)),
-  and Polly. It also carries a permissions boundary created by bootstrap.
+  and Polly. It also carries its environment's permissions boundary, created
+  by bootstrap.
 - **Deploy roles.** GitHub Actions assumes a role through OIDC; there are no
-  stored AWS keys. Both roles trust only `.github/workflows/deploy.yml` as
-  committed on `main` of this repository, matched by name and numeric id (the
-  repository's OIDC subject claim template carries the id and the workflow,
-  see [Bootstrap](#bootstrap-once-by-the-owner)). The workflow is matched on
-  the `workflow_ref` claim, which GitHub defines for every job as
+  stored AWS keys. Each environment has its own plan and apply role. All of
+  them trust only `.github/workflows/deploy.yml` of this repository, matched
+  by name and numeric id (the repository's OIDC subject claim template carries
+  the id and the workflow, see [Bootstrap](#bootstrap-once-by-the-owner)), as
+  committed on **that environment's branch**: prod's roles trust
+  `deploy.yml@refs/heads/main`, dev's `deploy.yml@refs/heads/dev`, so a
+  workflow edited on `dev` can never assume a prod role. The workflow is
+  matched on the `workflow_ref` claim, which GitHub defines for every job as
   ["The ref path to the workflow"](https://docs.github.com/en/actions/reference/security/oidc);
   `job_workflow_ref` is documented only for jobs that call a reusable
-  workflow, which `deploy.yml` does not. The plan role is read-only.
-  The apply role additionally requires the `production` environment, can
-  write only resources named for this stack or, for the user pool,
-  guardrail (and its guardrail profile), HTTP API, its domain and its
-  certificate (which have random ids), exactly the ids bootstrap is given; it never relies on tags for
-  ownership, because Cognito, Bedrock and ACM authorize tag-on-create through
-  their tagging action, so a role allowed to create tagged resources could
-  also tag another application's. It can only create roles that carry the
-  boundary, can change only the `api.<domain>` records in the hosted zone,
-  can update and tag (never create or delete) the one hosting app and its
-  site branch, and can start and follow that branch's builds. Creating or
-  deleting the pool, guardrail, API, domain or certificate is an owner
-  action. **Reads.** The account is shared with other projects, the plan
+  workflow, which `deploy.yml` does not (one workflow serves both
+  environments, see [Deploy](#deploy)). The plan roles are read-only and
+  trust the branch ref. The apply roles additionally require their GitHub
+  environment (`production` for prod, `development` for dev). Each apply
+  role can write only resources with its environment's exact names
+  (`infra/modules/names`; never a `<project>-<environment>-*` pattern, which
+  for dev would also cover the legacy `phishai-dev-*` resources) or, for the
+  user pool, guardrail (and its guardrail profile), HTTP API, its domain and
+  its certificate (which have random ids), exactly the ids bootstrap is
+  given for that environment; it never relies on tags for ownership,
+  because Cognito, Bedrock and ACM authorize tag-on-create through their
+  tagging action, so a role allowed to create tagged resources could also
+  tag another application's. It can only create roles that carry its
+  environment's boundary, can change only its own API host's records in the
+  hosted zone, can update and tag (never create or delete) its own site
+  branch, and can start and follow that branch's builds. Only prod's apply
+  role may update the hosting app itself. Creating or deleting the pool,
+  guardrail, API, domain, certificate or a site branch is an owner action.
+  **Reads.** The account is shared with other projects, the plan
   role runs with no approval gate, and a data source plus an output would
-  print whatever a role can read into the public deploy log, so neither role
+  print whatever a role can read into the public deploy log, so no role
   has an AWS managed read policy (`ReadOnlyAccess` would read every service,
-  including data plane reads such as `bedrock:Retrieve`). Both read through
+  including data plane reads such as `bedrock:Retrieve`). Each reads through
   one customer managed policy, `github-<project>-<environment>-read-stack`
-  (`local.read_stack_statements` in `bootstrap/iam.tf`; managed because IAM
+  (`local.read_stack_policies` in `bootstrap/iam.tf`; managed because IAM
   caps a role's inline policies at 10,240 characters in total, a test checks
   both limits): the exact actions the AWS provider (v6.73) calls to
-  refresh each resource type and data source in `infra/*.tf`, each on this
-  stack's own resources (table, audio bucket configuration but no objects,
-  function, function role and boundary, log groups, alarms, topic, budget,
-  hosted zone, hosting app and branch, and by id the user pool, guardrail,
-  HTTP API, domain and certificate). Four reads have no resource-level
-  permissions and are allowed on `*`; none returns data:
+  refresh each resource type and data source in `infra/*.tf`, each on its
+  environment's own resources (table, audio bucket configuration but no
+  objects, function, function role and boundary, log groups, alarms, topic,
+  hosted zone, its site branch and, for prod, the hosting app, and by id the
+  user pool, guardrail, HTTP API, domain and certificate). Four reads have no
+  resource-level permissions and are allowed on `*`; none returns data:
   `bedrock:GetModelInvocationLoggingConfiguration`, `iam:ListPolicies`
   (policy names), `logs:DescribeLogGroups` (log group names and settings)
   and `route53:ListHostedZones` (zone names). The only data the roles can
-  read is this environment's state objects and the stack's own function
+  read is their environment's state objects and its own function
   (Terraform refreshes it with `GetFunction`, which returns its code
   location). A second policy, `deny-data-reads`, denies data plane reads
   everywhere else (S3 objects, DynamoDB items and streams, Secrets Manager,
@@ -114,14 +220,16 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
   (`aws_iam_role_policy_attachments_exclusive`,
   `aws_iam_role_policies_exclusive`). A resource type added to the stack
   needs its reads added to that policy, or the plan fails with
-  AccessDenied. Before `stack_resources` is set the roles cannot read the
-  pinned resources either, so a deploy fails closed until bootstrap is
-  re-applied. Residual: the apply role holds `logs:PutResourcePolicy`, which
-  HTTP API access logging requires and which IAM cannot scope to a resource
-  or a condition, so it is account-wide.
+  AccessDenied. Before an environment's `stack_resources` entry is set its
+  roles cannot read the pinned resources either, so its deploy fails closed
+  until bootstrap is re-applied. `tests/bootstrap.tftest.hcl` checks that no
+  role names another environment's resources or the legacy ones. Residual:
+  the apply roles hold `logs:PutResourcePolicy`, which HTTP API access
+  logging requires and which IAM cannot scope to a resource or a condition,
+  so it is account-wide.
 - **Invocation logging guard.** Pasted analyzer content must never be logged,
-  so the deploy refuses to run while Bedrock model invocation logging is
-  configured in the region.
+  so every plan and apply job refuses to run while Bedrock model invocation
+  logging is configured in the region.
 - **Reviewed plan.** The plan job publishes the list of resources it would
   change and how (no attribute values). The apply job plans again and stops
   without applying if its list differs, so changes that appeared after the
@@ -193,94 +301,83 @@ Permissions:
 
 ## Variables
 
-Only `alert_email` is required. Never commit it: pass it with
-`TF_VAR_alert_email` (the deploy reads the `ALERT_EMAIL` secret). `*.tfvars`
-files are git-ignored for the same reason.
+`environment` comes from `environments/<env>.tfvars`. The other required
+values are never committed: `alert_email` (`TF_VAR_alert_email`; the deploy
+reads the `ALERT_EMAIL` secret), `amplify_app_id` (the `AMPLIFY_APP_ID`
+repository variable), `release_commit` (the deploy passes `github.sha`) and,
+for an environment with basic auth, `site_basic_auth_password`. Other
+`*.tfvars` files are git-ignored for the same reason. The defaults are
+prod's values; `environments/dev.tfvars` lowers them for dev.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `alert_email` | none (required) | Budget and alarm emails. Confirm the SNS subscription email after the first apply. |
-| `project`, `environment` | `phishai`, `prod` | Resource names are `<project>-<environment>...`. Must match bootstrap. |
+| `environment` | none (required) | A key of `environments.json` (`dev`, `prod`). Selects the names, API host, site branch and hosting role. |
+| `alert_email` | none (required) | The environment's alarm emails. Confirm the SNS subscription email after the first apply. |
+| `project` | `phishai` | Resource names are `<project>-<environment>...`. Must match bootstrap. |
 | `region` | `us-east-1` | |
-| `domain_name` | `phishai.co` | Existing public hosted zone; the API is served at `api.<domain_name>`. |
-| `site_origins` | `https://phishai.co`, `https://www.phishai.co`, `http://localhost:5173` | CORS on the API and the audio bucket. Exact origins only. |
+| `domain_name` | `phishai.co` | Existing public hosted zone; the API is served at `<apiHost>.<domain_name>`. |
+| `site_origins` | `null` | CORS on the API and the audio bucket. `null` means the environment's site origins (`environments.json`) and `http://localhost:5173`. Exact origins only. |
 | `model_id` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | Must be a `global.` inference profile. Claude Haiku 4.5: this account cannot invoke the Claude 5 family, and Haiku 4.5 supports Converse structured output (`outputConfig.textFormat` JSON schema). |
 | `guardrail_profile_id` | `us.guardrail.v1:0` | Cross-Region guardrail profile of the Standard tier guardrail; must be one available in `region` ([list](https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-cross-region-support.html)). |
 | `guardrail_profile_destination_regions` | `us-east-1`, `us-east-2`, `us-west-2` | That profile's destination Regions for `region`, as AWS lists them; must include `region`. |
 | `polly_voice_id`, `polly_engine` | `Ruth`, `generative` | |
-| `user_daily_quota` | `20` | `model` calls per learner per day. |
-| `global_daily_quota` | `30` | `model` calls across all learners per day; the ceiling on Bedrock spend. At least `user_daily_quota`. |
-| `user_daily_audio_quota` | `3` | `audio` syntheses per learner per day (a cached clip is free). |
-| `global_daily_audio_quota` | `5` | `audio` syntheses across all learners per day; the ceiling on Polly spend. At least `user_daily_audio_quota`. |
-| `lambda_reserved_concurrency` | `80` | Shared by every route. Must exceed twice `global_daily_quota` plus `global_daily_audio_quota` (calls started before UTC midnight overlap the next day's), so slow paid calls can never hold every slot. Reserving costs nothing; the account needs this plus 100 unreserved (400 in total by default). |
-| `api_throttling_burst_limit`, `api_throttling_rate_limit` | `10`, `5` | Each signed-in route, and the stage default. |
-| `demo_throttling_burst_limit`, `demo_throttling_rate_limit` | `10`, `5` | Each public demo route. |
-| `monthly_budget_usd` | `10` | Account-wide monthly cost budget (an alert, not a cap). The global quotas' worst case at list prices is above it; see docs/architecture.md, Cost controls. |
-| `log_level`, `log_retention_days` | `INFO`, `30` | |
+| `user_daily_quota` | `20` (dev `10`) | `model` calls per learner per day. |
+| `global_daily_quota` | `30` (dev `15`) | `model` calls across all learners per day; the ceiling on Bedrock spend. At least `user_daily_quota`. |
+| `user_daily_audio_quota` | `3` (dev `2`) | `audio` syntheses per learner per day (a cached clip is free). |
+| `global_daily_audio_quota` | `5` (dev `3`) | `audio` syntheses across all learners per day; the ceiling on Polly spend. At least `user_daily_audio_quota`. |
+| `lambda_reserved_concurrency` | `80` (dev `40`) | Shared by every route. Must exceed twice `global_daily_quota` plus `global_daily_audio_quota` (calls started before UTC midnight overlap the next day's), so slow paid calls can never hold every slot. Reserving costs nothing; the account needs both environments' reservations plus 100 unreserved (the account limit is 400). |
+| `api_throttling_burst_limit`, `api_throttling_rate_limit` | `10`, `5` (dev `5`, `2`) | Each signed-in route, and the stage default. |
+| `demo_throttling_burst_limit`, `demo_throttling_rate_limit` | `10`, `5` (dev `5`, `2`) | Each public demo route. |
+| `log_level`, `log_retention_days` | `INFO`, `30` (dev `14`) | |
 | `lambda_zip_path`, `openapi_spec_path` | `../backend/dist/lambda.zip`, `../api/openapi.yaml` | Relative to `infra/`. |
-| `amplify_app_id` | none (required) | Existing hosting app to adopt; account specific, so the deploy passes the `AMPLIFY_APP_ID` repository variable. `null` plans a new app instead, which the production apply role cannot create. |
-| `amplify_app_name`, `amplify_app_repository` | `PhishAI`, `https://github.com/AmiyaI/PhishAI` | Must equal the live app's values, so adopting it changes nothing else. |
+| `amplify_app_id` | none (required) | The existing hosting app; account specific, so the deploy passes the `AMPLIFY_APP_ID` repository variable. |
+| `amplify_app_name`, `amplify_app_repository` | `PhishAI`, `https://github.com/AmiyaI/PhishAI` | Must equal the live app's values, so prod's adoption of the app changes nothing else. |
 | `frontend_app_root` | `frontend` | Monorepo app root; must equal `appRoot` in `amplify.yml`. |
-| `amplify_branch_name` | `main` | Site branch of the hosting app; the deploy builds it after each apply. Must equal bootstrap's `amplify_branch_name` and the deploy branch. |
-| `release_commit` | none (required) | Full commit id this apply releases; the deploy passes `github.sha`, a local apply `$(git rev-parse HEAD)`. Written to the site branch as `PHISHAI_RELEASE_COMMIT`; the site build (`amplify.yml`) fails for any other commit. |
+| `release_commit` | none (required) | Full commit id this apply releases; the deploy passes `github.sha`, a local apply `$(git rev-parse HEAD)`. Written to the environment's branch as `PHISHAI_RELEASE_COMMIT`; the site build (`amplify.yml`) fails for any other commit. |
+| `site_basic_auth_enabled` | `true` (prod `false`) | Amplify branch basic auth on the environment's site. |
+| `site_basic_auth_username` | `preview` | |
+| `site_basic_auth_password` | `null` | Sensitive. Required, 16 characters or more, while basic auth is on. |
+| `import_existing_hosting` | `true` | Adopt the live app (prod) and an existing branch with import blocks. Only the tests set `false` (a mocked provider cannot import). |
 
 Bootstrap takes `github_repository` (`owner/name`), `github_repository_id`
-(its numeric id) and `amplify_app_id` (the only app the apply role may
-update), all required, and optionally `stack_resources` (the main stack's
-`apply_role_scope` output; `null` until the owner's first apply),
-`amplify_branch_name` (`main`, the site branch the apply role may update and
-build), `github_deploy_branch` (`main`), `github_deploy_workflow`
-(`.github/workflows/deploy.yml`), `github_environment` (`production`),
-`project`, `environment`, `region` and `domain_name`.
+(its numeric id), `amplify_app_id` and `alert_email` (the budget's), all
+required, and optionally `stack_resources` (a map from environment name to
+that environment's `apply_role_scope` output; an environment without an
+entry has not been applied yet), `monthly_budget_usd` (`10`),
+`github_deploy_workflow` (`.github/workflows/deploy.yml`), `project`,
+`region` and `domain_name`. Each environment's branches and GitHub
+environment come from `environments.json`.
 
 ## Bootstrap (once, by the owner)
 
 Run with administrator credentials for the account. Bootstrap's own state
-starts local because the bucket it stores state in does not exist yet.
+starts local because the bucket it stores state in does not exist yet. These
+are steps 4 to 9 of [First deploy of dev](#first-deploy-of-dev), which has
+them as commands; in short:
 
-```sh
-cd infra/bootstrap
-REPO=<owner>/<name>
-APP_ID=$(aws amplify list-apps --query "apps[?repository=='https://github.com/$REPO'].appId" --output text)
-export TF_VAR_github_repository=$REPO
-export TF_VAR_github_repository_id=$(gh api "repos/$REPO" --jq .id)
-export TF_VAR_amplify_app_id=$APP_ID
+1. `terraform apply` in `infra/bootstrap` with a local backend
+   (`backend_override.tf`, git-ignored), then `terraform init -migrate-state`
+   into the bucket it created (`backend/bootstrap.s3.tfbackend`).
+2. Set the repository's OIDC subject claim template from the output
+   `github_oidc_subject_claim_keys`. This changes the `sub` claim of every
+   workflow in the repository; only `deploy.yml` uses OIDC.
+3. **Variables:** everything in the output `github_repository_variables`:
+   `TF_STATE_BUCKET`, `AMPLIFY_APP_ID`, and per environment
+   `AWS_PLAN_ROLE_ARN_<ENV>` and `AWS_APPLY_ROLE_ARN_<ENV>`.
+4. **Secrets:** `ALERT_EMAIL`, and `SITE_BASIC_AUTH_PASSWORD_DEV` (dev's
+   preview password).
+5. **Environments:** `development` with *Deployment branches* `dev` only;
+   `production` with `main` only and required reviewers (before prod's first
+   apply). The trust policies already require `deploy.yml` on the
+   environment's branch; these rules are a second, independent layer.
+6. **Branch protection** on `dev` and `main`: require the `ci-ok` check.
 
-# 1. First apply with a local backend (backend_override.tf is git-ignored).
-printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf
-terraform init
-terraform apply
-STATE_BUCKET=$(terraform output -raw state_bucket)
-
-# 2. Move bootstrap's state into the bucket it just created.
-rm backend_override.tf
-terraform init -migrate-state \
-  -backend-config=backend/bootstrap.s3.tfbackend \
-  -backend-config="bucket=$STATE_BUCKET"
-rm -f terraform.tfstate terraform.tfstate.backup
-
-# 3. Values for GitHub.
-terraform output
-
-# 4. Make the OIDC subject carry what the trust policies check. This changes
-#    the sub claim of every workflow in the repository; only deploy.yml uses
-#    OIDC.
-terraform output -json github_oidc_subject_claim_keys \
-  | jq '{use_default: false, include_claim_keys: .}' \
-  | gh api -X PUT "repos/$REPO/actions/oidc/customization/sub" --input -
-```
-
-Then in the GitHub repository settings:
-
-1. **Variables:** `TF_STATE_BUCKET` (= `state_bucket`), `AWS_PLAN_ROLE_ARN`
-   (= `plan_role_arn`), `AWS_APPLY_ROLE_ARN` (= `apply_role_arn`),
-   `AMPLIFY_APP_ID` (= `$APP_ID`).
-2. **Secret:** `ALERT_EMAIL`.
-3. **Environment `production`:** set *Deployment branches* to `main` only
-   and add required reviewers if applies should wait for approval. The trust
-   policy already requires `deploy.yml` on `main`; this rule is a second,
-   independent layer.
-4. **Branch protection** on `dev` and `main`: require the `ci-ok` check.
+After each environment's first apply, bootstrap is re-applied with that
+environment's `apply_role_scope` added to `stack_resources` (step
+`bootstrap-pin-dev`). Keep every applied environment's entry: the local,
+git-ignored `infra/bootstrap/stack-resources.auto.tfvars.json` holds them,
+and each can be read again with `terraform output -json apply_role_scope`
+in that environment's state.
 
 In the AWS account, make sure the Anthropic model is enabled for Bedrock in
 the region and that model invocation logging is **off**:
@@ -290,93 +387,315 @@ aws bedrock get-model-invocation-logging-configuration --region us-east-1
 # Must print {} (no loggingConfig). The deploy fails otherwise.
 ```
 
-## First deploy (once, by the owner)
+## First deploy of dev
 
-The apply role cannot create the user pool, guardrail, HTTP API, its domain
-or its certificate (see Deploy roles), so the first apply of the stack runs
-with owner credentials, then bootstrap is re-applied to pin the apply role
-to what it created:
+dev can be deployed and used before prod has ever been applied, and its
+deploy changes nothing the production site (branch `main`, `<domain>` and
+`www`) depends on: dev creates only `phishai-dev-*` resources, the
+`api-dev.<domain>` records and the `dev` branch, and never touches the app's
+settings or `main` (`tests/environments.tftest.hcl`). The steps below are the
+same, in the same order, as the machine readable checklist
+[`runbooks/dev-first-deploy.yml`](runbooks/dev-first-deploy.yml)
+(`.github/scripts/test_environments.py` keeps the two equal). Run them in one
+shell from the repository root of a checkout of `origin/dev`, with
+administrator credentials and a `gh` login that administers the repository.
+
+1. `prerequisites` Tools, credentials and the commit to deploy. Expect: An administrator ARN, one app id in APP_ID, HEAD at origin/dev.
+
+```sh
+terraform version | head -1        # Terraform v1.17.x
+aws sts get-caller-identity --query Arn --output text
+gh auth status
+jq --version && uv --version
+git fetch origin && git checkout --detach origin/dev
+export REPO=AmiyaI/PhishAI
+export APP_ID=$(aws amplify list-apps --query "apps[?repository=='https://github.com/$REPO'].appId" --output text)
+export DEV_URL="https://dev.$APP_ID.amplifyapp.com"
+read -rsp 'Alert email: ' TF_VAR_alert_email && export TF_VAR_alert_email && echo
+```
+
+2. `baseline-prod` Record the production site before anything changes. Expect: main has enableAutoBuild true and no environment variables, the app has the /<*> 404-200 rule, phishai.co answers 200 with no Content-Security-Policy or X-Robots-Tag.
+
+```sh
+mkdir -p ~/phishai-baseline
+aws amplify get-app --app-id "$APP_ID" --query 'app.{rules:customRules,env:environmentVariables,buildSpec:buildSpec,basicAuth:enableBasicAuth,headers:customHeaders,autoBranch:enableAutoBranchCreation}' > ~/phishai-baseline/app.json
+aws amplify get-branch --app-id "$APP_ID" --branch-name main --query 'branch.{env:environmentVariables,autoBuild:enableAutoBuild,basicAuth:enableBasicAuth,stage:stage,activeJob:activeJobId}' > ~/phishai-baseline/main.json
+aws amplify get-domain-association --app-id "$APP_ID" --domain-name phishai.co --query 'domainAssociation.{status:domainStatus,sub:subDomains[].subDomainSetting}' > ~/phishai-baseline/domain.json
+aws amplify list-jobs --app-id "$APP_ID" --branch-name main --max-items 1 --query 'jobSummaries[0].jobId' --output text > ~/phishai-baseline/main-last-job.txt
+for host in phishai.co www.phishai.co; do curl -sSI "https://$host/" | grep -iE '^(HTTP|content-security-policy|x-robots-tag|strict-transport-security)' > ~/phishai-baseline/$host.headers; done
+cat ~/phishai-baseline/*
+```
+
+3. `bedrock-logging-off` Bedrock model invocation logging is off. Expect: {} (no loggingConfig). The deploy refuses to run otherwise.
+
+```sh
+aws bedrock get-model-invocation-logging-configuration --region us-east-1
+```
+
+4. `bootstrap-apply` Bootstrap (state bucket, OIDC provider, budget, dev and prod deploy roles). Expect: Creates the state bucket, the OIDC provider, the budget phishai-monthly and for dev and prod a plan role, an apply role, a read policy and a function boundary. No stack_resources yet.
+
+```sh
+cd infra/bootstrap
+export TF_VAR_github_repository=$REPO
+export TF_VAR_github_repository_id=$(gh api "repos/$REPO" --jq .id)
+export TF_VAR_amplify_app_id=$APP_ID
+printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf
+terraform init
+terraform apply
+export STATE_BUCKET=$(terraform output -raw state_bucket)
+```
+
+5. `bootstrap-migrate-state` Move bootstrap's state into the bucket. Expect: Terraform reports the state copied to the s3 backend.
+
+```sh
+rm backend_override.tf
+terraform init -migrate-state -backend-config=backend/bootstrap.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"
+rm -f terraform.tfstate terraform.tfstate.backup
+cd ../..
+```
+
+6. `oidc-subject-template` Make the OIDC subject carry what the trust policies check. Expect: {"use_default":false,"include_claim_keys":["repo","repository_id","context","workflow_ref"]}
+
+```sh
+(cd infra/bootstrap && terraform output -json github_oidc_subject_claim_keys) \
+  | jq '{use_default: false, include_claim_keys: .}' \
+  | gh api -X PUT "repos/$REPO/actions/oidc/customization/sub" --input -
+gh api "repos/$REPO/actions/oidc/customization/sub"
+```
+
+7. `github-variables` Repository variables for every environment. Expect: TF_STATE_BUCKET, AMPLIFY_APP_ID, AWS_PLAN_ROLE_ARN_DEV, AWS_APPLY_ROLE_ARN_DEV, AWS_PLAN_ROLE_ARN_PROD and AWS_APPLY_ROLE_ARN_PROD are set.
+
+```sh
+(cd infra/bootstrap && terraform output -json github_repository_variables) \
+  | jq -r 'to_entries[] | "\(.key)\t\(.value)"' \
+  | while IFS=$'\t' read -r name value; do gh variable set "$name" --repo "$REPO" --body "$value"; done
+gh variable list --repo "$REPO"
+```
+
+8. `github-secrets` Repository secrets (alert email, dev preview password). Expect: ALERT_EMAIL and SITE_BASIC_AUTH_PASSWORD_DEV are listed.
+
+```sh
+export TF_VAR_site_basic_auth_password=$(openssl rand -base64 30 | tr -d '/+=\n' | cut -c1-24)
+echo "Store this preview password in your password manager: $TF_VAR_site_basic_auth_password"
+printf '%s' "$TF_VAR_alert_email" | gh secret set ALERT_EMAIL --repo "$REPO"
+printf '%s' "$TF_VAR_site_basic_auth_password" | gh secret set SITE_BASIC_AUTH_PASSWORD_DEV --repo "$REPO"
+gh secret list --repo "$REPO"
+```
+
+9. `github-environment-development` GitHub environment development, deployable from dev only. Expect: dev is the only deployment branch of development. (production, main only with required reviewers, is set up before prod's first apply.)
+
+```sh
+gh api -X PUT "repos/$REPO/environments/development" --input - <<'JSON'
+{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+JSON
+gh api -X POST "repos/$REPO/environments/development/deployment-branch-policies" -f name=dev -f type=branch
+gh api "repos/$REPO/environments/development/deployment-branch-policies" --jq '.branch_policies[].name'
+```
+
+10. `dev-first-apply` First apply of dev with owner credentials. Expect: Only creates (no update, no delete, no import), all named phishai-dev-* or api-dev.<domain>, plus aws_amplify_branch.site for branch dev. The jq check prints true.
 
 ```sh
 (cd backend && ./scripts/build_lambda.sh)
 cd infra
-export TF_VAR_alert_email='you@example.com' TF_VAR_amplify_app_id=$APP_ID TF_VAR_release_commit=$(git rev-parse HEAD)
-terraform init -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"
-terraform apply
-SCOPE=$(terraform output -json apply_role_scope)
-
-cd bootstrap   # same TF_VAR_* exports as in Bootstrap
-terraform apply -var "stack_resources=$SCOPE"
+export TF_VAR_amplify_app_id=$APP_ID TF_VAR_release_commit=$(git rev-parse HEAD)
+terraform init -reconfigure -backend-config=backend/dev.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"
+terraform plan -var-file=environments/dev.tfvars -out=dev.tfplan
+terraform show -json dev.tfplan | jq -r '.resource_changes[] | select(.change.actions != ["no-op"]) | "\(.change.actions | join(",")) \(.address)"'
+# Must print true: no app level change and no branch but dev.
+terraform show -json dev.tfplan | jq '[.resource_changes[] | select(.type == "aws_amplify_app" or (.type == "aws_amplify_branch" and .change.after.branch_name != "dev"))] | length == 0'
+terraform apply dev.tfplan
+export SCOPE=$(terraform output -json apply_role_scope)
+cd ../..
 ```
 
-Until bootstrap is re-applied, a deploy from GitHub fails closed with
-AccessDenied. Replacing any of those five resources later (for example a new
-certificate after a domain change) is again an owner apply followed by a
+11. `confirm-sns` Confirm the dev alarm subscription. Expect: The subscription of phishai-dev-alerts shows as confirmed (aws sns list-subscriptions-by-topic).
+
+```sh
+echo "Open the 'AWS Notification - Subscription Confirmation' email for phishai-dev-alerts and confirm it."
+```
+
+12. `bootstrap-pin-dev` Re-apply bootstrap to pin the dev apply role to what the first apply created. Expect: Adds github-phishai-dev-apply-stack-resources and attaches it to the dev apply role; the dev read policy gains the pinned reads. Nothing of prod changes.
+
+```sh
+cd infra/bootstrap
+# Git-ignored (*.tfvars.json); keep every applied environment's entry.
+jq -n --argjson dev "$SCOPE" '{stack_resources: {dev: $dev}}' > stack-resources.auto.tfvars.json
+terraform apply
+cd ../..
+```
+
+13. `first-dev-build` First build of the dev site, through the deploy workflow. Expect: Select environment picks dev/development, the plan shows only the dev branch's update (PHISHAI_RELEASE_COMMIT) or nothing, the apply passes the reviewed plan check, and the Amplify job of branch dev ends SUCCEED. If the workflow cannot run yet, start the build by hand with aws amplify start-job --app-id "$APP_ID" --branch-name dev --job-type RELEASE.
+
+```sh
+gh workflow run deploy.yml --repo "$REPO" --ref dev
+sleep 10; RUN=$(gh run list --repo "$REPO" --workflow deploy.yml --branch dev --limit 1 --json databaseId --jq '.[0].databaseId')
+gh run watch "$RUN" --repo "$REPO" --exit-status
+```
+
+14. `verify-api` The dev API answers a public demo route, with CORS for the dev site only. Expect: 200; access-control-allow-origin equal to DEV_URL; 0 for the production origin.
+
+```sh
+curl -sS -o /dev/null -w '%{http_code}\n' https://api-dev.phishai.co/v1/demo/scenarios
+curl -sS -o /dev/null -D - -H "Origin: $DEV_URL" https://api-dev.phishai.co/v1/demo/scenarios | grep -i '^access-control-allow-origin'
+curl -sS -o /dev/null -D - -H "Origin: https://phishai.co" https://api-dev.phishai.co/v1/demo/scenarios | grep -ic '^access-control-allow-origin' || true
+```
+
+15. `verify-site` The dev site loads, behind basic auth. Expect: 401 without credentials; 1 with them. On a phone, the browser asks for the user name (preview) and password once.
+
+```sh
+curl -sS -o /dev/null -w '%{http_code}\n' "$DEV_URL/"
+curl -sS -u "preview:$TF_VAR_site_basic_auth_password" "$DEV_URL/" | grep -c '<div id="root"></div>'
+```
+
+16. `verify-audio` A demo call recording is served as audio. Expect: 200 audio/mpeg (not text/html).
+
+```sh
+curl -sS -u "preview:$TF_VAR_site_basic_auth_password" -o /dev/null -w '%{http_code} %{content_type}\n' "$DEV_URL/voiceovers/demo-voice-01.mp3"
+```
+
+17. `verify-headers` Security headers, dev's API in the policy, and noindex. Expect: All eight headers; content-security-policy has connect-src https://api-dev.phishai.co https://cognito-idp.us-east-1.amazonaws.com; x-robots-tag is noindex, nofollow. If connect-src names api.phishai.co instead, Amplify read customHttp.yml before the build (infra/README.md, Hosting, assumption A3).
+
+```sh
+curl -sS -u "preview:$TF_VAR_site_basic_auth_password" -D - -o /dev/null "$DEV_URL/" \
+  | grep -iE '^(content-security-policy|strict-transport-security|x-content-type-options|x-frame-options|referrer-policy|permissions-policy|cross-origin-opener-policy|x-robots-tag):'
+```
+
+18. `verify-deep-link` A deep link loads the app. Expect: 200 text/html.
+
+```sh
+curl -sS -u "preview:$TF_VAR_site_basic_auth_password" -o /dev/null -w '%{http_code} %{content_type}\n' "$DEV_URL/app/progress"
+```
+
+19. `verify-tokens` The API rejects an ID token and accepts an access token. Expect: id token: 403 (the authorizer's insufficient scope answer; any 200 is a failure). access token: 200.
+
+```sh
+cd infra
+POOL=$(terraform output -raw user_pool_id); CLIENT=$(terraform output -raw user_pool_client_id)
+cd ..
+TEST_USER="dev-check+$(date +%s)@example.com"; TEST_PW="Aa1!$(openssl rand -hex 12)"
+aws cognito-idp admin-create-user --user-pool-id "$POOL" --username "$TEST_USER" --message-action SUPPRESS --user-attributes Name=email,Value="$TEST_USER" Name=email_verified,Value=true >/dev/null
+aws cognito-idp admin-set-user-password --user-pool-id "$POOL" --username "$TEST_USER" --password "$TEST_PW" --permanent
+# SRP sign in, as the site signs in (the client allows SRP only).
+read -r ID_TOKEN ACCESS_TOKEN < <(POOL=$POOL CLIENT=$CLIENT TEST_USER=$TEST_USER TEST_PW=$TEST_PW uv run --no-project --with pycognito==2024.5.1 python -c 'import os; from pycognito import Cognito; u = Cognito(os.environ["POOL"], os.environ["CLIENT"], username=os.environ["TEST_USER"]); u.authenticate(password=os.environ["TEST_PW"]); print(u.id_token, u.access_token)')
+curl -sS -o /dev/null -w 'id token: %{http_code}\n' -H "Authorization: Bearer $ID_TOKEN" https://api-dev.phishai.co/v1/me/progress
+curl -sS -o /dev/null -w 'access token: %{http_code}\n' -H "Authorization: Bearer $ACCESS_TOKEN" https://api-dev.phishai.co/v1/me/progress
+aws cognito-idp admin-delete-user --user-pool-id "$POOL" --username "$TEST_USER"
+```
+
+20. `verify-prod-unchanged` main and phishai.co are exactly as before. Expect: production unchanged. Any difference in app.json, main.json, domain.json, the last main job or phishai.co's headers means the dev deploy touched production; stop and see infra/README.md, Rollback.
+
+```sh
+mkdir -p ~/phishai-after
+aws amplify get-app --app-id "$APP_ID" --query 'app.{rules:customRules,env:environmentVariables,buildSpec:buildSpec,basicAuth:enableBasicAuth,headers:customHeaders,autoBranch:enableAutoBranchCreation}' > ~/phishai-after/app.json
+aws amplify get-branch --app-id "$APP_ID" --branch-name main --query 'branch.{env:environmentVariables,autoBuild:enableAutoBuild,basicAuth:enableBasicAuth,stage:stage,activeJob:activeJobId}' > ~/phishai-after/main.json
+aws amplify get-domain-association --app-id "$APP_ID" --domain-name phishai.co --query 'domainAssociation.{status:domainStatus,sub:subDomains[].subDomainSetting}' > ~/phishai-after/domain.json
+aws amplify list-jobs --app-id "$APP_ID" --branch-name main --max-items 1 --query 'jobSummaries[0].jobId' --output text > ~/phishai-after/main-last-job.txt
+for host in phishai.co www.phishai.co; do curl -sSI "https://$host/" | grep -iE '^(HTTP|content-security-policy|x-robots-tag|strict-transport-security)' > ~/phishai-after/$host.headers; done
+diff -r ~/phishai-baseline ~/phishai-after && echo "production unchanged"
+```
+
+21. `dev-subdomain` Optional, later - serve dev at dev.<domain> as well. Expect: https://dev.phishai.co serves the dev branch behind the same basic auth; verify-prod-unchanged still prints production unchanged.
+
+```sh
+echo "Only after every check above passes. Follow infra/README.md, The dev subdomain (it edits the phishai.co domain association, which production uses)."
+```
+
+What dev's first apply creates: the DynamoDB table `phishai-dev`, the bucket
+`phishai-dev-audio-<account>` and its settings, the user pool `phishai-dev`
+and client `phishai-dev-web`, the guardrail `phishai-dev` and a published
+version, the function `phishai-dev-api`, its role (with the
+`phishai-dev-lambda-boundary`) and log group, the HTTP API `phishai-dev` with
+its routes, authorizer, stage, access log group `/aws/apigateway/phishai-dev-access`,
+the certificate, custom domain, mapping and the two Route 53 records of
+`api-dev.<domain>`, the topic `phishai-dev-alerts` and its email
+subscription, the four `phishai-dev-*` alarms and the metric filter, and the
+Amplify branch `dev`. What it does not touch: the Amplify app (its rewrite
+rule, build spec, variables, basic auth, GitHub connection), the branch
+`main`, the `<domain>` domain association, the apex and `www` records, the
+`api.<domain>` names, anything named `phishai-prod-*`, the account budget,
+and the legacy `phishai-dev-*` resources.
+
+## First deploy of prod (the cutover, later)
+
+prod's first apply adopts the live app and `main` (import blocks), so it is
+the production cutover: it sets `main`'s build environment, turns off its
+build on push and replaces the app's rewrite rule with the single page app
+rule. `main` must already hold the monorepo layout with `amplify.yml` (a
+promotion of `dev`). Then, as for dev, with owner credentials: create the
+`production` GitHub environment (`main` only, required reviewers), build the
+Lambda zip,
+`terraform init -reconfigure -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"`,
+`terraform plan -var-file=environments/prod.tfvars -out=prod.tfplan`
+(check it shows the app and `main` as imports with in place updates and no
+replacement), `terraform apply prod.tfplan`, add its `apply_role_scope` under
+`prod` in `stack-resources.auto.tfvars.json`, re-apply bootstrap, then start
+`main`'s build. Until bootstrap is re-applied, a prod deploy from GitHub fails
+closed with AccessDenied. Replacing any pinned resource later (for example a
+new certificate after a domain change) is again an owner apply followed by a
 bootstrap re-apply.
 
 ## Deploy
 
-Pushing to `main` runs `.github/workflows/deploy.yml`: build the Lambda zip,
-plan with the plan role, then plan and apply with the apply role in the
-`production` environment, then build and publish the site. It can also be
-started by hand (Actions, deploy, Run workflow) on `main`.
+`.github/workflows/deploy.yml` deploys the environment whose git branch was
+pushed: `dev` to dev, `main` to prod. It can also be started by hand (Actions,
+deploy, Run workflow) on either branch; on any other ref it stops at its first
+job. One workflow serves both, so the reviewed plan check, the invocation
+logging guard and the release guard are written once:
 
-Amplify does not build `main` on push (`enable_auto_build` is off on the
-adopted branch, `hosting.tf`). The apply job starts an Amplify build of
-`main` after the apply succeeds and fails unless it publishes, so the site
-never goes live before the API, the function and the `VITE_*` values it is
-built with (a replaced app client id, for example), and every apply that
-changes those values is followed by a rebuild. A `RELEASE` job builds
+1. **Select environment** (`config`) looks the branch up in
+   `environments.json` and outputs the environment, its GitHub environment
+   and its two role ARNs (`AWS_PLAN_ROLE_ARN_<ENV>`,
+   `AWS_APPLY_ROLE_ARN_<ENV>`); a missing variable fails here, never falls
+   back to another environment's role.
+2. **Build** builds `backend/dist/lambda.zip` with
+   `backend/scripts/build_lambda.sh`.
+3. **Plan** assumes the environment's plan role and plans with
+   `backend/<env>.s3.tfbackend` and `environments/<env>.tfvars`.
+4. **Apply** runs in the environment's GitHub environment (`production`
+   waits for approval), assumes its apply role, plans again, refuses to apply
+   unless the change list is the one the plan job showed, applies, then
+   builds and publishes the environment's site branch.
+
+Concurrency is per branch (`deploy-<branch>`), never cancelling: a dev deploy
+never waits for or cancels a prod one, and the newer commit of a branch
+always deploys after the older one.
+
+Amplify does not build a site branch on push (`enable_auto_build` is off on
+both, `hosting.tf`). The apply job starts an Amplify build of the
+environment's branch after the apply succeeds and fails unless it publishes,
+so the site never goes live before the API, the function and the `VITE_*`
+values it is built with (a replaced app client id, for example), and every
+apply that changes those values is followed by a rebuild. A `RELEASE` job
+builds
 ["the latest change from the specified branch"](https://docs.aws.amazon.com/amplify/latest/APIReference/API_StartJob.html),
 not a commit the caller picks, so the apply also writes the commit it
 released to the branch (`PHISHAI_RELEASE_COMMIT`, variable `release_commit`)
 and the first build command in `amplify.yml` fails the build for any other
-commit. If `main` moves on before the build starts, that build fails and
-publishes nothing, and the newer commit's deploy, which the
-`deploy-production` concurrency group always runs next, applies and
-publishes it. A commit whose infrastructure was not applied, or whose
-production approval was refused, is never published.
-Between the apply and the end of the build the previous site talks to the
-new backend, so contract changes stay backward compatible for one release
-(add before remove).
+commit. If the branch moves on before the build starts, that build fails and
+publishes nothing, and the newer commit's deploy, which the branch's
+concurrency group always runs next, applies and publishes it. A commit whose
+infrastructure was not applied, or whose production approval was refused, is
+never published. Between the apply and the end of the build the previous
+site talks to the new backend, so contract changes stay backward compatible
+for one release (add before remove).
 
-To run the same thing locally (owner credentials):
+To run the same thing locally (owner credentials), for environment `ENV`:
 
 ```sh
-# Build backend/dist/lambda.zip exactly as the workflow does.
 (cd backend && ./scripts/build_lambda.sh)
 cd infra
 export TF_VAR_alert_email='you@example.com' TF_VAR_amplify_app_id=<app id> TF_VAR_release_commit=$(git rev-parse HEAD)
-terraform init \
-  -backend-config=backend/prod.s3.tfbackend \
+export TF_VAR_site_basic_auth_password=<dev preview password>   # dev only
+terraform init -reconfigure \
+  -backend-config=backend/$ENV.s3.tfbackend \
   -backend-config="bucket=$STATE_BUCKET"
-terraform plan -out=tfplan
+terraform plan -var-file=environments/$ENV.tfvars -out=tfplan
 terraform apply tfplan
+aws amplify start-job --app-id "$TF_VAR_amplify_app_id" --branch-name "$(terraform output -raw site_branch_name)" --job-type RELEASE
 ```
 
-After the first apply, confirm the SNS subscription email. The apply also
-writes the API and Cognito values into the hosting app's build environment
-(output `site_build_environment`); the deploy workflow builds the site with
-them. After a local apply, start that build yourself:
-`aws amplify start-job --app-id "$TF_VAR_amplify_app_id" --branch-name main --job-type RELEASE`;
-it publishes only if `main` is still at `$TF_VAR_release_commit`.
-
-**Upgrading an existing deployment.** Re-apply `infra/bootstrap` (owner
-credentials, with `stack_resources` from `terraform output -json
-apply_role_scope`, which now includes `guardrail_profile_arn`) before the
-first deploy of this version, and set the repository's OIDC subject claim
-template (Bootstrap, step 4). Bootstrap grants the boundary's
-`ApplyGuardrail` on guardrail profiles, the apply role's metric filter
-actions, its permission on the guardrail profile and on the site branch
-(update, tag, start and follow a build), and the deploy roles' read
-allowlist, which replaces `ReadOnlyAccess` (the re-apply detaches it). Until then
-the deploy fails closed: the roles cannot be assumed, or AccessDenied on the
-pinned resources, the metric filter or the site branch, and a missing cached
-clip would read as 403. The first deploy of this version adopts the `main`
-branch and turns off its build on push; the push that merges it is the last
-one Amplify builds by itself.
-Moving the guardrail to the Standard tier is an update of the existing
-guardrail plus a new published version.
+The build publishes only if the branch is still at `$TF_VAR_release_commit`.
+After an environment's first apply, confirm its SNS subscription email.
 
 After deploying, check that a missing cached clip reads as 404 for the
 function role (the backend fails the request on any other answer): request
@@ -385,57 +704,156 @@ audio for a voice scenario that has not been synthesized yet and confirm a
 
 ## Hosting
 
-The site is served by the existing Amplify Hosting app (`amplify_app_id`;
-`phishai.co` and `www.phishai.co`, branch `main`). `hosting.tf` adopts it with
-an `import` block and manages only the settings below. Before this stack was
-written the live app had no environment variables and exactly one rewrite
-(source `/<*>`, target `/index.html`, type `404-200`, read on 2026-11-23);
-the stack replaces it with the rule below, so adopting it removes nothing
-else. The plan shows the adoption and its changes as an import with in place
-updates.
+The site is served by the existing Amplify Hosting app (`amplify_app_id`):
+`<domain>` and `www.<domain>` from branch `main`, read on 2026-11-23 with
+these app level settings: one rewrite (source `/<*>`, target `/index.html`,
+type `404-200`), no app variables, no custom headers, app basic auth and
+automatic branch creation off, and a saved build spec for the legacy layout
+(`cd frontend`, `npm ci`, `npm run build`, artifacts `frontend/dist`). `main`'s
+tree has no `amplify.yml`, so it builds with that saved spec; `main` still
+builds on push until prod's first apply.
 
-| Setting | Value |
+Each environment sets on **its own branch** (never on the app):
+
+| Branch variable | Value |
 |---|---|
 | `AMPLIFY_MONOREPO_APP_ROOT` | `frontend` (equals `appRoot` in `amplify.yml`) |
-| `VITE_API_URL` | `https://api.<domain_name>` (output `api_url`) |
-| `VITE_SITE_URL` | `https://<domain_name>` (the web build requires it) |
-| `VITE_AUDIO_MEDIA_ORIGINS` | output `audio_media_origins`, space separated (the audio bucket's regional origin) |
-| `VITE_COGNITO_USER_POOL_ID` | output `user_pool_id` |
-| `VITE_COGNITO_CLIENT_ID` | output `user_pool_client_id` |
+| `VITE_API_URL` | `https://<apiHost>.<domain>` (output `api_url`) |
+| `VITE_SITE_URL` | the environment's canonical site origin (output `site_url`) |
+| `VITE_AUDIO_MEDIA_ORIGINS` | output `audio_media_origins`, space separated |
+| `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_CLIENT_ID` | outputs `user_pool_id`, `user_pool_client_id` |
 | `VITE_AWS_REGION` | output `region` |
-| Rewrite | Amplify's documented single page app rule (Redirects for single page web apps) with `avif` and `mp3` added: a `200` rewrite to `/index.html` for every path without a static file extension. A `200` rewrite applies even where a file exists, so every file type the site ships (including the demo's `.mp3` call recordings) is in its exclusions, and a missing file answers 404. `tests/security.tftest.hcl`, `frontend/scripts/spa-rewrite.test.ts` and an end-to-end check of the built site keep the list complete |
-| Basic auth, automatic branch creation | off |
-| Branch `main` (`amplify_branch_name`) | adopted with an `import` block; build on push off, everything else as the live branch has it (stage `PRODUCTION`, framework `Web`, TTL 5, no basic auth, notifications, performance mode or previews; read on 2026-11-23) |
-| Branch environment variable `PHISHAI_RELEASE_COMMIT` | `release_commit`, the one commit the build may publish (the only branch level variable, so none overrides the app's `VITE_*`) |
+| `VITE_ENVIRONMENT` | `dev` or `prod`, for a preview badge |
+| `PHISHAI_ROBOTS_TAG` | `noindex, nofollow` for dev, `all` for prod (`environments.json`, `robotsTag`) |
+| `PHISHAI_RELEASE_COMMIT` | `release_commit`, the one commit the build may publish |
+
+Each branch also has build on push off, stage `DEVELOPMENT` or
+`PRODUCTION`, framework `Web`, TTL 5, and no notifications, performance mode
+or pull request previews (as the live `main`). Basic auth is on for dev and
+off for prod.
+
+prod also owns the app level settings (`aws_amplify_app.site`, adopted with
+an `import` block): the app keeps its name and repository, no app variables,
+app basic auth and automatic branch creation off, and one rewrite,
+Amplify's documented single page app rule (Redirects for single page web
+apps) with `avif` and `mp3` added: a `200` rewrite to `/index.html` for every
+path without a static file extension. A `200` rewrite applies even where a
+file exists, so every file type the site ships (including the demo's `.mp3`
+call recordings) is in its exclusions, and a missing file answers 404.
+`tests/security.tftest.hcl`, `frontend/scripts/spa-rewrite.test.ts` and an
+end-to-end check of the built site keep the list complete. Until prod's first
+apply the live `404-200` rule stays, which serves the new site too: a file
+that exists is served as itself and any other path gets `index.html` with
+200.
 
 The app is never recreated: name and repository are kept, `description` and
 `iam_service_role_arn` stay unset (clearing either is the only change that
 makes the provider replace an Amplify app), `prevent_destroy` fails any plan
-that would destroy it, and the apply role has no `amplify:CreateApp` or
-`amplify:DeleteApp`.
+that would destroy it or a site branch, and no deploy role has
+`amplify:CreateApp`, `DeleteApp`, `CreateBranch` or `DeleteBranch`.
 
 Not managed here, and why:
 
 - **Build spec.** `amplify.yml` at the repository root (monorepo format,
-  `appRoot: frontend`, pnpm, Node 24; it comes with the web app's change)
-  overrides the build settings saved on the app. It must reach `main`
-  together with or before this stack, because the monorepo app root variable
-  needs the monorepo build spec.
-- **Security headers.** `customHttp.yml` (also part of the web app's change)
-  sets them, including the Content-Security-Policy. Its origins come from
-  this stack: `connect-src` needs `api_url` and
-  `https://cognito-idp.<region>.amazonaws.com`; `media-src` admits `'self'`
-  and regional S3 in the stack's Region, and the build pins it to the exact
-  origin in `VITE_AUDIO_MEDIA_ORIGINS` (output `audio_media_origins`).
-- **GitHub connection and the domain association.** They work today and
-  carry credentials or certificates Terraform does not need.
+  `appRoot: frontend`, pnpm, Node 24) overrides the build settings saved on
+  the app for every commit that has it. The saved spec stays for `main`'s
+  legacy layout until cutover.
+- **Security headers.** `customHttp.yml` sets them, including the
+  Content-Security-Policy, with production's values. Amplify reads it from
+  the commit it builds and cannot template it, so the build's second command
+  (`infra/hosting/render-custom-http.sh`) rewrites the three environment
+  specific lines from the branch variables above before anything is built:
+  `connect-src` (`VITE_API_URL` and Cognito in `VITE_AWS_REGION`),
+  `media-src` (S3 in `VITE_AWS_REGION`; the build also pins the exact bucket
+  in a meta policy from `VITE_AUDIO_MEDIA_ORIGINS`) and `X-Robots-Tag`
+  (`PHISHAI_ROBOTS_TAG`). It fails the build on a missing or malformed value
+  and leaves the file unchanged for production's values
+  (`.github/scripts/test_custom_http.py`).
+- **GitHub connection and the domain association.** They work today, carry
+  credentials or certificates Terraform does not need, and the association
+  serves production; importing it into any root would let that root's
+  apply change `<domain>` and `www`.
 
-If the app ever has to be configured by hand (for example while this stack
-cannot be applied), set exactly the values in the table above under Hosting,
-Environment variables (all branches) and Hosting, Rewrites and redirects, turn
-off automatic builds on `main` (App settings, Branch settings), set
-`PHISHAI_RELEASE_COMMIT` on `main` to the commit to publish (Environment
-variables, branch override), then redeploy `main`.
+### What the Amplify docs confirm, and what the first deploy verifies
+
+Read on 2026-11-23:
+[build settings](https://docs.aws.amazon.com/amplify/latest/userguide/build-settings.html),
+[monorepo build settings](https://docs.aws.amazon.com/amplify/latest/userguide/monorepo-configuration.html),
+[environment variables](https://docs.aws.amazon.com/amplify/latest/userguide/environment-variables.html),
+[setting environment variables](https://docs.aws.amazon.com/amplify/latest/userguide/setting-env-vars.html),
+[custom headers](https://docs.aws.amazon.com/amplify/latest/userguide/custom-headers.html),
+[setting custom headers](https://docs.aws.amazon.com/amplify/latest/userguide/setting-custom-headers.html),
+[migrating custom headers](https://docs.aws.amazon.com/amplify/latest/userguide/migrate-custom-headers.html),
+[monorepo custom headers](https://docs.aws.amazon.com/amplify/latest/userguide/monorepo-custom-headers.html),
+[redirect examples](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html),
+[custom domain in Route 53](https://docs.aws.amazon.com/amplify/latest/userguide/to-add-a-custom-domain-managed-by-amazon-route-53.html),
+[managing subdomains](https://docs.aws.amazon.com/amplify/latest/userguide/to-manage-subdomains.html).
+
+Confirmed by the docs:
+
+- "Amplify applies the settings saved in the console to all of your branches
+  unless it finds an `amplify.yml` file in your repository. When an
+  `amplify.yml` file is present, its settings override any build settings
+  saved in the Amplify console." So `dev` (with `amplify.yml`) builds the
+  monorepo and `main` (without) keeps the saved legacy spec.
+- Environment variables apply "across all branches" by default and can be
+  overridden per branch ("Add variable override"), including
+  `AMPLIFY_MONOREPO_APP_ROOT` ("For Branch, by default Amplify applies the
+  environment variable to all branches"). appRoot "must ... have the same
+  value as the `AMPLIFY_MONOREPO_APP_ROOT` environment variable".
+- "Custom headers set in the `customHttp.yml` file and deployed in the app's
+  root directory override custom headers defined in the Custom headers
+  section", and take effect with "a new build from your Git repository that
+  includes the new `customHttp.yml` file". A monorepo keeps it at the root of
+  the repository.
+- Adding a subdomain to an existing domain is an edit of that domain's
+  configuration ("Domain configuration", "Add new").
+
+Not stated by the docs, assumed, and checked at the first deploy (step ids
+from the runbook):
+
+| | Assumption | Verified by |
+|---|---|---|
+| A1 | Amplify decides between `amplify.yml` and the saved spec per build, from the commit being built (the docs say "in your repository"). | `first-dev-build` succeeds with the pnpm monorepo build; `verify-prod-unchanged` shows no new `main` job. |
+| A2 | A branch level `AMPLIFY_MONOREPO_APP_ROOT` is honoured for that branch and is invisible to other branches. | `first-dev-build`; `verify-prod-unchanged` (main's variables stay `{}`). |
+| A3 | Amplify reads `customHttp.yml` after the build's commands, so the rendered file is the one deployed. | `verify-headers`: `connect-src` names `api-dev.<domain>` and `X-Robots-Tag` is `noindex, nofollow`. If it shows production's values instead, the dev site fails closed (its API calls are blocked by the policy) and nothing is opened; the fix is a frontend change (both API origins in `connect-src`, plus a `<meta name="robots">` from `VITE_ENVIRONMENT`), not an app level setting. |
+| A4 | Headers apply to the deployment of the branch that was built, never to other branches (the docs say to "redeploy any branch that you want the new custom headers to be applied to"). | `verify-prod-unchanged`: `<domain>` and `www` still serve no `Content-Security-Policy` and no `X-Robots-Tag`. |
+| A5 | The live `404-200` rule serves an existing file as itself and any missing path as `index.html` with 200 (the examples page shows the rule types but its definition page could not be read). | `verify-audio` (`audio/mpeg`) and `verify-deep-link` (`200 text/html`). |
+| A6 | Every branch is served at `https://<branch>.<app id>.amplifyapp.com` (the app's default domain is `<app id>.amplifyapp.com`, read live). | `verify-site`. |
+| A7 | Creating a branch with build on push off starts no build, and a `RELEASE` job of `dev` builds `dev`'s head. | `first-dev-build`; `aws amplify list-jobs --branch-name dev` shows only the deploy's job. |
+| A8 | Branch basic auth (`base64(user:password)`) protects every path of the branch, including `.mp3` files, while app basic auth stays off. | `verify-site` (401 without credentials) and `verify-audio`. |
+| A9 | Adding the `dev` prefix to the `<domain>` association keeps apex and `www` serving; whether Amplify re-issues its managed certificate for it is not documented. | Optional step `dev-subdomain`, with a backup and a rollback. |
+
+### The dev subdomain
+
+Optional, by hand, only after every check of the first deploy passes. The
+guaranteed address of dev is its Amplify branch URL; this adds
+`https://dev.<domain>` (CORS already allows it). It edits the `<domain>`
+domain association, which production uses, so it is an owner action with a
+backup and a rollback:
+
+```sh
+aws amplify get-domain-association --app-id "$APP_ID" --domain-name phishai.co > ~/phishai-baseline/domain-full.json
+jq '.domainAssociation.subDomains | map(.subDomainSetting)' ~/phishai-baseline/domain-full.json
+# Expect exactly [{"branchName":"main"},{"prefix":"www","branchName":"main"}] (the apex has no prefix).
+# The update replaces the whole list, so it repeats both existing entries unchanged:
+aws amplify update-domain-association --app-id "$APP_ID" --domain-name phishai.co \
+  --sub-domain-settings '[{"prefix":"","branchName":"main"},{"prefix":"www","branchName":"main"},{"prefix":"dev","branchName":"dev"}]'
+aws amplify get-domain-association --app-id "$APP_ID" --domain-name phishai.co --query 'domainAssociation.{status:domainStatus,sub:subDomains[].{s:subDomainSetting,v:verified}}'
+curl -sS -o /dev/null -w '%{http_code}\n' https://phishai.co/ https://www.phishai.co/ https://dev.phishai.co/
+# Expect 200, 200, 401 (basic auth). Amplify creates the dev record in the zone itself.
+# Rollback: the same update with only the first two entries.
+```
+
+### Rollback
+
+dev can be removed without touching production: in `infra`, with dev's
+backend, set `prevent_destroy = false` on the branch and the deletion
+protections (see [Destroy](#destroy)) on a branch and
+`terraform destroy -var-file=environments/dev.tfvars`. If a dev build ever
+changed production's headers (A4), delete the dev branch
+(`aws amplify delete-branch --app-id "$APP_ID" --branch-name dev`) and
+redeploy `main` from the console (Redeploy this version).
 
 ## Checks
 
@@ -450,28 +868,48 @@ tflint --init --config "$PWD/.tflint.hcl" && tflint --recursive --config "$PWD/.
 uvx --exclude-newer 2026-11-23T14:00:00Z checkov@3.4.7 --config-file .checkov.yaml
 ```
 
+The workflow checks (`.github/scripts`, also run on `infra/` changes) check
+the environment definitions, the deploy workflow's environment selection and
+the header rendering, from the repository root:
+
+```sh
+uvx --exclude-newer 2026-11-23T14:00:00Z --with pyyaml==6.0.4 pytest@9.2.0 -p no:cacheprovider .github/scripts
+```
+
 Every checkov suppression is an inline `#checkov:skip=<id>:<reason>` on the
 resource it applies to.
 
 ## Destroy
 
-The table and the user pool have deletion protection and the audio bucket must
-be empty, so a destroy is deliberate:
+An environment is destroyed on its own, with its backend and variables file.
+The table and the user pool have deletion protection, the site branch has
+`prevent_destroy` and the audio bucket must be empty, so a destroy is
+deliberate:
 
-1. On a branch, set `deletion_protection_enabled = false` in `dynamodb.tf` and
-   `deletion_protection = "INACTIVE"` in `cognito.tf`, and apply it.
+1. On a branch, set `deletion_protection_enabled = false` in `dynamodb.tf`,
+   `deletion_protection = "INACTIVE"` in `cognito.tf` and remove
+   `prevent_destroy` from `aws_amplify_branch.site` in `hosting.tf` (never
+   from the app), and apply it to that environment.
 2. Empty the audio bucket: `aws s3 rm "s3://$(terraform output -raw audio_bucket_name)" --recursive`.
-3. `terraform destroy` (with `TF_VAR_alert_email` set and a built
-   `backend/dist/lambda.zip`, which the variable validation requires).
-4. Bootstrap last, only if the account is being retired: remove
+3. `terraform destroy -var-file=environments/<env>.tfvars` (with the
+   `TF_VAR_*` values set and a built `backend/dist/lambda.zip`, which the
+   variable validation requires). For prod, first remove the app from the
+   state (`terraform state rm 'aws_amplify_app.site[0]'`): the app serves
+   other branches and is never destroyed.
+4. Remove the environment's entry from bootstrap's `stack_resources` and
+   re-apply bootstrap.
+5. Bootstrap last, only if the account is being retired: remove
    `prevent_destroy` from the state bucket, empty all its object versions, then
    `terraform destroy` in `infra/bootstrap`.
 
 ## Legacy resources to remove after cutover
 
 The previous stack (`infrastructure/`, deleted in this change) left these in
-the account. They are not managed by this Terraform. Remove them by hand only
-after the new API is live and the web app no longer calls the old one.
+the account. They are not managed by this Terraform, and because every grant
+names exact resource names (`modules/names`) the dev roles cannot change or
+read them although their names start with `phishai-dev-`
+(`tests/bootstrap.tftest.hcl`). Remove them by hand only after the new API is
+live and the web app no longer calls the old one.
 
 > **Requires owner confirmation.** Nothing below has been deleted. Each line
 > must be confirmed by the owner before it is run, because deletion is
