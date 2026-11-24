@@ -121,7 +121,7 @@ jobs:
           frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml infra/cognito.tf infra/hosting.tf backend/src/phishai/data/ backend/tests/fixtures/ .github/workflows/ci.yml
           infra|infra/versions.tf|infra/|api/openapi.yaml .github/workflows/ci.yml
           api|api/openapi.yaml|api/|.github/workflows/ci.yml
-          workflows|.github/workflows/ci.yml|.github/|amplify.yml
+          workflows|.github/workflows/ci.yml|.github/|amplify.yml customHttp.yml infra/
           COMPONENTS
           [ "$failed" = false ]
 
@@ -316,8 +316,11 @@ jobs:
       - name: actionlint
         run: '"$RUNNER_TEMP/actionlint" -color'
       # Artifact paths, working directories and the files steps name, which
-      # actionlint does not check (.github/scripts/check_workflows.py), and
-      # the release commit guard in amplify.yml.
+      # actionlint does not check (.github/scripts/check_workflows.py), the
+      # release commit guard and the per branch header rendering in
+      # amplify.yml, the deploy workflow's environment selection, and the
+      # environment definitions in infra/ (so these also run on infra/ and
+      # customHttp.yml changes).
       - name: Workflow path and release guard checks
         run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" --with "pyyaml==${PYYAML_VERSION}" "pytest@${PYTEST_VERSION}" -p no:cacheprovider .github/scripts
       # Template injection, excessive permissions, credential persistence,
@@ -328,8 +331,10 @@ jobs:
         run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" "zizmor@${ZIZMOR_VERSION}" --format=github .
 
   # Every pull request and push, whatever changed: a secret can be added in
-  # any file, and the full history is scanned so one that was committed and
-  # then deleted is still found. Allowlisted values are in .gitleaks.toml.
+  # any file, and the full history of the commit under test is scanned so
+  # one that was committed and then deleted is still found; other branches
+  # are not, so one branch cannot fail another's pull request. Allowlisted
+  # values are in .gitleaks.toml.
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest
@@ -358,8 +363,16 @@ jobs:
         env:
           GITLEAKS_REQUIRED: "1"
         run: GITLEAKS="$RUNNER_TEMP/gitleaks" uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" --with "pyyaml==${PYYAML_VERSION}" "pytest@${PYTEST_VERSION}" -p no:cacheprovider .github/scripts/test_secret_scan.py
-      - name: Scan the full history
-        run: '"$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --no-banner --exit-code 1 .'
+      # The full history of the commit under test, and only that: HEAD is the
+      # pushed commit, or for a pull request its merge commit (the head's and
+      # the base's ancestry). Without --log-opts gitleaks runs git log
+      # --full-history --all, and the full clone above holds every branch,
+      # so one branch's content would fail every other pull request. With
+      # --log-opts it runs git log -p -U0 plus exactly these options
+      # (gitleaks v8.30.1, sources/git.go), so they keep --full-history and
+      # its default diff filter (.github/scripts/test_secret_scan.py).
+      - name: Scan the full history of the commit under test
+        run: '"$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --no-banner --exit-code 1 --log-opts="--full-history --diff-filter=tuxdb HEAD" .'
 
   ci-ok:
     name: ci-ok

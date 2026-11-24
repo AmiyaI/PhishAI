@@ -1,0 +1,71 @@
+name: oidc-claims
+
+# Prints the claims of this job's GitHub OIDC token, never the token, so the
+# first deploy can check the real subject against what the AWS deploy roles
+# trust before anything relies on it (infra/README.md, First deploy of dev,
+# step oidc-claims). Harmless by construction: every deploy role trusts
+# .github/workflows/deploy.yml only (workflow_ref is in the subject), so this
+# workflow's token can assume nothing, and the job runs no action, so no
+# third-party code ever holds the token.
+#
+# The push trigger runs it once when it lands on dev, which GitHub requires
+# before it can be dispatched on a branch other than the default ("Once a
+# workflow has run at least once, you can dispatch it against any branch").
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths: [.github/workflows/oidc-claims.yml]
+
+permissions: {}
+
+jobs:
+  # The shape of the plan role's subject: no environment, so the subject
+  # carries the branch ref.
+  without-environment:
+    name: Claims of a job without an environment
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      # The same script in both jobs (.github/scripts/test_oidc_claims.py).
+      - name: Print the token's claims (not the token)
+        run: |
+          set -euo pipefail
+          response=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com")
+          token=$(printf '%s' "$response" | jq -r .value)
+          echo "::add-mask::$token"
+          printf '%s' "$token" | python3 -c '
+          import base64, json, sys
+          payload = sys.stdin.read().split(".")[1]
+          claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+          keys = ["sub", "aud", "iss", "repository", "repository_id", "repository_owner_id", "ref", "ref_type", "environment", "event_name", "workflow_ref", "workflow_sha", "job_workflow_ref", "job_workflow_sha"]
+          print(json.dumps({k: claims.get(k, "<absent>") for k in keys}, indent=2))
+          '
+
+  # The shape of the apply role's subject: the environment replaces the ref.
+  # Dispatch only, after the runbook has created development with its branch
+  # rule (GitHub creates a missing environment on first use, without rules).
+  with-environment:
+    name: Claims of a job in the development environment
+    if: github.event_name == 'workflow_dispatch'
+    environment: development
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Print the token's claims (not the token)
+        run: |
+          set -euo pipefail
+          response=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com")
+          token=$(printf '%s' "$response" | jq -r .value)
+          echo "::add-mask::$token"
+          printf '%s' "$token" | python3 -c '
+          import base64, json, sys
+          payload = sys.stdin.read().split(".")[1]
+          claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+          keys = ["sub", "aud", "iss", "repository", "repository_id", "repository_owner_id", "ref", "ref_type", "environment", "event_name", "workflow_ref", "workflow_sha", "job_workflow_ref", "job_workflow_sha"]
+          print(json.dumps({k: claims.get(k, "<absent>") for k in keys}, indent=2))
+          '

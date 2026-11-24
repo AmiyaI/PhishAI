@@ -1,6 +1,9 @@
 # Variable files can hold the alert email; pass values with -var or TF_VAR_*.
 *.tfvars
 *.tfvars.json
+# Except the committed per environment settings, which hold no secret and no
+# personal value (.github/scripts/test_environments.py checks that).
+!environments/*.tfvars
 
 # Local backend used only for the first bootstrap apply (see README.md).
 bootstrap/backend_override.tf

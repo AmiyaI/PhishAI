@@ -1,4 +1,4 @@
-"""The secret scan in CI: gitleaks over the full history, with a narrow allowlist.
+"""The secret scan in CI: gitleaks over the full history of the commit under test, with a narrow allowlist.
 
 The structural tests read .github/workflows/ci.yml and .gitleaks.toml. The
 behavioural tests run the real gitleaks binary named by $GITLEAKS against
@@ -12,6 +12,7 @@ Run: GITLEAKS=/path/to/gitleaks pytest .github/scripts/test_secret_scan.py
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import string
 import subprocess
@@ -59,13 +60,32 @@ def test_ci_scans_the_full_history_with_a_verified_binary() -> None:
     assert "https://github.com/gitleaks/gitleaks/releases/download/" in script
     env = _ci()["env"]
     assert len(env["GITLEAKS_SHA256"]) == 64
-    # `gitleaks git` walks `git log` of everything reachable; --log-opts would narrow it.
     assert '"$RUNNER_TEMP/gitleaks" git' in script
-    assert "--log-opts" not in script
     assert "--config .gitleaks.toml" in script
     # Findings are printed without the secret itself.
     assert "--redact" in script
     assert _job()["permissions"] == {"contents": "read"}
+
+
+def _log_opts() -> str:
+    """The git log options the CI scan passes to gitleaks."""
+    (scan,) = [str(s["run"]) for s in _job()["steps"] if "gitleaks\" git" in str(s.get("run") or "")]
+    (opts,) = re.findall(r'--log-opts="([^"]+)"', scan)
+    return opts
+
+
+def test_ci_scans_the_whole_history_of_the_commit_under_test_and_nothing_else() -> None:
+    # Without --log-opts gitleaks runs `git log -p -U0 --full-history --all`
+    # (sources/git.go, v8.30.1), and with fetch-depth 0 the checkout holds
+    # every branch of the repository: one branch's content would fail every
+    # other pull request. With --log-opts gitleaks runs `git log -p -U0`
+    # plus exactly these options, so they keep --full-history and the
+    # default diff filter and replace --all with HEAD: every commit reachable
+    # from the commit under test (for a pull request its merge commit, so
+    # the head's and the base's ancestry), from the first commit on.
+    opts = _log_opts().split()
+    assert opts == ["--full-history", "--diff-filter=tuxdb", "HEAD"]
+    assert "--all" not in opts and not any(".." in o or o.startswith(("--since", "--max-count", "-n")) for o in opts)
 
 
 def test_every_allowlist_is_explained_and_narrowed() -> None:
@@ -111,12 +131,30 @@ def _repo(tmp_path: Path, files: dict[str, str]) -> Path:
     return tmp_path
 
 
-def _scan(binary: str, repo: Path) -> subprocess.CompletedProcess[str]:
+def _scan(binary: str, repo: Path, log_opts: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Scans as CI does: with CI's --log-opts unless told otherwise ("" for gitleaks' default)."""
+    opts = _log_opts() if log_opts is None else log_opts
     return subprocess.run(
-        [binary, "git", "--config", str(CONFIG), "--redact", "--no-banner", "--exit-code", "1", str(repo)],
+        [binary, "git", "--config", str(CONFIG), "--redact", "--no-banner", "--exit-code", "1", *([f"--log-opts={opts}"] if opts else []), str(repo)],
         capture_output=True,
         text=True,
     )
+
+
+def _commit(repo: Path, name: str, text: str | None) -> None:
+    """Writes (or, with None, deletes) one file and commits it."""
+    path = repo / name
+    if text is None:
+        subprocess.run([*GIT, "-C", str(repo), "rm", "-q", name], check=True)
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        subprocess.run([*GIT, "-C", str(repo), "add", name], check=True)
+    subprocess.run([*GIT, "-C", str(repo), "commit", "-q", "-m", name], check=True)
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run([*GIT, "-C", str(repo), *args], check=True, capture_output=True)
 
 
 def _token() -> str:
@@ -142,4 +180,37 @@ def test_the_allowlisted_dummy_passes_only_where_it_is_allowed(gitleaks: str, tm
 def test_a_real_secret_beside_the_dummy_still_fails(gitleaks: str, tmp_path: Path) -> None:
     text = OBSERVABILITY_TEST.read_text() + f'\nTOKEN = "{_token()}"\n'
     result = _scan(gitleaks, _repo(tmp_path, {OBSERVABILITY_PATH: text}))
+    assert result.returncode == 1, result.stderr
+
+
+def test_a_secret_on_another_branch_does_not_fail_this_run(gitleaks: str, tmp_path: Path) -> None:
+    # The cause of other pull requests failing: a branch the run does not test.
+    repo = _repo(tmp_path, {"README.md": "clean\n"})
+    _git(repo, "checkout", "-q", "-b", "elsewhere")
+    _commit(repo, "app/settings.py", f'TOKEN = "{_token()}"\n')
+    _git(repo, "checkout", "-q", "-")
+    assert _scan(gitleaks, repo).returncode == 0
+    # gitleaks' own default (--all) would have failed it.
+    assert _scan(gitleaks, repo, log_opts="").returncode == 1
+
+
+def test_a_secret_anywhere_in_the_history_of_the_commit_under_test_fails(gitleaks: str, tmp_path: Path) -> None:
+    # Committed, then deleted: still in the history, still found.
+    repo = _repo(tmp_path, {"README.md": "clean\n"})
+    _commit(repo, "app/settings.py", f'TOKEN = "{_token()}"\n')
+    _commit(repo, "app/settings.py", None)
+    _commit(repo, "README.md", "still clean\n")
+    result = _scan(gitleaks, repo)
+    assert result.returncode == 1, result.stderr
+
+
+def test_a_secret_on_a_branch_merged_into_the_commit_under_test_fails(gitleaks: str, tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"README.md": "clean\n"})
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _commit(repo, "app/settings.py", f'TOKEN = "{_token()}"\n')
+    _commit(repo, "app/settings.py", None)
+    _git(repo, "checkout", "-q", "-")
+    _commit(repo, "README.md", "main moved on\n")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge feature", "feature")
+    result = _scan(gitleaks, repo)
     assert result.returncode == 1, result.stderr

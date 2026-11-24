@@ -35,9 +35,14 @@ output "audio_media_origins" {
   value       = local.audio_media_origins
 }
 
+output "environment" {
+  description = "Environment this state belongs to."
+  value       = var.environment
+}
+
 output "site_build_environment" {
-  description = "Build environment variables set on the Amplify Hosting app."
-  value       = aws_amplify_app.site.environment_variables
+  description = "Build environment variables set on this environment's site branch (without the released commit)."
+  value       = tomap(local.site_build_environment)
 }
 
 output "site_branch_name" {
@@ -45,9 +50,35 @@ output "site_branch_name" {
   value       = aws_amplify_branch.site.branch_name
 }
 
-output "amplify_default_domain" {
-  description = "Default amplifyapp.com domain of the hosting app."
-  value       = aws_amplify_app.site.default_domain
+output "site_url" {
+  description = "Canonical origin of this environment's site (VITE_SITE_URL)."
+  value       = local.site_url
+}
+
+output "site_branch_url" {
+  description = "Amplify's default URL for this environment's branch; works without any domain association."
+  value       = module.names.amplify_branch_url
+}
+
+output "site_origins" {
+  description = "Origins CORS allows on the API and the audio bucket."
+  value       = local.site_origins
+}
+
+output "manages_hosting_app" {
+  description = "Whether this environment owns the hosting app's app level settings (infra/environments.json, manageHostingApp)."
+  value       = length(aws_amplify_app.site) == 1
+}
+
+# Every name this environment gives an AWS resource, for the tests that check
+# environments never share one (tests/environments.tftest.hcl).
+output "resource_names" {
+  description = "Exact names of the environment's resources and alarms, its API host, site branch and state key."
+  value = merge(module.names.resources, module.names.alarms, {
+    api_domain_name = local.api_domain_name
+    site_branch     = aws_amplify_branch.site.branch_name
+    state_key       = module.names.state_key
+  })
 }
 
 output "guardrail_id" {

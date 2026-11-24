@@ -9,14 +9,15 @@ variable "project" {
   }
 }
 
+# No default: every plan names its environment, through
+# -var-file=environments/<environment>.tfvars (infra/README.md, Environments).
 variable "environment" {
-  description = "Deployment environment name, for example prod."
+  description = "Deployment environment: a key of infra/environments.json (dev or prod). Selects the environment's names, API host, site branch and hosting role; its tunable values are in environments/<environment>.tfvars."
   type        = string
-  default     = "prod"
 
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{1,10}$", var.environment))
-    error_message = "environment must be 2 to 11 lowercase letters, digits or hyphens, starting with a letter."
+    condition     = can(regex("^[a-z][a-z0-9-]{1,10}$", var.environment)) && contains(keys(jsondecode(file("${path.module}/environments.json")).environments), var.environment)
+    error_message = "environment must be one of the environments in infra/environments.json."
   }
 }
 
@@ -32,7 +33,7 @@ variable "region" {
 }
 
 variable "domain_name" {
-  description = "Apex domain of the existing public Route 53 hosted zone. The API is served at api.<domain_name>."
+  description = "Apex domain of the existing public Route 53 hosted zone. The API is served at <apiHost>.<domain_name> (infra/environments.json: api for prod, api-dev for dev)."
   type        = string
   default     = "phishai.co"
 
@@ -43,12 +44,13 @@ variable "domain_name" {
 }
 
 variable "site_origins" {
-  description = "Browser origins allowed by CORS on the API and the audio bucket."
+  description = "Browser origins allowed by CORS on the API and the audio bucket. null (the default) means the environment's own site origins (infra/environments.json, siteHosts, plus the Amplify branch URL where it is canonical) and http://localhost:5173."
   type        = list(string)
-  default     = ["https://phishai.co", "https://www.phishai.co", "http://localhost:5173"]
+  default     = null
+  nullable    = true
 
   validation {
-    condition     = length(var.site_origins) > 0 && alltrue([for o in var.site_origins : can(regex("^https?://[a-z0-9.-]+(:[0-9]{1,5})?$", o))])
+    condition     = var.site_origins == null || (length(coalesce(var.site_origins, [])) > 0 && alltrue([for o in coalesce(var.site_origins, []) : can(regex("^https?://[a-z0-9.-]+(:[0-9]{1,5})?$", o))]))
     error_message = "site_origins must be a non-empty list of exact origins (scheme://host[:port]); wildcards and paths are not allowed."
   }
 }
@@ -260,19 +262,8 @@ variable "demo_throttling_rate_limit" {
   }
 }
 
-variable "monthly_budget_usd" {
-  description = "Monthly AWS cost budget in US dollars. Alerts at 50, 80 and 100 percent actual and 100 percent forecast."
-  type        = number
-  default     = 10
-
-  validation {
-    condition     = var.monthly_budget_usd > 0
-    error_message = "monthly_budget_usd must be greater than 0."
-  }
-}
-
 variable "alert_email" {
-  description = "Email address for budget and alarm notifications. Required; supply it at plan time and never commit it."
+  description = "Email address the environment's alarms notify (through its SNS topic). Required; supply it at plan time and never commit it. The account budget is in infra/bootstrap."
   type        = string
   sensitive   = true
 
@@ -283,14 +274,20 @@ variable "alert_email" {
 }
 
 variable "amplify_app_id" {
-  description = "Id of the existing Amplify Hosting app that serves the site (account specific, so no default: the deploy passes the AMPLIFY_APP_ID repository variable). Terraform adopts it with an import block and then only updates its settings. null means there is no app to adopt, so the plan creates one; the production deploy role has no amplify:CreateApp, so that plan cannot be applied there."
+  description = "Id of the existing Amplify Hosting app that serves every environment's site (account specific, so no default: the deploy passes the AMPLIFY_APP_ID repository variable). Each environment manages its own branch of it; only the environment with manageHostingApp (prod) adopts the app's settings, with an import block, and never creates or replaces it."
   type        = string
-  nullable    = true
 
   validation {
-    condition     = var.amplify_app_id == null || can(regex("^d[a-z0-9]{1,20}$", var.amplify_app_id))
-    error_message = "amplify_app_id must be an Amplify app id (d followed by lowercase letters and digits), or null."
+    condition     = can(regex("^d[a-z0-9]{1,20}$", var.amplify_app_id))
+    error_message = "amplify_app_id must be an Amplify app id (d followed by lowercase letters and digits)."
   }
+}
+
+variable "import_existing_hosting" {
+  description = "Adopt the live hosting app (where this environment owns it) and the environment's existing branch with import blocks (infra/hosting.tf). Always true for a real plan; only the terraform tests set false, because a mocked provider cannot import."
+  type        = bool
+  default     = true
+  nullable    = false
 }
 
 variable "amplify_app_name" {
@@ -315,23 +312,12 @@ variable "amplify_app_repository" {
   }
 }
 
-variable "amplify_branch_name" {
-  description = "Branch of the hosting app that serves the site, and that the deploy builds after each apply. Must match infra/bootstrap's amplify_branch_name."
-  type        = string
-  default     = "main"
-
-  validation {
-    condition     = can(regex("^[A-Za-z0-9._/-]{1,255}$", var.amplify_branch_name))
-    error_message = "amplify_branch_name must be a single branch name (letters, digits, ., _, / and -), no wildcards."
-  }
-}
-
 # A RELEASE job builds the branch's latest commit, which may be newer than the
 # one applied. The branch records the commit this apply releases and
 # amplify.yml refuses to build any other, so only an applied (and approved)
 # commit is ever published.
 variable "release_commit" {
-  description = "Full commit id this apply releases (the deploy passes github.sha). Written to the site branch as PHISHAI_RELEASE_COMMIT; the site build fails for any other commit."
+  description = "Full commit id this apply releases (the deploy passes github.sha). Written to the environment's site branch as PHISHAI_RELEASE_COMMIT; the site build fails for any other commit."
   type        = string
 
   validation {
@@ -348,5 +334,39 @@ variable "frontend_app_root" {
   validation {
     condition     = can(regex("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$", var.frontend_app_root))
     error_message = "frontend_app_root must be a relative folder path without leading or trailing slashes."
+  }
+}
+
+# A preview environment is a public URL. Amplify's branch basic auth keeps it
+# private without blocking a phone (the browser asks once). On by default, so
+# an environment is public only when its tfvars says so (prod).
+variable "site_basic_auth_enabled" {
+  description = "Require a user name and password (Amplify branch basic auth) for this environment's site. Defaults to on; environments/prod.tfvars turns it off. The API is not behind it: it keeps its Cognito authorizer, quotas and throttles."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "site_basic_auth_username" {
+  description = "User name for the site's basic auth."
+  type        = string
+  default     = "preview"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._-]{1,64}$", var.site_basic_auth_username))
+    error_message = "site_basic_auth_username must be 1 to 64 letters, digits, dots, hyphens or underscores (no colon)."
+  }
+}
+
+variable "site_basic_auth_password" {
+  description = "Password for the site's basic auth. Required (at least 16 characters) when site_basic_auth_enabled; supply it with TF_VAR_site_basic_auth_password (the deploy reads the SITE_BASIC_AUTH_PASSWORD_DEV secret) and never commit it. It is kept in the environment's state, which only the owner and that environment's deploy roles can read."
+  type        = string
+  default     = null
+  nullable    = true
+  sensitive   = true
+
+  validation {
+    condition     = !var.site_basic_auth_enabled || try(length(var.site_basic_auth_password), 0) >= 16
+    error_message = "site_basic_auth_password must be at least 16 characters while site_basic_auth_enabled is true."
   }
 }

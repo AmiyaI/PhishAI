@@ -200,3 +200,96 @@ def test_a_ci_ok_gate_that_skips_after_a_failure_is_caught() -> None:
     assert found == [
         "test.yml: job ci-ok: runs only when every needed job succeeded; it needs if: always() so a failure fails it"
     ]
+
+
+# The deploy roles trust workflow_ref, the workflow that runs. A job that
+# calls a reusable workflow keeps the caller's claims (GitHub: "the standard
+# claims that contain information about the calling workflow"), so a
+# reusable workflow from anywhere, called by deploy.yml with an OIDC token,
+# would get a token the roles accept. Not one such call may exist where a
+# token can be requested, nor in the deploy workflow at all.
+def problems_named(source: str, name: str) -> list[str]:
+    workflow = yaml.safe_load(textwrap.dedent(source))
+    return check_workflows.problems_in(workflow, name, REPO_ROOT)
+
+
+CALLS_A_REUSABLE_WORKFLOW = """
+    permissions: {}
+    jobs:
+      plan:
+        runs-on: ubuntu-latest
+        permissions:
+          id-token: write
+        steps:
+          - run: "true"
+      helper:
+        uses: someone-else/automation/.github/workflows/oidc.yml@main
+        permissions:
+          id-token: write
+"""
+
+
+def test_a_reusable_workflow_call_where_a_token_can_be_requested_is_caught() -> None:
+    found = problems(CALLS_A_REUSABLE_WORKFLOW)
+    assert found == [
+        "test.yml: job helper calls the reusable workflow someone-else/automation/.github/workflows/oidc.yml@main "
+        "in a workflow that can request an OIDC token; the called jobs would carry this workflow's workflow_ref, "
+        "which the AWS deploy roles trust (infra/README.md, Deploy roles)"
+    ]
+
+
+@pytest.mark.parametrize(
+    "permissions",
+    [
+        "permissions: write-all",
+        "permissions:\n  id-token: write",
+        # No permissions key: the token gets the repository's default
+        # permissions, which this check cannot see, so it counts as able.
+        "",
+    ],
+)
+def test_every_way_of_granting_a_token_counts(permissions: str) -> None:
+    source = f"""
+{permissions}
+jobs:
+  helper:
+    uses: ./.github/workflows/other.yml
+"""
+    assert len(problems(source)) == 1
+
+
+def test_the_deploy_workflow_may_never_call_a_reusable_workflow() -> None:
+    found = problems_named(
+        """
+        permissions: {}
+        jobs:
+          lint:
+            uses: ./.github/workflows/lint.yml
+            permissions:
+              contents: read
+        """,
+        check_workflows.TRUSTED_DEPLOY_WORKFLOW,
+    )
+    assert len(found) == 1 and "calls the reusable workflow ./.github/workflows/lint.yml" in found[0], found
+
+
+def test_a_reusable_call_without_any_token_elsewhere_passes() -> None:
+    assert (
+        problems(
+            """
+            permissions: {}
+            jobs:
+              lint:
+                uses: ./.github/workflows/lint.yml
+                permissions:
+                  contents: read
+            """
+        )
+        == []
+    )
+
+
+def test_the_trusted_deploy_workflow_is_the_one_bootstrap_trusts() -> None:
+    variables = (REPO_ROOT / "infra" / "bootstrap" / "variables.tf").read_text()
+    block = variables.split('variable "github_deploy_workflow" {')[1].split("\n}\n")[0]
+    assert f'default     = "{check_workflows.TRUSTED_DEPLOY_WORKFLOW}"' in block

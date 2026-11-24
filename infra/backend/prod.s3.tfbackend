@@ -1,4 +1,5 @@
-# Backend settings for the prod environment. The bucket is created by
+# Backend settings for the prod environment (its own key; dev has another,
+# backend/dev.s3.tfbackend). The bucket is created by
 # infra/bootstrap and passed at init time so no account id is committed:
 #   terraform init -backend-config=backend/prod.s3.tfbackend \
 #                  -backend-config="bucket=<state bucket>"
