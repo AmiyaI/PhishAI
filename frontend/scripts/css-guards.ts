@@ -1,0 +1,279 @@
+// Reads a stylesheet the way the browser will, and checks it against the
+// luminous sections rule (design rules B4) and the ambient loops rule (B7).
+// Used by design-rules.test.ts on src/styles/index.css, and on known ways
+// round the rules, which must each be caught.
+//
+// The stylesheet is first lowered with lightningcss (the CSS engine Tailwind
+// and Vite already use), so nested rules become the flat, fully resolved
+// selectors the browser applies, colour names become hex, and durations are
+// normalised. Then every rule is split into its own declarations, including a
+// block's declarations when it also holds nested blocks.
+import { transform } from 'lightningcss'
+
+export type Declaration = { property: string; value: string; important: boolean }
+export type FlatRule = { selector: string; at: string[]; declarations: Declaration[] }
+
+/** The stylesheet with nesting resolved, comments dropped and values normalised. */
+export function flatten(css: string): string {
+  return transform({
+    filename: 'guard.css',
+    code: Buffer.from(css),
+    errorRecovery: true,
+    minify: false,
+    // Old enough to need nesting lowered; new enough to keep color-mix() and the rest.
+    targets: { chrome: 111 << 16 },
+  }).code.toString()
+}
+
+function declarationsOf(text: string): Declaration[] {
+  return text
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part.includes(':'))
+    .map((part) => {
+      const colon = part.indexOf(':')
+      const raw = part.slice(colon + 1).trim()
+      const important = /!\s*important\s*$/.test(raw)
+      return { property: part.slice(0, colon).trim().toLowerCase(), value: raw.replace(/!\s*important\s*$/, '').trim(), important }
+    })
+}
+
+/** Every rule in a stylesheet, with its own declarations, its selector and the at-rules around it. */
+export function parseRules(css: string): FlatRule[] {
+  const text = flatten(css).replace(/\/\*[\s\S]*?\*\//g, (comment) => ' '.repeat(comment.length))
+  const rules: FlatRule[] = []
+  type Block = { head: string; own: string[]; segment: number }
+  const stack: Block[] = []
+  let mark = 0
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]
+    if (char === '"' || char === "'") {
+      // Skip strings, which may hold braces or semicolons.
+      const end = text.indexOf(char, index + 1)
+      index = end < 0 ? text.length : end
+      continue
+    }
+    if (char === '(') {
+      // Skip parentheses (a data: URI, a gradient), which may hold semicolons.
+      let depth = 1
+      while (depth > 0 && ++index < text.length) {
+        if (text[index] === '(') depth++
+        else if (text[index] === ')') depth--
+      }
+      continue
+    }
+    if (char === '{') {
+      const segment = text.slice(mark, index)
+      const parent = stack.at(-1)
+      const semicolon = segment.lastIndexOf(';')
+      if (parent) parent.own.push(semicolon < 0 ? '' : segment.slice(0, semicolon))
+      stack.push({ head: (semicolon < 0 ? segment : segment.slice(semicolon + 1)).trim(), own: [], segment: index + 1 })
+      mark = index + 1
+    } else if (char === '}') {
+      const block = stack.pop()
+      if (block) {
+        block.own.push(text.slice(mark, index))
+        const declarations = declarationsOf(block.own.join(';'))
+        if (declarations.length > 0 || !block.head.startsWith('@')) {
+          rules.push({ selector: block.head.replace(/\s+/g, ' '), at: stack.map((outer) => outer.head), declarations })
+        }
+      }
+      mark = index + 1
+    }
+  }
+  return rules
+}
+
+/** The luminous sections, each styled only under its own root class, which one component renders once. */
+export const SECTION_ROOTS = ['hero-stage', 'benefits-stage', 'steps-stage', 'trace-stage', 'prism-stage', 'cta-stage'] as const
+
+const ROOT = new RegExp(`^(?:(?::root|html)(?:\\[[^\\]]*\\])*\\s+)?\\.(${SECTION_ROOTS.join('|')})(?![\\w-])`)
+
+/**
+ * The section a selector is confined to, or null. Every part of a selector
+ * list must start at the same section root, and may only reach its own
+ * descendants: a sibling combinator (~ or +) would paint the sections next to
+ * it.
+ */
+export function sectionOf(selector: string): string | null {
+  const sections = new Set(
+    topLevel(selector, ',').map((part) => {
+      const trimmed = part.trim()
+      const match = ROOT.exec(trimmed)
+      if (!match) return null
+      return /[~+]/.test(trimmed.replace(/\[[^\]]*\]|\([^)]*\)/g, '')) ? null : (match[1] ?? null)
+    }),
+  )
+  return sections.size === 1 ? ([...sections][0] ?? null) : null
+}
+
+/** Splits on a separator outside parentheses and brackets: `:is(.a, .b)` stays one part. */
+export function topLevel(text: string, separator: string): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]
+    if (char === '(' || char === '[') depth++
+    else if (char === ')' || char === ']') depth--
+    else if (char === separator && depth === 0) {
+      parts.push(text.slice(start, index))
+      start = index + 1
+    }
+  }
+  parts.push(text.slice(start))
+  return parts
+}
+
+const isKeyframes = (rule: FlatRule) => rule.at.some((at) => at.startsWith('@keyframes'))
+const isTheme = (rule: FlatRule) => rule.selector.startsWith('@theme') || /^:root(?:\[[^\]]*\])?(?:,\s*:root(?:\[[^\]]*\])?)*$/.test(rule.selector)
+
+/** The colours a luminous gradient may use: the brand light stops and their per theme strengths, and the masks' black and transparent. */
+export const LIGHT_TOKENS =
+  /^--(?:glow-(?:violet|blue|cyan|pink|orange)|tone|pulse-core|hero-(?:from|to)|halo-[\w-]+|stage-bloom-[abc]|tone-glow|sweep-(?:violet|orange|cyan|blue)|cta-glow-[ab]|reed-light|spacing|fish-w|intro-top)$/
+/**
+ * The only words a luminous gradient may hold besides the light tokens: its
+ * own syntax and the masks' black and transparent. Any other word (a named
+ * colour such as gold, a system colour such as Canvas) is a colour that is not
+ * one of the brand's light stops.
+ */
+const GRADIENT_WORDS = new Set([
+  'linear', 'radial', 'conic', 'repeating', 'gradient', 'color', 'mix', 'in', 'srgb', 'oklab', 'to', 'at', 'from',
+  'circle', 'ellipse', 'closest', 'farthest', 'side', 'corner', 'left', 'right', 'top', 'bottom', 'center',
+  'deg', 'turn', 'px', 'rem', 'em', 'vw', 'vh', 'calc', 'var', 'transparent', 'black', 'content', 'box', 'exclude',
+])
+
+/** The argument text of every gradient in a value, parentheses balanced. */
+export function gradientsIn(value: string): string[] {
+  return [...value.matchAll(/(?:repeating-)?(?:linear|radial|conic)-gradient\(/g)].map((match) => {
+    let depth = 0
+    for (let index = match.index; index < value.length; index++) {
+      if (value[index] === '(') depth++
+      else if (value[index] === ')' && --depth === 0) return value.slice(match.index, index + 1)
+    }
+    return value.slice(match.index)
+  })
+}
+
+/** Gradients outside a section root, or painted with anything but the brand light stops. */
+export function gradientViolations(rules: readonly FlatRule[]): string[] {
+  const found: string[] = []
+  for (const rule of rules) {
+    if (isKeyframes(rule)) continue
+    for (const { property, value } of rule.declarations) {
+      const gradients = gradientsIn(value)
+      if (gradients.length === 0) continue
+      // The hero heading's text gradient is design rules B5's own utility.
+      if (rule.selector === '@utility hero-gradient') continue
+      if (!sectionOf(rule.selector)) found.push(`${rule.selector} { ${property} } paints light outside a luminous section`)
+      for (const gradient of gradients) {
+        for (const [, name] of gradient.matchAll(/var\((--[\w-]+)/g)) {
+          if (!LIGHT_TOKENS.test(name ?? '')) found.push(`${rule.selector} { ${property} } uses ${String(name)} in a gradient`)
+        }
+        const literals = (gradient.match(/#[0-9a-f]{3,8}\b/gi) ?? []).filter((hex) => !/^#0{3,4}$/i.test(hex))
+        if (literals.length > 0) found.push(`${rule.selector} { ${property} } uses ${literals.join(', ')} in a gradient`)
+        const words = gradient
+          .replace(/var\(--[\w-]+\)/g, ' ')
+          .replace(/#[0-9a-f]{3,8}\b/gi, ' ')
+          .match(/[a-z][a-z]*/gi) ?? []
+        const strangers = words.filter((word) => !GRADIENT_WORDS.has(word.toLowerCase()))
+        if (strangers.length > 0) found.push(`${rule.selector} { ${property} } uses ${[...new Set(strangers)].join(', ')} in a gradient`)
+      }
+    }
+  }
+  return found
+}
+
+const OFF_LIMITS = /^(?:color|border(?:-[\w-]+)?|outline(?:-color)?|caret-color|text-decoration(?:-color)?|fill|accent-color|column-rule(?:-color)?)$/
+
+/** The light colours used outside a luminous section, or for text, borders, outlines or fills. */
+export function lightColourViolations(rules: readonly FlatRule[]): string[] {
+  const found: string[] = []
+  for (const rule of rules) {
+    if (isKeyframes(rule) || isTheme(rule)) continue
+    for (const { property, value } of rule.declarations) {
+      if (!/var\(--(?:glow-|tone\b)/.test(value)) continue
+      if (!sectionOf(rule.selector)) found.push(`${rule.selector} { ${property} } uses a light colour outside a luminous section`)
+      else if (OFF_LIMITS.test(property)) found.push(`${rule.selector} { ${property} } uses a light colour on ${property}`)
+    }
+  }
+  return found
+}
+
+/** Animation in the interface itself, outside the luminous sections: states that arrive once, never loops but the loading skeleton. */
+export const UI_ANIMATIONS = new Set(['.faq-item[open] .faq-answer', '.bar-fill', '.skeleton', '.enter'])
+
+function milliseconds(token: string): number | null {
+  const match = /^(-?[\d.]+)(ms|s)$/.exec(token)
+  if (!match) return null
+  return Number(match[1]) * (match[2] === 's' ? 1000 : 1)
+}
+
+export type Loop = { selector: string; section: string | null; cycle: number }
+
+/**
+ * Every animation declaration, shorthand or longhand, outside the motion
+ * state rules: where it is, and for an infinite one how long a full cycle is
+ * (there and back for an alternating one). A duration given by a longhand
+ * elsewhere in the same rule is taken into account.
+ */
+export function animationsIn(rules: readonly FlatRule[]): { animated: string[]; loops: Loop[] } {
+  const animated: string[] = []
+  const loops: Loop[] = []
+  for (const rule of rules) {
+    if (isKeyframes(rule) || rule.selector.includes('data-motion')) continue
+    const declarations = rule.declarations.filter(({ property }) => property === 'animation' || (property.startsWith('animation-') && property !== 'animation-play-state'))
+    const active = declarations.filter(({ value }) => value !== 'none')
+    if (active.length === 0) continue
+    animated.push(rule.selector)
+    const words = active.flatMap(({ property, value }) => (property === 'animation' || property === 'animation-iteration-count' || property === 'animation-direction' || property === 'animation-duration' ? value.split(/[\s,]+/) : []))
+    if (!words.includes('infinite')) continue
+    const durations = active
+      .filter(({ property }) => property === 'animation' || property === 'animation-duration')
+      .flatMap(({ value }) => value.split(/[\s,]+/))
+      .map(milliseconds)
+      .filter((value): value is number => value !== null && value > 0)
+    const duration = durations[0] ?? 0
+    loops.push({ selector: rule.selector, section: sectionOf(rule.selector), cycle: duration * (words.includes('alternate') ? 2 : 1) })
+  }
+  return { animated, loops }
+}
+
+/** Animations outside the luminous sections and the interface's own states, and loops that are fast or outside a section. */
+export function animationViolations(rules: readonly FlatRule[]): string[] {
+  const { animated, loops } = animationsIn(rules)
+  const found: string[] = []
+  for (const selector of animated) {
+    if (!sectionOf(selector) && !UI_ANIMATIONS.has(selector)) found.push(`${selector} animates outside a luminous section`)
+  }
+  for (const loop of loops) {
+    if (loop.selector === '.skeleton') continue
+    if (!loop.section) found.push(`${loop.selector} loops outside a luminous section`)
+    else if (loop.cycle < 4000) found.push(`${loop.selector} loops every ${String(loop.cycle)}ms, under 4 seconds`)
+  }
+  return found
+}
+
+/**
+ * The motion state rules every section's animations obey (src/motion): a
+ * paused section holds all of them, a still one removes all of them, and
+ * neither can be overridden.
+ */
+export function motionRulesPresent(rules: readonly FlatRule[]): { paused: boolean; still: boolean } {
+  const covers = (rule: FlatRule, state: string) =>
+    topLevel(rule.selector, ',').some((part) => new RegExp(`\\[data-motion=["']?${state}["']?\\]\\s+\\*$`).test(part.trim()))
+  return {
+    paused: rules.some((rule) => covers(rule, 'paused') && rule.declarations.some((d) => d.property === 'animation-play-state' && d.value === 'paused' && d.important)),
+    still: rules.some((rule) => covers(rule, 'still') && rule.declarations.some((d) => d.property === 'animation' && d.value === 'none' && d.important)),
+  }
+}
+
+/** A custom property's value in each theme's root rule. */
+export function themeTokens(rules: readonly FlatRule[]): { dark: Map<string, string>; light: Map<string, string> } {
+  const read = (match: (selector: string) => boolean) =>
+    new Map(rules.filter((rule) => match(rule.selector)).flatMap((rule) => rule.declarations.filter((d) => d.property.startsWith('--')).map((d) => [d.property, d.value] as const)))
+  return {
+    dark: read((selector) => selector.includes(":root[data-theme=\"dark\"]") || selector.includes(":root[data-theme='dark']")),
+    light: read((selector) => selector === ':root[data-theme="light"]' || selector === ":root[data-theme='light']"),
+  }
+}

@@ -1,77 +1,105 @@
-import { ArrowDownIcon, CheckCircleIcon, PauseIcon, PlayIcon } from '@phosphor-icons/react'
-import { Fragment, useId, useRef } from 'react'
+import { ArrowDownIcon, CheckCircleIcon } from '@phosphor-icons/react'
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { Picture } from '../../components/Artwork.tsx'
 import { Reveal } from '../../components/Reveal.tsx'
+import type { SectionMotion } from '../../motion/motionStore.ts'
+import { useScriptedMotion, type ScriptedAnimation } from '../../motion/useScriptedMotion.ts'
+import { useSectionMotion } from '../../motion/useSectionMotion.ts'
 import { FlagList } from '../../scenario/FlagList.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
 import { heroConduitsArt, heroFishArt } from './art.ts'
-import { pulseArrival, pulseDelays, pulsePoints, type ConduitId } from './conduits.ts'
+import { PACKETS_PER_CONDUIT, packetAnimation, type ConduitId } from './conduits.ts'
 import { hero } from './content.ts'
 import { heroFlags, heroScenario, heroSummary } from './heroSample.ts'
-import { useAmbientMotion } from './useAmbientMotion.ts'
 
-/** Which conduits carry pulses in each copy of the render, and in which half of the cycle. */
-type Box = { variant: 'full' | 'left' | 'right'; pulses: readonly { conduit: ConduitId; slot: 0 | 1 }[] }
+/** Which conduits carry light in each copy of the render. */
+type Box = { variant: 'full' | 'left' | 'right'; conduits: readonly ConduitId[] }
 
 const BOXES: readonly Box[] = [
-  // From lg: one copy, centred. The pulses alternate between opposite corners.
-  {
-    variant: 'full',
-    pulses: [
-      { conduit: 'upper-left', slot: 0 },
-      { conduit: 'lower-right', slot: 1 },
-    ],
-  },
+  // From lg: one copy, centred, every tube lit.
+  { variant: 'full', conduits: ['upper-left', 'upper-right', 'lower-right'] },
   // Below lg: two copies, each showing one upper corner.
-  { variant: 'left', pulses: [{ conduit: 'upper-left', slot: 0 }] },
-  { variant: 'right', pulses: [{ conduit: 'upper-right', slot: 1 }] },
+  { variant: 'left', conduits: ['upper-left'] },
+  { variant: 'right', conduits: ['upper-right'] },
 ]
 
+const PACKETS = Array.from({ length: PACKETS_PER_CONDUIT }, (_, index) => index)
+
+/** One copy of the conduit render, with packets of light travelling its tubes. */
+function ConduitBox({ box, motion }: { box: Box; motion: SectionMotion }) {
+  const frame = useRef<HTMLDivElement>(null)
+  const build = useCallback(
+    ({ width, height }: { width: number; height: number }) =>
+      [...(frame.current?.querySelectorAll<HTMLElement>('.hero-packet') ?? [])].map((element): ScriptedAnimation => {
+        const conduit = element.dataset['conduit'] as ConduitId
+        const { keyframes, timing } = packetAnimation(conduit, Number(element.dataset['index']), width, height)
+        return { element, keyframes, timing }
+      }),
+    [],
+  )
+  useScriptedMotion(frame, motion, build)
+  return (
+    <div className="hero-conduit-box" data-variant={box.variant}>
+      <div ref={frame} className="hero-conduit-drift">
+        <Picture art={heroConduitsArt} className="block h-full w-full" />
+        {box.conduits.flatMap((conduit) =>
+          PACKETS.map((index) => <span key={`${conduit}-${String(index)}`} className="hero-packet" data-conduit={conduit} data-index={index} />),
+        )}
+      </div>
+    </div>
+  )
+}
+
 /**
- * The conduits, with the light pulses that travel along them. Decoration only.
- * They are on the stage from the first paint, with no entrance of their own:
- * on phones they are the first screen's largest picture, so a fade would hold
- * back its largest contentful paint.
+ * The conduits, with light travelling along them the whole time the hero is
+ * on screen. Decoration only. They are on the stage from the first paint,
+ * with no entrance of their own: on phones they are the first screen's
+ * largest picture, so a fade would hold back its largest contentful paint.
  */
-function Conduits() {
+function Conduits({ motion }: { motion: SectionMotion }) {
   return (
     <div aria-hidden data-art="hero-conduits" className="hero-conduits">
       {BOXES.map((box) => (
-        <div key={box.variant} className="hero-conduit-box" data-variant={box.variant}>
-          <Picture art={heroConduitsArt} className="block h-full w-full" />
-          {box.pulses.map(({ conduit, slot }) => {
-            const delays = pulseDelays(slot)
-            return pulsePoints(conduit).map((point, index) => (
-              <span
-                key={`${conduit}-${String(index)}`}
-                className="hero-pulse"
-                data-conduit={conduit}
-                style={{ left: `${String(point.left)}%`, top: `${String(point.top)}%`, animationDelay: `${String(delays[index] ?? 0)}ms` }}
-              />
-            ))
-          })}
-        </div>
+        <ConduitBox key={box.variant} box={box} motion={motion} />
       ))}
     </div>
   )
 }
 
 /**
- * The brand mark at hero scale: the fish render on a violet halo, floating
- * gently, with a cool rim flash each time a pulse arrives. The halo and flash
- * are light, drawn in CSS, so only the fish itself is a picture.
+ * The brand mark at hero scale: the fish render on a breathing violet halo,
+ * floating gently. The halo is light, drawn in CSS, so only the fish itself is
+ * a picture. Fish and halo fade in when the picture has arrived, however late,
+ * so the fish never pops in after an empty glow.
  */
 function Fish() {
+  const slot = useRef<HTMLDivElement>(null)
+  const [loaded, setLoaded] = useState(false)
+  useEffect(() => {
+    const image = slot.current?.querySelector('img')
+    if (!image) return
+    const done = () => {
+      setLoaded(true)
+    }
+    if (image.complete && image.naturalWidth > 0) {
+      done()
+      return
+    }
+    image.addEventListener('load', done)
+    // A failed load shows the halo rather than an empty slot forever.
+    image.addEventListener('error', done)
+    return () => {
+      image.removeEventListener('load', done)
+      image.removeEventListener('error', done)
+    }
+  }, [])
   return (
-    <div className="hero-fish-slot">
+    <div ref={slot} className="hero-fish-slot" data-loaded={loaded}>
       <div aria-hidden className="hero-halo-slot hero-enter-glow">
         <div className="hero-halo hero-breathe" />
-        {([0, 1] as const).map((slot) => (
-          <div key={slot} className="hero-flash" style={{ animationDelay: `${String(pulseArrival(slot))}ms` }} />
-        ))}
       </div>
-      <div className="hero-enter-fish relative">
+      <div className="hero-enter-fish">
         <div className="hero-float" data-art="hero-fish">
           <Picture art={heroFishArt} priority="high" className="hero-fish block h-auto" />
         </div>
@@ -82,25 +110,27 @@ function Fish() {
 
 /**
  * The first screen: one object, one headline, one action (design rules A4,
- * B5). A lit stage for the fish: conduits sweep in from the edges carrying
- * pulses of light, and the real sample below rises out of a violet and blue
- * bloom. Everything that moves stops with the pause control, off screen and in
- * a hidden tab, and none of it runs under reduced motion.
+ * B5). A lit stage for the fish: conduits frame it from the edges with light
+ * always travelling along them, the fish floats on a breathing halo, and the
+ * real sample below rises out of a violet and blue bloom. The stage scales
+ * with the screen's height as well as its width, so the action is on the
+ * first screen of a short laptop too. Every animation follows the section's
+ * motion state: it stops with the footer control and under reduced motion, and
+ * holds off screen and in a hidden tab.
  */
 export function HeroStage() {
   const flagsHeading = useId()
   const intro = useRef<HTMLDivElement>(null)
-  const ambient = useAmbientMotion(intro)
-  const pauseLabel = ambient.userPaused ? 'Play background motion' : 'Pause background motion'
+  const motion = useSectionMotion(intro)
 
   return (
-    <section aria-labelledby="hero-heading" className="hero-stage" data-ambient={ambient.running ? 'running' : 'paused'}>
-      <Conduits />
+    <section aria-labelledby="hero-heading" className="hero-stage" data-motion={motion}>
+      <Conduits motion={motion} />
       <div aria-hidden className="hero-grain" />
 
-      <div ref={intro} className="relative mx-auto flex w-full max-w-[848px] flex-col items-center px-4 pt-24 text-center sm:px-6">
+      <div ref={intro} className="hero-intro relative mx-auto flex w-full max-w-[848px] flex-col items-center px-4 text-center sm:px-6">
         <Fish />
-        <h1 id="hero-heading" className="hero-gradient hero-enter-rise relative z-[2] mt-4 heading-3 sm:mt-6 sm:heading-1 lg:display-1">
+        <h1 id="hero-heading" className="hero-gradient hero-enter-rise hero-heading relative z-[2] max-w-[800px] heading-3 sm:heading-1 lg:display-1">
           {hero.headingLines.map((line, index) => (
             <Fragment key={line}>
               {index > 0 ? ' ' : null}
@@ -108,10 +138,10 @@ export function HeroStage() {
             </Fragment>
           ))}
         </h1>
-        <p className="hero-enter relative z-[2] mt-4 max-w-[680px] body-3 text-ink sm:mt-6 sm:title-2" data-delay="1">
+        <p className="hero-enter hero-subheading relative z-[2] max-w-[680px] body-3 text-ink sm:title-2" data-delay="1">
           {hero.subheading}
         </p>
-        <div className="hero-enter relative z-[2] mt-6 flex w-full flex-col items-center gap-3 sm:mt-8 sm:w-auto" data-delay="2">
+        <div className="hero-enter hero-action relative z-[2] flex w-full flex-col items-center gap-3 sm:w-auto" data-delay="2">
           <Link to="/#demo" className="btn btn-primary btn-lg btn-glow w-full sm:w-auto">
             {hero.cta}
             <ArrowDownIcon aria-hidden size={18} weight="bold" />
@@ -122,19 +152,6 @@ export function HeroStage() {
           </p>
         </div>
       </div>
-
-      {ambient.reducedMotion ? null : (
-        <button
-          type="button"
-          className="hero-pause icon-button"
-          aria-pressed={ambient.userPaused}
-          aria-label={pauseLabel}
-          title={pauseLabel}
-          onClick={ambient.toggle}
-        >
-          {ambient.userPaused ? <PlayIcon aria-hidden size={18} weight="fill" /> : <PauseIcon aria-hidden size={18} weight="fill" />}
-        </button>
-      )}
 
       <div className="relative mx-auto mt-16 w-full max-w-6xl px-4 pb-12 sm:px-6">
         <div aria-hidden className="hero-bloom" />

@@ -4,7 +4,7 @@
 // at the path, so a shipped file type missing from the rule's exclusions comes
 // back as index.html (a demo recording would then fail to play). The rule is
 // evaluated here exactly as Amplify reads it.
-import { readdirSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { extname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -26,8 +26,11 @@ const COMPILED = new Set(['.ts', '.tsx', '.css'])
 // What vite build writes besides public/: hashed scripts and styles, and the
 // fonts and images that source files import, under /assets.
 const bundled = ['/assets/index-AbCd1234.js', '/assets/index-AbCd1234.css', '/assets/geist-latin-wght-normal-AbCd1234.woff2']
+// A README beside source files documents them and is never imported, so Vite
+// never ships it; the test below keeps that true.
+const isDocumentation = (path: string) => path.endsWith('/README.md')
 const imported = files(SRC)
-  .filter((path) => !COMPILED.has(extname(path)) && !/\.test\.|\/test\//.test(path))
+  .filter((path) => !COMPILED.has(extname(path)) && !/\.test\.|\/test\//.test(path) && !isDocumentation(path))
   .map((path) => `/assets/${relative(SRC, path).replaceAll('/', '-').replace(/(\.[^.]+)$/, '-AbCd1234$1')}`)
 const published = files(PUBLIC).map((path) => `/${relative(PUBLIC, path)}`)
 
@@ -39,6 +42,13 @@ describe('single page app rewrite in infra/hosting.tf', () => {
 
   it.each(['/', '/app', '/app/train', '/app/progress', '/sign-up', '/privacy', '/index.html'])('serves the app for %s', (path) => {
     expect(isRewrittenToIndex(rule, path)).toBe(true)
+  })
+
+  it('ships no documentation: no source file imports a README', () => {
+    const sources = files(SRC).filter((path) => COMPILED.has(extname(path)))
+    const importsMarkdown = sources.filter((path) => /from ['"][^'"]*\.md(?:\?[^'"]*)?['"]|import\(['"][^'"]*\.md/.test(readFileSync(path, 'utf8')))
+    expect(importsMarkdown).toEqual([])
+    expect(files(SRC).some(isDocumentation)).toBe(true)
   })
 
   it('has public files to check, including the demo recordings', () => {

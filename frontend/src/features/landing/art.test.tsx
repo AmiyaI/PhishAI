@@ -3,14 +3,15 @@ import { describe, expect, it } from 'vitest'
 import type { Art, Rendition } from '../../components/Artwork.tsx'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { renderApp } from '../../test/render.tsx'
-import { channelsArt, gridSizes, heroConduitsArt, heroFishArt, prismArt } from './art.ts'
+import { channelsArt, gridSizes, heroConduitsArt, heroFishArt, prismArt, traceEnvelopeArt } from './art.ts'
+import { HERO_PICTURES, HERO_ROUTE } from './heroPictures.ts'
 import { benefits } from './content.ts'
 
 type Format = 'avif' | 'webp' | 'jpg' | 'png'
 
 /** Every file in the art folder, by name, as its bytes. */
 const FILES = new Map(
-  Object.entries(import.meta.glob<string>('./art/*', { query: '?inline', import: 'default', eager: true })).map(([path, dataUri]) => {
+  Object.entries(import.meta.glob<string>('./art/*.{avif,webp,jpg,png}', { query: '?inline', import: 'default', eager: true })).map(([path, dataUri]) => {
     const binary = atob(dataUri.slice(dataUri.indexOf(',') + 1))
     return [path.slice(path.lastIndexOf('/') + 1), Uint8Array.from(binary, (char) => char.charCodeAt(0))] as const
   }),
@@ -91,7 +92,7 @@ function urls(rendition: Rendition): string[] {
   return [rendition.avif, rendition.webp, ...(rendition.fallback ? [rendition.fallback] : [])]
 }
 
-const ART: readonly Art[] = [heroFishArt, heroConduitsArt, prismArt, channelsArt]
+const ART: readonly Art[] = [heroFishArt, heroConduitsArt, prismArt, traceEnvelopeArt, channelsArt]
 const KB = 1024
 
 describe('landing pictures', () => {
@@ -122,7 +123,7 @@ describe('landing pictures', () => {
       for (const url of art.renditions.flatMap(urls)) expect(hasAlpha(bytesOf(url), formatOf(url)), url).toBe(true)
       expect(formatOf(art.renditions[0].fallback)).toBe('png')
     }
-    for (const art of [prismArt, channelsArt]) expect(formatOf(art.renditions[0].fallback)).toBe('jpg')
+    for (const art of [prismArt, traceEnvelopeArt, channelsArt]) expect(formatOf(art.renditions[0].fallback)).toBe('jpg')
   })
 
   it('keeps no file in the art folder that the page does not use', () => {
@@ -154,23 +155,20 @@ describe('landing pictures', () => {
     expect(all.reduce((sum, bytes) => sum + bytes, 0)).toBeLessThan(700 * KB)
   })
 
-  it('preloads the hero pictures from index.html exactly as the page requests them', () => {
+  it('preloads the hero pictures on the landing route only, exactly as the page requests them', () => {
+    // The build's route preload (vite.config.ts) and the page's markup read the same spec.
+    const byStem = new Map(HERO_PICTURES.map((picture) => [picture.stem, picture]))
+    for (const art of [heroFishArt, heroConduitsArt]) {
+      const picture = byStem.get(art.id)
+      expect(picture?.sizes).toBe(art.sizes)
+      expect(picture?.widths).toEqual(art.renditions.map((rendition) => rendition.width))
+    }
+    expect(byStem.get('hero-fish')?.priority).toBe('high')
+    expect(HERO_ROUTE).toBe('/')
+    // The shell every route shares preloads no image of its own.
     const html = Object.values(import.meta.glob<string>('../../../index.html', { query: '?raw', import: 'default', eager: true }))[0] ?? ''
-    const preloads = [...html.matchAll(/<link\s+rel="preload"\s+as="image"([\s\S]*?)\/>/g)].map((match) => {
-      const attributes = match[1] ?? ''
-      return {
-        srcset: /imagesrcset="([^"]*)"/.exec(attributes)?.[1],
-        sizes: /imagesizes="([^"]*)"/.exec(attributes)?.[1],
-        type: /type="([^"]*)"/.exec(attributes)?.[1],
-        priority: /fetchpriority="([^"]*)"/.exec(attributes)?.[1],
-      }
-    })
-    const source = (art: Art) =>
-      art.renditions.map((rendition) => `/src/features/landing/art/${art.id}-${String(rendition.width)}.avif ${String(rendition.width)}w`).join(', ')
-    expect(preloads).toEqual([
-      { srcset: source(heroFishArt), sizes: heroFishArt.sizes, type: 'image/avif', priority: 'high' },
-      { srcset: source(heroConduitsArt), sizes: heroConduitsArt.sizes, type: 'image/avif', priority: undefined },
-    ])
+    expect(html).toContain('<div id="root">')
+    expect(html).not.toMatch(/rel="preload"[^>]*as="image"/)
   })
 
   it('derives each grid sizes hint from the grid the art sits in', () => {
@@ -180,10 +178,7 @@ describe('landing pictures', () => {
     expect(channelsArt.sizes).toBe(
       '(min-width: 1152px) 720px, (min-width: 1024px) calc((100vw - 576px) * 8 / 12 + 336px), (min-width: 640px) calc(100vw - 48px), calc(100vw - 32px)',
     )
-    expect(prismArt.sizes).toBe(
-      '(min-width: 1152px) 1104px, (min-width: 1024px) calc((100vw - 576px) * 12 / 12 + 528px), (min-width: 640px) calc(100vw - 48px), calc(100vw - 32px)',
-    )
-    expect(gridSizes(7, 680)).toBe(
+    expect(traceEnvelopeArt.sizes).toBe(
       '(min-width: 1152px) 624px, (min-width: 1024px) calc((100vw - 576px) * 7 / 12 + 288px), (min-width: 728px) 680px, (min-width: 640px) calc(100vw - 48px), calc(100vw - 32px)',
     )
     expect(() => gridSizes(4, 400)).toThrow(/narrower than the content/)
@@ -218,24 +213,5 @@ describe('landing pictures', () => {
     expect(image).toHaveAttribute('height', String(base.height))
     expect(image).toHaveAttribute('loading', 'lazy')
     expect(image).toHaveAttribute('decoding', 'async')
-  })
-
-  it('stages the prism under the tagline: a lazy, decorative picture with its red flags as a list', async () => {
-    renderApp('/', { auth: createFakeAuth() })
-    const section = await screen.findByRole('region', { name: 'What PhishAI teaches' })
-    const art = section.querySelector(`[data-art="${prismArt.id}"]`)
-    expect(art).toHaveAttribute('aria-hidden', 'true')
-    const image = art?.querySelector('img')
-    expect(image).toHaveAttribute('loading', 'lazy')
-    expect(image).toHaveAttribute('alt', '')
-    expect(image).toHaveAttribute('width', String(prismArt.renditions[0].width))
-    expect(image).toHaveAttribute('height', String(prismArt.renditions[0].height))
-    const flags = within(section).getByRole('list', { name: 'The red flags a scam leaves' })
-    expect(within(flags).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Sender does not match',
-      'Urgency or threat',
-      'Lookalike domain',
-      'Suspicious link',
-    ])
   })
 })

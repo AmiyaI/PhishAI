@@ -87,34 +87,44 @@ test('public pages', async ({ page }, testInfo) => {
 })
 
 /**
- * The landing page's three luminous moments, each on its own: the hero as the
- * first screen shows it (and at 1440 wide on desktop), the prism under the
- * tagline, and the final call to action. The ambient motion is paused from
- * its own control first, so the shots are stable.
+ * The landing page's luminous sections, each on its own: the hero as the
+ * first screen shows it (and at 1440 wide, and on a short laptop screen, on
+ * desktop), the benefits, how it works, the tagline's envelope once its
+ * scroll sequence has played, the prism, and the final call to action.
  */
 test('landing moments', async ({ page }, testInfo) => {
   await mockApi(page, { demo: 'shipped' })
   const project = testInfo.project.name
   const dir = `docs/screenshots/${project}`
-  for (const width of project.startsWith('desktop') ? [1280, 1440] : [390]) {
-    if (width === 1440) await page.setViewportSize({ width: 1440, height: 900 })
+  const sizes = project.startsWith('desktop')
+    ? ([[null, 'hero'], [{ width: 1440, height: 900 }, 'hero-1440'], [{ width: 1366, height: 657 }, 'hero-1366x657']] as const)
+    : ([[null, 'hero']] as const)
+  for (const [size, name] of sizes) {
+    if (size) await page.setViewportSize(size)
     await page.goto('/')
     await expect(page.locator('[data-art="hero-fish"] img')).toHaveJSProperty('complete', true)
-    // The choice is remembered, so only the first visit has to make it.
-    const pause = page.getByRole('button', { name: 'Pause background motion' })
-    if (await pause.isVisible()) await pause.click()
-    await page.waitForTimeout(1500)
-    await page.screenshot({ path: `${dir}/hero${width === 1440 ? '-1440' : ''}.png` })
+    await page.waitForTimeout(1600)
+    await page.screenshot({ path: `${dir}/${name}.png` })
   }
+  if (project.startsWith('desktop')) await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
   await revealAll(page)
-  const prism = page.getByRole('region', { name: 'What PhishAI teaches' })
-  await prism.scrollIntoViewIfNeeded()
-  await page.waitForTimeout(800)
-  await shootElement(page, prism, `${dir}/prism.png`)
-  const cta = page.getByRole('region', { name: 'Ready to test your instincts?' })
-  await cta.scrollIntoViewIfNeeded()
-  await page.waitForTimeout(800)
-  await shootElement(page, cta, `${dir}/final-cta.png`)
+  for (const [region, name] of [
+    ['Training that shows its work', 'benefits'],
+    ['How it works', 'how-it-works'],
+    ['What PhishAI teaches', 'trace'],
+    ['One message in. Its red flags out.', 'prism'],
+    ['Ready to test your instincts?', 'final-cta'],
+  ] as const) {
+    const section = page.getByRole('region', { name: region })
+    await section.scrollIntoViewIfNeeded()
+    // Centre it, so a scroll driven sequence is at its composed state.
+    await section.evaluate((element) => {
+      element.scrollIntoView({ block: 'center', behavior: 'instant' })
+    })
+    await page.waitForTimeout(900)
+    await shootElement(page, section, `${dir}/${name}.png`)
+  }
 })
 
 test('signed in pages', async ({ page }, testInfo) => {

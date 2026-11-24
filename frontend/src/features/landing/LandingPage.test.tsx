@@ -29,6 +29,7 @@ describe('landing page', () => {
       'Phishing or legitimate?',
       'Training that shows its work',
       'How it works',
+      'One message in. Its red flags out.',
       'Questions, answered',
       'Ready to test your instincts?',
     ]) {

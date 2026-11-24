@@ -1,81 +1,14 @@
-import {
-  ArrowRightIcon,
-  ChartLineUpIcon,
-  ClipboardTextIcon,
-  EyeIcon,
-  GavelIcon,
-  LightbulbIcon,
-  MagnifyingGlassIcon,
-  PlusIcon,
-  StackIcon,
-} from '@phosphor-icons/react'
+import { ArrowRightIcon, PlusIcon } from '@phosphor-icons/react'
 import { Link } from 'react-router'
-import { Artwork } from '../../components/Artwork.tsx'
 import { Reveal } from '../../components/Reveal.tsx'
 import { Canonical } from '../../site/Canonical.tsx'
 import { DemoSection } from '../demo/DemoSection.tsx'
-import { channelsArt } from './art.ts'
-import { benefits, faq, finalCta, steps, tagline } from './content.ts'
+import { BenefitsSection } from './BenefitsSection.tsx'
+import { faq, finalCta, tagline } from './content.ts'
 import { HeroStage } from './HeroStage.tsx'
-import { TaglineReveal } from './TaglineReveal.tsx'
-
-const BENEFIT_ICONS = [MagnifyingGlassIcon, StackIcon, ChartLineUpIcon, ClipboardTextIcon] as const
-const STEP_ICONS = [EyeIcon, GavelIcon, LightbulbIcon] as const
-
-function Benefits() {
-  return (
-    <section aria-labelledby="benefits-heading" className="mx-auto w-full max-w-6xl px-4 py-24 sm:px-6">
-      <div className="grid items-center gap-12 lg:grid-cols-12">
-        <Reveal className="lg:col-span-4">
-          <h2 id="benefits-heading" className="heading-4 max-w-[680px] sm:heading-3">
-            {benefits.heading}
-          </h2>
-        </Reveal>
-        <Artwork art={channelsArt} className="lg:col-span-8" delay={80} />
-      </div>
-      <ul className="mt-12 grid gap-3 sm:grid-cols-2">
-        {benefits.items.map((item, index) => {
-          const Icon = BENEFIT_ICONS[index] ?? MagnifyingGlassIcon
-          return (
-            <Reveal as="li" key={item.title} delay={index * 80} className="flex flex-col gap-4 rounded-2xl bg-surface p-6 sm:p-8">
-              <Icon aria-hidden size={28} weight="duotone" className="text-accent-ink" />
-              <h3 className="heading-6">{item.title}</h3>
-              <p className="body-3 text-ink-muted">{item.body}</p>
-            </Reveal>
-          )
-        })}
-      </ul>
-    </section>
-  )
-}
-
-function HowItWorks() {
-  return (
-    <section id="how-it-works" aria-labelledby="how-heading" className="bg-surface">
-      <div className="mx-auto w-full max-w-6xl px-4 py-24 sm:px-6">
-        <Reveal>
-          <h2 id="how-heading" className="heading-4 sm:heading-3">
-            {steps.heading}
-          </h2>
-        </Reveal>
-        <ol className="mt-12 grid gap-12 md:grid-cols-3 md:gap-8">
-          {steps.items.map((step, index) => {
-            const Icon = STEP_ICONS[index] ?? EyeIcon
-            return (
-              <Reveal as="li" key={step.title} delay={index * 80} className="flex flex-col gap-4">
-                <span aria-hidden className="grid size-12 place-items-center rounded-full bg-surface-3 text-accent-ink">
-                  <Icon size={24} weight="bold" />
-                </span>
-                <h3 className="heading-6">{step.title}</h3>
-                <p className="body-3 text-ink-muted">{step.body}</p>
-              </Reveal>
-            )
-          })}
-        </ol>
-      </div>
-    </section>
-  )
-}
+import { PrismSection } from './PrismSection.tsx'
+import { StepsSection } from './StepsSection.tsx'
+import { TraceSection } from './TraceSection.tsx'
 
 function Faq() {
   const schema = {
@@ -141,9 +74,10 @@ export function LandingPage() {
       <Canonical path="/" />
       <HeroStage />
       <DemoSection />
-      <Benefits />
-      <HowItWorks />
-      <TaglineReveal lines={tagline} />
+      <BenefitsSection />
+      <StepsSection />
+      <TraceSection lines={tagline} />
+      <PrismSection />
       <Faq />
       <FinalCta />
     </>

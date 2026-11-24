@@ -63,6 +63,7 @@
   --color-glow-blue: var(--glow-blue);
   --color-glow-cyan: var(--glow-cyan);
   --color-glow-pink: var(--glow-pink);
+  --color-glow-orange: var(--glow-orange);
 }
 
 /*
@@ -103,27 +104,36 @@
   --hero-from: #ffffff;
   --hero-to: #9b9b9b;
   /*
-   * Light for the luminous moments (design rules B4). The stops are the same
-   * in both themes; the strengths are per theme. Behind text the glow stays
-   * at or under 35% (20% for cyan) here and 18% on the light theme; the
-   * stronger values sit only where no text does (behind the fish, behind the
-   * top edge of the hero card). e2e/hero.spec.ts measures the text on it.
+   * Light for the luminous sections (design rules B4). The stops are the same
+   * in both themes; the strengths are per theme. A strength named in
+   * scripts/design-rules.test.ts as sitting behind text stays at or under 35%
+   * here (20% for cyan) and 18% on the light theme; the stronger ones sit only
+   * where no text does (behind the fish, behind the hero card, inside the
+   * black art panels). e2e/hero.spec.ts measures the text on the light.
    */
   --glow-violet: #9333ea;
   --glow-blue: #0676f2;
   --glow-cyan: #5dc3db;
   --glow-pink: #f56aa3;
+  --glow-orange: #e3895f;
   --halo-core: 55%;
   --halo-mid: 34%;
   --halo-edge: 14%;
-  --flash-core: 50%;
   --stage-bloom-a: 55%;
   --stage-bloom-b: 50%;
   --stage-bloom-c: 18%;
-  --cta-glow-a: 55%;
-  --cta-glow-b: 30%;
+  --tone-glow: 30%;
+  --sweep-violet: 30%;
+  --sweep-orange: 26%;
+  --sweep-cyan: 18%;
+  --sweep-blue: 28%;
+  --cta-glow-a: 35%;
+  --cta-glow-b: 26%;
   --reed-light: rgb(255 255 255 / 0.08);
+  --constellation: rgb(255 255 255 / 0.28);
   --grain-opacity: 0.06;
+  /* Static film grain over dark light, so gradients never band. A data: image (img-src 'self' data:). */
+  --grain-image: url('data:image/png;base64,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');
   --glass-fill: color-mix(in oklab, var(--surface) 78%, transparent);
   --glass-edge: rgb(255 255 255 / 0.1);
   --glass-highlight: rgb(255 255 255 / 0.08);
@@ -155,13 +165,18 @@
   --halo-core: 18%;
   --halo-mid: 12%;
   --halo-edge: 6%;
-  --flash-core: 30%;
   --stage-bloom-a: 22%;
   --stage-bloom-b: 20%;
   --stage-bloom-c: 25%;
-  --cta-glow-a: 26%;
-  --cta-glow-b: 16%;
-  --reed-light: rgb(255 255 255 / 0.55);
+  --tone-glow: 16%;
+  --sweep-violet: 18%;
+  --sweep-orange: 16%;
+  --sweep-cyan: 12%;
+  --sweep-blue: 16%;
+  --cta-glow-a: 18%;
+  --cta-glow-b: 14%;
+  --reed-light: rgb(0 0 0 / 0.035);
+  --constellation: rgb(10 10 10 / 0.22);
   --grain-opacity: 0;
   --glass-fill: color-mix(in oklab, #ffffff 80%, transparent);
   --glass-edge: rgb(0 0 0 / 0.08);
@@ -689,6 +704,9 @@
     background-color: var(--surface-3);
     animation: skeleton-pulse 1600ms var(--ease-base) infinite alternate;
   }
+  :root[data-motion='still'] .skeleton {
+    animation: none;
+  }
   @keyframes skeleton-pulse {
     from {
       opacity: 1;
@@ -772,14 +790,41 @@
   }
 }
 
+
 /*
- * Luminous moments (design rules B4): the hero stage, the tagline prism and
- * the final call to action, and nowhere else. The only background light on
- * the page: every gradient here uses only the brand light stops, at the per
- * theme strengths defined with the tokens above, and every loop is an ambient
- * loop (B7) that pauses with the stage's control, off screen and in a hidden
- * tab, and never runs under reduced motion. scripts/design-rules.test.ts holds
- * every gradient in the source to the selectors in this block.
+ * Every animation follows the motion state of the section it is in
+ * (src/motion): a section writes data-motion on its root, and the visitor's
+ * pause writes it on the document root. `paused` holds every CSS animation
+ * where it is (off screen, a hidden tab); `still` removes them all, so every
+ * element shows its final, composed state (the footer control, reduced
+ * motion). Important, so no section's own animation declaration can opt out.
+ */
+[data-motion='paused'],
+[data-motion='paused']::before,
+[data-motion='paused']::after,
+[data-motion='paused'] *,
+[data-motion='paused'] *::before,
+[data-motion='paused'] *::after {
+  animation-play-state: paused !important;
+}
+[data-motion='still'],
+[data-motion='still']::before,
+[data-motion='still']::after,
+[data-motion='still'] *,
+[data-motion='still'] *::before,
+[data-motion='still'] *::after {
+  animation: none !important;
+}
+
+/*
+ * The luminous sections (design rules B4): the hero, the benefits, how it
+ * works, the tagline's envelope, the prism and the final call to action, each
+ * styled only under its own root class, which one component renders once.
+ * The only background light on the page: every gradient here uses only the
+ * brand light stops, at the per theme strengths defined with the tokens, and
+ * every loop is an ambient loop (B7). scripts/design-rules.test.ts parses this
+ * file and holds every gradient, light colour and animation in the source to
+ * these roots.
  */
 @layer components {
   /* The hero: a black (or white) stage lit by one fish. */
@@ -789,182 +834,234 @@
     overflow: hidden;
     background-color: var(--canvas);
     --fish-w: 240px;
-  }
-  @media (min-width: 640px) {
-    .hero-stage {
-      --fish-w: 320px;
-    }
-  }
-  @media (min-width: 1024px) {
-    .hero-stage {
-      --fish-w: 400px;
-    }
-  }
-  /* Tall screens have room for a bigger fish with the action still on the first screen. */
-  @media (min-width: 1024px) and (min-height: 860px) {
-    .hero-stage {
-      --fish-w: 480px;
-    }
-  }
+    --intro-top: calc(var(--spacing) * 24);
+    --gap-heading: calc(var(--spacing) * 4);
+    --gap-sub: calc(var(--spacing) * 4);
+    --gap-action: calc(var(--spacing) * 6);
 
-  /*
-   * The conduits: one render, wider than the screen. Below lg, two copies show
-   * one upper corner each, around the fish, and fade out before the headline
-   * (whose top follows the fish's 4:3 box, 96px down). From lg one centred
-   * copy frames the whole first screen, faded out around the copy column so no
-   * tube passes behind the text.
-   */
-  .hero-conduits {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    mask-image: linear-gradient(
-      to bottom,
-      black calc(var(--spacing) * 24 + var(--fish-w) * 0.3),
-      transparent calc(var(--spacing) * 26 + var(--fish-w) * 0.75)
-    );
-  }
-  .hero-conduit-box {
-    position: absolute;
-    top: 0;
-    aspect-ratio: 1672 / 941;
-    /* The render ends at its bottom edge; the tubes melt away before it does. */
-    mask-image: linear-gradient(to bottom, black 70%, transparent 98%);
-  }
-  .hero-conduit-box[data-variant='full'] {
-    display: none;
-    left: 50%;
-    width: max(100%, 1280px);
-    translate: -50% 0;
-  }
-  .hero-conduit-box[data-variant='left'] {
-    left: 0;
-    width: 200%;
-  }
-  .hero-conduit-box[data-variant='right'] {
-    right: 0;
-    width: 200%;
-  }
-  @media (min-width: 640px) {
-    .hero-conduit-box[data-variant='left'],
-    .hero-conduit-box[data-variant='right'] {
-      width: 140%;
+    @media (min-width: 640px) {
+      --fish-w: 320px;
+      --gap-heading: calc(var(--spacing) * 6);
+      --gap-sub: calc(var(--spacing) * 6);
+      --gap-action: calc(var(--spacing) * 8);
     }
-  }
-  @media (min-width: 1024px) {
+    /* From lg the fish takes what the screen's height leaves, 240px to 480px (heroPictures.ts). */
+    @media (min-width: 1024px) {
+      --fish-w: clamp(240px, calc((100vh - 420px) * 4 / 3), 480px);
+    }
+    /* Short laptop screens keep the action on the first screen with tighter steps of the scale. */
+    @media (min-width: 1024px) and (max-height: 800px) {
+      --intro-top: calc(var(--spacing) * 20);
+      --gap-heading: calc(var(--spacing) * 4);
+      --gap-sub: calc(var(--spacing) * 4);
+      --gap-action: calc(var(--spacing) * 6);
+    }
+
+    .hero-intro {
+      padding-top: var(--intro-top);
+    }
+    .hero-heading {
+      margin-top: var(--gap-heading);
+    }
+    .hero-subheading {
+      margin-top: var(--gap-sub);
+    }
+    .hero-action {
+      margin-top: var(--gap-action);
+    }
+
     /*
-     * Clear around the copy: an ellipse centred on the headline, subhead and
-     * action, which start under the fish (96px down, then the fish's 4:3 box).
+     * The conduits: one render, wider than the screen. Below lg, two copies show
+     * one upper corner each, around the fish, and fade out before the headline.
+     * From lg one centred copy frames the whole first screen, faded out around
+     * the copy column so no tube passes behind the text.
      */
     .hero-conduits {
-      mask-image: radial-gradient(
-        ellipse 760px 360px at 50% calc(var(--spacing) * 72 + var(--fish-w) * 0.75),
-        transparent 50%,
-        black 100%
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      mask-image: linear-gradient(
+        to bottom,
+        black calc(var(--intro-top) + var(--fish-w) * 0.3),
+        transparent calc(var(--intro-top) + var(--spacing) * 2 + var(--fish-w) * 0.75)
       );
     }
+    .hero-conduit-box {
+      position: absolute;
+      top: 0;
+      aspect-ratio: 1672 / 941;
+      /* The render ends at its bottom edge; the tubes melt away before it does. */
+      mask-image: linear-gradient(to bottom, black 70%, transparent 98%);
+    }
     .hero-conduit-box[data-variant='full'] {
-      display: block;
-    }
-    .hero-conduit-box[data-variant='left'],
-    .hero-conduit-box[data-variant='right'] {
       display: none;
+      left: 50%;
+      width: max(100%, 1280px);
+      translate: -50% 0;
     }
-  }
-
-  /* A packet of light: each point lights and fades in turn along its tube (conduits.ts). */
-  .hero-pulse {
-    position: absolute;
-    width: 4.5%;
-    aspect-ratio: 1;
-    translate: -50% -50%;
-    border-radius: calc(infinity * 1px);
-    opacity: 0;
-    background: radial-gradient(closest-side, var(--pulse-core), color-mix(in srgb, var(--glow-cyan) 60%, transparent) 45%, transparent);
-    animation: hero-pulse 9000ms var(--ease-base) infinite both;
-  }
-  /* 360ms of the 9000ms cycle: up over 2%, down over the next 2% (PULSE_POINT_MS). */
-  @keyframes hero-pulse {
-    0% {
+    .hero-conduit-box[data-variant='left'] {
+      left: 0;
+      width: 200%;
+    }
+    .hero-conduit-box[data-variant='right'] {
+      right: 0;
+      width: 200%;
+    }
+    @media (min-width: 640px) {
+      .hero-conduit-box[data-variant='left'],
+      .hero-conduit-box[data-variant='right'] {
+        width: 140%;
+      }
+    }
+    @media (min-width: 1024px) {
+      .hero-conduits {
+        mask-image: radial-gradient(
+          ellipse 760px 360px at 50% calc(var(--intro-top) + var(--spacing) * 48 + var(--fish-w) * 0.75),
+          transparent 50%,
+          black 100%
+        );
+      }
+      .hero-conduit-box[data-variant='full'] {
+        display: block;
+      }
+      .hero-conduit-box[data-variant='left'],
+      .hero-conduit-box[data-variant='right'] {
+        display: none;
+      }
+    }
+    /* The tubes drift very slightly, so the stage never looks frozen. */
+    .hero-conduit-drift {
+      position: absolute;
+      inset: 0;
+      animation: hero-drift 9000ms var(--ease-sine) infinite alternate both;
+    }
+    /* A packet of light, carried along its tube by a Web Animation (conduits.ts). */
+    .hero-packet {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 6%;
+      aspect-ratio: 3;
+      border-radius: calc(infinity * 1px);
       opacity: 0;
+      pointer-events: none;
+      background: radial-gradient(closest-side, var(--pulse-core), color-mix(in srgb, var(--glow-cyan) 55%, transparent) 50%, transparent);
     }
-    2% {
-      opacity: 1;
-    }
-    4%,
-    100% {
-      opacity: 0;
-    }
-  }
 
-  /* Static film grain over the dark stage, so its gradients never band. */
-  .hero-grain {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    pointer-events: none;
-    background-image: url('data:image/png;base64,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');
-    background-size: 128px 128px;
-    opacity: var(--grain-opacity);
-    mix-blend-mode: overlay;
+    .hero-grain {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background-image: var(--grain-image);
+      background-size: 128px 128px;
+      opacity: var(--grain-opacity);
+      mix-blend-mode: overlay;
+    }
+
+    /* The fish and its breathing halo. */
+    .hero-fish-slot {
+      position: relative;
+      width: var(--fish-w);
+      aspect-ratio: 4 / 3;
+    }
+    .hero-fish {
+      width: var(--fish-w);
+    }
+    .hero-halo-slot {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      z-index: 0;
+      width: 210%;
+      aspect-ratio: 4 / 3;
+      translate: -50% -50%;
+      pointer-events: none;
+    }
+    .hero-halo {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(
+        closest-side,
+        color-mix(in srgb, var(--glow-violet) var(--halo-core), transparent),
+        color-mix(in srgb, var(--glow-violet) var(--halo-mid), transparent) 42%,
+        color-mix(in srgb, var(--glow-blue) var(--halo-edge), transparent) 62%,
+        transparent 88%
+      );
+    }
+    .hero-breathe {
+      animation: hero-breathe 4000ms var(--ease-sine) infinite alternate both;
+    }
+    .hero-float {
+      animation: hero-float 3500ms var(--ease-sine) infinite alternate both;
+    }
+    /* Fish and halo wait for the picture, however late it arrives, so the fish never pops in. */
+    .hero-fish-slot[data-loaded='false'] .hero-enter-fish,
+    .hero-fish-slot[data-loaded='false'] .hero-halo-slot {
+      opacity: 0;
+      animation: none;
+    }
+
+    /* Entrance. The heading only rises, with no fade, so it paints at once. */
+    .hero-enter-rise {
+      animation: hero-rise 600ms var(--ease-base) both;
+    }
+    .hero-enter {
+      animation: hero-fade-rise 500ms var(--ease-base) both;
+    }
+    .hero-enter[data-delay='1'] {
+      animation-delay: 120ms;
+    }
+    .hero-enter[data-delay='2'] {
+      animation-delay: 200ms;
+    }
+    .hero-enter-fish {
+      position: relative;
+      z-index: 2;
+      animation: hero-fish-in 900ms var(--ease-base) both;
+    }
+    .hero-enter-glow {
+      animation: enter-fade 1200ms var(--ease-base) 120ms both;
+    }
+
+    /* The sample rises out of a violet and blue bloom with dips between its lobes. */
+    .hero-bloom {
+      position: absolute;
+      z-index: 0;
+      left: 50%;
+      top: calc(var(--spacing) * -56);
+      width: min(1440px, 160%);
+      height: calc(var(--spacing) * 176);
+      translate: -50% 0;
+      pointer-events: none;
+      background:
+        radial-gradient(40% 40% at 50% 46%, color-mix(in srgb, var(--glow-violet) var(--stage-bloom-a), transparent), transparent 70%),
+        radial-gradient(24% 34% at 22% 52%, color-mix(in srgb, var(--glow-blue) var(--stage-bloom-b), transparent), transparent 70%),
+        radial-gradient(24% 34% at 78% 52%, color-mix(in srgb, var(--glow-blue) var(--stage-bloom-b), transparent), transparent 70%),
+        radial-gradient(56% 40% at 50% 56%, color-mix(in srgb, var(--glow-cyan) var(--stage-bloom-c), transparent), transparent 80%);
+    }
+    .hero-card {
+      background-color: var(--surface);
+      border: 1px solid var(--glass-edge);
+      box-shadow:
+        inset 0 1px 0 var(--glass-highlight),
+        var(--glass-shadow);
+    }
+    @media (min-width: 768px) {
+      .hero-card {
+        background-color: var(--glass-fill);
+        backdrop-filter: blur(16px);
+      }
+    }
   }
-  :root[data-theme='light'] .hero-grain {
+  :root[data-theme='light'] .hero-stage .hero-grain {
     display: none;
   }
-
-  /* The fish, its halo and the cool rim flash each time a pulse arrives. */
-  .hero-fish-slot {
-    position: relative;
-    width: var(--fish-w);
-    aspect-ratio: 4 / 3;
-  }
-  .hero-fish {
-    width: var(--fish-w);
-  }
-  .hero-halo-slot {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    z-index: 0;
-    width: 210%;
-    aspect-ratio: 4 / 3;
-    translate: -50% -50%;
-    pointer-events: none;
-  }
-  .hero-halo {
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(
-      closest-side,
-      color-mix(in srgb, var(--glow-violet) var(--halo-core), transparent),
-      color-mix(in srgb, var(--glow-violet) var(--halo-mid), transparent) 42%,
-      color-mix(in srgb, var(--glow-blue) var(--halo-edge), transparent) 62%,
-      transparent 88%
-    );
-  }
-  .hero-flash {
-    position: absolute;
-    inset: 24%;
-    opacity: 0;
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-cyan) var(--flash-core), transparent), transparent 70%);
-    animation: hero-flash 9000ms var(--ease-base) infinite both;
-  }
-  /* 600ms of the 9000ms cycle, starting when its pulse arrives (pulseArrival). */
-  @keyframes hero-flash {
-    0% {
-      opacity: 0;
+  @keyframes hero-drift {
+    to {
+      transform: translate(calc(var(--spacing) * 2), calc(var(--spacing) * -3)) scale(1.015);
     }
-    3.3% {
-      opacity: 1;
-    }
-    6.7%,
-    100% {
-      opacity: 0;
-    }
-  }
-  .hero-breathe {
-    animation: hero-breathe 4000ms var(--ease-sine) infinite alternate both;
   }
   @keyframes hero-breathe {
     from {
@@ -974,40 +1071,15 @@
       opacity: 1;
     }
   }
-  .hero-float {
-    animation: hero-float 3500ms var(--ease-sine) infinite alternate both;
-  }
   @keyframes hero-float {
     to {
       transform: translateY(calc(var(--spacing) * -2));
     }
   }
-
-  /* Paused, every loop holds still, and no half lit pulse is left frozen on screen. */
-  .hero-stage[data-ambient='paused'] :is(.hero-float, .hero-breathe, .hero-pulse, .hero-flash) {
-    animation-play-state: paused;
-  }
-  .hero-stage[data-ambient='paused'] :is(.hero-pulse, .hero-flash) {
-    visibility: hidden;
-  }
-
-  /* Entrance. The heading only rises, with no fade, so it paints at once. */
-  .hero-enter-rise {
-    animation: hero-rise 600ms var(--ease-base) both;
-  }
   @keyframes hero-rise {
     from {
       transform: translateY(calc(var(--spacing) * 4));
     }
-  }
-  .hero-enter {
-    animation: hero-fade-rise 500ms var(--ease-base) both;
-  }
-  .hero-enter[data-delay='1'] {
-    animation-delay: 120ms;
-  }
-  .hero-enter[data-delay='2'] {
-    animation-delay: 200ms;
   }
   @keyframes hero-fade-rise {
     from {
@@ -1015,68 +1087,10 @@
       transform: translateY(calc(var(--spacing) * 4));
     }
   }
-  .hero-enter-fish {
-    position: relative;
-    z-index: 2;
-    animation: hero-fish-in 900ms var(--ease-base) 80ms both;
-  }
   @keyframes hero-fish-in {
     from {
       opacity: 0;
       transform: scale(0.96);
-    }
-  }
-  .hero-enter-glow {
-    animation: enter-fade 1200ms var(--ease-base) 200ms both;
-  }
-
-  /* The pause control (WCAG 2.2.2), on its own ground so it reads over the light. */
-  .hero-pause {
-    position: absolute;
-    z-index: 3;
-    top: calc(var(--spacing) * 24);
-    right: calc(var(--spacing) * 4);
-    border: 1px solid var(--line);
-    background-color: color-mix(in oklab, var(--canvas) 72%, transparent);
-  }
-  @media (min-width: 640px) {
-    .hero-pause {
-      right: calc(var(--spacing) * 6);
-    }
-  }
-
-  /*
-   * The sample rises out of a violet and blue bloom with dips between its
-   * lobes. The card's top edge is at 32% of the box; every lobe fades out
-   * inside the box, and the peak sits behind the card, not behind the text.
-   */
-  .hero-bloom {
-    position: absolute;
-    z-index: 0;
-    left: 50%;
-    top: calc(var(--spacing) * -56);
-    width: min(1440px, 160%);
-    height: calc(var(--spacing) * 176);
-    translate: -50% 0;
-    pointer-events: none;
-    background:
-      radial-gradient(40% 40% at 50% 46%, color-mix(in srgb, var(--glow-violet) var(--stage-bloom-a), transparent), transparent 70%),
-      radial-gradient(24% 34% at 22% 52%, color-mix(in srgb, var(--glow-blue) var(--stage-bloom-b), transparent), transparent 70%),
-      radial-gradient(24% 34% at 78% 52%, color-mix(in srgb, var(--glow-blue) var(--stage-bloom-b), transparent), transparent 70%),
-      radial-gradient(56% 40% at 50% 56%, color-mix(in srgb, var(--glow-cyan) var(--stage-bloom-c), transparent), transparent 80%);
-  }
-  .hero-card {
-    background-color: var(--surface);
-    border: 1px solid var(--glass-edge);
-    box-shadow:
-      inset 0 1px 0 var(--glass-highlight),
-      var(--glass-shadow);
-  }
-  /* Glass only where the device can afford the blur. */
-  @media (min-width: 768px) {
-    .hero-card {
-      background-color: var(--glass-fill);
-      backdrop-filter: blur(16px);
     }
   }
 
@@ -1086,83 +1100,574 @@
   }
 
   /*
-   * The prism: a black stage in both themes, as the illustrations are, with
-   * the dark theme's surfaces for the labels on it.
+   * Benefits: the three channels in the fish's glass on a black panel, and
+   * four cards, each with its own light: a coloured glow in its corner behind
+   * an obsidian icon tile, and an edge that lights up on hover.
    */
-  .prism-stage {
-    color-scheme: dark;
-    --surface-2: #1f1f1f;
-    --line: #313131;
-    --ink: #fafafa;
+  .benefits-stage {
     position: relative;
-    overflow: hidden;
-    border-radius: var(--radius-3xl);
-    background-color: var(--color-art);
-    color: var(--ink);
-  }
-  /* Tilts about the point the rays fan out from (TaglineReveal.tsx). */
-  .prism-rig {
-    position: relative;
-    transform-origin: 57.36% 63.26%;
-  }
-  /* The beam fades in from the left and the rays fade out to the right, never cut by the panel. */
-  .prism-art {
-    mask-image: linear-gradient(to right, transparent, black 8%, black 84%, transparent 99%);
-  }
-  .prism-flags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: calc(var(--spacing) * 2);
-    padding: 0 calc(var(--spacing) * 4) calc(var(--spacing) * 4);
-  }
-  @media (min-width: 1024px) {
-    .prism-flags {
+    isolation: isolate;
+
+    .benefits-art {
+      overflow: hidden;
+      border-radius: var(--radius-3xl);
+      background-color: var(--color-art);
+    }
+    .benefit-card {
+      --tone: var(--glow-violet);
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      border: 1px solid var(--glass-edge);
+      background-color: var(--surface);
+      /* The reveal's fade, and the hover lift. */
+      transition:
+        opacity 700ms var(--ease-base),
+        transform 500ms var(--ease-base);
+    }
+    .benefit-card[data-tone='blue'] {
+      --tone: var(--glow-blue);
+    }
+    .benefit-card[data-tone='cyan'] {
+      --tone: var(--glow-cyan);
+    }
+    .benefit-card[data-tone='orange'] {
+      --tone: var(--glow-orange);
+    }
+    .benefit-card::before {
+      content: '';
       position: absolute;
       inset: 0;
-      display: block;
-      padding: 0;
+      z-index: -1;
+      background: radial-gradient(
+        circle at calc(var(--spacing) * 12) calc(var(--spacing) * 12),
+        color-mix(in srgb, var(--tone) var(--tone-glow), transparent),
+        transparent calc(var(--spacing) * 48)
+      );
+    }
+    /* A lit edge, fading in on hover: a gradient border drawn by a mask. */
+    .benefit-card::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      padding: 1px;
+      border-radius: inherit;
+      background: linear-gradient(135deg, var(--tone), transparent 55%);
+      mask:
+        linear-gradient(black 0 0) content-box exclude,
+        linear-gradient(black 0 0);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 300ms var(--ease-base);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .benefit-card:hover {
+        transform: translateY(calc(var(--spacing) * -1));
+      }
+      .benefit-card:hover::after {
+        opacity: 1;
+      }
+    }
+    /* An obsidian tile in both themes, lit from inside in the card's colour. */
+    .benefit-icon {
+      display: grid;
+      place-items: center;
+      width: calc(var(--spacing) * 12);
+      height: calc(var(--spacing) * 12);
+      border-radius: var(--radius-xl);
+      color: #fafafa;
+      background-color: #181818;
+      background-image: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--tone) 60%, transparent), transparent 75%);
+      box-shadow:
+        inset 0 0 0 1px color-mix(in srgb, var(--tone) 45%, transparent),
+        0 8px 24px -8px color-mix(in srgb, var(--tone) 60%, transparent);
+    }
+  }
+
+  /*
+   * How it works: a conic sweep of violet, orange, cyan and blue lights the
+   * band from one point, the way the owner's own site does, with faint
+   * PhishAI icons drifting on it like a constellation. Running text on it uses
+   * the full ink colour (B4).
+   */
+  .steps-stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background-color: var(--surface);
+
+    .steps-light {
+      position: absolute;
+      inset: 0;
+      z-index: -2;
+      pointer-events: none;
+      background: conic-gradient(
+        from 200deg at 82% 12%,
+        color-mix(in srgb, var(--glow-violet) var(--sweep-violet), transparent),
+        color-mix(in srgb, var(--glow-orange) var(--sweep-orange), transparent) 22%,
+        color-mix(in srgb, var(--glow-cyan) var(--sweep-cyan), transparent) 42%,
+        color-mix(in srgb, var(--glow-blue) var(--sweep-blue), transparent) 62%,
+        color-mix(in srgb, var(--glow-violet) var(--sweep-violet), transparent)
+      );
+      mask-image: radial-gradient(110% 130% at 82% 12%, black 25%, transparent 80%);
+    }
+    .steps-grain {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background-image: var(--grain-image);
+      background-size: 128px 128px;
+      opacity: var(--grain-opacity);
+      mix-blend-mode: overlay;
+    }
+    .constellation {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      color: var(--constellation);
+    }
+    .constellation-cluster {
+      position: absolute;
+      width: calc(var(--spacing) * 72);
+      animation: constellation-drift 24000ms var(--ease-sine) infinite alternate both;
+    }
+    .constellation-cluster[data-cluster='0'] {
+      top: 3%;
+      right: 3%;
+    }
+    .constellation-cluster[data-cluster='1'] {
+      display: none;
+      top: 3%;
+      right: 34%;
+      animation-duration: 30000ms;
+      animation-delay: -9000ms;
+    }
+    .constellation-cluster[data-cluster='2'] {
+      display: none;
+      bottom: 3%;
+      right: 3%;
+      animation-duration: 27000ms;
+      animation-delay: -15000ms;
+    }
+    @media (min-width: 768px) {
+      .constellation-cluster[data-cluster='1'],
+      .constellation-cluster[data-cluster='2'] {
+        display: block;
+      }
+    }
+
+    /* The 1, 2, 3 progression, joined by a line that fills as the steps scroll past. */
+    .steps-track {
+      position: relative;
+    }
+    .steps-line {
+      position: absolute;
+      left: calc(var(--spacing) * 6 - 1px);
+      top: calc(var(--spacing) * 6);
+      bottom: calc(var(--spacing) * 6);
+      width: 2px;
+      border-radius: calc(infinity * 1px);
+      background-color: var(--line);
+      pointer-events: none;
+    }
+    .steps-line-fill {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      transform-origin: top;
+      background: linear-gradient(to bottom, var(--glow-violet), var(--glow-blue) 45%, var(--glow-cyan) 75%, var(--glow-orange));
+      box-shadow: 0 0 calc(var(--spacing) * 3) color-mix(in srgb, var(--glow-violet) 60%, transparent);
+    }
+    @media (min-width: 768px) {
+      .steps-line {
+        left: calc(var(--spacing) * 6);
+        right: calc(var(--spacing) * 6);
+        top: calc(var(--spacing) * 6 - 1px);
+        bottom: auto;
+        width: auto;
+        height: 2px;
+      }
+      .steps-line-fill {
+        transform-origin: left;
+        background: linear-gradient(to right, var(--glow-violet), var(--glow-blue) 45%, var(--glow-cyan) 75%, var(--glow-orange));
+      }
+    }
+    .step-number {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: calc(var(--spacing) * 12);
+      height: calc(var(--spacing) * 12);
+      flex: none;
+      border-radius: calc(infinity * 1px);
+      color: #ffffff;
+      background-color: var(--accent);
+      background-image: linear-gradient(135deg, var(--glow-violet), var(--glow-blue));
+      box-shadow:
+        0 0 0 calc(var(--spacing) * 1.5) var(--surface),
+        0 0 calc(var(--spacing) * 6) color-mix(in srgb, var(--glow-violet) 55%, transparent);
+    }
+  }
+  @supports (animation-timeline: view()) {
+    .steps-stage .steps-track {
+      view-timeline-name: --steps;
+    }
+    .steps-stage .steps-line-fill {
+      animation: steps-fill-y both var(--ease-sine);
+      animation-timeline: --steps;
+      animation-range: entry 40% contain 50%;
+    }
+    @media (min-width: 768px) {
+      .steps-stage .steps-line-fill {
+        animation-name: steps-fill-x;
+      }
+    }
+  }
+  @keyframes steps-fill-x {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes steps-fill-y {
+    from {
+      transform: scaleY(0);
+    }
+  }
+  :root[data-theme='light'] .steps-stage .steps-grain {
+    display: none;
+  }
+  @keyframes constellation-drift {
+    to {
+      transform: translate(calc(var(--spacing) * 6), calc(var(--spacing) * -4));
+    }
+  }
+
+  /*
+   * The tagline's envelope: a fishing line lowers a hook toward a sealed
+   * envelope while a scan ring sweeps its seal, all driven by the scroll, and
+   * the hook stops short: caught before the click. On a black panel in both
+   * themes. The resting state below is the final, composed one; the scroll
+   * timeline (or, without one, the reveal) animates toward it.
+   */
+  .trace-stage {
+    position: relative;
+
+    .trace-panel {
+      position: relative;
+      overflow: hidden;
+      border-radius: var(--radius-3xl);
+      background-color: var(--color-art);
+    }
+    .trace-glow {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      mix-blend-mode: screen;
+      background: radial-gradient(30% 42% at 50% 72%, color-mix(in srgb, var(--glow-violet) 40%, transparent), transparent 70%);
+    }
+    .trace-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      pointer-events: none;
+    }
+    .trace-line {
+      stroke: var(--glow-violet);
+      transform-box: fill-box;
+      transform-origin: top;
+    }
+    .trace-line-glow {
+      stroke: var(--glow-violet);
+      opacity: 0.35;
+      transform-box: fill-box;
+      transform-origin: top;
+    }
+    .trace-hook {
+      transform-box: view-box;
+      transform-origin: 587px 0;
+    }
+    .trace-hook-metal {
+      stroke: #d4d4d8;
+    }
+    .trace-hook-wrap {
+      stroke: var(--glow-violet);
+    }
+    .trace-ring {
+      stroke: var(--glow-violet);
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .trace-ring-glow {
+      stroke: var(--glow-violet);
+      opacity: 0.4;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .trace-sweep {
+      stroke: var(--glow-cyan);
+      opacity: 0;
+      transform-box: view-box;
+      transform-origin: 588px 477px;
+    }
+    /* Once the ring is complete it keeps breathing softly while the section is on screen. */
+    .trace-ring-glow {
+      animation: trace-breathe 4000ms var(--ease-sine) infinite alternate both;
+    }
+
+    @supports (animation-timeline: view()) {
+      .trace-scene {
+        view-timeline-name: --trace;
+      }
+      .trace-line,
+      .trace-line-glow {
+        animation: trace-line both var(--ease-sine);
+        animation-timeline: --trace;
+        animation-range: entry 20% contain 45%;
+      }
+      .trace-hook {
+        animation: trace-hook both var(--ease-sine);
+        animation-timeline: --trace;
+        animation-range: entry 20% contain 55%;
+      }
+      .trace-sweep {
+        animation: trace-sweep both var(--ease-sine);
+        animation-timeline: --trace;
+        animation-range: entry 45% contain 60%;
+      }
+      .trace-ring {
+        animation: trace-ring both var(--ease-sine);
+        animation-timeline: --trace;
+        animation-range: entry 45% contain 60%;
+      }
+    }
+    @supports not (animation-timeline: view()) {
+      .trace-scene[data-revealed='false'] :is(.trace-line, .trace-line-glow, .trace-hook, .trace-ring, .trace-sweep) {
+        animation-play-state: paused;
+      }
+      .trace-line,
+      .trace-line-glow {
+        animation: trace-line 1400ms var(--ease-base) both;
+      }
+      .trace-hook {
+        animation: trace-hook 1800ms var(--ease-base) both;
+      }
+      .trace-sweep,
+      .trace-ring {
+        animation: trace-ring 1400ms var(--ease-base) 900ms both;
+      }
+      .trace-sweep {
+        animation-name: trace-sweep;
+      }
+    }
+  }
+  @keyframes trace-line {
+    from {
+      transform: scaleY(0);
+    }
+  }
+  @keyframes trace-hook {
+    from {
+      transform: translateY(-200px) rotate(-7deg);
+    }
+    55% {
+      transform: translateY(-40px) rotate(4deg);
+    }
+    80% {
+      transform: translateY(-6px) rotate(-1.5deg);
+    }
+  }
+  @keyframes trace-sweep {
+    from {
+      opacity: 0;
+      transform: rotate(-90deg);
+    }
+    20% {
+      opacity: 1;
+    }
+    85% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      transform: rotate(270deg);
+    }
+  }
+  @keyframes trace-ring {
+    from {
+      opacity: 0;
+      transform: scale(0.92);
+    }
+    70% {
+      opacity: 0.2;
+    }
+  }
+  @keyframes trace-breathe {
+    from {
+      opacity: 0.25;
+    }
+    to {
+      opacity: 0.55;
+    }
+  }
+
+  /*
+   * The prism: one message goes in, its red flags come out. A black panel in
+   * both themes with the dark theme's surfaces for what sits on it. The beam
+   * and rays are drawn over the art (PrismSection.tsx), each ray ending at its
+   * label, with light travelling along them.
+   */
+  .prism-stage {
+    position: relative;
+
+    .prism-panel {
+      color-scheme: dark;
+      --surface-2: #1f1f1f;
+      --line: #313131;
+      --ink: #fafafa;
+      --ink-muted: #a3a3a3;
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      border-radius: var(--radius-3xl);
+      background-color: var(--color-art);
+      color: var(--ink);
+    }
+    .prism-object {
+      position: relative;
+      width: 260px;
+    }
+    @media (min-width: 640px) {
+      .prism-object {
+        width: 320px;
+      }
+    }
+    @media (min-width: 1024px) {
+      .prism-object {
+        width: 360px;
+      }
+    }
+    .prism-halo {
+      position: absolute;
+      inset: -20%;
+      z-index: -1;
+      pointer-events: none;
+      background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) 45%, transparent), transparent 75%);
+      animation: prism-breathe 4000ms var(--ease-sine) infinite alternate both;
+    }
+    .prism-lines {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      pointer-events: none;
+    }
+    .prism-beam {
+      stroke: #fafafa;
+      opacity: 0.9;
+    }
+    .prism-beam-inner {
+      stroke: #fafafa;
+      opacity: 0.5;
+    }
+    .prism-ray {
+      opacity: 0.95;
+    }
+    .prism-ray-glow {
+      opacity: 0.32;
+    }
+    :is(.prism-ray, .prism-ray-glow)[data-ray='violet'] {
+      stroke: var(--glow-violet);
+    }
+    :is(.prism-ray, .prism-ray-glow)[data-ray='blue'] {
+      stroke: var(--glow-blue);
+    }
+    :is(.prism-ray, .prism-ray-glow)[data-ray='cyan'] {
+      stroke: var(--glow-cyan);
+    }
+    :is(.prism-ray, .prism-ray-glow)[data-ray='pink'] {
+      stroke: var(--glow-pink);
+    }
+    /* Light travelling along the beam and the rays, carried by Web Animations. */
+    .prism-packet {
+      --tone: var(--glow-violet);
+      position: absolute;
+      left: 0;
+      top: 0;
+      z-index: 2;
+      width: calc(var(--spacing) * 10);
+      height: calc(var(--spacing) * 3);
+      border-radius: calc(infinity * 1px);
+      opacity: 0;
+      pointer-events: none;
+      background: radial-gradient(closest-side, var(--pulse-core), color-mix(in srgb, var(--tone) 70%, transparent) 55%, transparent);
+    }
+    .prism-packet[data-ray='blue'] {
+      --tone: var(--glow-blue);
+    }
+    .prism-packet[data-ray='cyan'] {
+      --tone: var(--glow-cyan);
+    }
+    .prism-packet[data-ray='pink'] {
+      --tone: var(--glow-pink);
     }
     .prism-flag {
+      --tone: var(--glow-violet);
+      position: relative;
+      isolation: isolate;
+    }
+    .prism-flag[data-ray='blue'] {
+      --tone: var(--glow-blue);
+    }
+    .prism-flag[data-ray='cyan'] {
+      --tone: var(--glow-cyan);
+    }
+    .prism-flag[data-ray='pink'] {
+      --tone: var(--glow-pink);
+    }
+    /* Where the ray lands: a lit dot in the ray's colour. */
+    .prism-flag-mark {
+      width: calc(var(--spacing) * 3);
+      height: calc(var(--spacing) * 3);
+      flex: none;
+      border-radius: calc(infinity * 1px);
+      background-color: var(--tone);
+      box-shadow: 0 0 calc(var(--spacing) * 3) var(--tone);
+    }
+    /* The label lights up when its ray's light arrives. */
+    .prism-flag-glow {
       position: absolute;
-      left: var(--ray-x);
-      top: var(--ray-y);
-      transform: translateY(-50%);
+      inset: calc(var(--spacing) * -2);
+      z-index: -1;
+      border-radius: var(--radius-2xl);
+      opacity: 0;
+      pointer-events: none;
+      background: radial-gradient(80% 120% at 0% 50%, color-mix(in srgb, var(--tone) 20%, transparent), transparent 75%);
+    }
+    .prism-evidence {
+      position: relative;
+    }
+    .prism-evidence-glow {
+      position: absolute;
+      inset: calc(var(--spacing) * -1);
+      border-radius: var(--radius-sm);
+      opacity: 0;
+      pointer-events: none;
+      background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) 30%, transparent), transparent);
     }
   }
-  .prism-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: calc(var(--spacing) * 2);
-    padding: calc(var(--spacing) * 1) calc(var(--spacing) * 3) calc(var(--spacing) * 1) calc(var(--spacing) * 2);
-    border: 1px solid var(--line);
-    border-radius: calc(infinity * 1px);
-    background-color: var(--surface-2);
-    color: var(--ink);
-    white-space: nowrap;
-    transition:
-      opacity 300ms var(--ease-base),
-      translate 300ms var(--ease-base);
-  }
-  .prism-chip[data-active='false'] {
-    opacity: 0;
-    translate: 0 calc(var(--spacing) * 2);
-  }
-  /* The end of the ray the label names. */
-  .prism-ray {
-    width: calc(var(--spacing) * 3);
-    height: 2px;
-    flex: none;
-    border-radius: calc(infinity * 1px);
-    background-color: var(--glow-violet);
-  }
-  .prism-chip[data-ray='blue'] .prism-ray {
-    background-color: var(--glow-blue);
-  }
-  .prism-chip[data-ray='cyan'] .prism-ray {
-    background-color: var(--glow-cyan);
-  }
-  .prism-chip[data-ray='pink'] .prism-ray {
-    background-color: var(--glow-pink);
+  @keyframes prism-breathe {
+    from {
+      opacity: 0.7;
+    }
+    to {
+      opacity: 1;
+    }
   }
 
   /* The final call to action: a violet and blue glow seen through reeded glass. */
@@ -1170,47 +1675,33 @@
     position: relative;
     isolation: isolate;
     overflow: hidden;
-  }
-  .cta-stage::before,
-  .cta-stage::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-  }
-  .cta-stage::before {
-    background:
-      radial-gradient(46% 78% at 50% 0%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 72%),
-      radial-gradient(26% 56% at 22% 0%, color-mix(in srgb, var(--glow-blue) var(--cta-glow-b), transparent), transparent 70%),
-      radial-gradient(26% 56% at 78% 0%, color-mix(in srgb, var(--glow-blue) var(--cta-glow-b), transparent), transparent 70%);
-  }
-  /* Reeded glass: fine vertical highlights over the glow only. */
-  .cta-stage::after {
-    background: repeating-linear-gradient(90deg, var(--reed-light) 0 1px, transparent 1px calc(var(--spacing) * 3));
-    mask-image: radial-gradient(60% 90% at 50% 0%, black, transparent 80%);
+
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+    }
+    &::before {
+      background:
+        radial-gradient(46% 78% at 50% 0%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 72%),
+        radial-gradient(26% 56% at 20% 0%, color-mix(in srgb, var(--glow-blue) var(--cta-glow-b), transparent), transparent 70%),
+        radial-gradient(26% 56% at 80% 0%, color-mix(in srgb, var(--glow-orange) var(--cta-glow-b), transparent), transparent 70%);
+    }
+    /* Reeded glass: fine vertical highlights over the glow only. */
+    &::after {
+      background: repeating-linear-gradient(90deg, var(--reed-light) 0 1px, transparent 1px calc(var(--spacing) * 3));
+      mask-image: radial-gradient(60% 90% at 50% 0%, black, transparent 80%);
+    }
   }
 
+  /* Under reduced motion nothing moves, even before the app knows the setting. */
   @media (prefers-reduced-motion: reduce) {
-    .hero-float,
-    .hero-breathe,
-    .hero-pulse,
-    .hero-flash,
-    .hero-enter-rise {
-      animation: none;
-    }
-    .hero-enter,
-    .hero-enter-fish,
-    .hero-enter-glow {
-      animation-name: enter-fade;
-      animation-duration: 300ms;
-    }
-    .hero-pause {
-      display: none;
-    }
-    .prism-chip[data-active='false'] {
-      opacity: 1;
-      translate: none;
+    :is(.hero-stage, .benefits-stage, .steps-stage, .trace-stage, .prism-stage, .cta-stage),
+    :is(.hero-stage, .benefits-stage, .steps-stage, .trace-stage, .prism-stage, .cta-stage) * {
+      animation: none !important;
     }
   }
 }

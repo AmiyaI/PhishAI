@@ -2,7 +2,6 @@
 // copy rules in docs/design-rules.md (no hyphens, no exclamation marks, no
 // filler words, sentence case). Every claim here is a fact about the product.
 
-import { INDICATOR_LABELS } from '../../scenario/labels.ts'
 
 export const hero = {
   headingLines: ['Spot phishing without', 'learning it the hard way'],
@@ -59,17 +58,11 @@ export const steps = {
 
 export const tagline = ['Every scam leaves a trace.', 'Learn to see it before you click.']
 
-/**
- * The red flags the prism splits a message into, under the tagline, one per
- * coloured ray from violet to pink. Named exactly as the trainer names them
- * (src/scenario/labels.ts), so the page teaches the words the results use.
- */
-export const taglineFlags = [
-  INDICATOR_LABELS.sender_mismatch,
-  INDICATOR_LABELS.urgency_or_threat,
-  INDICATOR_LABELS.lookalike_domain,
-  INDICATOR_LABELS.suspicious_link,
-] as const
+/** The prism section: one message goes in, its red flags come out (PrismSection.tsx, prismSample.ts). */
+export const prism = {
+  heading: 'One message in. Its red flags out.',
+  body: 'Every scenario you answer comes apart like this, so you learn the signs that give a scam away.',
+}
 
 export const faq = {
   heading: 'Questions, answered',
