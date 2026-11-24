@@ -405,181 +405,247 @@ same, in the same order, as the machine readable checklist
 shell from the repository root of a checkout of `origin/dev`, with
 administrator credentials and a `gh` login that administers the repository.
 
-1. `prerequisites` Tools, credentials and the commit to deploy. Expect: An administrator ARN, one app id in APP_ID, HEAD at origin/dev.
+1. `prerequisites` Tools, credentials and the commit to deploy. Expect: An administrator ARN, one app id in APP_ID, HEAD at origin/dev, PHISHAI_REPO the repository root.
 
 ```sh
 terraform version | head -1        # Terraform v1.17.x
 aws sts get-caller-identity --query Arn --output text
 gh auth status
-jq --version && uv --version
+jq --version && uv --version && shasum --version
 git fetch origin && git checkout --detach origin/dev
+export PHISHAI_REPO="$(git rev-parse --show-toplevel)"
 export REPO=AmiyaI/PhishAI
 export APP_ID=$(aws amplify list-apps --query "apps[?repository=='https://github.com/$REPO'].appId" --output text)
 export DEV_URL="https://dev.$APP_ID.amplifyapp.com"
+export PREVIEW_PASSWORD_FILE="$HOME/.config/phishai/dev-preview-password"
 read -rsp 'Alert email: ' TF_VAR_alert_email && export TF_VAR_alert_email && echo
 ```
 
-2. `baseline-prod` Record the production site before anything changes. Expect: main has enableAutoBuild true and no environment variables, the app has the /<*> 404-200 rule, phishai.co answers 200 with no Content-Security-Policy or X-Robots-Tag.
+2. `baseline-prod` Record the production site before anything changes. Expect: app.json: the /<*> 404-200 rule, customHeaders "", no environment variables, basic auth and automatic branch creation off. main.json: enableAutoBuild true, no environment variables. domain.json: AVAILABLE, the apex verified false and www verified true (note both; dev-subdomain must not change them). phishai.co and www: HTTP/2 200, no content-security-policy or x-robots-tag, a body-sha256.
 
 ```sh
-mkdir -p ~/phishai-baseline
-aws amplify get-app --app-id "$APP_ID" --query 'app.{rules:customRules,env:environmentVariables,buildSpec:buildSpec,basicAuth:enableBasicAuth,headers:customHeaders,autoBranch:enableAutoBranchCreation}' > ~/phishai-baseline/app.json
-aws amplify get-branch --app-id "$APP_ID" --branch-name main --query 'branch.{env:environmentVariables,autoBuild:enableAutoBuild,basicAuth:enableBasicAuth,stage:stage,activeJob:activeJobId}' > ~/phishai-baseline/main.json
-aws amplify get-domain-association --app-id "$APP_ID" --domain-name phishai.co --query 'domainAssociation.{status:domainStatus,sub:subDomains[].subDomainSetting}' > ~/phishai-baseline/domain.json
-aws amplify list-jobs --app-id "$APP_ID" --branch-name main --max-items 1 --query 'jobSummaries[0].jobId' --output text > ~/phishai-baseline/main-last-job.txt
-for host in phishai.co www.phishai.co; do curl -sSI "https://$host/" | grep -iE '^(HTTP|content-security-policy|x-robots-tag|strict-transport-security)' > ~/phishai-baseline/$host.headers; done
+cd "$PHISHAI_REPO"
+# Taken once: a re-run keeps the first baseline.
+if [ -e ~/phishai-baseline ]; then echo "baseline kept: ~/phishai-baseline"; else infra/runbooks/prod-snapshot.sh ~/phishai-baseline; fi
 cat ~/phishai-baseline/*
 ```
 
-3. `bedrock-logging-off` Bedrock model invocation logging is off. Expect: {} (no loggingConfig). The deploy refuses to run otherwise.
+3. `bedrock-logging-off` Bedrock model invocation logging is off. Expect: null (no loggingConfig), exactly what the deploy checks. It refuses to run otherwise.
 
 ```sh
-aws bedrock get-model-invocation-logging-configuration --region us-east-1
+cd "$PHISHAI_REPO"
+aws bedrock get-model-invocation-logging-configuration --region us-east-1 --query loggingConfig --output json
 ```
 
-4. `bootstrap-apply` Bootstrap (state bucket, OIDC provider, budget, dev and prod deploy roles). Expect: Creates the state bucket, the OIDC provider, the budget phishai-monthly and for dev and prod a plan role, an apply role, a read policy and a function boundary. No stack_resources yet.
+4. `branch-protection` Protect dev and main before anything can deploy. Expect: For dev and for main, checks [{"context":"ci-ok","app_id":15368}] (GitHub Actions), approvals 0, admins true, force_pushes false, deletions false.
 
 ```sh
-cd infra/bootstrap
-export TF_VAR_github_repository=$REPO
-export TF_VAR_github_repository_id=$(gh api "repos/$REPO" --jq .id)
-export TF_VAR_amplify_app_id=$APP_ID
-printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf
-terraform init
-terraform apply
-export STATE_BUCKET=$(terraform output -raw state_bucket)
+cd "$PHISHAI_REPO"
+# Pull request and the ci-ok check required, for administrators too; no
+# force push, no deletion. No approving review: one owner merges their
+# own pull requests (infra/README.md, Who can deploy dev). Without
+# app_id GitHub binds ci-ok to the app that last reported it (GitHub
+# Actions), so a status posted through the API cannot stand in for it.
+for branch in dev main; do
+gh api -X PUT "repos/$REPO/branches/$branch/protection" --input - <<'JSON'
+{"required_status_checks": {"strict": false, "checks": [{"context": "ci-ok"}]}, "enforce_admins": true, "required_pull_request_reviews": {"required_approving_review_count": 0, "dismiss_stale_reviews": false, "require_code_owner_reviews": false}, "restrictions": null, "allow_force_pushes": false, "allow_deletions": false}
+JSON
+done
+for branch in dev main; do gh api "repos/$REPO/branches/$branch/protection" --jq "{branch: \"$branch\", checks: .required_status_checks.checks, approvals: .required_pull_request_reviews.required_approving_review_count, admins: .enforce_admins.enabled, force_pushes: .allow_force_pushes.enabled, deletions: .allow_deletions.enabled}"; done
 ```
 
-5. `bootstrap-migrate-state` Move bootstrap's state into the bucket. Expect: Terraform reports the state copied to the s3 backend.
+5. `github-environment-development` GitHub environment development, deployable from dev only. Expect: ["branch:dev"]: dev is the only deployment branch of development. (production, main only with required reviewers, is created at the cutover, before prod has any role.)
 
 ```sh
-rm backend_override.tf
-terraform init -migrate-state -backend-config=backend/bootstrap.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"
-rm -f terraform.tfstate terraform.tfstate.backup
-cd ../..
-```
-
-6. `oidc-subject-template` Make the OIDC subject carry what the trust policies check. Expect: {"use_default":false,"include_claim_keys":["repo","repository_id","context","workflow_ref"]}
-
-```sh
-(cd infra/bootstrap && terraform output -json github_oidc_subject_claim_keys) \
-  | jq '{use_default: false, include_claim_keys: .}' \
-  | gh api -X PUT "repos/$REPO/actions/oidc/customization/sub" --input -
-gh api "repos/$REPO/actions/oidc/customization/sub"
-```
-
-7. `github-environment-development` GitHub environment development, deployable from dev only. Expect: dev is the only deployment branch of development. (production, main only with required reviewers, is set up before prod's first apply.)
-
-```sh
+cd "$PHISHAI_REPO"
 gh api -X PUT "repos/$REPO/environments/development" --input - <<'JSON'
 {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
 JSON
-gh api -X POST "repos/$REPO/environments/development/deployment-branch-policies" -f name=dev -f type=branch
-gh api "repos/$REPO/environments/development/deployment-branch-policies" --jq '.branch_policies[].name'
+gh api "repos/$REPO/environments/development/deployment-branch-policies" --jq '.branch_policies[] | select(.type == "branch" and .name == "dev") | .name' | grep -qx dev \
+  || gh api -X POST "repos/$REPO/environments/development/deployment-branch-policies" -f name=dev -f type=branch
+gh api "repos/$REPO/environments/development/deployment-branch-policies" --jq '[.branch_policies[] | "\(.type):\(.name)"]'
 ```
 
-8. `github-variables` Repository variables for dev (prod's stay unset until its cutover). Expect: TF_STATE_BUCKET, AMPLIFY_APP_ID, AWS_PLAN_ROLE_ARN_DEV and AWS_APPLY_ROLE_ARN_DEV are set; no AWS_*_ROLE_ARN_PROD.
+6. `bootstrap-apply` Bootstrap (state bucket, OIDC provider, budget, dev's deploy roles). Expect: Creates the state bucket, the OIDC provider, the budget phishai-monthly and, for dev only, a plan role, an apply role, a read policy, a function boundary and the log resource policy phishai-dev-api-access-log-delivery. Nothing named prod. No stack_resources yet. Prints the state bucket.
 
 ```sh
-# Not the *_PROD role variables: without them a push to main stops at
-# the deploy's first job, so nothing can deploy prod before its
-# cutover (infra/README.md, First deploy of prod).
-(cd infra/bootstrap && terraform output -json github_repository_variables) \
+cd "$PHISHAI_REPO"
+export TF_VAR_github_repository=$REPO
+export TF_VAR_github_repository_id=$(gh api "repos/$REPO" --jq .id)
+export TF_VAR_amplify_app_id=$APP_ID
+export STATE_BUCKET="phishai-tfstate-$(aws sts get-caller-identity --query Account --output text)"
+if aws s3api head-object --bucket "$STATE_BUCKET" --key phishai/bootstrap/terraform.tfstate >/dev/null 2>&1; then
+  # A re-run after bootstrap-migrate-state: the state is in the bucket, never local again.
+  rm -f infra/bootstrap/backend_override.tf
+  terraform -chdir=infra/bootstrap init -reconfigure -backend-config=backend/bootstrap.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"
+else
+  printf 'terraform {\n  backend "local" {}\n}\n' > infra/bootstrap/backend_override.tf
+  terraform -chdir=infra/bootstrap init
+fi
+terraform -chdir=infra/bootstrap apply
+terraform -chdir=infra/bootstrap output -raw state_bucket | grep -qx "$STATE_BUCKET" && echo "state bucket $STATE_BUCKET"
+```
+
+7. `bootstrap-migrate-state` Move bootstrap's state into the bucket. Expect: Terraform copies the state to the s3 backend (answer yes), the object's size is printed and only then the local copies are removed. A re-run reports nothing to migrate.
+
+```sh
+cd "$PHISHAI_REPO"
+rm -f infra/bootstrap/backend_override.tf
+terraform -chdir=infra/bootstrap init -migrate-state -backend-config=backend/bootstrap.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"
+aws s3api head-object --bucket "$STATE_BUCKET" --key phishai/bootstrap/terraform.tfstate --query ContentLength --output text \
+  && rm -f infra/bootstrap/terraform.tfstate infra/bootstrap/terraform.tfstate.backup
+```
+
+8. `oidc-subject-template` Make the OIDC subject carry what the trust policies check. Expect: {"use_default":false,"use_immutable_subject":false,"include_claim_keys":["repo","repository_id","context","workflow_ref"]}
+
+```sh
+cd "$PHISHAI_REPO"
+terraform -chdir=infra/bootstrap output -json github_oidc_subject_claim_keys \
+  | jq '{use_default: false, use_immutable_subject: false, include_claim_keys: .}' \
+  | gh api -X PUT "repos/$REPO/actions/oidc/customization/sub" --input -
+gh api "repos/$REPO/actions/oidc/customization/sub" --jq '{use_default, use_immutable_subject, include_claim_keys}'
+```
+
+9. `oidc-claims` Compare real token claims with the trust policies (claims only, never a token). Expect: subjects match the trust policies' format. The roles expect the same two subjects with .github/workflows/deploy.yml in place of oidc-claims.yml (infra/bootstrap/iam.tf). Note whether job_workflow_ref appears for these ordinary jobs (infra/README.md, Deploy roles). If gh workflow run answers 404, the workflow has not run on dev yet; it runs once when it lands there.
+
+```sh
+cd "$PHISHAI_REPO"
+before=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+gh workflow run oidc-claims.yml --repo "$REPO" --ref dev
+RUN=""; for _ in $(seq 1 24); do RUN=$(gh run list --repo "$REPO" --workflow oidc-claims.yml --branch dev --event workflow_dispatch --limit 5 --json databaseId,createdAt --jq "[.[] | select(.createdAt >= \"$before\")][0].databaseId // empty"); [ -n "$RUN" ] && break; sleep 5; done
+gh run watch "$RUN" --repo "$REPO" --exit-status >/dev/null
+gh run view "$RUN" --repo "$REPO" --log | grep -oE '"(sub|workflow_ref|job_workflow_ref|environment)": "[^"]*"'
+ID=$(gh api "repos/$REPO" --jq .id); W="$REPO/.github/workflows/oidc-claims.yml@refs/heads/dev"
+expected=$(printf '%s\n' "repo:$REPO:repository_id:$ID:ref:refs/heads/dev:workflow_ref:$W" "repo:$REPO:repository_id:$ID:environment:development:workflow_ref:$W" | sort)
+actual=$(gh run view "$RUN" --repo "$REPO" --log | grep -oE '"sub": "[^"]*"' | sed -E 's/"sub": "(.*)"/\1/' | sort)
+[ "$actual" = "$expected" ] && echo "subjects match the trust policies' format" || printf 'SUBJECT MISMATCH, do not continue: the trust would reject the deploy.\nexpected:\n%s\nactual:\n%s\n' "$expected" "$actual"
+```
+
+10. `github-secrets` Repository secrets (alert email, dev preview password). Expect: ALERT_EMAIL and SITE_BASIC_AUTH_PASSWORD_DEV are listed (names only); the password file exists with mode -rw-------. Secrets arm nothing on their own.
+
+```sh
+cd "$PHISHAI_REPO"
+mkdir -p -m 700 "$(dirname "$PREVIEW_PASSWORD_FILE")"
+# Generated once, straight into the file, never printed; a re-run keeps it.
+[ -s "$PREVIEW_PASSWORD_FILE" ] || (umask 077 && openssl rand -base64 30 | tr -d '/+=\n' | cut -c1-24 | tr -d '\n' > "$PREVIEW_PASSWORD_FILE")
+chmod 600 "$PREVIEW_PASSWORD_FILE"
+echo "The dev preview password (user preview) is in $PREVIEW_PASSWORD_FILE; copy it into your password manager from there."
+gh secret set SITE_BASIC_AUTH_PASSWORD_DEV --repo "$REPO" < "$PREVIEW_PASSWORD_FILE"
+printf '%s' "$TF_VAR_alert_email" | gh secret set ALERT_EMAIL --repo "$REPO"
+gh secret list --repo "$REPO"
+```
+
+11. `dev-first-apply` First apply of dev with owner credentials. Expect: Only creates (no update, no delete, no import), all named phishai-dev-* or api-dev.<domain>, plus aws_amplify_branch.site for branch dev. The jq check prints true. production unchanged.
+
+```sh
+cd "$PHISHAI_REPO"
+(cd backend && ./scripts/build_lambda.sh)
+export TF_VAR_amplify_app_id=$APP_ID TF_VAR_release_commit=$(git rev-parse HEAD)
+export TF_VAR_site_basic_auth_password="$(cat "$PREVIEW_PASSWORD_FILE")"
+terraform -chdir=infra init -reconfigure -backend-config=backend/dev.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"
+terraform -chdir=infra plan -var-file=environments/dev.tfvars -out=dev.tfplan
+terraform -chdir=infra show -json dev.tfplan | jq -r '.resource_changes[] | select(.change.actions != ["no-op"]) | "\(.change.actions | join(",")) \(.address)"'
+# Must print true: no app level change and no branch but dev.
+terraform -chdir=infra show -json dev.tfplan | jq '[.resource_changes[] | select(.type == "aws_amplify_app" or (.type == "aws_amplify_branch" and .change.after.branch_name != "dev"))] | length == 0'
+terraform -chdir=infra apply dev.tfplan
+infra/runbooks/prod-snapshot.sh ~/phishai-after-dev-first-apply
+diff -r ~/phishai-baseline ~/phishai-after-dev-first-apply && echo "production unchanged" || echo "PRODUCTION CHANGED: stop here and follow infra/README.md, Rollback"
+```
+
+12. `confirm-sns` Confirm the dev alarm subscription. Expect: The subscription of phishai-dev-alerts shows as confirmed (aws sns list-subscriptions-by-topic).
+
+```sh
+cd "$PHISHAI_REPO"
+echo "Open the 'AWS Notification - Subscription Confirmation' email for phishai-dev-alerts and confirm it."
+```
+
+13. `bootstrap-pin-dev` Re-apply bootstrap to pin the dev apply role to what the first apply created. Expect: stack_resources now pins: dev. The apply adds github-phishai-dev-apply-stack-resources and attaches it to the dev apply role, and the dev read policy gains the pinned reads. Nothing else changes; a re-run plans no change.
+
+```sh
+cd "$PHISHAI_REPO"
+terraform -chdir=infra init -reconfigure -backend-config=backend/dev.s3.tfbackend -backend-config="bucket=$STATE_BUCKET" >/dev/null
+# Merges dev's entry into the git-ignored stack-resources.auto.tfvars.json, keeping every other environment's.
+terraform -chdir=infra output -json apply_role_scope | infra/bootstrap/scripts/merge-stack-resources.sh dev
+terraform -chdir=infra/bootstrap apply
+```
+
+14. `github-variables` Repository variables for dev, which arm its deploy (prod's stay unset until its cutover). Expect: TF_STATE_BUCKET, AMPLIFY_APP_ID, AWS_PLAN_ROLE_ARN_DEV and AWS_APPLY_ROLE_ARN_DEV are set; no AWS_*_ROLE_ARN_PROD.
+
+```sh
+cd "$PHISHAI_REPO"
+# Last of the setup: from here a push to dev deploys. Not the *_PROD role
+# variables (bootstrap has no prod role before the cutover anyway):
+# without them a push to main stops at the deploy's first job
+# (infra/README.md, First deploy of prod).
+terraform -chdir=infra/bootstrap output -json github_repository_variables \
   | jq -r 'to_entries[] | select(.key | endswith("_PROD") | not) | "\(.key)\t\(.value)"' \
   | while IFS=$'\t' read -r name value; do gh variable set "$name" --repo "$REPO" --body "$value"; done
 gh variable list --repo "$REPO"
 ```
 
-9. `github-secrets` Repository secrets (alert email, dev preview password). Expect: ALERT_EMAIL and SITE_BASIC_AUTH_PASSWORD_DEV are listed.
+15. `first-dev-build` First build of the dev site, through the deploy workflow. Expect: Select environment picks dev/development, the plan shows only the dev branch's update (PHISHAI_RELEASE_COMMIT) or nothing, the apply passes the reviewed plan check, and the Amplify job of branch dev ends SUCCEED. If the workflow cannot run yet, start the build by hand with aws amplify start-job --app-id "$APP_ID" --branch-name dev --job-type RELEASE.
 
 ```sh
-export TF_VAR_site_basic_auth_password=$(openssl rand -base64 30 | tr -d '/+=\n' | cut -c1-24)
-echo "Store this preview password in your password manager: $TF_VAR_site_basic_auth_password"
-printf '%s' "$TF_VAR_alert_email" | gh secret set ALERT_EMAIL --repo "$REPO"
-printf '%s' "$TF_VAR_site_basic_auth_password" | gh secret set SITE_BASIC_AUTH_PASSWORD_DEV --repo "$REPO"
-gh secret list --repo "$REPO"
-```
-
-10. `dev-first-apply` First apply of dev with owner credentials. Expect: Only creates (no update, no delete, no import), all named phishai-dev-* or api-dev.<domain>, plus aws_amplify_branch.site for branch dev. The jq check prints true.
-
-```sh
-(cd backend && ./scripts/build_lambda.sh)
-cd infra
-export TF_VAR_amplify_app_id=$APP_ID TF_VAR_release_commit=$(git rev-parse HEAD)
-terraform init -reconfigure -backend-config=backend/dev.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"
-terraform plan -var-file=environments/dev.tfvars -out=dev.tfplan
-terraform show -json dev.tfplan | jq -r '.resource_changes[] | select(.change.actions != ["no-op"]) | "\(.change.actions | join(",")) \(.address)"'
-# Must print true: no app level change and no branch but dev.
-terraform show -json dev.tfplan | jq '[.resource_changes[] | select(.type == "aws_amplify_app" or (.type == "aws_amplify_branch" and .change.after.branch_name != "dev"))] | length == 0'
-terraform apply dev.tfplan
-export SCOPE=$(terraform output -json apply_role_scope)
-cd ../..
-```
-
-11. `confirm-sns` Confirm the dev alarm subscription. Expect: The subscription of phishai-dev-alerts shows as confirmed (aws sns list-subscriptions-by-topic).
-
-```sh
-echo "Open the 'AWS Notification - Subscription Confirmation' email for phishai-dev-alerts and confirm it."
-```
-
-12. `bootstrap-pin-dev` Re-apply bootstrap to pin the dev apply role to what the first apply created. Expect: Adds github-phishai-dev-apply-stack-resources and attaches it to the dev apply role; the dev read policy gains the pinned reads. Nothing of prod changes.
-
-```sh
-cd infra/bootstrap
-# Git-ignored (*.tfvars.json); keep every applied environment's entry.
-jq -n --argjson dev "$SCOPE" '{stack_resources: {dev: $dev}}' > stack-resources.auto.tfvars.json
-terraform apply
-cd ../..
-```
-
-13. `first-dev-build` First build of the dev site, through the deploy workflow. Expect: Select environment picks dev/development, the plan shows only the dev branch's update (PHISHAI_RELEASE_COMMIT) or nothing, the apply passes the reviewed plan check, and the Amplify job of branch dev ends SUCCEED. If the workflow cannot run yet, start the build by hand with aws amplify start-job --app-id "$APP_ID" --branch-name dev --job-type RELEASE.
-
-```sh
+cd "$PHISHAI_REPO"
+before=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 gh workflow run deploy.yml --repo "$REPO" --ref dev
-sleep 10; RUN=$(gh run list --repo "$REPO" --workflow deploy.yml --branch dev --limit 1 --json databaseId --jq '.[0].databaseId')
+# The run this dispatch started, not the failed one from the merge.
+RUN=""; for _ in $(seq 1 24); do RUN=$(gh run list --repo "$REPO" --workflow deploy.yml --branch dev --event workflow_dispatch --limit 5 --json databaseId,createdAt --jq "[.[] | select(.createdAt >= \"$before\")][0].databaseId // empty"); [ -n "$RUN" ] && break; sleep 5; done
 gh run watch "$RUN" --repo "$REPO" --exit-status
 ```
 
-14. `verify-api` The dev API answers a public demo route, with CORS for the dev site only. Expect: 200; access-control-allow-origin equal to DEV_URL; 0 for the production origin.
+16. `verify-prod-after-first-build` Production is unchanged right after the first dev build. Expect: production unchanged. This is the step that would show dev's build reaching phishai.co (assumptions A4 and A2): a content-security-policy or x-robots-tag on phishai.co or www, another status, another body-sha256, or any change in app.json, main.json or domain.json. Any difference, roll back before anything else.
 
 ```sh
+cd "$PHISHAI_REPO"
+infra/runbooks/prod-snapshot.sh ~/phishai-after-first-dev-build
+diff -r ~/phishai-baseline ~/phishai-after-first-dev-build && echo "production unchanged" || echo "PRODUCTION CHANGED: roll back now, infra/README.md, Rollback"
+```
+
+17. `verify-api` The dev API answers a public demo route, with CORS for the dev site only. Expect: 200; access-control-allow-origin equal to DEV_URL; 0 for the production origin.
+
+```sh
+cd "$PHISHAI_REPO"
 curl -sS -o /dev/null -w '%{http_code}\n' https://api-dev.phishai.co/v1/demo/scenarios
 curl -sS -o /dev/null -D - -H "Origin: $DEV_URL" https://api-dev.phishai.co/v1/demo/scenarios | grep -i '^access-control-allow-origin'
 curl -sS -o /dev/null -D - -H "Origin: https://phishai.co" https://api-dev.phishai.co/v1/demo/scenarios | grep -ic '^access-control-allow-origin' || true
 ```
 
-15. `verify-site` The dev site loads, behind basic auth. Expect: 401 without credentials; 1 with them. On a phone, the browser asks for the user name (preview) and password once.
+18. `verify-site` The dev site loads, behind basic auth. Expect: 401 without credentials; 1 with them. On a phone, the browser asks for the user name (preview) and password once.
 
 ```sh
+cd "$PHISHAI_REPO"
 curl -sS -o /dev/null -w '%{http_code}\n' "$DEV_URL/"
-curl -sS -u "preview:$TF_VAR_site_basic_auth_password" "$DEV_URL/" | grep -c '<div id="root"></div>'
+curl -sS -u "preview:$(cat "$PREVIEW_PASSWORD_FILE")" "$DEV_URL/" | grep -c '<div id="root"></div>'
 ```
 
-16. `verify-audio` A demo call recording is served as audio. Expect: 200 audio/mpeg (not text/html).
+19. `verify-audio` A demo call recording is served as audio. Expect: 200 audio/mpeg (not text/html).
 
 ```sh
-curl -sS -u "preview:$TF_VAR_site_basic_auth_password" -o /dev/null -w '%{http_code} %{content_type}\n' "$DEV_URL/voiceovers/demo-voice-01.mp3"
+cd "$PHISHAI_REPO"
+curl -sS -u "preview:$(cat "$PREVIEW_PASSWORD_FILE")" -o /dev/null -w '%{http_code} %{content_type}\n' "$DEV_URL/voiceovers/demo-voice-01.mp3"
 ```
 
-17. `verify-headers` Security headers, dev's API in the policy, and noindex. Expect: All eight headers; content-security-policy has connect-src https://api-dev.phishai.co https://cognito-idp.us-east-1.amazonaws.com; x-robots-tag is noindex, nofollow. If connect-src names api.phishai.co instead, Amplify read customHttp.yml before the build (infra/README.md, Hosting, assumption A3).
+20. `verify-headers` Security headers, dev's API in the policy, and noindex. Expect: All eight headers; content-security-policy has connect-src https://api-dev.phishai.co https://cognito-idp.us-east-1.amazonaws.com; x-robots-tag is noindex, nofollow. If connect-src names api.phishai.co instead, Amplify read customHttp.yml before the build (infra/README.md, Hosting, assumption A3).
 
 ```sh
-curl -sS -u "preview:$TF_VAR_site_basic_auth_password" -D - -o /dev/null "$DEV_URL/" \
+cd "$PHISHAI_REPO"
+curl -sS -u "preview:$(cat "$PREVIEW_PASSWORD_FILE")" -D - -o /dev/null "$DEV_URL/" \
   | grep -iE '^(content-security-policy|strict-transport-security|x-content-type-options|x-frame-options|referrer-policy|permissions-policy|cross-origin-opener-policy|x-robots-tag):'
 ```
 
-18. `verify-deep-link` A deep link loads the app. Expect: 200 text/html.
+21. `verify-deep-link` A deep link loads the app. Expect: 200 text/html.
 
 ```sh
-curl -sS -u "preview:$TF_VAR_site_basic_auth_password" -o /dev/null -w '%{http_code} %{content_type}\n' "$DEV_URL/app/progress"
+cd "$PHISHAI_REPO"
+curl -sS -u "preview:$(cat "$PREVIEW_PASSWORD_FILE")" -o /dev/null -w '%{http_code} %{content_type}\n' "$DEV_URL/app/progress"
 ```
 
-19. `verify-tokens` The API rejects an ID token and accepts an access token. Expect: id token: 403 (the authorizer's insufficient scope answer; any 200 is a failure). access token: 200.
+22. `verify-tokens` The API rejects an ID token and accepts an access token. Expect: id token: 403 (the authorizer's insufficient scope answer; any 200 is a failure). access token: 200.
 
 ```sh
-cd infra
-POOL=$(terraform output -raw user_pool_id); CLIENT=$(terraform output -raw user_pool_client_id)
-cd ..
+cd "$PHISHAI_REPO"
+POOL=$(terraform -chdir=infra output -raw user_pool_id); CLIENT=$(terraform -chdir=infra output -raw user_pool_client_id)
 TEST_USER="dev-check+$(date +%s)@example.com"; TEST_PW="Aa1!$(openssl rand -hex 12)"
 aws cognito-idp admin-create-user --user-pool-id "$POOL" --username "$TEST_USER" --message-action SUPPRESS --user-attributes Name=email,Value="$TEST_USER" Name=email_verified,Value=true >/dev/null
 aws cognito-idp admin-set-user-password --user-pool-id "$POOL" --username "$TEST_USER" --password "$TEST_PW" --permanent
@@ -590,21 +656,18 @@ curl -sS -o /dev/null -w 'access token: %{http_code}\n' -H "Authorization: Beare
 aws cognito-idp admin-delete-user --user-pool-id "$POOL" --username "$TEST_USER"
 ```
 
-20. `verify-prod-unchanged` main and phishai.co are exactly as before. Expect: production unchanged. Any difference in app.json, main.json, domain.json, the last main job or phishai.co's headers means the dev deploy touched production; stop and see infra/README.md, Rollback.
+23. `verify-prod-unchanged` main and phishai.co are exactly as before. Expect: production unchanged. Any difference in app.json, main.json, domain.json, main's last job or phishai.co's and www's status, headers or content means the dev deploy touched production; stop and see infra/README.md, Rollback.
 
 ```sh
-mkdir -p ~/phishai-after
-aws amplify get-app --app-id "$APP_ID" --query 'app.{rules:customRules,env:environmentVariables,buildSpec:buildSpec,basicAuth:enableBasicAuth,headers:customHeaders,autoBranch:enableAutoBranchCreation}' > ~/phishai-after/app.json
-aws amplify get-branch --app-id "$APP_ID" --branch-name main --query 'branch.{env:environmentVariables,autoBuild:enableAutoBuild,basicAuth:enableBasicAuth,stage:stage,activeJob:activeJobId}' > ~/phishai-after/main.json
-aws amplify get-domain-association --app-id "$APP_ID" --domain-name phishai.co --query 'domainAssociation.{status:domainStatus,sub:subDomains[].subDomainSetting}' > ~/phishai-after/domain.json
-aws amplify list-jobs --app-id "$APP_ID" --branch-name main --max-items 1 --query 'jobSummaries[0].jobId' --output text > ~/phishai-after/main-last-job.txt
-for host in phishai.co www.phishai.co; do curl -sSI "https://$host/" | grep -iE '^(HTTP|content-security-policy|x-robots-tag|strict-transport-security)' > ~/phishai-after/$host.headers; done
-diff -r ~/phishai-baseline ~/phishai-after && echo "production unchanged"
+cd "$PHISHAI_REPO"
+infra/runbooks/prod-snapshot.sh ~/phishai-after
+diff -r ~/phishai-baseline ~/phishai-after && echo "production unchanged" || echo "PRODUCTION CHANGED: follow infra/README.md, Rollback"
 ```
 
-21. `dev-subdomain` Optional, later - serve dev at dev.<domain> as well. Expect: https://dev.phishai.co serves the dev branch behind the same basic auth; verify-prod-unchanged still prints production unchanged.
+24. `dev-subdomain` Optional, later - serve dev at dev.<domain> as well. Expect: https://dev.phishai.co serves the dev branch behind the same basic auth; the apex and www keep their domainStatus AVAILABLE and their verified values from the baseline; verify-prod-unchanged then differs only in domain.json's added dev entry.
 
 ```sh
+cd "$PHISHAI_REPO"
 echo "Only after every check above passes. Follow infra/README.md, The dev subdomain (it edits the phishai.co domain association, which production uses)."
 ```
 
