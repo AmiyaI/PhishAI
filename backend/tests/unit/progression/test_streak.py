@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from pydantic import ValidationError
 
+from phishai.domain.progression.achievements import AchievementStats, award, record_streak
 from phishai.domain.progression.days import day_exists, day_start, local_date, mark_day
 from phishai.domain.progression.rounds import ClosedRound
 from phishai.domain.progression.streak import (
@@ -111,10 +112,25 @@ def test_an_abandoned_or_tiny_round_never_extends_a_streak() -> None:
         assert update.day == date(2026, 11, 3)
 
 
-def test_a_round_of_items_already_seen_still_counts_for_the_streak() -> None:
-    start = in_new_york((2026, 11, 2))[0].state
-    stale = closed(answers_of([True] * 4, [True] * 4, fresh=False), at=at(NEW_YORK, 2026, 11, 3))
-    assert record_completion(start, stale, NEW_YORK).change is StreakChange.EXTENDED
+def test_a_round_of_items_already_seen_never_extends_a_streak() -> None:
+    """Review (Codex 3): a finished round of 4 + 4 items all seen before extended the streak,
+    so repeating one on successive dates built streak achievements. The streak rewards
+    showing up for a real round: the same rounds that earn the round bonus."""
+    state = StreakState()
+    stats = AchievementStats()
+    for day in range(1, 8):
+        stale = closed(
+            answers_of([True] * 4, [True] * 4, fresh=False), at=at(NEW_YORK, 2026, 11, day)
+        )
+        update = record_completion(state, stale, NEW_YORK)
+        assert (update.change, update.state) == (StreakChange.NOT_COUNTED, state)
+        stats = award(record_streak(stats, update.state.current)).stats
+    assert stats.earned == ()
+    two_fresh = closed(
+        answers_of([True] * 4, [True] * 2) + answers_of([], [True] * 2, prefix="s", fresh=False),
+        at=at(NEW_YORK, 2026, 11, 9),
+    )
+    assert record_completion(state, two_fresh, NEW_YORK).change is StreakChange.NOT_COUNTED
 
 
 def test_one_missed_day_uses_the_weekly_freeze() -> None:

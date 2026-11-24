@@ -24,12 +24,14 @@ expired. Starting a new round while one is open closes the open one first
 (`start_round`), so a learner cannot keep several rounds open and answer only the easy
 items: unanswered items in a closed round count as misses for the skill estimate.
 
-What a closed round is worth (RoundStatus):
-- ABANDONED: not finished. No XP and no streak day.
-- TOO_SMALL: fewer than min_per_class items of a class. No XP and no streak day.
-- TOO_FEW_FRESH: its fresh items alone have fewer than min_per_class of a class. It counts
-  for the streak (the learner practiced) but earns no XP or round achievement.
-- COUNTS: everything.
+What a closed round is (RoundStatus). Its answers earn as they are recorded whatever the
+status; the rest needs a real round:
+- COUNTS, a real round: finished, with at least min_per_class fresh items of each class.
+  Earns the round bonuses, a streak day and the round achievements.
+- TOO_FEW_FRESH: finished, but its fresh items alone have fewer than min_per_class of a
+  class. Nothing more: replaying items already seen is not showing up for a round.
+- TOO_SMALL: fewer than min_per_class items of a class. Nothing more.
+- ABANDONED: not finished (nothing answered is the extreme case). Nothing more.
 """
 
 import math
@@ -206,7 +208,7 @@ class Answer(DomainModel):
 
 class RoundStatus(StrEnum):
     COUNTS = "counts"
-    TOO_FEW_FRESH = "too_few_fresh"  # counts for the streak only
+    TOO_FEW_FRESH = "too_few_fresh"
     TOO_SMALL = "too_small"
     ABANDONED = "abandoned"
 
@@ -243,9 +245,6 @@ class ClosedRound(DomainModel):
         if not _holds_both_classes(self.fresh, rules):
             return RoundStatus.TOO_FEW_FRESH
         return RoundStatus.COUNTS
-
-    def counts_for_streak(self, rules: RoundRules = DEFAULT_ROUND_RULES) -> bool:
-        return self.status(rules) in {RoundStatus.COUNTS, RoundStatus.TOO_FEW_FRESH}
 
 
 def _holds_both_classes(answers: Sequence[AnsweredItem], rules: RoundRules) -> bool:

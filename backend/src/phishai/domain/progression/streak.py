@@ -7,8 +7,9 @@ across a clock change is one; after a zone change a new day can only begin once 
 counted one has ended in real time, and a date is never counted twice. Gaps are counted
 in local dates, never in elapsed hours.
 
-Only a finished round that is big enough counts (phishai.domain.progression.rounds): an
-abandoned round, or one with fewer than 3 items of a class, never extends a streak.
+The streak rewards showing up for a real round, so it asks what the round bonus asks
+(RoundStatus.COUNTS: finished, with at least 3 fresh items of each class): an abandoned
+round, a small one, or one of items already seen never extends a streak.
 
 One missed date is forgiven by a free freeze, at most one per ISO week (the week of the
 missed date, compared by ISO year and week), applied automatically and recorded so it can
@@ -27,7 +28,12 @@ from pydantic import model_validator
 from phishai.domain.models import DomainModel
 from phishai.domain.progression.days import DayMark, DayStep, day_step, local_date
 from phishai.domain.progression.items import Count
-from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, ClosedRound, RoundRules
+from phishai.domain.progression.rounds import (
+    DEFAULT_ROUND_RULES,
+    ClosedRound,
+    RoundRules,
+    RoundStatus,
+)
 
 MILESTONES: Sequence[int] = (3, 7, 30, 100)
 
@@ -52,7 +58,7 @@ class StreakChange(StrEnum):
     FREEZE_USED = "freeze_used"  # one missed date forgiven, then extended
     RESET = "reset"  # the gap was too long: the streak starts again at 1
     ALREADY_COUNTED = "already_counted"  # not a new day
-    NOT_COUNTED = "not_counted"  # the round was abandoned or too small
+    NOT_COUNTED = "not_counted"  # not a real round
 
 
 class StreakUpdate(DomainModel):
@@ -103,7 +109,7 @@ def record_completion(
 
     Recording the same round again is ALREADY_COUNTED and leaves the state as it is.
     """
-    if not closed.counts_for_streak(rules):
+    if closed.status(rules) is not RoundStatus.COUNTS:
         day = local_date(closed.closed_at, zone)
         return StreakUpdate(state=state, change=StreakChange.NOT_COUNTED, day=day)
     step = day_step(state.day, closed.closed_at, zone)

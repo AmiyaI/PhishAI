@@ -294,14 +294,12 @@ def test_a_round_with_too_few_of_a_class_does_not_count() -> None:
     for phishing, legitimate in ((6, 2), (2, 2), (8, 0)):
         status = closed(answers_of([True] * phishing, [True] * legitimate)).status()
         assert status is RoundStatus.TOO_SMALL
-        assert not closed(answers_of([True] * phishing, [True] * legitimate)).counts_for_streak()
     assert closed(answers_of([True] * 3, [True] * 3)).status() is RoundStatus.COUNTS
 
 
-def test_a_round_of_seen_items_counts_only_for_the_streak() -> None:
+def test_a_round_of_seen_items_is_not_a_real_round() -> None:
     stale = closed(answers_of([True] * 4, [True] * 4, fresh=False))
     assert stale.status() is RoundStatus.TOO_FEW_FRESH
-    assert stale.counts_for_streak()
     mixed = closed(
         answers_of([True] * 4, [True] * 2) + answers_of([], [True] * 2, prefix="s", fresh=False)
     )
