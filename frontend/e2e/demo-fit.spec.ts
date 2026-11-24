@@ -39,17 +39,41 @@ async function expectInViewport(page: Page, target: Locator, what: string) {
     .toBe('inside')
 }
 
-/** The scenario's own page scroll is zero: nothing but the unit scroll makes the answer visible. */
+/**
+ * Where the hero's "Try the demo" action lands (/#demo, below the floating
+ * header by the anchor's scroll margin; the CTA test below checks it does),
+ * then a channel. No other scrolling: that landing spot is what has to fit.
+ */
 async function openUnit(page: Page, tab: string) {
-  await page.goto('/#demo')
+  await page.goto('/', { waitUntil: 'load' })
   const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
+  // The landing page is a chunk of its own: wait for it and its scenarios, choose the channel, then go to the demo.
+  await expect(demo.getByText('Scenario 1 of 5')).toBeVisible()
   await demo.getByRole('tab', { name: tab }).click()
+  await expect(async () => {
+    await page.evaluate(() => {
+      document.getElementById('demo')?.scrollIntoView({ behavior: 'instant' })
+    })
+    expect(await page.evaluate(() => Math.round(document.getElementById('demo')?.getBoundingClientRect().top ?? -1))).toBe(96)
+  }).toPass()
   const unit = demo.locator('[data-demo-unit]')
-  await unit.evaluate((node) => {
-    node.scrollIntoView({ block: 'start', behavior: 'instant' })
-  })
   return { demo, unit }
 }
+
+test('the hero\'s action brings the visitor to the demo, just below the floating header', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-dark', 'One look is enough.')
+  // Instant, so the check reads where the page lands rather than a frame of the glide.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1366, height: 657 })
+  await page.goto('/')
+  await expect(page.getByRole('region', { name: 'Phishing or legitimate?' }).getByText('Scenario 1 of 5')).toBeVisible()
+  await page.getByRole('region', { name: 'Spot phishing without learning it the hard way' }).getByRole('link', { name: 'Try the demo' }).click()
+  await expect(page).toHaveURL(/#demo$/)
+  await expect.poll(() => page.evaluate(() => Math.round(document.getElementById('demo')?.getBoundingClientRect().top ?? -1))).toBe(96)
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
+  await expectInViewport(page, demo.getByRole('heading', { level: 2, name: 'Phishing or legitimate?' }), 'heading')
+  await expectInViewport(page, demo.getByRole('button', { name: 'Phishing' }), 'Phishing button')
+})
 
 test.describe('laptop viewports', () => {
   test.skip(({ isMobile }) => isMobile, 'Phones keep the natural page scroll; see the phone test below.')
@@ -64,6 +88,7 @@ test.describe('laptop viewports', () => {
         await expect(demo.getByText('Scenario 1 of 5')).toBeVisible()
         await expect(article.locator(channel.frame)).toHaveCount(1)
 
+        await expectInViewport(page, demo.getByRole('heading', { level: 2, name: 'Phishing or legitimate?' }), 'heading')
         await expectInViewport(page, demo.getByRole('tablist', { name: 'Channel' }), 'channel tabs')
         await expectInViewport(page, demo.getByText('Scenario 1 of 5'), 'progress')
         await expectInViewport(page, article, 'scenario frame')

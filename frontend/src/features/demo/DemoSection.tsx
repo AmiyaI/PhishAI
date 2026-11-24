@@ -238,14 +238,16 @@ export function DemoSection() {
   const progress = state[channel]
 
   return (
-    <section id="demo" aria-labelledby={headingId} className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pb-16 pt-24 sm:px-6">
+    <section aria-labelledby={headingId} className="mx-auto w-full max-w-6xl px-4 pb-16 pt-24 sm:px-6">
+      {/* The hero's action lands here (/#demo), below the floating header: the heading and the whole unit in view. */}
+      <div id="demo" className="flex flex-col gap-6">
       <Reveal className="flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between lg:gap-12">
         <h2 id={headingId} className="heading-4 sm:heading-3 lg:shrink-0">
           {demo.heading}
         </h2>
         <p className="body-3 max-w-xl text-ink-muted">{demo.subheading}</p>
       </Reveal>
-      <Reveal className="flex min-w-0 scroll-mt-24 flex-col gap-3" delay={80} data-demo-unit="">
+      <Reveal className="flex min-w-0 flex-col gap-3" delay={80} data-demo-unit="">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <ChannelTabs idPrefix={idPrefix} selected={channel} onSelect={switchTo} />
           {scenarios.data && !progress.finished && <StepMeter progress={progress} scenarios={scenarios.data} />}
@@ -259,6 +261,7 @@ export function DemoSection() {
           <ChannelPanel key={channel} channel={channel} progress={progress} dispatch={dispatch} onSwitch={switchTo} />
         </div>
       </Reveal>
+      </div>
     </section>
   )
 }

@@ -1,5 +1,5 @@
 import { ArrowRightIcon, PlusIcon } from '@phosphor-icons/react'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Reveal } from '../../components/Reveal.tsx'
 import { BenefitsSection } from './BenefitsSection.tsx'
@@ -73,17 +73,20 @@ function FinalCta() {
  */
 export function BelowTheFold() {
   const { hash } = useLocation()
+  const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (hash.length > 1) document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView()
+    // Only its own sections: the router scrolls to anything that was already on the page.
+    const target = hash.length > 1 ? document.getElementById(decodeURIComponent(hash.slice(1))) : null
+    if (target && root.current?.contains(target)) target.scrollIntoView()
   }, [hash])
   return (
-    <>
+    <div ref={root} className="contents">
       <BenefitsSection />
       <StepsSection />
       <TraceSection lines={tagline} />
       <PrismSection />
       <Faq />
       <FinalCta />
-    </>
+    </div>
   )
 }
