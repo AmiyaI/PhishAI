@@ -285,18 +285,22 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   fit the company's sector, the channel and the answer form a window around
   the learner's difficulty, widened step by step until it holds four kinds of
   story (families) and the phishing and genuine windows share two. A family
-  both answers use weighs three times as much, the family is drawn first and
+  both answers use weighs five times as much, the family is drawn first and
   an entry within it second, and each step of difficulty outside an entry's
-  range halves its weight. For phishing, a premise that can show one of the
-  learner's targets weighs six times as much (the nearest such premise joins
-  the window if none is in it), a company whose sector can teach a target is
+  range halves its weight. A phishing premise that can show one of the
+  learner's targets weighs eight times as much (the nearest such premise
+  joins the window if none is in it), and so does a genuine entry of the same
+  family, so targeting a weakness does not make the kind of story give the
+  answer away. For phishing, a company whose sector can teach a target is
   drawn three times as often, and a lookalike target makes the brand
   templates three times as likely. Every channel's targets are only the
   categories its premises and attacker domains can show. The tests measure
-  the result over every sector, channel and difficulty: at least three
-  families per cell, two shared between the answers, and the kind of story
-  alone predicting the answer little better than always guessing phishing
-  (on average 76 percent right, against 70; at most 87 in any cell).
+  the result over every sector, channel and difficulty and every target set
+  a plan can have (none, one, or any pair the channel trains: 17,355 cells):
+  at least three families per cell, two shared between the answers, and the
+  kind of story alone predicting the answer little better than always
+  guessing phishing (right 72 percent of the time on average and 74 without
+  targets, against 70; at most 89 in any cell).
 - **Difficulty is the premise.** How plausible and well targeted the story is,
   never planted typos (NIST Phish Scale premise alignment; lure difficulty
   moves failure rates far more than training, Ho et al. 2025). Every scenario

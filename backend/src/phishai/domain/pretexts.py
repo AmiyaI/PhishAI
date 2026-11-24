@@ -3,10 +3,10 @@
 The plan picks one researched pretext (phishai.domain.pretext_library) that fits the
 company's sector, the channel and the answer, from a window of nearby difficulty that holds
 several kinds of story (families). Families both answers use weigh more, so the kind of
-story rarely gives the answer away, and for phishing, pretexts that can show an indicator
-the learner keeps missing weigh more (pretext_weights). Names, mailboxes and caller
-ids are drawn here too, so two scenarios rarely share them; the model is told to use them
-as given. The attacker's domain is built in phishai.domain.lookalikes.
+story rarely gives the answer away, and pretexts that can show an indicator the learner
+keeps missing weigh more, with the genuine stories of the same kinds (pretext_weights).
+Names, mailboxes and caller ids are drawn here too, so two scenarios rarely share them; the
+model is told to use them as given. The attacker's domain is built in phishai.domain.lookalikes.
 """
 
 from collections.abc import Sequence
@@ -88,12 +88,16 @@ def draw_identities(verdict: Verdict, rng: Random) -> Identities:
 # Selection (choose_pretext). A window of nearby difficulty holds at least WINDOW_FAMILIES
 # families, so a learner sees several kinds of story at every level, and the phishing and
 # genuine windows share at least SHARED_FAMILIES of them; a family both answers use weighs
-# more, so the kind of story alone rarely gives the answer away; and for phishing, a family
-# that can show a target indicator weighs more without shutting the others out.
+# more, so the kind of story alone rarely gives the answer away; and a family that can show
+# a target indicator weighs more without shutting the others out, for the genuine answer as
+# much as for phishing, so targeting does not give the answer away either. With these
+# weights, the best guess from the kind of story alone is right at most 89 percent of the
+# time in any sector, channel, difficulty and target set (always guessing phishing: 70),
+# 72 on average (tests/unit/test_pretext_library.py).
 WINDOW_FAMILIES = 4
 SHARED_FAMILIES = 2
-SHARED_FAMILY_WEIGHT = 3.0
-TARGET_WEIGHT = 6.0
+SHARED_FAMILY_WEIGHT = 5.0
+TARGET_WEIGHT = 8.0
 DISTANCE_DECAY = 0.5  # each step of difficulty outside an entry's range halves its weight
 
 
@@ -162,6 +166,26 @@ def carries(pretext: Pretext, target: IndicatorCategory) -> bool:
     return target in _LINK_SIGNS and pretext.has_link
 
 
+def _window(
+    sector: Sector,
+    channel: ScenarioType,
+    verdict: Verdict,
+    difficulty: int,
+    targets: Sequence[IndicatorCategory],
+) -> tuple[Pretext, ...]:
+    """The answer's window, and for phishing with targets, when no entry in it carries one,
+    the nearest entries that do, at their distance."""
+    window = pretexts_for(sector, channel, verdict, difficulty)
+    if targets and not any(carries(p, t) for p in window for t in targets):
+        aimed = [
+            p for p in _fitting(sector, channel, verdict) if any(carries(p, t) for t in targets)
+        ]
+        if aimed:
+            nearest = min(p.distance(difficulty) for p in aimed)
+            window += tuple(p for p in aimed if p.distance(difficulty) == nearest)
+    return window
+
+
 def pretext_weights(
     sector: Sector,
     channel: ScenarioType,
@@ -173,22 +197,24 @@ def pretext_weights(
     weight (its best entry's, times SHARED_FAMILY_WEIGHT when the other answer's window has
     the family too), split among its entries by their own weights, so a family with many
     entries is not drawn more often than one with few. An entry weighs DISTANCE_DECAY per
-    step of difficulty outside its range, times TARGET_WEIGHT if it carries a target; when
-    no entry in the window carries one, the nearest entries that do join it."""
-    window = pretexts_for(sector, channel, verdict, difficulty)
+    step of difficulty outside its range, times TARGET_WEIGHT if it is aimed: a phishing
+    entry that carries a target (when none in the window does, the nearest that do join
+    it), or a genuine entry of a family such a phishing entry belongs to. Weighing the
+    genuine stories of the same kinds alike keeps targeting from telling the answer."""
+    window = _window(sector, channel, verdict, difficulty, targets)
     other = Verdict.LEGITIMATE if verdict is Verdict.PHISHING else Verdict.PHISHING
-    shared = {p.family for p in pretexts_for(sector, channel, other, difficulty)}
-    if targets and not any(carries(p, t) for p in window for t in targets):
-        # No nearby premise shows a target: add the nearest that do, at their distance.
-        aimed = [
-            p for p in _fitting(sector, channel, verdict) if any(carries(p, t) for t in targets)
-        ]
-        if aimed:
-            nearest = min(p.distance(difficulty) for p in aimed)
-            window += tuple(p for p in aimed if p.distance(difficulty) == nearest)
+    shared = {p.family for p in _window(sector, channel, other, difficulty, targets)}
+    aimed_families = {
+        p.family
+        for p in _window(sector, channel, Verdict.PHISHING, difficulty, targets)
+        if any(carries(p, t) for t in targets)
+    }
 
     def weight(p: Pretext) -> float:
-        aimed = any(carries(p, t) for t in targets)
+        if p.verdict is Verdict.PHISHING:
+            aimed = any(carries(p, t) for t in targets)
+        else:
+            aimed = p.family in aimed_families
         return DISTANCE_DECAY ** p.distance(difficulty) * (TARGET_WEIGHT if aimed else 1.0)
 
     families: dict[Family, list[Pretext]] = {}

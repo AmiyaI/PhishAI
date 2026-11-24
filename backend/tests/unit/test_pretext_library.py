@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import replace
+from itertools import combinations
 from random import Random
 from typing import Any
 
@@ -14,6 +15,7 @@ from phishai.domain.generation import (
     GENUINE_DIFFICULTY_GUIDE,
     NON_TELLS,
     PHISHING_SHARE,
+    TARGET_COUNT,
     TYPE_INDICATORS,
     GeneratedScenario,
     GenerationPlan,
@@ -42,7 +44,13 @@ from phishai.domain.pretext_model import (
     Pretext,
 )
 from phishai.domain.pretext_sources import SOURCES
-from phishai.domain.pretexts import PRETEXTS, choose_pretext, pretext_weights, pretexts_for
+from phishai.domain.pretexts import (
+    PRETEXTS,
+    carries,
+    choose_pretext,
+    pretext_weights,
+    pretexts_for,
+)
 from phishai.domain.profile import LearnerProfile
 from tests.plans import TODAY, generated, plan, pretext
 
@@ -257,11 +265,12 @@ def _plans(count: int, seed: int = 0) -> list[tuple[int, GenerationPlan]]:
     drawn from what its channel trains."""
     rng = Random(seed)
     plans = []
-    for n in range(count):
-        channel = list(ScenarioType)[n % 3]
-        verdict = list(Verdict)[(n // 3) % 2]
-        difficulty = 1 + (n // 6) % 5
-        targets = tuple(rng.sample(TYPE_INDICATORS[channel], n % 3))
+    for _ in range(count):
+        # Independent draws, so every channel meets every target count and answer.
+        channel = rng.choice(list(ScenarioType))
+        verdict = rng.choice(list(Verdict))
+        difficulty = rng.randint(1, 5)
+        targets = tuple(rng.sample(TYPE_INDICATORS[channel], rng.randint(0, TARGET_COUNT)))
         plans.append(
             (
                 difficulty,
@@ -269,6 +278,13 @@ def _plans(count: int, seed: int = 0) -> list[tuple[int, GenerationPlan]]:
             )
         )
     return plans
+
+
+def test_the_plan_sample_covers_every_channel_with_every_target_count() -> None:
+    seen = {(p.scenario_type, len(p.targets), p.verdict) for _, p in _plans(600)}
+    assert seen == {
+        (c, k, v) for c in ScenarioType for k in range(TARGET_COUNT + 1) for v in Verdict
+    }
 
 
 @pytest.mark.parametrize("channel", list(ScenarioType))
@@ -339,13 +355,34 @@ def test_every_cell_offers_several_kinds_of_story(targeted: bool) -> None:
             assert len(families) >= MIN_FAMILIES, (sector, channel, difficulty, verdict)
 
 
-def _guess_accuracy(sector: Sector, channel: ScenarioType, difficulty: int) -> float:
+def _guess_accuracy(
+    sector: Sector,
+    channel: ScenarioType,
+    difficulty: int,
+    targets: tuple[IndicatorCategory, ...] = (),
+) -> float:
     """How often the best guess from the kind of story alone is right, with phishing at its
-    real share of plans."""
-    mass = {v: _family_mass(pretext_weights(sector, channel, v, difficulty)) for v in Verdict}
+    real share of plans, for a learner with these targets."""
+    mass = {
+        v: _family_mass(pretext_weights(sector, channel, v, difficulty, targets)) for v in Verdict
+    }
     share = {Verdict.PHISHING: PHISHING_SHARE, Verdict.LEGITIMATE: 1 - PHISHING_SHARE}
     families = set(mass[Verdict.PHISHING]) | set(mass[Verdict.LEGITIMATE])
     return sum(max(share[v] * mass[v].get(f, 0.0) for v in Verdict) for f in families)
+
+
+def _target_sets(channel: ScenarioType) -> list[tuple[IndicatorCategory, ...]]:
+    """Every target set a plan can have: none, one, or any two the channel trains
+    (target_indicators returns its TARGET_COUNT weakest, which can be any pair)."""
+    indicators = TYPE_INDICATORS[channel]
+    return [(), *((i,) for i in indicators), *combinations(indicators, TARGET_COUNT)]
+
+
+# The documented bound (phishai.domain.pretexts): the kind of story alone guesses the answer
+# right at most this often in any cell, and little more often than always guessing phishing
+# on average.
+MAX_GUESS_ACCURACY = 0.89
+MEAN_GUESS_ACCURACY = PHISHING_SHARE + 0.05
 
 
 def test_phishing_and_genuine_share_kinds_of_story() -> None:
@@ -354,11 +391,36 @@ def test_phishing_and_genuine_share_kinds_of_story() -> None:
             p.family for p in pretext_weights(s, c, Verdict.LEGITIMATE, d)
         }
         assert len(shared) >= 2, (s, c, d)
+
+
+def test_the_kind_of_story_does_not_give_the_answer_away_with_or_without_targets() -> None:
     # Always guessing phishing is right PHISHING_SHARE of the time; knowing the kind of
-    # story must add little to that, on average and in every cell.
-    accuracy = [_guess_accuracy(s, c, d) for s, c, d in CELLS]
-    assert sum(accuracy) / len(accuracy) <= PHISHING_SHARE + 0.1
-    assert max(accuracy) <= 0.9
+    # story must add little to that, on average and in every cell, whatever the targets.
+    accuracy = {
+        (s, c, d, t): _guess_accuracy(s, c, d, t) for s, c, d in CELLS for t in _target_sets(c)
+    }
+    assert len(accuracy) > 17_000
+    worst = max(accuracy, key=accuracy.__getitem__)
+    assert accuracy[worst] <= MAX_GUESS_ACCURACY, (worst, accuracy[worst])
+    assert sum(accuracy.values()) / len(accuracy) <= MEAN_GUESS_ACCURACY
+    untargeted = [a for (_, _, _, t), a in accuracy.items() if not t]
+    assert sum(untargeted) / len(untargeted) <= MEAN_GUESS_ACCURACY
+
+
+def test_targeting_weighs_genuine_stories_of_the_aimed_kinds_alike() -> None:
+    """The reviewed leak: voice, travel apps, difficulty 1, two ask targets. Without the
+    genuine side weighed alike, the kind of story alone guessed right 93 percent of the time."""
+    targets = (IndicatorCategory.CREDENTIAL_REQUEST, IndicatorCategory.PAYMENT_OR_GIFT_CARD_REQUEST)
+    sector = Sector.TRAVEL_AND_DELIVERY_APPS
+    plain = _family_mass(pretext_weights(sector, ScenarioType.VOICE, Verdict.LEGITIMATE, 1))
+    aimed = _family_mass(
+        pretext_weights(sector, ScenarioType.VOICE, Verdict.LEGITIMATE, 1, targets)
+    )
+    phishing = pretext_weights(sector, ScenarioType.VOICE, Verdict.PHISHING, 1, targets)
+    carried = {p.family for p in phishing if any(carries(p, t) for t in targets)}
+    assert carried & set(aimed)
+    assert sum(aimed[f] for f in carried & set(aimed)) > sum(plain.get(f, 0) for f in carried)
+    assert _guess_accuracy(sector, ScenarioType.VOICE, 1, targets) <= MAX_GUESS_ACCURACY
 
 
 def test_family_first_draws_follow_the_family_weights_not_the_entry_counts() -> None:
