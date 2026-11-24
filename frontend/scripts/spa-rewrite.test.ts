@@ -37,7 +37,7 @@ describe('single page app rewrite in infra/hosting.tf', () => {
     expect(rule.status).toBe('200')
   })
 
-  it.each(['/', '/app', '/app/train', '/app/progress', '/sign-up', '/privacy', '/index.html'])('serves the app for %s', (path) => {
+  it.each(['/', '/app', '/app/train', '/app/analyze', '/app/progress', '/app/progress/', '/sign-up', '/privacy', '/index.html'])('serves the app for %s', (path) => {
     expect(isRewrittenToIndex(rule, path)).toBe(true)
   })
 

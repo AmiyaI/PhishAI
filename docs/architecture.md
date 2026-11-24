@@ -126,8 +126,8 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   tokens), so 30 maximal analyses a day would cost about 28 dollars a month;
   a typical analysis is a tenth of that. Paid calls are never retried by the SDK
   (a timed out call may already have been billed). The one exception is
-  deliberate: a generated scenario that validation rejects is sent back to
-  the model once with the reason (Generated scenarios, below), so one `model`
+  deliberate: a generated scenario that validation (its schema or its content
+  rules) rejects is sent back to the model once with the reason (Generated scenarios, below), so one `model`
   quota unit can cover two Converse calls, and the model's share of the
   worst case is up to twice the generation units counted. The unit is not
   refunded when generation still fails: the counters are the spend ceiling,
@@ -226,8 +226,17 @@ excluding domain registration.
   everything present, no decision depends on a position in the text, nothing
   is capped before it is checked (only the report to the model is bounded),
   and no fact cancels a finding. The checks are total: an unexpected internal
-  error becomes one medium finding with no text from the message, and only its
-  type is logged. `backend/tests/unit/test_analyzer_monotonicity.py` checks
+  error becomes a report with no finding (a failure says nothing about the
+  message) that tells the model the checks could not run, and only its type is
+  logged. The final answer then always starts with a fixed notice that the
+  checks could not run, and a likely_legitimate verdict becomes suspicious
+  with low confidence: with nothing but the model behind it, a failure must
+  never read as safe. Whenever a verdict is raised from likely_legitimate, by
+  a high finding or by failed checks, the model's summary and recommended
+  actions are replaced by fixed guidance (treat it with caution, check it
+  through a channel you already trust, and after a failure try again later),
+  because they were written for the verdict it no longer has; its indicators
+  stay. A stronger model verdict keeps its own text. `backend/tests/unit/test_analyzer_monotonicity.py` checks
   this with Hypothesis over generated (message, edit sequence) pairs, that
   genuine messages under benign edits produce no high finding, and that
   arbitrary text never raises or reaches a log.
@@ -297,16 +306,123 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   genuinely correct. A phishing scenario may not name any of them. Free
   mailbox domains (gmail.com, outlook.com, live.com, icloud.com) are never
   listed, because an address there is anyone's.
+- **Researched pretexts** (`pretext_library.py`, rules in
+  `pretext_model.py`). About 175 entries, each a pattern from the project's
+  research on email phishing, phone and text scams and phishing pages. Each
+  names its public source in words (`basis`) and by key (`sources`) in
+  `pretext_sources.py`, the controlled list of the sources the research
+  opened and read (FTC, FBI IC3, APWG, vendor threat reports, the banks' own
+  guidance); what the research marked unverified is not on it, and a call
+  never rests on a page about text messages. An entry fixes the premise, the
+  ask (what the message wants the learner to do: sign in, share a code, pay,
+  move money, install something, call a number, open a file), the sender,
+  the sectors it fits, a difficulty range and whether it has a link; a
+  genuine entry says what makes a genuine message of its kind genuine. Many
+  real attacks carry no link (callback invoices, payment detail changes,
+  every phone scam), and so do many entries. Genuine automated calls ask for
+  nothing, not even a keypress (the FTC warns that pressing a key on a
+  robocall brings more calls), except the bank's fraud alert, which has a
+  researched genuine form. Text message entries are library data only until
+  that channel exists.
+- **Choosing a pretext** (`pretexts.py`, `pretext_weights`). The entries that
+  fit the company's sector, the channel and the answer form a window around
+  the learner's difficulty, widened step by step until it holds four kinds of
+  story (families) and the phishing and genuine windows share two. A family
+  both answers use weighs five times as much, the family is drawn first and
+  an entry within it second, and each step of difficulty outside an entry's
+  range halves its weight. A phishing premise that can show one of the
+  learner's targets weighs eight times as much (the nearest such premise
+  joins the window if none is in it), and so does a genuine entry of the same
+  family, so targeting a weakness does not make the kind of story give the
+  answer away. A company whose sector can teach a target is drawn three
+  times as often, for both answers alike, so the company says nothing about
+  the answer either, and a lookalike target makes the brand templates three
+  times as likely. Every channel's targets are only the
+  categories its premises and attacker domains can show. The tests measure
+  the result over every sector, channel and difficulty and every target set
+  a plan can have (none, one, or any pair the channel trains: 17,355 cells):
+  at least three families per cell, two shared between the answers, and the
+  kind of story alone predicting the answer little better than always
+  guessing phishing (right 72 percent of the time on average and 74 without
+  targets, against 70; at most 89 in any cell).
+- **Difficulty is the premise.** How plausible and well targeted the story is,
+  never planted typos (NIST Phish Scale premise alignment; lure difficulty
+  moves failure rates far more than training, Ho et al. 2025). Every scenario
+  is written fluently, because AI-written phishing is. A genuine scenario's
+  difficulty is how alarming it looks.
+- **The ask is the lesson, and some trusted things prove nothing.** A phishing
+  scenario must flag its ask with that ask's own request category (a call
+  back number listed as a credential request is rejected). Caller ID, a padlock or
+  https, a real logo and a polished look are never taught as a sign or as
+  reassurance; the prompt names them per channel as proving nothing.
+  Validation also refuses red flags the content cannot show (a link flag
+  without a link, a lookalike flag without a host carrying the brand, the
+  retired grammar category) and any link in a link-free phishing premise.
 - **Lookalikes are built by code, not the model** (`lookalikes.py`). Left to
   itself a model writes a one character typo (paypa1.com) or the brand under
   another ending (paypal.net), and companies register exactly those
   defensively, so the "attacker" would be using the company's own domain.
   The plan instead carries the exact sender domain and link host, built from
-  the brand plus drawn words with templates that always add a hyphen and a
-  word: a combo domain (paypal-secure-login.com), a subdomain trick under such
-  a domain (paypal.com.secure-login.net), the brand only in the path of one, a
-  documentation IP address (RFC 5737) for links with mail from a combo
-  domain, or a combo domain with one letter swapped for a Cyrillic lookalike.
+  drawn words with templates that always add a hyphen and a word: a combo
+  domain (paypal-secure-login.com), a subdomain trick under a brand-free
+  domain (paypal.com.account-notice-verify42.net), a combo domain with one
+  letter swapped for a Cyrillic lookalike, the brand only in the path of a
+  brand-free domain, a brand-free domain alone, a site on a fictional free
+  hosting service (secure-login.pageloom-sites.app), or a documentation IP
+  address (RFC 5737). The draw is weighted to match reality: only about 9
+  percent of phishing domains carry the brand (Interisle 2025), so the brand
+  templates get about a fifth of the draws, the brand-free and hosted ones
+  most of the rest. When `lookalike_domain` is one of the learner's targets
+  the brand templates weigh three times as much (about two plans in five),
+  so the lesson they need comes up more often inside the same realistic mix.
+- **Attacker domains look real, and registration is checked, not ruled out.**
+  The owner chose realistic constructed domains over reserved test endings
+  (.test, .example), which would look nothing like real attacks and teach
+  nothing about them. A realistic name can belong to someone, so the
+  constructor keeps the space small and checkable. Short dictionary pairs are
+  often registered (16 of 200 two-word samples such as login-help.com were),
+  so a brand-free domain takes three distinct lure words and a two or three
+  digit number (account-notice-verify42.com). Every registrable domain the
+  constructor can produce comes from a finite set drawn once from a fixed
+  seed: 2,000 brand-free names, 12 combo and up to 6 homoglyph names per
+  company, and six coined hosting services (2,936 names), under seven
+  endings (com, net, online, site, help, xyz, app) whose registries answer
+  RDAP for every name the check asks about. Dropped: `.co` (no RDAP),
+  `.top` (its RDAP refuses after a few lookups) and `.info`, `.support` and
+  `.live` (their registry's RDAP allows too few lookups a day). A test pins
+  a fingerprint of that set, so any change to it shows up in review and
+  needs a new check.
+  `backend/scripts/check_attacker_domains.py` looks up every one of them,
+  and the demo pool's hosts, before each release: in RDAP, the registries'
+  registration data (a 200 with the domain object for that name is
+  registered, a 404 with an RDAP not-found error object is not, and any other
+  body, a proxy's HTML page or a bare 404, is unclear), or for an ending
+  without RDAP (only a hand written demo host can have one) in DNS at the
+  ending's own servers, where NXDOMAIN is weaker evidence because a
+  registered domain without name servers answers the same. Anything unclear
+  fails the run. Requests are spaced per server and made once per name, and
+  go only to public HTTPS: the script follows at most three redirects itself,
+  checks each one (https, a host that resolves only to public addresses)
+  before connecting, and connects to the address it checked.
+  `--write` adds registered names to
+  `backend/src/phishai/data/registered_attacker_domains.txt`, which
+  construction redraws around and `check_attacker_host` (the demo pool's
+  rule too) refuses. The last check (2026-11-24, by RDAP; one server's
+  quota ran out mid-run, so its 825 names were looked up again shortly
+  after) found none of the 2,943 names (2,936 and the 7 demo domains)
+  registered and none unclear, so the list is empty. That run predates the
+  check of the answer's body, so the next one, before release, is the first
+  that counts only RDAP's own not-found answers as free.
+  What this does not do: it is a snapshot. Anyone can register one of these
+  names after the check, including someone who reads this public repository
+  to find them, and the next run only finds it then. So a scenario can, now
+  or later, show a name that belongs to a real third party, the same risk
+  class as the brand-carrying lookalikes (paypal-secure-login.com) the
+  generator already builds. The harm is limited by what the product does:
+  scenario links are never clickable and forms are inert, the product never
+  sends mail or contacts anyone, and a scenario only ever presents the name
+  as an example of an attacker's address in a training exercise. The owner
+  accepted this residual risk in favour of realism; there is no guarantee.
   A phishing scenario must name exactly the planned hosts and no others, so
   it can never present one of the company's unlisted official domains (a
   company owns hundreds) as the attacker's, without the list having to be
@@ -335,10 +451,38 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
 - **Red flag evidence** must quote one content field. Matching ignores
   typography, case and spacing, and the stored and returned evidence is the
   field's own text, so the site always finds it to highlight.
+- **Red flag categories** (`IndicatorCategory` in the contract). The
+  request-based ones name the ask, what the message wants the learner to do
+  (sign in, share a code, pay, move money, install something, call a number,
+  keep it secret), which is the strongest sign of phishing; how a message
+  looks says little. `poor_grammar_or_formatting` is retired
+  (`RETIRED_CATEGORIES`): spelling and formatting are no sign either way, so
+  nothing new emits it and progress no longer lists it; stored scenarios and
+  statistics may still carry it. Which categories the model may put in a new
+  response is one set, `EMITTED_CATEGORIES` in
+  `backend/src/phishai/domain/models.py`: generation's structured output
+  schema, each channel's targets and the analyzer's schema all read it, and
+  `backend/tests/unit/test_emitted_categories.py` pins it to a written list.
+  The six request categories added in contract 1.5.0 joined it in the
+  release after that one (Deploys and versions, below).
 - **Dates** follow the plan's date, taken from the service clock.
 - **One regeneration.** Output that fails validation is sent back once with
   the reason, through a client that makes a single attempt and only starts
-  while its worst case still fits the time budget (`wiring.py`). If the
+  while its worst case still fits the time budget (`wiring.py`). That covers
+  both kinds of failure: the content rules above, and the schema the reply
+  is parsed with (a required field empty, a transcript too long), which the
+  JSON schema sent to the model cannot enforce, because Claude's structured
+  output ignores length rules (`minLength`, `maxLength`, `minItems`). Those
+  rules are stated in each field's description instead
+  (`domain/output_schema.py`), and a test fails on any field of the
+  generation or analysis schema that is looser than its validation without
+  saying so. The schema failure is named back to the model by field and
+  rule only, for the planned channel's shape, at most eight problems in a
+  bounded message. A location quotes only indices and names the code
+  defined: Pydantic's location for an extra key is the key the model wrote,
+  so that is named only as an unexpected field, in the corrective turn and in
+  the log line alike (an analysis key could echo the pasted message). A reply that is not JSON at
+  all, and an invalid analysis (one call per analysis), are final. If the
   second answer also fails, the request is a 502 and an `upstream model
   failure` record is written, so a model that keeps producing unusable
   scenarios raises the same alarm as one that is unreachable.
@@ -457,7 +601,40 @@ which applies the older API first while the newer site is still live.
 
 - **An older site against a newer API** keeps working: the site checks the
   fields it needs and ignores ones it does not know, so the contract only ever
-  adds fields in a minor version.
+  adds fields in a minor version. Enums are closed, so a minor version adds
+  no value to an enum a response carries, with one exception: an enum the
+  contract marks `x-open-enum: true`, today only `IndicatorCategory`. Its
+  values must match its `pattern`, and the site accepts any value that does
+  (`frontend/src/api/contract.ts`; the generated type is the known values or
+  any other string, so code must handle an unknown one). A category the site
+  does not know is shown as "Other warning sign", and on the progress page
+  all unknown categories are counted together in one row
+  (`frontend/src/scenario/labels.ts`). Its type, its pattern and every other
+  enum stay strict: a category that is not a short identifier, or a verdict
+  the site does not know, is still a `ContractError`.
+- **A new red flag category ships in two releases.** The first adds it to the
+  contract, the site's labels and the backend enum, and emits nothing new;
+  the second adds it to `EMITTED_CATEGORIES`. A site built with the open
+  enum shows a category it does not know generically, so the order is what
+  gives each site its real label. A site built before the open enum (contract
+  1.5.0, the release that added the six request categories) rejects any
+  category it does not know, so for that release the order is also what
+  keeps the site working, and before the second release is merged into an
+  environment's branch:
+  - the first is live there: its run of `.github/workflows/deploy.yml`
+    finished, which applies the stack and then publishes the site;
+  - tabs opened before that are reloaded. A published build cannot replace
+    the code of a tab that is already running.
+
+  Today only dev has such tabs: production does not run this site yet
+  (`phishai.co` still serves the earlier app; its cutover is prod's first
+  apply, Branches and environments, below), and every build it will run has
+  the open enum, so promoting both releases to `main` together is safe
+  there. Rolling the second release back stops new scenarios and analyses
+  carrying the new categories, but scenarios already stored (kept 90 days)
+  and learners' statistics (kept) still return them, so a rollback goes no
+  further than the first release: below it, the backend's enum no longer
+  knows those stored values and the records fail its validation.
 - **A newer site against an older API** degrades instead of breaking. The
   client checks every success response against the contract before anything
   reads it (`frontend/src/api/contract.ts`, with schemas generated from

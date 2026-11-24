@@ -1,0 +1,8 @@
+# Registrable domains that phishai.domain.lookalikes could construct, or the demo pool
+# names, and that public DNS showed registered: someone owns them, so no scenario may
+# present one as an attacker's. Construction draws again and check_attacker_host refuses
+# them. One domain per line, lowercase; text after # is a comment.
+#
+# Refresh before each release, from backend/:
+#   uv run python scripts/check_attacker_domains.py --write
+# It adds what it finds here; a domain found here is never removed automatically.

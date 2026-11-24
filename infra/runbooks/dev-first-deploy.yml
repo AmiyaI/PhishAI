@@ -279,9 +279,18 @@ steps:
         printf 'SUBJECT MISMATCH, do not continue: the trust would reject the deploy.\nexpected:\n%s\nactual:\n%s\n' "$expected" "$actual" >&2
         exit 1
       fi
-      echo "subjects match the trust policies' format"
+      # The roles also require job_workflow_ref to be the deploy workflow
+      # (infra/bootstrap/iam.tf): in an ordinary job it must be present and equal
+      # workflow_ref, in every job printed.
+      workflow_refs=$(printf '%s\n' "$log" | grep -oE '"workflow_ref": "[^"]*"' | sed -E 's/"workflow_ref": "(.*)"/\1/' | sort)
+      job_workflow_refs=$(printf '%s\n' "$log" | grep -oE '"job_workflow_ref": "[^"]*"' | sed -E 's/"job_workflow_ref": "(.*)"/\1/' | sort)
+      if [ -z "$job_workflow_refs" ] || [ "$job_workflow_refs" != "$workflow_refs" ]; then
+        printf 'JOB_WORKFLOW_REF MISMATCH, do not continue: the roles require it to equal workflow_ref.\nworkflow_ref:\n%s\njob_workflow_ref:\n%s\n' "$workflow_refs" "$job_workflow_refs" >&2
+        exit 1
+      fi
+      echo "subjects match the trust policies' format, and job_workflow_ref equals workflow_ref"
       )
-    expect: "subjects match the trust policies' format. The roles expect the same two subjects with .github/workflows/deploy.yml in place of oidc-claims.yml (infra/bootstrap/iam.tf). Note whether job_workflow_ref appears for these ordinary jobs (infra/README.md, Deploy roles). If gh workflow run answers 404, the workflow has not run on dev yet; it runs once when it lands there."
+    expect: "subjects match the trust policies' format, and job_workflow_ref equals workflow_ref. The roles expect the same two subjects with .github/workflows/deploy.yml in place of oidc-claims.yml (infra/bootstrap/iam.tf). job_workflow_ref must be present and equal workflow_ref in every job, because the roles require it (infra/README.md, Deploy roles). If gh workflow run answers 404, the workflow has not run on dev yet; it runs once when it lands there."
     done: false
 
   - id: github-secrets
@@ -441,7 +450,7 @@ steps:
       . "$HOME/.config/phishai/runbook.env"
       cd "$PHISHAI_REPO"
       infra/runbooks/require-account.sh
-      url=https://api-dev.phishai.co/v1/demo/scenarios
+      url="https://api-dev.phishai.co/v1/demo/scenarios?type=email"
       code=$(curl -sS -o /dev/null -w '%{http_code}' "$url")
       dev_headers=$(curl -sS -o /dev/null -D - -H "Origin: $DEV_URL" "$url")
       prod_headers=$(curl -sS -o /dev/null -D - -H "Origin: https://phishai.co" "$url")
@@ -517,7 +526,7 @@ steps:
     done: false
 
   - id: verify-deep-link
-    title: A deep link loads the app
+    title: A deep link serves the deployed index (strict; SPA_REWRITE_APPLIED=no tolerates the legacy 404 until the production cutover)
     run: |
       ( set -euo pipefail
       trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-deep-link" >&2; fi' EXIT
@@ -525,14 +534,26 @@ steps:
       cd "$PHISHAI_REPO"
       infra/runbooks/require-account.sh
       PREVIEW_PW=$(cat "$PREVIEW_PASSWORD_FILE")
-      result=$(printf 'user = "preview:%s"\n' "$PREVIEW_PW" | curl -K - -sS -o /dev/null -w '%{http_code} %{content_type}' "$DEV_URL/app/progress")
-      echo "$result"
-      case "$result" in
-        "200 text/html"*) ;;
-        *) echo "expected 200 text/html" >&2; exit 1 ;;
+      # The rewrite rule of infra/hosting.tf replaces the app's legacy /<*> to
+      # /index.html 404-200 rule with prod's first apply, the production cutover. By
+      # default this step is strict: the deep link, with and without the trailing
+      # slash, must answer 200 with no redirect and serve the deployed index. Until
+      # the cutover that fails (the legacy rule is inferred to redirect to the trailing
+      # slash and answer 404; the cutover's step 7 verifies the final behaviour).
+      # Export SPA_REWRITE_APPLIED=no before this step to tolerate exactly that
+      # known gap for now; at the cutover stop exporting it (step 7 of
+      # First deploy of prod), and this step is strict again.
+      case "${SPA_REWRITE_APPLIED:-yes}" in
+        yes) mode=strict ;;
+        no)
+          mode=legacy-gap
+          echo "SPA_REWRITE_APPLIED=no: tolerating the legacy 404-200 rule's 404 on a deep link until the production cutover"
+          ;;
+        *) echo "SPA_REWRITE_APPLIED must be yes or no" >&2; exit 1 ;;
       esac
+      printf 'user = "preview:%s"\n' "$PREVIEW_PW" | infra/runbooks/check-site-routes.sh "$DEV_URL" /app/progress "$mode"
       )
-    expect: 200 text/html.
+    expect: "Strict (the default): `/app/progress` and `/app/progress/` each print 200 text/html with no redirect and the deployed index. With `SPA_REWRITE_APPLIED=no` exported (only until the production cutover, when it is removed): one redirect that only adds or drops the trailing slash of the same address, and status 404, are accepted and printed as KNOWN GAP. In both modes the body must be the deployed index: the one app root and the same hashed entry script as the home page. Any other redirect, status, content type or body, a cross-origin redirect or a transport error fails (infra/runbooks/check-site-routes.sh)."
     done: false
 
   - id: verify-tokens

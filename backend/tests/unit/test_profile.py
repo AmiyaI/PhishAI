@@ -31,13 +31,15 @@ def test_profile_rejects_missing_type() -> None:
 
 
 def test_correct_attempt_updates_totals_streak_type_and_indicators() -> None:
-    scenario = POOL["demo-voice-03"]  # credential_request appears twice
+    call = POOL["demo-voice-03"]
+    # code_request appears twice, and counts once.
+    scenario = call.model_copy(update={"red_flags": (*call.red_flags, call.red_flags[0])})
     profile = apply_attempt(LearnerProfile(), scenario, correct=True, attempted_at=T0)
     assert profile.version == 1
     assert (profile.total_attempts, profile.correct_attempts, profile.current_streak) == (1, 1, 1)
     voice = profile.by_type[ScenarioType.VOICE]
     assert (voice.attempts, voice.correct, voice.window) == (1, 1, (True,))
-    assert profile.indicators[IndicatorCategory.CREDENTIAL_REQUEST] == IndicatorStats(seen=1)
+    assert profile.indicators[IndicatorCategory.CODE_REQUEST] == IndicatorStats(seen=1)
     assert profile.recent[0].scenario_id == scenario.id
     assert profile.recent[0].attempted_at == T0
 
@@ -92,6 +94,21 @@ def test_progress_orders_weakest_indicators_by_misses_then_rate() -> None:
         IndicatorCategory.URGENCY_OR_THREAT,
         IndicatorCategory.SUSPICIOUS_LINK,
     ]
+
+
+def test_progress_no_longer_lists_a_retired_category_but_keeps_its_counts() -> None:
+    grammar = IndicatorCategory.POOR_GRAMMAR_OR_FORMATTING
+    profile = LearnerProfile(
+        indicators={
+            grammar: IndicatorStats(seen=9, missed=9),
+            IndicatorCategory.SUSPICIOUS_LINK: IndicatorStats(seen=4, missed=1),
+        }
+    )
+    weakest = to_progress(profile).weakest_indicators
+    assert [w.category for w in weakest] == [IndicatorCategory.SUSPICIOUS_LINK]
+    assert profile.indicators[grammar] == IndicatorStats(seen=9, missed=9)
+    # Stored statistics carrying it still read.
+    assert LearnerProfile.model_validate(profile.model_dump()).indicators[grammar].missed == 9
 
 
 def test_progress_serializes_to_contract_shape() -> None:

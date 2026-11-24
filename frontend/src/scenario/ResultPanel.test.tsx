@@ -18,6 +18,13 @@ describe('ResultPanel', () => {
     expect(screen.getByText(phishingResult.explanation)).toBeInTheDocument()
   })
 
+  it('names a red flag category this build does not know generically', () => {
+    const result = { ...phishingResult, redFlags: [{ category: 'quishing_code', evidence: 'Scan the code' }] }
+    render(<ResultPanel channel="email" result={result} nextLabel="Next scenario" onNext={vi.fn()} />)
+    const [flag] = within(screen.getByRole('list', { name: 'Red flags' })).getAllByRole('listitem')
+    expect(flag).toHaveTextContent('1Other warning signScan the code')
+  })
+
   it('shows a missed answer', () => {
     render(<ResultPanel channel="email" result={missedResult} nextLabel="Next scenario" onNext={vi.fn()} />)
     expect(screen.getByRole('heading', { name: 'Not quite' })).toBeInTheDocument()

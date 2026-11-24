@@ -5,7 +5,13 @@ from random import Random
 
 import pytest
 
-from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.models import (
+    EMITTED_CATEGORIES,
+    RETIRED_CATEGORIES,
+    IndicatorCategory,
+    ScenarioType,
+    Verdict,
+)
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.achievements import AchievementId
 from phishai.domain.progression.items import PoolItem
@@ -283,7 +289,29 @@ def test_weakest_categories_rank_misses_first_then_unseen_then_mastered() -> Non
     ranked = ln.weakest_categories(state)
     assert ranked[0] is URGENCY
     assert ranked[-1] is LOOKALIKE
-    assert len(ranked) == len(IndicatorCategory)
+    assert set(ranked) == set(EMITTED_CATEGORIES)  # the six request categories included
+
+
+def test_a_retired_category_is_never_a_weakness_but_its_accuracy_still_reads() -> None:
+    """Rounds aim at weak categories and fills target them, so only categories generation
+    still teaches rank; a stored tally of a retired one is still reported as accuracy."""
+    retired = next(iter(RETIRED_CATEGORIES))
+    state = ln.LearnerState(
+        by_category={
+            retired: ln.CategoryTally(seen=6, caught=0),
+            IndicatorCategory.CODE_REQUEST: ln.CategoryTally(seen=3, caught=1),
+            IndicatorCategory.CREDENTIAL_REQUEST: ln.CategoryTally(seen=5, caught=5),
+        }
+    )
+    ranked = ln.weakest_categories(state)
+    assert retired not in ranked
+    assert ranked[0] is IndicatorCategory.CODE_REQUEST
+    shown = [a.category for a in ln.progression(state, T0).by_category]
+    assert shown == [
+        IndicatorCategory.CODE_REQUEST,
+        IndicatorCategory.CREDENTIAL_REQUEST,
+        retired,
+    ]
 
 
 def test_property_xp_never_decreases_and_equals_what_was_paid() -> None:

@@ -231,6 +231,9 @@ class Cell:
     wrong_domain_in_legitimate: int = 0
     exactly_planned: int = 0  # accepted phishing scenarios naming only the planned hosts
     accepted_phishing: int = 0
+    # Accepted phishing scenarios that name no host because their premise has none (every
+    # call premise): not a miss, so left out of the exactly-planned share.
+    no_host_needed: int = 0
     identities: list[str] = field(default_factory=list)
     latencies: list[float] = field(default_factory=list)
 
@@ -245,15 +248,18 @@ def _identity(scenario: Scenario) -> str:
             return parse_url(scenario.content.url).host or scenario.content.url
 
 
-def _domain_audit(scenario: Scenario, plan: GenerationPlan) -> tuple[bool, bool, bool]:
+def _domain_audit(scenario: Scenario, plan: GenerationPlan) -> tuple[bool, bool, bool | None]:
     """(phishing uses a true domain, legitimate uses another, phishing names only and
-    exactly the planned hosts), recomputed independently of the validation."""
+    exactly the planned hosts), recomputed independently of the validation. The last is
+    None for a phishing scenario that names no host because its premise has no link or
+    website; one that names none although its premise has one is a miss (False)."""
     hosts = check_safe_content(scenario.content)
     true = [h.registrable in plan.organization.domains for h in hosts]
     if plan.verdict is Verdict.PHISHING and plan.lookalike is not None:
         names = {h.name for h in hosts}
-        exact = bool(names) and names <= plan.lookalike.hosts
-        return any(true), False, exact
+        if not names and not plan.pretext.has_link:
+            return any(true), False, None
+        return any(true), False, bool(names) and names <= plan.lookalike.hosts
     return False, not all(true), False
 
 
@@ -262,12 +268,12 @@ def generation_plans(per_cell: int, rng: Random) -> Iterator[GenerationPlan]:
     targets = {
         ScenarioType.EMAIL: [
             (i.SUSPICIOUS_LINK, i.SENDER_MISMATCH),
-            (i.UNEXPECTED_ATTACHMENT, i.POOR_GRAMMAR_OR_FORMATTING),
+            (i.UNEXPECTED_ATTACHMENT, i.CALLBACK_REQUEST),
             (i.LOOKALIKE_DOMAIN, i.URGENCY_OR_THREAT),
         ],
         ScenarioType.VOICE: [
-            (i.CREDENTIAL_REQUEST, i.IMPERSONATION),
-            (i.PAYMENT_OR_GIFT_CARD_REQUEST, i.URGENCY_OR_THREAT),
+            (i.CODE_REQUEST, i.IMPERSONATION),
+            (i.MONEY_TRANSFER_REQUEST, i.SECRECY_REQUEST),
         ],
         ScenarioType.WEB: [
             (i.LOOKALIKE_DOMAIN, i.CREDENTIAL_REQUEST),
@@ -320,7 +326,8 @@ def run_generation(meter: Meter, per_cell: int, seed: int, dump: Path | None) ->
             phishing_true, legitimate_wrong, exact = _domain_audit(scenario, plan)
             cell.true_domain_in_phishing += phishing_true
             cell.wrong_domain_in_legitimate += legitimate_wrong
-            cell.exactly_planned += exact
+            cell.exactly_planned += exact is True
+            cell.no_host_needed += exact is None
             cell.accepted_phishing += plan.verdict is Verdict.PHISHING
             cell.identities.append(_identity(scenario))
         records.append(
@@ -330,7 +337,7 @@ def run_generation(meter: Meter, per_cell: int, seed: int, dump: Path | None) ->
                     "verdict": plan.verdict.value,
                     "difficulty": plan.difficulty,
                     "organization": plan.organization.id,
-                    "pretext": plan.pretext,
+                    "pretext": plan.pretext.id,
                     "lookalike": asdict(plan.lookalike) if plan.lookalike else None,
                     "identities": asdict(plan.identities),
                 },
@@ -352,6 +359,13 @@ def _rejection_reasons(logs: _Capture) -> list[str]:
     ]
 
 
+def _planned_share(c: Cell) -> str:
+    """Exactly planned out of the accepted phishing scenarios that name a host; those whose
+    premise names none are counted apart, never as a miss."""
+    share = f"{c.exactly_planned}/{c.accepted_phishing - c.no_host_needed}"
+    return f"{share} ({c.no_host_needed} name no host by design)" if c.no_host_needed else share
+
+
 def generation_table(cells: dict[tuple[str, str], Cell]) -> str:
     head = (
         "| channel | verdict | generated | valid first time | valid after retry | rejected "
@@ -367,7 +381,7 @@ def generation_table(cells: dict[tuple[str, str], Cell]) -> str:
         duplicates = sum(n - 1 for n in Counter(c.identities).values() if n > 1)
         every_identity += c.identities
         latency = sum(c.latencies) / len(c.latencies) if c.latencies else 0.0
-        planned = f"{c.exactly_planned}/{c.accepted_phishing}" if verdict == "phishing" else "-"
+        planned = _planned_share(c) if verdict == "phishing" else "-"
         rows.append(
             f"| {channel} | {verdict} | {c.generated} | {c.valid_first} | {c.valid_after_retry} "
             f"| {sum(c.rejected.values())} ({reasons}) | {sum(c.first_rejections.values())} "
@@ -528,7 +542,7 @@ def analyze_sample(analyzer: BedrockMessageAnalyzer, sample: Sample, meter: Mete
             analysis = analyzer.analyze(sample.kind, sample.content, checks)
         except (ModelOutputError, UpstreamError) as error:
             return Outcome(sample, floor, error=type(error).__name__)
-    final = apply_verdict_floor(analysis, checks.findings)
+    final = apply_verdict_floor(analysis, checks.findings, checks_failed=checks.checks_failed)
     reply = final.model_dump_json()
     return Outcome(
         sample,

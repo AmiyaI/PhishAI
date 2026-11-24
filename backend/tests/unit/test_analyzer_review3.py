@@ -40,7 +40,7 @@ def _final(content: str) -> AnalysisVerdict:
         indicators=(),
         recommended_actions=(),
     )
-    return apply_verdict_floor(answer, _checks(content).findings).verdict
+    return apply_verdict_floor(answer, _checks(content).findings, checks_failed=False).verdict
 
 
 # 1. A malformed base URL raised, with pasted text in the exception ---------------------
@@ -51,7 +51,7 @@ def test_1_a_malformed_base_url_is_text_and_never_raises() -> None:
     assert CANARY not in str(report.headers)
 
 
-def test_1_an_internal_error_becomes_a_finding_without_pasted_text(
+def test_1_an_internal_error_becomes_a_note_without_pasted_text(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     def broken(*_: object, **__: object) -> None:
@@ -59,9 +59,10 @@ def test_1_an_internal_error_becomes_a_finding_without_pasted_text(
 
     monkeypatch.setattr(checks, "parse_email_headers", broken)
     report = run_checks(MessageKind.EMAIL, f"From: <fixture-{CANARY}@example.org>\n\nHi")
-    [finding] = report.findings
-    assert finding.severity is Level.MEDIUM
-    assert CANARY not in finding.evidence
+    # A failed check run is no warning sign about the message: no finding, and a note for
+    # the model that the checks could not run.
+    assert report.findings == ()
+    assert report.checks_failed
     assert CANARY not in report.for_model()
     [record] = [r for r in caplog.records if r.name == "phishai"]
     assert record.__dict__["error_type"] == "ValueError"

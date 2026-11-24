@@ -7,7 +7,9 @@ owner of those facts. Loading resolves the reference the way generated scenarios
 and holds every scenario to the rules generated content passes (phishai.domain.generation):
 the content safety checks (one host parser, http(s) only, documentation IP addresses,
 fictional phone numbers, no hidden characters), the company named in the identity field,
-true domains in both directions, and red flag evidence quoting one field (models.Scenario).
+true domains in both directions, red flag evidence quoting one field (models.Scenario),
+and red flags that agree with the content (generation.check_red_flags: a phishing
+scenario names its ask, and nothing flags a link or lookalike it does not have).
 
 The demo differs from generated content only where it is curated:
 
@@ -36,7 +38,12 @@ from urllib.parse import urlsplit
 from pydantic import TypeAdapter
 
 from phishai.domain.analyzer.urls import extract_urls, parse_url
-from phishai.domain.generation import NamedHost, check_organization, check_safe_content
+from phishai.domain.generation import (
+    NamedHost,
+    check_organization,
+    check_red_flags,
+    check_safe_content,
+)
 from phishai.domain.lookalikes import check_attacker_host
 from phishai.domain.models import (
     Content,
@@ -89,6 +96,7 @@ def _check(scenario: Scenario, org: Organization) -> None:
     hosts = check_safe_content(content)
     if scenario.answer is Verdict.LEGITIMATE:
         check_organization(content, org, scenario.answer, hosts)
+        check_red_flags(scenario.red_flags, org, scenario.answer, hosts)
         return
     # Hosts written only in an email's link label, which may show the true address.
     unlabelled = check_safe_content(_without_link_label(content))
@@ -97,6 +105,7 @@ def _check(scenario: Scenario, org: Organization) -> None:
     for host in unlabelled + [h for h in label_only if h.registrable not in org.domains]:
         check_attacker_host(org, host.name)
         _check_brand_spelled(content, org, host)
+    check_red_flags(scenario.red_flags, org, scenario.answer, hosts)
 
 
 def _without_link_label(content: Content) -> Content:

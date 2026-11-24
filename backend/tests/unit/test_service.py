@@ -4,7 +4,16 @@ from random import Random
 
 import pytest
 
-from phishai.domain.analysis import FLOOR_NOTE, Analysis, AnalysisVerdict, MessageKind
+from phishai.domain.analysis import (
+    CHECKS_FAILED_ACTIONS,
+    CHECKS_FAILED_NOTE,
+    FLOOR_NOTE,
+    Analysis,
+    AnalysisVerdict,
+    Level,
+    MessageKind,
+)
+from phishai.domain.analyzer import checks as analyzer_checks
 from phishai.domain.analyzer.checks import CheckReport
 from phishai.domain.demo import DemoPool, load_demo_pool
 from phishai.domain.errors import (
@@ -143,6 +152,8 @@ class FakeGenerator:
 class FakeAnalyzer:
     def __init__(self, verdict: str = "suspicious") -> None:
         self.verdict = verdict
+        self.confidence = "low"
+        self.summary = "Mixed signals."
         self.calls: list[tuple[MessageKind, str, CheckReport]] = []
 
     def analyze(self, kind: MessageKind, content: str, checks: CheckReport) -> Analysis:
@@ -150,8 +161,8 @@ class FakeAnalyzer:
         return Analysis.model_validate(
             {
                 "verdict": self.verdict,
-                "confidence": "low",
-                "summary": "Mixed signals.",
+                "confidence": self.confidence,
+                "summary": self.summary,
                 "indicators": [],
                 "recommendedActions": ["Verify through a known channel."],
             }
@@ -586,8 +597,25 @@ def test_analyze_applies_the_verdict_floor_to_the_model_answer() -> None:
     h = Harness(verdict="likely_legitimate")
     analysis = h.service.analyze(USER, MessageKind.URL, "https://bank.example@evil.test/")
     assert analysis.verdict is AnalysisVerdict.SUSPICIOUS
-    assert analysis.summary.startswith(FLOOR_NOTE)
+    assert analysis.summary == FLOOR_NOTE
     assert analysis.indicators[0].evidence == "https://bank.example@evil.test/"
+
+
+def test_analyze_with_failed_checks_never_passes_a_safe_answer_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(*_: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(analyzer_checks, "_run_checks", broken)
+    h = Harness(verdict="likely_legitimate")
+    h.analyzer.confidence, h.analyzer.summary = "high", "This message is safe."
+    analysis = h.service.analyze(USER, MessageKind.EMAIL, "Your statement is ready.")
+    [(_, _, report)] = h.analyzer.calls
+    assert report.checks_failed
+    assert (analysis.verdict, analysis.confidence) == (AnalysisVerdict.SUSPICIOUS, Level.LOW)
+    assert analysis.summary == CHECKS_FAILED_NOTE
+    assert analysis.recommended_actions == CHECKS_FAILED_ACTIONS
 
 
 def test_progress_for_new_learner_is_empty() -> None:

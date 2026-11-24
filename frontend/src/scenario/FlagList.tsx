@@ -1,5 +1,5 @@
 import type { RedFlag } from '../api/types.ts'
-import { INDICATOR_LABELS } from './labels.ts'
+import { indicatorLabel } from './labels.ts'
 
 /** Red flags numbered to match their highlights in the scenario. */
 export function FlagList({ flags, labelledBy }: { flags: readonly RedFlag[]; labelledBy: string }) {
@@ -11,7 +11,7 @@ export function FlagList({ flags, labelledBy }: { flags: readonly RedFlag[]; lab
             {index + 1}
           </span>
           <div className="flex min-w-0 flex-col gap-1">
-            <span className="title-4">{INDICATOR_LABELS[flag.category]}</span>
+            <span className="title-4">{indicatorLabel(flag.category)}</span>
             <q className="body-6 break-words text-ink-muted">{flag.evidence}</q>
           </div>
         </li>

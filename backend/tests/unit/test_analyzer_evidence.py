@@ -20,7 +20,7 @@ from phishai.domain.analyzer.checks import run_checks
 from phishai.domain.analyzer.evidence import Evidence, ImitatingAddress, LinkFact
 from phishai.domain.analyzer.headers import parse_email_headers
 from phishai.domain.analyzer.urls import parse_url
-from phishai.domain.lookalikes import Imitation, Technique, draw_lookalike, imitation
+from phishai.domain.lookalikes import Imitation, draw_lookalike, imitation
 from phishai.domain.models import ScenarioType
 from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID
 
@@ -428,7 +428,10 @@ def test_the_verdict_floor_takes_only_findings() -> None:
     )
     report = run_checks(MessageKind.URL, "https://www.ups.com/track")
     assert report.evidence.every_link_on_company_domain
-    assert apply_verdict_floor(answer, report.findings).verdict is AnalysisVerdict.LIKELY_PHISHING
+    assert (
+        apply_verdict_floor(answer, report.findings, checks_failed=False).verdict
+        is AnalysisVerdict.LIKELY_PHISHING
+    )
 
 
 def test_a_failure_lower_in_the_block_is_still_high() -> None:
@@ -499,9 +502,11 @@ def test_the_generator_and_the_analyzer_agree_on_lookalikes() -> None:
     for org in ORGANIZATIONS:
         for seed in range(12):
             lookalike = draw_lookalike(org, ScenarioType.EMAIL, Random(seed))
-            if lookalike.technique in (Technique.PATH, Technique.IP_ADDRESS):
-                continue
             report = parse_url(f"https://{lookalike.link_host}/")
             found = imitation(report.host, report.unicode_host)
+            if not lookalike.technique.carries_brand:
+                # The brand-free techniques imitate nothing: their lesson is the ask.
+                assert found is None, lookalike.link_host
+                continue
             assert found is not None, lookalike.link_host
             assert found[1].is_lookalike, lookalike.link_host

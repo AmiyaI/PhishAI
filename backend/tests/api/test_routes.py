@@ -17,10 +17,16 @@ from mypy_boto3_dynamodb import DynamoDBClient
 
 from phishai.adapters.dynamodb import GLOBAL_PK, QUOTA_CONFLICT_RETRIES, TTL_ATTRIBUTE
 from phishai.api.problems import ProblemCode, problem
-from phishai.domain.analysis import FLOOR_NOTE
+from phishai.domain.analysis import (
+    CHECKS_FAILED_ACTIONS,
+    CHECKS_FAILED_NOTE,
+    FLOOR_NOTE,
+    RAISED_ACTIONS,
+)
+from phishai.domain.analyzer import checks as analyzer_checks
 from phishai.domain.errors import BUSY_RETRY_AFTER_SECONDS
 from phishai.domain.generation import SCENARIO_RETENTION, make_plan
-from phishai.domain.models import ScenarioType, Verdict
+from phishai.domain.models import REQUEST_CATEGORIES, ScenarioType, Verdict
 from phishai.domain.organizations import ORGANIZATIONS_BY_ID
 from phishai.service import AUDIO_RETRY_AFTER_SECONDS, MAX_SAVE_RETRIES
 from tests.api.harness import (
@@ -50,8 +56,13 @@ VOICE_OUTPUT = {
         "claimedIdentity": "Chase fraud team",  # the harness always plans the first company
         "transcript": "This is the fraud team. Read me the code we just texted you right now.",
     },
+    # The harness plans whichever entry comes first, and validation requires the planned
+    # ask's own category, so the output flags its ask under every request category.
     "redFlags": [
-        {"category": "credential_request", "evidence": "Read me the code we just texted you"},
+        *(
+            {"category": c.value, "evidence": "Read me the code we just texted you"}
+            for c in sorted(REQUEST_CATEGORIES)
+        ),
         {"category": "urgency_or_threat", "evidence": "right now"},
     ],
     "explanation": "Banks never ask you to read back a one-time code.",
@@ -75,7 +86,10 @@ EMAIL_OUTPUT = {
         "subject": "Account review",
         "body": "Confirm your bank login today or your account will be held.",
     },
-    "redFlags": [{"category": "credential_request", "evidence": "Confirm your bank login"}],
+    "redFlags": [  # every request category, as for VOICE_OUTPUT
+        {"category": c.value, "evidence": "Confirm your bank login"}
+        for c in sorted(REQUEST_CATEGORIES)
+    ],
     "explanation": "Chase never asks for your bank login by email.",
 }
 ANALYSIS = {
@@ -102,9 +116,11 @@ def api(dynamodb: DynamoDBClient) -> Api:
     return build_api(dynamodb)
 
 
-def _generate(api: Api, output: dict[str, Any] = VOICE_OUTPUT, kind: str = "voice") -> str:
+def _generate(
+    api: Api, output: dict[str, Any] = VOICE_OUTPUT, kind: str = "voice", user: str = USER
+) -> str:
     api.bedrock.add_response("converse", text_response(output))
-    response = api.call("generateScenario", json_body={"type": kind})
+    response = api.call("generateScenario", user=user, json_body={"type": kind})
     assert response.status == 201
     scenario_id: str = response.body["id"]
     return scenario_id
@@ -308,12 +324,29 @@ def test_generated_scenario_expires_after_the_retention_period(api: Api) -> None
     assert response.status == 404
 
 
+def _missed_line(api: Api) -> str:
+    prompt = api.bedrock_calls[-1]["messages"][0]["content"][0]["text"]
+    return str(prompt.split("the learner often misses: ")[1].split(".")[0])
+
+
 def test_generate_targets_the_learners_weakest_indicator(api: Api) -> None:
-    scenario_id = _generate(api)
+    # A new learner's email targets are the first two asks; of those the planned email
+    # shows code_request only.
+    _generate(api, EMAIL_OUTPUT, "email", user=THIRD_USER)
+    assert _missed_line(api) == "code_request"
+    # This learner misses an email that flags impersonation, which no new learner targets:
+    # the submitted attempt, saved and loaded again, must put it in the next plan.
+    missed = {
+        **EMAIL_OUTPUT,
+        "redFlags": [
+            {"category": "code_request", "evidence": "Confirm your bank login"},
+            {"category": "impersonation", "evidence": "Chase Online"},
+        ],
+    }
+    scenario_id = _generate(api, missed, "email")
     api.call("submitAttempt", scenarioId=scenario_id, json_body={"verdict": "legitimate"})
     _generate(api, EMAIL_OUTPUT, "email")
-    prompt = api.bedrock_calls[-1]["messages"][0]["content"][0]["text"]
-    assert "credential_request" in prompt.split("misses:")[1]
+    assert _missed_line(api) == "code_request, impersonation"
 
 
 def test_generate_requires_sign_in(api: Api) -> None:
@@ -653,7 +686,24 @@ def test_analyze_floor_overrides_a_likely_legitimate_model_verdict(api: Api) -> 
     response = _analyze(api, DECEPTIVE_LINK, kind="email")
     assert response.status == 200
     assert response.body["verdict"] == "suspicious"
-    assert response.body["summary"].startswith(FLOOR_NOTE)
+    assert response.body["summary"] == FLOOR_NOTE
+    assert response.body["recommendedActions"] == list(RAISED_ACTIONS)
+
+
+def test_analyze_says_when_the_checks_could_not_run_and_never_calls_it_safe(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(analyzer_checks, "_run_checks", broken)
+    safe = {**LEGITIMATE_ANALYSIS, "confidence": "high", "summary": "This message is safe."}
+    api.bedrock.add_response("converse", text_response(safe))
+    response = _analyze(api, "Your statement is ready in the app.", kind="email")
+    assert response.status == 200
+    assert (response.body["verdict"], response.body["confidence"]) == ("suspicious", "low")
+    assert response.body["summary"] == CHECKS_FAILED_NOTE
+    assert response.body["recommendedActions"] == list(CHECKS_FAILED_ACTIONS)
 
 
 def test_analyze_keeps_a_likely_legitimate_verdict_without_high_findings(api: Api) -> None:

@@ -33,19 +33,31 @@ The response to a fill and the pool_exhausted problem carry only how many items 
 needed before a round can start, never per class, so a learner cannot learn the split of
 their next round.
 
-Templates. A template is a company, a channel and a story: two scenarios of one template
-are the same message with different names and numbers, so knowing the answer to one gives
-away the other. template_id and template_catalog are the only places that say what a
-template is and which exist. Stories belong to one answer, so a template never spans both
-classes. Legitimate items carry no categories yet: the generation plan does not describe
-which warning signs a genuine message resembles, and inventing them would make the
-composer's weak category focus claim more than it does.
+Templates. A template is one entry of the pretext library (phishai.domain.pretext_library):
+its premise, sender and ask, in its channel. The entry fixes the answer, so two scenarios
+of one entry are the same story whatever the company, names and numbers, and the answer to
+one gives away the other; the company does not (it is drawn alike for both answers), and
+neither does the family (every family the library shares between the answers is there so
+the kind of story does not tell the answer). Two entries of one family with the same ask
+are different stories: reading the ask out of a new premise is the skill being trained.
+template_id and template_catalog are the only places that say what a template is and which
+exist; entries belong to one answer, so a template never spans both classes.
+
+Cells. A cell is a class, a channel and a tier. A template belongs to a cell when the
+plan's window (phishai.domain.pretexts.pretexts_for) holds its entry, for some company's
+sector, at a difficulty of that tier (cell_templates), so a fill never writes a premise at
+a difficulty its entry does not reach. Fills plan through phishai.domain.generation
+make_plan restricted to the templates still left, so the library's family and target
+weighting and the plan's validation (the planned ask flagged, one corrective regeneration,
+no calendar dates in a pooled item) apply to pool items as to any other.
+
+Legitimate items carry no categories: the library says what makes a genuine message
+genuine, not which warning signs it resembles, and inventing them would make the composer's
+weak category focus and per category accuracy claim more than they do.
 """
 
-import hashlib
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
 from datetime import date, datetime
 from functools import cache
 from random import Random
@@ -53,7 +65,7 @@ from types import MappingProxyType
 from typing import NamedTuple
 
 from phishai.domain.errors import PhishAIError, ServiceBusyError
-from phishai.domain.generation import TARGET_COUNT, TYPE_INDICATORS, GenerationPlan, plan_for
+from phishai.domain.generation import TARGET_COUNT, TYPE_INDICATORS, GenerationPlan, make_plan
 from phishai.domain.models import (
     DomainModel,
     IndicatorCategory,
@@ -62,8 +74,8 @@ from phishai.domain.models import (
     Text,
     Verdict,
 )
-from phishai.domain.organizations import ORGANIZATIONS, Organization
-from phishai.domain.pretexts import Pretext, pretexts_for
+from phishai.domain.organizations import ORGANIZATIONS
+from phishai.domain.pretexts import PRETEXTS, Pretext, pretexts_for
 from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import ItemUse, PoolItem, Tier, tier_for_difficulty
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundRules
@@ -108,34 +120,46 @@ class FillInProgressError(ServiceBusyError):
 # Templates
 
 
-def template_id(organization_id: str, channel: ScenarioType, story: str) -> str:
-    """A stable id for a company, channel and story: the same inputs always give the same id."""
-    digest = hashlib.sha256(f"{organization_id}\x1f{channel.value}\x1f{story}".encode())
-    return f"tpl-{digest.hexdigest()[:24]}"
+def template_id(pretext: Pretext) -> str:
+    """The template of a library entry: stable as long as the entry's id is."""
+    return f"tpl-{pretext.id}"
 
 
 def plan_template(plan: GenerationPlan) -> str:
-    return template_id(plan.organization.id, plan.scenario_type, plan.pretext)
-
-
-@dataclass(frozen=True, slots=True)
-class TemplateSource:
-    """What a template is made of, so a plan can be built for exactly that template."""
-
-    organization: Organization
-    pretext: Pretext
+    return template_id(plan.pretext)
 
 
 @cache
-def template_catalog(verdict: Verdict, channel: ScenarioType) -> Mapping[str, TemplateSource]:
-    """Every template the generator can write for a class and channel, by id. Derived from
-    the companies and stories, so adding either extends practice with no count to update."""
-    catalog = {
-        template_id(org.id, channel, pretext.story): TemplateSource(org, pretext)
-        for org in ORGANIZATIONS
-        for pretext in pretexts_for(org.sector, channel, verdict, ())
-    }
-    return MappingProxyType(catalog)
+def _window_ids(verdict: Verdict, channel: ScenarioType, difficulty: int) -> frozenset[str]:
+    """Templates some company's window holds at this difficulty."""
+    sectors = {o.sector for o in ORGANIZATIONS}
+    return frozenset(
+        template_id(p)
+        for sector in sectors
+        for p in pretexts_for(sector, channel, verdict, difficulty)
+    )
+
+
+@cache
+def cell_templates(verdict: Verdict, channel: ScenarioType, tier: Tier) -> frozenset[str]:
+    """Every template a fill into this cell can write: those some company's window holds
+    at a difficulty of the tier."""
+    return frozenset().union(*(_window_ids(verdict, channel, d) for d in TIER_DIFFICULTIES[tier]))
+
+
+@cache
+def template_catalog(verdict: Verdict, channel: ScenarioType) -> Mapping[str, Pretext]:
+    """Every template the generator can write for a class and channel, by id, in library
+    order: the entries some cell reaches. Derived from the library and the companies, so
+    adding entries extends practice with no count to update."""
+    reached = frozenset().union(*(cell_templates(verdict, channel, t) for t in TIERS))
+    return MappingProxyType(
+        {
+            template_id(p): p
+            for p in PRETEXTS
+            if p.scenario_type is channel and p.verdict is verdict and template_id(p) in reached
+        }
+    )
 
 
 def pool_item(scenario: Scenario, template: str, use: ItemUse) -> PoolItem:
@@ -193,14 +217,34 @@ def generatable(
     channel: ScenarioType,
     unavailable: Collection[str],
     seen_templates: Collection[str] = (),
+    tier: Tier | None = None,
 ) -> list[str]:
-    """Templates of a class and channel nobody has generated or is generating and the
-    learner has never met, in the catalog's order (companies, then their stories)."""
+    """Templates of a class and channel (and of a tier's cell, when given) nobody has
+    generated or is generating and the learner has never met, in library order."""
+    cell = None if tier is None else cell_templates(verdict, channel, tier)
     return [
         t
         for t in template_catalog(verdict, channel)
-        if t not in unavailable and t not in seen_templates
+        if t not in unavailable and t not in seen_templates and (cell is None or t in cell)
     ]
+
+
+def _fill_tier(
+    verdict: Verdict,
+    channel: ScenarioType,
+    preferred: Tier,
+    unavailable: Collection[str],
+    seen_templates: Collection[str],
+    *,
+    starting: bool,
+) -> Tier | None:
+    """The tier a fill for this learner writes in a channel: the preferred one when a
+    template is left in its cell; when the class is short of starting a round, which any
+    tier helps, the nearest tier with one left (the easier on a tie); otherwise None."""
+    order = sorted(TIERS, key=lambda t: (abs(t - preferred), t)) if starting else [preferred]
+    return next(
+        (t for t in order if generatable(verdict, channel, unavailable, seen_templates, t)), None
+    )
 
 
 # Readiness for one learner
@@ -315,9 +359,20 @@ def fill_target(
     unavailable = unavailable_templates(pool, reserved)
     short = [v for v in Verdict if start[v] or full[v]]
     for verdict in _most_short_first(short, start, full, rng):
-        options = [c for c in ScenarioType if generatable(verdict, c, unavailable, seen_templates)]
-        if not options:
+        tier_of = {
+            c: tier
+            for c in ScenarioType
+            if (
+                tier := _fill_tier(
+                    verdict, c, tiers[c], unavailable, seen_templates, starting=start[verdict] > 0
+                )
+            )
+            is not None
+        }
+        if not tier_of:
             continue
+        # Channels that can write at the learner's own tier come first.
+        options = [c for c in tier_of if tier_of[c] == tiers[c]] or list(tier_of)
         at_tier = {
             c: len(
                 {
@@ -330,7 +385,7 @@ def fill_target(
         }
         fewest = min(at_tier.values())
         channel = rng.choice([c for c in options if at_tier[c] == fewest])
-        return FillTarget(verdict=verdict, channel=channel, tier=tiers[channel])
+        return FillTarget(verdict=verdict, channel=channel, tier=tier_of[channel])
     published = _deficits(_fresh(pool, (), seen_ids, seen_templates), tiers, rules)
     if any(published.start.values()) or (not short and any(published.full.values())):
         raise FillInProgressError
@@ -363,7 +418,8 @@ def stock_target(
 ) -> FillTarget | None:
     """The cell the scheduled filler generates into next: of the cells holding fewer than
     `per_cell` practice items (fills in progress included) for which a template is still
-    left, one of those holding fewest. None when every cell is stocked or used up."""
+    left in that cell, one of those holding fewest. None when every cell is stocked or used
+    up."""
     counts = Counter(
         (i.answer, i.channel, i.tier) for i in pool if i.use is ItemUse.PRACTICE
     ) + Counter((r.verdict, r.channel, r.tier) for r in reserved)
@@ -372,9 +428,9 @@ def stock_target(
         (verdict, channel, tier)
         for verdict in Verdict
         for channel in ScenarioType
-        if generatable(verdict, channel, unavailable)
         for tier in TIERS
         if counts[(verdict, channel, tier)] < per_cell
+        and generatable(verdict, channel, unavailable, tier=tier)
     ]
     if not open_cells:
         return None
@@ -392,28 +448,36 @@ def plan_fill(
     rng: Random,
     today: date | None,
 ) -> GenerationPlan:
-    """A generation plan for the target, of a template picked from those still available
-    to the learner and the pool (never a repeat). `weak_categories` is weakest first; a
-    phishing story aimed at them is preferred when one is left. Pool items pass `today`
-    None, so the message names no calendar date and never looks out of date. Raises
-    OutOfPracticeError when no template is left for the target."""
+    """A generation plan for the target cell, through make_plan restricted to the templates
+    of the cell still available to the learner and the pool (never a repeat), so the
+    company, family and entry are drawn with the library's weights. `weak_categories` is
+    weakest first; for phishing the plan targets those the channel can teach, which weighs
+    the entries that show them (and the genuine entries of their families) as any plan
+    does. The difficulty is one of the tier's that some company's window reaches with a
+    template left. Pool items pass `today` None, so the message names no calendar date and
+    never looks out of date. Raises OutOfPracticeError when no template is left in the
+    cell."""
     targets: tuple[IndicatorCategory, ...] = ()
     if target.verdict is Verdict.PHISHING:
         carried = TYPE_INDICATORS[target.channel]
         targets = tuple(c for c in weak_categories if c in carried)[:TARGET_COUNT]
-    options = generatable(target.verdict, target.channel, unavailable, seen_templates)
+    options = set(
+        generatable(target.verdict, target.channel, unavailable, seen_templates, target.tier)
+    )
     if not options:
         raise OutOfPracticeError
+    difficulties = [
+        d
+        for d in TIER_DIFFICULTIES[target.tier]
+        if options & _window_ids(target.verdict, target.channel, d)
+    ]
     catalog = template_catalog(target.verdict, target.channel)
-    aimed = [t for t in options if catalog[t].pretext.indicators & set(targets)]
-    source = catalog[rng.choice(aimed or options)]
-    return plan_for(
-        source.organization,
-        source.pretext.story,
-        scenario_type=target.channel,
-        difficulty=rng.choice(TIER_DIFFICULTIES[target.tier]),
-        verdict=target.verdict,
-        targets=targets,
-        rng=rng,
+    return make_plan(
+        target.channel,
+        rng.choice(difficulties),
+        target.verdict,
+        targets,
+        rng,
         today=today,
+        among=frozenset(catalog[t].id for t in options),
     )

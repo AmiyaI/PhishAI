@@ -114,6 +114,68 @@ def test_a_fill_generates_one_item_for_one_quota_unit(
     assert "Today is" not in prompt
 
 
+def _email_output(**content: str) -> dict[str, Any]:
+    original: dict[str, Any] = EMAIL_OUTPUT["content"]  # type: ignore[assignment]
+    return {**EMAIL_OUTPUT, "content": {**original, **content}}
+
+
+def _corrective_turn(api: Api) -> str:
+    text: str = api.bedrock_calls[1]["messages"][2]["content"][0]["text"]
+    return text
+
+
+def test_a_fill_corrects_a_reply_that_breaks_the_schema_once_for_one_unit(api: Api) -> None:
+    """A pool fill goes through the generator's single corrective regeneration, which also
+    covers a reply that parses but breaks the schema (schema_invalid)."""
+    broken = _email_output(subject="")
+    api.bedrock.add_response("converse", text_response(broken))
+    api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
+    response = api.call("addPracticePoolItem")
+    assert response.status == 201
+    assert response.body == {"itemsNeeded": 5}
+    assert len(api.bedrock_calls) == 2
+    assert "content.subject must not be empty" in _corrective_turn(api)
+    assert _counter(api, f"USER#{USER}", "pool") == 1
+
+
+def test_a_fill_with_a_calendar_date_is_sent_back_once(api: Api) -> None:
+    """A pooled item is served for months, so a calendar date is a rejection the one
+    regeneration corrects; the learner's own scenarios may name dates."""
+    body = "Confirm your bank login by November 30 or your account will be held."
+    dated = _email_output(body=body)
+    api.bedrock.add_response("converse", text_response(dated))
+    api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
+    assert api.call("addPracticePoolItem").status == 201
+    assert len(api.bedrock_calls) == 2
+    assert "write no calendar dates" in _corrective_turn(api)
+    assert _counter(api, f"USER#{USER}", "pool") == 1
+
+
+def test_a_fill_that_does_not_flag_its_planned_ask_is_sent_back_once(api: Api) -> None:
+    unflagged = {
+        **EMAIL_OUTPUT,
+        "redFlags": [{"category": "urgency_or_threat", "evidence": "or your account will be held"}],
+    }
+    api.bedrock.add_response("converse", text_response(unflagged))
+    api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
+    assert api.call("addPracticePoolItem").status == 201
+    assert len(api.bedrock_calls) == 2
+    assert _counter(api, f"USER#{USER}", "pool") == 1
+
+
+def test_a_fill_that_fails_twice_counts_once_and_frees_its_template(api: Api) -> None:
+    broken = _email_output(subject="")
+    api.bedrock.add_response("converse", text_response(broken))
+    api.bedrock.add_response("converse", text_response(broken))
+    assert api.call("addPracticePoolItem").status == 502
+    assert len(api.bedrock_calls) == 2
+    assert _counter(api, f"USER#{USER}", "pool") == 1
+    # The reservation was released, so the next fill plans again at once (no 503).
+    api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
+    assert api.call("addPracticePoolItem").status == 201
+    assert _counter(api, f"USER#{USER}", "pool") == 2
+
+
 def test_a_fill_with_no_fresh_template_left_is_refused_before_counting(
     api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:

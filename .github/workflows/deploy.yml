@@ -8,11 +8,11 @@ name: deploy
 # Neither a reusable workflow nor a caller of one: the deploy roles trust
 # workflow_ref, this workflow as committed on the environment's branch, and
 # a job that called a reusable workflow would hand that workflow's code a
-# token carrying this workflow's claims. GitHub documents job_workflow_ref
-# (the called workflow) only for reusable workflow jobs, so the trust cannot
-# require it; instead .github/scripts/check_workflows.py fails CI on any
-# `jobs.<id>.uses` here or in any workflow that can request an OIDC token
-# (infra/README.md, Deploy roles).
+# token carrying this workflow's workflow_ref. The roles also require
+# job_workflow_ref to be this workflow, which a called workflow is not, and
+# .github/scripts/check_workflows.py fails CI on any `jobs.<id>.uses` here or
+# in any workflow that can request an OIDC token (infra/README.md, Deploy
+# roles).
 on:
   push:
     # Exactly the gitBranch of each environment in infra/environments.json

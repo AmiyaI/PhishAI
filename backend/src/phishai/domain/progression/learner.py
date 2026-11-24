@@ -39,7 +39,14 @@ from zoneinfo import ZoneInfo
 from pydantic import Field
 
 from phishai.domain.errors import PhishAIError
-from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
+from phishai.domain.models import (
+    EMITTED_CATEGORIES,
+    DomainModel,
+    IndicatorCategory,
+    ScenarioType,
+    Text,
+    Verdict,
+)
 from phishai.domain.progression import achievements as ach
 from phishai.domain.progression import skill as sk
 from phishai.domain.progression.days import Instant, utc
@@ -496,10 +503,12 @@ def record_analysis(state: LearnerState, now: datetime) -> tuple[LearnerState, A
 
 
 def weakest_categories(state: LearnerState) -> tuple[IndicatorCategory, ...]:
-    """Every category, weakest first: by smoothed miss rate (missed + 1) / (seen + 2), as
-    phishai.domain.generation ranks indicators, so a category the learner keeps missing
-    comes first, unseen ones next and mastered ones last."""
-    order = list(IndicatorCategory)
+    """Every category generation can still teach (EMITTED_CATEGORIES), weakest first: by
+    smoothed miss rate (missed + 1) / (seen + 2), as phishai.domain.generation ranks
+    indicators, so a category the learner keeps missing comes first, unseen ones next and
+    mastered ones last. A retired category is never a weakness: no new item carries it, so
+    the learner could never improve on it."""
+    order = list(EMITTED_CATEGORIES)
 
     def rank(category: IndicatorCategory) -> tuple[float, int, int]:
         tally = state.by_category.get(category, CategoryTally())
@@ -510,6 +519,13 @@ def weakest_categories(state: LearnerState) -> tuple[IndicatorCategory, ...]:
         )
 
     return tuple(sorted(order, key=rank))
+
+
+def _accuracy_order(state: LearnerState) -> tuple[IndicatorCategory, ...]:
+    """Per category accuracy lists every category the learner has met: the ones still
+    taught weakest first, then any other in taxonomy order (a retired one stays readable)."""
+    taught = weakest_categories(state)
+    return (*taught, *(c for c in IndicatorCategory if c not in taught))
 
 
 class StreakSnapshot(DomainModel):
@@ -565,7 +581,7 @@ def progression(state: LearnerState, now: datetime) -> Progression:
         by_channel={c: state.by_channel.get(c, ChannelTally()) for c in ScenarioType},
         by_category=tuple(
             CategoryAccuracy(category=c, seen=t.seen, caught=t.caught)
-            for c in weakest_categories(state)
+            for c in _accuracy_order(state)
             if (t := state.by_category.get(c)) is not None and t.seen > 0
         ),
         calibration=calibration_of_calls([(c.answer, c.verdict) for c in state.recent_calls]),

@@ -15,7 +15,7 @@ import type { Analysis, AnalysisKind, AnalysisRequest } from '../../api/types.ts
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { SegmentedRadio, type SegmentOption } from '../../components/SegmentedRadio.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
-import { ANALYSIS_KIND_LABELS, INDICATOR_LABELS } from '../../scenario/labels.ts'
+import { ANALYSIS_KIND_LABELS, indicatorLabel } from '../../scenario/labels.ts'
 
 const MAX_LENGTH = 20_000
 const COUNT = new Intl.NumberFormat('en-US')
@@ -78,7 +78,7 @@ function Result({ analysis }: { analysis: Analysis }) {
             {analysis.indicators.map((indicator, index) => (
               <li key={`${indicator.category}-${index}`} className="flex flex-col gap-2 rounded-xl bg-surface-2 p-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                 <div className="flex min-w-0 flex-col gap-1">
-                  <span className="title-4">{INDICATOR_LABELS[indicator.category]}</span>
+                  <span className="title-4">{indicatorLabel(indicator.category)}</span>
                   <q className="body-6 break-words text-ink-muted">{indicator.evidence}</q>
                 </div>
                 <span

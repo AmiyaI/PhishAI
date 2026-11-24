@@ -56,3 +56,22 @@ class UpstreamUnavailableError(UpstreamError):
 
 class ModelOutputError(UpstreamError):
     """The model answered, but not with output that passes validation."""
+
+
+# Where a schema check failed (field path, with aliases) and its rule, such as
+# (("content", "WebContent", "submitLabel"), "string_too_short"). Never the value, and
+# never a key the model wrote: any other name is output_schema.UNEXPECTED_FIELD.
+SchemaProblem = tuple[tuple[str | int, ...], str]
+
+
+class InvalidModelOutputError(ModelOutputError):
+    """The model answered with JSON that does not match the schema the domain validates.
+
+    `output` is the model's own text, so a caller can send it back once with `problems`
+    (paths and rule names only, safe to log) and ask for a corrected version.
+    """
+
+    def __init__(self, output: str, problems: tuple[SchemaProblem, ...]) -> None:
+        super().__init__("model output failed validation")
+        self.output = output
+        self.problems = problems

@@ -255,7 +255,9 @@ class TrainingService:
         self._consume_quota(user_id, QuotaKind.MODEL)
         checks = run_checks(kind, content)
         analysis = apply_verdict_floor(
-            self._analyzer.analyze(kind, content, checks), checks.findings
+            self._analyzer.analyze(kind, content, checks),
+            checks.findings,
+            checks_failed=checks.checks_failed,
         )
         try:
             award = self._progression.record_analysis(user_id)
