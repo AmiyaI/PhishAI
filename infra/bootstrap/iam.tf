@@ -344,15 +344,16 @@ resource "aws_iam_policy" "lambda_boundary" {
         Action   = "s3:ListBucket"
         Resource = each.value.arns.audio_bucket
       },
+      # Only the configured model (var.model_id): its global inference
+      # profile and the foundation model ARNs it routes to, the same ARNs the
+      # stack's function role names (infra/modules/names, arns.model_invoke).
+      # A push to the environment's branch can rewrite the function role's
+      # inline policy, so this is what caps which model it can pay for.
       {
-        Sid    = "InvokeGlobalProfiles"
-        Effect = "Allow"
-        Action = "bedrock:InvokeModel"
-        Resource = [
-          "arn:${local.p}:bedrock:${local.r}:${local.a}:inference-profile/global.*",
-          "arn:${local.p}:bedrock:${local.r}::foundation-model/*",
-          "arn:${local.p}:bedrock:::foundation-model/*",
-        ]
+        Sid      = "InvokeConfiguredModel"
+        Effect   = "Allow"
+        Action   = "bedrock:InvokeModel"
+        Resource = values(each.value.arns.model_invoke)
       },
       # The guardrail is on the Standard tier and is applied through a
       # cross-Region guardrail profile, which needs the profile in each of its

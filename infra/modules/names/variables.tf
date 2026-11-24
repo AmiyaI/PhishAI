@@ -37,3 +37,17 @@ variable "amplify_app_id" {
   description = "Id of the one Amplify Hosting app every environment's site branch belongs to."
   type        = string
 }
+
+# The function's model is part of the environment's identity for IAM: the
+# stack's function role and bootstrap's function boundary both name exactly
+# this model's ARNs (arns.model_invoke), so a push cannot point the function
+# at another model without the owner re-applying bootstrap.
+variable "model_id" {
+  description = "Bedrock global cross-Region inference profile id the environment's function invokes (global.<provider>.<model>)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^global\\.[a-z0-9-]+\\.[a-z0-9.:-]+$", var.model_id))
+    error_message = "model_id must be a global inference profile id (global.<provider>.<model>), without wildcards."
+  }
+}

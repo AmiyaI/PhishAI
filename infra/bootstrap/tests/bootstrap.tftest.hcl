@@ -435,6 +435,47 @@ run "boundary_limits_the_function_role" {
     error_message = "The boundary must allow exactly the S3 actions the function uses."
   }
 
+  # A push to an environment's branch can rewrite its function role's inline
+  # policy, so the boundary is what limits model spend: the configured
+  # model's global inference profile and the foundation model ARNs it routes
+  # to (the stack's three-statement shape, infra/iam.tf), never another
+  # profile or model.
+  assert {
+    condition = {
+      for e, b in aws_iam_policy.lambda_boundary : e => sort(flatten([
+        for s in jsondecode(b.policy).Statement : flatten([s.Resource])
+        if anytrue([for a in flatten([s.Action]) : startswith(a, "bedrock:Invoke")])
+      ]))
+      } == {
+      for e in ["dev", "prod"] : e => sort([
+        "arn:aws:bedrock:us-east-1:111122223333:inference-profile/global.anthropic.claude-haiku-4-5-20251001-v1:0",
+        "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
+        "arn:aws:bedrock:::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
+      ])
+    }
+    error_message = "Each boundary must allow model invocation only on the configured model's inference profile and its foundation model ARNs."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for b in values(aws_iam_policy.lambda_boundary) : [
+        for s in jsondecode(b.policy).Statement : [
+          for r in flatten([s.Resource]) : !strcontains(r, "*")
+        ]
+        if anytrue([for a in flatten([s.Action]) : startswith(a, "bedrock:Invoke")])
+      ]
+    ]))
+    error_message = "No boundary may allow model invocation on a wildcard (such as inference-profile/global.* or foundation-model/*)."
+  }
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_policy.lambda_boundary["dev"].policy).Statement : flatten([s.Action])
+      if anytrue([for a in flatten([s.Action]) : startswith(a, "bedrock:")])
+    ])) == toset(["bedrock:InvokeModel", "bedrock:ApplyGuardrail"])
+    error_message = "The boundary may allow only InvokeModel and ApplyGuardrail of Bedrock."
+  }
+
   # ApplyGuardrail on a Standard tier guardrail also needs the guardrail profile
   # in each destination Region; the boundary admits this account's guardrail
   # profiles, in any Region, and its guardrails in the stack's Region.
@@ -1329,4 +1370,26 @@ run "api_access_log_delivery_is_allowed_by_the_owner_per_environment" {
     }
     error_message = "Each environment's access log delivery policy must let only the log delivery service of this account write log streams of that environment's API access log group."
   }
+}
+
+# The model the boundary admits has the stack's shape (a global inference
+# profile); anything else would leave the function unable to call it.
+run "rejects_a_model_that_is_not_a_global_inference_profile" {
+  command = plan
+
+  variables {
+    model_id = "anthropic.claude-haiku-4-5-20251001-v1:0"
+  }
+
+  expect_failures = [var.model_id]
+}
+
+run "rejects_a_wildcard_model" {
+  command = plan
+
+  variables {
+    model_id = "global.anthropic.*"
+  }
+
+  expect_failures = [var.model_id]
 }

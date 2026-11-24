@@ -36,6 +36,7 @@ module "names" {
   partition      = local.partition
   domain_name    = var.domain_name
   amplify_app_id = var.amplify_app_id
+  model_id       = var.model_id
 }
 
 # Terraform state for every root except this one's first apply. Each

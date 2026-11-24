@@ -91,6 +91,23 @@ variable "environments" {
   }
 }
 
+# The one model every environment's function may invoke. The stack's
+# model_id (infra/variables.tf) must be the same value: the function role
+# names it and this boundary admits nothing else, so a different model fails
+# closed (AccessDenied on the first model call) until the owner re-applies
+# bootstrap. .github/scripts/test_environments.py keeps the two defaults
+# equal and the committed environment files from overriding either.
+variable "model_id" {
+  description = "Bedrock global cross-Region inference profile id the function boundary admits; must equal the stack's model_id."
+  type        = string
+  default     = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+
+  validation {
+    condition     = can(regex("^global\\.[a-z0-9-]+\\.[a-z0-9.:-]+$", var.model_id))
+    error_message = "model_id must be a global inference profile id (global.<provider>.<model>), without wildcards."
+  }
+}
+
 # Account level, so once here rather than once per environment.
 variable "alert_email" {
   description = "Email address the account budget notifies. Required; supply it with TF_VAR_alert_email and never commit it."

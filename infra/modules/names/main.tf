@@ -64,6 +64,18 @@ locals {
 
   log_group_names = [local.resources.lambda_log_group, local.resources.api_access_log_group]
 
+  # Global cross-Region inference is authorized on three ARNs: the inference
+  # profile in the requesting Region, the foundation model in that Region,
+  # and the Region-less foundation model ARN the service evaluates when it
+  # routes elsewhere.
+  # https://docs.aws.amazon.com/bedrock/latest/userguide/global-cross-region-inference.html
+  foundation_model_id = trimprefix(var.model_id, "global.")
+  model_invoke_arns = {
+    inference_profile            = "arn:${local.p}:bedrock:${local.r}:${local.a}:inference-profile/${var.model_id}"
+    regional_foundation_model    = "arn:${local.p}:bedrock:${local.r}::foundation-model/${local.foundation_model_id}"
+    region_less_foundation_model = "arn:${local.p}:bedrock:::foundation-model/${local.foundation_model_id}"
+  }
+
   arns = {
     table        = "arn:${local.p}:dynamodb:${local.r}:${local.a}:table/${local.resources.table}"
     audio_bucket = "arn:${local.p}:s3:::${local.resources.audio_bucket}"
@@ -91,5 +103,8 @@ locals {
     amplify_app            = local.amplify_app_arn
     amplify_branch         = local.amplify_branch_arn
     amplify_jobs           = "${local.amplify_branch_arn}/jobs/*"
+    # Exactly what the function may invoke (inference_profile,
+    # regional_foundation_model, region_less_foundation_model).
+    model_invoke = local.model_invoke_arns
   }
 }

@@ -25,6 +25,7 @@ module "names" {
   partition      = data.aws_partition.current.partition
   domain_name    = var.domain_name
   amplify_app_id = var.amplify_app_id
+  model_id       = var.model_id
 }
 
 locals {
@@ -110,8 +111,8 @@ locals {
     for key, op in local.operations : key if op.contract_public
   ])
 
-  # Foundation model behind the global inference profile: the profile id
-  # without its "global." prefix.
-  foundation_model_id   = trimprefix(var.model_id, "global.")
-  inference_profile_arn = "arn:${local.partition}:bedrock:${var.region}:${local.account_id}:inference-profile/${var.model_id}"
+  # The model's three ARNs, computed once (infra/modules/names) and named
+  # exactly by the function boundary as well (infra/bootstrap).
+  model_invoke_arns     = module.names.arns.model_invoke
+  inference_profile_arn = local.model_invoke_arns.inference_profile
 }

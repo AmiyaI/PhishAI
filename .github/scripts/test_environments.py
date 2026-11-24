@@ -107,6 +107,24 @@ def test_the_account_and_app_level_resources_exist_once_in_their_owner() -> None
     assert re.search(r"count = local\.env\.manageHostingApp \? 1 : 0", STACK_TF["hosting.tf"])
 
 
+def _variable_default(text: str, name: str) -> str:
+    block = text.split(f'variable "{name}" {{')[1].split("\n}\n")[0]
+    (default,) = re.findall(r'(?m)^  default\s*=\s*"([^"]+)"$', block)
+    return default
+
+
+def test_the_function_boundary_admits_exactly_the_stack_s_model() -> None:
+    # The function role names var.model_id (infra/) and bootstrap's boundary
+    # admits only bootstrap's var.model_id, so the two must be the same model;
+    # a committed environment file overriding either would split them (the
+    # function would fail closed with AccessDenied on every model call).
+    stack = _variable_default(STACK_TF["variables.tf"], "model_id")
+    bootstrap = _variable_default(BOOTSTRAP_TF["variables.tf"], "model_id")
+    assert stack == bootstrap
+    for path in (INFRA / "environments").glob("*.tfvars"):
+        assert not re.search(r"(?m)^model_id\s*=", path.read_text()), path.name
+
+
 def test_the_runbook_steps_are_complete_and_match_the_readme() -> None:
     steps = RUNBOOK["steps"]
     ids = [s["id"] for s in steps]

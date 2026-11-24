@@ -75,7 +75,7 @@ resource "aws_iam_role_policy" "lambda" {
         Sid      = "InvokeInRegionFoundationModel"
         Effect   = "Allow"
         Action   = "bedrock:InvokeModel"
-        Resource = "arn:${local.partition}:bedrock:${var.region}::foundation-model/${local.foundation_model_id}"
+        Resource = local.model_invoke_arns.regional_foundation_model
         Condition = { StringEquals = {
           "aws:RequestedRegion"         = var.region
           "bedrock:InferenceProfileArn" = local.inference_profile_arn
@@ -85,7 +85,7 @@ resource "aws_iam_role_policy" "lambda" {
         Sid      = "InvokeGlobalFoundationModel"
         Effect   = "Allow"
         Action   = "bedrock:InvokeModel"
-        Resource = "arn:${local.partition}:bedrock:::foundation-model/${local.foundation_model_id}"
+        Resource = local.model_invoke_arns.region_less_foundation_model
         Condition = { StringEquals = {
           "aws:RequestedRegion"         = "unspecified"
           "bedrock:InferenceProfileArn" = local.inference_profile_arn
