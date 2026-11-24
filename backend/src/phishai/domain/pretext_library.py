@@ -818,7 +818,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "sign in and cancel the request within the hour if it was not them"
         ),
         {_S.ONLINE_ACCOUNT, _S.SOCIAL, _S.STREAMING, _S.GAMING},
-        (2, 4),
+        (2, 5),
         {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
         link=True,
         basis=(
@@ -871,6 +871,27 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         sources=("E55", "V6"),
         needs=(_K.MARKETPLACE_SALES,),
+    ),
+    _phish(
+        "email-code-reply-to-approve",
+        _C.EMAIL,
+        _F.ONE_TIME_CODE,
+        _A.SHARE_CODE,
+        "the company's sign-in security team",
+        (
+            "a notice that a sign-in on a new device is waiting for approval, asking the "
+            "learner to reply with the six-digit code just texted to them so it can be "
+            "approved or blocked"
+        ),
+        set(_S),
+        (3, 5),
+        {_I.CODE_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis=(
+            "Wells Fargo bank-imposter guidance (never share one-time codes, which only "
+            "approve what someone else started); Apple Support, Recognize and avoid phishing"
+        ),
+        sources=("E17", "E11"),
     ),
     _phish(
         "email-code-confirm-on-page",
@@ -1123,7 +1144,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "review security settings in the app if it was not them"
         ),
         {_S.ONLINE_ACCOUNT, _S.SOCIAL},
-        (3, 4),
+        (3, 5),
         (
             "matches a request the learner just made",
             "asks for no code in reply",
@@ -1496,7 +1517,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             _S.TELECOM,
             _S.TRAVEL_AND_DELIVERY_APPS,
         },
-        (2, 3),
+        (2, 4),
         (
             "matches a sign-in the learner just started",
             "warns never to share the code",
@@ -2334,7 +2355,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "elsewhere and asking the learner to read out the code it just sent"
         ),
         set(_S),
-        (3, 4),
+        (2, 4),
         {_I.CODE_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
         link=False,
         basis="Malwarebytes Apple code-readout write-up; Krebs Feb 2025",
@@ -2509,7 +2530,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "later asks the learner to deposit crypto to unlock earnings"
         ),
         set(_S),
-        (2, 3),
+        (1, 3),
         {_I.IMPERSONATION, _I.PAYMENT_OR_GIFT_CARD_REQUEST},
         link=False,
         basis="FTC job scams page; Hiya Q1 2025 threat report",
@@ -2593,7 +2614,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             _S.TELECOM,
             _S.TRAVEL_AND_DELIVERY_APPS,
         },
-        (2, 3),
+        (2, 4),
         {_I.CODE_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
         link=False,
         basis="Bank of America scam prevention page; Krebs Feb 2025",
@@ -2944,7 +2965,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             _S.STREAMING,
             _S.GAMING,
         },
-        (2, 4),
+        (1, 4),
         {_I.CODE_REQUEST, _I.IMPERSONATION},
         link=False,
         basis=(
@@ -3825,7 +3846,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "a recruiter calls about a job the learner applied for to set up an interview, "
             "and says any offer and paperwork come in writing through the careers site"
         ),
-        {_S.SOCIAL, _S.ONLINE_ACCOUNT, _S.RETAIL},
+        set(_S),
         (1, 2),
         (
             "follows an application the learner submitted",

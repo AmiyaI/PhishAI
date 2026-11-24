@@ -30,7 +30,9 @@ from phishai.domain.analyzer.urls import (
     extract_urls,
     has_known_public_suffix,
     parse_url,
+    registrable_domain,
 )
+from phishai.domain.call_statements import CallStatement, statement_for
 from phishai.domain.errors import SchemaProblem
 from phishai.domain.lookalikes import (
     CHANNEL_TECHNIQUES,
@@ -38,6 +40,7 @@ from phishai.domain.lookalikes import (
     Technique,
     draw_lookalike,
     imitation,
+    organization_of,
 )
 from phishai.domain.models import (
     CONTENT_MODELS,
@@ -59,7 +62,7 @@ from phishai.domain.models import (
     WebContent,
     evidence_in_content,
 )
-from phishai.domain.organizations import ORGANIZATIONS, Organization
+from phishai.domain.organizations import ORGANIZATIONS, Organization, ServiceHost
 from phishai.domain.output_schema import text
 from phishai.domain.pretext_model import ASK_CATEGORY, ASK_TEXT, Ask
 from phishai.domain.pretexts import (
@@ -71,6 +74,7 @@ from phishai.domain.pretexts import (
     channel_organizations,
     choose_pretext,
     draw_identities,
+    never_calls_organizations,
 )
 from phishai.domain.profile import IndicatorStats, LearnerProfile
 
@@ -270,6 +274,18 @@ class GenerationPlan:
     identities: Identities
     lookalike: Lookalike | None  # the attacker's exact hosts; phishing only
     today: date  # the learner's today, so the message's dates are current
+    # The company's own words about calls like this one, which the explanation quotes
+    # (phishai.domain.call_statements); phishing calls the company would have started only.
+    teaching_point: CallStatement | None = None
+
+    @property
+    def service(self) -> ServiceHost | None:
+        """Where a genuine scenario's page, link or sender lives when the company keeps its
+        purpose on another host (YouTube's sign-in on Google's account host); None for a
+        phishing plan and for a purpose on the company's own domains."""
+        if self.verdict is Verdict.PHISHING:
+            return None
+        return self.organization.service(self.pretext.purpose)
 
 
 def target_indicators(
@@ -295,14 +311,20 @@ def target_indicators(
 # plan weighs companies the same way, so the company never tells the answer. Only the
 # companies that serve the channel are drawn (phishai.domain.pretexts.serves).
 TARGET_SECTOR_WEIGHT = 3
+# The share of phishing calls about a company that has no genuine call but says it never
+# phones about this (phishai.domain.pretexts.never_calls_organizations): Google, which never
+# calls about account security, Spotify, which has no phone support. Such a call is always
+# phishing, so a learner who calls every call from these companies phishing gains at most
+# half this share over a balanced round, and is right for the real-world reason the
+# explanation quotes. Measured in tests/unit/test_pretext_library.py.
+NEVER_CALLS_SHARE = 0.2
 
 
-def organization_weights(
-    scenario_type: ScenarioType, targets: tuple[IndicatorCategory, ...]
+def _weighted(
+    companies: Sequence[Organization],
+    scenario_type: ScenarioType,
+    targets: tuple[IndicatorCategory, ...],
 ) -> dict[Organization, float]:
-    """The chance of each company a plan in this channel is about, the same for both
-    answers (TARGET_SECTOR_WEIGHT)."""
-    companies = channel_organizations(scenario_type)
     weights = [
         TARGET_SECTOR_WEIGHT if targets and _teaches(o, scenario_type, targets) else 1
         for o in companies
@@ -311,14 +333,33 @@ def organization_weights(
     return {o: w / total for o, w in zip(companies, weights, strict=True)}
 
 
+def organization_weights(
+    scenario_type: ScenarioType,
+    targets: tuple[IndicatorCategory, ...],
+    verdict: Verdict = Verdict.LEGITIMATE,
+) -> dict[Organization, float]:
+    """The chance of each company a plan in this channel is about: the companies that play
+    the channel alike for both answers (TARGET_SECTOR_WEIGHT), and for a phishing call, a
+    NEVER_CALLS_SHARE of never-calls companies besides."""
+    weights = _weighted(channel_organizations(scenario_type), scenario_type, targets)
+    lane = never_calls_organizations(scenario_type)
+    if verdict is Verdict.LEGITIMATE or not lane:
+        return weights
+    extra = _weighted(lane, scenario_type, targets)
+    return {o: w * (1 - NEVER_CALLS_SHARE) for o, w in weights.items()} | {
+        o: w * NEVER_CALLS_SHARE for o, w in extra.items()
+    }
+
+
 def _draw_organization(
-    scenario_type: ScenarioType, targets: tuple[IndicatorCategory, ...], rng: Random
+    scenario_type: ScenarioType,
+    verdict: Verdict,
+    targets: tuple[IndicatorCategory, ...],
+    rng: Random,
 ) -> Organization:
-    """The company, drawn alike for both answers (organization_weights)."""
-    companies = channel_organizations(scenario_type)
-    if not targets:
-        return rng.choice(companies)
-    weights = organization_weights(scenario_type, targets)
+    """The company (organization_weights)."""
+    weights = organization_weights(scenario_type, targets, verdict)
+    companies = list(weights)
     return rng.choices(companies, weights=[weights[o] for o in companies])[0]
 
 
@@ -335,6 +376,10 @@ def _teaches(
         and p.scenario_type is scenario_type
         and p.verdict is Verdict.PHISHING
         and p.fits(organization)
+        and (
+            organization in channel_organizations(scenario_type)
+            or statement_for(organization.id, p) is not None
+        )
         for t in targets
     )
 
@@ -349,7 +394,7 @@ def make_plan(
     today: date,
 ) -> GenerationPlan:
     """Pick the company, story, attacker hosts and identities with the given RNG."""
-    organization = _draw_organization(scenario_type, targets, rng)
+    organization = _draw_organization(scenario_type, verdict, targets, rng)
     pretext = choose_pretext(
         organization, scenario_type, verdict, difficulty, targets=targets, rng=rng
     )
@@ -373,7 +418,27 @@ def make_plan(
         identities=draw_identities(verdict, rng),
         lookalike=lookalike,
         today=today,
+        teaching_point=_teaching_point(organization, pretext, verdict),
     )
+
+
+def _teaching_point(
+    organization: Organization, pretext: Pretext, verdict: Verdict
+) -> CallStatement | None:
+    return statement_for(organization.id, pretext) if verdict is Verdict.PHISHING else None
+
+
+def _pinnable(pretext: Pretext, scenario_type: ScenarioType) -> list[Organization]:
+    """The companies a plan for this entry may be about: those that play its channel, and
+    for a phishing call, the never-calls companies whose statement covers it."""
+    companies = [o for o in channel_organizations(scenario_type) if pretext.fits(o)]
+    if pretext.verdict is Verdict.PHISHING:
+        companies += [
+            o
+            for o in never_calls_organizations(scenario_type)
+            if pretext.fits(o) and statement_for(o.id, pretext) is not None
+        ]
+    return companies
 
 
 def make_pinned_plan(
@@ -386,7 +451,7 @@ def make_pinned_plan(
     scenario_type = pretext.scenario_type
     if scenario_type is None or not pretext.live:
         raise ValueError(f"{pretext.id} is not an entry plans use")
-    companies = [o for o in channel_organizations(scenario_type) if pretext.fits(o)]
+    companies = _pinnable(pretext, scenario_type)
     if not companies:
         raise ValueError(f"no company playing {scenario_type} fits {pretext.id}")
     low, high = pretext.difficulty
@@ -403,6 +468,7 @@ def make_pinned_plan(
         identities=draw_identities(pretext.verdict, rng),
         lookalike=draw_lookalike(organization, scenario_type, rng) if phishing else None,
         today=today,
+        teaching_point=_teaching_point(organization, pretext, pretext.verdict),
     )
 
 
@@ -440,7 +506,15 @@ def _sender(plan: GenerationPlan) -> str:
     local = plan.identities.sender_local_part
     if plan.verdict is Verdict.PHISHING:
         return f"{local}@{_attacker(plan).sender_domain}"
+    if plan.service is not None and plan.service.sends_email:
+        return f"{local}@{plan.service.host}"
     return f"{local}@{plan.organization.primary_domain}"
+
+
+def _genuine_host(plan: GenerationPlan) -> str:
+    """Where a genuine scenario's link or page is: the company's service host for the
+    plan's purpose (GenerationPlan.service), or its primary domain."""
+    return plan.service.host if plan.service is not None else plan.organization.primary_domain
 
 
 def _link_example(lookalike: Lookalike, plan: GenerationPlan) -> str:
@@ -478,67 +552,94 @@ FORMLESS_ASKS = frozenset({Ask.NOTHING, Ask.CALL_BACK, Ask.REMOTE_ACCESS, Ask.CA
 
 
 def _channel_lines(plan: GenerationPlan) -> list[str]:
-    org, ids = plan.organization, plan.identities
-    attacker = plan.lookalike
-    linked = plan.pretext.has_link
     match plan.scenario_type:
         case ScenarioType.EMAIL:
-            if not linked:
-                link = "It has no link: leave out linkText and linkUrl."
-            elif attacker:
-                link = (
-                    "Put the single link in linkText and linkUrl. linkUrl is on exactly the "
-                    f"host {attacker.link_host}, such as {_link_example(attacker, plan)}."
-                )
-            else:
-                link = (
-                    "Put the single link in linkText and linkUrl. linkUrl is on "
-                    f"{org.primary_domain} or a subdomain of it and opens the page the email "
-                    "is about, never a sign in form: the learner signs in on their own."
-                )
-            return [
-                f"fromName names {org.name}. fromAddress is exactly {_sender(plan)}. "
-                f"Sign as {ids.agent_name} if the email is signed.",
-                link,
-            ]
+            return _email_lines(plan)
         case ScenarioType.VOICE:
-            if attacker and not linked:
-                site = "The caller names no website."
-            elif attacker:
-                site = (
-                    f"If the caller names a website, it is exactly {attacker.link_host}, "
-                    "written as text (name.com), never spelled out."
-                )
-            else:
-                site = (
-                    f"If the caller names a website, it is {org.primary_domain}, written "
-                    "as text (name.com), never spelled out."
-                )
-            return [
-                f"callerId is {ids.caller_id}. claimedIdentity names {org.name}. The caller "
-                f"is {ids.agent_name} and speaks to {ids.learner_name}.",
-                site,
-            ]
+            return _voice_lines(plan)
         case ScenarioType.WEB:
-            where = (
-                f"is on exactly the host {attacker.link_host}, such as "
-                f"{_link_example(attacker, plan)}"
-                if attacker
-                else f"is on {org.primary_domain}"
-            )
-            ask = plan.pretext.ask
-            fields = (
-                "This page has no input fields: formFields is an empty list."
-                if ask in FORMLESS_ASKS
-                else "formFields are the labels of the input fields, such as Email or "
-                "Password, and may be empty for a page that asks for nothing."
-            )
-            return [
-                f"brandName is {org.name}. The address bar URL {where}.",
-                fields,
-                "submitLabel is the label of the page's one main button and is never "
-                f"empty, also on a page without input fields: such as {WEB_BUTTONS[ask]}.",
-            ]
+            return _web_lines(plan)
+
+
+def _email_lines(plan: GenerationPlan) -> list[str]:
+    org, ids, attacker = plan.organization, plan.identities, plan.lookalike
+    if not plan.pretext.has_link:
+        link = "It has no link: leave out linkText and linkUrl."
+    elif attacker:
+        link = (
+            "Put the single link in linkText and linkUrl. linkUrl is on exactly the "
+            f"host {attacker.link_host}, such as {_link_example(attacker, plan)}."
+        )
+    else:
+        on = (
+            f"exactly the host {plan.service.host}"
+            if plan.service is not None
+            else f"{org.primary_domain} or a subdomain of it"
+        )
+        link = (
+            f"Put the single link in linkText and linkUrl. linkUrl is on {on} and "
+            "opens the page the email is about (a tracking page, a help article, the "
+            "document, or the reset form the learner asked for). The email asks for "
+            "no password, and linkText never asks the learner to sign in or log in: "
+            "they sign in on their own."
+        )
+    return [
+        f"fromName names {org.name}. fromAddress is exactly {_sender(plan)}. "
+        f"Sign as {ids.agent_name} if the email is signed.",
+        link,
+    ]
+
+
+def _voice_lines(plan: GenerationPlan) -> list[str]:
+    org, ids, attacker = plan.organization, plan.identities, plan.lookalike
+    if attacker and not plan.pretext.has_link:
+        site = "The caller names no website."
+    elif attacker:
+        site = (
+            f"If the caller names a website, it is exactly {attacker.link_host}, "
+            "written as text (name.com), never spelled out."
+        )
+    else:
+        site = (
+            f"If the caller names a website, it is {org.primary_domain}, written "
+            "as text (name.com), never spelled out."
+        )
+    return [
+        f"callerId is {ids.caller_id}. claimedIdentity names {org.name}. The caller "
+        f"is {ids.agent_name} and speaks to {ids.learner_name}.",
+        site,
+    ]
+
+
+def _web_lines(plan: GenerationPlan) -> list[str]:
+    org, attacker, ask = plan.organization, plan.lookalike, plan.pretext.ask
+    if attacker:
+        where = (
+            f"is on exactly the host {attacker.link_host}, such as {_link_example(attacker, plan)}"
+        )
+    elif plan.service is not None:
+        where = f"is on exactly the host {plan.service.host}"
+    else:
+        where = f"is on {org.primary_domain}"
+    if ask in FORMLESS_ASKS:
+        fields = "This page has no input fields: formFields is an empty list."
+    elif attacker or plan.pretext.sign_in_page:
+        fields = (
+            "formFields are the labels of the input fields, such as Email or "
+            "Password, and may be empty for a page that asks for nothing."
+        )
+    else:
+        fields = (
+            "formFields are the labels of the input fields, if any. The page asks for "
+            "no current password (the learner is signed in already, or signs in on their "
+            "own; a reset form sets a new one), and may have no fields at all."
+        )
+    return [
+        f"brandName is {org.name}. The address bar URL {where}.",
+        fields,
+        "submitLabel is the label of the page's one main button and is never "
+        f"empty, also on a page without input fields: such as {WEB_BUTTONS[ask]}.",
+    ]
 
 
 def build_generation_prompt(plan: GenerationPlan) -> str:
@@ -574,13 +675,28 @@ def build_generation_prompt(plan: GenerationPlan) -> str:
             lines.append(f"Of these, the learner often misses: {', '.join(missed)}.")
     else:
         markers = "; ".join(pretext.genuine_markers)
+        service = plan.service
+        where = f"on {true_domains} or a subdomain of them"
+        if service is not None:
+            owner = organization_of(service.host)
+            whose = (
+                f", {owner.name}'s host that {org.name} uses"
+                if owner is not None and owner != org
+                else ""
+            )
+            where += f", or on {service.host}{whose} for this, the page it is about"
         lines += [
             f"This is a genuine, safe message from {org.name}. Every email address, link and "
-            f"website in it is on {true_domains} or a subdomain of them, and no other domain.",
+            f"website in it is {where}, and no other domain.",
             f"What makes it genuine: {markers}. It may look alarming; it is still genuine.",
             "redFlags must be an empty array.",
         ]
     lines += _channel_lines(plan)
+    if plan.teaching_point is not None:
+        lines.append(
+            f"{org.name} says on its own help pages: {plan.teaching_point.quote} The "
+            "explanation quotes that sentence exactly, word for word, as the lesson."
+        )
     lines.append(
         f"These prove nothing either way; the explanation may say so: "
         f"{NON_TELLS[plan.scenario_type]}."
@@ -1047,34 +1163,46 @@ def check_organization(
     hosts: Sequence[NamedHost],
     *,
     attacker: str | None = None,
+    service: ServiceHost | None = None,
 ) -> None:
     """The company rules for any scenario, generated or demo.
 
     The field that says who the message is from names the company and no other, a
     legitimate scenario names only the company's true domains (organizations.py), and a
-    phishing one names none of them. `attacker` describes the hosts the attacker should
-    use instead, for the correction a model is sent.
+    phishing one names none of them, nor any host the company keeps a purpose on
+    (Organization.services). `service` is the host a legitimate scenario's purpose lives
+    on, which it may name too (and whose owner its page may name: a YouTube sign-in page is
+    Google's). `attacker` describes the hosts the attacker should use instead, for the
+    correction a model is sent.
     """
     field, identity = _identity(content)
     if not any(_mentions(identity, name) for name in org.names):
         raise GenerationRejectedError(
             "organization_missing", f"{field} must name {org.name}, the planned company"
         )
+    owner = organization_of(service.host) if service is not None else None
     others = [
-        o.name for o in ORGANIZATIONS if o != org and any(_mentions(identity, n) for n in o.names)
+        o.name
+        for o in ORGANIZATIONS
+        if o not in {org, owner} and any(_mentions(identity, n) for n in o.names)
     ]
     if others:
         raise GenerationRejectedError(
             "organization_other", f"{field} names {others[0]}; name only {org.name}"
         )
+    service_hosts = {s.host for s in org.services}
+    service_domains = {registrable_domain(h) for h in service_hosts}
     for host in hosts:
-        if verdict is Verdict.LEGITIMATE and host.registrable not in org.domains:
+        on_service = service is not None and host.name == service.host
+        if verdict is Verdict.LEGITIMATE and host.registrable not in org.domains and not on_service:
+            also = f" or {service.host}" if service is not None else ""
             raise GenerationRejectedError(
                 "legitimate_foreign_domain",
                 f"a legitimate {org.name} scenario names {host.name}, which is not on "
-                f"{', '.join(org.domains)}; use only those domains",
+                f"{', '.join(org.domains)}{also}; use only those",
             )
-        if verdict is Verdict.PHISHING and host.registrable in org.domains:
+        true_host = host.registrable in org.domains or host.name in service_hosts
+        if verdict is Verdict.PHISHING and (true_host or host.registrable in service_domains):
             instead = f"; the attacker uses only {attacker}" if attacker else ""
             raise GenerationRejectedError(
                 "phishing_true_domain",
@@ -1085,12 +1213,38 @@ def check_organization(
 
 def _check_organization(content: Content, plan: GenerationPlan, hosts: list[NamedHost]) -> None:
     if plan.verdict is Verdict.LEGITIMATE:
-        check_organization(content, plan.organization, plan.verdict, hosts)
+        check_organization(content, plan.organization, plan.verdict, hosts, service=plan.service)
+        _check_service_host(content, plan)
         return
     attacker = _attacker(plan)
     expected = " and ".join(dict.fromkeys((attacker.sender_domain, attacker.link_host)))
     check_organization(content, plan.organization, plan.verdict, hosts, attacker=expected)
     _check_attacker_hosts(content, plan, hosts, expected)
+
+
+def _check_service_host(content: Content, plan: GenerationPlan) -> None:
+    """A genuine scenario whose purpose the company keeps on another host is there: the
+    page's address, the email's link and, when that host sends the company's email, its
+    sender (a YouTube code page is on accounts.google.com, never on youtube.com)."""
+    service = plan.service
+    if service is None:
+        return
+    match content:
+        case WebContent():
+            where = [("url", content.url)]
+        case EmailContent():
+            where = [("linkUrl", content.link_url)] if content.link_url else []
+            if service.sends_email:
+                where.append(("fromAddress", "https://" + content.from_address.rpartition("@")[2]))
+        case _:
+            where = []
+    for field, written in where:
+        if parse_url(_fold(written)).host != service.host:
+            raise GenerationRejectedError(
+                "service_host",
+                f"{field} must be on exactly {service.host}, where {plan.organization.name}'s "
+                "page for this really is",
+            )
 
 
 def _check_attacker_hosts(
@@ -1175,6 +1329,16 @@ def _check_link_presence(
     planned (Pretext.has_link) for both answers alike, so whether an email has one does
     not tell the answer."""
     if plan.pretext.has_link:
+        if (
+            plan.verdict is Verdict.LEGITIMATE
+            and isinstance(content, EmailContent)
+            and not (content.link_url and content.link_text)
+        ):
+            raise GenerationRejectedError(
+                "missing_link",
+                "this email has one link: put it in linkText and linkUrl, on "
+                f"{_genuine_host(plan)}",
+            )
         return
     if plan.verdict is Verdict.LEGITIMATE:
         if isinstance(content, EmailContent) and (content.link_url or content.link_text):
@@ -1188,6 +1352,71 @@ def _check_link_presence(
         raise GenerationRejectedError(
             "unplanned_link",
             f"this scenario has no link and names no website; remove {link.name}",
+        )
+
+
+# A link that asks the learner to sign in: by its words, or by opening a sign-in form.
+_SIGN_IN_WORDS = re.compile(
+    r"\b(sign|log)[\s-]?(in|on)\b|\blogin\b|\blogon\b|\bverify (your )?(account|identity)\b|"
+    r"\b(enter|confirm) (your )?password\b",
+    re.IGNORECASE,
+)
+_SIGN_IN_PATH = re.compile(
+    r"/(log[-_]?in|sign[-_]?in|log[-_]?on|sign[-_]?on|auth|authenticate|session/new)(?=[/?#.]|$)",
+    re.IGNORECASE,
+)
+# A form field for the account's password (not a new one being set on a reset page).
+_PASSWORD_FIELD = re.compile(r"password|passcode|passphrase", re.IGNORECASE)
+_NEW_PASSWORD = re.compile(r"\b(new|confirm|re-?enter|repeat|choose|create)\b", re.IGNORECASE)
+
+
+def asks_to_sign_in(content: Content) -> str | None:
+    """How a scenario asks the learner to sign in through what it shows them, or None:
+    an email whose link text asks to sign in or whose link opens a sign-in path, or a page
+    with a field for the account's password. A genuine message never does (a reset form
+    the learner asked for sets a new password and is not this); only a genuine sign-in page
+    the learner opened on their own has a password field (Pretext.sign_in_page)."""
+    match content:
+        case EmailContent():
+            if content.link_text and _SIGN_IN_WORDS.search(content.link_text):
+                return f"its link text {content.link_text!r} asks the learner to sign in"
+            path = parse_url(_fold(content.link_url)).path if content.link_url else None
+            if path and _SIGN_IN_PATH.search(path):
+                return f"its link {content.link_url} opens a sign-in page"
+        case WebContent():
+            for label in content.form_fields:
+                if _PASSWORD_FIELD.search(label) and not _NEW_PASSWORD.search(label):
+                    return f"its field {label!r} asks for the account's password"
+        case _:
+            pass
+    return None
+
+
+def _check_no_sign_in(content: Content, plan: GenerationPlan) -> None:
+    if plan.verdict is Verdict.PHISHING or plan.pretext.sign_in_page:
+        return
+    found = asks_to_sign_in(content)
+    if found is not None:
+        raise GenerationRejectedError(
+            "genuine_sign_in",
+            f"a genuine message never asks the learner to sign in through it, but {found}; "
+            "the learner signs in on their own",
+        )
+
+
+def _plain(text: str) -> str:
+    """Text compared for a quotation: folded, either apostrophe, one space, any case."""
+    return " ".join(_fold(text).replace("\u2019", "'").casefold().split())
+
+
+def _check_teaching_point(generated: GeneratedScenario, plan: GenerationPlan) -> None:
+    """The explanation of a call the company says it never makes quotes its words."""
+    point = plan.teaching_point
+    if point is not None and _plain(point.quote) not in _plain(generated.explanation):
+        raise GenerationRejectedError(
+            "teaching_point_missing",
+            f"the explanation must quote {plan.organization.name}'s own words exactly: "
+            f"{point.quote}",
         )
 
 
@@ -1226,6 +1455,7 @@ def build_scenario(
     if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
         _check_organization(generated.content, plan, hosts)
         _check_link_presence(generated.content, plan, hosts)
+        _check_no_sign_in(generated.content, plan)
     if plan.verdict is Verdict.LEGITIMATE and generated.red_flags:
         raise GenerationRejectedError(
             "red_flags_on_legitimate", "a legitimate scenario has no red flags; redFlags is []"
@@ -1238,6 +1468,7 @@ def build_scenario(
     check_red_flags(generated.red_flags, plan.organization, plan.verdict, hosts)
     if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
         _check_planned_ask(generated, plan)
+    _check_teaching_point(generated, plan)
     try:
         return Scenario.model_validate(
             {

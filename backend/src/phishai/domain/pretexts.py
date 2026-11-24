@@ -10,11 +10,12 @@ Names, mailboxes and caller ids are drawn here too, so two scenarios rarely shar
 model is told to use them as given. The attacker's domain is built in phishai.domain.lookalikes.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cache
 from random import Random
 
+from phishai.domain.call_statements import statement_for
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.organizations import ORGANIZATIONS, Capability, Organization, Sector
 from phishai.domain.pretext_library import PRETEXTS
@@ -28,6 +29,7 @@ __all__ = [
     "channel_organizations",
     "choose_pretext",
     "draw_identities",
+    "never_calls_organizations",
     "pretext_weights",
     "pretexts_for",
     "serves",
@@ -107,6 +109,17 @@ WINDOW_FAMILIES = 4
 MIN_FAMILIES = 3
 SHARED_FAMILIES = 2
 SHARED_FAMILY_WEIGHT = 5.0
+# No family takes more than this share of a window (or an equal share, when a window holds
+# fewer families than that allows): a family both answers use weighs SHARED_FAMILY_WEIGHT
+# times more, and where a company's genuine stories are few, the one story every company
+# shares (a job application received) took over half its first emails. Measured in
+# tests/unit/test_pretext_library.py.
+MAX_FAMILY_SHARE = 0.25
+# A family that can show a target the learner keeps missing may take more, since teaching
+# it is the point of targeting, but not the whole window: a new learner's targets are the
+# channel's first indicators, and a window all of one aimed family would be their first
+# rounds.
+MAX_AIMED_FAMILY_SHARE = 0.4
 TARGET_WEIGHT = 8.0
 DISTANCE_DECAY = 0.5  # each step of difficulty outside an entry's range halves its weight
 
@@ -260,7 +273,12 @@ def pretext_weights(
     step of difficulty outside its range, times TARGET_WEIGHT if it is aimed: a phishing
     entry that carries a target (when none in the window does, the nearest that do join
     it), or a genuine entry of a family such a phishing entry belongs to. Weighing the
-    genuine stories of the same kinds alike keeps targeting from telling the answer."""
+    genuine stories of the same kinds alike keeps targeting from telling the answer.
+
+    A phishing call about a company that has no genuine call but says it never phones
+    about this (never_calls_organizations) is drawn from the calls its statement covers."""
+    if verdict is Verdict.PHISHING and not serves(organization, channel):
+        return _never_calls_weights(organization, channel, difficulty, targets)
     window = _window(organization, channel, verdict, difficulty, targets)
     other = Verdict.LEGITIMATE if verdict is Verdict.PHISHING else Verdict.PHISHING
     shared = {p.family for p in _window(organization, channel, other, difficulty, targets)}
@@ -277,20 +295,115 @@ def pretext_weights(
             aimed = p.family in aimed_families
         return DISTANCE_DECAY ** p.distance(difficulty) * (TARGET_WEIGHT if aimed else 1.0)
 
+    aimed = aimed_families if verdict is Verdict.LEGITIMATE else {
+        p.family for p in window if any(carries(p, t) for t in targets)
+    }
+    return _family_first(window, weight, shared, aimed)
+
+
+def _capped(weights: dict[Family, float], aimed: set[Family]) -> dict[Family, float]:
+    """Each family's share, none above MAX_FAMILY_SHARE, or MAX_AIMED_FAMILY_SHARE for a
+    family aimed at the learner's targets (scaled up alike when a window holds too few
+    families for the caps to fill it): a family over its cap is held at it and the rest
+    share what is left in proportion to their weights."""
+    caps = {f: MAX_AIMED_FAMILY_SHARE if f in aimed else MAX_FAMILY_SHARE for f in weights}
+    scale = max(1.0, 1 / sum(caps.values()))
+    caps = {f: c * scale for f, c in caps.items()}
+    held: dict[Family, float] = {}
+    while True:
+        free = {f: w for f, w in weights.items() if f not in held}
+        left = 1 - sum(held.values())
+        total = sum(free.values())
+        over = {f for f, w in free.items() if w / total * left > caps[f] + 1e-12}
+        if not over:
+            return held | {f: w / total * left for f, w in free.items()}
+        held |= {f: caps[f] for f in over}
+
+
+def _family_first(
+    window: Sequence[Pretext],
+    weight: Callable[[Pretext], float],
+    shared: set[Family],
+    aimed: set[Family],
+) -> dict[Pretext, float]:
+    """Each family's share is its best entry's weight, times SHARED_FAMILY_WEIGHT when the
+    other answer's window has the family too, capped unless aimed (_capped), and split
+    among its entries by their own weights."""
     families: dict[Family, list[Pretext]] = {}
     for p in sorted(window, key=lambda p: (p.family, p.id)):
         families.setdefault(p.family, []).append(p)
-    family_weight = {
-        f: max(weight(p) for p in entries) * (SHARED_FAMILY_WEIGHT if f in shared else 1.0)
-        for f, entries in families.items()
-    }
-    total = sum(family_weight.values())
+    share = _capped(
+        {
+            f: max(weight(p) for p in entries) * (SHARED_FAMILY_WEIGHT if f in shared else 1.0)
+            for f, entries in families.items()
+        },
+        aimed,
+    )
     chances: dict[Pretext, float] = {}
     for f, entries in families.items():
         within = sum(weight(p) for p in entries)
         for p in entries:
-            chances[p] = family_weight[f] / total * weight(p) / within
+            chances[p] = share[f] * weight(p) / within
     return chances
+
+
+def _statement_entries(organization: Organization, channel: ScenarioType) -> tuple[Pretext, ...]:
+    """The live phishing entries of the channel that fit the company and that its own
+    words about calls speak to (phishai.domain.call_statements.statement_for)."""
+    return tuple(
+        p
+        for p in PRETEXTS
+        if p.live
+        and p.scenario_type is channel
+        and p.verdict is Verdict.PHISHING
+        and p.fits(organization)
+        and statement_for(organization.id, p) is not None
+    )
+
+
+@cache
+def never_calls_organizations(channel: ScenarioType) -> tuple[Organization, ...]:
+    """The companies a phishing call may be about although they play no voice channel:
+    they say they never phone about something, and calls of at least MIN_FAMILIES kinds
+    here are about that. Their
+    calls are always phishing, which is what the company itself says; a capped share of
+    phishing calls goes to them (phishai.domain.generation.NEVER_CALLS_SHARE). Only calls
+    have such a lane: every company has genuine pages and emails."""
+    if channel is not ScenarioType.VOICE:
+        return ()
+    return tuple(
+        o
+        for o in ORGANIZATIONS
+        if not serves(o, channel)
+        and len({p.family for p in _statement_entries(o, channel)}) >= MIN_FAMILIES
+    )
+
+
+def _never_calls_weights(
+    organization: Organization,
+    channel: ScenarioType,
+    difficulty: int,
+    targets: Sequence[IndicatorCategory],
+) -> dict[Pretext, float]:
+    """The phishing window of a never-calls company: the entries its statement covers,
+    nearest the difficulty, family first, aimed entries weighing TARGET_WEIGHT more."""
+    if organization not in never_calls_organizations(channel):
+        raise ValueError(f"no phishing {channel} pretext fits {organization.id}")
+    entries = _statement_entries(organization, channel)
+    reach = _reach(entries, difficulty)
+    window = [p for p in entries if p.distance(difficulty) <= reach]
+    if targets and not any(carries(p, t) for p in window for t in targets):
+        aimed = [p for p in entries if any(carries(p, t) for t in targets)]
+        if aimed:
+            nearest = min(p.distance(difficulty) for p in aimed)
+            window += [p for p in aimed if p.distance(difficulty) == nearest]
+
+    def weight(p: Pretext) -> float:
+        aimed = any(carries(p, t) for t in targets)
+        return DISTANCE_DECAY ** p.distance(difficulty) * (TARGET_WEIGHT if aimed else 1.0)
+
+    aimed = {p.family for p in window if any(carries(p, t) for t in targets)}
+    return _family_first(window, weight, set(), aimed)
 
 
 def choose_pretext(

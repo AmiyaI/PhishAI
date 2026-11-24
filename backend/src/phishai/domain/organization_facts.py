@@ -9,15 +9,19 @@ only with a company that has it (phishai.domain.pretexts).
 FACTS holds, for each company, only what it was confirmed to do today, each with the page
 that says so: the company's own help, product or policy page (or its parent company's,
 for YouTube, Instagram and WhatsApp), opened and read on 2026-11-24 for United States
-customers, in a browser where a site refuses automated reading. OWN_BUSINESS marks a capability that is what the
-company is (PayPal sends money between people, Airbnb takes bookings, a bank sends
-statements and prints a support number on its cards), allowed only for the capabilities
-in OWN_BUSINESS_CAPABILITIES. A fact that could not be confirmed on a page opened directly
-is left out, even where it is probably true: leaving one out only narrows which premises a
-company gets, while a wrong one would teach a learner something false about it. No
-capability says a company phones its customers unprompted about account security: none of
-these companies was confirmed to, and Google and Microsoft say they do not. The bank fraud
-alert call (FRAUD_ALERT_CALLS) is the one unprompted call, confirmed per bank.
+customers, in a browser where a site refuses automated reading. OWN_BUSINESS marks a
+capability that is what the company is (PayPal sends money between people, Airbnb takes
+bookings, a bank sends statements and prints a support number on its cards), allowed only
+for the capabilities in OWN_BUSINESS_CAPABILITIES. A fact that could not be confirmed on a
+page opened directly is left out, even where it is probably true: leaving one out only
+narrows which premises a company gets, while a wrong one would teach a learner something
+false about it. A capability names one behaviour: an emailed sign-in code is not a code
+that verifies a new address, a support chat with an agent is not a message form, a call
+back the customer asks for is not a call the company places unprompted. No capability
+says a company phones its customers unprompted about account security: none of these
+companies was confirmed to, and Google and Microsoft say they do not
+(phishai.domain.call_statements). The bank fraud alert call (FRAUD_ALERT_CALLS) is the
+one unprompted call, confirmed per bank.
 """
 
 from collections.abc import Mapping
