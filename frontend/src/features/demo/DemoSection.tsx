@@ -189,6 +189,7 @@ function ChannelPanel({
     <div className="flex flex-col gap-3">
       <div key={scenario.id} className="enter">
         <ScenarioView
+          fit
           scenario={scenario}
           evidence={result ? result.redFlags.map((flag) => flag.evidence) : []}
           audioFailed={failedAudio === scenario.id}

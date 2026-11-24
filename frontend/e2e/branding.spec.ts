@@ -7,7 +7,7 @@ import { expectAccessible, expectNoHorizontalOverflow, mockApi, showDemoScenario
 
 const CHANNELS = [
   { tab: 'Email', article: /^Email:/, logo: 'paypal' },
-  { tab: 'Phone call', article: /^Incoming call from/, logo: 'fedex' },
+  { tab: 'Phone call', article: /^Phone call from/, logo: 'fedex' },
   { tab: 'Website', article: /^Website:/, logo: 'netflix' },
 ] as const
 

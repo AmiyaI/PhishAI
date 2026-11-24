@@ -1,9 +1,9 @@
-import { DotsNineIcon, LinkSimpleIcon, MicrophoneSlashIcon, PhoneIncomingIcon, SpeakerHighIcon } from '@phosphor-icons/react'
+import { DotsNineIcon, LinkSimpleIcon, MicrophoneSlashIcon, PhoneIcon, SpeakerHighIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
 import type { EmailContent, Organization, Scenario, VoiceContent, WebContent } from '../api/types.ts'
 import { BrandBadge, BrandBand, SenderAvatar } from './brand/Brand.tsx'
 import { brandPalette, simStyle } from './brand/palette.ts'
-import { BrowserAddressBar, BrowserTabStrip, FRAME, MailToolbar, ScrollBody } from './frames.tsx'
+import { BrowserAddressBar, BrowserTabStrip, Frame, MailToolbar, ScrollBody } from './frames.tsx'
 import { Highlighted } from './Highlighted.tsx'
 import { AUDIO_FAILED_MESSAGE } from './labels.ts'
 import { safeMediaUrl } from './media.ts'
@@ -18,6 +18,12 @@ type Props = {
   onAudioError?: (() => void) | undefined
   /** The recording failed to load: a plain message replaces the player, the transcript stays. */
   audioFailed?: boolean | undefined
+  /**
+   * Fit the frame to the room left on screen, so the answer buttons below it stay in view
+   * (the demo). Elsewhere (the hero's example, the signed in Train page) the frame is as
+   * tall as its message.
+   */
+  fit?: boolean | undefined
 }
 
 /*
@@ -36,19 +42,20 @@ type Props = {
 /** Small print under the company's email or page: template text, the same for every scenario. */
 const SMALL_PRINT = 'Help center · Privacy · Terms'
 
-type EmailProps = { content: EmailContent; organization: Organization; evidence: readonly string[] }
+type EmailProps = { content: EmailContent; organization: Organization; evidence: readonly string[]; fit: boolean }
 
-function EmailView({ content, organization, evidence }: EmailProps) {
+function EmailView({ content, organization, evidence, fit }: EmailProps) {
   return (
-    <article aria-label={`Email: ${content.subject}`} className={FRAME} data-ui>
+    <Frame label={`Email: ${content.subject}`} fit={fit}>
       <MailToolbar />
       <header className="flex flex-col gap-3 bg-surface-2 px-4 py-3 sm:gap-2 sm:px-6 sm:py-2">
         <h3 className="title-2 break-words">
           <Highlighted text={content.subject} evidence={evidence} />
         </h3>
-        <div className="flex min-w-0 items-start gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <SenderAvatar name={content.fromName} />
           <div className="flex min-w-0 flex-1 flex-col">
+            {/* Only what the scenario carries: no recipient and no time, which it does not have. */}
             <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
               <span className="title-4 break-words">
                 <Highlighted text={content.fromName} evidence={evidence} />
@@ -57,9 +64,7 @@ function EmailView({ content, organization, evidence }: EmailProps) {
                 <Highlighted text={content.fromAddress} evidence={evidence} />
               </span>
             </p>
-            <p className="caption-2 text-ink-muted">to me</p>
           </div>
-          <p className="shrink-0 caption-2 text-ink-muted">Today</p>
         </div>
       </header>
       <ScrollBody label="Message">
@@ -93,7 +98,7 @@ function EmailView({ content, organization, evidence }: EmailProps) {
           </span>
         </p>
       )}
-    </article>
+    </Frame>
   )
 }
 
@@ -104,9 +109,10 @@ type VoiceProps = {
   audioUrl: string | undefined
   onAudioError: (() => void) | undefined
   audioFailed: boolean
+  fit: boolean
 }
 
-/** A call timer as m:ss. */
+/** Elapsed time as m:ss. */
 function clock(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds))
   return `${String(Math.floor(whole / 60))}:${String(whole % 60).padStart(2, '0')}`
@@ -122,13 +128,18 @@ function CallControl({ label, children }: { label: string; children: ReactNode }
   )
 }
 
-function VoiceView({ content, organization, evidence, audioUrl, onAudioError, audioFailed }: VoiceProps) {
+function VoiceView({ content, organization, evidence, audioUrl, onAudioError, audioFailed, fit }: VoiceProps) {
   const source = audioUrl ?? content.audioUrl
   const audio = safeMediaUrl(source)
-  // The call timer follows the recording as it plays, so it is never a made up fact.
+  /*
+   * The scenario carries no call state or duration, so the screen claims none: it says
+   * "Phone call", and shows elapsed time only while the recording plays, as the recording's
+   * own position, never a made up timer or countdown.
+   */
+  const [playing, setPlaying] = useState(false)
   const [elapsed, setElapsed] = useState(0)
   return (
-    <article aria-label={`Incoming call from ${content.callerId}`} className={`${FRAME} sm:flex-row`} data-ui>
+    <Frame label={`Phone call from ${content.callerId}`} fit={fit} className="sm:flex-row">
       {/*
        * The phone's call screen, with the company's picture as a caller ID app shows it: a
        * spoofed number gets the same picture, which is the lesson of a call. Beside it, the
@@ -136,11 +147,13 @@ function VoiceView({ content, organization, evidence, audioUrl, onAudioError, au
        */}
       <header className="flex shrink-0 flex-col items-center gap-3 bg-surface-2 px-4 py-4 text-center sm:w-72 sm:justify-center sm:px-6">
         <p className="flex items-center gap-2 caption-1 text-ink-muted">
-          <PhoneIncomingIcon aria-hidden size={16} weight="bold" className="text-accent-ink" />
-          Incoming call
-          <span aria-hidden data-call-timer className="tabular-nums">
-            {clock(elapsed)}
-          </span>
+          <PhoneIcon aria-hidden size={16} weight="bold" className="text-accent-ink" />
+          Phone call
+          {playing && (
+            <span aria-hidden data-call-timer className="tabular-nums">
+              {clock(elapsed)}
+            </span>
+          )}
         </p>
         <BrandBadge organization={organization} kind="caller" label={organization.name} />
         <div className="flex min-w-0 max-w-full flex-col gap-1">
@@ -179,6 +192,15 @@ function VoiceView({ content, organization, evidence, audioUrl, onAudioError, au
             preload="none"
             src={audio}
             onError={onAudioError}
+            onPlaying={() => {
+              setPlaying(true)
+            }}
+            onPause={() => {
+              setPlaying(false)
+            }}
+            onEnded={() => {
+              setPlaying(false)
+            }}
             onTimeUpdate={(event) => {
               setElapsed(event.currentTarget.currentTime)
             }}
@@ -197,16 +219,16 @@ function VoiceView({ content, organization, evidence, audioUrl, onAudioError, au
           </blockquote>
         </figure>
       </ScrollBody>
-    </article>
+    </Frame>
   )
 }
 
-type WebProps = { content: WebContent; organization: Organization; evidence: readonly string[] }
+type WebProps = { content: WebContent; organization: Organization; evidence: readonly string[]; fit: boolean }
 
-function WebView({ content, organization, evidence }: WebProps) {
+function WebView({ content, organization, evidence, fit }: WebProps) {
   const palette = brandPalette(organization)
   return (
-    <article aria-label={`Website: ${content.pageTitle}`} className={FRAME} data-ui>
+    <Frame label={`Website: ${content.pageTitle}`} fit={fit}>
       {/* The browser window: tab strip with the site's icon and its page title, as a real tab shows it, then the address bar. */}
       <BrowserTabStrip
         tab={
@@ -233,6 +255,10 @@ function WebView({ content, organization, evidence }: WebProps) {
         <div className="flex flex-col items-center gap-6 px-4 py-8 sm:py-12">
           <div className="flex w-full max-w-sm flex-col gap-6 rounded-xl border border-sim-line bg-sim-paper p-6 sm:p-8">
             <div className="flex flex-col gap-2">
+              {/* The company name the page itself shows, which a red flag may quote. */}
+              <p className="title-4 break-words text-sim-muted" data-brand-name>
+                <Highlighted text={content.brandName} evidence={evidence} />
+              </p>
               <h3 className="heading-6 break-words">
                 <Highlighted text={content.pageTitle} evidence={evidence} />
               </h3>
@@ -261,15 +287,15 @@ function WebView({ content, organization, evidence }: WebProps) {
         </div>
       </div>
       </ScrollBody>
-    </article>
+    </Frame>
   )
 }
 
 /** Picks the view by the contract's discriminator, `type`. */
-export function ScenarioView({ scenario, evidence, audioUrl, onAudioError, audioFailed = false }: Props) {
+export function ScenarioView({ scenario, evidence, audioUrl, onAudioError, audioFailed = false, fit = false }: Props) {
   switch (scenario.type) {
     case 'email':
-      return <EmailView content={scenario.content} organization={scenario.organization} evidence={evidence} />
+      return <EmailView content={scenario.content} organization={scenario.organization} evidence={evidence} fit={fit} />
     case 'voice':
       return (
         <VoiceView
@@ -279,10 +305,11 @@ export function ScenarioView({ scenario, evidence, audioUrl, onAudioError, audio
           audioUrl={audioUrl}
           onAudioError={onAudioError}
           audioFailed={audioFailed}
+          fit={fit}
         />
       )
     case 'web':
-      return <WebView content={scenario.content} organization={scenario.organization} evidence={evidence} />
+      return <WebView content={scenario.content} organization={scenario.organization} evidence={evidence} fit={fit} />
     default:
       return unknownScenario(scenario)
   }

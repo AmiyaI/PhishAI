@@ -676,28 +676,40 @@
   }
 
   /*
-   * A scenario's frame (mail app, browser window, phone). Wider than a phone, the frame is
-   * at most as tall as the room left under the site header, the channel row and the
-   * answer buttons, so the buttons stay on screen; a longer message scrolls inside the
-   * frame (ScrollBody) while its bars stay put. Phones scroll the page.
+   * A scenario's frame (mail app, browser window, phone): its bars, then the message
+   * (ScrollBody). The frame is as tall as its message (the hero's example, the Train page)
+   * unless it is fitted (data-fit, the demo).
    */
   .scenario-frame {
     display: flex;
     flex-direction: column;
+    overflow: hidden;
+  }
+  .scenario-frame > [data-scroll-body] {
+    min-height: 0;
   }
   /*
-   * On a laptop the demo is one screen: below the floating header (the anchor's
-   * 6rem scroll margin), the heading row, the tabs and the answer buttons take
-   * about 13rem (12.5rem from lg, where the heading row sits closer), and the
-   * frame gets the rest.
+   * A fitted frame, wider than a phone, is at most as tall as the room left under the
+   * site header, the channel row and the answer buttons, so the buttons stay on screen:
+   * below the floating header (the anchor's 6rem scroll margin), the heading row, the tabs
+   * and the answer buttons take about 13rem (12.5rem from lg, where the heading row sits
+   * closer), and the frame gets the rest. A longer message scrolls inside the frame while
+   * its bars stay put. The message always keeps at least 10rem: when the bars of a long
+   * subject, sender or address (or enlarged text) leave less, the whole frame scrolls
+   * instead, so nothing is squeezed out or clipped. Phones scroll the page.
    */
   @media (min-width: 40rem) {
-    .scenario-frame {
+    .scenario-frame[data-fit] {
       max-height: max(20rem, calc(100svh - 19rem));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .scenario-frame[data-fit] > [data-scroll-body] {
+      min-height: 10rem;
     }
   }
   @media (min-width: 64rem) {
-    .scenario-frame {
+    .scenario-frame[data-fit] {
       max-height: max(20rem, calc(100svh - 18.5rem));
     }
   }

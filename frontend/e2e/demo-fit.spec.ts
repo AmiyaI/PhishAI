@@ -12,7 +12,7 @@ const LAPTOPS = [
 
 const CHANNELS = [
   { tab: 'Email', article: /^Email:/, frame: '[data-frame="mail-toolbar"]' },
-  { tab: 'Phone call', article: /^Incoming call from/, frame: '[data-frame="call-controls"]' },
+  { tab: 'Phone call', article: /^Phone call from/, frame: '[data-frame="call-controls"]' },
   { tab: 'Website', article: /^Website:/, frame: '[data-frame="browser-bar"]' },
 ] as const
 

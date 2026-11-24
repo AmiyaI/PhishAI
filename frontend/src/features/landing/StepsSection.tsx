@@ -3,7 +3,7 @@ import { useRef, type ReactNode } from 'react'
 import { Reveal } from '../../components/Reveal.tsx'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
 import { steps } from './content.ts'
-import { INDICATOR_LABELS } from '../../scenario/labels.ts'
+import { indicatorLabel } from '../../scenario/labels.ts'
 import { heroFlags, heroScenario } from './heroSample.ts'
 
 /** Step one: the scenario, a message in its own inbox styling. */
@@ -50,7 +50,7 @@ function FlagMini() {
       </span>
       <span className="flex items-center gap-2 caption-1">
         <span className="grid size-6 place-items-center rounded-full bg-accent caption-3 text-on-accent">1</span>
-        {INDICATOR_LABELS[flag.category]}
+        {indicatorLabel(flag.category)}
       </span>
     </div>
   )

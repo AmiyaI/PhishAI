@@ -24,8 +24,68 @@ import { isHttps } from './address.ts'
  * read as a clue.
  */
 
-/** The class every scenario frame shares; sizing lives in styles/index.css (.scenario-frame). */
-export const FRAME = 'scenario-frame overflow-hidden rounded-2xl border border-line bg-surface'
+/**
+ * True while the element's content is taller than its box, so it scrolls. Measured again
+ * whenever the element or one of its children changes size (a font loads, text grows, the
+ * window is resized).
+ */
+function useOverflows<T extends HTMLElement>(enabled = true) {
+  const ref = useRef<T>(null)
+  const [overflows, setOverflows] = useState(false)
+  useEffect(() => {
+    const node = ref.current
+    if (!node || !enabled) {
+      setOverflows(false)
+      return
+    }
+    const measure = () => {
+      setOverflows(node.scrollHeight > node.clientHeight + 1)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    for (const child of node.children) observer.observe(child)
+    return () => {
+      observer.disconnect()
+    }
+  }, [enabled])
+  return [ref, overflows] as const
+}
+
+type FrameProps = {
+  /** The frame's accessible name, for example "Email: <subject>". */
+  label: string
+  /**
+   * Fit the frame to the room left on screen (the demo, where the answer buttons must stay
+   * in view on a laptop). Everywhere else the frame is as tall as its message and the page
+   * scrolls. A fitted frame scrolls whole when its bars (a long subject, sender or address)
+   * leave too little room for the message (styles/index.css, .scenario-frame[data-fit]), and
+   * only then is it a tab stop.
+   */
+  fit: boolean
+  className?: string
+  children: ReactNode
+}
+
+/** The card every scenario sits in: a mail reading pane, a browser window or a call screen. */
+export function Frame({ label, fit, className = '', children }: FrameProps) {
+  const [ref, overflows] = useOverflows<HTMLElement>(fit)
+  // A scroll box must be reachable by keyboard to be scrolled without a pointer (as ScrollBody).
+  const scrolling = fit && overflows ? { tabIndex: 0 } : {}
+  return (
+    <article
+      ref={ref}
+      aria-label={label}
+      className={`scenario-frame rounded-2xl border border-line bg-surface ${className}`}
+      data-ui
+      data-fit={fit ? '' : undefined}
+      {...scrolling}
+    >
+      {children}
+    </article>
+  )
+}
 
 /**
  * The part of a frame that holds the message or page. When a message is longer than the
@@ -33,26 +93,10 @@ export const FRAME = 'scenario-frame overflow-hidden rounded-2xl border border-l
  * with a name, so a keyboard user can scroll it and a screen reader announces it.
  */
 export function ScrollBody({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [scrollable, setScrollable] = useState(false)
-  useEffect(() => {
-    const node = ref.current
-    if (!node) return
-    const measure = () => {
-      setScrollable(node.scrollHeight > node.clientHeight + 1)
-    }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(measure)
-    observer.observe(node)
-    if (node.firstElementChild) observer.observe(node.firstElementChild)
-    return () => {
-      observer.disconnect()
-    }
-  }, [])
+  const [ref, scrollable] = useOverflows<HTMLDivElement>()
   const scrolling = scrollable ? { tabIndex: 0, role: 'region', 'aria-label': label } : {}
   return (
-    <div ref={ref} className={`min-h-0 flex-1 overflow-y-auto ${className}`} {...scrolling}>
+    <div ref={ref} className={`flex-1 overflow-y-auto ${className}`} data-scroll-body {...scrolling}>
       {children}
     </div>
   )

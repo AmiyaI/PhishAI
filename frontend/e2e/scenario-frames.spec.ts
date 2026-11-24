@@ -1,0 +1,158 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import type { EmailScenario, Scenario, VoiceScenario, WebScenario } from '../src/api/types.ts'
+import { emailScenario, voiceScenario, webScenario } from '../src/test/fixtures.ts'
+import { expectAccessible, generatedScenario, json, mockApi, showDemoScenario, signIn } from './support.ts'
+
+/*
+ * The height cap that keeps the demo's answer buttons on a laptop screen belongs to the
+ * demo alone. The hero's example and the signed in Train page show the whole message, and
+ * inside the demo a long subject, sender or address never squeezes the message out.
+ */
+
+const SHORT_LAPTOPS = [
+  { width: 1366, height: 657 },
+  { width: 1280, height: 720 },
+  { width: 1536, height: 730 },
+  { width: 1280, height: 800 },
+] as const
+
+test.skip(({ isMobile }) => isMobile, 'The cap applies from tablet width; phones scroll the page.')
+
+/** How the frame and its message box are sized: what overflows, and whether anything is cut. */
+function frameState(article: Locator) {
+  return article.evaluate((frame) => {
+    const body = frame.querySelector<HTMLElement>('[data-scroll-body]')
+    if (!body) throw new Error('no message box')
+    const box = frame.getBoundingClientRect()
+    const marks = [...frame.querySelectorAll('mark[data-flag]')].map((mark) => {
+      const rect = mark.getBoundingClientRect()
+      return rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1
+    })
+    return {
+      maxHeight: getComputedStyle(frame).maxHeight,
+      bodyOverflows: body.scrollHeight > body.clientHeight + 1,
+      frameOverflows: frame.scrollHeight > frame.clientHeight + 1,
+      bodyHeight: body.clientHeight,
+      marksInside: marks.every(Boolean),
+      marks: marks.length,
+    }
+  })
+}
+
+test.describe('the hero example', () => {
+  for (const size of SHORT_LAPTOPS) {
+    test(`shows the whole sample email at ${String(size.width)}x${String(size.height)}`, async ({ page }) => {
+      await mockApi(page)
+      await page.setViewportSize(size)
+      await page.goto('/')
+      const hero = page.getByRole('region', { name: 'Spot phishing without learning it the hard way' })
+      const article = hero.getByRole('article', { name: /^Email:/ })
+      await article.scrollIntoViewIfNeeded()
+      await expect(article).toBeVisible()
+      const state = await frameState(article)
+      expect(state.maxHeight).toBe('none')
+      expect(state.bodyOverflows).toBe(false)
+      expect(state.frameOverflows).toBe(false)
+      expect(state.marks).toBe(3)
+      expect(state.marksInside).toBe(true)
+      // Nothing in the example is a scroll box, so nothing in it takes focus.
+      await expect(article.locator('[tabindex]')).toHaveCount(0)
+    })
+  }
+})
+
+test('the Train page shows the whole scenario, uncapped', async ({ page }) => {
+  await signIn(page)
+  const long: EmailScenario = {
+    ...(generatedScenario as EmailScenario),
+    content: { ...(generatedScenario as EmailScenario).content, body: Array.from({ length: 12 }, () => (generatedScenario as EmailScenario).content.body).join('\n\n') },
+  }
+  await mockApi(page, { generate: (route) => json(route, long, 201) })
+  await page.setViewportSize({ width: 1366, height: 657 })
+  await page.goto('/app/train')
+  await page.getByRole('button', { name: 'Generate scenario' }).click()
+  const article = page.getByRole('article', { name: /^Email:/ })
+  await expect(article).toBeVisible()
+  const state = await frameState(article)
+  expect(state.maxHeight).toBe('none')
+  expect(state.bodyOverflows).toBe(false)
+  expect(state.frameOverflows).toBe(false)
+  // The page scrolls instead, as for any long page.
+  expect(state.bodyHeight).toBeGreaterThan(657)
+  await page.getByRole('button', { name: 'Phishing' }).click()
+  await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
+  expect((await frameState(article)).marksInside).toBe(true)
+})
+
+/*
+ * Generated style content with long bars: the subject, sender and address have no length
+ * limit in the contract, and a visitor may enlarge text.
+ */
+const LONG = 'Final notice regarding your pending account verification and the security review of recent sign in activity on every device'
+const LONG_HOST = 'account-security-verification-center-notice-department.example-support-portal.test'
+const longScenarios: Scenario[] = [
+  {
+    ...emailScenario,
+    id: 'gen-email-long',
+    content: {
+      ...emailScenario.content,
+      subject: `${LONG}: ${LONG}`,
+      fromName: `Chase Security and Fraud Prevention Customer Protection Team ${LONG}`,
+      fromAddress: `no-reply-security-alerts@${LONG_HOST}`,
+      linkUrl: `https://${LONG_HOST}/verify/session/${'a8f3e1c94b'.repeat(8)}?continue=${'account'.repeat(10)}`,
+    },
+  },
+  {
+    ...webScenario,
+    id: 'gen-web-long',
+    content: { ...webScenario.content, url: `https://${LONG_HOST}/${'payroll/session/'.repeat(12)}login`, pageTitle: `${LONG} ${LONG}` },
+  } satisfies WebScenario,
+  {
+    ...voiceScenario,
+    id: 'gen-voice-long',
+    content: { ...voiceScenario.content, claimedIdentity: `${LONG} ${LONG}`, callerId: '+1 202 555 0100' },
+  } satisfies VoiceScenario,
+]
+
+async function enlargeText(page: Page) {
+  await page.addStyleTag({ content: 'html { font-size: 150% !important; }' })
+}
+
+for (const enlarged of [false, true]) {
+  for (const scenario of longScenarios) {
+    test(`demo: long ${scenario.type} bars never squeeze out the message${enlarged ? ', with enlarged text' : ''}`, async ({ page }) => {
+      await mockApi(page)
+      await page.setViewportSize({ width: 1366, height: 657 })
+      const article = await showDemoScenario(page, scenario)
+      if (enlarged) await enlargeText(page)
+      await article.scrollIntoViewIfNeeded()
+      await expect
+        .poll(async () => {
+          const state = await frameState(article)
+          const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
+          return {
+            capped: state.maxHeight !== 'none',
+            // The message keeps at least 10rem of the frame...
+            roomy: state.bodyHeight >= 10 * rem - 1,
+          }
+        })
+        .toEqual({ capped: true, roomy: true })
+      const state = await frameState(article)
+      if (state.frameOverflows) {
+        // ...and when the bars leave less, the whole frame scrolls, and can be reached by keyboard.
+        await expect(article).toHaveAttribute('tabindex', '0')
+        const end = await article.evaluate((frame) => {
+          frame.scrollTop = frame.scrollHeight
+          return frame.scrollTop + frame.clientHeight >= frame.scrollHeight - 1
+        })
+        expect(end).toBe(true)
+      }
+      // Every part of the frame is reachable: nothing is clipped beyond what scrolling shows.
+      const clipped = await article.evaluate((frame) =>
+        [...frame.children].some((child) => child instanceof HTMLElement && child.scrollWidth > child.clientWidth + 1 && getComputedStyle(child).overflowX === 'hidden'),
+      )
+      expect(clipped).toBe(false)
+      await expectAccessible(page)
+    })
+  }
+}

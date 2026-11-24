@@ -5,7 +5,7 @@
 // names phishers borrow (the footer notice says so), and the domains are
 // illustrative.
 import type { IndicatorCategory } from '../../api/types.ts'
-import { INDICATOR_LABELS } from '../../scenario/labels.ts'
+import { indicatorLabel } from '../../scenario/labels.ts'
 
 export const prismMessage = {
   company: 'Netflix',
@@ -37,4 +37,4 @@ export const prismFlags: readonly PrismFlag[] = (
     { category: 'lookalike_domain', example: prismMessage.linkHost, ray: 'cyan' },
     { category: 'payment_or_gift_card_request', example: prismMessage.ask, ray: 'pink' },
   ] as const
-).map((flag) => ({ ...flag, label: INDICATOR_LABELS[flag.category] }))
+).map((flag) => ({ ...flag, label: indicatorLabel(flag.category) }))

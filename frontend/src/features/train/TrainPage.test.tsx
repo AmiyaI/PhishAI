@@ -66,7 +66,7 @@ describe('adaptive training', () => {
     const { container } = openTrain()
     await userEvent.click(await screen.findByRole('radio', { name: 'Phone call' }))
     await userEvent.click(screen.getByRole('button', { name: 'Generate scenario' }))
-    await screen.findByRole('article', { name: /Incoming call/ })
+    await screen.findByRole('article', { name: /^Phone call from/ })
     expect(container.querySelector('audio')).toBeNull()
 
     await userEvent.click(screen.getByRole('button', { name: 'Play the call' }))

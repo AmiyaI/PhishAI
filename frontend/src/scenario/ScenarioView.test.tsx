@@ -34,7 +34,7 @@ describe('ScenarioView', () => {
 
   it('renders a call with the caller and a transcript', () => {
     renderScenario(voiceScenario)
-    const call = screen.getByRole('article', { name: 'Incoming call from +1 555 0100' })
+    const call = screen.getByRole('article', { name: 'Phone call from +1 555 0100' })
     expect(within(call).getByText('Fraud team, Chase')).toBeInTheDocument()
     expect(within(call).getByText(/six digit code/)).toBeInTheDocument()
   })
@@ -70,7 +70,7 @@ describe('ScenarioView', () => {
     // A call whose content also carries a subject field is still a call.
     const odd = { ...voiceScenario, content: { ...voiceScenario.content, subject: 'not an email' } } as unknown as Scenario
     renderScenario(odd)
-    expect(screen.getByRole('article', { name: 'Incoming call from +1 555 0100' })).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: 'Phone call from +1 555 0100' })).toBeInTheDocument()
   })
 
   it('refuses to guess a view for an unknown type', () => {
@@ -164,10 +164,10 @@ describe('ScenarioView', () => {
 
   it('shows the caller as a phone does, with the company picture named for assistive technology', () => {
     renderScenario(shipped('demo-voice-02'))
-    const call = screen.getByRole('article', { name: /^Incoming call from/ })
+    const call = screen.getByRole('article', { name: /^Phone call from/ })
     const picture = within(call).getByRole('img', { name: 'Apple' })
     expect(picture.querySelector('svg[data-logo="apple"] path')).not.toBeNull()
-    expect(within(call).getByText('Incoming call')).toBeInTheDocument()
+    expect(within(call).getByText('Phone call')).toBeInTheDocument()
   })
 
   it('names the page in a browser tab with the site icon and its page title, above the address bar', () => {

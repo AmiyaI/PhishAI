@@ -27,7 +27,7 @@ describe('public demo', () => {
     )
     const demo = await openDemo()
     await userEvent.click(within(demo).getByRole('tab', { name: 'Phone call' }))
-    const call = await within(demo).findByRole('article', { name: /^Incoming call from/ })
+    const call = await within(demo).findByRole('article', { name: /^Phone call from/ })
     expect(call.querySelector('audio')?.getAttribute('src')).toBe(SHIPPED_DEMO_AUDIO_URL)
     expect(within(call).getByText('Transcript')).toBeInTheDocument()
   })
@@ -42,7 +42,7 @@ describe('public demo', () => {
     )
     const demo = await openDemo()
     await userEvent.click(within(demo).getByRole('tab', { name: 'Phone call' }))
-    const call = await within(demo).findByRole('article', { name: /^Incoming call from/ })
+    const call = await within(demo).findByRole('article', { name: /^Phone call from/ })
     const player = call.querySelector('audio')
     if (!player) throw new Error('The call has no player.')
     fireEvent.error(player)
@@ -54,7 +54,7 @@ describe('public demo', () => {
     // The next call gets its own player: one failed clip does not hide the others.
     await answer(demo, 'Phishing')
     await userEvent.click(await within(demo).findByRole('button', { name: 'Next scenario' }))
-    const next = await within(demo).findByRole('article', { name: /^Incoming call from/ })
+    const next = await within(demo).findByRole('article', { name: /^Phone call from/ })
     expect(next.querySelector('audio')?.getAttribute('src')).toBe(SHIPPED_DEMO_AUDIO_URL)
   })
 
@@ -108,7 +108,7 @@ describe('public demo', () => {
     expect(within(demo).getByRole('link', { name: 'Create a free account' })).toHaveAttribute('href', '/sign-up')
 
     await userEvent.click(within(demo).getByRole('button', { name: 'Try phone calls' }))
-    expect(await within(demo).findByRole('article', { name: 'Incoming call from +1 555 0100' })).toBeInTheDocument()
+    expect(await within(demo).findByRole('article', { name: 'Phone call from +1 555 0100' })).toBeInTheDocument()
     expect(within(demo).getByRole('tab', { name: 'Phone call' })).toHaveAttribute('aria-selected', 'true')
   })
 
@@ -137,7 +137,7 @@ describe('public demo', () => {
     const voiceTab = within(demo).getByRole('tab', { name: 'Phone call' })
     expect(voiceTab).toHaveFocus()
     expect(voiceTab).toHaveAttribute('aria-selected', 'true')
-    expect(await within(demo).findByRole('article', { name: 'Incoming call from +1 555 0100' })).toBeInTheDocument()
+    expect(await within(demo).findByRole('article', { name: 'Phone call from +1 555 0100' })).toBeInTheDocument()
     // The demo pool ships no pre-rendered audio: a demo call is its transcript.
     expect(demo.querySelector('audio')).toBeNull()
 
@@ -243,7 +243,7 @@ describe('a graded answer belongs to the scenario it was sent for', () => {
     const demo = await openDemo()
     await answer(demo, 'Phishing') // held: its response is late
     await userEvent.click(within(demo).getByRole('tab', { name: 'Phone call' }))
-    await within(demo).findByRole('article', { name: /Incoming call/ })
+    await within(demo).findByRole('article', { name: /^Phone call from/ })
     await userEvent.click(within(demo).getByRole('tab', { name: 'Email' }))
     await answer(demo, 'Phishing')
     await userEvent.click(await within(demo).findByRole('button', { name: 'Next scenario' }))
