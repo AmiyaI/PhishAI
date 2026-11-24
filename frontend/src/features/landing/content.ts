@@ -110,7 +110,9 @@ export const finalCta = {
 
 export const footer = {
   blurb: 'A phishing awareness trainer for email, phone and the web.',
-  // Shown on every page, since scenarios on every page can name real companies.
+  // Shown on every page, since scenarios on every page can name real companies and show
+  // their logos. Simple Icons asks users of its logos to read its disclaimer, which says
+  // the logos remain their owners' trademarks; this says so and names the source.
   notice:
-    'PhishAI is not affiliated with or endorsed by the companies named in its training scenarios. Their names and logos belong to their owners, and domains and addresses in examples are illustrative.',
+    'PhishAI is not affiliated with or endorsed by the companies named in its training scenarios. Their names and logos belong to their owners and appear only to show what an impersonation looks like. Logos come from Simple Icons, and domains and addresses in examples are illustrative.',
 }

@@ -1,5 +1,7 @@
 // A small fetch client whose paths, parameters, bodies and responses are all
-// typed from the generated contract in ./schema.d.ts.
+// typed from the generated contract in ./schema.d.ts, and whose success responses are
+// checked against that contract at run time (./contract.ts) before anything reads them.
+import { responseViolation } from './contract.ts'
 import type { paths } from './schema.d.ts'
 import type { AnalysisRequest, GatewayError, Problem, ProblemCode, ProblemQuota, ScenarioType, Verdict } from './types.ts'
 import { isProblemCode, isQuotaKind, isQuotaScope, problemType } from './types.ts'
@@ -22,6 +24,8 @@ type RequestOptions<O> = { auth: boolean } & ([PathParams<O>] extends [never] ? 
   ([RequestBody<O>] extends [never] ? unknown : { body: RequestBody<O> })
 
 const SCENARIO_ID = /^[a-z0-9-]{8,64}$/
+/** Stands for a body that failed to parse, which no JSON value can equal. */
+const INVALID_JSON = Symbol('invalid JSON')
 const DEFAULT_TIMEOUT_MS = 30_000
 const DELTA_SECONDS = /^\d+$/
 
@@ -71,6 +75,23 @@ export class ApiError extends Error {
   /** Which daily limit refused the call, on `quota_exceeded`. */
   get quota(): ProblemQuota | null {
     return this.problem?.quota ?? null
+  }
+}
+
+/**
+ * A success response whose body breaks the contract: not JSON, or a shape the site cannot
+ * render, such as a scenario without its organization from an API older than the site
+ * (during a rollback, docs/architecture.md). Nothing reads the body; every screen shows
+ * its "try again" state (errorMessage.ts).
+ */
+export class ContractError extends ApiError {
+  override name = 'ContractError'
+  /** Where the body breaks the contract, for the console; never shown to the visitor. */
+  readonly violation: string
+
+  constructor(status: number, violation: string) {
+    super(status, { message: `The API response does not match the contract: ${violation}.` })
+    this.violation = violation
   }
 }
 
@@ -242,7 +263,14 @@ export function createApiClient(options: ApiClientOptions) {
     if (mediaType(response) !== 'application/json') {
       throw new ApiError(response.status, { message: 'The API returned a response that is not JSON.' })
     }
-    return (await response.json()) as SuccessBody<Operation<P, M>>
+    const parsed: unknown = await response.json().catch(() => INVALID_JSON)
+    const violation = parsed === INVALID_JSON ? 'the body is not valid JSON' : responseViolation(method, template, response.status, parsed)
+    if (violation !== null) {
+      const error = new ContractError(response.status, violation)
+      console.error(error)
+      throw error
+    }
+    return parsed as SuccessBody<Operation<P, M>>
   }
 
   return {

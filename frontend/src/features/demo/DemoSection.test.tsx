@@ -69,7 +69,7 @@ describe('public demo', () => {
     expect(await within(demo).findByRole('heading', { name: 'Correct' })).toHaveFocus()
     expect(within(demo).getByText(phishingResult.explanation)).toBeInTheDocument()
     const marks = [...demo.querySelectorAll('mark')].map((mark) => mark.textContent)
-    expect(marks).toEqual(['northwind-bank-secure.example', 'within 24 hours or your account will be suspended'])
+    expect(marks).toEqual(['chase-secure-signin.test', 'within 24 hours or your account will be suspended'])
     expect(within(demo).queryByRole('button', { name: 'Phishing' })).toBeNull()
 
     await userEvent.click(within(demo).getByRole('button', { name: 'Next scenario' }))
@@ -143,7 +143,7 @@ describe('public demo', () => {
 
     await userEvent.keyboard('{End}')
     expect(within(demo).getByRole('tab', { name: 'Website' })).toHaveFocus()
-    expect(await within(demo).findByRole('article', { name: 'Website: Contoso Payroll sign in' })).toBeInTheDocument()
+    expect(await within(demo).findByRole('article', { name: 'Website: ADP sign in' })).toBeInTheDocument()
 
     await userEvent.keyboard('{Home}')
     expect(within(demo).getByText('Scenario 2 of 5')).toBeInTheDocument()
@@ -173,6 +173,24 @@ describe('public demo', () => {
     const demo = await openDemo()
     expect(await within(demo).findByRole('alert')).toHaveTextContent('The scenarios did not load.')
     fail = false
+    await userEvent.click(within(demo).getByRole('button', { name: 'Try again' }))
+    expect(await within(demo).findByRole('article', { name: /Email:/ })).toBeInTheDocument()
+  })
+
+  it('shows the try again state, not a broken page, when scenarios arrive without their organization', async () => {
+    // An API older than the site, as during a rollback: contract 1.3 had no organization.
+    let older = true
+    server.use(
+      http.get(`${API_URL}/v1/demo/scenarios`, ({ request }) => {
+        const type = new URL(request.url).searchParams.get('type') as 'email'
+        const scenarios = demoScenarios(type)
+        return HttpResponse.json({ scenarios: older ? scenarios.map((scenario) => ({ ...scenario, organization: undefined })) : scenarios })
+      }),
+    )
+    const demo = await openDemo()
+    expect(await within(demo).findByRole('alert')).toHaveTextContent('PhishAI is being updated right now. Try again in a moment.')
+    expect(within(demo).queryByRole('article')).toBeNull()
+    older = false
     await userEvent.click(within(demo).getByRole('button', { name: 'Try again' }))
     expect(await within(demo).findByRole('article', { name: /Email:/ })).toBeInTheDocument()
   })

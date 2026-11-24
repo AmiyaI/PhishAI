@@ -114,5 +114,7 @@ describe('footer', () => {
     expect(footer.notice).toMatch(/not affiliated with or endorsed by the companies named in its training scenarios/)
     expect(footer.notice).toMatch(/names and logos belong to their owners/i)
     expect(footer.notice).toMatch(/domains and addresses in examples are illustrative/i)
+    // Logos are shown, so their source is named, as Simple Icons asks.
+    expect(footer.notice).toMatch(/Logos come from Simple Icons/)
   })
 })

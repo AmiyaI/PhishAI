@@ -22,10 +22,14 @@ a company also operates (gmail.com, outlook.com, live.com, icloud.com) are delib
 not listed: an address there is anyone's, which is exactly the tell in many phishing
 messages.
 
-`slug` is the brand's Simple Icons slug (simple-icons 16.38.1, data/simple-icons.json)
-for the logo a scenario is rendered with, or None where Simple Icons has no icon for the
-brand. `color` is the brand's primary colour: the Simple Icons value where there is an
-icon, otherwise the colour the brand publishes.
+`slug` is the brand's Simple Icons slug (the simple-icons npm package at
+SIMPLE_ICONS_VERSION, the version the site bundles) for the logo a scenario is rendered
+with, or None where Simple Icons has no icon for the brand; the site then shows the name
+as a wordmark and never draws a substitute. `color` is the brand's primary colour: the
+Simple Icons value where there is an icon, otherwise the colour the brand publishes.
+The API returns these as each scenario's `organization` (models.OrganizationView). The
+site's tests read tests/fixtures/organizations.json, which a backend test keeps equal to
+this list, and fail when a slug, colour or the version drifts from the installed package.
 """
 
 import re
@@ -50,6 +54,10 @@ class Sector(StrEnum):
     SECURITY_SOFTWARE = "security_software"
     TRAVEL_AND_DELIVERY_APPS = "travel_and_delivery_apps"
 
+
+# The simple-icons release the slugs and colours below were checked against, and the
+# exact version frontend/package.json installs (frontend/src/scenario/brand tests).
+SIMPLE_ICONS_VERSION = "16.38.0"
 
 _COLOR = re.compile(r"^[0-9A-F]{6}$")
 _ID = re.compile(r"^[a-z0-9]+$")

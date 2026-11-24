@@ -1,10 +1,14 @@
-// Contract shaped sample data for tests. Brands are invented and every domain is
-// reserved for documentation (example.*, .test), matching docs/architecture.md.
+// Contract shaped sample data for tests. Like the scenarios the API serves, they are
+// about real companies, with the organization exactly as the API returns it (fixtures.test.ts
+// compares them with backend/tests/fixtures/organizations.json), so tests render what
+// production renders: real logos and colours. Every domain is reserved for documentation
+// (.test, example.*), matching docs/architecture.md, and phone numbers are fictional.
 import type {
   Analysis,
   AttemptResult,
   EmailScenario,
   GatewayError,
+  Organization,
   Problem,
   ProblemCode,
   Progress,
@@ -19,24 +23,29 @@ import { problemType } from '../api/types.ts'
 export const API_URL = 'https://api.phishai.test'
 export const SITE_URL = 'https://phishai.test'
 
+/** The companies the fixtures are about, as the API describes them (organizations.py). */
+export const chase: Organization = { id: 'chase', name: 'Chase', logo: 'chase', color: '#117ACA' }
+export const adp: Organization = { id: 'adp', name: 'ADP', logo: 'adp', color: '#D0271D' }
+
 export const emailScenario: EmailScenario = {
   id: 'demo-email-0001',
   type: 'email',
   difficulty: 2,
+  organization: chase,
   content: {
-    fromName: 'Northwind Bank Security',
-    fromAddress: 'alerts@northwind-bank-secure.example',
+    fromName: 'Chase Security',
+    fromAddress: 'alerts@chase-secure-signin.test',
     subject: 'Unusual sign in attempt blocked',
     body: 'We blocked a sign in attempt from a new device.\nConfirm your details within 24 hours or your account will be suspended.',
     linkText: 'Confirm my account',
-    linkUrl: 'http://northwind-bank.example.verify-session.test/login',
+    linkUrl: 'http://chase.com.verify-session.test/login',
   },
 }
 
 const callContent: VoiceContent = {
   callerId: '+1 555 0100',
-  claimedIdentity: 'Fraud team, Northwind Bank',
-  transcript: 'Hi, this is Dana from the Northwind fraud team. To stop the transfer I need the six digit code we just texted you.',
+  claimedIdentity: 'Fraud team, Chase',
+  transcript: 'Hi, this is Dana from the Chase fraud team. To stop the transfer I need the six digit code we just texted you.',
 }
 
 /** A call scenario. Generated calls fetch audio separately; a demo call may ship with an audioUrl. */
@@ -45,6 +54,7 @@ export function callScenario(id: string, audioUrl?: string): VoiceScenario {
     id,
     type: 'voice',
     difficulty: 2,
+    organization: chase,
     content: audioUrl === undefined ? callContent : { ...callContent, audioUrl },
   }
 }
@@ -65,10 +75,11 @@ export const webScenario: WebScenario = {
   id: 'demo-web-0001',
   type: 'web',
   difficulty: 3,
+  organization: adp,
   content: {
-    url: 'https://login.contoso-payroll.example.help/session',
-    pageTitle: 'Contoso Payroll sign in',
-    brandName: 'Contoso Payroll',
+    url: 'https://adp.com.payroll-session.test/login',
+    pageTitle: 'ADP sign in',
+    brandName: 'ADP',
     formFields: ['Work email', 'Password'],
     submitLabel: 'Sign in',
     notice: 'Your session expired. Sign in again to view your payslip.',
@@ -92,7 +103,7 @@ export const phishingResult: AttemptResult = {
   correct: true,
   answer: 'phishing',
   redFlags: [
-    { category: 'lookalike_domain', evidence: 'northwind-bank-secure.example' },
+    { category: 'lookalike_domain', evidence: 'chase-secure-signin.test' },
     { category: 'urgency_or_threat', evidence: 'within 24 hours or your account will be suspended' },
   ],
   explanation: 'The sender domain is not the bank and the message threatens suspension to rush you.',
@@ -151,7 +162,7 @@ export const analysis: Analysis = {
   confidence: 'high',
   summary: 'The message impersonates a payroll provider and asks you to sign in through a lookalike link.',
   indicators: [
-    { category: 'lookalike_domain', evidence: 'contoso-payroll.example.help', severity: 'high' },
+    { category: 'lookalike_domain', evidence: 'adp-payroll-session.test', severity: 'high' },
     { category: 'urgency_or_threat', evidence: 'today only', severity: 'medium' },
   ],
   recommendedActions: ['Do not click the link.', 'Report the message to your IT team.'],

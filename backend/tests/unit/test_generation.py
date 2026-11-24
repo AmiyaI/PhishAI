@@ -257,7 +257,13 @@ def test_build_scenario_sets_answer_difficulty_id_and_organization() -> None:
     assert scenario.id == ID
     assert scenario.organization is not None
     assert (scenario.organization.id, scenario.organization.slug) == ("paypal", "paypal")
-    assert "organization" not in scenario.view().model_dump()
+    # The view shows the company as organizations.py describes it, not as stored.
+    assert scenario.view().model_dump(mode="json")["organization"] == {
+        "id": "paypal",
+        "name": "PayPal",
+        "logo": "paypal",
+        "color": "#002991",
+    }
 
 
 def test_an_organization_without_an_icon_is_stored_without_a_slug() -> None:

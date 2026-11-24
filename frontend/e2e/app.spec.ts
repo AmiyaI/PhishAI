@@ -132,7 +132,7 @@ test.describe('analyze', () => {
     await mockApi(page)
     await page.goto('/app/analyze')
     await expect(page.getByText(/What you paste is checked and then discarded/)).toBeVisible()
-    await page.getByLabel('Message or link').fill('Your payroll account is locked. Sign in at https://login.contoso-payroll.example.help today only.')
+    await page.getByLabel('Message or link').fill('Your payroll account is locked. Sign in at https://adp-payroll-session.test today only.')
     await page.getByRole('button', { name: 'Check it' }).click()
     const result = page.getByRole('region', { name: 'Likely phishing' })
     await expect(result).toBeVisible()

@@ -5,6 +5,7 @@ from phishai.domain.models import (
     CONTENT_MODELS,
     EmailContent,
     IndicatorCategory,
+    OrganizationView,
     RedFlag,
     Scenario,
     ScenarioOrganization,
@@ -27,6 +28,9 @@ EMAIL = EmailContent(
 )
 
 
+PAYPAL = ScenarioOrganization(id="paypal", slug="paypal")
+
+
 def _scenario(**overrides: object) -> Scenario:
     fields: dict[str, object] = {
         "id": "demo-email-99",
@@ -38,6 +42,7 @@ def _scenario(**overrides: object) -> Scenario:
             RedFlag(category=IndicatorCategory.LOOKALIKE_DOMAIN, evidence="brightb00k.example"),
         ),
         "explanation": "The domain imitates the real one.",
+        "organization": PAYPAL,
     }
     fields.update(overrides)
     return Scenario.model_validate(fields)
@@ -53,7 +58,7 @@ def test_valid_scenario_round_trips_through_camel_case_json() -> None:
 
 def test_view_withholds_the_answer() -> None:
     view = _scenario().view().model_dump(mode="json", exclude_none=True)
-    assert set(view) == {"id", "type", "difficulty", "content"}
+    assert set(view) == {"id", "type", "difficulty", "organization", "content"}
     assert view["type"] == "email"
     assert "kind" not in view["content"]
 
@@ -81,7 +86,13 @@ def test_type_selects_the_content_shape_when_parsing(scenario_type: ScenarioType
         },
     }[scenario_type]
     view = ScenarioView.model_validate(
-        {"id": "demo-x-0001", "type": scenario_type, "difficulty": 1, "content": content}
+        {
+            "id": "demo-x-0001",
+            "type": scenario_type,
+            "difficulty": 1,
+            "organization": OrganizationView.of(ORGANIZATIONS_BY_ID["paypal"]),
+            "content": content,
+        }
     )
     assert isinstance(view.content, CONTENT_MODELS[scenario_type])
 
@@ -184,13 +195,50 @@ def test_evidence_match_still_needs_the_words(evidence: str) -> None:
     assert not evidence_in_content(evidence, EMAIL.model_copy(update={"body": "Verify now!"}))
 
 
-def test_the_organization_is_stored_but_never_shown() -> None:
-    scenario = _scenario(organization=ScenarioOrganization(id="paypal", slug="paypal"))
+def test_the_organization_is_stored_as_a_reference() -> None:
+    scenario = _scenario()
     dumped = scenario.model_dump(mode="json")
     assert dumped["organization"] == {"id": "paypal", "slug": "paypal"}
     assert Scenario.model_validate(dumped) == scenario
-    assert "organization" not in scenario.view().model_dump(mode="json")
-    assert _scenario().organization is None  # stored before organizations existed
+    assert _scenario(organization=None).organization is None  # stored before organizations
+
+
+def test_the_view_shows_the_company_from_organizations_not_from_storage() -> None:
+    # A slug stored by an older release does not reach the response: the id is resolved.
+    stale = _scenario(organization=ScenarioOrganization(id="paypal", slug="oldpaypal"))
+    assert stale.view().model_dump(mode="json", exclude_none=True)["organization"] == {
+        "id": "paypal",
+        "name": "PayPal",
+        "logo": "paypal",
+        "color": "#002991",
+    }
+
+
+def test_a_company_without_an_icon_keeps_a_null_logo_in_the_response() -> None:
+    view = _scenario(organization=ScenarioOrganization(id="amazon")).view()
+    dumped = view.model_dump(mode="json", exclude_none=True)
+    assert dumped["organization"] == {
+        "id": "amazon",
+        "name": "Amazon",
+        "logo": None,
+        "color": "#FF9900",
+    }
+
+
+@pytest.mark.parametrize(
+    ("organization", "reason"),
+    [(None, "has no organization"), (ScenarioOrganization(id="nosuchco"), "unknown organization")],
+)
+def test_a_scenario_without_a_known_company_is_never_shown(
+    organization: ScenarioOrganization | None, reason: str
+) -> None:
+    with pytest.raises(ValueError, match=reason):
+        _scenario(organization=organization).view()
+
+
+def test_the_organization_view_rejects_a_colour_outside_the_contract() -> None:
+    with pytest.raises(ValidationError):
+        OrganizationView(id="x", name="X", logo=None, color="002991")
 
 
 def test_a_scenario_organization_takes_its_facts_from_organizations() -> None:

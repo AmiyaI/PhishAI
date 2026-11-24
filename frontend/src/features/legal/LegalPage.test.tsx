@@ -31,6 +31,13 @@ describe('terms', () => {
     const section = heading.closest('section')
     if (!section) throw new Error('The trademarks heading is not inside a section.')
     expect(section).toHaveTextContent(/not affiliated with or endorsed by/)
+    expect(section).toHaveTextContent(/Company logos come from Simple Icons \(simpleicons\.org\)/)
+    // As Simple Icons' own DISCLAIMER.md puts it: CC0 covers the collection, not each logo,
+    // the trademarks stay with their owners and some brands restrict use. No clearance is implied.
+    expect(section).toHaveTextContent(/does not mean every logo in it is CC0/)
+    expect(section).toHaveTextContent(/remain their owners’ trademarks, some brands restrict how theirs may be used/)
+    expect(section).toHaveTextContent(/not a claim that any company has allowed it/)
+    expect(section).toHaveTextContent(/shown by its name only/)
     expect(section).toHaveTextContent(/belong to their owners/)
     expect(section).toHaveTextContent(/illustrative/)
   })

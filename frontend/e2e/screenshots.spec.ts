@@ -1,7 +1,11 @@
 // Captures every page for review into docs/screenshots. Skipped unless
 // SCREENSHOTS=1, so the regular suite never rewrites the committed images.
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { generatedScenario, json, mockApi, quotaExceeded, revealAll, signIn } from './support.ts'
+import type { Scenario } from '../src/api/types.ts'
+import { served } from '../src/test/served.ts'
+import { BRAND_CASES } from './brands.ts'
+import { E2E_API_URL } from './env.ts'
+import { ORGANIZATIONS, SHIPPED_DEMO, generatedScenario, json, mockApi, quotaExceeded, revealAll, signIn } from './support.ts'
 
 test.skip(!process.env.SCREENSHOTS, 'Set SCREENSHOTS=1 to capture screenshots.')
 
@@ -35,25 +39,38 @@ async function capture(page: Page, name: string, project: string) {
   await page.screenshot({ path: `docs/screenshots/${project}/${name}.png`, fullPage: true, animations: 'disabled' })
 }
 
+/** Waits until every logo in the element has its path, so no shot shows an empty logo box. */
+async function logosDrawn(element: Locator) {
+  for (const logo of await element.locator('svg[data-logo]').all()) await expect(logo.locator('path')).toHaveCount(1)
+}
+
 test('public pages', async ({ page }, testInfo) => {
-  await mockApi(page)
+  // The demo as it ships: real companies, with their logos and colours.
+  await mockApi(page, { demo: 'shipped' })
   const project = testInfo.project.name
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await capture(page, 'landing', project)
+  const hero = page.locator('figure').filter({ has: page.getByRole('article', { name: /^Email:/ }) }).first()
+  await shootElement(page, hero, `docs/screenshots/${project}/hero-example.png`)
 
   const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
+  await logosDrawn(demo)
   await demo.getByRole('button', { name: 'Phishing' }).click()
   await expect(demo.getByRole('heading', { name: 'Correct' })).toBeVisible()
-  await expect(demo.getByRole('article', { name: /^Email:/ }).locator('header mark')).toHaveText('northwind-bank-secure.example')
+  await expect(demo.getByRole('article', { name: /^Email:/ }).locator('header mark')).toHaveText('security@paypal-security-verify.com')
   await shootElement(page, demo, `docs/screenshots/${project}/demo-email-result.png`)
 
   await demo.getByRole('tab', { name: 'Phone call' }).click()
-  await expect(demo.getByText('Transcript')).toBeVisible()
+  await expect(demo.getByText('Transcript', { exact: true })).toBeVisible()
+  await logosDrawn(demo)
   await shootElement(page, demo, `docs/screenshots/${project}/demo-call.png`)
 
   await demo.getByRole('tab', { name: 'Website' }).click()
   await expect(demo.getByRole('article', { name: /^Website:/ })).toBeVisible()
+  await logosDrawn(demo)
+  await demo.getByRole('button', { name: 'Phishing' }).click()
+  await expect(demo.getByRole('heading', { name: 'Correct' })).toBeVisible()
   await shootElement(page, demo, `docs/screenshots/${project}/demo-website.png`)
 
   for (const [path, name] of [
@@ -81,7 +98,7 @@ test('signed in pages', async ({ page }, testInfo) => {
   await capture(page, 'train', project)
 
   await page.goto('/app/analyze')
-  await page.getByLabel('Message or link').fill('Your payroll account is locked. Sign in at https://login.contoso-payroll.example.help today only.')
+  await page.getByLabel('Message or link').fill('Your payroll account is locked. Sign in at https://adp-payroll-session.test today only.')
   await page.getByRole('button', { name: 'Check it' }).click()
   await expect(page.getByRole('region', { name: 'Likely phishing' })).toBeVisible()
   await capture(page, 'analyze', project)
@@ -89,6 +106,16 @@ test('signed in pages', async ({ page }, testInfo) => {
   await page.goto('/app/progress')
   await expect(page.getByRole('region', { name: 'Totals' })).toBeVisible()
   await capture(page, 'progress', project)
+})
+
+test('error page', async ({ page }, testInfo) => {
+  await signIn(page)
+  await mockApi(page)
+  // A page whose chunk is gone after a deploy shows the branded error page.
+  await page.route(/\/assets\/TrainPage-[\w-]+\.js$/, (route) => route.abort('failed'))
+  await page.goto('/app/train')
+  await expect(page.getByRole('heading', { level: 1, name: 'This page did not load properly' })).toBeVisible()
+  await capture(page, 'page-error', testInfo.project.name)
 })
 
 test('daily limit', async ({ page }, testInfo) => {
@@ -108,4 +135,36 @@ test('phone menu', async ({ page }, testInfo) => {
   await expect(page.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'FAQ' })).toBeVisible()
   await page.waitForTimeout(700)
   await page.screenshot({ path: `docs/screenshots/${testInfo.project.name}/menu.png` })
+})
+
+const CHANNEL_TAB = { email: 'Email', voice: 'Phone call', web: 'Website' } as const
+
+/** Shows one scenario as the demo's first, and captures the scenario alone. */
+async function shootScenario(page: Page, scenario: Scenario, path: string) {
+  await page.route(`${E2E_API_URL}/v1/demo/scenarios?type=${scenario.type}`, (route) => json(route, { scenarios: [scenario] }))
+  // A fresh document each time: the demo caches what it listed.
+  await page.goto('about:blank')
+  await page.goto('/#demo')
+  const demo = page.getByRole('region', { name: 'Phishing or legitimate?' })
+  await demo.getByRole('tab', { name: CHANNEL_TAB[scenario.type] }).click()
+  const article = demo.getByRole('article')
+  await expect(article).toBeVisible()
+  await logosDrawn(article)
+  await shootElement(page, article, path)
+}
+
+// One shot per company: the shipped demo's (PayPal, Target, Apple, Spotify, Google,
+// FedEx, Chase, Wells Fargo, Verizon, Netflix, Bank of America, eBay, Dropbox), and the
+// cases in brands.ts for very light and black colours and wordmarks.
+test('branded scenarios', async ({ page }, testInfo) => {
+  test.setTimeout(120_000)
+  await mockApi(page)
+  const project = testInfo.project.name
+  for (const stored of SHIPPED_DEMO) {
+    const scenario = served(stored, ORGANIZATIONS)
+    await shootScenario(page, scenario, `docs/screenshots/${project}/brands/${scenario.type}-${scenario.organization.id}.png`)
+  }
+  for (const { name, scenario } of BRAND_CASES) {
+    await shootScenario(page, scenario, `docs/screenshots/${project}/brands/${name}.png`)
+  }
 })

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: PhishAI API
   license: { name: PhishAI Source-Available License, url: 'https://github.com/AmiyaI/PhishAI/blob/main/LICENSE' }
-  version: 1.3.0
+  version: 1.4.0
   description: >
     Source of truth for the contract between the web app and the backend.
     Frontend types are generated from this file and backend responses are
@@ -301,30 +301,66 @@ components:
     EmailScenario:
       type: object
       additionalProperties: false
-      required: [id, type, difficulty, content]
+      required: [id, type, difficulty, organization, content]
       properties:
         id: { $ref: '#/components/schemas/ScenarioId' }
         type: { const: email }
         difficulty: { $ref: '#/components/schemas/Difficulty' }
+        organization: { $ref: '#/components/schemas/Organization' }
         content: { $ref: '#/components/schemas/EmailContent' }
     VoiceScenario:
       type: object
       additionalProperties: false
-      required: [id, type, difficulty, content]
+      required: [id, type, difficulty, organization, content]
       properties:
         id: { $ref: '#/components/schemas/ScenarioId' }
         type: { const: voice }
         difficulty: { $ref: '#/components/schemas/Difficulty' }
+        organization: { $ref: '#/components/schemas/Organization' }
         content: { $ref: '#/components/schemas/VoiceContent' }
     WebScenario:
       type: object
       additionalProperties: false
-      required: [id, type, difficulty, content]
+      required: [id, type, difficulty, organization, content]
       properties:
         id: { $ref: '#/components/schemas/ScenarioId' }
         type: { const: web }
         difficulty: { $ref: '#/components/schemas/Difficulty' }
+        organization: { $ref: '#/components/schemas/Organization' }
         content: { $ref: '#/components/schemas/WebContent' }
+    Organization:
+      description: >
+        The real company the scenario is about: the one a phishing scenario
+        impersonates, or the one a legitimate scenario comes from. Clients use
+        it to show the company's logo and colour, so a scenario looks like that
+        company's messages. It is derived from the company alone, never from
+        the scenario, so every scenario about one company carries the same
+        object whether it is phishing or legitimate, and it reveals nothing
+        about the answer. PhishAI is not affiliated with these companies.
+      type: object
+      additionalProperties: false
+      required: [id, name, logo, color]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z0-9]+$'
+          description: Stable identifier of the company.
+        name: { type: string, minLength: 1, description: The name the company uses for itself. }
+        logo:
+          type: [string, 'null']
+          pattern: '^[a-z0-9]+$'
+          description: >
+            Slug of the company's icon in Simple Icons (simpleicons.org), which
+            clients bundle and draw themselves; nothing is fetched. Null when
+            Simple Icons has no icon for the company: clients then show its
+            name as a wordmark and never draw a substitute logo.
+        color:
+          type: string
+          pattern: '^#[0-9A-F]{6}$'
+          description: >
+            The company's primary brand colour. Clients choose readable text
+            and logo backgrounds for it; it is not guaranteed to contrast with
+            any particular surface.
     EmailContent:
       description: >
         Every string in scenario content is untrusted text. Clients render it

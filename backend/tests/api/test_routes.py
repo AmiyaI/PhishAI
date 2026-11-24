@@ -21,6 +21,7 @@ from phishai.domain.analysis import FLOOR_NOTE
 from phishai.domain.errors import BUSY_RETRY_AFTER_SECONDS
 from phishai.domain.generation import SCENARIO_RETENTION, make_plan
 from phishai.domain.models import ScenarioType, Verdict
+from phishai.domain.organizations import ORGANIZATIONS_BY_ID
 from phishai.service import AUDIO_RETRY_AFTER_SECONDS, MAX_SAVE_RETRIES
 from tests.api.harness import (
     GLOBAL_MODEL_QUOTA,
@@ -137,6 +138,7 @@ def test_list_demo_returns_five_scenarios_without_answers(api: Api, kind: str) -
     assert len(scenarios) == 5
     assert all(s["type"] == kind and "answer" not in s and "redFlags" not in s for s in scenarios)
     assert all("kind" not in s["content"] for s in scenarios)
+    assert all(s["organization"]["id"] in ORGANIZATIONS_BY_ID for s in scenarios)
 
 
 @pytest.mark.parametrize("query", [None, {"type": "sms"}])
@@ -273,8 +275,18 @@ def test_generate_returns_201_without_the_answer(api: Api) -> None:
     api.bedrock.add_response("converse", text_response(VOICE_OUTPUT))
     response = api.call("generateScenario", json_body={"type": "voice"})
     assert response.status == 201
-    assert set(response.body) == {"id", "type", "difficulty", "content"}
+    assert set(response.body) == {"id", "type", "difficulty", "organization", "content"}
     assert response.body["type"] == "voice"
+    # The planned company, resolved from organizations.py, with a null logo kept as null.
+    organization = response.body["organization"]
+    assert set(organization) == {"id", "name", "logo", "color"}
+    expected = ORGANIZATIONS_BY_ID[organization["id"]]
+    assert organization == {
+        "id": expected.id,
+        "name": expected.name,
+        "logo": expected.slug,
+        "color": f"#{expected.color}",
+    }
     assert response.body["difficulty"] == 1
     assert len(api.bedrock_calls) == 1
     assert "toolConfig" not in api.bedrock_calls[0]

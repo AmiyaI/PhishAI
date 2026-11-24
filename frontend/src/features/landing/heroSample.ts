@@ -14,6 +14,9 @@ export const heroScenario: EmailScenario = {
   id: 'hero-sample-email',
   type: 'email',
   difficulty: 3,
+  // As the API returns Microsoft (backend organizations.py; heroSample.test.tsx compares).
+  // Simple Icons has no Microsoft icon, so the example shows the wordmark.
+  organization: { id: 'microsoft', name: 'Microsoft', logo: null, color: '#0078D4' },
   content: {
     fromName: 'Microsoft account team',
     fromAddress: 'security@microsoft-security-notice.com',

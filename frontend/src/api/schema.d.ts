@@ -148,6 +148,7 @@ export interface components {
              */
             type: "email";
             difficulty: components["schemas"]["Difficulty"];
+            organization: components["schemas"]["Organization"];
             content: components["schemas"]["EmailContent"];
         };
         VoiceScenario: {
@@ -158,6 +159,7 @@ export interface components {
              */
             type: "voice";
             difficulty: components["schemas"]["Difficulty"];
+            organization: components["schemas"]["Organization"];
             content: components["schemas"]["VoiceContent"];
         };
         WebScenario: {
@@ -168,7 +170,19 @@ export interface components {
              */
             type: "web";
             difficulty: components["schemas"]["Difficulty"];
+            organization: components["schemas"]["Organization"];
             content: components["schemas"]["WebContent"];
+        };
+        /** @description The real company the scenario is about: the one a phishing scenario impersonates, or the one a legitimate scenario comes from. Clients use it to show the company's logo and colour, so a scenario looks like that company's messages. It is derived from the company alone, never from the scenario, so every scenario about one company carries the same object whether it is phishing or legitimate, and it reveals nothing about the answer. PhishAI is not affiliated with these companies. */
+        Organization: {
+            /** @description Stable identifier of the company. */
+            id: string;
+            /** @description The name the company uses for itself. */
+            name: string;
+            /** @description Slug of the company's icon in Simple Icons (simpleicons.org), which clients bundle and draw themselves; nothing is fetched. Null when Simple Icons has no icon for the company: clients then show its name as a wordmark and never draw a substitute logo. */
+            logo: string | null;
+            /** @description The company's primary brand colour. Clients choose readable text and logo backgrounds for it; it is not guaranteed to contrast with any particular surface. */
+            color: string;
         };
         /** @description Every string in scenario content is untrusted text. Clients render it as text, never as HTML, and never turn it into a navigable link. */
         EmailContent: {

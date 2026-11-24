@@ -10,12 +10,14 @@ from pydantic import (
     ConfigDict,
     Field,
     ModelWrapValidatorHandler,
+    SerializerFunctionWrapHandler,
     StringConstraints,
+    model_serializer,
     model_validator,
 )
 from pydantic.alias_generators import to_camel
 
-from phishai.domain.organizations import Organization
+from phishai.domain.organizations import ORGANIZATIONS_BY_ID, Organization
 
 MAX_TRANSCRIPT_CHARS = 2800
 
@@ -102,8 +104,8 @@ class RedFlag(DomainModel):
     evidence: Text
 
 
-class ScenarioView(DomainModel):
-    """A scenario as the learner sees it before answering."""
+class _ScenarioBase(DomainModel):
+    """What every scenario has: its id, channel, difficulty and the content for it."""
 
     id: Text
     type: ScenarioType
@@ -116,6 +118,44 @@ class ScenarioView(DomainModel):
             # Pydantic turns ValueError, not TypeError, into a validation error.
             raise ValueError(f"content is not {self.type.value} content")  # noqa: TRY004
         return self
+
+
+class OrganizationView(DomainModel):
+    """The company a scenario is about, as the API returns it (contract: Organization).
+
+    Built from phishai.domain.organizations alone, never from the scenario, so it is the
+    same object for every scenario about that company: a phishing scenario impersonating
+    PayPal and a legitimate one from PayPal carry identical values, and showing it says
+    nothing about the answer. The site renders the company's logo and colour from it.
+    """
+
+    id: Text
+    name: Text
+    logo: Text | None  # the Simple Icons slug, or None: the site then shows a wordmark
+    color: Annotated[str, StringConstraints(pattern=r"^#[0-9A-F]{6}$")]
+
+    @classmethod
+    def of(cls, organization: Organization) -> Self:
+        return cls(
+            id=organization.id,
+            name=organization.name,
+            logo=organization.slug,
+            color=f"#{organization.color}",
+        )
+
+    @model_serializer(mode="wrap")
+    def _logo_always_present(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # Responses are dumped with exclude_none, which would drop a null logo; the
+        # contract requires the member, and null is what tells the site to use a wordmark.
+        dumped: dict[str, Any] = handler(self)
+        dumped.setdefault("logo", None)
+        return dumped
+
+
+class ScenarioView(_ScenarioBase):
+    """A scenario as the learner sees it before answering."""
+
+    organization: OrganizationView
 
 
 # Typographic variants a writer (or a model) uses interchangeably with the ASCII forms,
@@ -195,9 +235,10 @@ def evidence_in_content(evidence: str, content: Content) -> bool:
 
 
 class ScenarioOrganization(DomainModel):
-    """The company a scenario, generated or demo, is about. Internal: in no API response yet.
+    """The company a scenario, generated or demo, is about, as it is stored.
 
     A reference to phishai.domain.organizations, which owns every fact about the company.
+    Responses never carry it as stored: the view resolves the id there (OrganizationView).
     """
 
     id: Text
@@ -208,7 +249,7 @@ class ScenarioOrganization(DomainModel):
         return cls(id=organization.id, slug=organization.slug)
 
 
-class Scenario(ScenarioView):
+class Scenario(_ScenarioBase):
     """A scenario with its answer. Never returned before an attempt is graded."""
 
     answer: Verdict
@@ -247,8 +288,24 @@ class Scenario(ScenarioView):
         return scenario.model_copy(update={"red_flags": exact})
 
     def view(self) -> ScenarioView:
+        """The scenario without its answer, with its company resolved from organizations.py.
+
+        Every scenario the API returns has an organization: demo scenarios resolve theirs
+        when the pool loads and generated ones are planned with one. Only scenarios stored
+        before organizations lack it, and those are graded but never shown again, so a
+        view of one is refused rather than returned without its company.
+        """
+        if self.organization is None:
+            raise ValueError(f"scenario {self.id} has no organization to show")
+        organization = ORGANIZATIONS_BY_ID.get(self.organization.id)
+        if organization is None:
+            raise ValueError(f"scenario {self.id} names an unknown organization")
         return ScenarioView(
-            id=self.id, type=self.type, difficulty=self.difficulty, content=self.content
+            id=self.id,
+            type=self.type,
+            difficulty=self.difficulty,
+            content=self.content,
+            organization=OrganizationView.of(organization),
         )
 
 

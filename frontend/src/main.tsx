@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
+import { AppErrorBoundary } from './app/AppErrorBoundary.tsx'
 import { AppProviders } from './app/AppProviders.tsx'
 import { ConfigErrorScreen } from './app/ConfigErrorScreen.tsx'
 import { createQueryClient } from './app/queryClient.ts'
@@ -29,14 +30,16 @@ if (config) {
   const router = createBrowserRouter(routes)
   root.render(
     <StrictMode>
-      <AppProviders
-        apiUrl={config.apiUrl}
-        siteUrl={config.siteUrl}
-        auth={auth}
-        queryClient={createQueryClient()}
-      >
-        <RouterProvider router={router} />
-      </AppProviders>
+      <AppErrorBoundary>
+        <AppProviders
+          apiUrl={config.apiUrl}
+          siteUrl={config.siteUrl}
+          auth={auth}
+          queryClient={createQueryClient()}
+        >
+          <RouterProvider router={router} />
+        </AppProviders>
+      </AppErrorBoundary>
     </StrictMode>,
   )
 }

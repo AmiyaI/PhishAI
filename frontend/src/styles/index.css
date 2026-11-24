@@ -14,8 +14,17 @@
   --font-mono: initial;
 
   --ease-base: cubic-bezier(0.22, 1, 0.36, 1);
+}
 
-  /* Only semantic colors exist, so nothing can bypass the themes. */
+/*
+ * Only semantic colors exist, so nothing can bypass the themes. Inline, so a utility
+ * such as text-accent-ink compiles to var(--accent-ink) and reads the token where it is
+ * used. Without inline, the utility would read --color-accent-ink, which is resolved
+ * once on the root and inherited as a fixed colour, so a surface that redefines a token
+ * for its own content (the simulated message, .sim, and the brand fills inside it) would
+ * still get the theme's root value. e2e/brand-contrast.spec.ts measures the result.
+ */
+@theme inline {
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
@@ -42,6 +51,21 @@
    * on the light one. One of the approved dark surfaces (B4).
    */
   --color-art: #000000;
+}
+
+/*
+ * The simulated message inside a scenario (the .sim surface below). It imitates the
+ * company's design, not PhishAI's, so it has its own neutrals and the system font stack
+ * real emails and sign in pages are rendered in. Inline, so each utility reads the
+ * --sim-* value where it is used: they are defined on .sim, not on the root.
+ */
+@theme inline {
+  --font-sim: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --color-sim-canvas: var(--sim-canvas);
+  --color-sim-paper: var(--sim-paper);
+  --color-sim-ink: var(--sim-ink);
+  --color-sim-muted: var(--sim-muted);
+  --color-sim-line: var(--sim-line);
 }
 
 /* Dark first. The inline script in index.html sets data-theme before paint. */
@@ -513,6 +537,73 @@
     .field:hover:not(:disabled, :focus-visible) {
       border-color: var(--ink-muted);
     }
+  }
+
+  /*
+   * The simulated message: the email the company sent, the page inside the browser frame.
+   * Everything inside .sim imitates the impersonated company's design, the way a
+   * screenshot inside a product page shows another product. Its colours are fixed here
+   * rather than taken from the theme, the same in both themes, as real emails and sign in
+   * pages are (src/scenario/brand/palette.ts holds the same values for the contrast
+   * checks). It is light, or dark for a company whose sign in page is dark
+   * (presentation.ts). PhishAI's own chrome around it keeps the design rules, and so do
+   * the red flag marks drawn on top of it: they take the theme colours that read on the
+   * message's own surface, which the colour utilities resolve here, not on the root.
+   */
+  .sim {
+    color-scheme: light;
+    --sim-canvas: #f1f3f4;
+    --sim-paper: #ffffff;
+    --sim-ink: #1f1f1f;
+    --sim-muted: #5f6368;
+    --sim-line: #dadce0;
+    --mark: #f3e8ff;
+    --ink: #0a0a0a;
+    --accent-ink: #7e22ce;
+    font-family: var(--font-sim);
+    color: var(--sim-ink);
+  }
+  .sim[data-page='dark'] {
+    color-scheme: dark;
+    --sim-canvas: #000000;
+    --sim-paper: #121212;
+    --sim-ink: #ffffff;
+    --sim-muted: #b3b3b3;
+    --sim-line: #404040;
+    --mark: #313131;
+    --ink: #fafafa;
+    --accent-ink: #c084fc;
+  }
+
+  /*
+   * Brand colours arrive per scenario as custom properties (palette.ts): a band's
+   * --band-ground, --band-logo and --band-name, a badge's --badge-ground and --badge-logo,
+   * and the button's --button-fill, --button-label and --button-edge (its label colour
+   * where the fill barely differs from the page, else transparent). Each foreground reads on its own
+   * ground, so a red flag number drawn on a brand fill takes that foreground.
+   */
+  .sim-band {
+    background-color: var(--band-ground);
+    --accent-ink: var(--band-name);
+  }
+  .sim-band-logo {
+    color: var(--band-logo);
+  }
+  .sim-band-name {
+    color: var(--band-name);
+  }
+  .sim-badge {
+    background-color: var(--badge-ground);
+  }
+  .sim-badge-logo {
+    color: var(--badge-logo);
+  }
+  /* A picture of the company's button: its fill, and the red flag number readable on it. */
+  .sim-button {
+    background-color: var(--button-fill);
+    border: 1px solid var(--button-edge);
+    color: var(--button-label);
+    --accent-ink: var(--button-label);
   }
 
   /* Evidence highlighted inside a scenario. */
