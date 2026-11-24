@@ -301,12 +301,14 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   request-based ones name the ask, what the message wants the learner to do
   (sign in, share a code, pay, move money, install something, call a number,
   keep it secret), which is the strongest sign of phishing; how a message
-  looks says little. `poor_grammar_or_formatting` stays only for scenarios
-  stored before contract 1.5.0. A category new to the contract reaches the
-  site before any response carries it: generation offers only
-  `GENERATED_CATEGORIES`, and a new category joins that list in a later
-  release, because an older site checks every response against the enum it
-  was built with (Deploys and versions, below).
+  looks says little. Which categories the model may put in a new response is
+  one set, `EMITTED_CATEGORIES` in `backend/src/phishai/domain/models.py`:
+  generation's structured output schema, each channel's targets and the
+  analyzer's schema all read it, and
+  `backend/tests/unit/test_emitted_categories.py` pins it to a written list.
+  The six request categories added in contract 1.5.0 are in the contract
+  but not in that set yet; they join it in a later release (Deploys and
+  versions, below).
 - **Dates** follow the plan's date, taken from the service clock.
 - **One regeneration.** Output that fails validation is sent back once with
   the reason, through a client that makes a single attempt and only starts
@@ -429,7 +431,40 @@ which applies the older API first while the newer site is still live.
 
 - **An older site against a newer API** keeps working: the site checks the
   fields it needs and ignores ones it does not know, so the contract only ever
-  adds fields in a minor version.
+  adds fields in a minor version. Enums are closed, so a minor version adds
+  no value to an enum a response carries, with one exception: an enum the
+  contract marks `x-open-enum: true`, today only `IndicatorCategory`. Its
+  values must match its `pattern`, and the site accepts any value that does
+  (`frontend/src/api/contract.ts`; the generated type is the known values or
+  any other string, so code must handle an unknown one). A category the site
+  does not know is shown as "Other warning sign", and on the progress page
+  all unknown categories are counted together in one row
+  (`frontend/src/scenario/labels.ts`). Its type, its pattern and every other
+  enum stay strict: a category that is not a short identifier, or a verdict
+  the site does not know, is still a `ContractError`.
+- **A new red flag category ships in two releases.** The first adds it to the
+  contract, the site's labels and the backend enum, and emits nothing new;
+  the second adds it to `EMITTED_CATEGORIES`. A site built with the open
+  enum shows a category it does not know generically, so the order is what
+  gives each site its real label. A site built before the open enum (contract
+  1.5.0, the release that added the six request categories) rejects any
+  category it does not know, so for that release the order is also what
+  keeps the site working, and before the second release is merged into an
+  environment's branch:
+  - the first is live there: its run of `.github/workflows/deploy.yml`
+    finished, which applies the stack and then publishes the site;
+  - tabs opened before that are reloaded. A published build cannot replace
+    the code of a tab that is already running.
+
+  Today only dev has such tabs: production does not run this site yet
+  (`phishai.co` still serves the earlier app; its cutover is prod's first
+  apply, Branches and environments, below), and every build it will run has
+  the open enum, so promoting both releases to `main` together is safe
+  there. Rolling the second release back stops new scenarios and analyses
+  carrying the new categories, but scenarios already stored (kept 90 days)
+  and learners' statistics (kept) still return them, so a rollback goes no
+  further than the first release: below it, the backend's enum no longer
+  knows those stored values and the records fail its validation.
 - **A newer site against an older API** degrades instead of breaking. The
   client checks every success response against the contract before anything
   reads it (`frontend/src/api/contract.ts`, with schemas generated from

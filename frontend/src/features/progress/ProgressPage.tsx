@@ -9,7 +9,7 @@ import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import { SCENARIO_TYPES, type Progress } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
-import { CHANNEL_LABELS, INDICATOR_LABELS } from '../../scenario/labels.ts'
+import { CHANNEL_LABELS, indicatorRows } from '../../scenario/labels.ts'
 
 const ERRORS: ErrorCopy = { fallback: 'Your progress did not load. Try again in a moment.' }
 const DATE = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' })
@@ -94,15 +94,15 @@ function Weakest({ progress }: { progress: Progress }) {
         <p className="body-6 text-ink-muted">You have not missed a warning sign yet. New scenarios will keep testing you.</p>
       ) : (
         <ul className="flex flex-col gap-4">
-          {progress.weakestIndicators.map((indicator) => (
-            <li key={indicator.category} className="flex flex-col gap-2">
+          {indicatorRows(progress.weakestIndicators).map((row) => (
+            <li key={row.key} className="flex flex-col gap-2">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <span className="title-4">{INDICATOR_LABELS[indicator.category]}</span>
+                <span className="title-4">{row.label}</span>
                 <span className="caption-2 text-ink-muted tabular-nums">
-                  Missed {indicator.missed} of {indicator.seen}
+                  Missed {row.missed} of {row.seen}
                 </span>
               </div>
-              <Bar value={percent(indicator.missed, indicator.seen)} tone="danger" />
+              <Bar value={percent(row.missed, row.seen)} tone="danger" />
             </li>
           ))}
         </ul>

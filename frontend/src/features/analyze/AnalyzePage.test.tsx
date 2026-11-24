@@ -42,6 +42,18 @@ describe('message analyzer', () => {
     expect(within(within(result).getByRole('list', { name: 'What to do' })).getAllByRole('listitem')).toHaveLength(2)
   })
 
+  it('shows a warning sign this build does not know under a generic label', async () => {
+    const indicators = [{ category: 'quishing_code', evidence: 'Scan the code to sign in', severity: 'high' }]
+    server.use(http.post(`${API_URL}/v1/analyses`, () => HttpResponse.json({ ...analysis, indicators })))
+    openAnalyze()
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'Scan the code to sign in')
+    await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+    const result = await screen.findByRole('region', { name: 'Likely phishing' })
+    const [sign] = within(within(result).getByRole('list', { name: 'Warning signs' })).getAllByRole('listitem')
+    expect(sign).toHaveTextContent('Other warning sign')
+    expect(sign).toHaveTextContent('Scan the code to sign in')
+  })
+
   it('shows a calm result for a likely legitimate message', async () => {
     server.use(
       http.post(`${API_URL}/v1/analyses`, () =>

@@ -31,6 +31,7 @@ from phishai.domain.analyzer.urls import (
 from phishai.domain.lookalikes import Lookalike, Technique, draw_lookalike
 from phishai.domain.models import (
     CONTENT_MODELS,
+    EMITTED_CATEGORIES,
     MAX_TRANSCRIPT_CHARS,
     Content,
     DomainModel,
@@ -65,24 +66,17 @@ GENERATION_MAX_TOKENS = 1200
 SCENARIO_RETENTION = timedelta(days=90)
 
 _I = IndicatorCategory
-# The categories a generated scenario may use, in taxonomy order. The request categories
-# added in contract 1.5.0 join once every live site knows them (docs/architecture.md:
-# an older site checks each response against the enum it was built with).
-GENERATED_CATEGORIES: tuple[IndicatorCategory, ...] = (
-    _I.LOOKALIKE_DOMAIN,
-    _I.SUSPICIOUS_LINK,
-    _I.URGENCY_OR_THREAT,
-    _I.CREDENTIAL_REQUEST,
-    _I.PAYMENT_OR_GIFT_CARD_REQUEST,
-    _I.SENDER_MISMATCH,
-    _I.IMPERSONATION,
-    _I.UNEXPECTED_ATTACHMENT,
-    _I.TOO_GOOD_TO_BE_TRUE,
-    _I.POOR_GRAMMAR_OR_FORMATTING,
-)
+
+
+def _emitted(*categories: IndicatorCategory) -> tuple[IndicatorCategory, ...]:
+    """The given categories that responses may carry yet (EMITTED_CATEGORIES), in order."""
+    return tuple(c for c in categories if c in EMITTED_CATEGORIES)
+
+
+# The indicators each channel can train, limited to the emitted ones.
 TYPE_INDICATORS: Mapping[ScenarioType, tuple[IndicatorCategory, ...]] = {
-    ScenarioType.EMAIL: GENERATED_CATEGORIES,
-    ScenarioType.VOICE: (
+    ScenarioType.EMAIL: EMITTED_CATEGORIES,
+    ScenarioType.VOICE: _emitted(
         _I.URGENCY_OR_THREAT,
         _I.CREDENTIAL_REQUEST,
         _I.PAYMENT_OR_GIFT_CARD_REQUEST,
@@ -92,7 +86,7 @@ TYPE_INDICATORS: Mapping[ScenarioType, tuple[IndicatorCategory, ...]] = {
         _I.SUSPICIOUS_LINK,
         _I.LOOKALIKE_DOMAIN,
     ),
-    ScenarioType.WEB: (
+    ScenarioType.WEB: _emitted(
         _I.LOOKALIKE_DOMAIN,
         _I.SUSPICIOUS_LINK,
         _I.URGENCY_OR_THREAT,
@@ -395,7 +389,7 @@ def generation_schema(scenario_type: ScenarioType) -> dict[str, Any]:
     """JSON schema for Bedrock structured output. Closed objects, few optional fields."""
     red_flag = _object(
         {
-            "category": {"type": "string", "enum": [c.value for c in GENERATED_CATEGORIES]},
+            "category": {"type": "string", "enum": [c.value for c in EMITTED_CATEGORIES]},
             "evidence": _string(
                 "Text copied exactly from one content field "
                 f"({EVIDENCE_FIELDS[scenario_type]}). A quote, never a description."

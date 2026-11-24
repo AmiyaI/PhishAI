@@ -211,7 +211,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
     }
   },
   "IndicatorCategory": {
+    "open": true,
     "type": "string",
+    "pattern": "^[a-z][a-z0-9_]{0,63}$",
     "enum": [
       "lookalike_domain",
       "suspicious_link",

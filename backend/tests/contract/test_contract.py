@@ -91,6 +91,16 @@ def test_domain_enums_match_the_contract(schema: str, values: list[str]) -> None
     assert SCHEMAS[schema]["enum"] == values
 
 
+def test_only_the_red_flag_category_is_an_open_enum() -> None:
+    # A client accepts an unknown value of an open enum by its pattern, so every known
+    # value must match it too; every other enum stays closed (docs/architecture.md).
+    open_enums = [name for name, schema in SCHEMAS.items() if schema.get("x-open-enum")]
+    assert open_enums == ["IndicatorCategory"]
+    category = SCHEMAS["IndicatorCategory"]
+    assert category["x-open-enum"] is True
+    assert all(re.fullmatch(category["pattern"], c.value) for c in IndicatorCategory)
+
+
 def test_problem_codes_match_the_contract() -> None:
     assert SCHEMAS["Problem"]["properties"]["code"]["enum"] == [c.value for c in ProblemCode]
     assert set(STATUS) == set(ProblemCode)

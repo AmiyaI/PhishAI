@@ -22,7 +22,7 @@ steering text, so it holds only as far as the model follows them.
 from enum import StrEnum
 from typing import Any
 
-from phishai.domain.models import DomainModel, IndicatorCategory, Text
+from phishai.domain.models import EMITTED_CATEGORIES, DomainModel, IndicatorCategory, Text
 
 # Output budget for the one analysis call. Keeps the response, and so its latency,
 # well inside the Bedrock client's read timeout.
@@ -204,7 +204,7 @@ def analysis_schema() -> dict[str, Any]:
                     "properties": {
                         "category": {
                             "type": "string",
-                            "enum": [c.value for c in IndicatorCategory],
+                            "enum": [c.value for c in EMITTED_CATEGORIES],
                         },
                         "evidence": {
                             "type": "string",
