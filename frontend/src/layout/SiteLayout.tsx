@@ -4,7 +4,7 @@ import { useAuth } from '../auth/useAuth.ts'
 import { hero } from '../features/landing/content.ts'
 import { Footer } from './Footer.tsx'
 import { SiteHeader, type NavItem } from './SiteHeader.tsx'
-import { SkipLink } from './SkipLink.tsx'
+import { SkipLink, SkipMotion } from './SkipLink.tsx'
 
 const ITEMS: readonly NavItem[] = [
   { label: 'How it works', to: '/#how-it-works', section: true },
@@ -19,6 +19,7 @@ export function SiteLayout() {
   return (
     <>
       <SkipLink />
+      <SkipMotion />
       <SiteHeader
         label="Main"
         items={ITEMS}

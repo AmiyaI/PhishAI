@@ -4,7 +4,7 @@ import { Outlet, ScrollRestoration } from 'react-router'
 import { useAuth } from '../auth/useAuth.ts'
 import { Footer } from './Footer.tsx'
 import { SiteHeader, type NavItem } from './SiteHeader.tsx'
-import { SkipLink } from './SkipLink.tsx'
+import { SkipLink, SkipMotion } from './SkipLink.tsx'
 
 const ITEMS: readonly NavItem[] = [
   { label: 'Train', to: '/app/train' },
@@ -28,6 +28,7 @@ export function AppLayout() {
   return (
     <>
       <SkipLink />
+      <SkipMotion />
       <SiteHeader
         label="App"
         items={ITEMS}

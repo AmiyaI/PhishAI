@@ -4,8 +4,8 @@
 // the browser never fetches twice. No asset imports here: the build config
 // reads this file in Node.
 
-/** The fish's width: 240px on phones, 320px from sm, and from lg as large as the screen's height allows, 240px to 480px (--fish-w in index.css). */
-export const HERO_FISH_SIZES = '(min-width: 1024px) clamp(240px, calc((100vh - 420px) * 4 / 3), 480px), (min-width: 640px) 320px, 240px'
+/** The fish's width: 240px on phones, 320px from sm, and from lg as large as the screen's height allows, 200px to 480px (--fish-w in index.css). */
+export const HERO_FISH_SIZES = '(min-width: 1024px) clamp(200px, calc((100vh - 452px) * 4 / 3), 480px), (min-width: 640px) 320px, 240px'
 
 /** The conduit layer's width (.hero-conduit-box in index.css). */
 export const HERO_CONDUITS_SIZES = '(min-width: 1280px) 100vw, (min-width: 1024px) 1280px, (min-width: 640px) 140vw, 200vw'

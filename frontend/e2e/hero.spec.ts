@@ -26,6 +26,7 @@ const HERO_SIZES = [
   null,
   { width: 1440, height: 900 },
   { width: 1366, height: 657 },
+  { width: 1280, height: 600 },
   { width: 1280, height: 720 },
   { width: 1440, height: 700 },
   { width: 1536, height: 730 },
@@ -50,6 +51,9 @@ for (const size of HERO_SIZES) {
     await expect(action).toBeVisible()
     const box = await action.boundingBox()
     expect(box && box.y >= 0 && box.y + box.height <= viewport.height).toBe(true)
+    // So is the reassurance under it, with room to breathe above the screen's edge (a 4 unit gap).
+    const caption = await hero(page).getByText('Free to try. No account needed.').boundingBox()
+    expect(caption && caption.y + caption.height <= viewport.height - 16).toBe(true)
     await expect(hero(page).getByRole('link')).toHaveCount(1)
     // The heading sits on two lines from sm up (three on a phone), never more.
     const lines = await hero(page)
@@ -217,6 +221,26 @@ test('the footer control stops every animation on the page, with the mouse or th
   await expect(hero(page)).toHaveAttribute('data-motion', 'still')
   expect(await hero(page).evaluate(movingIn)).toBe(0)
   await expect(hero(page).locator('.hero-enter').first()).toHaveCSS('opacity', '1')
+})
+
+test('a keyboard user reaches the animation control on the second Tab, beside the skip link, and nothing shows until then', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name.startsWith('phone'), 'A keyboard path.')
+  await page.goto('/')
+  await fishLoaded(page)
+  const early = page.getByRole('button', { name: 'Pause animations' }).first()
+  // Hidden from sight (not from assistive technology) until focused: no button in the hero.
+  expect(await early.evaluate((element) => element.getBoundingClientRect().width)).toBeLessThanOrEqual(1)
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(early).toBeFocused()
+  const box = await early.boundingBox()
+  expect(box && box.width > 100 && box.y < 80).toBe(true)
+  await page.keyboard.press('Enter')
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'still')
+  await expect(page.getByRole('button', { name: 'Play animations' }).first()).toBeFocused()
+  // The footer's control says the same.
+  await expect(page.getByRole('contentinfo').getByRole('button', { name: 'Play animations' })).toBeAttached()
 })
 
 test('paused, nothing moves anywhere: no hover lift, no reveal, no tagline fade, and no scroll work', async ({ page }) => {
