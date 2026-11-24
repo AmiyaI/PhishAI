@@ -297,6 +297,16 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
 - **Red flag evidence** must quote one content field. Matching ignores
   typography, case and spacing, and the stored and returned evidence is the
   field's own text, so the site always finds it to highlight.
+- **Red flag categories** (`IndicatorCategory` in the contract). The
+  request-based ones name the ask, what the message wants the learner to do
+  (sign in, share a code, pay, move money, install something, call a number,
+  keep it secret), which is the strongest sign of phishing; how a message
+  looks says little. `poor_grammar_or_formatting` stays only for scenarios
+  stored before contract 1.5.0. A category new to the contract reaches the
+  site before any response carries it: generation offers only
+  `GENERATED_CATEGORIES`, and a new category joins that list in a later
+  release, because an older site checks every response against the enum it
+  was built with (Deploys and versions, below).
 - **Dates** follow the plan's date, taken from the service clock.
 - **One regeneration.** Output that fails validation is sent back once with
   the reason, through a client that makes a single attempt and only starts

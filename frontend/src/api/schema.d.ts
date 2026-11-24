@@ -132,10 +132,10 @@ export interface components {
         /** @enum {string} */
         Verdict: "phishing" | "legitimate";
         /**
-         * @description The taxonomy used for red flags, coaching and adaptive targeting.
+         * @description The taxonomy used for red flags, coaching and adaptive targeting. Request-based categories name what a message asks the learner to do (the ask), the strongest sign of phishing: credential_request, payment_or_gift_card_request, unexpected_attachment, code_request, money_transfer_request, remote_access_request, personal_information_request, callback_request and secrecy_request (added in 1.5.0). poor_grammar_or_formatting is no longer used for new scenarios, because spelling and formatting are not reliable signs; it stays for scenarios stored before 1.5.0.
          * @enum {string}
          */
-        IndicatorCategory: "lookalike_domain" | "suspicious_link" | "urgency_or_threat" | "credential_request" | "payment_or_gift_card_request" | "sender_mismatch" | "impersonation" | "unexpected_attachment" | "too_good_to_be_true" | "poor_grammar_or_formatting";
+        IndicatorCategory: "lookalike_domain" | "suspicious_link" | "urgency_or_threat" | "credential_request" | "payment_or_gift_card_request" | "sender_mismatch" | "impersonation" | "unexpected_attachment" | "too_good_to_be_true" | "poor_grammar_or_formatting" | "code_request" | "money_transfer_request" | "remote_access_request" | "personal_information_request" | "callback_request" | "secrecy_request";
         Difficulty: number;
         ScenarioId: string;
         /** @description A scenario with the answer withheld. `type` selects the content shape. */

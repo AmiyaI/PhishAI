@@ -46,7 +46,30 @@ class IndicatorCategory(StrEnum):
     IMPERSONATION = "impersonation"
     UNEXPECTED_ATTACHMENT = "unexpected_attachment"
     TOO_GOOD_TO_BE_TRUE = "too_good_to_be_true"
-    POOR_GRAMMAR_OR_FORMATTING = "poor_grammar_or_formatting"
+    POOR_GRAMMAR_OR_FORMATTING = "poor_grammar_or_formatting"  # stored scenarios only
+    CODE_REQUEST = "code_request"
+    MONEY_TRANSFER_REQUEST = "money_transfer_request"
+    REMOTE_ACCESS_REQUEST = "remote_access_request"
+    PERSONAL_INFORMATION_REQUEST = "personal_information_request"
+    CALLBACK_REQUEST = "callback_request"
+    SECRECY_REQUEST = "secrecy_request"
+
+
+# The ask: what a message wants the learner to do. It is the strongest sign of phishing,
+# while how a message looks (spelling, logos, polish) says little and less every year.
+REQUEST_CATEGORIES: frozenset[IndicatorCategory] = frozenset(
+    {
+        IndicatorCategory.CREDENTIAL_REQUEST,
+        IndicatorCategory.PAYMENT_OR_GIFT_CARD_REQUEST,
+        IndicatorCategory.UNEXPECTED_ATTACHMENT,
+        IndicatorCategory.CODE_REQUEST,
+        IndicatorCategory.MONEY_TRANSFER_REQUEST,
+        IndicatorCategory.REMOTE_ACCESS_REQUEST,
+        IndicatorCategory.PERSONAL_INFORMATION_REQUEST,
+        IndicatorCategory.CALLBACK_REQUEST,
+        IndicatorCategory.SECRECY_REQUEST,
+    }
+)
 
 
 class DomainModel(BaseModel):

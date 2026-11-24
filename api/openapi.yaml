@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: PhishAI API
   license: { name: PhishAI Source-Available License, url: 'https://github.com/AmiyaI/PhishAI/blob/main/LICENSE' }
-  version: 1.4.0
+  version: 1.5.0
   description: >
     Source of truth for the contract between the web app and the backend.
     Frontend types are generated from this file and backend responses are
@@ -267,7 +267,16 @@ components:
       enum: [phishing, legitimate]
     IndicatorCategory:
       type: string
-      description: The taxonomy used for red flags, coaching and adaptive targeting.
+      description: >
+        The taxonomy used for red flags, coaching and adaptive targeting.
+        Request-based categories name what a message asks the learner to do (the
+        ask), the strongest sign of phishing: credential_request,
+        payment_or_gift_card_request, unexpected_attachment, code_request,
+        money_transfer_request, remote_access_request,
+        personal_information_request, callback_request and secrecy_request
+        (added in 1.5.0). poor_grammar_or_formatting is no longer used for new
+        scenarios, because spelling and formatting are not reliable signs; it
+        stays for scenarios stored before 1.5.0.
       enum:
         - lookalike_domain
         - suspicious_link
@@ -279,6 +288,12 @@ components:
         - unexpected_attachment
         - too_good_to_be_true
         - poor_grammar_or_formatting
+        - code_request
+        - money_transfer_request
+        - remote_access_request
+        - personal_information_request
+        - callback_request
+        - secrecy_request
     Difficulty:
       type: integer
       minimum: 1

@@ -6,6 +6,7 @@ import pytest
 
 from phishai.domain.generation import (
     EVIDENCE_FIELDS,
+    GENERATED_CATEGORIES,
     GENERATION_SYSTEM_PROMPT,
     SCENARIO_RETENTION,
     TYPE_INDICATORS,
@@ -75,7 +76,16 @@ def _rejected(output: GeneratedScenario, scenario_plan: object = PHISHING) -> st
 def test_every_type_has_applicable_indicators() -> None:
     assert set(TYPE_INDICATORS) == set(ScenarioType)
     assert IndicatorCategory.UNEXPECTED_ATTACHMENT not in TYPE_INDICATORS[ScenarioType.VOICE]
-    assert TYPE_INDICATORS[ScenarioType.EMAIL] == tuple(IndicatorCategory)
+    assert TYPE_INDICATORS[ScenarioType.EMAIL] == GENERATED_CATEGORIES
+    for categories in TYPE_INDICATORS.values():
+        assert set(categories) <= set(GENERATED_CATEGORIES)
+
+
+def test_the_schema_offers_only_the_categories_generation_uses() -> None:
+    for scenario_type in ScenarioType:
+        schema = generation_schema(scenario_type)
+        red_flag = schema["properties"]["redFlags"]["items"]
+        assert red_flag["properties"]["category"]["enum"] == [c.value for c in GENERATED_CATEGORIES]
 
 
 def test_targets_prefer_most_missed_then_unexplored_over_mastered() -> None:

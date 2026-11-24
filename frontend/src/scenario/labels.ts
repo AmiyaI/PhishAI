@@ -11,6 +11,12 @@ export const INDICATOR_LABELS: Record<IndicatorCategory, string> = {
   unexpected_attachment: 'Unexpected attachment',
   too_good_to_be_true: 'Too good to be true',
   poor_grammar_or_formatting: 'Poor grammar or formatting',
+  code_request: 'Asks for a one-time code',
+  money_transfer_request: 'Asks you to move money',
+  remote_access_request: 'Asks for remote access or an install',
+  personal_information_request: 'Asks for personal information',
+  callback_request: 'Asks you to call a number it gives',
+  secrecy_request: 'Asks you to keep it secret',
 }
 
 export const CHANNEL_LABELS: Record<ScenarioType, string> = {

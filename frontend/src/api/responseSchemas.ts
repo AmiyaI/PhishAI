@@ -222,7 +222,13 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "impersonation",
       "unexpected_attachment",
       "too_good_to_be_true",
-      "poor_grammar_or_formatting"
+      "poor_grammar_or_formatting",
+      "code_request",
+      "money_transfer_request",
+      "remote_access_request",
+      "personal_information_request",
+      "callback_request",
+      "secrecy_request"
     ]
   },
   "Organization": {
