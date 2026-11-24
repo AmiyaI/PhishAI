@@ -42,7 +42,7 @@ function EmailView({ content, organization, evidence }: EmailProps) {
   return (
     <article aria-label={`Email: ${content.subject}`} className={FRAME} data-ui>
       <MailToolbar />
-      <header className="flex flex-col gap-3 bg-surface-2 px-4 py-3 sm:px-6">
+      <header className="flex flex-col gap-3 bg-surface-2 px-4 py-3 sm:gap-2 sm:px-6 sm:py-2">
         <h3 className="title-2 break-words">
           <Highlighted text={content.subject} evidence={evidence} />
         </h3>
@@ -85,8 +85,8 @@ function EmailView({ content, organization, evidence }: EmailProps) {
       {content.linkUrl !== undefined && (
         <p className="flex items-start gap-2 bg-surface-2 px-4 py-2 caption-2 text-ink-muted sm:px-6">
           <LinkSimpleIcon aria-hidden size={16} className="mt-0.5 shrink-0" />
-          <span className="flex min-w-0 flex-col">
-            <span>Link goes to</span>
+          <span className="flex min-w-0 flex-col sm:flex-row sm:gap-2">
+            <span className="shrink-0">Link goes to</span>
             <span data-address className="wrap-anywhere text-ink">
               <Highlighted text={content.linkUrl} evidence={evidence} />
             </span>
@@ -207,14 +207,14 @@ function WebView({ content, organization, evidence }: WebProps) {
   const palette = brandPalette(organization)
   return (
     <article aria-label={`Website: ${content.pageTitle}`} className={FRAME} data-ui>
-      {/* The browser window: tab strip with the site's icon and name, then the address bar. */}
+      {/* The browser window: tab strip with the site's icon and its page title, as a real tab shows it, then the address bar. */}
       <BrowserTabStrip
         tab={
           <>
             <BrandBadge organization={organization} kind="tab" />
             <span className="sr-only">Tab: </span>
             <span className="min-w-0 truncate">
-              <Highlighted text={content.brandName} evidence={evidence} />
+              <Highlighted text={content.pageTitle} evidence={evidence} />
             </span>
           </>
         }

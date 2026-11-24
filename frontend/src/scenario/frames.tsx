@@ -63,7 +63,7 @@ const ICON = { size: 18, 'aria-hidden': true } as const
 /** A mail app's slim toolbar: back, archive, delete, mark, and the overflow menu. */
 export function MailToolbar() {
   return (
-    <div aria-hidden className="flex items-center gap-4 bg-surface-3 px-4 py-2 text-ink-muted" data-frame="mail-toolbar">
+    <div aria-hidden className="flex items-center gap-4 bg-surface-3 px-4 py-2 text-ink-muted sm:py-1" data-frame="mail-toolbar">
       <ArrowLeftIcon {...ICON} />
       <ArchiveIcon {...ICON} />
       <TrashIcon {...ICON} />
@@ -80,9 +80,9 @@ export function BrowserTabStrip({ tab }: { tab: ReactNode }) {
   return (
     <div className="flex items-end gap-3 bg-surface-3 px-3 pt-2" data-frame="browser-tabs">
       <span aria-hidden className="flex items-center gap-2 self-center pb-2">
-        <span className="size-3 rounded-full border border-line bg-surface-2" />
-        <span className="size-3 rounded-full border border-line bg-surface-2" />
-        <span className="size-3 rounded-full border border-line bg-surface-2" />
+        <span className="size-3 rounded-full bg-ink-muted/50" />
+        <span className="size-3 rounded-full bg-ink-muted/50" />
+        <span className="size-3 rounded-full bg-ink-muted/50" />
       </span>
       <div className="flex min-w-0 items-center gap-2 rounded-t-lg bg-surface-2 px-3 py-2 caption-1">
         {tab}

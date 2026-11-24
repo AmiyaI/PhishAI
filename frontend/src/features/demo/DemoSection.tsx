@@ -240,7 +240,7 @@ export function DemoSection() {
   return (
     <section aria-labelledby={headingId} className="mx-auto w-full max-w-6xl px-4 pb-16 pt-24 sm:px-6">
       {/* The hero's action lands here (/#demo), below the floating header: the heading and the whole unit in view. */}
-      <div id="demo" className="flex flex-col gap-6">
+      <div id="demo" className="flex flex-col gap-6 lg:gap-4">
       <Reveal className="flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between lg:gap-12">
         <h2 id={headingId} className="heading-4 sm:heading-3 lg:shrink-0">
           {demo.heading}

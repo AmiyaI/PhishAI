@@ -170,11 +170,13 @@ describe('ScenarioView', () => {
     expect(within(call).getByText('Incoming call')).toBeInTheDocument()
   })
 
-  it('names the page in a browser tab with the site icon, above the address bar', () => {
+  it('names the page in a browser tab with the site icon and its page title, above the address bar', () => {
     renderScenario(shipped('demo-web-01'))
     const page = screen.getByRole('article', { name: 'Website: Sign in to Netflix' })
-    expect(within(page).getByText('Tab:')).toHaveClass('sr-only')
-    expect(within(page).getByText('Netflix', { selector: 'span:not(.sr-only):not(.sim-band-name)' })).toBeInTheDocument()
+    const tab = within(page).getByText('Tab:')
+    expect(tab).toHaveClass('sr-only')
+    // A real tab shows the page's title, not the company's name on its own.
+    expect(tab.nextElementSibling).toHaveTextContent(/^Sign in to Netflix$/)
     expect(page.querySelectorAll('svg[data-logo="netflix"] path')).toHaveLength(2)
     expect(within(page).getByText('Sign In')).toHaveClass('sim-button')
   })

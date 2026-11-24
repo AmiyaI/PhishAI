@@ -688,11 +688,17 @@
   /*
    * On a laptop the demo is one screen: below the floating header (the anchor's
    * 6rem scroll margin), the heading row, the tabs and the answer buttons take
-   * about 13rem, and the frame gets the rest.
+   * about 13rem (12.5rem from lg, where the heading row sits closer), and the
+   * frame gets the rest.
    */
   @media (min-width: 40rem) {
     .scenario-frame {
       max-height: max(20rem, calc(100svh - 19rem));
+    }
+  }
+  @media (min-width: 64rem) {
+    .scenario-frame {
+      max-height: max(20rem, calc(100svh - 18.5rem));
     }
   }
 
