@@ -285,18 +285,17 @@ def target_indicators(
     return tuple(sorted(candidates, key=rank)[:TARGET_COUNT])
 
 
-# For a phishing plan with targets, a company whose sector has a premise that can show one
-# weighs this much more, so a weakness only some sectors' stories teach still comes up.
+# For a plan with targets, a company whose sector has a phishing premise that can show one
+# weighs this much more, so a weakness only some sectors' stories teach still comes up. A
+# genuine plan weighs companies the same way, so the company never tells the answer.
 TARGET_SECTOR_WEIGHT = 3
 
 
 def _draw_organization(
-    scenario_type: ScenarioType,
-    verdict: Verdict,
-    targets: tuple[IndicatorCategory, ...],
-    rng: Random,
+    scenario_type: ScenarioType, targets: tuple[IndicatorCategory, ...], rng: Random
 ) -> Organization:
-    if verdict is Verdict.LEGITIMATE or not targets:
+    """The company, drawn alike for both answers (TARGET_SECTOR_WEIGHT)."""
+    if not targets:
         return rng.choice(ORGANIZATIONS)
     weights = [
         TARGET_SECTOR_WEIGHT if _sector_teaches(o.sector, scenario_type, targets) else 1
@@ -329,7 +328,7 @@ def make_plan(
     today: date,
 ) -> GenerationPlan:
     """Pick the company, story, attacker hosts and identities with the given RNG."""
-    organization = _draw_organization(scenario_type, verdict, targets, rng)
+    organization = _draw_organization(scenario_type, targets, rng)
     pretext = choose_pretext(
         organization.sector, scenario_type, verdict, difficulty, targets=targets, rng=rng
     )

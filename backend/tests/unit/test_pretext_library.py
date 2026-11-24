@@ -1,6 +1,7 @@
 """The pretext library: researched entries, the rules each follows, and how plans use them."""
 
 import re
+from collections import Counter
 from dataclasses import replace
 from itertools import combinations
 from random import Random
@@ -405,6 +406,22 @@ def test_the_kind_of_story_does_not_give_the_answer_away_with_or_without_targets
     assert sum(accuracy.values()) / len(accuracy) <= MEAN_GUESS_ACCURACY
     untargeted = [a for (_, _, _, t), a in accuracy.items() if not t]
     assert sum(untargeted) / len(untargeted) <= MEAN_GUESS_ACCURACY
+
+
+def test_the_company_does_not_give_the_answer_away_under_targeting() -> None:
+    """Both answers draw the company alike, so with any target set the company drawn says
+    nothing about the answer (before, a sector that teaches a target was phishing up to 84
+    percent of the time under some pairs)."""
+    for channel in ScenarioType:
+        for targets in _target_sets(channel)[:: max(1, len(_target_sets(channel)) // 12)]:
+            drawn = {
+                verdict: Counter(
+                    make_plan(channel, 1, verdict, targets, Random(s), today=TODAY).organization.id
+                    for s in range(300)
+                )
+                for verdict in Verdict
+            }
+            assert drawn[Verdict.PHISHING] == drawn[Verdict.LEGITIMATE], (channel, targets)
 
 
 def test_targeting_weighs_genuine_stories_of_the_aimed_kinds_alike() -> None:
