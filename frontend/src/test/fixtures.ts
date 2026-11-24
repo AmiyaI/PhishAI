@@ -178,6 +178,7 @@ const PROBLEM_TITLES: Record<ProblemCode, string> = {
   upstream_error: 'Upstream service failed',
   internal_error: 'Internal error',
   service_unavailable: 'Service Unavailable',
+  pool_exhausted: 'Conflict',
 }
 
 /** The limit a quota refusal names when a test does not say: the learner's own model calls. */

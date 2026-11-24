@@ -43,6 +43,7 @@ const PROBLEM_CODE_SET: Record<ProblemCode, true> = {
   upstream_error: true,
   internal_error: true,
   service_unavailable: true,
+  pool_exhausted: true,
 }
 
 // Records keyed by the generated unions, as for PROBLEM_CODE_SET.

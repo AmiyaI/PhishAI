@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: PhishAI API
   license: { name: PhishAI Source-Available License, url: 'https://github.com/AmiyaI/PhishAI/blob/main/LICENSE' }
-  version: 1.4.0
+  version: 1.5.0
   description: >
     Source of truth for the contract between the web app and the backend.
     Frontend types are generated from this file and backend responses are
@@ -200,6 +200,213 @@ paths:
         '502': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/Problem' }
+  /v1/rounds:
+    post:
+      operationId: startRound
+      summary: >
+        Start a practice round of up to 8 items from the shared scenario pool. Never calls a
+        model and counts against no quota.
+      description: >
+        Items are ones the learner has never been served, by scenario or by template, 3 to
+        5 of them legitimate. Starting a round closes the learner's open round first, which
+        is recorded (abandoned unless every item was answered before it expired) and
+        returned as `closedRound`. Safe to retry: the client chooses `roundId`, and a request
+        that repeats an id the learner already used returns that round with 200 instead of
+        starting another. When the pool cannot give the learner a round that counts, the
+        answer is 409 `pool_exhausted` with the number of new scenarios needed
+        (addPracticePoolItem); a smaller round is served, never a padded one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StartRoundRequest' }
+      responses:
+        '200':
+          description: The round with this id already existed; nothing was changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoundStart' }
+        '201':
+          description: Round started.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoundStart' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: >
+            `pool_exhausted`: the pool holds too few scenarios this learner has not seen. The
+            `pool` member says how many new scenarios a full round needs.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/rounds/current:
+    get:
+      operationId: getCurrentRound
+      summary: The learner's open round, with the results of the items answered so far.
+      responses:
+        '200':
+          description: The open round. Unanswered items carry no answer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Round' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: No round is open.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/rounds/{roundId}/items/{itemId}/answer:
+    post:
+      operationId: answerRoundItem
+      summary: Record and grade the learner's verdict on one round item.
+      description: >
+        The server grades the verdict, measures the answer time and pays the item's XP in
+        the same write. Only the first verdict for an item is recorded; a repeat, also after
+        the round closed, returns that first result (its `verdict` shows what was recorded)
+        and pays nothing more.
+      parameters:
+        - $ref: '#/components/parameters/RoundId'
+        - $ref: '#/components/parameters/ItemId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AttemptRequest' }
+      responses:
+        '200':
+          description: Graded result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoundAnswerResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: The round expired or closed before this item was answered. Nothing was recorded.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/rounds/{roundId}/completion:
+    post:
+      operationId: completeRound
+      summary: Close a round and return what it earned.
+      description: >
+        Closes the round now; items still unanswered count as misses and make it abandoned.
+        A round whose items were all answered before it expired counts as finished when its
+        last item was answered, whenever this request arrives. Safe to retry: a closed
+        round returns the summary recorded when it closed.
+      parameters:
+        - $ref: '#/components/parameters/RoundId'
+      responses:
+        '200':
+          description: The round's summary.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoundSummary' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/practice-pool/items:
+    post:
+      operationId: addPracticePoolItem
+      summary: >
+        Generate one scenario into the shared practice pool, chosen for what this learner's
+        next full round lacks. One model call, counted against the `model` quota.
+      description: >
+        Refused with 409, before anything is counted, when the pool already holds a full
+        round of scenarios this learner has not seen. The response says how many more are
+        needed; it never says what was generated.
+      responses:
+        '201':
+          description: A scenario was added to the pool.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PoolFillResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: >
+            `conflict`: the pool already holds a full round for this learner, or no story
+            the learner has not seen is left to generate. Nothing was counted.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/me/progression:
+    get:
+      operationId: getProgression
+      summary: XP, level, streak, achievements, accuracy and how the learner's verdicts lean.
+      responses:
+        '200':
+          description: The learner's progression, in the time zone stored for them.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Progression' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/me/reviews:
+    get:
+      operationId: listReviewItems
+      summary: Round items the learner answered wrongly and has not yet reviewed correctly, newest first.
+      responses:
+        '200':
+          description: Review items with the answer withheld.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 10
+                    items: { $ref: '#/components/schemas/ReviewItem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/me/reviews/{itemId}/answer:
+    post:
+      operationId: answerReviewItem
+      summary: Grade a review of a past miss. A correct review earns XP for the first 3 a day.
+      description: >
+        A correct review is recorded once; a repeat returns it and pays nothing more. A
+        wrong review leaves the item to review again.
+      parameters:
+        - $ref: '#/components/parameters/ItemId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AttemptRequest' }
+      responses:
+        '200':
+          description: Graded result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReviewResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
 components:
   securitySchemes:
     cognitoJwt:
@@ -212,6 +419,16 @@ components:
   parameters:
     ScenarioId:
       name: scenarioId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ScenarioId' }
+    RoundId:
+      name: roundId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/RoundId' }
+    ItemId:
+      name: itemId
       in: path
       required: true
       schema: { $ref: '#/components/schemas/ScenarioId' }
@@ -501,6 +718,294 @@ components:
         recommendedActions:
           type: array
           items: { type: string }
+        progression:
+          type: object
+          additionalProperties: false
+          description: >
+            The XP this analysis earned (10 for the first 2 a day) and any achievements it
+            completed. Absent when the award could not be recorded because storage stayed
+            busy; the analysis itself is complete.
+          required: [xpAwarded, achievementsEarned]
+          properties:
+            xpAwarded: { type: integer, minimum: 0 }
+            achievementsEarned:
+              type: array
+              items: { $ref: '#/components/schemas/Achievement' }
+    RoundId:
+      type: string
+      pattern: '^[a-z0-9-]{8,64}$'
+      description: Chosen by the client (a lowercase UUID), so a retried start returns the same round.
+    TimeZone:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$'
+      description: >
+        An IANA time zone name, such as Europe/Paris. The streak, the first round bonus and
+        the daily review and analysis limits follow the learner's local date in it. A
+        different zone is accepted at most once in 24 hours; until then the stored one
+        stays in effect.
+    StartRoundRequest:
+      type: object
+      additionalProperties: false
+      required: [roundId, timeZone]
+      properties:
+        roundId: { $ref: '#/components/schemas/RoundId' }
+        timeZone: { $ref: '#/components/schemas/TimeZone' }
+    RoundStart:
+      type: object
+      additionalProperties: false
+      required: [round]
+      properties:
+        round: { $ref: '#/components/schemas/Round' }
+        closedRound:
+          $ref: '#/components/schemas/RoundSummary'
+          description: The learner's previously open round, closed by this start. Absent when none was open.
+    Round:
+      type: object
+      additionalProperties: false
+      required: [id, status, openedAt, expiresAt, timeZone, items]
+      properties:
+        id: { $ref: '#/components/schemas/RoundId' }
+        status: { type: string, enum: [open, closed] }
+        openedAt: { type: string, format: date-time }
+        expiresAt:
+          type: string
+          format: date-time
+          description: 30 minutes after it opened. Answers after this are refused.
+        timeZone:
+          $ref: '#/components/schemas/TimeZone'
+          description: The zone in effect for the learner, which can differ from the one sent.
+        items:
+          type: array
+          maxItems: 8
+          description: In the order to show them. A short pool gives fewer than 8.
+          items: { $ref: '#/components/schemas/RoundItem' }
+    RoundItem:
+      type: object
+      additionalProperties: false
+      required: [scenario]
+      properties:
+        scenario: { $ref: '#/components/schemas/Scenario' }
+        result:
+          $ref: '#/components/schemas/RoundAnswerResult'
+          description: Present once the item has been answered.
+    RoundAnswerResult:
+      type: object
+      additionalProperties: false
+      required: [verdict, correct, answer, redFlags, explanation, xpAwarded]
+      properties:
+        verdict:
+          $ref: '#/components/schemas/Verdict'
+          description: The verdict that was recorded for this item.
+        correct: { type: boolean }
+        answer: { $ref: '#/components/schemas/Verdict' }
+        redFlags:
+          type: array
+          items: { $ref: '#/components/schemas/RedFlag' }
+        explanation: { type: string }
+        xpAwarded:
+          type: integer
+          minimum: 0
+          description: XP this answer earned when it was recorded (10, 15 or 20 for a right answer by tier, else 0).
+    RoundStatus:
+      type: string
+      enum: [counts, too_few_fresh, too_small, abandoned]
+      description: >
+        `counts`: every item answered before the round expired, with at least 3 new items of
+        each class; it earns the round bonuses, a streak day and the round achievements.
+        `too_few_fresh` and `too_small`: finished, but with fewer than 3 new items (or items)
+        of a class. `abandoned`: not every item was answered in time. Answers earn their XP
+        whatever the status.
+    RoundSummary:
+      type: object
+      additionalProperties: false
+      required: [roundId, status, closedAt, xp, totalXp, level, levelsGained, calibration, streak, achievementsEarned]
+      properties:
+        roundId: { $ref: '#/components/schemas/RoundId' }
+        status: { $ref: '#/components/schemas/RoundStatus' }
+        closedAt: { type: string, format: date-time }
+        xp:
+          type: object
+          additionalProperties: false
+          required: [answers, completionBonus, firstRoundBonus, total]
+          properties:
+            answers: { type: integer, minimum: 0, description: Paid as each answer was recorded. }
+            completionBonus: { type: integer, minimum: 0 }
+            firstRoundBonus: { type: integer, minimum: 0 }
+            total: { type: integer, minimum: 0 }
+        totalXp: { type: integer, minimum: 0, description: The learner's total XP after this round closed. }
+        level: { $ref: '#/components/schemas/LevelProgress' }
+        levelsGained:
+          type: array
+          description: Levels reached since the round opened, lowest first.
+          items: { type: integer, minimum: 2, maximum: 20 }
+        calibration: { $ref: '#/components/schemas/Calibration' }
+        streak:
+          type: object
+          additionalProperties: false
+          required: [change, days, longest]
+          properties:
+            change: { type: string, enum: [extended, freeze_used, reset, already_counted, not_counted] }
+            days: { type: integer, minimum: 0 }
+            longest: { type: integer, minimum: 0 }
+            frozenDay:
+              type: string
+              format: date
+              description: The missed local date the weekly freeze covered, when it was used.
+            milestone: { type: integer, enum: [3, 7, 30, 100] }
+        achievementsEarned:
+          type: array
+          items: { $ref: '#/components/schemas/Achievement' }
+    LevelProgress:
+      type: object
+      additionalProperties: false
+      required: [level, title, totalXp, xpIntoLevel, fraction]
+      properties:
+        level: { type: integer, minimum: 1, maximum: 20 }
+        title: { type: string }
+        totalXp: { type: integer, minimum: 0 }
+        xpIntoLevel: { type: integer, minimum: 0 }
+        xpForNextLevel: { type: integer, minimum: 1, description: Absent at level 20. }
+        xpToNextLevel: { type: integer, minimum: 1, description: Absent at level 20. }
+        fraction: { type: number, minimum: 0, maximum: 1, description: Of the way to the next level; 1 at level 20. }
+    Calibration:
+      type: object
+      additionalProperties: false
+      description: >
+        Answers in signal detection terms. A rate is absent when no item of its class was
+        answered, and the bias is absent until both classes were.
+      required: [hits, misses, falseAlarms, correctRejections]
+      properties:
+        hits: { type: integer, minimum: 0 }
+        misses: { type: integer, minimum: 0 }
+        falseAlarms: { type: integer, minimum: 0 }
+        correctRejections: { type: integer, minimum: 0 }
+        hitRate: { type: number, minimum: 0, maximum: 1 }
+        falseAlarmRate: { type: number, minimum: 0, maximum: 1 }
+        bias:
+          type: string
+          enum: [cautious, balanced, trusting]
+          description: >
+            `cautious` flags genuine messages more often than it misses phishing, `trusting`
+            the reverse, by more than a third.
+    AchievementId:
+      type: string
+      enum:
+        - first_catch
+        - clean_round
+        - steady
+        - week
+        - month
+        - level_head
+        - no_overreach
+        - triple_channel
+        - domain_eye
+        - cool_under_pressure
+        - credential_guard
+        - sender_check
+        - comeback
+        - reporter
+        - certificate_earned
+    Achievement:
+      type: object
+      additionalProperties: false
+      required: [id, name, criterion, earned]
+      properties:
+        id: { $ref: '#/components/schemas/AchievementId' }
+        name: { type: string }
+        criterion: { type: string }
+        earned: { type: boolean }
+    Progression:
+      type: object
+      additionalProperties: false
+      required: [totalXp, level, streak, achievements, byChannel, byCategory, calibration, today, timeZone]
+      properties:
+        totalXp: { type: integer, minimum: 0 }
+        level: { $ref: '#/components/schemas/LevelProgress' }
+        streak:
+          type: object
+          additionalProperties: false
+          required: [days, longest, status, freezeAvailableThisWeek]
+          properties:
+            days: { type: integer, minimum: 0, description: 0 once the streak can no longer continue. }
+            longest: { type: integer, minimum: 0 }
+            status: { type: string, enum: [not_started, done_today, due_today, freeze_pending, paused] }
+            freezeAvailableThisWeek: { type: boolean }
+        achievements:
+          type: array
+          description: The catalog in order, earned ones marked. Hidden achievements appear only once earned.
+          items: { $ref: '#/components/schemas/Achievement' }
+        byChannel:
+          type: object
+          additionalProperties: false
+          required: [email, voice, web]
+          properties:
+            email: { $ref: '#/components/schemas/ChannelAccuracy' }
+            voice: { $ref: '#/components/schemas/ChannelAccuracy' }
+            web: { $ref: '#/components/schemas/ChannelAccuracy' }
+        byCategory:
+          type: array
+          description: >
+            Per red flag category, the phishing round items carrying it that the learner
+            answered (`seen`) and caught. Categories never seen are absent; weakest first.
+          items:
+            type: object
+            additionalProperties: false
+            required: [category, seen, caught]
+            properties:
+              category: { $ref: '#/components/schemas/IndicatorCategory' }
+              seen: { type: integer, minimum: 0 }
+              caught: { type: integer, minimum: 0 }
+        calibration:
+          $ref: '#/components/schemas/Calibration'
+          description: Over the learner's last 40 round answers.
+        today:
+          type: object
+          additionalProperties: false
+          required: [reviewXpLeft, analysisXpLeft]
+          properties:
+            reviewXpLeft: { type: integer, minimum: 0, description: Correct reviews that still earn XP today. }
+            analysisXpLeft: { type: integer, minimum: 0, description: Analyses that still earn XP today. }
+        timeZone: { $ref: '#/components/schemas/TimeZone' }
+    ChannelAccuracy:
+      type: object
+      additionalProperties: false
+      required: [answered, correct]
+      properties:
+        answered: { type: integer, minimum: 0 }
+        correct: { type: integer, minimum: 0 }
+    PoolFillResult:
+      type: object
+      additionalProperties: false
+      required: [itemsNeeded]
+      properties:
+        itemsNeeded:
+          type: integer
+          minimum: 0
+          description: New scenarios still needed before the pool holds a full round for this learner.
+    ReviewItem:
+      type: object
+      additionalProperties: false
+      required: [scenario, missedAt]
+      properties:
+        scenario: { $ref: '#/components/schemas/Scenario' }
+        missedAt: { type: string, format: date-time }
+    ReviewResult:
+      type: object
+      additionalProperties: false
+      required: [verdict, correct, answer, redFlags, explanation, xpAwarded]
+      properties:
+        verdict:
+          $ref: '#/components/schemas/Verdict'
+          description: The verdict graded (for a repeat of a correct review, the recorded one).
+        correct: { type: boolean }
+        answer: { $ref: '#/components/schemas/Verdict' }
+        redFlags:
+          type: array
+          items: { $ref: '#/components/schemas/RedFlag' }
+        explanation: { type: string }
+        xpAwarded: { type: integer, minimum: 0 }
     Problem:
       type: object
       required: [type, title, status, code]
@@ -520,6 +1025,7 @@ components:
             - upstream_error
             - internal_error
             - service_unavailable
+            - pool_exhausted
         detail: { type: string }
         requestId: { type: string }
         quota:
@@ -542,6 +1048,15 @@ components:
               description: >
                 `user`: this account used its own limit. `global`: all accounts
                 together used the shared limit, whatever this account used.
+        pool:
+          description: >
+            Present exactly when `code` is `pool_exhausted`: how many new scenarios
+            (addPracticePoolItem) the pool needs before it holds a full round for this learner.
+          type: object
+          additionalProperties: false
+          required: [itemsNeeded]
+          properties:
+            itemsNeeded: { type: integer, minimum: 1 }
     GatewayError:
       type: object
       required: [message]

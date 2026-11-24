@@ -382,11 +382,16 @@ class Calibration(DomainModel):
 
 def calibration(answers: Sequence[AnsweredItem]) -> Calibration:
     """How these answers lean: a round's, or any recent answers the caller chooses."""
-    given = [a for a in answers if a.answered]
-    phishing = [a for a in given if a.item.answer is Verdict.PHISHING]
-    legitimate = [a for a in given if a.item.answer is Verdict.LEGITIMATE]
-    hits = sum(a.correct for a in phishing)
-    false_alarms = sum(a.false_alarm for a in legitimate)
+    return calibration_of_calls([(a.item.answer, a.verdict) for a in answers if a.verdict])
+
+
+def calibration_of_calls(calls: Sequence[tuple[Verdict, Verdict]]) -> Calibration:
+    """The same summary from (true answer, verdict given) pairs, for callers that keep only
+    those (a learner's recent answers, phishai.domain.progression.learner)."""
+    phishing = [verdict for answer, verdict in calls if answer is Verdict.PHISHING]
+    legitimate = [verdict for answer, verdict in calls if answer is Verdict.LEGITIMATE]
+    hits = sum(verdict is Verdict.PHISHING for verdict in phishing)
+    false_alarms = sum(verdict is Verdict.PHISHING for verdict in legitimate)
     bias = None
     if phishing and legitimate:
         lean = Fraction(false_alarms, len(legitimate)) - Fraction(
