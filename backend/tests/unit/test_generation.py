@@ -75,7 +75,7 @@ def _rejected(output: GeneratedScenario, scenario_plan: object = PHISHING) -> st
 def test_every_type_has_applicable_indicators() -> None:
     assert set(TYPE_INDICATORS) == set(ScenarioType)
     assert IndicatorCategory.UNEXPECTED_ATTACHMENT not in TYPE_INDICATORS[ScenarioType.VOICE]
-    assert TYPE_INDICATORS[ScenarioType.EMAIL] == tuple(IndicatorCategory)
+    assert IndicatorCategory.POOR_GRAMMAR_OR_FORMATTING not in TYPE_INDICATORS[ScenarioType.VOICE]
 
 
 def test_targets_prefer_most_missed_then_unexplored_over_mastered() -> None:

@@ -50,6 +50,32 @@ describe('the response contract', () => {
     expect(scenario(null)).toBe('$.type is not one of email, voice, web')
   })
 
+  it('accepts a red flag category it does not know, because that enum is open', () => {
+    const graded = { ...phishingResult, redFlags: [{ category: 'quishing_code', evidence: 'Scan the code' }] }
+    expect(responseViolation('post', '/v1/scenarios/{scenarioId}/attempts', 200, graded)).toBeNull()
+    const weakest = { ...progress, weakestIndicators: [{ category: 'future_sign', missed: 1, seen: 2 }] }
+    expect(responseViolation('get', '/v1/me/progress', 200, weakest)).toBeNull()
+    const found = { ...analysis, indicators: [{ category: 'future_sign', evidence: 'x', severity: 'low' }] }
+    expect(responseViolation('post', '/v1/analyses', 200, found)).toBeNull()
+  })
+
+  it('still rejects a category of the wrong type or shape, and unknown values of closed enums', () => {
+    const flag = (category: unknown) => ({ ...phishingResult, redFlags: [{ category, evidence: 'Scan the code' }] })
+    const graded = (body: unknown) => responseViolation('post', '/v1/scenarios/{scenarioId}/attempts', 200, body)
+    expect(graded(flag(3))).toBe('$.redFlags[0].category is integer, not string')
+    expect(graded(flag(null))).toBe('$.redFlags[0].category is null, not string')
+    expect(graded(flag('Click <here>'))).toBe('$.redFlags[0].category does not match ^[a-z][a-z0-9_]{0,63}$')
+    expect(graded(flag(''))).toBe('$.redFlags[0].category does not match ^[a-z][a-z0-9_]{0,63}$')
+    expect(graded(flag('a'.repeat(65)))).toBe('$.redFlags[0].category does not match ^[a-z][a-z0-9_]{0,63}$')
+    expect(graded({ ...phishingResult, verdict: 'suspicious' })).toBe('$.verdict is not one of phishing, legitimate')
+    expect(responseViolation('post', '/v1/analyses', 200, { ...analysis, verdict: 'maybe' })).toMatch(/^\$\.verdict is not one of /)
+  })
+
+  it('opens no enum but the red flag category', () => {
+    const open = Object.entries(SCHEMAS).filter(([, schema]) => schema.open === true).map(([name]) => name)
+    expect(open).toEqual(['IndicatorCategory'])
+  })
+
   it('has a schema for every success response and every schema they refer to', () => {
     expect(responseViolation('get', '/v1/unknown', 200, {})).toBe('the contract defines no get /v1/unknown 200 response')
     expect(Object.keys(SCHEMAS)).toEqual(expect.arrayContaining(['Scenario', 'EmailScenario', 'VoiceScenario', 'WebScenario', 'Organization', 'AttemptResult', 'Progress', 'Analysis']))

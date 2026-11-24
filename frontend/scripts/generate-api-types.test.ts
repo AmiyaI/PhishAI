@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
-import { API_TYPES_PATH, RESPONSE_SCHEMAS_PATH, renderApiTypes, renderResponseSchemas } from './generate-api-types.ts'
+import { API_TYPES_PATH, RESPONSE_SCHEMAS_PATH, reduce, renderApiTypes, renderResponseSchemas } from './generate-api-types.ts'
 
 describe('generated API types', () => {
   it('match api/openapi.yaml (run `pnpm generate:api` if this fails)', async () => {
@@ -33,5 +33,28 @@ describe('generated response schemas', () => {
     ]) {
       expect(rendered).toContain(JSON.stringify(key))
     }
+  })
+})
+
+describe('open enums (x-open-enum)', () => {
+  const at = 'Category'
+  const known = { type: 'string', enum: ['a', 'b'], pattern: '^[a-z]+$' }
+
+  it('reduce to an enum the run time check leaves open, still bound by the pattern', () => {
+    expect(reduce({ ...known, 'x-open-enum': true }, new Set(), at)).toEqual({ open: true, ...known })
+    expect(reduce(known, new Set(), at)).toEqual(known)
+  })
+
+  it('need a string type, an enum and a pattern, and the value true', () => {
+    expect(() => reduce({ type: 'string', enum: ['a'], 'x-open-enum': true }, new Set(), at)).toThrow('needs type string, an enum and a pattern')
+    expect(() => reduce({ type: 'integer', enum: [1], pattern: '^1$', 'x-open-enum': true }, new Set(), at)).toThrow('needs type string')
+    expect(() => reduce({ ...known, 'x-open-enum': 'yes' }, new Set(), at)).toThrow('must be true')
+  })
+
+  it('type as the known values or any other string, and only the open one', async () => {
+    const rendered = await renderApiTypes()
+    expect(rendered).toMatch(/IndicatorCategory: \("lookalike_domain" \| [^\n]*\) \| \(string & Record<never, never>\);/)
+    expect(rendered).toContain('Verdict: "phishing" | "legitimate";')
+    expect(rendered.match(/string & Record<never, never>/g)).toHaveLength(1)
   })
 })
