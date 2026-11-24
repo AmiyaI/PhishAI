@@ -2,11 +2,13 @@
 
 Scenarios are generated once and served to many learners (approved by the owner on
 2026-11-23), so a round of 8 items costs no model call when the pool already holds 8 the
-learner has never been served. The pool is kept stocked by a scheduled filler with its
-own daily `pool` quota (stock_target): every cell (class, channel and tier) toward a
-target number of items, stopping when stocked. A learner who is ahead of the pool can
-still ask for one item at a time (addPracticePoolItem, fill_target), counted against the
-same `pool` quota, never the analyzer's `model` quota.
+learner has never been served. The pool's target is the catalog: every template
+published once (a learner meets a template once, so items are never used up). The
+one-time seed publishes all of it; a scheduled filler, under its own daily cap within the
+`pool` quota, then publishes templates added to the library later and otherwise idles
+(stock_target). A learner who is ahead of the pool can still ask for one item at a time
+(addPracticePoolItem, fill_target), counted against the same `pool` quota, never the
+analyzer's `model` quota.
 
 What is generated is decided here, in code, never by the client. For a learner:
 - a class short of the 3 fresh templates a round needs to start comes first, then a class
@@ -413,13 +415,14 @@ def stock_target(
     pool: Sequence[PoolItem],
     reserved: Sequence[Reservation],
     *,
-    per_cell: int,
     rng: Random,
 ) -> FillTarget | None:
-    """The cell the scheduled filler generates into next: of the cells holding fewer than
-    `per_cell` practice items (fills in progress included) for which a template is still
-    left in that cell, one of those holding fewest. None when every cell is stocked or used
-    up."""
+    """The cell the scheduled filler generates into next. The target is the catalog:
+    every template that can be generated gets one practice item (items are never used
+    up, since each learner meets a template once), so a template added to the library is
+    picked up automatically. Of the cells with a template nobody has generated or is
+    generating, one of those holding the fewest practice items (fills in progress
+    included) comes first. None when every template is published or being generated."""
     counts = Counter(
         (i.answer, i.channel, i.tier) for i in pool if i.use is ItemUse.PRACTICE
     ) + Counter((r.verdict, r.channel, r.tier) for r in reserved)
@@ -429,8 +432,7 @@ def stock_target(
         for verdict in Verdict
         for channel in ScenarioType
         for tier in TIERS
-        if counts[(verdict, channel, tier)] < per_cell
-        and generatable(verdict, channel, unavailable, tier=tier)
+        if generatable(verdict, channel, unavailable, tier=tier)
     ]
     if not open_cells:
         return None

@@ -188,6 +188,16 @@ class ProgressionStore(Protocol):
         """Publish the parked items (no model call); returns how many were indexed."""
         ...
 
+    def claim_pool_audio(
+        self, use: ItemUse, item_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        """Repository.claim_pool_audio: one claim per pool item, whoever renders it."""
+        ...
+
+    def release_pool_audio_claim(
+        self, use: ItemUse, item_id: str, token: str, now: datetime
+    ) -> None: ...
+
 
 class ScenarioGenerator(Protocol):
     def generate(self, plan: GenerationPlan, scenario_id: str) -> Scenario:

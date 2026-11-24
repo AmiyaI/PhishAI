@@ -43,6 +43,8 @@ USER_AUDIO_QUOTA = 2
 GLOBAL_AUDIO_QUOTA = 3
 USER_POOL_QUOTA = 3
 GLOBAL_POOL_QUOTA = 4
+# The filler's own cap: with a learner's 3 it fits the global 4.
+FILLER_DAILY_QUOTA = 1
 QUOTAS = QuotaPolicy(
     {
         QuotaKind.MODEL: QuotaLimits(per_user=USER_MODEL_QUOTA, global_=GLOBAL_MODEL_QUOTA),
@@ -207,6 +209,14 @@ def build_api(dynamodb: DynamoDBClient) -> Api:
     generator = BedrockScenarioGenerator(
         model, Regeneration(model, REGENERATION_LATEST_START_SECONDS, monotonic=lambda: 0.0)
     )
+    audio = PollyAudioStore(
+        polly,
+        s3,
+        bucket=BUCKET,
+        voice_id="Ruth",
+        engine="generative",
+        url_ttl_seconds=URL_TTL,
+    )
     progression = ProgressionService(
         store=repo,
         generator=generator,
@@ -215,21 +225,15 @@ def build_api(dynamodb: DynamoDBClient) -> Api:
         rng=AlwaysPhishing(),
         new_id=lambda: next(ids),
         sleep=lambda _: None,
-        stock_per_cell=4,
+        audio=audio,
+        filler_daily_quota=FILLER_DAILY_QUOTA,
     )
     service = TrainingService(
         demo=DemoPool(load_demo_pool()),
         repository=repo,
         generator=generator,
         analyzer=BedrockMessageAnalyzer(model, nonce_factory=lambda: "n0nce"),
-        audio=PollyAudioStore(
-            polly,
-            s3,
-            bucket=BUCKET,
-            voice_id="Ruth",
-            engine="generative",
-            url_ttl_seconds=URL_TTL,
-        ),
+        audio=audio,
         quotas=QUOTAS,
         progression=progression,
         clock=lambda: clock[0],

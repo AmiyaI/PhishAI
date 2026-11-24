@@ -22,6 +22,7 @@ from enum import StrEnum
 from random import Random
 
 from phishai.backoff import full_jitter
+from phishai.clips import ClipRenderer
 from phishai.domain.errors import (
     ContentBlockedError,
     CountedNotSavedError,
@@ -31,7 +32,7 @@ from phishai.domain.errors import (
     UpstreamError,
 )
 from phishai.domain.generation import GenerationPlan
-from phishai.domain.models import Scenario, Verdict
+from phishai.domain.models import Scenario, ScenarioType, Verdict
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.pool import (
@@ -63,12 +64,14 @@ from phishai.domain.progression.views import (
 from phishai.domain.quota import QuotaKind
 from phishai.observability import error_fields, logger
 from phishai.ports import (
+    AudioStore,
     LearnerWrite,
     PoolAddOutcome,
     PoolEntry,
     ProfileVersionConflictError,
     ProgressionStore,
     ScenarioGenerator,
+    pool_audio_owner,
 )
 from phishai.quota_gate import QuotaGate
 
@@ -92,7 +95,7 @@ type _Pool = tuple[PoolItem, ...]
 
 
 class _StockedError(Exception):
-    """Internal: the filler found every cell stocked; nothing to reserve or count."""
+    """Internal: the filler found every template published; nothing to reserve or count."""
 
 
 class PoolItemMissingError(RuntimeError):
@@ -112,8 +115,9 @@ class _Change:
 class StockOutcome(StrEnum):
     """What one run of the scheduled filler did."""
 
-    FILLED = "filled"  # one item generated into the emptiest cell
-    STOCKED = "stocked"  # every cell is at its target or used up: nothing generated
+    FILLED = "filled"  # one item generated for a template the pool did not hold
+    VOICED = "voiced"  # the clip of one pooled voice item rendered
+    STOCKED = "stocked"  # every template published and every clip rendered: nothing paid
     QUOTA = "quota"  # the day's pool quota is used up: nothing generated
     BUSY = "busy"  # the pool stayed contended: nothing generated, the next run retries
     FAILED = "failed"  # the model's output was unusable or blocked, or could not be saved:
@@ -150,9 +154,12 @@ class ProgressionService:
         rng: Random,
         new_id: Callable[[], str],
         sleep: Callable[[float], None],
-        stock_per_cell: int,
+        audio: AudioStore,
+        filler_daily_quota: int,
     ) -> None:
-        self._stock_per_cell = stock_per_cell
+        self._filler_daily_quota = filler_daily_quota
+        self._audio = audio
+        self._clips = ClipRenderer(audio, clock, new_id)
         self._store = store
         self._generator = generator
         self._quota = quota
@@ -434,17 +441,26 @@ class ProgressionService:
         return PoolFillView(items_needed=items_needed(pool, seen.ids, seen.templates))
 
     def stock_pool(self, charge: Callable[[], None] | None = None) -> StockResult:
-        """One run of the scheduled filler: index any parked items, then generate one item
-        into the emptiest cell below the stock target, counted against the `pool` quota
-        under the filler's own principal (or by `charge`, which the seed script passes to
-        enforce its own call cap). Stops, generating nothing, once every cell is stocked."""
+        """One run of the scheduled filler: index any parked items, then make one paid
+        call for the shared pool. A pooled voice item without its clip comes first (its
+        clip is rendered once, for everyone, so learners never wait on the small `audio`
+        quota for it); otherwise one item is generated for a template the pool does not
+        hold yet (stock_target). Counted against the `pool` quota under the filler's own
+        principal and daily cap, which leaves room under the global limit for learners'
+        fills (or by `charge`, which the seed script passes to enforce its own cap).
+        Generates nothing, and counts nothing, once every template is published and every
+        voice item has its clip."""
         adopted = self._store.adopt_parked(PRACTICE)
-        pay = charge or (lambda: self._quota.consume_system(POOL_FILLER, QuotaKind.POOL))
+        pay = charge or (
+            lambda: self._quota.consume_system(
+                POOL_FILLER, QuotaKind.POOL, self._filler_daily_quota
+            )
+        )
 
         def choose(
             pool: tuple[PoolItem, ...], reserved: list[Reservation]
         ) -> tuple[FillTarget, GenerationPlan]:
-            target = stock_target(pool, reserved, per_cell=self._stock_per_cell, rng=self._rng)
+            target = stock_target(pool, reserved, rng=self._rng)
             if target is None:
                 raise _StockedError
             return target, plan_fill(
@@ -457,23 +473,75 @@ class ProgressionService:
             )
 
         try:
-            self._fill(choose, pay)
+            outcome = self._stock_once(choose, pay)
         except _StockedError:
-            return StockResult(StockOutcome.STOCKED, adopted)
+            outcome = StockOutcome.STOCKED
         except QuotaExceededError:
-            return StockResult(StockOutcome.QUOTA, adopted)
+            outcome = StockOutcome.QUOTA
         except CountedNotSavedError:
             logger.warning("pool stock run could not save its item")
-            return StockResult(StockOutcome.FAILED, adopted)
+            outcome = StockOutcome.FAILED
         except ServiceBusyError:
-            return StockResult(StockOutcome.BUSY, adopted)
+            outcome = StockOutcome.BUSY
         except (UpstreamError, ContentBlockedError) as error:
             # Expected failures of a paid call end the run normally, so the scheduler's
             # asynchronous invocation is never retried into another paid call; the next
             # scheduled run tries again. Anything else propagates (the errors alarm).
             logger.warning("pool stock run failed", extra=error_fields(error))
-            return StockResult(StockOutcome.FAILED, adopted)
-        return StockResult(StockOutcome.FILLED, adopted)
+            outcome = StockOutcome.FAILED
+        return StockResult(outcome, adopted)
+
+    def _stock_once(
+        self,
+        choose: Callable[[_Pool, list[Reservation]], tuple[FillTarget, GenerationPlan]],
+        pay: Callable[[], None],
+    ) -> StockOutcome:
+        unvoiced = self.unvoiced_items()
+        if unvoiced:
+            self._render_pool_clip(unvoiced[0], pay)
+            return StockOutcome.VOICED
+        self._fill(choose, pay)
+        return StockOutcome.FILLED
+
+    def unvoiced_items(self) -> list[PoolItem]:
+        """Pooled voice items whose clip has not been rendered yet, in pool order."""
+        owner = pool_audio_owner(PRACTICE)
+        return [
+            i
+            for i in self._store.get_pool(PRACTICE).items
+            if i.channel is ScenarioType.VOICE and not self._audio.exists(owner, i.id)
+        ]
+
+    def _render_pool_clip(self, item: PoolItem, charge: Callable[[], None]) -> None:
+        self._clips.ensure(
+            pool_audio_owner(PRACTICE),
+            self._entry(item.id).scenario,
+            claim=lambda token, now, until: self._store.claim_pool_audio(
+                PRACTICE, item.id, token, now, until
+            ),
+            release=lambda token, now: self._store.release_pool_audio_claim(
+                PRACTICE, item.id, token, now
+            ),
+            charge=charge,
+        )
+
+    def pool_clip(self, user_id: str, item_id: str) -> Scenario:
+        """createPoolItemAudio: make sure the clip of a pool item this learner was served
+        exists, rendering it (once, for everyone) against the learner's `audio` quota when
+        the filler has not yet. Returns the scenario."""
+        scenario = self.served_pool_scenario(user_id, item_id)
+        self._clips.ensure(
+            pool_audio_owner(PRACTICE),
+            scenario,
+            claim=lambda token, now, until: self._store.claim_pool_audio(
+                PRACTICE, item_id, token, now, until
+            ),
+            release=lambda token, now: self._store.release_pool_audio_claim(
+                PRACTICE, item_id, token, now
+            ),
+            charge=lambda: self._quota.consume(user_id, QuotaKind.AUDIO),
+        )
+        return scenario
 
     def served_pool_scenario(self, user_id: str, item_id: str) -> Scenario:
         """A pool scenario this learner has been served (an item of one of their rounds or

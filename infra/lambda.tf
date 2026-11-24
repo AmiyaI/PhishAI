@@ -50,8 +50,9 @@ resource "aws_lambda_function" "api" {
       GLOBAL_DAILY_AUDIO_QUOTA = tostring(var.global_daily_audio_quota)
       USER_DAILY_POOL_QUOTA    = tostring(var.user_daily_pool_quota)
       GLOBAL_DAILY_POOL_QUOTA  = tostring(var.global_daily_pool_quota)
-      POOL_STOCK_PER_CELL      = tostring(var.pool_stock_per_cell)
-      LOG_LEVEL                = var.log_level
+      # 0 while the filler is disabled, so even a direct invocation pays nothing.
+      POOL_FILLER_DAILY_QUOTA = tostring(var.pool_filler_enabled ? var.pool_filler_daily_quota : 0)
+      LOG_LEVEL               = var.log_level
     }
   }
 

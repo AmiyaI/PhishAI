@@ -17,6 +17,7 @@ from mypy_boto3_dynamodb import DynamoDBClient
 
 from phishai.adapters.dynamodb import GLOBAL_PK, QUOTA_CONFLICT_RETRIES, TTL_ATTRIBUTE
 from phishai.api.problems import ProblemCode, problem
+from phishai.clips import AUDIO_RETRY_AFTER_SECONDS
 from phishai.domain.analysis import (
     CHECKS_FAILED_ACTIONS,
     CHECKS_FAILED_NOTE,
@@ -28,7 +29,7 @@ from phishai.domain.errors import BUSY_RETRY_AFTER_SECONDS
 from phishai.domain.generation import SCENARIO_RETENTION, make_plan
 from phishai.domain.models import REQUEST_CATEGORIES, ScenarioType, Verdict
 from phishai.domain.organizations import ORGANIZATIONS_BY_ID
-from phishai.service import AUDIO_RETRY_AFTER_SECONDS, MAX_SAVE_RETRIES
+from phishai.service import MAX_SAVE_RETRIES
 from tests.api.harness import (
     GLOBAL_MODEL_QUOTA,
     NOW,

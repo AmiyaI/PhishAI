@@ -568,7 +568,7 @@ run "lambda_is_bounded_and_configured" {
       GLOBAL_DAILY_AUDIO_QUOTA = "5"
       USER_DAILY_POOL_QUOTA    = "6"
       GLOBAL_DAILY_POOL_QUOTA  = "12"
-      POOL_STOCK_PER_CELL      = "4"
+      POOL_FILLER_DAILY_QUOTA  = "0"
       LOG_LEVEL                = "INFO"
     })
     error_message = "Function environment variables do not match the backend contract."
@@ -1026,8 +1026,8 @@ run "quotas_default_to_the_agreed_limits" {
   }
 
   assert {
-    condition     = var.user_daily_pool_quota == 6 && var.global_daily_pool_quota == 12 && var.pool_stock_per_cell == 4
-    error_message = "Pool defaults must be 6 and 12 generated items per day and 4 items per cell."
+    condition     = var.user_daily_pool_quota == 6 && var.global_daily_pool_quota == 12 && var.pool_filler_daily_quota == 6
+    error_message = "Pool defaults must be 6 per learner, 12 in all and 6 for the filler per day."
   }
 
   assert {
@@ -1169,24 +1169,36 @@ run "rejects_fractional_global_pool_quota" {
   expect_failures = [var.global_daily_pool_quota]
 }
 
-run "rejects_pool_stock_out_of_range" {
+run "rejects_a_learner_pool_quota_below_a_first_round" {
   command = plan
 
   variables {
-    pool_stock_per_cell = 101
+    user_daily_pool_quota = 5
   }
 
-  expect_failures = [var.pool_stock_per_cell]
+  expect_failures = [var.user_daily_pool_quota]
 }
 
-run "rejects_zero_pool_stock" {
+# The filler's cap plus one learner's must fit the global pool quota, so the
+# filler can never starve a learner's on-demand fill (prod: 6 + 6 <= 12).
+run "rejects_a_filler_cap_that_could_starve_a_learner" {
   command = plan
 
   variables {
-    pool_stock_per_cell = 0
+    pool_filler_daily_quota = 7
   }
 
-  expect_failures = [var.pool_stock_per_cell]
+  expect_failures = [var.pool_filler_daily_quota]
+}
+
+run "rejects_a_fractional_filler_cap" {
+  command = plan
+
+  variables {
+    pool_filler_daily_quota = 2.5
+  }
+
+  expect_failures = [var.pool_filler_daily_quota]
 }
 
 run "rejects_missing_lambda_package" {

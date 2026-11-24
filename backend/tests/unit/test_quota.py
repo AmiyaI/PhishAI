@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
+from phishai.domain.errors import QuotaExceededError
 from phishai.domain.quota import (
     QuotaKind,
     QuotaLimits,
@@ -56,9 +57,10 @@ class _Counters:
         return None
 
 
-def test_the_system_principal_is_bounded_by_the_global_limit_alone() -> None:
-    """The scheduled filler counts under its own principal, whose counter shares the global
-    limit, so it can use the whole day's pool allowance and never more."""
+def test_the_system_principal_counts_under_its_own_cap_and_the_global_limit() -> None:
+    """The scheduled filler counts under its own principal and daily cap, against the same
+    global limit as learners, so with cap + a learner's limit <= global it can never use
+    the room a learner's fill needs. A cap of 0 refuses without touching the counters."""
     policy = QuotaPolicy(
         {
             QuotaKind.MODEL: QuotaLimits(20, 30),
@@ -68,12 +70,16 @@ def test_the_system_principal_is_bounded_by_the_global_limit_alone() -> None:
     )
     counters = _Counters()
     gate = QuotaGate(counters, policy, lambda: datetime(2026, 11, 24, tzinfo=UTC))  # type: ignore[arg-type]
-    gate.consume_system("system:pool-filler", QuotaKind.POOL)
+    gate.consume_system("system:pool-filler", QuotaKind.POOL, 6)
     gate.consume("learner", QuotaKind.POOL)
     assert counters.calls == [
-        ("system:pool-filler", QuotaKind.POOL, QuotaLimits(12, 12)),
+        ("system:pool-filler", QuotaKind.POOL, QuotaLimits(6, 12)),
         ("learner", QuotaKind.POOL, QuotaLimits(6, 12)),
     ]
+    with pytest.raises(QuotaExceededError) as refused:
+        gate.consume_system("system:pool-filler", QuotaKind.POOL, 0)
+    assert refused.value.scope is QuotaScope.USER
+    assert len(counters.calls) == 2
 
 
 def test_policy_needs_limits_for_every_kind() -> None:

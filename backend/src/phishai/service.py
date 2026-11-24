@@ -2,15 +2,19 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from random import Random
 
 from phishai.backoff import full_jitter
+from phishai.clips import (
+    Claim,
+    ClipRenderer,
+    Release,
+)
 from phishai.domain.analysis import MessageKind, apply_verdict_floor
 from phishai.domain.analyzer.checks import run_checks
 from phishai.domain.demo import DemoPool
 from phishai.domain.errors import (
-    NotAVoiceScenarioError,
     ScenarioNotFoundError,
     ServiceBusyError,
 )
@@ -22,13 +26,12 @@ from phishai.domain.models import (
     ScenarioType,
     ScenarioView,
     Verdict,
-    VoiceContent,
 )
 from phishai.domain.profile import Progress, apply_attempt, to_progress
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.views import AnalysisResult
 from phishai.domain.quota import QuotaKind, QuotaPolicy
-from phishai.observability import error_fields, logger
+from phishai.observability import logger
 from phishai.ports import (
     AttemptAlreadyRecordedError,
     AudioStore,
@@ -46,18 +49,6 @@ from phishai.quota_gate import QuotaGate
 # Contention that outlasts the retries is ServiceBusyError (503 with Retry-After).
 MAX_SAVE_RETRIES = 4
 SAVE_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
-
-# One synthesis per scenario. The winner of the claim synthesizes. A request that loses it
-# never waits (a waiting request would hold a Lambda slot without using quota): it looks once
-# more for the clip, and otherwise answers 503 with Retry-After. The claim outlives the
-# function timeout (29 s), so a live synthesis is never taken over, while a crashed one
-# blocks for at most this long.
-AUDIO_CLAIM_SECONDS = 30
-# A paid Polly call gets up to 22 s to read (wiring.UPSTREAM_READ_TIMEOUT); synthesizing
-# the longest transcript (2,800 characters) takes several seconds. The client retries after
-# this long, when the clip is usually there and, if not, the next try is cheap and counts
-# nothing.
-AUDIO_RETRY_AFTER_SECONDS = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +78,7 @@ class TrainingService:
         self._generator = generator
         self._analyzer = analyzer
         self._audio = audio
+        self._clips = ClipRenderer(audio, clock, new_id)
         self._quota = QuotaGate(repository, quotas, clock)
         self._progression = progression
         self._clock = clock
@@ -175,20 +167,15 @@ class TrainingService:
         )
 
     def pool_audio(self, user_id: str, item_id: str) -> AudioLink:
-        """Audio of a pool item the learner was served. Cached per item, not per learner:
-        one synthesis serves everyone, and the audio quota is charged once per item, to
-        the learner whose request rendered it."""
-        scenario = self._progression.served_pool_scenario(user_id, item_id)
-        return self._audio_link(
-            user_id,
-            pool_audio_owner(ItemUse.PRACTICE),
-            scenario,
-            lambda token, now, until: self._repo.claim_pool_audio(
-                ItemUse.PRACTICE, scenario.id, token, now, until
-            ),
-            lambda token, now: self._repo.release_pool_audio_claim(
-                ItemUse.PRACTICE, scenario.id, token, now
-            ),
+        """Audio of a pool item the learner was served. Cached per item, not per learner,
+        and kept as long as the item: the scheduled filler renders every pooled voice
+        item's clip under the pool's budget, and a learner who is served one before that
+        renders it once, for everyone, against their own `audio` quota."""
+        scenario = self._progression.pool_clip(user_id, item_id)
+        owner = pool_audio_owner(ItemUse.PRACTICE)
+        return AudioLink(
+            url=self._audio.presign(owner, scenario.id),
+            expires_in_seconds=self._audio.url_ttl_seconds,
         )
 
     def _audio_link(
@@ -196,55 +183,22 @@ class TrainingService:
         payer: str,
         owner: str,
         scenario: Scenario,
-        claim: Callable[[str, datetime, datetime], bool],
-        release: Callable[[str, datetime], None],
+        claim: Claim,
+        release: Release,
     ) -> AudioLink:
-        """The clip's URL, synthesizing it first when no copy exists: one request claims
-        the work, the others are told to retry, so it is rendered and counted once."""
-        if not isinstance(scenario.content, VoiceContent):
-            raise NotAVoiceScenarioError
-        if not self._audio.exists(owner, scenario.id):
-            token = self._new_id()
-            now = self._clock()
-            if claim(token, now, now + timedelta(seconds=AUDIO_CLAIM_SECONDS)):
-                self._synthesize_claimed(
-                    payer,
-                    owner,
-                    scenario_id=scenario.id,
-                    text=scenario.content.transcript,
-                    token=token,
-                    release=release,
-                )
-            elif not self._audio.exists(owner, scenario.id):
-                # Another request is synthesizing it right now; nothing was counted.
-                raise ServiceBusyError(AUDIO_RETRY_AFTER_SECONDS)
+        """The clip's URL, synthesizing it first when no copy exists (rendered and counted
+        once, against the payer's audio quota)."""
+        self._clips.ensure(
+            owner,
+            scenario,
+            claim=claim,
+            release=release,
+            charge=lambda: self._consume_quota(payer, QuotaKind.AUDIO),
+        )
         return AudioLink(
             url=self._audio.presign(owner, scenario.id),
             expires_in_seconds=self._audio.url_ttl_seconds,
         )
-
-    def _synthesize_claimed(
-        self,
-        payer: str,
-        owner: str,
-        *,
-        scenario_id: str,
-        text: str,
-        token: str,
-        release: Callable[[str, datetime], None],
-    ) -> None:
-        """Count and synthesize while holding the claim. Counting comes after the claim, so
-        only the winner is charged. If either step fails the claim is released so a retry
-        is not blocked; after a success it stays until it expires and the clip exists."""
-        try:
-            self._consume_quota(payer, QuotaKind.AUDIO)
-            self._audio.synthesize(owner, scenario_id, text)
-        except BaseException:
-            try:
-                release(token, self._clock())
-            except Exception as error:  # noqa: BLE001 - best effort: the claim expires; keep the real error
-                logger.warning("audio claim release failed", extra=error_fields(error))
-            raise
 
     def progress(self, user_id: str) -> Progress:
         return to_progress(self._repo.get_profile(user_id))

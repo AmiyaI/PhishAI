@@ -21,16 +21,17 @@ from phishai.domain.generation import GenerationPlan
 from phishai.domain.models import Scenario, ScenarioType, Verdict
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.pool import (
-    TIER_DIFFICULTIES,
     FillInProgressError,
     OutOfPracticeError,
     PoolAlreadySufficientError,
     PoolExhaustedError,
     pool_item,
+    template_catalog,
 )
 from phishai.domain.progression.skill import preferred_tiers
 from phishai.domain.progression.views import RoundState
 from phishai.domain.quota import QuotaKind, QuotaScope
+from phishai.ports import pool_audio_owner
 from phishai.progression_service import (
     MAX_RESERVE_RETRIES,
     MAX_WRITE_RETRIES,
@@ -40,12 +41,13 @@ from phishai.progression_service import (
     StockOutcome,
     StockResult,
 )
-from tests.unit.progression_fakes import FakeProgressionStore
+from tests.unit.progression_fakes import FakeAudio, FakeProgressionStore
 
 USER = "user-1"
 OTHER = "user-2"
 NOW = datetime(2026, 11, 23, 12, tzinfo=UTC)
 SCENARIOS = {s.id: s for s in load_demo_pool()}
+FILLER_CAP = 6
 
 
 class Clock:
@@ -77,7 +79,8 @@ def _service(store: FakeProgressionStore, clock: Clock) -> ProgressionService:
         rng=Random(7),
         new_id=lambda: "unused",
         sleep=lambda _: None,
-        stock_per_cell=4,
+        audio=FakeAudio(),
+        filler_daily_quota=6,
     )
 
 
@@ -332,7 +335,8 @@ class Quota:
             raise QuotaExceededError(kind, QuotaScope.GLOBAL, 60)
         self.charged.append((user_id, kind))
 
-    def consume_system(self, principal: str, kind: QuotaKind) -> None:
+    def consume_system(self, principal: str, kind: QuotaKind, daily_cap: int) -> None:
+        assert daily_cap == FILLER_CAP
         self.consume(principal, kind)
 
 
@@ -357,7 +361,11 @@ class Generator:
 
 
 def _filling(
-    store: FakeProgressionStore, clock: Clock, quota: Quota, generator: Generator, per_cell: int = 1
+    store: FakeProgressionStore,
+    clock: Clock,
+    quota: Quota,
+    generator: Generator,
+    audio: FakeAudio | None = None,
 ) -> ProgressionService:
     ids = iter(f"9a0c0de0-0000-4000-8000-{n:012d}" for n in range(1, 10_000))
     return ProgressionService(
@@ -368,7 +376,8 @@ def _filling(
         rng=Random(11),
         new_id=lambda: next(ids),
         sleep=lambda _: None,
-        stock_per_cell=per_cell,
+        audio=audio or FakeAudio(),
+        filler_daily_quota=FILLER_CAP,
     )
 
 
@@ -472,21 +481,48 @@ def test_fills_that_keep_losing_the_reservation_are_busy_and_charge_nothing(
 # The scheduled filler
 
 
-def test_the_filler_stocks_every_cell_then_stops_and_charges_its_own_principal(
+def test_the_filler_publishes_every_template_and_voices_every_clip_then_idles(
     store: FakeProgressionStore, clock: Clock
 ) -> None:
-    quota, generator = Quota(), Generator()
-    service = _filling(store, clock, quota, generator, per_cell=1)
-    cells = len(Verdict) * len(ScenarioType) * len(TIER_DIFFICULTIES)
-    for _ in range(cells):
-        assert service.stock_pool().outcome is StockOutcome.FILLED
-    assert service.stock_pool() == StockResult(StockOutcome.STOCKED)
-    assert generator.calls == cells
-    assert quota.charged == [(POOL_FILLER, QuotaKind.POOL)] * cells
+    """Every template once, each pooled voice item's clip right after it (one paid call a
+    run, all under the filler's own principal), then nothing is paid at all."""
+    quota, generator, audio = Quota(limit=10_000), Generator(), FakeAudio()
+    service = _filling(store, clock, quota, generator, audio)
+    templates = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
+    voice = {t for v in Verdict for t in template_catalog(v, ScenarioType.VOICE)}
+    outcomes = []
+    while (result := service.stock_pool()).outcome is not StockOutcome.STOCKED:
+        outcomes.append(result.outcome)
+        assert len(outcomes) <= len(templates) + len(voice)
+    assert outcomes.count(StockOutcome.FILLED) == len(templates) == generator.calls
+    assert outcomes.count(StockOutcome.VOICED) == len(voice)
+    assert quota.charged == [(POOL_FILLER, QuotaKind.POOL)] * len(outcomes)
     items = [e.item for e in store.pool[ItemUse.PRACTICE]]
-    assert {(i.answer, i.channel, i.tier) for i in items} == {
-        (v, c, t) for v in Verdict for c in ScenarioType for t in TIER_DIFFICULTIES
+    assert {i.template_id for i in items} == templates
+    owner = pool_audio_owner(ItemUse.PRACTICE)
+    assert {i.id for i in items if i.channel is ScenarioType.VOICE} == {
+        key.removeprefix(f"{owner}/") for key in audio.objects
     }
+    assert service.stock_pool() == StockResult(StockOutcome.STOCKED)  # idles, pays nothing
+    assert len(quota.charged) == len(outcomes)
+
+
+def test_the_filler_voices_a_learners_voice_item_under_its_own_budget(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """A voice item a learner's fill published has no clip yet; the next filler run
+    renders it, counted to the filler, never to the learner's audio quota."""
+    quota, generator, audio = Quota(), Generator(), FakeAudio()
+    service = _filling(store, clock, quota, generator, audio)
+    for scenario in (s for s in SCENARIOS.values() if s.type is ScenarioType.VOICE):
+        store.add(
+            ItemUse.PRACTICE, scenario, pool_item(scenario, f"tpl-{scenario.id}", ItemUse.PRACTICE)
+        )
+    result = service.stock_pool()
+    assert result.outcome is StockOutcome.VOICED
+    assert quota.charged == [(POOL_FILLER, QuotaKind.POOL)]
+    assert generator.calls == 0
+    assert len(audio.objects) == 1
 
 
 def test_the_filler_stops_at_the_pool_quota_without_calling_the_model(
@@ -508,9 +544,10 @@ def test_a_parked_item_is_adopted_by_the_next_filler_run(
     store.busy_publishes = 1
     assert service.stock_pool().outcome is StockOutcome.FILLED
     assert store.pool[ItemUse.PRACTICE] == []
+    parked = store.parked[ItemUse.PRACTICE][0].item
     result = service.stock_pool()
     assert result.adopted == 1
-    assert len(store.pool[ItemUse.PRACTICE]) == 2
+    assert parked in [e.item for e in store.pool[ItemUse.PRACTICE]]
 
 
 def test_a_parked_item_keeps_its_template_and_counts_toward_readiness(

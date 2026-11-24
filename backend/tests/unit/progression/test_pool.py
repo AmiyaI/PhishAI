@@ -274,14 +274,17 @@ def test_lapsed_reservations_stop_counting() -> None:
     assert live_reservations([live, lapsed], T0) == [live]
 
 
-def test_the_stock_filler_fills_every_cell_to_its_target_then_stops() -> None:
+def test_the_stock_filler_publishes_every_template_once_then_idles() -> None:
+    """The target is the catalog: every template that can be generated gets one item, the
+    emptiest cell first, and then nothing more is generated. A template added to the
+    library is picked up automatically, because it has no item yet."""
     pool: list[PoolItem] = []
     reserved: list[Reservation] = []
     rng = Random(9)
-    cells = len(Verdict) * len(ScenarioType) * len(POOL_TIERS)
-    for step in range(cells * 2):
-        target = stock_target(pool, reserved, per_cell=2, rng=rng)
-        assert target is not None
+    catalog = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
+    for step in range(len(catalog)):
+        target = stock_target(pool, reserved, rng=rng)
+        assert target is not None, step
         plan = plan_fill(
             target,
             weak_categories=(),
@@ -300,10 +303,11 @@ def test_the_stock_filler_fills_every_cell_to_its_target_then_stops() -> None:
                 template=plan_template(plan),
             )
         )
-    assert stock_target(pool, reserved, per_cell=2, rng=rng) is None
-    counts = {(i.answer, i.channel, i.tier) for i in pool}
-    assert len(counts) == cells
-    assert len({i.template_id for i in pool}) == len(pool)
+    assert stock_target(pool, reserved, rng=rng) is None
+    assert {i.template_id for i in pool} == catalog
+    assert len(pool) == len(catalog)
+    # A new entry (here: one of them unpublished again) is filled next.
+    assert stock_target(pool[1:], reserved, rng=rng) is not None
 
 
 def test_the_stock_filler_counts_fills_in_progress_and_skips_used_up_channels() -> None:
@@ -311,7 +315,7 @@ def test_the_stock_filler_counts_fills_in_progress_and_skips_used_up_channels() 
     used = _catalog_items(LEGITIMATE, ScenarioType.WEB, "lw")
     rng = Random(4)
     for _ in range(100):
-        target = stock_target(used, reserved, per_cell=1, rng=rng)
+        target = stock_target(used, reserved, rng=rng)
         assert target is not None
         assert (target.verdict, target.channel) not in {
             (PHISHING, EMAIL),
@@ -506,7 +510,7 @@ def test_the_filler_never_opens_a_cell_with_nothing_left_in_it() -> None:
     rng = Random(2)
     seen = set()
     for _ in range(300):
-        target = stock_target(pool, (), per_cell=100, rng=rng)
+        target = stock_target(pool, (), rng=rng)
         assert target is not None
         seen.add((target.verdict, target.channel, target.tier))
     assert (LEGITIMATE, ScenarioType.VOICE, 1) not in seen

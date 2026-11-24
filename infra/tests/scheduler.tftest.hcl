@@ -152,8 +152,9 @@ variables {
   release_commit          = "0123456789abcdef0123456789abcdef01234567"
 }
 
-# Off by default: the owner enables the filler after the first deploy and the
-# one-time seed.
+# Off unless the owner enables it per environment, and enabling requires the
+# documented preconditions (infra/README.md, Practice pool): the seed has run
+# there and the filler has a cap.
 run "filler_is_disabled_by_default" {
   command = apply
 
@@ -163,27 +164,57 @@ run "filler_is_disabled_by_default" {
   }
 
   assert {
-    condition     = aws_cloudwatch_event_rule.pool_filler.name == "phishai-prod-pool-filler" && aws_cloudwatch_event_rule.pool_filler.schedule_expression == "rate(2 hours)"
-    error_message = "The rule must carry the environment's name and run every 2 hours by default."
+    condition     = aws_cloudwatch_event_rule.pool_filler.name == "phishai-prod-pool-filler" && aws_cloudwatch_event_rule.pool_filler.schedule_expression == "rate(4 hours)"
+    error_message = "The rule must carry the environment's name and run every 4 hours by default (6 runs a day, the filler's default cap)."
+  }
+
+  assert {
+    condition     = aws_lambda_function.api.environment[0].variables.POOL_FILLER_DAILY_QUOTA == "0"
+    error_message = "While the filler is disabled the function's filler cap must be 0, so even a direct invocation pays nothing."
   }
 }
 
-run "environment_tfvars_keep_the_filler_disabled" {
+run "each_environment_decides_the_filler_explicitly" {
   command = plan
 
   assert {
-    condition = !var.pool_filler_enabled && alltrue([
-      for env in ["dev", "prod"] :
-      one(regex("(?m)^pool_filler_enabled\\s*=\\s*(\\S+)\\s*$", file("environments/${env}.tfvars"))) == "false"
-    ])
-    error_message = "environments/dev.tfvars and environments/prod.tfvars must both set pool_filler_enabled = false; the owner enables it after the seed."
+    condition = var.environment == "prod" && alltrue(flatten([
+      for env in ["dev", "prod"] : [
+        for key in ["practice_pool_seeded", "pool_filler_enabled"] :
+        contains(["true", "false"], one(regex("(?m)^${key}\\s*=\\s*(\\S+)\\s*$", file("environments/${env}.tfvars"))))
+      ]
+    ]))
+    error_message = "environments/dev.tfvars and environments/prod.tfvars must each state practice_pool_seeded and pool_filler_enabled, so enabling the filler is a reviewed change to that environment's file."
   }
+}
+
+run "the_filler_cannot_be_enabled_before_the_seed" {
+  command = plan
+
+  variables {
+    pool_filler_enabled = true
+  }
+
+  expect_failures = [var.pool_filler_enabled]
+}
+
+run "the_filler_cannot_be_enabled_without_a_cap" {
+  command = plan
+
+  variables {
+    pool_filler_enabled     = true
+    practice_pool_seeded    = true
+    pool_filler_daily_quota = 0
+  }
+
+  expect_failures = [var.pool_filler_enabled]
 }
 
 run "filler_is_enabled_when_asked" {
   command = apply
 
   variables {
+    practice_pool_seeded = true
     pool_filler_enabled  = true
     pool_filler_schedule = "cron(0 */3 * * ? *)"
   }
@@ -191,6 +222,11 @@ run "filler_is_enabled_when_asked" {
   assert {
     condition     = aws_cloudwatch_event_rule.pool_filler.state == "ENABLED" && aws_cloudwatch_event_rule.pool_filler.schedule_expression == "cron(0 */3 * * ? *)"
     error_message = "With pool_filler_enabled the rule must be ENABLED on the given schedule."
+  }
+
+  assert {
+    condition     = aws_lambda_function.api.environment[0].variables.POOL_FILLER_DAILY_QUOTA == "6"
+    error_message = "With the filler enabled the function must get its cap."
   }
 }
 

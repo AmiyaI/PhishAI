@@ -36,6 +36,7 @@ class FakeProgressionStore:
         self.before_reserve: list[Callable[[], object]] = []
         self.busy_publishes = 0  # publishes that stay contended (the item is parked)
         self.unsaved_publishes = 0  # publishes that can neither publish nor park
+        self.audio_claims: dict[tuple[ItemUse, str], tuple[str, datetime]] = {}
 
     def get_learner(self, user_id: str) -> ln.LearnerState:
         return self.learners.get(user_id, ln.LearnerState())
@@ -133,6 +134,40 @@ class FakeProgressionStore:
         outcomes = [self._publish(use, entry, None) for entry in parked]
         return sum(o is PoolAddOutcome.ADDED for o in outcomes)
 
+    def claim_pool_audio(
+        self, use: ItemUse, item_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        held = self.audio_claims.get((use, item_id))
+        if held is not None and held[1] > now:
+            return False
+        self.audio_claims[(use, item_id)] = (token, expires_at)
+        return True
+
+    def release_pool_audio_claim(
+        self, use: ItemUse, item_id: str, token: str, now: datetime
+    ) -> None:
+        held = self.audio_claims.get((use, item_id))
+        if held is not None and held[0] == token:
+            del self.audio_claims[(use, item_id)]
+
     def add(self, use: ItemUse, scenario: Scenario, item: PoolItem) -> None:
         """Test setup: publish an item directly."""
         self._publish(use, PoolEntry(scenario=scenario, item=item), None)
+
+
+class FakeAudio:
+    """An AudioStore in memory: rendered clips by owner and scenario."""
+
+    url_ttl_seconds = 300
+
+    def __init__(self) -> None:
+        self.objects: dict[str, str] = {}
+
+    def exists(self, owner: str, scenario_id: str) -> bool:
+        return f"{owner}/{scenario_id}" in self.objects
+
+    def synthesize(self, owner: str, scenario_id: str, text: str) -> None:
+        self.objects[f"{owner}/{scenario_id}"] = text
+
+    def presign(self, owner: str, scenario_id: str) -> str:
+        return f"https://bucket.example/{owner}/{scenario_id}?sig=1"

@@ -1,10 +1,10 @@
-"""The one-time pool seed script: refuses paid calls without consent and a cap, and stops
-at its cap or when the pool is stocked. No AWS is reached."""
+"""The pool seed script: refuses a target that does not match its environment, refuses
+paid calls without consent and a cap, and stops at its cap or when every template is
+published and voiced. No AWS is reached."""
 
 import importlib.util
 import json
 import math
-from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from random import Random
@@ -16,13 +16,13 @@ import pytest
 from phishai.domain.generation import (
     GENERATION_MAX_TOKENS,
     GENERATION_SYSTEM_PROMPT,
+    TYPE_INDICATORS,
     GenerationRejectedError,
     build_generation_prompt,
     correction_prompt,
     generation_schema,
 )
 from phishai.domain.models import ScenarioType, Verdict
-from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.pool import (
     TIERS,
     FillTarget,
@@ -31,8 +31,7 @@ from phishai.domain.progression.pool import (
     template_catalog,
 )
 from phishai.progression_service import ProgressionService
-from tests.unit.progression.factories import item
-from tests.unit.progression_fakes import FakeProgressionStore
+from tests.unit.progression_fakes import FakeAudio, FakeProgressionStore
 from tests.unit.test_progression_service import Generator
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "seed_practice_pool.py"
@@ -48,8 +47,13 @@ def script() -> ModuleType:
     return module
 
 
+ACCOUNT = "111122223333"
+OTHER_ACCOUNT = "999988887777"
+REGION = "us-east-1"
+
+
 def _service(
-    store: FakeProgressionStore, per_cell: int, generator: Generator
+    store: FakeProgressionStore, generator: Generator, audio: FakeAudio
 ) -> ProgressionService:
     ids = iter(f"5eed0000-0000-4000-8000-{n:012d}" for n in range(1, 10_000))
     return ProgressionService(
@@ -60,37 +64,162 @@ def _service(
         rng=Random(3),
         new_id=lambda: next(ids),
         sleep=lambda _: None,
-        stock_per_cell=per_cell,
+        audio=audio,
+        filler_daily_quota=0,
     )
+
+
+VOICE_TEMPLATES = sum(len(template_catalog(v, ScenarioType.VOICE)) for v in Verdict)
+TEMPLATES = sum(len(template_catalog(v, c)) for v in Verdict for c in ScenarioType)
 
 
 def test_the_seed_stops_at_its_cap(script: Any) -> None:
     generator = Generator()
-    outcomes = script.seed(_service(FakeProgressionStore(), 4, generator), 5)
-    assert generator.calls == 5
-    assert outcomes == Counter({"filled": 5, "cap": 1, "adopted": 0})
+    outcomes = script.seed(_service(FakeProgressionStore(), generator, FakeAudio()), 5)
+    assert outcomes["cap"] == 1
+    assert outcomes["filled"] + outcomes["voiced"] == 5
 
 
-def test_the_seed_stops_when_every_cell_is_stocked(script: Any) -> None:
-    store, generator = FakeProgressionStore(), Generator()
-    outcomes = script.seed(_service(store, 1, generator), 100)
-    cells = len(Verdict) * len(ScenarioType) * len(TIERS)
-    assert generator.calls == cells
+def test_the_seed_publishes_every_template_and_voices_every_clip(script: Any) -> None:
+    store, generator, audio = FakeProgressionStore(), Generator(), FakeAudio()
+    service = _service(store, generator, audio)
+    left = script.work_left(service, store)
+    assert left == script.Left(fills=TEMPLATES, clips=VOICE_TEMPLATES)
+    outcomes = script.seed(service, 10_000)
     assert outcomes["stocked"] == 1
-    assert script.fills_left(store.get_pool(ItemUse.PRACTICE).items, 1) == 0
+    assert outcomes["filled"] == generator.calls == TEMPLATES
+    assert outcomes["voiced"] == len(audio.objects) == VOICE_TEMPLATES
+    assert script.work_left(service, store) == script.Left(fills=0, clips=0)
 
 
-def test_fills_left_counts_every_cell_below_target(script: Any) -> None:
-    cells = len(Verdict) * len(ScenarioType) * len(TIERS)
-    assert script.fills_left([], 2) == 2 * cells
-    assert script.fills_left([item("a", answer=Verdict.PHISHING, tier=1)], 2) == 2 * cells - 1
-
-
-def test_the_ceiling_is_printed_in_dollars_and_converse_calls(script: Any) -> None:
-    assert script.ceiling(72) == (
-        "Cost ceiling: 72 fills x at most 0.025 USD = 1.80 USD at list prices "
-        "(at most 144 Converse calls)."
+def test_the_ceiling_counts_fills_and_clips(script: Any) -> None:
+    clip = script.usd_per_clip("generative")
+    assert clip == pytest.approx(0.084)
+    left = script.Left(fills=158, clips=49)
+    assert script.ceiling(left, 207, clip) == (
+        "Cost ceiling: 158 fills x at most 0.025 USD (at most 316 Converse calls)"
+        " + 49 voice clips x at most 0.084 USD = 8.07 USD at list prices."
     )
+    # A smaller cap is charged as if its calls were the dearer clips first.
+    assert "10 voice clips" in script.ceiling(left, 10, clip)
+    assert "0 fills" in script.ceiling(left, 10, clip)
+
+
+class _Sts:
+    def __init__(self, account: str = ACCOUNT) -> None:
+        self.account = account
+
+    def get_caller_identity(self) -> dict[str, str]:
+        return {"Account": self.account}
+
+
+class _Functions:
+    def __init__(self, **changes: str) -> None:
+        self.changes = changes
+
+    def get_function_configuration(self, *, FunctionName: str) -> dict[str, Any]:  # noqa: N803
+        environment = FunctionName.removeprefix("phishai-").removesuffix("-api")
+        variables = {
+            "TABLE_NAME": f"phishai-{environment}",
+            "AUDIO_BUCKET": f"phishai-{environment}-audio-{ACCOUNT}",
+            "MODEL_ID": "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "GUARDRAIL_ID": "gr0example",
+            "GUARDRAIL_VERSION": "1",
+            "POLLY_VOICE_ID": "Ruth",
+            "POLLY_ENGINE": "generative",
+        }
+        arn = f"arn:aws:lambda:{REGION}:{ACCOUNT}:function:{FunctionName}"
+        variables |= {k: v for k, v in self.changes.items() if k != "FunctionArn"}
+        return {
+            "FunctionArn": self.changes.get("FunctionArn", arn),
+            "Environment": {"Variables": variables},
+        }
+
+
+def _resolve(script: Any, environment: str = "dev", **kwargs: Any) -> Any:
+    return script.resolve_target(
+        environment,
+        kwargs.pop("account", ACCOUNT),
+        confirm_production=kwargs.pop("confirm_production", False),
+        sts=kwargs.pop("sts", _Sts()),
+        functions=kwargs.pop("functions", _Functions()),
+        region=REGION,
+    )
+
+
+def test_a_matching_environment_reads_its_model_and_voice_from_the_function(script: Any) -> None:
+    target = _resolve(script)
+    assert target.names == script.Names(
+        table="phishai-dev", function="phishai-dev-api", audio_bucket=f"phishai-dev-audio-{ACCOUNT}"
+    )
+    assert (target.model_id, target.guardrail_id, target.engine) == (
+        "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+        "gr0example",
+        "generative",
+    )
+    assert _resolve(script, "prod", confirm_production=True).names.table == "phishai-prod"
+
+
+@pytest.mark.parametrize(
+    ("environment", "kwargs", "message"),
+    [
+        ("prod", {}, "--confirm-production"),
+        ("dev", {"account": "1234"}, "12 digit"),
+        ("dev", {"sts": _Sts(OTHER_ACCOUNT)}, "another account"),
+        (
+            "dev",
+            {
+                "functions": _Functions(
+                    FunctionArn="arn:aws:lambda:us-east-1:999988887777:function:x"
+                )
+            },
+            "not in us-east-1 in that account",
+        ),
+        ("dev", {"functions": _Functions(TABLE_NAME="phishai-prod")}, "table is not phishai-dev"),
+        (
+            "dev",
+            {"functions": _Functions(AUDIO_BUCKET=f"phishai-prod-audio-{ACCOUNT}")},
+            "audio bucket",
+        ),
+        ("dev", {"functions": _Functions(POLLY_ENGINE="robot")}, "POLLY_ENGINE"),
+    ],
+)
+def test_a_mismatched_target_is_refused(
+    script: Any, environment: str, kwargs: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(script.TargetMismatchError, match=message):
+        _resolve(script, environment, **kwargs)
+
+
+def test_a_refused_target_reads_writes_and_pays_nothing(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Production by accident: the run stops at the target check, before the pool is read
+    or anything is built that could write or pay."""
+    monkeypatch.setattr(script, "verify", lambda args, region: _resolve(script, args.environment))
+    monkeypatch.setattr(script, "build_service", lambda _: pytest.fail("built"))
+    args = ["--environment", "prod", "--account", ACCOUNT, "--max-calls", "1", "--confirm-cost"]
+    assert script.main(args) == 2
+    assert "--confirm-production" in capsys.readouterr().err
+    with pytest.raises(SystemExit):  # not an environment of infra/environments.json
+        script.main(["--environment", "staging", "--account", ACCOUNT, "--dry-run"])
+
+
+def test_the_expected_names_are_the_stacks(script: Any) -> None:
+    """The script derives names as infra/modules/names does; fail if that module changes."""
+    names = (script.INFRA / "modules" / "names" / "main.tf").read_text()
+    for line in (
+        'name = "${var.project}-${var.environment}"',
+        "table                        = local.name",
+        'audio_bucket                 = "${local.name}-audio-${var.account_id}"',
+        'function                     = "${local.name}-api"',
+    ):
+        assert line in names, line
+    variables = (script.INFRA / "variables.tf").read_text()
+    assert f'default     = "{script.PROJECT}"' in variables.split('variable "project"')[1][:200]
+    region, defined = script.environments()
+    assert region == REGION
+    assert set(defined) == {"dev", "prod"}
 
 
 @pytest.mark.parametrize(
@@ -108,33 +237,38 @@ def test_paid_runs_need_consent_and_a_cap(
     message: str,
 ) -> None:
     store = FakeProgressionStore()
-    monkeypatch.setattr(script, "build_service", lambda _: (_service(store, 2, Generator()), store))
-    args = ["--table", "t", "--model-id", "m", "--guardrail-id", "g", "--guardrail-version", "1"]
-    assert script.main([*args, "--per-cell", "2", *extra]) == 2
+    service = _service(store, Generator(), FakeAudio())
+    monkeypatch.setattr(script, "verify", lambda args, region: _resolve(script, args.environment))
+    monkeypatch.setattr(script, "build_service", lambda _: (service, store))
+    args = ["--environment", "dev", "--account", ACCOUNT, "--all-templates"]
+    assert script.main([*args, *extra]) == 2
     assert message in capsys.readouterr().err
-    assert script.main([*args, "--per-cell", "0", "--dry-run"]) == 2
-    assert script.main([*args, "--per-cell", "2", "--dry-run"]) == 0
-    assert "Cost ceiling" in capsys.readouterr().out
+    assert script.main([*args, "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert f"Left: {TEMPLATES} templates to publish, {VOICE_TEMPLATES} voice clips." in out
+    assert "Cost ceiling" in out
 
 
-def test_the_worst_case_per_fill_covers_the_longest_prompt_the_library_makes(
-    script: Any,
-) -> None:
-    """Recomputes the printed ceiling from the code: the longest first request any cell's
-    template can produce (system prompt, output schema, prompt), a corrective second call
-    that adds the whole first reply and a reason that quotes at most all of it, two replies
-    of GENERATION_MAX_TOKENS, and the guardrail's text units for every request and reply."""
+def test_the_fill_estimate_covers_the_longest_sampled_request(script: Any) -> None:
+    """What this checks, and no more: under the script's own token ratios (an estimate of
+    characters per token, not a measurement) and list prices, the per fill figure covers
+    the longest first request among those sampled here (every template of every cell,
+    two draws each, with and without the channel's weakest categories as targets), a
+    corrective second call that adds the whole first reply and a reason that quotes at most
+    all of it, two replies of GENERATION_MAX_TOKENS, and the guardrail's text units for
+    every request and reply. It does not prove a bound on any bill."""
     longest = 0
     for verdict in Verdict:
         for channel in ScenarioType:
             catalog = template_catalog(verdict, channel)
             fixed = len(GENERATION_SYSTEM_PROMPT) + len(json.dumps(generation_schema(channel)))
+            weak = TYPE_INDICATORS[channel] if verdict is Verdict.PHISHING else ()
             for tier in TIERS:
                 for n, template in enumerate(sorted(cell_templates(verdict, channel, tier))):
-                    for seed in (n, n + 1000):
+                    for seed, targets in ((n, ()), (n + 1000, weak)):
                         plan = plan_fill(
                             FillTarget(verdict=verdict, channel=channel, tier=tier),
-                            weak_categories=(),
+                            weak_categories=tuple(targets),
                             unavailable=set(catalog) - {template},
                             seen_templates=set(),
                             rng=Random(seed),
@@ -154,6 +288,6 @@ def test_the_worst_case_per_fill_covers_the_longest_prompt_the_library_makes(
         for chars in (longest, reply_chars, longest + wrapper + 2 * reply_chars, reply_chars)
     )
     guardrail = units * script.GUARDRAIL_USD_PER_1000_TEXT_UNITS / 1000
-    assert longest < 8000  # the documented "about 6,900 characters" has room, not slack
-    assert model + guardrail <= script.WORST_CASE_USD_PER_FILL
-    assert model + guardrail > 0.8 * script.WORST_CASE_USD_PER_FILL  # not a stale overshoot
+    assert longest < 8000  # the documented "about 6,800 characters" has room, not slack
+    assert model + guardrail <= script.MAX_USD_PER_FILL_ESTIMATE
+    assert model + guardrail > 0.8 * script.MAX_USD_PER_FILL_ESTIMATE  # not a stale overshoot

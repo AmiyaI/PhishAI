@@ -4,6 +4,7 @@ from random import Random
 
 import pytest
 
+from phishai.clips import AUDIO_CLAIM_SECONDS, AUDIO_RETRY_AFTER_SECONDS
 from phishai.domain.analysis import (
     CHECKS_FAILED_ACTIONS,
     CHECKS_FAILED_NOTE,
@@ -39,13 +40,11 @@ from phishai.ports import (
 from phishai.progression_service import ProgressionService
 from phishai.quota_gate import QuotaGate
 from phishai.service import (
-    AUDIO_CLAIM_SECONDS,
-    AUDIO_RETRY_AFTER_SECONDS,
     MAX_SAVE_RETRIES,
     SAVE_CONFLICT_BACKOFF_SECONDS,
     TrainingService,
 )
-from tests.unit.progression_fakes import FakeProgressionStore
+from tests.unit.progression_fakes import FakeAudio, FakeProgressionStore
 
 POOL = {s.id: s for s in load_demo_pool()}
 NOW = datetime(2026, 11, 23, 23, 0, tzinfo=UTC)
@@ -169,22 +168,6 @@ class FakeAnalyzer:
         )
 
 
-class FakeAudio:
-    url_ttl_seconds = 300
-
-    def __init__(self) -> None:
-        self.objects: dict[str, str] = {}
-
-    def exists(self, user_id: str, scenario_id: str) -> bool:
-        return f"{user_id}/{scenario_id}" in self.objects
-
-    def synthesize(self, user_id: str, scenario_id: str, text: str) -> None:
-        self.objects[f"{user_id}/{scenario_id}"] = text
-
-    def presign(self, user_id: str, scenario_id: str) -> str:
-        return f"https://bucket.example/{user_id}/{scenario_id}?sig=1"
-
-
 class AlwaysPhishing(Random):
     def random(self) -> float:
         return 0.0  # below PHISHING_SHARE, so every plan asks for a phishing scenario
@@ -223,7 +206,8 @@ class Harness:
             rng=AlwaysPhishing(),
             new_id=lambda: next(self.ids),
             sleep=self._sleep,
-            stock_per_cell=4,
+            audio=self.audio,
+            filler_daily_quota=6,
         )
         self.service = TrainingService(
             demo=DemoPool(POOL.values()),
@@ -465,12 +449,12 @@ def test_a_request_during_synthesis_does_not_synthesize_or_get_charged_twice() -
     inner: list[BaseException] = []
     synthesize = h.audio.synthesize
 
-    def synthesize_with_a_concurrent_request(user_id: str, scenario_id: str, text: str) -> None:
+    def synthesize_with_a_concurrent_request(owner: str, scenario_id: str, text: str) -> None:
         try:
             h.service.audio(USER, scenario.id)  # arrives while the winner is in Polly
         except ServiceBusyError as error:
             inner.append(error)
-        synthesize(user_id, scenario_id, text)
+        synthesize(owner, scenario_id, text)
 
     h.audio.synthesize = synthesize_with_a_concurrent_request  # type: ignore[method-assign]
     h.service.audio(USER, scenario.id)
@@ -486,11 +470,11 @@ def test_audio_loser_returns_the_url_if_the_clip_landed_after_it_lost_the_claim(
     exists = h.audio.exists
     checks = []
 
-    def landed_meanwhile(user_id: str, scenario_id: str) -> bool:
+    def landed_meanwhile(owner: str, scenario_id: str) -> bool:
         checks.append(1)
         if len(checks) == 2:  # the recheck after losing the claim
-            h.audio.objects[f"{user_id}/{scenario_id}"] = "x"
-        return exists(user_id, scenario_id)
+            h.audio.objects[f"{owner}/{scenario_id}"] = "x"
+        return exists(owner, scenario_id)
 
     h.audio.exists = landed_meanwhile  # type: ignore[method-assign]
     link = h.service.audio(USER, scenario.id)

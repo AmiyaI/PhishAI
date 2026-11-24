@@ -149,8 +149,9 @@ variable "polly_engine" {
 
 # Daily quotas are counted per kind (docs/architecture.md, Cost controls):
 # "model" counts generateScenario and analyzeMessage, "audio" counts speech
-# synthesis that actually runs (a cached clip is free), "pool" counts Bedrock
-# generation of shared practice pool items. Each kind has a per
+# synthesis that actually runs (a cached clip is free), "pool" counts paid calls
+# for the shared practice pool (a learner's fill, and the filler's fills and
+# pooled voice clips under its own cap). Each kind has a per
 # learner and a global counter; the global one is the spend ceiling, because
 # new accounts do not raise it.
 variable "user_daily_quota" {
@@ -198,18 +199,18 @@ variable "global_daily_audio_quota" {
 }
 
 variable "user_daily_pool_quota" {
-  description = "Practice pool items one learner may cause to be generated per UTC day (pool kind quota)."
+  description = "Practice pool items one learner may cause to be generated per UTC day (pool kind quota). At least 6, the items a round needs to start (3 of each class), so one learner can always reach a first round in a day."
   type        = number
   default     = 6
 
   validation {
-    condition     = var.user_daily_pool_quota >= 1 && floor(var.user_daily_pool_quota) == var.user_daily_pool_quota
-    error_message = "user_daily_pool_quota must be a whole number of at least 1."
+    condition     = var.user_daily_pool_quota >= 6 && floor(var.user_daily_pool_quota) == var.user_daily_pool_quota
+    error_message = "user_daily_pool_quota must be a whole number of at least 6 (the items a round needs to start)."
   }
 }
 
 variable "global_daily_pool_quota" {
-  description = "Practice pool items generated across all learners and the scheduled filler per UTC day. The ceiling on Bedrock spend for the shared pool."
+  description = "Paid calls for the shared practice pool per UTC day, across all learners and the scheduled filler: the ceiling on its Bedrock and Polly spend. Must hold pool_filler_daily_quota plus user_daily_pool_quota, so the filler can never take the room a learner's fills need."
   type        = number
   default     = 12
 
@@ -219,28 +220,40 @@ variable "global_daily_pool_quota" {
   }
 }
 
-variable "pool_stock_per_cell" {
-  description = "Items the practice pool holds per cell (class, channel, tier). The scheduled filler stops generating once every cell holds this many."
+variable "pool_filler_daily_quota" {
+  description = "The scheduled pool filler's own cap per UTC day: its generations and pooled voice clips together, one per run, counted within global_daily_pool_quota. It must leave room for one learner's whole daily allowance: pool_filler_daily_quota + user_daily_pool_quota <= global_daily_pool_quota. The function gets 0 while the filler is disabled."
   type        = number
-  default     = 4
+  default     = 6
 
   validation {
-    condition     = floor(var.pool_stock_per_cell) == var.pool_stock_per_cell && var.pool_stock_per_cell >= 1 && var.pool_stock_per_cell <= 100
-    error_message = "pool_stock_per_cell must be a whole number from 1 to 100."
+    condition     = floor(var.pool_filler_daily_quota) == var.pool_filler_daily_quota && var.pool_filler_daily_quota >= 0 && var.pool_filler_daily_quota + var.user_daily_pool_quota <= var.global_daily_pool_quota
+    error_message = "pool_filler_daily_quota must be a whole number from 0, and pool_filler_daily_quota + user_daily_pool_quota must not exceed global_daily_pool_quota (the filler must never starve a learner's fill)."
   }
 }
 
-variable "pool_filler_enabled" {
-  description = "Whether the scheduled practice pool filler runs. Off by default in every environment: the rule exists but is DISABLED until the owner enables it after the first deploy and the one-time seed (backend/scripts/seed_practice_pool.py). Each run generates at most one item, bounded by global_daily_pool_quota."
+variable "practice_pool_seeded" {
+  description = "Set to true in an environment's tfvars once the owner has run the full seed there (backend/scripts/seed_practice_pool.py, infra/README.md, Practice pool). The filler publishes templates added later; it is not how an empty pool is stocked, so it can be enabled only after the seed."
   type        = bool
   default     = false
   nullable    = false
 }
 
+variable "pool_filler_enabled" {
+  description = "Whether the scheduled practice pool filler runs. Off unless the owner enables it per environment, and enabling requires the documented preconditions: the environment is seeded (practice_pool_seeded) and the filler has a cap of at least 1 (pool_filler_daily_quota). The rule always exists, DISABLED while this is false."
+  type        = bool
+  default     = false
+  nullable    = false
+
+  validation {
+    condition     = !var.pool_filler_enabled || (var.practice_pool_seeded && var.pool_filler_daily_quota >= 1)
+    error_message = "pool_filler_enabled needs practice_pool_seeded = true (run the full seed first) and pool_filler_daily_quota of at least 1."
+  }
+}
+
 variable "pool_filler_schedule" {
-  description = "EventBridge schedule expression of the practice pool filler, rate(...) or cron(...)."
+  description = "EventBridge schedule expression of the practice pool filler, rate(...) or cron(...). Each run makes at most one paid call (the function's 29 second timeout fits one), so runs a day should be about pool_filler_daily_quota: the default of every 4 hours is 6 a day. Runs past the cap, or with nothing to publish, pay nothing."
   type        = string
-  default     = "rate(2 hours)"
+  default     = "rate(4 hours)"
 
   validation {
     condition     = can(regex("^(rate|cron)\\(.+\\)$", var.pool_filler_schedule))

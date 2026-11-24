@@ -8,6 +8,7 @@ from phishai.domain.quota import (
     QuotaKind,
     QuotaLimits,
     QuotaPolicy,
+    QuotaScope,
     quota_day,
     quota_expiry,
     seconds_until_reset,
@@ -30,11 +31,16 @@ class QuotaGate:
         Persistent contention on the counters raises ServiceBusyError (retry later)."""
         self._consume(user_id, kind, self._quotas.for_kind(kind))
 
-    def consume_system(self, principal: str, kind: QuotaKind) -> None:
-        """Count one paid call made by the system itself (the scheduled pool filler), which
-        only the global limit bounds: its own counter shares the global limit."""
+    def consume_system(self, principal: str, kind: QuotaKind, daily_cap: int) -> None:
+        """Count one paid call made by the system itself (the scheduled pool filler) under
+        its own daily cap, and against the kind's global limit like any learner's call. The
+        cap is set so that cap + a learner's own limit <= the global limit (settings,
+        Terraform), so the system can never use the room a learner's fill needs. A cap of
+        0 refuses every call without counting."""
+        if daily_cap < 1:
+            raise QuotaExceededError(kind, QuotaScope.USER, seconds_until_reset(self._clock()))
         limits = self._quotas.for_kind(kind)
-        self._consume(principal, kind, QuotaLimits(per_user=limits.global_, global_=limits.global_))
+        self._consume(principal, kind, QuotaLimits(per_user=daily_cap, global_=limits.global_))
 
     def _consume(self, user_id: str, kind: QuotaKind, limits: QuotaLimits) -> None:
         now = self._clock()

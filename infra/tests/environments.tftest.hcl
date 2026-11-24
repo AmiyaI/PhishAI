@@ -149,9 +149,10 @@ variables {
   global_daily_quota          = 15
   user_daily_audio_quota      = 2
   global_daily_audio_quota    = 3
-  user_daily_pool_quota       = 3
+  user_daily_pool_quota       = 6
   global_daily_pool_quota     = 6
-  pool_stock_per_cell         = 4
+  pool_filler_daily_quota     = 0
+  practice_pool_seeded        = false
   pool_filler_enabled         = false
   lambda_reserved_concurrency = 50
   api_throttling_burst_limit  = 5
@@ -183,7 +184,8 @@ run "dev_settings_are_the_committed_tfvars" {
         global_daily_audio_quota    = var.global_daily_audio_quota
         user_daily_pool_quota       = var.user_daily_pool_quota
         global_daily_pool_quota     = var.global_daily_pool_quota
-        pool_stock_per_cell         = var.pool_stock_per_cell
+        pool_filler_daily_quota     = var.pool_filler_daily_quota
+        practice_pool_seeded        = var.practice_pool_seeded
         pool_filler_enabled         = var.pool_filler_enabled
         lambda_reserved_concurrency = var.lambda_reserved_concurrency
         api_throttling_burst_limit  = var.api_throttling_burst_limit
@@ -202,6 +204,7 @@ run "dev_settings_are_the_committed_tfvars" {
   assert {
     condition = (
       var.global_daily_quota < 30 && var.global_daily_audio_quota < 5 && var.global_daily_pool_quota < 12 &&
+      var.user_daily_pool_quota >= 6 && var.pool_filler_daily_quota + var.user_daily_pool_quota <= var.global_daily_pool_quota &&
       var.lambda_reserved_concurrency < 100 &&
       var.lambda_reserved_concurrency > 2 * (var.global_daily_quota + var.global_daily_audio_quota + var.global_daily_pool_quota)
     )
@@ -273,9 +276,9 @@ run "dev" {
       GLOBAL_DAILY_QUOTA       = "15"
       USER_DAILY_AUDIO_QUOTA   = "2"
       GLOBAL_DAILY_AUDIO_QUOTA = "3"
-      USER_DAILY_POOL_QUOTA    = "3"
+      USER_DAILY_POOL_QUOTA    = "6"
       GLOBAL_DAILY_POOL_QUOTA  = "6"
-      POOL_STOCK_PER_CELL      = "4"
+      POOL_FILLER_DAILY_QUOTA  = "0"
       LOG_LEVEL                = "INFO"
     }) && aws_lambda_function.api.reserved_concurrent_executions == 50 && aws_lambda_function.api.function_name == "phishai-dev-api"
     error_message = "dev's function must use dev's table, bucket and lower quotas."
@@ -371,7 +374,7 @@ run "prod" {
     global_daily_audio_quota    = 5
     user_daily_pool_quota       = 6
     global_daily_pool_quota     = 12
-    pool_stock_per_cell         = 4
+    pool_filler_daily_quota     = 6
     lambda_reserved_concurrency = 100
     api_throttling_burst_limit  = 10
     api_throttling_rate_limit   = 5

@@ -135,7 +135,8 @@ def build_services(settings: Settings) -> tuple[TrainingService, ProgressionServ
         rng=rng,
         new_id=lambda: str(uuid.uuid4()),
         sleep=time.sleep,
-        stock_per_cell=settings.pool_stock_per_cell,
+        audio=audio,
+        filler_daily_quota=settings.pool_filler_daily_quota,
     )
     training = TrainingService(
         demo=DemoPool(load_demo_pool()),
