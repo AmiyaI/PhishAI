@@ -1,5 +1,5 @@
 {
-  "description": "The deployment environments and what identifies each one. Read by infra/modules/names (so by the stack and by infra/bootstrap) and checked against .github/workflows/deploy.yml by .github/scripts/test_environments.py. Tunable values (quotas, throttles, basic auth) are Terraform variables in infra/environments/<name>.tfvars, not here. See infra/README.md, Environments.",
+  "description": "The deployment environments and what identifies each one. Read by infra/modules/names (so by the stack and by infra/bootstrap) and read by the deploy workflow to pick the environment of a pushed branch (.github/scripts/test_deploy_workflow.py and test_environments.py check the two agree). Tunable values (quotas, throttles, basic auth) are Terraform variables in infra/environments/<name>.tfvars, not here. See infra/README.md, Environments.",
   "environments": {
     "dev": {
       "gitBranch": "dev",
