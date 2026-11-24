@@ -87,7 +87,11 @@ origin, which the API presigns on). Browsers enforce both
 policies, so call audio plays from that bucket only.
 
 There is no inline script: the theme is applied before first paint by
-`public/theme-init.js`. `scripts/hosting.test.ts` fails if `index.html` gains
+`public/theme-init.js`. The build ships it fingerprinted as
+`assets/boot-<hash>.js` with the landing route's preload appended (the
+landing chunk and the hero pictures, on `/` only; `vite.config.ts`,
+`scripts/route-preload.ts`), so the landing page's downloads start with the
+bundle's at no cost of a request of their own. `scripts/hosting.test.ts` fails if `index.html` gains
 an inline script, event handler or style, or if the policy allows
 `'unsafe-inline'` or `'unsafe-eval'` for scripts; `e2e/csp.spec.ts` loads the
 built site under the deployed policy and fails on any violation.

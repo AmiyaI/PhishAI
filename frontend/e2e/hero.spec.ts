@@ -60,6 +60,33 @@ for (const size of HERO_SIZES) {
   })
 }
 
+test('the built shell preloads the landing code and hero pictures on the landing route only, with no request of its own', async ({ page, request }) => {
+  // The shell's first script is the fingerprinted theme bootstrap with the route preload appended, ahead of the app.
+  const html = await (await request.get('/')).text()
+  const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((match) => match[1])
+  expect(scripts[0]).toMatch(/^\/assets\/boot-[\da-f]{8}\.js$/)
+  expect(html).not.toContain('/theme-init.js')
+  expect(html.indexOf(scripts[0] ?? '')).toBeLessThan(html.indexOf('rel="stylesheet"'))
+
+  await page.goto('/')
+  const preloads = () =>
+    page.locator('link[rel="preload"][as="image"], link[rel="modulepreload"]').evaluateAll((links) =>
+      links.map((link) => `${link.getAttribute('rel') ?? ''} ${link.getAttribute('href') ?? link.getAttribute('imagesrcset') ?? ''}`),
+    )
+  const onLanding = await preloads()
+  expect(onLanding.some((link) => link.startsWith('modulepreload /assets/LandingPage-'))).toBe(true)
+  expect(onLanding.filter((link) => link.startsWith('preload ') && link.includes('hero-fish-'))).toHaveLength(1)
+  expect(onLanding.filter((link) => link.startsWith('preload ') && link.includes('hero-conduits-'))).toHaveLength(2)
+
+  // Another route downloads neither the landing code nor its pictures.
+  const fetched: string[] = []
+  page.on('request', (request) => fetched.push(request.url()))
+  await page.goto('/privacy')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  expect((await preloads()).filter((link) => link.includes('LandingPage-') || link.includes('hero-'))).toEqual([])
+  expect(fetched.filter((url) => /LandingPage-|BelowTheFold-|hero-(fish|conduits)-/.test(url))).toEqual([])
+})
+
 test('the hero pictures are fetched at the size they render at', async ({ page }) => {
   await page.goto('/')
   await fishLoaded(page)

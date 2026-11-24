@@ -67,7 +67,7 @@ describe('hero stage', () => {
     expect(slot).toHaveAttribute('data-loaded', 'true')
   })
 
-  it('draws the conduits lazily and hidden from assistive technology, with light travelling every tube', () => {
+  it('draws the conduits eagerly, as they are on the first screen, hidden from assistive technology, with light travelling every tube', () => {
     animations = mockWebAnimations()
     const { stage } = renderHero()
     const layer = stage.querySelector('[data-art="hero-conduits"]')
@@ -76,7 +76,8 @@ describe('hero stage', () => {
     // One centred copy from lg, and a copy per upper corner below it: one file, fetched once.
     expect(images).toHaveLength(3)
     for (const image of images) {
-      expect(image).toHaveAttribute('loading', 'lazy')
+      // On the first screen (the phone's largest paint): never lazy, which would wait for layout.
+      expect(image).not.toHaveAttribute('loading')
       expect(image).toHaveAttribute('alt', '')
       expect(image).toHaveAttribute('src', heroConduitsArt.renditions[0].fallback)
     }

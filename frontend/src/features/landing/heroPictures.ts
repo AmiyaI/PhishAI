@@ -10,11 +10,19 @@ export const HERO_FISH_SIZES = '(min-width: 1024px) clamp(240px, calc((100vh - 4
 /** The conduit layer's width (.hero-conduit-box in index.css). */
 export const HERO_CONDUITS_SIZES = '(min-width: 1280px) 100vw, (min-width: 1024px) 1280px, (min-width: 640px) 140vw, 200vw'
 
-export type HeroPicture = { stem: string; widths: readonly number[]; sizes: string; priority: 'high' | 'auto' }
+/**
+ * Below lg the conduits are drawn twice the stage wide and are the first
+ * screen's largest paint, so there they are fetched at high priority too;
+ * from lg the fish and the headline are, and the conduits wait their turn.
+ */
+export const HERO_NARROW = '(max-width: 1023px)'
+
+/** Each hero picture, and the screens on which it holds the largest paint (fetched at high priority there). */
+export type HeroPicture = { stem: string; widths: readonly number[]; sizes: string; highPriority: 'always' | typeof HERO_NARROW }
 
 export const HERO_PICTURES: readonly HeroPicture[] = [
-  { stem: 'hero-fish', widths: [480, 800, 1200], sizes: HERO_FISH_SIZES, priority: 'high' },
-  { stem: 'hero-conduits', widths: [836, 1672], sizes: HERO_CONDUITS_SIZES, priority: 'auto' },
+  { stem: 'hero-fish', widths: [480, 800, 1200], sizes: HERO_FISH_SIZES, highPriority: 'always' },
+  { stem: 'hero-conduits', widths: [836, 1672], sizes: HERO_CONDUITS_SIZES, highPriority: HERO_NARROW },
 ]
 
 /** The only route that shows the hero, and so the only one that preloads its pictures. */

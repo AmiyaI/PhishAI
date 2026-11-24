@@ -42,7 +42,7 @@ function ConduitBox({ box, motion }: { box: Box; motion: SectionMotion }) {
   return (
     <div className="hero-conduit-box" data-variant={box.variant}>
       <div ref={frame} className="hero-conduit-drift">
-        <Picture art={heroConduitsArt} className="block h-full w-full" />
+        <Picture art={heroConduitsArt} priority="eager" className="block h-full w-full" />
         {box.conduits.flatMap((conduit) =>
           PACKETS.map((index) => <span key={`${conduit}-${String(index)}`} className="hero-packet" data-conduit={conduit} data-index={index} />),
         )}

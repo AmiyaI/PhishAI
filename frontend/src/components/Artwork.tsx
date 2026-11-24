@@ -1,7 +1,5 @@
 import { Reveal } from './Reveal.tsx'
 
-export type ArtFormat = 'avif' | 'webp'
-
 /**
  * One width of a picture: AVIF and WebP, and the universally supported
  * fallback (JPEG, or PNG where the picture has transparency) where one ships
@@ -30,8 +28,12 @@ function srcSet(art: Art, pick: (rendition: Rendition) => string | undefined): s
 type PictureProps = {
   art: Art
   className?: string
-  /** Only the hero's own picture loads eagerly at high priority; everything else is lazy. */
-  priority?: 'high' | 'lazy'
+  /**
+   * The hero's pictures load eagerly (they are on the first screen): `high` for
+   * the one that holds the largest paint, `eager` for the others. Everything
+   * below the first screen is lazy.
+   */
+  priority?: 'high' | 'eager' | 'lazy'
 }
 
 /**
@@ -54,7 +56,7 @@ export function Picture({ art, className = '', priority = 'lazy' }: PictureProps
         height={base.height}
         alt=""
         decoding="async"
-        {...(priority === 'high' ? { fetchPriority: 'high' as const } : { loading: 'lazy' as const })}
+        {...(priority === 'high' ? { fetchPriority: 'high' as const } : priority === 'lazy' ? { loading: 'lazy' as const } : {})}
         className={className}
       />
     </picture>

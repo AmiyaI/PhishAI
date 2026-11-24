@@ -4,7 +4,7 @@ import type { Art, Rendition } from '../../components/Artwork.tsx'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { renderApp } from '../../test/render.tsx'
 import { channelsArt, gridSizes, heroConduitsArt, heroFishArt } from './art.ts'
-import { HERO_PICTURES, HERO_ROUTE } from './heroPictures.ts'
+import { HERO_NARROW, HERO_PICTURES, HERO_ROUTE } from './heroPictures.ts'
 import { benefits } from './content.ts'
 
 type Format = 'avif' | 'webp' | 'jpg' | 'png'
@@ -163,7 +163,9 @@ describe('landing pictures', () => {
       expect(picture?.sizes).toBe(art.sizes)
       expect(picture?.widths).toEqual(art.renditions.map((rendition) => rendition.width))
     }
-    expect(byStem.get('hero-fish')?.priority).toBe('high')
+    expect(byStem.get('hero-fish')?.highPriority).toBe('always')
+    // On phones and tablets the conduits are the largest paint, so they are fetched at high priority there.
+    expect(byStem.get('hero-conduits')?.highPriority).toBe(HERO_NARROW)
     expect(HERO_ROUTE).toBe('/')
     // The shell every route shares preloads no image of its own.
     const html = Object.values(import.meta.glob<string>('../../../index.html', { query: '?raw', import: 'default', eager: true }))[0] ?? ''
@@ -186,7 +188,8 @@ describe('landing pictures', () => {
 
   it('places the channels art beside the benefits as a lazy, decorative picture', async () => {
     renderApp('/', { auth: createFakeAuth() })
-    const section = await screen.findByRole('region', { name: benefits.heading })
+    // Below the demo, in the landing page's second chunk.
+    const section = await screen.findByRole('region', { name: benefits.heading }, { timeout: 5000 })
     const panel = section.querySelector(`[data-art="${channelsArt.id}"]`)
     if (!(panel instanceof HTMLElement)) throw new Error('No channels illustration.')
 

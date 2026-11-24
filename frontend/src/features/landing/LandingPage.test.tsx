@@ -6,10 +6,13 @@ import { SITE_URL } from '../../test/fixtures.ts'
 import { renderApp } from '../../test/render.tsx'
 import { faq, hero, tagline } from './content.ts'
 
+/** The landing page and its sections below the demo are chunks of their own, loaded on demand. */
+const LOADED = { timeout: 5000 }
+
 describe('landing page', () => {
   it('leads with one headline and one primary action', async () => {
     renderApp('/', { auth: createFakeAuth() })
-    const heading = await screen.findByRole('heading', { level: 1 })
+    const heading = await screen.findByRole('heading', { level: 1 }, LOADED)
     expect(heading).toHaveTextContent(hero.headingLines.join(' '))
     const main = screen.getByRole('main')
     const primary = within(main).getAllByRole('link', { name: hero.cta })
@@ -19,7 +22,7 @@ describe('landing page', () => {
 
   it('declares the site root as its canonical URL', async () => {
     renderApp('/', { auth: createFakeAuth() })
-    await screen.findByRole('heading', { level: 1 })
+    await screen.findByRole('heading', { level: 1 }, LOADED)
     expect(document.head.querySelector('link[rel="canonical"]')).toHaveAttribute('href', `${SITE_URL}/`)
   })
 
@@ -33,14 +36,14 @@ describe('landing page', () => {
       'Questions, answered',
       'Ready to test your instincts?',
     ]) {
-      expect(await screen.findByRole('heading', { level: 2, name })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { level: 2, name }, LOADED)).toBeInTheDocument()
     }
   })
 
   it('answers each FAQ in a disclosure', async () => {
     renderApp('/', { auth: createFakeAuth() })
     const first = faq.items[0]
-    const summary = await screen.findByText(first.question)
+    const summary = await screen.findByText(first.question, {}, LOADED)
     const details = summary.closest('details')
     expect(details).not.toHaveAttribute('open')
     await userEvent.click(summary)
@@ -52,7 +55,7 @@ describe('landing page', () => {
     let top = window.innerHeight
     vi.spyOn(HTMLHeadingElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ top, height: 100 }) as DOMRect)
     renderApp('/', { auth: createFakeAuth() })
-    const words = await screen.findAllByText((_, element) => element?.classList.contains('tagline-word') ?? false)
+    const words = await screen.findAllByText((_, element) => element?.classList.contains('tagline-word') ?? false, {}, LOADED)
     expect(words.map((word) => word.textContent).join(' ')).toBe(tagline.join(' '))
     const lit = () => words.filter((word) => word.dataset['active'] === 'true').length
 
@@ -87,7 +90,7 @@ describe('landing page', () => {
   // ruled out here is invented proof and leftover third party media.
   it('makes no invented claims and embeds no third party media', async () => {
     renderApp('/', { auth: createFakeAuth() })
-    await screen.findByRole('heading', { level: 1 })
+    await screen.findByRole('heading', { level: 1 }, LOADED)
     const text = document.body.textContent
     expect(text).not.toMatch(/\d+\s*%|\d+\+|testimonial|upgrade|sagemaker|stable diffusion/i)
     expect(document.querySelector('img[src*="facebook"]')).toBeNull()
