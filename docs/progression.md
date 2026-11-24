@@ -546,7 +546,9 @@ item.
   skill being trained. Entries belong to one answer, so a template never spans
   both classes. `pool.template_id` and `pool.template_catalog` are the only
   places that say what a template is and which exist, so new entries extend
-  practice with no count to update. With the library today that is 158
+  practice with no count to update. An entry's id is therefore permanent:
+  served sets keep template ids forever, and a renamed entry would be a new
+  template that learners who met it could be served again. With the library today that is 158
   templates: 92 phishing (37 email, 28 voice, 27 web) and 66 legitimate (27,
   21, 18); text message entries are data only.
 - **What that means for one learner.** A learner meets each template at most
