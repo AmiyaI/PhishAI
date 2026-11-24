@@ -189,7 +189,8 @@ def test_phishing_pretexts_prefer_the_learners_weak_indicators() -> None:
 
 
 def test_system_prompt_states_the_real_company_and_safety_rules() -> None:
-    for phrase in ("real company", "true domains", "attacker's", "555-01", "training", "plain text"):
+    phrases = ("real company", "true domains", "attacker's", "555-01", "training", "plain text")
+    for phrase in phrases:
         assert phrase in GENERATION_SYSTEM_PROMPT
     assert "invented" not in GENERATION_SYSTEM_PROMPT
     assert "192.0.2.0/24" in GENERATION_SYSTEM_PROMPT
