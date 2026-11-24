@@ -1,10 +1,10 @@
-// The landing page illustrations. Each one is drawn as thin white line work
-// with a violet accent on pure black, and ships at the width it renders at
-// (1x) and a sharper width for high density screens (2x, or the full
-// resolution of the drawing when that is less), as AVIF and WebP with a JPEG
-// fallback. The files are imported so Vite fingerprints them and serves them
-// from the site's own origin, as the Content-Security-Policy (img-src 'self')
-// requires.
+// The landing page pictures. Each ships at the width it renders at (1x) and
+// sharper widths for high density screens, as AVIF and WebP, with a JPEG (or,
+// for pictures with transparency, PNG) fallback at the first width. The files
+// are imported so Vite fingerprints them and serves them from the site's own
+// origin, as the Content-Security-Policy (img-src 'self') requires. The
+// masters and the script that makes these files (process.py) live with the
+// design assets, outside the repository, so no master reaches the bundle.
 import type { Art } from '../../components/Artwork.tsx'
 import channels1440Avif from './art/channels-1440.avif'
 import channels1440Jpg from './art/channels-1440.jpg'
@@ -12,12 +12,24 @@ import channels1440Webp from './art/channels-1440.webp'
 import channels720Avif from './art/channels-720.avif'
 import channels720Jpg from './art/channels-720.jpg'
 import channels720Webp from './art/channels-720.webp'
-import tagline1080Avif from './art/tagline-1080.avif'
-import tagline1080Jpg from './art/tagline-1080.jpg'
-import tagline1080Webp from './art/tagline-1080.webp'
-import tagline680Avif from './art/tagline-680.avif'
-import tagline680Jpg from './art/tagline-680.jpg'
-import tagline680Webp from './art/tagline-680.webp'
+import conduits1672Avif from './art/hero-conduits-1672.avif'
+import conduits1672Webp from './art/hero-conduits-1672.webp'
+import conduits836Avif from './art/hero-conduits-836.avif'
+import conduits836Png from './art/hero-conduits-836.png'
+import conduits836Webp from './art/hero-conduits-836.webp'
+import fish1200Avif from './art/hero-fish-1200.avif'
+import fish1200Webp from './art/hero-fish-1200.webp'
+import fish480Avif from './art/hero-fish-480.avif'
+import fish480Png from './art/hero-fish-480.png'
+import fish480Webp from './art/hero-fish-480.webp'
+import fish800Avif from './art/hero-fish-800.avif'
+import fish800Webp from './art/hero-fish-800.webp'
+import prism1440Avif from './art/prism-1440.avif'
+import prism1440Jpg from './art/prism-1440.jpg'
+import prism1440Webp from './art/prism-1440.webp'
+import prism720Avif from './art/prism-720.avif'
+import prism720Jpg from './art/prism-720.jpg'
+import prism720Webp from './art/prism-720.webp'
 
 /**
  * The landing sections' layout, as Tailwind lays it out: `max-w-6xl` (1152px)
@@ -52,16 +64,59 @@ export function gridSizes(span: number, cap: number = Number.POSITIVE_INFINITY):
   return entries.join(', ')
 }
 
-/** A fishing line lowers a hook toward an envelope whose seal carries a scan ring. Sits beside the tagline. */
-export const taglineArt: Art = {
-  id: 'tagline',
-  // Seven of twelve columns on large screens (624px at the widest), the
-  // content width capped at 680px below that (TaglineReveal.tsx). The
-  // drawing's own resolution tops out at 1080px for this crop.
-  sizes: gridSizes(7, 680),
+/**
+ * A glass prism splits a white beam (a message) into coloured rays (its red
+ * flags). Spans the full content width under the tagline (TaglineReveal.tsx),
+ * on its own black stage in both themes. The render tops out at 1440px.
+ */
+export const prismArt: Art = {
+  id: 'prism',
+  sizes: gridSizes(12),
   renditions: [
-    { width: 680, height: 554, avif: tagline680Avif, webp: tagline680Webp, jpg: tagline680Jpg },
-    { width: 1080, height: 880, avif: tagline1080Avif, webp: tagline1080Webp, jpg: tagline1080Jpg },
+    { width: 720, height: 396, avif: prism720Avif, webp: prism720Webp, fallback: prism720Jpg },
+    { width: 1440, height: 792, avif: prism1440Avif, webp: prism1440Webp, fallback: prism1440Jpg },
+  ],
+}
+
+/**
+ * The fish, the brand mark, rendered as a glossy object: the hero's one
+ * picture and its largest element, so it loads eagerly at high priority. It
+ * shows at 240px wide on phones, 320px from sm, 400px from lg and 480px on
+ * tall large screens (the --fish-w steps in index.css, checked by
+ * e2e/hero.spec.ts), so 480px covers phones at 2x and the desktop at 1x, and
+ * 1200px the desktop at 2.5x.
+ */
+export const HERO_FISH_WIDTH = { base: 240, sm: 320, lg: 400, lgTall: 480 } as const
+
+export const heroFishArt: Art = {
+  id: 'hero-fish',
+  sizes: [
+    `(min-width: 1024px) and (min-height: 860px) ${String(HERO_FISH_WIDTH.lgTall)}px`,
+    `(min-width: 1024px) ${String(HERO_FISH_WIDTH.lg)}px`,
+    `(min-width: 640px) ${String(HERO_FISH_WIDTH.sm)}px`,
+    `${String(HERO_FISH_WIDTH.base)}px`,
+  ].join(', '),
+  renditions: [
+    { width: 480, height: 360, avif: fish480Avif, webp: fish480Webp, fallback: fish480Png },
+    { width: 800, height: 600, avif: fish800Avif, webp: fish800Webp },
+    { width: 1200, height: 900, avif: fish1200Avif, webp: fish1200Webp },
+  ],
+}
+
+/**
+ * The glowing conduits behind the hero, with transparency so the same file
+ * lights the black stage and sits as saturated tubes on the white one. The
+ * layer is wider than the screen (index.css, .hero-conduit-box): twice the
+ * stage on phones, where two copies show one corner each, half again as wide
+ * from sm, and at least 1280px from lg. Soft enough that the 1672px render
+ * stays crisp at those sizes.
+ */
+export const heroConduitsArt: Art = {
+  id: 'hero-conduits',
+  sizes: '(min-width: 1280px) 100vw, (min-width: 1024px) 1280px, (min-width: 640px) 150vw, 200vw',
+  renditions: [
+    { width: 836, height: 470, avif: conduits836Avif, webp: conduits836Webp, fallback: conduits836Png },
+    { width: 1672, height: 941, avif: conduits1672Avif, webp: conduits1672Webp },
   ],
 }
 
@@ -72,7 +127,7 @@ export const channelsArt: Art = {
   // content width below that (LandingPage.tsx, Benefits).
   sizes: gridSizes(8),
   renditions: [
-    { width: 720, height: 286, avif: channels720Avif, webp: channels720Webp, jpg: channels720Jpg },
-    { width: 1440, height: 573, avif: channels1440Avif, webp: channels1440Webp, jpg: channels1440Jpg },
+    { width: 720, height: 286, avif: channels720Avif, webp: channels720Webp, fallback: channels720Jpg },
+    { width: 1440, height: 573, avif: channels1440Avif, webp: channels1440Webp, fallback: channels1440Jpg },
   ],
 }

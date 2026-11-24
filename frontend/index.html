@@ -28,6 +28,28 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="%VITE_SITE_URL%/brand/og-image.png" />
 
+    <!--
+      The hero's two pictures, fetched while the app's script downloads rather than after it
+      renders: the fish (the first screen's largest paint on desktop) and the conduits (the
+      largest on phones). The same files, widths and sizes as src/features/landing/art.ts,
+      which art.test.tsx checks, so the browser reuses these and never fetches twice.
+    -->
+    <link
+      rel="preload"
+      as="image"
+      type="image/avif"
+      fetchpriority="high"
+      imagesrcset="/src/features/landing/art/hero-fish-480.avif 480w, /src/features/landing/art/hero-fish-800.avif 800w, /src/features/landing/art/hero-fish-1200.avif 1200w"
+      imagesizes="(min-width: 1024px) and (min-height: 860px) 480px, (min-width: 1024px) 400px, (min-width: 640px) 320px, 240px"
+    />
+    <link
+      rel="preload"
+      as="image"
+      type="image/avif"
+      imagesrcset="/src/features/landing/art/hero-conduits-836.avif 836w, /src/features/landing/art/hero-conduits-1672.avif 1672w"
+      imagesizes="(min-width: 1280px) 100vw, (min-width: 1024px) 1280px, (min-width: 640px) 150vw, 200vw"
+    />
+
     <!-- Applies the saved or system theme before first paint. External, so the CSP needs no inline script. -->
     <script src="/theme-init.js"></script>
   </head>

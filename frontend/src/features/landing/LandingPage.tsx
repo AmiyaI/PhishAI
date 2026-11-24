@@ -1,8 +1,6 @@
 import {
-  ArrowDownIcon,
   ArrowRightIcon,
   ChartLineUpIcon,
-  CheckCircleIcon,
   ClipboardTextIcon,
   EyeIcon,
   GavelIcon,
@@ -11,68 +9,18 @@ import {
   PlusIcon,
   StackIcon,
 } from '@phosphor-icons/react'
-import { useId } from 'react'
 import { Link } from 'react-router'
 import { Artwork } from '../../components/Artwork.tsx'
 import { Reveal } from '../../components/Reveal.tsx'
 import { Canonical } from '../../site/Canonical.tsx'
-import { FlagList } from '../../scenario/FlagList.tsx'
-import { ScenarioView } from '../../scenario/ScenarioView.tsx'
 import { DemoSection } from '../demo/DemoSection.tsx'
 import { channelsArt } from './art.ts'
-import { benefits, faq, finalCta, hero, steps, tagline } from './content.ts'
-import { heroFlags, heroScenario, heroSummary } from './heroSample.ts'
+import { benefits, faq, finalCta, steps, tagline } from './content.ts'
+import { HeroStage } from './HeroStage.tsx'
 import { TaglineReveal } from './TaglineReveal.tsx'
 
 const BENEFIT_ICONS = [MagnifyingGlassIcon, StackIcon, ChartLineUpIcon, ClipboardTextIcon] as const
 const STEP_ICONS = [EyeIcon, GavelIcon, LightbulbIcon] as const
-
-function Hero() {
-  const flagsHeading = useId()
-  return (
-    <section className="mx-auto flex w-full max-w-6xl flex-col gap-16 px-4 pt-24 sm:px-6 lg:mt-16">
-      <div className="flex max-w-[680px] flex-col gap-6">
-        <h1 className="hero-gradient heading-3 sm:heading-2 lg:heading-1">
-          {hero.headingLines.map((line) => (
-            <span key={line} className="sm:block">
-              {line}{' '}
-            </span>
-          ))}
-        </h1>
-        <p className="body-3 max-w-[680px] text-ink-muted sm:title-2">{hero.subheading}</p>
-        <div className="flex flex-col items-start gap-4 pt-2 sm:flex-row sm:items-center">
-          <Link to="/#demo" className="btn btn-primary btn-lg">
-            {hero.cta}
-            <ArrowDownIcon aria-hidden size={18} weight="bold" />
-          </Link>
-          <p className="flex items-center gap-2 caption-1 text-ink-muted">
-            <CheckCircleIcon aria-hidden size={18} weight="fill" className="text-success" />
-            {hero.reassurance}
-          </p>
-        </div>
-      </div>
-
-      <Reveal as="figure" className="rounded-3xl bg-surface p-2 sm:p-3" delay={120}>
-        <figcaption className="sr-only">An example email with its red flags marked and explained.</figcaption>
-        <div className="grid gap-2 sm:gap-3 lg:grid-cols-12">
-          <div className="min-w-0 lg:col-span-7">
-            <ScenarioView scenario={heroScenario} evidence={heroFlags.map((flag) => flag.evidence)} />
-          </div>
-          <div className="flex flex-col gap-4 rounded-2xl bg-surface-2 p-4 sm:p-6 lg:col-span-5">
-            <div className="flex items-center gap-3">
-              <span className="rounded-full border border-danger px-3 py-1 caption-3 text-danger">Phishing</span>
-              <h2 id={flagsHeading} className="title-3">
-                {heroFlags.length} red flags found
-              </h2>
-            </div>
-            <FlagList flags={heroFlags} labelledBy={flagsHeading} />
-            <p className="body-6 text-ink-muted">{heroSummary}</p>
-          </div>
-        </div>
-      </Reveal>
-    </section>
-  )
-}
 
 function Benefits() {
   return (
@@ -164,15 +112,20 @@ function Faq() {
   )
 }
 
+/**
+ * The closing call to action, the page's third and last luminous moment: a
+ * violet and blue glow seen through reeded glass at the top of the panel. On
+ * that glow the running text uses the full ink colour (design rules B4).
+ */
 function FinalCta() {
   return (
     <section aria-labelledby="final-cta-heading" className="mx-auto w-full max-w-6xl px-4 pt-24 sm:px-6">
-      <Reveal className="flex flex-col items-start gap-6 rounded-3xl bg-surface-2 p-8 sm:p-12 lg:p-16">
-        <h2 id="final-cta-heading" className="heading-4 max-w-[680px] sm:heading-3">
+      <Reveal className="cta-stage flex flex-col items-center gap-6 rounded-3xl bg-surface-2 px-6 py-16 text-center sm:px-12 lg:py-24">
+        <h2 id="final-cta-heading" className="relative heading-4 max-w-[680px] sm:heading-3">
           {finalCta.heading}
         </h2>
-        <p className="body-3 max-w-[680px] text-ink-muted sm:title-2">{finalCta.body}</p>
-        <Link to="/#demo" className="btn btn-primary btn-lg">
+        <p className="relative body-3 max-w-[680px] text-ink sm:title-2">{finalCta.body}</p>
+        <Link to="/#demo" className="btn btn-primary btn-lg btn-glow relative mt-2">
           {finalCta.cta}
           <ArrowRightIcon aria-hidden size={18} weight="bold" />
         </Link>
@@ -186,7 +139,7 @@ export function LandingPage() {
     <>
       <title>PhishAI · Learn to spot phishing by email, phone and web</title>
       <Canonical path="/" />
-      <Hero />
+      <HeroStage />
       <DemoSection />
       <Benefits />
       <HowItWorks />
