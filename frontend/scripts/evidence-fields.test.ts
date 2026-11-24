@@ -16,7 +16,10 @@ const CHANNELS = [
 
 /** The field names EVIDENCE_FIELDS gives the model for one channel. */
 function evidenceFields(channel: string): string[] {
-  const line = new RegExp(`ScenarioType\\.${channel}: "([^"]+)"`).exec(GENERATION)
+  // Only the EVIDENCE_FIELDS mapping itself: other mappings in the file are keyed by channel too.
+  const block = /^EVIDENCE_FIELDS: [^\n]*= \{\n([\s\S]*?)\n\}/m.exec(GENERATION)
+  if (!block?.[1]) throw new Error('generation.py has no EVIDENCE_FIELDS mapping')
+  const line = new RegExp(`ScenarioType\\.${channel}: "([^"]+)"`).exec(block[1])
   if (!line?.[1]) throw new Error(`EVIDENCE_FIELDS has no ${channel} entry`)
   return line[1]
     .split(/,| or /)
