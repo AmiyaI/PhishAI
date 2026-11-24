@@ -1,7 +1,7 @@
 // Logo rendering is total: whatever is wrong with a logo entry, the layouts show the
 // company's name, never throw and never leave an empty box.
 import { render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import organizationsFixture from '../../../../backend/tests/fixtures/organizations.json'
 import type { Organization } from '../../api/types.ts'
 
@@ -10,6 +10,13 @@ const byId = (id: string): Organization => {
   if (!found) throw new Error(`${id} is not in organizations.json`)
   return found
 }
+
+// Each test imports a fresh copy of the brand modules with one dependency replaced. The
+// first import transforms the whole graph (the icon library included), which can take
+// seconds on a busy machine; doing it once here keeps that out of every test's timeout.
+beforeAll(async () => {
+  await import('./Brand.tsx')
+}, 60_000)
 
 afterEach(() => {
   vi.doUnmock('./logoBoxes.ts')
