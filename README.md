@@ -22,8 +22,9 @@ the message.
 
 The production site is [phishai.co](https://phishai.co/), served from `main`,
 which still runs the previous version of PhishAI. This README describes the
-`dev` branch: it deploys to a password protected preview environment and
-reaches phishai.co at the production cutover described in
+`dev` branch. Once its first deploy has been run, `dev` deploys to a password
+protected preview environment, and it reaches phishai.co at the production
+cutover described in
 [infra/README.md](infra/README.md#first-deploy-of-prod-the-cutover-later).
 
 ## Features
