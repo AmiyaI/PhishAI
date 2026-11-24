@@ -1,6 +1,6 @@
 # Progression
 
-XP, levels, the daily streak, the hidden skill estimate, round composition,
+XP, levels, the daily streak, the hidden skill estimate, rounds,
 achievements and certificate assessments. Approved by the owner on
 2026-11-23: XP and 20 levels are the visible progression, a hidden skill
 estimate chooses difficulty only, there are no leaderboards, and certificates
@@ -8,75 +8,193 @@ are assessment based, valid 12 months with a refresh reminder at 6.
 
 The rules are pure functions in `backend/src/phishai/domain/progression/`
 (one module per section below), with every number in a frozen rules object
-next to the reason for it. They do no I/O and take the clock and the random
-number generator as arguments, so the same inputs always give the same
-answer. Nothing here is wired into storage, the API or the site yet; the last
-section lists what that needs.
+next to the reason for it. They do no I/O and take the clock, the time zone
+and the random number generator as arguments, so the same inputs always give
+the same answer. Nothing here is wired into storage, the API or the site yet;
+the last section lists what that needs.
 
 ## Principles
 
-- Reward correct calls, never the number of "phishing" verdicts or speed.
-  Phishing and legitimate items pay the same, and the bonuses need accuracy
-  on both.
+- Reward telling phishing from legitimate messages, never the number of
+  "phishing" verdicts or speed. Phishing and legitimate items pay the same,
+  and nothing pays unless the learner's recent answers show they can tell the
+  two apart.
 - Never take anything away. Wrong answers earn nothing; XP never decreases.
 - Short, frequent, low stakes practice, which is what the evidence supports;
-  a soft daily cap so a binge does not outpace steady practice.
+  a soft daily cap so a binge does not outpace steady practice, and a hard one
+  so nothing can farm without limit.
 - Every reward is computed by the server from the recorded attempt. The
-  client sends a verdict, nothing else.
+  client sends a verdict, nothing else. The client also says which time zone
+  it is in, so every rule that uses the zone must hold up against a client
+  that changes it at will.
+- An item counts once. Practice feedback reveals the answer, so an item the
+  learner has been served before, by scenario or by template, is not fresh:
+  it earns no XP, moves no rating and advances no achievement.
+
+## Time (`days.py`)
+
+Two kinds of question, never mixed:
+
+- **A duration** (a time limit, a grace period, a retake wait, a round's
+  expiry) is arithmetic on UTC instants. Python adds a `timedelta` to an aware
+  datetime on its wall clock, so "30 minutes after 01:50" on the night clocks
+  go back used to be 90 elapsed minutes. Every instant is converted to UTC
+  first: `days.utc`, and the `Instant` type that every model field uses.
+- **A calendar question** (which local day, which ISO week, a date months
+  later) is answered on the local date of an instant in the learner's IANA
+  zone. A gap between days is a count of local dates, never elapsed hours
+  divided by 24.
+
+**The learner's day.** The streak, the daily XP caps, the first round bonus
+and the review and analysis limits all ask one question, answered by
+`days.day_step(mark, instant, zone)`: is this a new day for the learner? The
+current day is a `DayMark`: its local date and the instant that date ended
+in the zone where it was counted. An instant starts a new day when its local
+date in the zone given now is later than the counted date and later than
+every local date in this zone that the counted day overlapped. So:
+
+- In one zone it is the calendar: a new date is a new day, 23:59 and 00:01
+  are two days, the 23 and 25 hour days of a clock change are one day each,
+  and a date the zone skipped (Samoa skipped 30 December 2011) was not
+  missed.
+- A new day always begins after the previous one ended in real time, so no
+  choice of zone can start a second day while the first is still running
+  anywhere, and a date label is never counted twice.
+- Missed days are the existing local dates of the current zone strictly
+  between the counted day and this one.
+
+The cost is on travelers: flying east, a round can fall on a date the
+previous day still overlapped and not count as a new day (the streak does
+not break, it is delayed by a day); after a long trip west and back, a day
+can take the weekly freeze. A round played in a zone to the west never
+stretches the counted day, because otherwise two rounds every other day,
+with a zone change between them, would keep a daily streak.
+
+**Bounds that do not depend on the client's zone.** Consecutive days are
+disjoint local days. In the zone database every local date from 2025 to 2037
+is 22 to 26 hours long (Antarctica/Troll moves its clocks by two hours;
+pinned by `test_days.py`). An accounting day is opened by an instant inside
+its own local date, so it begins at most 26 hours before it opens, and
+consecutive days begin at least 22 hours apart. Hence:
+
+- At most 3 days open in any 24 elapsed hours, so at most 4 days earn in any
+  24 hours: at most 4 x 300 = 1,200 XP, whatever the zones (in one zone at
+  most 3 days, and 2 except around a clock change).
+- At most 34 days open in any 30 days (in one zone 30 or 31), so at most 35
+  days earn in 30 days: 10,500 XP at most, against 9,300 for someone who
+  plays every day at the cap in one zone.
+
+`test_xp.py` checks both against adversarial play that reports, every few
+minutes to hours, whichever zone would open a new day soonest (it reaches 2
+days in 24 hours and 31 in 30 days: hopping gains nothing over playing
+across a clock change in one zone).
+
+## Rounds (`rounds.py`)
+
+**Composition** (`compose_round`).
+
+- 8 items. The number of legitimate items is drawn from 3 to 5: half on
+  average, never a fixed split a learner could count on.
+- Only practice items the learner has never been served, by scenario or by
+  template, and at most one item of a template.
+- About half of each class (rounded up) carries the learner's weakest red
+  flag categories, taken in turn from the weakest. For legitimate items the
+  categories are the warning signs they resemble without being one.
+- Items are at the tier the skill estimate prefers for their channel
+  (`skill.preferred_tiers`), or the nearest the pool has; a weak category slot
+  takes the nearest item with that category, which can be a tier away.
+- A short pool gives a smaller plan, never a crash, and reports each class
+  that fell short. A plan with fewer than 3 items of a class makes a round
+  that does not count, so the caller should generate items instead of
+  serving it.
+- Deterministic: the same pool order, inputs and seed give the same plan.
+
+**Playing.** A `Round` is the declared list of served items, each marked
+fresh or not, with the time it opened and its expiry (30 elapsed minutes
+later). `close_round` records every declared item, answered or not. Starting
+a new round while one is open closes the open one first (`start_round`), so
+a learner cannot keep rounds open and answer only the easy items.
+
+| A closed round | When | Earns |
+|---|---|---|
+| `counts` | every item answered before it expired, and its fresh items alone hold at least 3 of each class | everything |
+| `too_few_fresh` | finished, but fewer than 3 fresh items of a class | the streak day only |
+| `too_small` | fewer than 3 items of a class | nothing |
+| `abandoned` | not every item answered before it expired, or closed by a new round | nothing; its unanswered fresh items count as misses for the skill estimate, achievements and recent calls |
 
 ## XP (`xp.py`)
 
+A round's XP is settled when it closes (`round_xp`), so the site shows it as
+a count up at the end of the round. Only a round that counts earns.
+
 | Source | XP | Conditions |
 |---|---|---|
-| Correct call | 10 x tier multiplier: 10, 15, 20 for tiers 1, 2, 3 | Same for phishing and legitimate. Nothing if wrong, if the learner was already rewarded for this scenario or its template, or if answered faster than reading allows |
-| Daily soft cap | Item and round completion XP past 150 in a local day pay a quarter, rounded down (2, 3, 5) | An item that straddles 150 pays full up to 150 and a quarter of the rest |
-| Round completion | 10 | Balanced accuracy: more than half right in both classes, with at least 2 items of each class |
-| First round of the day | 10 | Any finished round, whatever the accuracy |
-| Review of a past miss | 5, at most 3 a day | Only for answering it correctly this time |
-| Analyzing a real message | 10, at most 2 a day | |
+| Correct call | 10 x tier multiplier: 10, 15, 20 for tiers 1, 2, 3 | A fresh item, right, at a plausible speed, by a learner who shows discrimination (below). Same for phishing and legitimate |
+| Daily soft cap | Past 150 XP in a day, item and completion XP pay a quarter, rounded down per item (2, 3, 5) | And only for a balanced round. An item that straddles 150 pays full up to 150 and a quarter of the rest |
+| Round completion | 10 | A balanced round: more than half the fresh items right in both classes |
+| First round of the day | 10 | The first round of the day that earns |
+| Review of a past miss | 5, at most 3 a day | Answered correctly, at a plausible speed, by a learner who shows discrimination |
+| Analyzing a real message | 10, at most 2 a day | Each analysis is a model call under the analyzer's own quota |
+| Daily hard cap | 300 from every source | About 2 rounds at full rate and 8 more at a quarter |
 
 Tiers fold the scenario difficulty (1 to 5) into three: 1 and 2 are tier 1, 3
 is tier 2, 4 and 5 are tier 3 (`items.tier_for_difficulty`).
 
-**Implausibly fast answers** earn nothing. The time required is the content
-length at 100 characters a second (about 1,000 words a minute: four times the
-average adult silent reading speed of about 240 and beyond skimming, so no
-one who read the item is caught), at least 2 seconds and at most 8 (an expert
-can spot a lookalike sender without reading a long body). It is a parameter.
-The server measures it, from serving the item to receiving the answer.
+**Discrimination.** Nothing pays unless the learner's recent answers tell
+the classes apart: balanced accuracy (the mean of the share of phishing items
+caught and the share of legitimate items cleared) of at least 65 percent over
+their last 50 fresh phishing and 50 fresh legitimate items, the closing round
+included (`RecentCalls`, kept with the profile). Until there are 10 of each
+(about three rounds), the round itself must be balanced. A responder who does
+not discriminate has an expected balanced accuracy of exactly 50 percent,
+whatever their bias:
 
-**Balanced accuracy.** A round earns its completion bonus only if more than
-half the phishing items and more than half the legitimate items were answered
-correctly at a plausible speed. Rounds normally hold 3 to 5 of each class. A
-round with fewer than 2 items of a class (only when the pool is short) cannot
-show balance, because one lucky guess would decide it, and earns no
-completion bonus; the result says so (`too_few_of_a_class`).
+| Responder, full windows | Clears the bar |
+|---|---|
+| Always phishing, always legitimate | never |
+| Random | 0.18 percent of rounds (P(Bin(100, 1/2) >= 65)) |
+| Right 65 percent of the time | 55 percent |
+| Right 70 percent | 88 percent |
+| Right 80 percent | 99.985 percent |
 
-**Why the first round bonus ignores accuracy.** It rewards showing up, as the
-streak does, and it can only happen once a day. It is the main reason a
-guesser earns more than 40 percent of an accurate learner.
+The bar needs many calls, not one round: a random responder gets a single 8
+item round balanced about one time in five, and with only the last 20 of
+each class it would still clear the bar 4 rounds in 100, which a bot playing
+all day turns into about 120 XP a day.
+
+**Implausibly fast answers** earn nothing and count as not credited
+everywhere. The time required is the content length at 100 characters a
+second (about 1,000 words a minute: four times the average adult silent
+reading speed of about 240 and beyond skimming, so no one who read the item
+is caught), at least 2 seconds and at most 8 (`items.AnswerTimeRules`). The
+server measures it, from serving the item to receiving the answer. A
+negative, infinite or NaN time is refused when the answer is recorded
+(`Seconds`), never paid.
 
 ### Anti-farming, in numbers
 
-Expected XP of one tier 1 round with the composer's split (3, 4 or 5
-legitimate items of 8, equally likely), under the daily cap. Pinned by
-`tests/unit/progression/test_strategies.py` and `test_xp.py`, which also
-simulate thousands of rounds.
+XP over 30 days from a new account, tier 1 rounds of 8 fresh items with the
+composer's split, at a plausible speed; means over many seeded runs (one run
+per volume is pinned exactly in `test_strategies.py`).
 
-| Strategy | First round of the day | Later rounds | Share of accurate play |
-|---|---|---|---|
-| Perfect | 100 | 90 | |
-| Accurate, 85 percent | 86.7 | 76.7 | 100 percent |
-| Random | 52.0 | 42.0 | 60 / 55 percent |
-| Always phishing | 50.0 | 40.0 | 58 / 52 percent |
-| Always legitimate | 50.0 | 40.0 | 58 / 52 percent |
+| Strategy | 1 round a day | 4 a day | 10 a day | 100 a day |
+|---|---|---|---|---|
+| Perfect | 3,000 | 5,820 | 9,000 | 9,000 |
+| Accurate, 85 percent | 2,562 | 5,418 | 7,931 | 9,000 |
+| Beginner, 70 percent | 1,784 | 4,522 | 6,104 | 9,000 |
+| Random | 59 | 64 | 87 | 416 |
+| Alternating | 56 | 51 | 107 | 348 |
+| Always phishing | 0 | 0 | 0 | 0 |
+| Always legitimate | 0 | 0 | 0 | 0 |
 
-In practice the gap is wider: the skill estimate moves an accurate learner to
-tiers 2 and 3 (15 and 20 XP an item) and keeps a guesser on tier 1. Other
-defences: an answered scenario or template never pays twice; answers too fast
-to have been read pay nothing and do not count toward balance; the daily cap
-makes ten rounds in a day worth about a third of ten days of one round (302
-against 1,000 XP for a perfect learner).
+Per day once the windows are full (days 21 to 30): accurate play 85, 182,
+266 and 300; random 0, 0, 2.5 and 5; alternating 0, 0.4, 2 and 9. What a
+random responder earns comes almost all from its first three rounds, before
+its calls are known. At 100 rounds a day (800 fresh items a day, more than
+the pool can serve for long) it earns 1.7 percent of accurate play per day
+once known. Over a longer horizon a responder without discrimination earns
+nothing more, while an accurate learner moves up to tiers 2 and 3 (15 and 20
+XP an item).
 
 ## Levels (`levels.py`)
 
@@ -106,46 +224,40 @@ to a band of levels and is the highest one reached.
 | 17 | 3,680 | 400 | Sentinel |
 | 18 | 4,080 | 420 | Sentinel |
 | 19 | 4,500 | 440 | Sentinel |
-| 20 | 4,940 | | Defender |
+| 20 | 4,940 | | Guardian |
 
-Pacing at one typical round a day (6 of 8 right at tier 1 with balanced
-accuracy, plus both bonuses: 80 XP): level 2 on day 1, level 5 on day 6,
-level 10 on day 18, level 20 on day 62.
+Pacing at one typical round a day (6 of 8 right at tier 1, balanced, plus
+both bonuses: 80 XP, computed through the XP rules in `test_levels.py`):
+level 2 on day 1, level 5 on day 6, level 10 on day 18, level 20 on day 62.
 
 ## Daily streak (`streak.py`)
 
-- A streak day is a local calendar date in the learner's IANA time zone on
-  which they finished at least one round. Daylight saving changes are handled
-  by the calendar: a day is 23 or 25 hours long when the clocks change, and
-  23:59 and 00:01 are two days.
-- One free freeze per ISO week (the week of the missed day) covers a single
-  missed day, automatically. It is recorded (`lastFreezeDay`, and
-  `frozenDay` on the update) so it can be shown. The frozen day keeps the
-  streak alive without adding to it.
-- A longer gap, or a missed day when the week's freeze is used, starts the
-  streak again at 1. The longest streak is kept.
+- A streak day is a learner day (`days.day_step`) on which they finished a
+  round that is big enough (`counts` or `too_few_fresh`). An abandoned round,
+  or one with fewer than 3 items of a class, never extends a streak.
+- One free freeze per ISO week (the ISO year and week of the missed date)
+  covers a single missed date, automatically. It is recorded
+  (`lastFreezeDay`, and `frozenDay` on the update) so it can be shown. The
+  frozen date keeps the streak alive without adding to it.
+- Two or more missed dates, or a missed date in a week whose freeze is used,
+  start the streak again at 1. The longest streak is kept.
 - Milestones at 3, 7, 30 and 100 days are reported on the completion that
   reaches them.
 - Outcomes of a completion: extended, freeze used, reset, already counted
-  (same local day), kept (an earlier local day than the last counted one,
-  after moving west: nothing changes).
+  (not a new day), not counted (the round did not count).
 
-**Zone changes.** Missed days are counted two ways and the smaller count is
-used: calendar days from the last counted day to the completion's date in the
-current zone, and whole 24 hour periods since the last counted day ended in
-the zone where it was counted (extended to the end of the local day of any
-completion that did not count). So a completion extends the streak only when
-it is a new day both ways: moving east never counts a day early, moving west
-never counts the same day twice. And a day is missed only when it was missed
-both ways: moving east never skips a day the learner had. Two completions at
-most 24 hours apart never break a streak, whatever the zones (a property
-test checks this over random journeys). The cost is that a round trip can
-delay growth by a day. In one zone the two counts only differ in the first
-hour after the clocks go forward, and only toward keeping the streak.
+Property tests (`test_streak.py`) check, at sampled clock changes of every
+IANA zone on the machine (always including offsets of 30 and 45 minutes, the
+date line, daylight saving in both hemispheres, changes at midnight and at
+00:01, and the zones that skipped a day): consecutive local dates extend by
+exactly one, skipping one date uses the freeze, skipping two resets, and no
+sequence counts a date twice.
 
 ## Hidden skill estimate (`skill.py`)
 
-Used only to choose difficulty, never shown.
+Used only to choose difficulty, never shown. Only fresh answers move it, and
+the unanswered items of a closed round count as misses (`record_round`), so
+repeating items, abandoning rounds or skipping hard items can never raise it.
 
 | Quantity | Rule | Default |
 |---|---|---|
@@ -168,41 +280,25 @@ optimal learning") find learning fastest near 85 percent accuracy. The
 earlier proposal of 60 to 75 percent has learners wrong one time in three,
 which reads as failure in a short voluntary round. 0.80 is the middle of the
 0.75 to 0.85 band, so an estimate a few points off either way still lands in
-it. The mix of phishing and legitimate items is fixed by round composition
-and assessment forms, which apply the chosen tier to both classes.
-
-## Round composition (`rounds.py`)
-
-- 8 items. The number of legitimate items is drawn from 3 to 5 (never fewer
-  than 3 of either class): half on average, but not a fixed split a learner
-  could count on to work out the last answers.
-- About half of each class (rounded up) carries the learner's weakest red
-  flag categories, taken in turn from the weakest. For legitimate items the
-  categories are the warning signs they resemble without being one.
-- Items are at the tier chosen for their channel, or the nearest the pool
-  has; a weak category slot takes the nearest item with that category, which
-  can be a tier away. Recently seen items are never used; no item appears
-  twice; the order is shuffled.
-- A short pool gives a smaller round, never a crash: a short class uses what
-  there is, the other may take up the slack up to 5, and each class that fell
-  short is reported with what was wanted and what was available.
-- Deterministic: the same pool order, inputs and seed give the same round.
+it.
 
 ## Achievements (`achievements.py`)
 
-Earned once, kept for good. `award` marks new ones earned inside the stats,
-so awarding again earns nothing, and a learner who already meets a criterion
-when one is introduced gets it at their next event.
+Earned once, kept for good. Rounds are recorded when they close
+(`record_round`, finished or not); only fresh items count, a fresh item left
+unanswered counts as a miss, and the round achievements need a round that
+counts. `award` marks new ones earned inside the stats, so awarding again
+earns nothing.
 
 | Achievement | Criterion | Hidden |
 |---|---|---|
 | First catch | Identify a phishing message correctly | |
 | Clean round | Every item of a full round (8) right | |
-| Steady | A 3 day streak | |
-| Week | A 7 day streak | |
-| Month | A 30 day streak | |
+| Steady | Keep a 3 day streak | |
+| Week | Keep a 7 day streak | |
+| Month | Keep a 30 day streak | |
 | Level head | 5 hard (tier 3) legitimate items in a row correct; other items neither count nor break the run | |
-| No overreach | A round with at least 3 legitimate items, no false alarm, and more than half the phishing caught | |
+| No overreach | A round with at least 3 legitimate items (every round that counts has them), no false alarm, and more than half the phishing caught | |
 | Triple channel | 5 correct calls in each of email, voice and web | |
 | Domain eye | Mastery of lookalike domains | |
 | Cool under pressure | Mastery of urgency or threats | |
@@ -210,35 +306,26 @@ when one is introduced gets it at their next event.
 | Sender check | Mastery of sender mismatches | |
 | Comeback | Mastery of a category that was once weak | yes |
 | Reporter | 5 real messages checked with the analyzer | |
-| Certified | A certificate assessment passed | |
+| Certificate earned | A certificate assessment passed | |
 
-**Category mastery**, from per answer data the system has: the category's
-window (whether each of the last 10 phishing items carrying that red flag was
-caught, correctly and at a plausible speed) holds at least 8 answers with at
-least 90 percent caught, and the legitimate window (the last 10 legitimate
-items) holds at least 8 with at least 80 percent cleared.
-
-- A recency window, so mastery reflects current skill and does not depend on
-  how often someone plays.
-- At least 8 answers, so one lucky run cannot decide it: a guesser meets the
-  category bar on a given window with probability at most 1 in 93.
-- The legitimate condition means answering "phishing" to everything, which
-  catches every phishing item, masters nothing.
-- "Once weak" (for Comeback): the window held at least 5 answers with half or
-  more missed. Comeback is hidden because showing it before it is earned
-  would tell a learner they were weak.
-
-No overreach adds "more than half the phishing caught" to the approved
-"no false alarms and at least 3 legitimate", because otherwise answering
-"legitimate" to everything earns it every round.
+**Category mastery**: the category's window (whether each of the last 10
+fresh phishing items carrying that red flag was caught, correctly and at a
+plausible speed) holds at least 8 answers with at least 90 percent caught,
+and the legitimate window (the last 10 fresh legitimate items) holds at
+least 8 with at least 80 percent cleared. A guesser meets the category bar on
+a given window with probability at most 1 in 93, and answering "phishing" to
+everything masters nothing. "Once weak" (for Comeback): the window held at
+least 5 answers with half or more missed. Comeback is hidden because showing
+it before it is earned would tell a learner they were weak.
 
 ## Certificate assessments (`certificates.py`)
 
 Assessment-based certificates: a record that a learner passed a PhishAI
-assessment. Never "certification", which implies an accredited certification
-body (ISO/IEC 17024). Every certificate shows:
+assessment. Product copy never calls one a certification, which implies an
+accredited certification body (ISO/IEC 17024); the only use of the word is
+the disclaimer saying it is not one. Every certificate shows:
 
-> This certificate recognises completion of a PhishAI assessment. It is not
+> This certificate recognizes completion of a PhishAI assessment. It is not
 > an accredited certification, does not carry CPE/CEU credit, and does not
 > satisfy any regulatory training requirement.
 
@@ -252,11 +339,13 @@ body (ISO/IEC 17024). Every certificate shows:
 
 Both bars must be met. An unanswered item counts against the learner (a miss
 or a false alarm), so skipping never helps. Answers arriving within 30
-seconds after the limit still count (network delay).
+seconds after the limit still count (network delay). The limit, the grace
+and the retake wait are elapsed time, checked at every clock change of every
+zone.
 
-Exact pass probabilities (`pass_probability`, pinned in the tests), for a
-responder who says "phishing" to each phishing item with the hit rate and to
-each legitimate item with the false alarm rate:
+Exact pass probabilities (`pass_probability`, pinned in the tests; unchanged
+by this revision), for a responder who says "phishing" to each phishing item
+with the hit rate and to each legitimate item with the false alarm rate:
 
 | Responder | Spotter | Defender |
 |---|---|---|
@@ -278,21 +367,109 @@ slip decisive. Near the bar the uncertainty is wide (12 of 15 is consistent
 with a true rate from about 52 to 96 percent), so a pass means "likely
 competent" on these items, nothing more.
 
-**Forms.** Built from items the learner has never seen, in practice or in an
-earlier attempt, with the exact tier quotas and channel minimums per class.
-The allocation of items to channel and tier is a small max flow, so a form is
-refused (`FormUnavailableError`, naming the class) only when no valid form
-exists; a test checks this against brute force over random pools. No
-feedback until the end.
+**The assessment pool is separate from practice.** Forms draw only on items
+marked `use: assessment`, which practice never serves. The alternative, letting
+practice items return to forms after some days or attempts, would score
+memory: practice feedback reveals every answer, and a learner who practices
+daily meets hundreds of items a month, so the returned items would be the
+ones they know. With a separate pool, a learner is excluded only from the
+assessment items and templates of their own earlier attempts, at most one
+form per attempt with attempts at least 24 hours apart, so exclusion grows
+slowly and practice volume never starves forms. A form holds at most one
+item of a template.
 
-**Retakes.** 24 hours after a failed attempt. A form left open fails when it
-expires, so opening forms to see items and abandoning them waits as long as
-failing. While a form is open no other can start. After a pass, no retake
-until the refresh reminder is due; then a new assessment renews it.
+**Forms** have the exact tier quotas and channel minimums per class. The
+allocation of items to channel and tier is a minimum cost flow (unseen items
+are free, an item that would have to be generated costs 1, channel minimums
+are met first), so a form is refused only when no valid form exists, and
+`FormUnavailableError.missing` lists the fewest items, by class, channel and
+tier, whose generation makes one possible. Tests check both against brute
+force over random pools. No feedback until the end.
 
-**Validity.** 12 calendar months from issue, refresh reminder from 6, expired
-after 12 (a short month clamps the day, so 31 August refreshes on 28 or 29
-February). Revocation is stored with the certificate, not computed.
+**Retakes.** 24 elapsed hours after a failed attempt. A form left open fails
+when it expires, so opening forms to see items and abandoning them waits as
+long as failing. While a form is open no other can start. After a pass, no
+retake until the refresh is due; then a new assessment renews it.
+
+**Validity**, on the learner's local dates: issued on the local date of the
+pass, refresh due on the same day 6 months later, expired from the same day
+12 months later (a short month clamps the day, so 31 August refreshes on 28
+or 29 February). Revocation is stored with the certificate, not computed.
+
+## Invariants the tests enforce
+
+- Durations: a form expires exactly its time limit after issue, answers
+  count for exactly 30 seconds more, a retake opens exactly 24 elapsed hours
+  after a fail, a round expires exactly 30 minutes after it opens, in every
+  zone and across clock changes.
+- Days: in one zone, consecutive local dates extend the streak by exactly
+  one, one skipped date uses the freeze, two reset, and no sequence counts a
+  date twice; across zones a new day never begins before the last one ended.
+- XP: at most 300 a day from every source; at most 1,200 in any 24 elapsed
+  hours and 35 days' worth in any 30 days whatever the zones; never negative,
+  never more than an item's value, nothing for an item that is not fresh,
+  right and plausible, nothing for a round that does not count, nothing
+  without discrimination.
+- Always answering one verdict earns no XP at all; random and alternating
+  answers earn on average under 5 percent of accurate play at every volume
+  (one seeded run per volume pinned).
+- Items seen before move no rating and advance no achievement; unanswered
+  items of a closed round count as misses.
+- Forms exist exactly when brute force says they can, and the missing items
+  reported are the fewest that make one.
+
+## Differences from the first draft of the design
+
+The first draft (`gamification-design-draft.md`, before the owner's
+feedback) and the XP research proposal differ from what is built here:
+
+- **Visible progression**: the draft's visible skill rating and rating band
+  titles (Observer, Checker, Analyst, Examiner, Sentinel) became XP and 20
+  levels with the hidden rating choosing difficulty only, as approved.
+- **Level 20 title**: the approved list ended with Defender, which collides
+  with the Phishing Defender certificate. The title is now Guardian; the
+  certificate names are as approved.
+- **Legitimate share**: the draft asked for 30 to 40 percent legitimate items.
+  Rounds draw 3 to 5 of 8 (37.5 to 62.5 percent, half on average), because a
+  fixed or mostly phishing mix lets "phishing" to everything look accurate
+  and lets a learner count the split to work out the last answers.
+- **No +5 XP for naming the red flag**: the research proposal paid 5 for
+  identifying the red flags. Rounds ask only for a verdict, so there is
+  nothing to grade yet; it can come back as its own rule with a step that
+  asks for the red flag.
+- **Difficulty target 0.80**, between the draft's 85 percent and the
+  research's 60 to 75 percent (reasons above).
+- **XP needs discrimination**: the research's anti-farming (balanced
+  accuracy for the round bonus, a quarter rate past 150 a day) let always
+  "phishing" earn about half of accurate play and blind grinding earn
+  without limit (922 XP in a day). Added: the bar on recent calls, the
+  balanced round past the soft cap, the hard cap of 300, and the first round
+  bonus now needing discrimination too (the draft paid it whatever the
+  accuracy; showing up is what the streak rewards).
+- **Fresh items only**: the research's "a template already answered
+  correctly pays 0" became "an item or template ever served counts nowhere":
+  no XP, rating or achievement progress.
+- **XP at round end**: the research showed "+10" per answer; XP is now
+  settled when the round closes, so it is shown as a count up at the end.
+- **Review XP** needs discrimination too; analysis XP does not (it is a model
+  call under its own quota).
+- **Achievements**: "Certified" is "Certificate earned" (product copy never
+  says certified or certification). Steady reads "Keep a 3 day streak"
+  because it follows the streak, freeze included. No overreach adds "more
+  than half the phishing caught", or answering "legitimate" to everything
+  would earn it every round. Clean round needs a full round of fresh items.
+- **Certificate tiers**: the draft's Foundation (20 items, at least 85
+  percent, at most 15 percent false alarms) and Practitioner (40 items, at
+  least 90 percent, rating at least 1,500, every category at least 70
+  percent) became Spotter (30 items) and Defender (40), each with separate
+  bars for hits and false alarms so neither one-verdict strategy can pass. No
+  rating gate, because the rating is hidden and not a credential; no
+  per-category gate, because a form holds too few items per category to
+  measure one.
+- **Exam pool**: the draft's "rotated pool" is a separate assessment pool
+  (reasons above).
+- **Wording**: the draft's footer "Issued by PhishAI. Not an accredited
+  qualification." became the approved disclaimer above.
 
 ## Claims
 
@@ -321,60 +498,79 @@ We may not say:
 The follow-up pull request connects these functions to storage, the API and
 the site. Contract first (`api/openapi.yaml`).
 
+**The time zone.** The site sends the learner's IANA zone; validate it with
+`zoneinfo` (unknown zone: 400) and store it on the profile. Rate limit
+changes: accept a different zone at most once in any 24 elapsed hours and
+otherwise keep using the stored one (a traveler changes zone a few times a
+trip; anything more often is a client trying zones). The pure rules already
+bound what a changing zone can gain (above); the rate limit keeps that from
+being probed at all. Pass the stored zone, as a `ZoneInfo`, to every function
+that takes one.
+
 **Stored per learner** (in the versioned profile item or beside it, written
-in the same transaction as the attempt so retries cannot inflate anything):
+in the same transaction as the event so retries cannot inflate anything):
 - `totalXp`; level and title are derived from it, never stored.
-- Daily counters for the learner's local day: the day, XP earned, rounds
-  finished (the first round bonus), reviews rewarded, analyses rewarded. Use
-  `streak.local_day` for the day, not the UTC quota day.
-- `StreakState` (`current`, `longest`, `lastDay`, `dayEndsAt`,
-  `lastFreezeDay`) and the learner's IANA zone, sent by the site and
-  validated with `zoneinfo` (unknown zone: 400). The existing
+- `DayLedger` (`day`, `xp`, `firstRoundPaid`, `reviews`, `analyses`): pass it
+  to `round_xp`, `review_xp` and `analysis_xp` and store what they return.
+  Never key daily limits on the UTC quota day or on a local date computed
+  elsewhere.
+- `RecentCalls` (the last 50 fresh calls of each class).
+- `StreakState` (`current`, `longest`, `day`, `lastFreezeDay`). The existing
   `currentStreak` in the profile is a run of correct answers, not this
   streak; show it as a run or retire it.
 - `SkillEstimate`: ratings are floats, which the DynamoDB serializer rejects;
   store them as `Decimal` (or rounded to two places).
 - `AchievementStats`, including `earned`.
-- Ids of scenarios and templates already rewarded, and the recently seen ids
-  the round composer excludes (the profile's last 20 attempts are too few for
-  a shared pool; keep a longer window, for example 30 days).
-- Per round: id, item ids, when each item was served (the answer time is
-  measured by the server), answers so far, completed or not.
+- Every scenario id and template id the learner has been served, in practice
+  and in assessments, forever: an item is fresh exactly when neither is in
+  them. Mark items as served when they are served, not when answered. This
+  grows by about 8 ids a round, so keep it in its own item or table per
+  learner, not in the profile item.
+- The open round: id, served items with `fresh` and `contentChars`, opened
+  and expiry times, when each item was served (the answer time is measured by
+  the server), answers so far. At most one per learner.
 - Per assessment attempt: form id, tier, items, issued and expiry times,
   responses, submitted time, score. Per certificate: random credential id,
-  tier, issued and expiry dates, status (active or revoked), opt-in display
-  name, scores, form id, version.
+  tier, issued and expiry dates (local dates), status (active or revoked),
+  opt-in display name, scores, form id, version.
 
 **Pool.** Rounds and forms draw from a shared pre-generated pool (approved:
 generated once, served to many), since eight model calls a round would
-exceed the per learner quota. Each pool item needs its tier, channel, answer,
-categories and a template id; legitimate items need the categories of the
-warning signs they resemble, which the generation plan does not produce yet.
-Forms need enough unseen items of every tier and channel; a
-`FormUnavailableError` should trigger generation, not reach the learner as a
-failure.
+exceed the per learner quota. Each pool item needs its id, template id,
+tier, channel, answer, categories and use (practice or assessment);
+legitimate items need the categories of the warning signs they resemble,
+which the generation plan does not produce yet. Keep the assessment pool
+separate from the start. When `compose_round` reports a shortfall that
+leaves fewer than 3 of a class, or `build_form` raises
+`FormUnavailableError`, generate the items it names (`missing`) instead of
+serving a round that does not count or failing the learner.
 
 **API shapes** (to be designed in the contract):
-- Start a round: returns the round id and its item views. Answer a round
-  item: the existing grade result plus `ItemXp`, the total, and
-  `levels_gained`. Finish a round: `RoundXp`, the `StreakUpdate`, new
-  achievements and levels.
+- Start a round: `start_round` with the open round, if any; record the round
+  it closed (below) first, then return the new round's id and item views.
+- Answer a round item: store the `Answer` (verdict and server measured time)
+  and return the existing grade result. No XP yet.
+- Finish a round (all items answered), or find it expired on the next
+  request: `close_round`, then record it (below) and return `RoundXp`, the
+  `StreakUpdate`, new achievements and levels.
 - Progress: `LevelProgress`, `StreakView` (`streak_status`), the achievement
-  catalogue with earned ones marked and hidden unearned ones left out.
+  catalog with earned ones marked and hidden unearned ones left out.
 - Review a past miss, and the analyzer response: their XP.
 - Assessments: start (refused with the `Eligibility` reason and
   `availableAt` when not allowed), submit (returns `AssessmentScore`), and a
   public verification page per credential id.
 
 **Events, in this order, each in one transaction:**
-1. Answer: `item_xp` with the day's XP, `skill.record_answer`,
-   `achievements.record_answer`, `award`, `levels_gained`.
-2. Finish a round: `round_xp`, `streak.record_completion`,
-   `achievements.record_round` and `record_streak`, `award`,
+1. A closed round (finished, abandoned or superseded): `round_xp` (stores the
+   new `DayLedger` and `RecentCalls`), `skill.record_round`,
+   `achievements.record_round`, `streak.record_completion`,
+   `achievements.record_streak` with the new current streak, `award`,
    `levels_gained`.
-3. Review: `review_xp`; analysis: `analysis_xp`, `record_analysis`, `award`.
-4. Assessment passed: issue the certificate, `record_certificate`, `award`.
+2. Review: `review_xp`. Analysis: `analysis_xp`, `record_analysis`, `award`.
+3. Assessment passed: issue the certificate on
+   `days.local_date(submitted_at, zone)`, `record_certificate`, `award`.
 
 **Check before relying on it:** that the Lambda Python 3.14 runtime ships the
 IANA time zone database that `zoneinfo` reads; if not, add the `tzdata`
-package.
+package. The tests fail, rather than pass on nothing, when the database is
+missing.
