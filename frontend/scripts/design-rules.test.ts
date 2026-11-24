@@ -202,7 +202,7 @@ describe('design rules', () => {
       expect(file?.text, String(root)).toMatch(/data-motion=\{motion\}/)
     }
     // Before the app knows the setting, reduced motion still stops every section.
-    expect(INDEX_CSS).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*:is\(\.hero-stage, \.benefits-stage, \.steps-stage, \.trace-stage, \.prism-stage, \.cta-stage\)/)
+    expect(INDEX_CSS).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*:is\(\.hero-stage, \.stakes-stage, \.benefits-stage, \.steps-stage, \.trace-stage, \.prism-stage, \.cta-stage\)/)
   })
 
   it('keeps the glow behind text within the caps the rules state (B4)', () => {

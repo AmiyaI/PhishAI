@@ -1,16 +1,16 @@
 import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from 'react'
 import { useLocation } from 'react-router'
 import { Canonical } from '../../site/Canonical.tsx'
-import { DemoSection } from '../demo/DemoSection.tsx'
 import { HeroStage } from './HeroStage.tsx'
 
 const BelowTheFold = lazy(async () => ({ default: (await import('./BelowTheFold.tsx')).BelowTheFold }))
 
 /**
- * When to fetch the sections below the demo: once the page has loaded (the
+ * When to fetch the sections after the hero: once the page has loaded (the
  * hero's pictures and the app are in, so they never compete with the first
  * screen), or sooner if the visitor scrolls toward them or the address names
- * one of them. Until then a screen high placeholder keeps the footer down.
+ * one of them (the hero's action, /#demo, included). Until then a screen high
+ * placeholder keeps the footer down.
  */
 function useBelowTheFold(placeholder: RefObject<HTMLDivElement | null>): boolean {
   const { hash } = useLocation()
@@ -34,15 +34,16 @@ function useBelowTheFold(placeholder: RefObject<HTMLDivElement | null>): boolean
       near?.disconnect()
     }
   }, [wanted, placeholder])
-  const named = hash.length > 1 && hash !== '#demo'
-  return wanted || named
+  return wanted || hash.length > 1
 }
 
 /**
- * The landing page. The hero and the demo are the first screen and come with
- * the page's own chunk; everything after them is fetched as a second chunk
- * once the first screen is in (BelowTheFold.tsx). A new section right after
- * the hero goes between HeroStage and DemoSection here.
+ * The landing page. The hero is the first screen and comes with the page's
+ * own chunk; everything after it (why this matters, the demo and the rest) is
+ * fetched as a second chunk once the first screen is in (BelowTheFold.tsx), so
+ * none of it competes with the first paint on a slow phone. The demo arrives
+ * with the section above it, so nothing is inserted above it later and the
+ * hero's action always lands on it.
  */
 export function LandingPage() {
   const placeholder = useRef<HTMLDivElement>(null)
@@ -53,7 +54,6 @@ export function LandingPage() {
       <title>PhishAI · Learn to spot phishing by email, phone and web</title>
       <Canonical path="/" />
       <HeroStage />
-      <DemoSection />
       {wanted ? (
         <Suspense fallback={pending}>
           <BelowTheFold />

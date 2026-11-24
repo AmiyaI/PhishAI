@@ -2,9 +2,11 @@ import { ArrowRightIcon, PlusIcon } from '@phosphor-icons/react'
 import { useEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Reveal } from '../../components/Reveal.tsx'
+import { DemoSection } from '../demo/DemoSection.tsx'
 import { BenefitsSection } from './BenefitsSection.tsx'
 import { faq, finalCta, tagline } from './content.ts'
 import { PrismSection } from './PrismSection.tsx'
+import { StakesSection } from './StakesSection.tsx'
 import { StepsSection } from './StepsSection.tsx'
 import { TraceSection } from './TraceSection.tsx'
 
@@ -66,9 +68,10 @@ function FinalCta() {
 }
 
 /**
- * Everything below the demo, in its own chunk (LandingPage.tsx loads it once
- * the first screen has painted). When it arrives after the address already
- * names one of its sections (a link to /#how-it-works or /#faq), it scrolls
+ * Everything after the hero, in its own chunk (LandingPage.tsx loads it once
+ * the first screen has painted): why this matters, the demo, then the rest.
+ * When it arrives after the address already names one of its sections (the
+ * hero's action, /#demo, or a link to /#how-it-works or /#faq), it scrolls
  * there itself, since the router looked for the target before it existed.
  */
 export function BelowTheFold() {
@@ -81,6 +84,8 @@ export function BelowTheFold() {
   }, [hash])
   return (
     <div ref={root} className="contents">
+      <StakesSection />
+      <DemoSection />
       <BenefitsSection />
       <StepsSection />
       <TraceSection lines={tagline} />

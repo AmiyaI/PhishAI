@@ -85,7 +85,7 @@ export function parseRules(css: string): FlatRule[] {
 }
 
 /** The luminous sections, each styled only under its own root class, which one component renders once. */
-export const SECTION_ROOTS = ['hero-stage', 'benefits-stage', 'steps-stage', 'trace-stage', 'prism-stage', 'cta-stage'] as const
+export const SECTION_ROOTS = ['hero-stage', 'stakes-stage', 'benefits-stage', 'steps-stage', 'trace-stage', 'prism-stage', 'cta-stage'] as const
 
 const ROOT = new RegExp(`^(?:(?::root|html)(?:\\[[^\\]]*\\])*\\s+)?\\.(${SECTION_ROOTS.join('|')})(?![\\w-])`)
 

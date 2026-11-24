@@ -1228,6 +1228,177 @@
   }
 
   /*
+   * Why this matters: quiet light around flat surfaces. One violet light
+   * behind the heading, a warm orange accent on the worldwide total, and the
+   * voice line in the hero's violet, blue and cyan. The figures sit on the
+   * page's own surfaces, and text over light uses the full ink colour (B4).
+   */
+  .stakes-stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(56% calc(var(--spacing) * 160) at 12% 0%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-b), transparent), transparent 72%),
+        radial-gradient(36% calc(var(--spacing) * 120) at 88% 4%, color-mix(in srgb, var(--glow-blue) var(--tone-glow), transparent), transparent 70%);
+    }
+    .stakes-grain {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background-image: var(--grain-image);
+      background-size: 128px 128px;
+      opacity: var(--grain-opacity);
+      mix-blend-mode: overlay;
+      /* Only over the light, where a gradient could band; the flat ground stays clean. */
+      mask-image: radial-gradient(70% calc(var(--spacing) * 160) at 50% 0%, black, transparent 75%);
+    }
+
+    /* The four figures and the worldwide total as one ledger: cells on the surface, hairlines between them. */
+    .stakes-ledger {
+      gap: 1px;
+      border: 1px solid var(--line);
+      background-color: var(--line);
+    }
+    .stakes-cell {
+      background-color: var(--surface);
+    }
+    .stakes-global {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        background:
+          radial-gradient(60% 140% at 100% 100%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 70%),
+          radial-gradient(36% 110% at 100% 100%, color-mix(in srgb, var(--glow-orange) var(--cta-glow-b), transparent), transparent 70%);
+      }
+    }
+    .stakes-figure {
+      font-variant-numeric: tabular-nums;
+      text-wrap: balance;
+    }
+
+    /* A source beside every figure: an underlined link that names who published it and when. */
+    .stakes-source {
+      text-decoration-line: underline;
+      text-decoration-color: var(--ink-muted);
+      text-underline-offset: 3px;
+      transition: text-decoration-color 300ms var(--ease-base);
+
+      &:hover {
+        text-decoration-color: currentColor;
+      }
+    }
+    .stakes-source-icon {
+      display: inline;
+      margin-inline-start: 2px;
+      vertical-align: baseline;
+    }
+
+    /* How AI changed the scam, beside a voice line that breathes while the section is on screen. */
+    .stakes-ai {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      border: 1px solid var(--glass-edge);
+      background-color: var(--surface);
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        background:
+          radial-gradient(48% 70% at 78% 0%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-b), transparent), transparent 72%),
+          radial-gradient(30% 50% at 96% 0%, color-mix(in srgb, var(--glow-cyan) var(--tone-glow), transparent), transparent 70%);
+      }
+    }
+    .stakes-voice {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: calc(var(--spacing) * 1);
+      height: calc(var(--spacing) * 16);
+    }
+    .stakes-bar {
+      flex: 0 0 auto;
+      width: calc(var(--spacing) * 1);
+      border-radius: var(--radius-full);
+      background: linear-gradient(to top, var(--glow-violet), var(--glow-violet) 45%, var(--glow-blue) 80%, var(--glow-cyan));
+      animation: stakes-speak 4800ms var(--ease-sine) infinite alternate both;
+    }
+    .stakes-bar:nth-child(3n + 2) {
+      animation-delay: -1600ms;
+    }
+    .stakes-bar:nth-child(3n) {
+      animation-delay: -3200ms;
+    }
+
+    .stakes-story {
+      border: 1px solid var(--glass-edge);
+      background-color: var(--surface);
+    }
+    /* The three cases: a row that scrolls sideways below lg, three columns from lg. */
+    .stakes-stories-scroll {
+      margin-inline: calc(var(--spacing) * -4);
+      padding-inline: calc(var(--spacing) * 4);
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      scroll-padding-inline: calc(var(--spacing) * 4);
+      scrollbar-width: none;
+      border-radius: var(--radius-2xl);
+    }
+    .stakes-stories {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: min(85%, calc(var(--spacing) * 96));
+    }
+    .stakes-stories > li {
+      scroll-snap-align: start;
+    }
+    @media (min-width: 40rem) {
+      .stakes-stories-scroll {
+        margin-inline: calc(var(--spacing) * -6);
+        padding-inline: calc(var(--spacing) * 6);
+        scroll-padding-inline: calc(var(--spacing) * 6);
+      }
+    }
+    @media (min-width: 64rem) {
+      .stakes-stories-scroll {
+        margin-inline: 0;
+        padding-inline: 0;
+        overflow: visible;
+      }
+      .stakes-stories {
+        grid-auto-flow: row;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+  }
+  @keyframes stakes-speak {
+    from {
+      transform: scaleY(0.5);
+    }
+    to {
+      transform: scaleY(1);
+    }
+  }
+
+  /*
    * How it works: calm and clean. The page's own surface, the three steps
    * side by side, and one accent: the numbered line, lit in the hero's violet,
    * blue and cyan. Running text uses the full ink colour (B4).
@@ -2013,8 +2184,8 @@
 
   /* Under reduced motion nothing moves, even before the app knows the setting. */
   @media (prefers-reduced-motion: reduce) {
-    :is(.hero-stage, .benefits-stage, .steps-stage, .trace-stage, .prism-stage, .cta-stage),
-    :is(.hero-stage, .benefits-stage, .steps-stage, .trace-stage, .prism-stage, .cta-stage) * {
+    :is(.hero-stage, .stakes-stage, .benefits-stage, .steps-stage, .trace-stage, .prism-stage, .cta-stage),
+    :is(.hero-stage, .stakes-stage, .benefits-stage, .steps-stage, .trace-stage, .prism-stage, .cta-stage) * {
       animation: none !important;
     }
   }
