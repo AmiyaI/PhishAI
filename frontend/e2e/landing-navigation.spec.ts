@@ -165,6 +165,38 @@ test.describe('history', () => {
   })
 })
 
+test('scrolling while the sections are still on their way is not undone when they arrive', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('region', { name: 'Phishing or legitimate?' })).toBeVisible()
+  await page.evaluate(() => {
+    window.scrollTo({ top: 2500, behavior: 'instant' })
+  })
+  await page.waitForTimeout(300)
+  // The reload restores 2500 once the sections exist, but they are held back here.
+  let release: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(CHUNK, async (route: Route) => {
+    await held
+    await route.fallback()
+  })
+  await page.reload()
+  await expect(page.locator('.below-the-fold-pending')).toBeAttached()
+  // The visitor scrolls themselves while the chunk is pending toward the hero.
+  await page.mouse.move(200, 300)
+  await page.mouse.wheel(0, -1000)
+  await page.waitForTimeout(300)
+  const before = await page.evaluate(() => Math.round(window.scrollY))
+  release()
+  await expect(page.getByRole('region', { name: 'Phishing or legitimate?' })).toBeVisible({ timeout: 15_000 })
+  // Give the settle window (its quiet period) time to act, then check nothing moved the page back.
+  await page.waitForTimeout(1500)
+  const after = await page.evaluate(() => Math.round(window.scrollY))
+  expect(before).toBeLessThan(2000)
+  expect(Math.abs(after - before)).toBeLessThan(50)
+})
+
 test('while the chunk is on its way, its placeholder holds the footer well down the page', async ({ page }) => {
   let release: () => void = () => undefined
   const held = new Promise<void>((resolve) => {

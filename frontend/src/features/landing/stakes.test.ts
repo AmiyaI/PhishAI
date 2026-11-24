@@ -80,7 +80,11 @@ function problems(data: Draft | typeof stakes): string[] {
     }
   }
   if (!sentenceWith(labelOf('reported-losses'), '191,561').includes('Phishing/Spoofing')) found.push('fbi-191561-not-labelled')
-  if (!/\b(?:sent|received)\b/.test(sentenceWith(labelOf('ai-email'), '54%'))) found.push('ai-email-all-participants')
+  // The 54% is a share of the people who were sent the AI written email, not of everyone in the study:
+  // that group must be named before the figure ("Of the people sent a phishing email written ... by AI").
+  const aiEmail = sentenceWith(labelOf('ai-email'), '54%')
+  const group = aiEmail.search(/\b(?:people|participants)\s+(?:who\s+(?:were\s+)?)?(?:sent|received|given)\b[^,.]*\bAI\b/)
+  if (group === -1 || group > aiEmail.indexOf('54%')) found.push('ai-email-all-participants')
 
   const interpol = every.find((source) => hostOf(source).endsWith('interpol.int'))
   if (!interpol?.name.includes('Global Anti-Scam Alliance estimate')) found.push('gasa-attribution')
@@ -165,6 +169,13 @@ describe('why this matters: figures and their sources', () => {
       'ai-email-all-participants',
       (d: Draft) => {
         stat(d, 'ai-email').label = 'Of people in a study clicked a phishing email written entirely by AI, as many as for emails written by human experts.'
+      },
+    ],
+    [
+      'the 54% is a share of everyone in the study, with "sent by AI" describing only the email',
+      'ai-email-all-participants',
+      (d: Draft) => {
+        stat(d, 'ai-email').label = 'Of all the people in a study, 54% clicked a phishing email sent by AI. Emails written by human experts got the same 54%.'
       },
     ],
     [

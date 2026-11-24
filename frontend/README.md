@@ -154,7 +154,10 @@ e2e/            Playwright specs and API mocks
   Cognito is configured, and never before the first render: a lazy
   `AuthService` (`src/auth/lazyAuth.ts`) fetches it on the first session read,
   so public pages paint without it while signed in pages wait in their loading
-  state. A failed fetch is a network error that ends no session. The API
+  state. A failed fetch (a deploy removed the file, or the browser kept the failure)
+  shows the visitor as signed out without deleting stored tokens; sign in,
+  sign up and the signed in pages offer a reload, public pages keep working,
+  and one automatic reload per tab session is tried (`src/app/chunkReload.ts`). The API
   client sends the Cognito access token.
 - **Scenarios look like the company.** Each scenario's `organization` gives
   its logo and colour (`src/scenario/brand/`); the most impersonated companies

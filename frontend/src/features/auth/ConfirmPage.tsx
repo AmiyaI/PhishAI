@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/useAuth.ts'
 import { Field } from '../../components/Field.tsx'
 import { Message } from '../../components/Message.tsx'
 import { AuthCard } from './AuthCard.tsx'
+import { AuthLoadFailed } from './AuthLoadFailed.tsx'
 import { AuthUnavailable } from './AuthUnavailable.tsx'
 import { readAuthRouteState } from './routeState.ts'
 import { useAuthAction } from './useAuthAction.ts'
@@ -22,6 +23,7 @@ export function ConfirmPage() {
   const codeRef = useRef<HTMLInputElement>(null)
 
   if (!service || state.status === 'unavailable') return <AuthUnavailable />
+  if (state.status === 'load-failed') return <AuthLoadFailed />
   const auth = service
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {

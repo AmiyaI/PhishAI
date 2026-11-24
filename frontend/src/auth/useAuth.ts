@@ -4,6 +4,12 @@ import type { AuthService, AuthUser } from './service.ts'
 export type AuthState =
   | { status: 'unavailable' }
   | { status: 'loading' }
+  /**
+   * The sign in code could not be fetched, so no session can be read. The visitor is shown
+   * as signed out, but nothing stored is deleted: after a reload the same session is read.
+   * Only a reload recovers.
+   */
+  | { status: 'load-failed' }
   /** `reason` says why: the first visit, a sign out the visitor asked for, or a session the API rejected. */
   | { status: 'signed-out'; reason: 'none' | 'signed-out' | 'expired' }
   | { status: 'signed-in'; user: AuthUser }

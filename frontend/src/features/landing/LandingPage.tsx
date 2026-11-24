@@ -3,6 +3,7 @@ import { Component, lazy, Suspense, useEffect, useRef, useState, type ErrorInfo,
 import { useLocation } from 'react-router'
 import { Canonical } from '../../site/Canonical.tsx'
 import { HeroStage } from './HeroStage.tsx'
+import { useScrollInput } from './settledScroll.ts'
 
 /** The sections after the hero, as a chunk of their own. A new call fetches it again after a failure. */
 const loadBelowTheFold = async () => ({ default: (await import('./BelowTheFold.tsx')).BelowTheFold })
@@ -107,6 +108,8 @@ class BelowTheFoldBoundary extends Component<BoundaryProps, { failed: boolean }>
 export function LandingPage() {
   const placeholder = useRef<HTMLDivElement>(null)
   const wanted = useBelowTheFold(placeholder)
+  // Scrolling done while the sections are still on their way is the visitor's, not to be undone.
+  const scrolledByVisitor = useScrollInput()
   // Each attempt is a fresh lazy component: React keeps a failed one failed.
   const [attempt, setAttempt] = useState({ count: 0, Sections: lazy(loadBelowTheFold) })
   const { Sections } = attempt
@@ -125,7 +128,7 @@ export function LandingPage() {
           }}
         >
           <Suspense fallback={pending}>
-            <Sections />
+            <Sections scrolledByVisitor={scrolledByVisitor} />
           </Suspense>
         </BelowTheFoldBoundary>
       ) : (

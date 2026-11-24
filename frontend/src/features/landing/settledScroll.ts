@@ -35,6 +35,32 @@ export const SETTLE_LIMIT_MS = 5000
 const INPUT_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
 
 /**
+ * Whether the visitor has scrolled themselves since the current navigation began. The
+ * sections after the hero arrive in a chunk of their own, possibly seconds after the page
+ * was shown, so this is tracked by the page that waits for them, from the moment it
+ * mounts; useSettledScroll cannot see input that happened before it exists. A navigation
+ * (a click on a link, which is itself input) starts over, so the click that asked for a
+ * section does not cancel the move to it.
+ */
+export function useScrollInput(): RefObject<boolean> {
+  const { key } = useLocation()
+  const input = useRef(false)
+  useEffect(() => {
+    input.current = false
+  }, [key])
+  useEffect(() => {
+    const note = () => {
+      input.current = true
+    }
+    for (const event of INPUT_EVENTS) window.addEventListener(event, note, { passive: true })
+    return () => {
+      for (const event of INPUT_EVENTS) window.removeEventListener(event, note)
+    }
+  }, [])
+  return input
+}
+
+/**
  * Where a navigation meant the page to be, for content that arrives after the router has
  * scrolled: the sections after the hero come in a chunk of their own, and grow again as
  * the demo's scenarios, fonts and pictures load. The router scrolled once, when the content
@@ -47,15 +73,18 @@ const INPUT_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
  * When the content first appears the position is applied at once, as a browser jumps to a
  * fragment on load. On a later navigation (a link within the page) the router has already
  * scrolled, with the page's smooth scrolling, so this only keeps the target in place if the
- * layout changes, and follows the page's scroll behaviour while it does.
+ * layout changes, and follows the page's scroll behaviour while it does. If the visitor
+ * scrolled before the content arrived (`scrolledByVisitor`, from useScrollInput), their
+ * position is theirs and nothing is applied.
  */
-export function useSettledScroll(root: RefObject<HTMLElement | null>) {
+export function useSettledScroll(root: RefObject<HTMLElement | null>, scrolledByVisitor?: RefObject<boolean>) {
   const { hash, key } = useLocation()
   const restored = useRestoredScroll()
   const arrived = useRef(false)
   useEffect(() => {
     const first = !arrived.current
     arrived.current = true
+    if (first && scrolledByVisitor?.current) return
     const id = fragmentId(hash)
     const target = (): number | null => {
       if (restored !== null) return restored
@@ -98,5 +127,5 @@ export function useSettledScroll(root: RefObject<HTMLElement | null>) {
     }
     return stop
     // key: a new navigation to the same fragment (a second click on the same link) holds again.
-  }, [hash, key, restored, root])
+  }, [hash, key, restored, root, scrolledByVisitor])
 }

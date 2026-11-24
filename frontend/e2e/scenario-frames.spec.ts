@@ -139,16 +139,6 @@ for (const enlarged of [false, true]) {
           }
         })
         .toEqual({ capped: true, roomy: true })
-      const state = await frameState(article)
-      if (state.frameOverflows) {
-        // ...and when the bars leave less, the whole frame scrolls, and can be reached by keyboard.
-        await expect(article).toHaveAttribute('tabindex', '0')
-        const end = await article.evaluate((frame) => {
-          frame.scrollTop = frame.scrollHeight
-          return frame.scrollTop + frame.clientHeight >= frame.scrollHeight - 1
-        })
-        expect(end).toBe(true)
-      }
       // Every part of the frame is reachable: nothing is clipped beyond what scrolling shows.
       const clipped = await article.evaluate((frame) =>
         [...frame.children].some((child) => child instanceof HTMLElement && child.scrollWidth > child.clientWidth + 1 && getComputedStyle(child).overflowX === 'hidden'),
@@ -158,3 +148,35 @@ for (const enlarged of [false, true]) {
     })
   }
 }
+
+test('demo: a frame taller than its cap scrolls whole by keyboard, and Tab leaves it', async ({ page }) => {
+  await mockApi(page)
+  await page.setViewportSize({ width: 1366, height: 657 })
+  const [scenario] = longScenarios
+  if (!scenario) throw new Error('no long scenario')
+  const article = await showDemoScenario(page, scenario)
+  await enlargeText(page)
+  await article.scrollIntoViewIfNeeded()
+  // The fixture really overflows: long bars, enlarged text, a short screen.
+  await expect.poll(async () => (await frameState(article)).frameOverflows).toBe(true)
+  await expect(article).toHaveAttribute('tabindex', '0')
+  const position = () => article.evaluate((frame) => Math.round(frame.scrollTop))
+  const atEnd = () => article.evaluate((frame) => frame.scrollTop + frame.clientHeight >= frame.scrollHeight - 1)
+  expect(await position()).toBe(0)
+
+  await article.focus()
+  await expect(article).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(position).toBeGreaterThan(0)
+  await page.keyboard.press('End')
+  await expect.poll(atEnd).toBe(true)
+  await page.keyboard.press('Home')
+  await expect.poll(position).toBe(0)
+
+  // No trap: Tab moves on to the next control, Shift+Tab back out the other side.
+  await page.keyboard.press('Tab')
+  await expect(article).not.toBeFocused()
+  await article.focus()
+  await page.keyboard.press('Shift+Tab')
+  await expect(article).not.toBeFocused()
+})

@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { createFakeAuth } from '../test/fakeAuth.ts'
 import { renderApp } from '../test/render.tsx'
+import { AuthError, LOAD_FAILED_MESSAGE } from './errors.ts'
 import { lazyAuthService } from './lazyAuth.ts'
 import type { AuthService } from './service.ts'
 
@@ -90,5 +91,45 @@ describe('auth loaded after the first render', () => {
     } finally {
       window.localStorage.clear()
     }
+  })
+
+  describe('when the auth code cannot be fetched', () => {
+    const failing = () => lazyAuthService(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')))
+
+    it('keeps public pages working and signs the visitor out without touching stored tokens', async () => {
+      window.localStorage.setItem('CognitoIdentityServiceProvider.client.sub.accessToken', 'token')
+      try {
+        renderApp('/privacy', { auth: failing() })
+        expect(await screen.findByRole('heading', { level: 1, name: 'Privacy' }, LOADED)).toBeInTheDocument()
+        expect(window.localStorage.getItem('CognitoIdentityServiceProvider.client.sub.accessToken')).toBe('token')
+      } finally {
+        window.localStorage.clear()
+      }
+    })
+
+    it.each(['/sign-in', '/sign-up', '/confirm', '/forgot-password'])('%s offers a reload instead of a retry', async (path) => {
+      renderApp(path, { auth: failing() })
+      expect(await screen.findByRole('heading', { level: 1, name: 'Sign in could not load' }, LOADED)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Reload the page' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /sign in|create account|continue/i })).toBeNull()
+    })
+
+    it('shows the recovery on a protected route, never the protected content, and does not redirect', async () => {
+      const { router } = renderApp('/app/progress', { auth: failing() })
+      expect(await screen.findByRole('button', { name: 'Reload the page' }, LOADED)).toBeInTheDocument()
+      expect(screen.queryByRole('navigation', { name: 'App' })).toBeNull()
+      expect(router.state.location.pathname).toBe('/app/progress')
+    })
+
+    it('replaces the form with the reload when a submit finds the code missing', async () => {
+      const real = createFakeAuth({ signedIn: false })
+      real.signIn.mockRejectedValue(new AuthError('load-failed', LOAD_FAILED_MESSAGE))
+      renderApp('/sign-in', { auth: real })
+      await userEvent.type(await screen.findByLabelText('Email', undefined, LOADED), 'dana@example.com')
+      await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery')
+      real.getCurrentUser.mockRejectedValue(new AuthError('load-failed', LOAD_FAILED_MESSAGE))
+      await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+      expect(await screen.findByRole('button', { name: 'Reload the page' }, LOADED)).toBeInTheDocument()
+    })
   })
 })

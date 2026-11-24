@@ -1,5 +1,5 @@
 import { ArrowRightIcon, PlusIcon } from '@phosphor-icons/react'
-import { useRef } from 'react'
+import { useRef, type RefObject } from 'react'
 import { Link } from 'react-router'
 import { Reveal } from '../../components/Reveal.tsx'
 // The sections' own styles come with this chunk, never in the first paint's stylesheet.
@@ -78,9 +78,9 @@ function FinalCta() {
  * position on Back, Forward or reload, otherwise the section the address names
  * (the hero's action, /#demo, or a link to /#how-it-works or /#faq).
  */
-export function BelowTheFold() {
+export function BelowTheFold({ scrolledByVisitor }: { scrolledByVisitor?: RefObject<boolean> }) {
   const root = useRef<HTMLDivElement>(null)
-  useSettledScroll(root)
+  useSettledScroll(root, scrolledByVisitor)
   return (
     <div ref={root} className="contents">
       <StakesSection />

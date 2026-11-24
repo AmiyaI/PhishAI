@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { createBrowserRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { AppErrorBoundary } from './app/AppErrorBoundary.tsx'
+import { installChunkReload } from './app/chunkReload.ts'
 import { AppProviders } from './app/AppProviders.tsx'
 import { ConfigErrorScreen } from './app/ConfigErrorScreen.tsx'
 import { createQueryClient } from './app/queryClient.ts'
@@ -10,6 +11,8 @@ import { routes } from './app/routes.tsx'
 import { lazyAuthService } from './auth/lazyAuth.ts'
 import { ConfigError, parseEnv, type AppConfig } from './config/env.ts'
 import './styles/index.css'
+
+installChunkReload()
 
 const container = document.getElementById('root')
 if (!container) throw new Error('index.html is missing the #root element.')
