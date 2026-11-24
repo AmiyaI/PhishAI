@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from random import Random
+from types import MappingProxyType
 from typing import Any
 
 from pydantic import ValidationError, model_validator
@@ -29,6 +30,7 @@ from phishai.domain.analyzer.urls import (
     has_known_public_suffix,
     parse_url,
 )
+from phishai.domain.errors import SchemaProblem
 from phishai.domain.lookalikes import (
     CHANNEL_TECHNIQUES,
     Lookalike,
@@ -57,7 +59,8 @@ from phishai.domain.models import (
     evidence_in_content,
 )
 from phishai.domain.organizations import ORGANIZATIONS, Organization, Sector
-from phishai.domain.pretext_model import ASK_CATEGORY, ASK_TEXT
+from phishai.domain.output_schema import text
+from phishai.domain.pretext_model import ASK_CATEGORY, ASK_TEXT, Ask
 from phishai.domain.pretexts import (
     FICTIONAL_LINES,
     PRETEXTS,
@@ -403,6 +406,29 @@ def _link_example(lookalike: Lookalike, plan: GenerationPlan) -> str:
             return f"https://{host}/signin"
 
 
+# A web page always shows one main button (the site draws it), so submitLabel is never
+# empty, also on a page that asks for nothing; without examples the model left it empty on
+# such pages (live evaluation of PR 17). Buttons that fit what the page asks for:
+WEB_BUTTONS: Mapping[Ask, str] = MappingProxyType(
+    {
+        Ask.SIGN_IN: "Sign in or Next",
+        Ask.SHARE_CODE: "Verify or Confirm code",
+        Ask.PAY: "Pay now or Confirm payment",
+        Ask.MOVE_MONEY: "Confirm transfer",
+        Ask.REMOTE_ACCESS: "Fix now or I'm not a robot",
+        Ask.SHARE_PERSONAL_INFO: "Continue or Submit",
+        Ask.CALL_BACK: "Call support now or Close",
+        Ask.OPEN_ATTACHMENT: "Download or Open document",
+        Ask.NOTHING: "View details, Back to my account or Done",
+        Ask.USE_OFFICIAL_APP: "Continue, Sign in or Save",
+        Ask.CONFIRM_BY_KEYPRESS: "Continue",
+        Ask.CALL_OFFICIAL_NUMBER: "Done",
+    }
+)
+# Pages that ask the learner to type nothing: formFields is empty, the button leads on.
+FORMLESS_ASKS = frozenset({Ask.NOTHING, Ask.CALL_BACK, Ask.REMOTE_ACCESS, Ask.CALL_OFFICIAL_NUMBER})
+
+
 def _channel_lines(plan: GenerationPlan) -> list[str]:
     org, ids = plan.organization, plan.identities
     attacker = plan.lookalike
@@ -451,10 +477,18 @@ def _channel_lines(plan: GenerationPlan) -> list[str]:
                 if attacker
                 else f"is on {org.primary_domain}"
             )
+            ask = plan.pretext.ask
+            fields = (
+                "This page has no input fields: formFields is an empty list."
+                if ask in FORMLESS_ASKS
+                else "formFields are the labels of the input fields, such as Email or "
+                "Password, and may be empty for a page that asks for nothing."
+            )
             return [
                 f"brandName is {org.name}. The address bar URL {where}.",
-                "formFields are the labels of the input fields, such as Email or Password, "
-                "and may be empty for a page that asks for nothing.",
+                fields,
+                "submitLabel is the label of the page's one main button and is never "
+                f"empty, also on a page without input fields: such as {WEB_BUTTONS[ask]}.",
             ]
 
 
@@ -514,6 +548,47 @@ def correction_prompt(error: GenerationRejectedError) -> str:
     )
 
 
+SCHEMA_INVALID = "schema_invalid"
+# How a schema rule is named back to the model. Unlisted rules name their identifier.
+_SCHEMA_RULES: Mapping[str, str] = {
+    "string_too_short": "must not be empty",
+    "too_short": "must not be empty",
+    "missing": "is missing",
+    "extra_forbidden": "is not allowed",
+    "enum": "is not one of the allowed values",
+    "literal_error": "is not one of the allowed values",
+    "string_type": "must be a string",
+    "model_type": "must be an object",
+    "dict_type": "must be an object",
+    "tuple_type": "must be a list",
+    "list_type": "must be a list",
+}
+
+
+def schema_rejection(
+    scenario_type: ScenarioType, problems: Sequence[SchemaProblem]
+) -> GenerationRejectedError:
+    """Output that failed the schema, as a rejection the model can act on (correction_prompt).
+
+    Content is validated against every channel's shape, so the problems of the other
+    channels' shapes are dropped and only the planned one's are named, by field path and
+    rule, never by value.
+    """
+    planned = CONTENT_MODELS[scenario_type].__name__
+    others = {m.__name__ for m in CONTENT_MODELS.values()} - {planned}
+    named: list[str] = []
+    for loc, rule in problems:
+        path = list(loc)
+        if len(path) > 1 and path[0] == "content" and path[1] in others:
+            continue
+        if len(path) > 1 and path[0] == "content" and path[1] == planned:
+            del path[1]
+        where = ".".join(str(part) for part in path) or "the reply"
+        named.append(f"{where} {_SCHEMA_RULES.get(rule, f'breaks the rule {rule}')}")
+    reason = "; ".join(dict.fromkeys(named)) or f"content does not have the {scenario_type} shape"
+    return GenerationRejectedError(SCHEMA_INVALID, reason)
+
+
 def _string(description: str | None = None) -> dict[str, Any]:
     return {"type": "string"} | ({"description": description} if description else {})
 
@@ -528,14 +603,16 @@ def _object(properties: Mapping[str, Any], optional: tuple[str, ...] = ()) -> di
 
 
 def _content_schema(scenario_type: ScenarioType) -> dict[str, Any]:
+    # Required strings state their rules (output_schema.text); optional ones may be sent
+    # empty, which means absent (GeneratedScenario).
     match scenario_type:
         case ScenarioType.EMAIL:
             return _object(
                 {
-                    "fromName": _string("Display name. Names the company."),
-                    "fromAddress": _string(),
-                    "subject": _string(),
-                    "body": _string("Plain text body."),
+                    "fromName": text("Display name. Names the company."),
+                    "fromAddress": text(),
+                    "subject": text(),
+                    "body": text("Plain text body."),
                     "linkText": _string("Text of the single link, if the email has one."),
                     "linkUrl": _string("Real target of that link: a full http or https URL."),
                 },
@@ -544,22 +621,25 @@ def _content_schema(scenario_type: ScenarioType) -> dict[str, Any]:
         case ScenarioType.VOICE:
             return _object(
                 {
-                    "callerId": _string("What the phone displays."),
-                    "claimedIdentity": _string("Who the caller says they are. Names the company."),
-                    "transcript": _string("Only the caller's words."),
+                    "callerId": text("What the phone displays."),
+                    "claimedIdentity": text("Who the caller says they are. Names the company."),
+                    "transcript": text("Only the caller's words.", max_chars=MAX_TRANSCRIPT_CHARS),
                 }
             )
         case ScenarioType.WEB:
             return _object(
                 {
-                    "url": _string("Full http or https URL in the address bar."),
-                    "pageTitle": _string(),
-                    "brandName": _string("The company name shown on the page."),
+                    "url": text("Full http or https URL in the address bar."),
+                    "pageTitle": text(),
+                    "brandName": text("The company name shown on the page."),
                     "formFields": {
                         "type": "array",
-                        "items": _string("The label of one input field, such as Password."),
+                        "items": text("The label of one input field, such as Password."),
                     },
-                    "submitLabel": _string(),
+                    "submitLabel": text(
+                        "The label of the page's one main button. Every page has one, also a "
+                        "page with no input fields, such as Continue or View statement."
+                    ),
                     "notice": _string("Banner text shown above the form, if any."),
                 },
                 optional=("notice",),
@@ -571,7 +651,7 @@ def generation_schema(scenario_type: ScenarioType) -> dict[str, Any]:
     red_flag = _object(
         {
             "category": {"type": "string", "enum": [c.value for c in EMITTED_CATEGORIES]},
-            "evidence": _string(
+            "evidence": text(
                 "Text copied exactly from one content field "
                 f"({EVIDENCE_FIELDS[scenario_type]}). A quote, never a description."
             ),
@@ -581,7 +661,7 @@ def generation_schema(scenario_type: ScenarioType) -> dict[str, Any]:
         {
             "content": _content_schema(scenario_type),
             "redFlags": {"type": "array", "items": red_flag},
-            "explanation": _string(),
+            "explanation": text(),
         }
     )
 
@@ -608,12 +688,12 @@ class GeneratedScenario(DomainModel):
         kept = {
             k: v
             for k, v in content.items()
-            if not (k in _OPTIONAL_CONTENT_FIELDS and isinstance(v, str) and not v.strip())
+            if not (k in OPTIONAL_CONTENT_FIELDS and isinstance(v, str) and not v.strip())
         }
         return {**data, "content": kept}
 
 
-_OPTIONAL_CONTENT_FIELDS = frozenset({"linkText", "linkUrl", "notice"})
+OPTIONAL_CONTENT_FIELDS = frozenset({"linkText", "linkUrl", "notice"})
 
 
 class GenerationRejectedError(ValueError):

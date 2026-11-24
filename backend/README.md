@@ -218,9 +218,11 @@ it; the Terraform tests check the stack against the same file.
   octal IP) is rejected. Phone numbers in any shape must be 555-0100 to
   555-0199 with a geographic area code; IP addresses must be documentation
   addresses and planned. Red flag evidence must quote one content field and is
-  stored as that field's exact text. Rejected output is sent back once with the
-  reason (a second Converse call under the same quota unit); if it fails again
-  the request is a 502 `upstream_error`. Guardrail or content filter
+  stored as that field's exact text. Rejected output, whether it breaks these
+  rules or the schema it is parsed with (an empty required field: structured
+  output does not enforce lengths, so each schema description states them), is
+  sent back once with the reason (a second Converse call under the same quota
+  unit); if it fails again the request is a 502 `upstream_error`. Guardrail or content filter
   intervention is a 422 `content_blocked`.
 - **Analyzer** runs every deterministic check in code first (URL structure,
   userinfo and IP hosts, lookalike, punycode and mixed script hosts, embedded
@@ -259,5 +261,6 @@ it; the Terraform tests check the stack against the same file.
   timeout, unusable output) or a 500 (access denied, an invalid or retired
   model id), writes one `upstream model failure` record with the model id, the
   error type and AWS's error code, and so does a generation whose output is
-  still rejected after the regeneration (the code is the rejection reason). The stack counts those records and alarms,
+  still rejected after the regeneration (the code is the rejection reason,
+  `schema_invalid` for output that breaks the schema). The stack counts those records and alarms,
   so a retired or inaccessible model is noticed.

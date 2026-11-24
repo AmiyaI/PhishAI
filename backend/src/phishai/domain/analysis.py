@@ -23,6 +23,7 @@ from enum import StrEnum
 from typing import Any
 
 from phishai.domain.models import EMITTED_CATEGORIES, DomainModel, IndicatorCategory, Text
+from phishai.domain.output_schema import text
 
 # Output budget for the one analysis call. Keeps the response, and so its latency,
 # well inside the Bedrock client's read timeout.
@@ -209,7 +210,7 @@ def analysis_schema() -> dict[str, Any]:
         "properties": {
             "verdict": {"type": "string", "enum": [v.value for v in AnalysisVerdict]},
             "confidence": levels,
-            "summary": {"type": "string", "description": "Two or three plain sentences."},
+            "summary": text("Two or three plain sentences."),
             "indicators": {
                 "type": "array",
                 "items": {
@@ -219,11 +220,10 @@ def analysis_schema() -> dict[str, Any]:
                             "type": "string",
                             "enum": [c.value for c in EMITTED_CATEGORIES],
                         },
-                        "evidence": {
-                            "type": "string",
-                            "description": "The exact text from the message, or the value "
-                            "from the check results, that shows the warning sign.",
-                        },
+                        "evidence": text(
+                            "The exact text from the message, or the value from the check "
+                            "results, that shows the warning sign."
+                        ),
                         "severity": levels,
                     },
                     "required": ["category", "evidence", "severity"],
@@ -232,10 +232,7 @@ def analysis_schema() -> dict[str, Any]:
             },
             "recommendedActions": {
                 "type": "array",
-                "items": {
-                    "type": "string",
-                    "description": "One short, safe step. Never open the link or reply.",
-                },
+                "items": text("One short, safe step. Never open the link or reply."),
             },
         },
         "required": ["verdict", "confidence", "summary", "indicators", "recommendedActions"],

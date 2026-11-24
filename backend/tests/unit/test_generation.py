@@ -6,9 +6,11 @@ import pytest
 
 from phishai.domain.generation import (
     EVIDENCE_FIELDS,
+    FORMLESS_ASKS,
     GENERATION_SYSTEM_PROMPT,
     SCENARIO_RETENTION,
     TYPE_INDICATORS,
+    WEB_BUTTONS,
     GeneratedScenario,
     GenerationRejectedError,
     build_generation_prompt,
@@ -18,6 +20,7 @@ from phishai.domain.generation import (
     make_plan,
     plan_generation,
     scenario_expiry,
+    schema_rejection,
     target_indicators,
 )
 from phishai.domain.lookalikes import Technique
@@ -32,7 +35,7 @@ from phishai.domain.models import (
     WebContent,
 )
 from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID
-from phishai.domain.pretext_model import DOMAIN_CATEGORIES
+from phishai.domain.pretext_model import DOMAIN_CATEGORIES, Ask
 from phishai.domain.pretexts import PRETEXTS, pretext_weights
 from phishai.domain.profile import IndicatorStats, LearnerProfile, TypeProgress
 from tests.plans import (
@@ -272,6 +275,46 @@ def test_voice_and_web_prompts_carry_their_identities() -> None:
     web = build_generation_prompt(plan(ScenarioType.WEB, Verdict.LEGITIMATE))
     assert "brandName is PayPal. The address bar URL is on paypal.com." in web
     assert "one entry of formFields" in web
+
+
+@pytest.mark.parametrize(
+    "pretext_id",
+    sorted(p.id for p in PRETEXTS if p.scenario_type is ScenarioType.WEB),
+)
+def test_every_web_prompt_asks_for_the_pages_one_button(pretext_id: str) -> None:
+    """The live evaluation failed web pages that ask for nothing: the model left
+    submitLabel empty. Every page names its one main button, with examples that fit what
+    the page asks for, and a page that asks for nothing is told it has no input fields."""
+    chosen = next(p for p in PRETEXTS if p.id == pretext_id)
+    built = replace(plan(ScenarioType.WEB, chosen.verdict), pretext=chosen)
+    prompt = build_generation_prompt(built)
+    assert "submitLabel is the label of the page's one main button and is never empty" in prompt
+    assert f"such as {WEB_BUTTONS[chosen.ask]}" in prompt
+    if chosen.ask in FORMLESS_ASKS:
+        assert "This page has no input fields: formFields is an empty list" in prompt
+
+
+def test_every_ask_names_buttons_and_the_formless_ones_lead_on() -> None:
+    assert set(WEB_BUTTONS) == set(Ask)
+    assert all(label.strip() for label in WEB_BUTTONS.values())
+    assert {Ask.NOTHING, Ask.CALL_BACK} <= FORMLESS_ASKS
+
+
+def test_a_schema_failure_names_only_the_planned_shape_by_field_and_rule() -> None:
+    problems = (
+        (("content", "WebContent", "submitLabel"), "string_too_short"),
+        (("content", "EmailContent", "fromName"), "missing"),
+        (("content", "VoiceContent", "callerId"), "missing"),
+        (("redFlags", 0, "evidence"), "string_too_short"),
+        (("explanation",), "some_new_rule"),
+    )
+    error = schema_rejection(ScenarioType.WEB, problems)
+    assert error.code == "schema_invalid"
+    assert str(error) == (
+        "content.submitLabel must not be empty; redFlags.0.evidence must not be empty; "
+        "explanation breaks the rule some_new_rule"
+    )
+    assert "rejected: content.submitLabel must not be empty" in correction_prompt(error)
 
 
 def test_correction_prompt_quotes_the_rejection() -> None:

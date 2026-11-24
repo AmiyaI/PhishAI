@@ -23,6 +23,7 @@ from phishai.domain.analysis import (
 from phishai.domain.analyzer.checks import CheckReport
 from phishai.domain.errors import (
     ContentBlockedError,
+    InvalidModelOutputError,
     ModelOutputError,
     UpstreamError,
     UpstreamUnavailableError,
@@ -37,6 +38,7 @@ from phishai.domain.generation import (
     build_scenario,
     correction_prompt,
     generation_schema,
+    schema_rejection,
 )
 from phishai.domain.models import Scenario
 from phishai.observability import logger
@@ -122,6 +124,8 @@ class BedrockModel:
             if stop_reason != "end_turn":
                 raise ModelOutputError(f"unexpected stop reason {stop_reason}")
             return _parse(result, response["output"]["message"])
+        except InvalidModelOutputError:
+            raise  # the caller may correct it, and reports it if it cannot
         except (UpstreamError, ClientError, BotoCoreError) as error:
             self.report_failure(error, schema_name)
             raise
@@ -141,6 +145,8 @@ class BedrockModel:
             fields["error_code"] = cause.response.get("Error", {}).get("Code", "")
         if isinstance(cause, GenerationRejectedError):
             fields["error_code"] = cause.code
+        if isinstance(cause, InvalidModelOutputError):
+            fields["error_code"] = "schema_invalid"
         logger.error(UPSTREAM_MODEL_FAILURE, extra=fields)
 
 
@@ -152,17 +158,24 @@ def _final_text(message: MessageOutputTypeDef) -> str:
 
 
 def _parse[M: BaseModel](model: type[M], message: MessageOutputTypeDef) -> M:
+    """The output as the result model. JSON that breaks the schema is an
+    InvalidModelOutputError, which a caller can correct; text that is not JSON at all is a
+    plain ModelOutputError (structured output never produces it unless decoding broke)."""
+    text = _final_text(message)
     try:
-        return model.model_validate_json(_final_text(message))
+        return model.model_validate_json(text)
     except ValidationError as error:
+        problems = tuple((tuple(e["loc"]), e["type"]) for e in error.errors())
         logger.warning(
             "model output failed validation",
             extra={
                 "schema": model.__name__,
-                "errors": [{"loc": e["loc"], "type": e["type"]} for e in error.errors()],
+                "errors": [{"loc": loc, "type": rule} for loc, rule in problems],
             },
         )
-        raise ModelOutputError("model output failed validation") from error
+        if any(rule == "json_invalid" for _, rule in problems):
+            raise ModelOutputError("model output is not JSON") from error
+        raise InvalidModelOutputError(text, problems) from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,30 +193,51 @@ class Regeneration:
     monotonic: Callable[[], float] = time.monotonic
 
 
+class _Unusable(Exception):  # noqa: N818 (internal signal, never raised out of the adapter)
+    """One attempt's output that cannot be shown, with the text to send back."""
+
+    def __init__(self, rejection: GenerationRejectedError, output: str) -> None:
+        super().__init__(rejection.code)
+        self.rejection, self.output = rejection, output
+
+
 class BedrockScenarioGenerator:
     """Generates a scenario for a plan and validates it against the plan.
 
-    Output the domain rejects is sent back once with the reason, as a follow-up turn, when
-    a Regeneration is configured and there is time left. Both calls are covered by the one
-    quota unit the caller charged. Output that is still rejected on the last attempt is a
-    model failure like any other and is reported for the alarm.
+    Output that fails validation, the schema or the domain's content rules, is sent back
+    once with the reason, as a follow-up turn, when a Regeneration is configured and there
+    is time left. Both calls are covered by the one quota unit the caller charged. Output
+    that is still unusable on the last attempt is a model failure like any other and is
+    reported for the alarm.
     """
 
     def __init__(self, model: BedrockModel, regeneration: Regeneration | None = None) -> None:
         self._model = model
         self._regeneration = regeneration
 
-    def _converse(
-        self, model: BedrockModel, plan: GenerationPlan, messages: list[MessageTypeDef]
-    ) -> GeneratedScenario:
-        return model.converse(
-            system=GENERATION_SYSTEM_PROMPT,
-            messages=messages,
-            schema=generation_schema(plan.scenario_type),
-            schema_name="scenario",
-            max_tokens=GENERATION_MAX_TOKENS,
-            result=GeneratedScenario,
-        )
+    def _attempt(
+        self,
+        model: BedrockModel,
+        plan: GenerationPlan,
+        messages: list[MessageTypeDef],
+        scenario_id: str,
+    ) -> Scenario:
+        try:
+            generated = model.converse(
+                system=GENERATION_SYSTEM_PROMPT,
+                messages=messages,
+                schema=generation_schema(plan.scenario_type),
+                schema_name="scenario",
+                max_tokens=GENERATION_MAX_TOKENS,
+                result=GeneratedScenario,
+            )
+        except InvalidModelOutputError as error:
+            rejection = schema_rejection(plan.scenario_type, error.problems)
+            raise _Unusable(rejection, error.output) from error
+        try:
+            return build_scenario(generated, plan, scenario_id)
+        except GenerationRejectedError as error:
+            raise _Unusable(error, generated.model_dump_json(exclude_none=True)) from error
 
     def generate(self, plan: GenerationPlan, scenario_id: str) -> Scenario:
         retry = self._regeneration
@@ -211,10 +245,10 @@ class BedrockScenarioGenerator:
         messages: list[MessageTypeDef] = [
             {"role": "user", "content": [{"text": build_generation_prompt(plan)}]}
         ]
-        generated = self._converse(self._model, plan, messages)
         try:
-            return build_scenario(generated, plan, scenario_id)
-        except GenerationRejectedError as error:
+            return self._attempt(self._model, plan, messages, scenario_id)
+        except _Unusable as unusable:
+            error = unusable.rejection
             _log_rejection(error, attempt=1)
             if retry is None:
                 self._model.report_failure(error, "scenario")
@@ -224,15 +258,14 @@ class BedrockScenarioGenerator:
                 logger.warning("no time to regenerate", extra={"elapsed_seconds": elapsed})
                 self._model.report_failure(error, "scenario")
                 raise ModelOutputError("generated scenario failed validation") from error
-            rejected = generated.model_dump_json(exclude_none=True)
             messages += [
-                {"role": "assistant", "content": [{"text": rejected}]},
+                {"role": "assistant", "content": [{"text": unusable.output}]},
                 {"role": "user", "content": [{"text": correction_prompt(error)}]},
             ]
-        regenerated = self._converse(retry.model, plan, messages)
         try:
-            return build_scenario(regenerated, plan, scenario_id)
-        except GenerationRejectedError as error:
+            return self._attempt(retry.model, plan, messages, scenario_id)
+        except _Unusable as unusable:
+            error = unusable.rejection
             _log_rejection(error, attempt=2)
             retry.model.report_failure(error, "scenario")
             raise ModelOutputError("regenerated scenario failed validation") from error
@@ -255,6 +288,16 @@ class BedrockMessageAnalyzer:
     def analyze(self, kind: MessageKind, content: str, checks: CheckReport) -> Analysis:
         delimiter = self._nonce()
         guarded = f"<untrusted-{delimiter}>\n{content}\n</untrusted-{delimiter}>"
+        try:
+            return self._analyze(kind, guarded, delimiter, checks)
+        except InvalidModelOutputError as error:
+            # One call per analysis: invalid output is final, and a failure for the alarm.
+            self._model.report_failure(error, "analysis")
+            raise
+
+    def _analyze(
+        self, kind: MessageKind, guarded: str, delimiter: str, checks: CheckReport
+    ) -> Analysis:
         return self._model.converse(
             system=ANALYSIS_SYSTEM_PROMPT,
             messages=[

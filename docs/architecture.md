@@ -120,8 +120,8 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   tokens), so 30 maximal analyses a day would cost about 28 dollars a month;
   a typical analysis is a tenth of that. Paid calls are never retried by the SDK
   (a timed out call may already have been billed). The one exception is
-  deliberate: a generated scenario that validation rejects is sent back to
-  the model once with the reason (Generated scenarios, below), so one `model`
+  deliberate: a generated scenario that validation (its schema or its content
+  rules) rejects is sent back to the model once with the reason (Generated scenarios, below), so one `model`
   quota unit can cover two Converse calls, and the model's share of the
   worst case is up to twice the generation units counted. The unit is not
   refunded when generation still fails: the counters are the spend ceiling,
@@ -418,7 +418,17 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
 - **Dates** follow the plan's date, taken from the service clock.
 - **One regeneration.** Output that fails validation is sent back once with
   the reason, through a client that makes a single attempt and only starts
-  while its worst case still fits the time budget (`wiring.py`). If the
+  while its worst case still fits the time budget (`wiring.py`). That covers
+  both kinds of failure: the content rules above, and the schema the reply
+  is parsed with (a required field empty, a transcript too long), which the
+  JSON schema sent to the model cannot enforce, because Claude's structured
+  output ignores length rules (`minLength`, `maxLength`, `minItems`). Those
+  rules are stated in each field's description instead
+  (`domain/output_schema.py`), and a test fails on any field of the
+  generation or analysis schema that is looser than its validation without
+  saying so. The schema failure is named back to the model by field and
+  rule only, for the planned channel's shape. A reply that is not JSON at
+  all, and an invalid analysis (one call per analysis), are final. If the
   second answer also fails, the request is a 502 and an `upstream model
   failure` record is written, so a model that keeps producing unusable
   scenarios raises the same alarm as one that is unreachable.
