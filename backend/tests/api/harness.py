@@ -144,6 +144,7 @@ class Api:
     dynamodb: DynamoDBClient
     bedrock_calls: list[dict[str, Any]]
     clock: list[datetime]
+    progression: ProgressionService  # for the scheduled filler, which is not an HTTP route
 
     def call(
         self,
@@ -236,4 +237,12 @@ def build_api(dynamodb: DynamoDBClient) -> Api:
         new_id=lambda: next(ids),
         sleep=lambda _: None,
     )
-    return Api(create_app(service, progression), bedrock_stub, polly_stub, dynamodb, calls, clock)
+    return Api(
+        create_app(service, progression),
+        bedrock_stub,
+        polly_stub,
+        dynamodb,
+        calls,
+        clock,
+        progression,
+    )

@@ -967,7 +967,7 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthorized"];
-            /** @description `pool_exhausted`: the pool holds too few scenarios this learner has not seen yet. The `pool` member says how many new scenarios are needed before a round can start. `out_of_practice`: the learner has met every scenario that can be made for one of the classes a round needs, so no fill can help until new stories or companies are added; show it as its own state, not an error. Nothing was changed. */
+            /** @description `pool_exhausted`: the pool holds too few scenarios this learner has not seen yet. The `pool` member says how many new scenarios are needed before a round can start. `out_of_practice`: the learner has met every scenario that can be made for one of the classes a round needs, so no fill can help until new premises are added to the scenario library; show it as its own state, not an error. Nothing was changed. */
             409: {
                 headers: {
                     [name: string]: unknown;

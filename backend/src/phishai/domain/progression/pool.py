@@ -13,12 +13,12 @@ What is generated is decided here, in code, never by the client. For a learner:
   short of a full round's largest share (size - min_per_class, 5 of 8) at the tier the
   skill estimate prefers in each channel, so difficulty keeps adapting as the learner
   improves;
-- of that class, a channel that still has a template nobody has generated and the learner
-  has not met (falling back across channels), the one with the fewest fresh templates at
-  the learner's tier;
-- the tier the skill estimate prefers in that channel, as a scenario difficulty;
-- for phishing, a story aimed at the learner's weakest red flag categories when one is
-  left.
+- of that class, a channel whose cell at the tier the skill estimate prefers still has a
+  template nobody has generated and the learner has not met (falling back across
+  channels, and for a class short of starting, which any tier helps, to the nearest tier
+  with one left), the one with the fewest fresh templates at the learner's tier;
+- for phishing, the learner's weakest red flag categories the channel can teach as the
+  plan's targets, which the library's weighting favours.
 The template is picked from the computed set of templates still available, so a refusal
 always means none is left (no random draw decides exhaustion). When no new practice can
 be made for a class the learner is short of, that is its own honest state
@@ -87,7 +87,7 @@ TIERS = tuple(TIER_DIFFICULTIES)
 
 class OutOfPracticeError(PhishAIError):
     """The learner has met every template that exists for a class they are short of, so no
-    round that counts can be made for them until new stories or companies are added.
+    round that counts can be made for them until entries are added to the library.
     Nothing was counted."""
 
 

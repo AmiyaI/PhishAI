@@ -142,7 +142,8 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   2026-11-24): an EventBridge schedule invokes the function with a fixed
   internal event (not an HTTP route) every 2 hours; each run generates at
   most one item into the emptiest cell (class, channel and tier) below
-  `pool_stock_per_cell` (4, so 72 items) and generates nothing once every
+  `pool_stock_per_cell` (4, so 72 items, of the 158 templates the pretext
+  library gives today) and generates nothing once every
   cell is stocked. A learner who is ahead of the pool can still fill on
   demand (`addPracticePoolItem`) as a fallback. Both count against the
   `pool` quota, never `model`, so pool filling can never use up the
@@ -153,16 +154,23 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   (`backend/scripts/seed_practice_pool.py`: `--confirm-cost`, `--max-calls`,
   prints its cost ceiling, the owner's paid run).
 - Cost of the pool at list prices: a fill is one generation unit, at worst
-  two Converse calls of about 1,300 and 2,700 input tokens and 1,200 output
-  tokens each (`GENERATION_MAX_TOKENS`) plus about 20 guardrail text units:
-  about 2 cents. At the default cap of 12 a day that is at most 360 fills and
-  about **7 US dollars a month**, typically about half (most fills need one
-  call); the filler stops spending once the pool is stocked, so in a steady
-  month the spend follows learners who are ahead of the pool. Seeding 72
-  items costs at most about 1.44 dollars. Monthly ceiling of the stack at the
-  default caps: about 28 (model) + 13 (audio) + 7 (pool), about 48 US dollars
-  at list prices, above the 10 dollar budget alert; lowering the global caps
-  is the owner's call.
+  two Converse calls. With the pretext library the first request (system
+  prompt, output schema with its field rules, prompt) is at most about 6,800
+  characters, about 2,300 input tokens counting 3 characters a token (an upper
+  estimate); the corrective call adds the first reply and a reason that may
+  quote it, at most about 4,700; each answers at most 1,200 tokens
+  (`GENERATION_MAX_TOKENS`), and the guardrail reads at most 34 text units:
+  about 2.4 cents, counted as 2.5 (`WORST_CASE_USD_PER_FILL` in
+  `backend/scripts/seed_practice_pool.py`, recomputed from the code by its
+  test). At the default cap of 12 a day that is at most 360 fills and about
+  **9 US dollars a month**, typically under half (most fills need one call);
+  the filler stops spending once the pool is stocked (72 items by default),
+  and fills on demand stop once the learners have met all 158 templates, so
+  in a steady month the spend follows learners who are ahead of the pool.
+  Seeding 72 items costs at most 1.80 dollars. Monthly ceiling of the stack
+  at the default caps: about 28 (model) + 13 (audio) + 9 (pool), about 50 US
+  dollars at list prices, above the 10 dollar budget alert; lowering the
+  global caps is the owner's call.
 - Shared voice items are synthesized once per item, not per learner
   (`createPoolItemAudio`), so one Polly render serves everyone and the
   `audio` quota counts it once.
@@ -611,7 +619,12 @@ which applies the older API first while the newer site is still live.
   all unknown categories are counted together in one row
   (`frontend/src/scenario/labels.ts`). Its type, its pattern and every other
   enum stay strict: a category that is not a short identifier, or a verdict
-  the site does not know, is still a `ContractError`.
+  the site does not know, is still a `ContractError`. Problem bodies are the
+  one closed enum the contract still extends (1.6.0: the codes
+  `pool_exhausted` and `out_of_practice`, the quota kind `pool`), because only
+  operations added in the same version return them and the site reads a
+  problem leniently: a code or quota kind it does not know becomes a generic
+  error (`frontend/src/api/client.ts`), never a `ContractError`.
 - **A new red flag category ships in two releases.** The first adds it to the
   contract, the site's labels and the backend enum, and emits nothing new;
   the second adds it to `EMITTED_CATEGORIES`. A site built with the open
@@ -737,10 +750,10 @@ state, resources, user pool, guardrail, alarms and deploy roles, defined in
 | Site | `https://dev.<app id>.amplifyapp.com` (and `dev.phishai.co` once associated), basic auth, `noindex` | `phishai.co`, `www.phishai.co` |
 | API | `api-dev.phishai.co` | `api.phishai.co` |
 | Limits | lower quotas, throttles and concurrency (`infra/environments/dev.tfvars`) | the defaults above |
-| Worst case spend a month at list prices | about 14 to 17 US dollars (15 model calls and 3 syntheses a day: half the prod model figure, three fifths of the speech one) | about 25 to 31 US dollars (Cost controls) |
+| Worst case spend a month at list prices | about 14 to 17 US dollars (15 model calls and 3 syntheses a day: half the prod model figure, three fifths of the speech one), plus at most about 4.50 for the pool (6 fills a day) | about 25 to 31 US dollars (Cost controls), plus at most about 9 for the pool (12 fills a day) |
 
-The two add up: with both environments live the worst case is about 40 to
-48 US dollars a month, against the one account wide 10 dollar budget alert.
+The two add up: with both environments live the worst case is about 54 to
+62 US dollars a month, against the one account wide 10 dollar budget alert.
 The alert is a notice, not a cap; the global quotas of each environment are
 the caps, and lowering dev's in `infra/environments/dev.tfvars` lowers its
 share.

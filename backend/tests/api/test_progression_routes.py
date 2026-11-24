@@ -1,6 +1,8 @@
 """Rounds, the practice pool, progression and reviews through the real app on moto."""
 
+import importlib.util
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -11,6 +13,7 @@ from phishai.domain.errors import ServiceBusyError
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.pool import FillInProgressError, OutOfPracticeError, pool_item
 from phishai.ports import ProfileVersionConflictError
+from phishai.progression_service import POOL_FILLER, StockOutcome
 from tests.api.harness import (
     NOW,
     OTHER_USER,
@@ -28,6 +31,7 @@ SCENARIOS = {s.id: s for s in load_demo_pool()}
 ROUND = "0d5e1a2b-0000-4000-8000-000000000001"
 ROUND_2 = "0d5e1a2b-0000-4000-8000-000000000002"
 ZONE = "America/New_York"
+SEED_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "seed_practice_pool.py"
 
 
 @pytest.fixture
@@ -174,6 +178,37 @@ def test_a_fill_that_fails_twice_counts_once_and_frees_its_template(api: Api) ->
     api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
     assert api.call("addPracticePoolItem").status == 201
     assert _counter(api, f"USER#{USER}", "pool") == 2
+
+
+def test_the_scheduled_filler_stocks_through_the_real_generator(api: Api) -> None:
+    """The filler's run plans a cell through the library, pays under its own principal
+    from the pool quota, and gets the same single corrective regeneration."""
+    api.bedrock.add_response("converse", text_response(_email_output(subject="")))
+    api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
+    result = api.progression.stock_pool()
+    assert result.outcome is StockOutcome.FILLED
+    assert len(api.bedrock_calls) == 2
+    assert "write no calendar date" in api.bedrock_calls[0]["messages"][0]["content"][0]["text"]
+    assert _counter(api, f"USER#{POOL_FILLER}", "pool") == 1
+    assert _counter(api, GLOBAL_PK, "pool") == 1
+    assert _counter(api, GLOBAL_PK, "model") == 0
+    assert _start(api).body["pool"] == {"itemsNeeded": 5}  # the item is in the pool
+
+
+def test_the_seed_script_runs_the_filler_through_the_real_generator(api: Api) -> None:
+    """The owner's seed pays from its own cap, never the daily quota, and stops at it."""
+    spec = importlib.util.spec_from_file_location("seed_practice_pool", SEED_SCRIPT)
+    assert spec is not None
+    assert spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
+    outcomes = script.seed(api.progression, 1, sleep=lambda _: None)
+    assert outcomes["filled"] == 1
+    assert outcomes["cap"] == 1
+    assert len(api.bedrock_calls) == 1
+    assert _counter(api, GLOBAL_PK, "pool") == 0
+    assert _start(api).body["pool"] == {"itemsNeeded": 5}
 
 
 def test_a_fill_with_no_fresh_template_left_is_refused_before_counting(

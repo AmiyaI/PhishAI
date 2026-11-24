@@ -9,9 +9,9 @@ import pytest
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.generation import GenerationPlan
 from phishai.domain.models import EMITTED_CATEGORIES, IndicatorCategory, ScenarioType, Verdict
-from phishai.domain.progression.achievements import DEFAULT_ACHIEVEMENT_RULES, MASTERY
 from phishai.domain.organizations import ORGANIZATIONS
 from phishai.domain.pretexts import PRETEXTS, carries, pretexts_for
+from phishai.domain.progression.achievements import DEFAULT_ACHIEVEMENT_RULES, MASTERY
 from phishai.domain.progression.items import ItemUse, PoolItem, tier_for_difficulty
 from phishai.domain.progression.pool import (
     TIER_DIFFICULTIES,

@@ -535,19 +535,53 @@ use. Practice and assessment items live under separate keys from the start
 (`POOL#practice`, `POOL#assessment`), so a form can never draw a practice
 item.
 
-- **Templates.** A template is a company, a channel and a story
-  (`pretexts.py`): two scenarios of one template are the same message with
-  other names and numbers. Stories belong to one answer, so a template never
-  spans both classes. `pool.template_id` and `pool.template_catalog` are the
-  only places that say what a template is and which exist (every company
-  times every story that fits it), so adding companies or stories extends
-  practice with no count to update.
-- **Legitimate items carry no categories yet.** The generation plan does not
-  say which warning signs a genuine message resembles; inventing categories
-  would make the weak category focus claim more than it does. The focus
-  applies to phishing items until the plan describes them.
-- **Cells.** A cell is a class, a channel and a tier. The pool is stocked,
-  read and filled by cell.
+- **Templates.** A template is one entry of the pretext library
+  (`pretext_library.py`): its premise, sender and ask, in its channel. Two
+  items are "the same story" when they share an entry, whatever the company:
+  the entry fixes the answer, so having seen one gives the other away. The
+  company does not (it is drawn alike for both answers), and neither does the
+  family (the library shares families between the answers so the kind of
+  story does not tell the answer). Two entries of one family with the same
+  ask stay different templates: reading the ask out of a new premise is the
+  skill being trained. Entries belong to one answer, so a template never spans
+  both classes. `pool.template_id` and `pool.template_catalog` are the only
+  places that say what a template is and which exist, so new entries extend
+  practice with no count to update. With the library today that is 158
+  templates: 92 phishing (37 email, 28 voice, 27 web) and 66 legitimate (27,
+  21, 18); text message entries are data only.
+- **What that means for one learner.** A learner meets each template at most
+  once in rounds that count, so the legitimate class (66) is the limit: at
+  most 19 full rounds of 8 (152 items), about 15 to 18 with the drawn 3 to 5
+  splits (simulated), after which starting answers `out_of_practice` until
+  entries are added. This is the price of never serving a story whose answer
+  the learner already knows; a wider identity (entry and company) would allow
+  hundreds of rounds by repeating stories.
+- **Legitimate items carry no categories.** The library says what makes a
+  genuine message genuine, not which warning signs it resembles; inventing
+  categories would make the weak category focus and per category accuracy
+  claim more than they do. The focus applies to phishing items. A genuine
+  entry of a family the learner's weak categories show still weighs more when
+  the plan targets them (the library's own weighting, below).
+- **Categories.** A phishing item carries the categories its red flags name,
+  any of the 15 the generator emits (`EMITTED_CATEGORIES`, the six request
+  categories of contract 1.5.0 included). Weak categories, which aim rounds
+  and fills, rank only those; a stored category that is no longer emitted
+  still counts in per category accuracy. The mastery achievements (Domain eye,
+  Cool under pressure, Credential guard, Sender check) name emitted
+  categories that at least 20 phishing templates can show
+  (`test_pool.py` holds both). Credential guard counts `credential_request`
+  (a password or sign-in), not `code_request`, which is its own category.
+  Clients show a category they do not know as "Other warning sign" (the
+  contract's open enum).
+- **Cells.** A cell is a class, a channel and a tier. A template belongs to a
+  cell when some company's window (`pretexts.pretexts_for`, which widens
+  until it holds four families and shares two with the other answer) holds
+  its entry at a difficulty of that tier (`pool.cell_templates`). Windows
+  overlap, so most templates belong to two or three cells: phishing email 33,
+  33 and 34 templates for tiers 1 to 3, voice 21, 20 and 24, web 22, 27 and
+  27; legitimate email 25, 23 and 23, voice 17, 21 and 21, web 17, 18 and 18.
+  An item is published once, in one cell. The pool is stocked, read and
+  filled by cell.
 - **Can start.** A start whose plan has at least 3 items of each class is
   served (fewer than 8 counts too). `pool.items_needed` counts the new items
   missing before that is true, and is what `pool_exhausted` and a fill's
@@ -561,7 +595,7 @@ item.
 - **Out of new practice.** When, for a class, the learner's fresh templates
   plus every template that could still be generated (catalog minus pool minus
   what the learner has met) are fewer than 3, no round that counts can be
-  made for them until stories or companies are added. Starting a round then
+  made for them until entries are added to the library. Starting a round then
   answers `out_of_practice`, its own 409 code, which the screens show as a
   state of its own, not an error.
 - **Scheduled filler** (`pool.stock_target`, `ProgressionService.stock_pool`).
@@ -569,8 +603,9 @@ item.
   (not an HTTP route; `infra/scheduler.tf`, disabled until the owner enables
   it per environment). Each run first indexes any parked item (below), then
   generates at most one item into a cell holding fewest items among those
-  below `POOL_STOCK_PER_CELL` (4 by default, so 72 items in all) for which a
-  template is still left, and stops generating once every cell is stocked.
+  below `POOL_STOCK_PER_CELL` (4 by default, so 72 items in all, of 158
+  templates) for which a template is still left in that cell, and stops
+  generating once every cell is stocked.
   It counts against the `pool` quota under its own principal, bounded by the
   global `pool` limit (12 a day by default), never the analyzer's `model`
   quota. A one time seed (`backend/scripts/seed_practice_pool.py`, the owner's
@@ -582,12 +617,18 @@ item.
   new practice (`out_of_practice`), or while another request is generating
   what they need (503 with Retry-After). What to generate is decided in code:
   a class short of starting first, then a class short of ready; of its
-  channels, one that still has a template nobody generated and the learner
-  has not met (falling back across channels before refusing), the one with
-  the fewest fresh templates at the learner's tier; the tier the estimate
-  prefers there; for phishing a story aimed at the learner's weakest
-  categories when one is left. The template is picked from the computed set
-  of templates still available, so a refusal always means none is left.
+  channels, one whose cell at the learner's tier still has a template nobody
+  generated and the learner has not met (falling back across channels before
+  refusing, and, for a class short of starting, which any tier helps, to the
+  nearest tier with one left), the one with the fewest fresh templates at the
+  learner's tier; for phishing, the learner's weakest categories the channel
+  can teach as the plan's targets. The plan is made by the generator's own
+  `make_plan`, restricted to the cell's templates still available: the
+  company, the family and the entry are drawn with the library's weights
+  (shared families, targets, sectors), and the reply passes the same
+  validation as any generated scenario (the planned ask flagged with its
+  category, one corrective regeneration, also for a reply that breaks the
+  schema). A refusal always means none is left.
 - **Reservations.** Every fill, scheduled or on demand, first reserves its
   template and cell on the pool index, conditioned on the index revision it
   planned from, before the quota counts and the model is paid. A concurrent
@@ -607,9 +648,13 @@ item.
   invocation is never retried into another paid call.
 - **Dates.** A pool item is served for months, so it is generated without a
   calendar date: the prompt asks for relative dates (today, within 24 hours,
-  this month) and validation rejects a month or weekday name, a year or a
-  numeric date, which sends the scenario back to the model once like any
-  rejected output. A learner's own generated scenario still uses their today.
+  this month), also where the premise mentions dates, a deadline or an
+  appointment (a booking confirmation, a price change), and validation
+  rejects a month or weekday name, a year or a numeric date, which sends the
+  scenario back to the model once like any rejected output. The rule is a
+  content rule, not a schema one, so the field descriptions and their parity
+  test are unchanged. A learner's own generated scenario still uses their
+  today.
 - **Audio.** A voice item's audio is rendered once per item, not per learner
   (`createPoolItemAudio`, cached under the pool's own prefix), for any learner
   who was served the item; the first request counts one `audio` unit, later

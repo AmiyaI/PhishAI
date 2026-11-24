@@ -48,12 +48,25 @@ from phishai.progression_service import ProgressionService, StockOutcome
 from phishai.quota_gate import QuotaGate
 from phishai.wiring import AWS_CONFIG, REGENERATION_CONFIG, UPSTREAM_CONFIG, scenario_generator
 
-# Worst case of one fill at list prices (Claude Haiku 4.5, 1 and 5 US dollars per million
-# input and output tokens; guardrail text units included): two Converse calls of about
-# 1,300 and 2,700 input tokens and 1,200 output tokens each (GENERATION_MAX_TOKENS), about
-# 1.6 cents, and about 20 guardrail text units, about 0.3 cents. docs/architecture.md, Cost
+# Worst case of one fill at list prices: two Converse calls (a rejected or schema-invalid
+# reply is sent back once). The first sends the system prompt, the channel's output
+# schema and the prompt, at most about 6,800 characters with the pretext library; the
+# second adds the first reply (at most GENERATION_MAX_TOKENS), and the corrective message,
+# whose reason may quote at most all of that reply. Counting CHARS_PER_TOKEN characters a
+# token (an upper estimate for this English and JSON text), that is about 2,300 and at
+# most 4,700 input tokens, and each call answers at most 1,200 tokens: about 1.9 cents for
+# Claude Haiku 4.5. The guardrail's content filters read at most 34 text units of up to
+# 1,000 characters, about 0.5 cents. The total, about 2.4 cents, is rounded up;
+# tests/unit/test_seed_practice_pool.py recomputes it from the longest request the
+# library can produce and fails when it no longer fits. docs/architecture.md, Cost
 # controls, keeps the same figure.
-WORST_CASE_USD_PER_FILL = 0.02
+WORST_CASE_USD_PER_FILL = 0.025
+INPUT_USD_PER_MILLION_TOKENS = 1.0
+OUTPUT_USD_PER_MILLION_TOKENS = 5.0
+GUARDRAIL_USD_PER_1000_TEXT_UNITS = 0.15
+GUARDRAIL_CHARS_PER_TEXT_UNIT = 1000
+CHARS_PER_TOKEN = 3
+OUTPUT_CHARS_PER_TOKEN = 4  # what a reply of GENERATION_MAX_TOKENS can hold, for the guardrail
 BUSY_PAUSE_SECONDS = 5
 MAX_BUSY_RUNS = 3
 
@@ -72,22 +85,29 @@ class _NoQuota:
 
 
 def fills_left(pool: Sequence[PoolItem], per_cell: int) -> int:
-    """Fills still needed before every cell holds per_cell items, counting only cells for
-    which a template is left."""
+    """Fills still needed before every cell holds per_cell items: per class and channel,
+    what each tier's cell lacks, as far as templates are left in that cell, and never more
+    than the channel's templates left (a template serves one cell)."""
     counts = Counter((i.answer, i.channel, i.tier) for i in pool if i.use is ItemUse.PRACTICE)
     unavailable = unavailable_templates(pool, ())
     left = 0
     for verdict in Verdict:
         for channel in ScenarioType:
             room = len(generatable(verdict, channel, unavailable))
-            want = sum(max(0, per_cell - counts[(verdict, channel, t)]) for t in TIERS)
+            want = sum(
+                min(
+                    max(0, per_cell - counts[(verdict, channel, t)]),
+                    len(generatable(verdict, channel, unavailable, tier=t)),
+                )
+                for t in TIERS
+            )
             left += min(room, want)
     return left
 
 
 def ceiling(max_calls: int) -> str:
     return (
-        f"Cost ceiling: {max_calls} fills x at most {WORST_CASE_USD_PER_FILL:.2f} USD = "
+        f"Cost ceiling: {max_calls} fills x at most {WORST_CASE_USD_PER_FILL:.3f} USD = "
         f"{max_calls * WORST_CASE_USD_PER_FILL:.2f} USD at list prices "
         f"(at most {2 * max_calls} Converse calls)."
     )

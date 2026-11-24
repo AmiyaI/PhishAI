@@ -483,9 +483,9 @@ It is disabled by default in every environment: the rule exists with state
 one-time seed (`backend/scripts/seed_practice_pool.py`), the owner sets
 `pool_filler_enabled = true` in that environment's tfvars and deploys.
 
-Cost is bounded by `global_daily_pool_quota`: at most about 2 US cents per
-fill in the worst case, so 12 a day is at most about 7 US dollars a month,
-typically half of that.
+Cost is bounded by `global_daily_pool_quota`: at most about 2.5 US cents per
+fill in the worst case (`docs/architecture.md`, Cost controls), so 12 a day is
+at most about 9 US dollars a month, typically under half of that.
 
 Bootstrap must be re-applied by the owner once, before the first deploy that
 includes the filler: the deploy roles gain `events:*` actions scoped to the
