@@ -16,3 +16,4 @@ export function activeWordCount(rect: Pick<DOMRect, 'top' | 'height'>, viewportH
   const progress = Math.min(Math.max(travelled / distance, 0), 1)
   return Math.round(progress * total)
 }
+

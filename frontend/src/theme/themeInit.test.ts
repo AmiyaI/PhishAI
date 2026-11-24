@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockMatchMedia } from '../test/media.ts'
 import source from '../../public/theme-init.js?raw'
+import { MOTION_STORAGE_KEY, REDUCED_MOTION_QUERY } from '../motion/motionStore.ts'
 import { LIGHT_QUERY, THEME_STORAGE_KEY, resolveInitialTheme } from './themeStore.ts'
 
 function runBootstrap(): string | undefined {
@@ -12,6 +13,7 @@ function runBootstrap(): string | undefined {
 }
 
 beforeEach(() => {
+  delete document.documentElement.dataset['motion']
   delete document.documentElement.dataset['theme']
   document.documentElement.style.colorScheme = ''
 })
@@ -42,5 +44,20 @@ describe('public/theme-init.js', () => {
       throw new DOMException('Blocked', 'SecurityError')
     })
     expect(runBootstrap()).toBe('light')
+  })
+
+  it('applies the saved pause and the reduced motion setting before the app mounts, as MotionProvider does', () => {
+    expect(source).toContain(`'${MOTION_STORAGE_KEY}'`)
+    expect(source).toContain(`'${REDUCED_MOTION_QUERY}'`)
+    mockMatchMedia()
+    runBootstrap()
+    expect(document.documentElement.dataset['motion']).toBe('auto')
+    window.localStorage.setItem(MOTION_STORAGE_KEY, 'paused')
+    runBootstrap()
+    expect(document.documentElement.dataset['motion']).toBe('still')
+    window.localStorage.clear()
+    mockMatchMedia({ [REDUCED_MOTION_QUERY]: true })
+    runBootstrap()
+    expect(document.documentElement.dataset['motion']).toBe('still')
   })
 })

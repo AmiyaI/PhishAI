@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/useAuth.ts'
 import { Field } from '../../components/Field.tsx'
 import { Message } from '../../components/Message.tsx'
 import { AuthCard } from './AuthCard.tsx'
+import { AuthLoadFailed } from './AuthLoadFailed.tsx'
 import { AuthUnavailable } from './AuthUnavailable.tsx'
 import { useAuthAction } from './useAuthAction.ts'
 import { PASSWORD_HINT, emailError, newPasswordError } from './validation.ts'
@@ -19,6 +20,7 @@ export function SignUpPage() {
   const passwordRef = useRef<HTMLInputElement>(null)
 
   if (!service || state.status === 'unavailable') return <AuthUnavailable />
+  if (state.status === 'load-failed') return <AuthLoadFailed />
   if (state.status === 'signed-in') return <Navigate to="/app/train" replace />
   const auth = service
 

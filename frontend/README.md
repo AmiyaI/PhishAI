@@ -26,7 +26,7 @@ API contract is `../api/openapi.yaml`.
 | `pnpm check` | All of the above, in that order |
 | `pnpm generate:api` | Regenerate `src/api/schema.d.ts` from `../api/openapi.yaml` |
 
-Run `pnpm exec playwright install chromium` once before the end to end tests.
+Run `pnpm exec playwright install chromium firefox` once before the end to end tests (Firefox runs one project: the landing page without scroll driven animations).
 
 `SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts` refreshes the
 review screenshots in `docs/screenshots/` for every page in both themes at
@@ -87,7 +87,20 @@ origin, which the API presigns on). Browsers enforce both
 policies, so call audio plays from that bucket only.
 
 There is no inline script: the theme is applied before first paint by
-`public/theme-init.js`. `scripts/hosting.test.ts` fails if `index.html` gains
+`public/theme-init.js`. The build ships it fingerprinted as
+`assets/boot-<hash>.js` with the landing route's preload appended (the
+landing chunk and the hero pictures, on `/` only; `vite.config.ts`,
+`scripts/route-preload.ts`), so the landing page's downloads start with the
+bundle's at no cost of a request of their own. Everything after the hero
+(why this matters, the demo and the sections below it) is a second chunk,
+with its own stylesheet (`src/styles/sections.css`), fetched once the hero
+has painted and the page has loaded, or sooner when the visitor scrolls
+toward it or the address names one of its sections (`LandingPage.tsx`), so
+none of it competes with the first paint on a slow phone. If it fails to
+load, the hero stays and a note offers to try again or reload. When it
+arrives it applies the router's scroll decision again (the saved position on
+Back, Forward or reload, otherwise the named section) and holds it while the
+layout settles (`settledScroll.ts`). `scripts/hosting.test.ts` fails if `index.html` gains
 an inline script, event handler or style, or if the policy allows
 `'unsafe-inline'` or `'unsafe-eval'` for scripts; `e2e/csp.spec.ts` loads the
 built site under the deployed policy and fails on any violation.
@@ -138,7 +151,14 @@ e2e/            Playwright specs and API mocks
   Scenario links are shown as text, call audio plays only from this site or
   over https, and web scenarios show a picture of a form with no inputs.
 - **Accounts are optional at build time.** Amplify is only downloaded when
-  Cognito is configured, and the API client sends the Cognito access token.
+  Cognito is configured, and never before the first render: a lazy
+  `AuthService` (`src/auth/lazyAuth.ts`) fetches it on the first session read,
+  so public pages paint without it while signed in pages wait in their loading
+  state. A failed fetch (a deploy removed the file, or the browser kept the failure)
+  shows the visitor as signed out without deleting stored tokens; sign in,
+  sign up and the signed in pages offer a reload, public pages keep working,
+  and one automatic reload per tab session is tried (`src/app/chunkReload.ts`). The API
+  client sends the Cognito access token.
 - **Scenarios look like the company.** Each scenario's `organization` gives
   its logo and colour (`src/scenario/brand/`); the most impersonated companies
   also get their own page surface, band, badge and button colours from one

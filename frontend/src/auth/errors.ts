@@ -9,7 +9,17 @@ export type AuthErrorCode =
   | 'unsupported-step'
   | 'signed-out'
   | 'network'
+  | 'load-failed'
   | 'unknown'
+
+/** The message for a sign in service that cannot be reached, or whose code did not load. */
+export const NETWORK_MESSAGE = 'Could not reach the sign in service. Check your connection and try again.'
+
+/**
+ * The message when the sign in code itself could not be fetched (a deploy removed its
+ * file, or the browser kept the failed fetch). Waiting does not fix this; reloading does.
+ */
+export const LOAD_FAILED_MESSAGE = 'The sign in code could not be loaded. Reload the page to try again.'
 
 export class AuthError extends Error {
   override name = 'AuthError'
@@ -31,7 +41,7 @@ const MESSAGES: Record<string, [AuthErrorCode, string]> = {
   TooManyRequestsException: ['too-many-attempts', 'Too many attempts. Wait a few minutes, then try again.'],
   TooManyFailedAttemptsException: ['too-many-attempts', 'Too many attempts. Wait a few minutes, then try again.'],
   InvalidParameterException: ['invalid-input', 'Check the email and password, then try again.'],
-  NetworkError: ['network', 'Could not reach the sign in service. Check your connection and try again.'],
+  NetworkError: ['network', NETWORK_MESSAGE],
 }
 
 function errorName(error: unknown): string | undefined {
@@ -64,7 +74,7 @@ export function isCognitoError(error: unknown, name: string): boolean {
 }
 
 /** Failures that waiting can fix. Any other failure to read a token means the session is over. */
-const TRANSIENT_CODES: ReadonlySet<AuthErrorCode> = new Set(['network', 'too-many-attempts'])
+const TRANSIENT_CODES: ReadonlySet<AuthErrorCode> = new Set(['network', 'too-many-attempts', 'load-failed'])
 
 export const SESSION_ENDED_MESSAGE = 'Your session has ended. Sign in again.'
 

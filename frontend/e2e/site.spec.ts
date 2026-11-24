@@ -105,3 +105,45 @@ test('Amplify serves every file the build publishes as itself, not as the app', 
   // index.html is the rewrite target itself.
   expect(paths.filter((path) => path !== '/index.html' && isRewrittenToIndex(rule, path))).toEqual([])
 })
+
+test('the How it works line joins the first and last numbers, and no preview cuts its red flag', async ({ page }) => {
+  // The composed final state: no reveal still moving the steps.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/#how-it-works')
+  const section = page.locator('#how-it-works')
+  await expect(section.locator('.step-number')).toHaveCount(3)
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    const ends = await section.evaluate((root) => {
+      const line = root.querySelector('.steps-line')?.getBoundingClientRect()
+      const numbers = [...root.querySelectorAll('.step-number')].map((number) => number.getBoundingClientRect())
+      const first = numbers[0]
+      const last = numbers.at(-1)
+      if (!line || !first || !last) throw new Error('no line or numbers')
+      const across = line.width > line.height
+      // And it passes through every number's centre on the other axis.
+      const offAxis = Math.max(
+        ...numbers.map((number) =>
+          across ? Math.abs(line.top + line.height / 2 - (number.top + number.height / 2)) : Math.abs(line.left + line.width / 2 - (number.left + number.width / 2)),
+        ),
+      )
+      return across
+        ? { start: line.left - (first.left + first.width / 2), end: line.right - (last.left + last.width / 2), offAxis }
+        : { start: line.top - (first.top + first.height / 2), end: line.bottom - (last.top + last.height / 2), offAxis }
+    })
+    expect(ends.offAxis, `through the numbers at ${String(width)}`).toBeLessThanOrEqual(2)
+    expect(Math.abs(ends.start), `start at ${String(width)}`).toBeLessThanOrEqual(2)
+    expect(Math.abs(ends.end), `end at ${String(width)}`).toBeLessThanOrEqual(2)
+    // The quoted red flag wraps rather than being cut: no ellipsis, and every line of it inside its box.
+    const shown = await section.locator('.step-preview mark').first().evaluate((mark) => {
+      const holder = mark.parentElement
+      if (!holder) return 'no holder'
+      const style = getComputedStyle(holder)
+      if (style.textOverflow === 'ellipsis' || style.whiteSpace === 'nowrap') return `cut: ${style.textOverflow} ${style.whiteSpace}`
+      const box = holder.getBoundingClientRect()
+      const outside = [...mark.getClientRects()].filter((line) => line.left < box.left - 4 || line.right > box.right + 4)
+      return outside.length === 0 ? 'whole' : `${String(outside.length)} lines outside ${JSON.stringify(box)}`
+    })
+    expect(shown, `flag at ${String(width)}`).toBe('whole')
+  }
+})

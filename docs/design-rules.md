@@ -197,6 +197,7 @@ Every piece of text uses one of these named styles. Never style text with a loos
 
 | Style | Scale step | Size / line height | Weight |
 |---|---|---|---|
+| Display 1 | `text-7xl` | 72 / 72 | Semibold |
 | Heading 1 | `text-6xl` | 60 / 60 | Semibold |
 | Heading 2 | `text-5xl` | 48 / 48 | Semibold |
 | Heading 3 | `text-4xl` | 36 / 40 | Semibold |
@@ -224,9 +225,12 @@ Every piece of text uses one of these named styles. Never style text with a loos
 | Caption 4 | `text-xs` | 12 / 16 | Medium |
 | Caption 5 | `text-xs` | 12 / 16 | Regular |
 
+Display 1 is used only for the hero heading, from the `lg` breakpoint up. Below that the hero uses Heading 1 (tablet) and Heading 3 (phone).
+
 How the groups work:
 
-- **Heading** for page and section headings, largest to smallest. Heading 1 is the hero.
+- **Display** for the hero heading on large screens only (Display 1).
+- **Heading** for page and section headings, largest to smallest. Heading 1 is the hero below `lg`.
 - **Title** for card titles, list item titles, labels that lead a block, and nav items.
 - **Body** for running text. Within each size, 1 is the strongest weight and the last is regular.
 - **Button** for text inside buttons only. Main buttons use Button-md, small header buttons use Button-sm.
@@ -275,13 +279,15 @@ Example: an outer card at `rounded-2xl` (16px) with 8px of internal padding give
 ## B4. Borders and backgrounds
 
 - **Never apply a border to only one side of a card.** Borders go all the way around or not at all.
-- **Never use gradients in backgrounds.** Backgrounds are flat.
+- **Surfaces are flat. Light lives in the luminous sections.** The demo, the FAQ, forms, the navigation and the footer use flat colours only. Gradients, glow and glass are allowed only in the page's luminous sections: the hero stage, why this matters, the benefits, how it works, the tagline's envelope, the prism and the final CTA. Each is styled only under its own root class, which one component renders once; the stylesheet guard holds every gradient, light colour and animation to those roots. The sections after the hero keep their styles in `styles/sections.css`, which arrives with their chunk, so the first paint's stylesheet carries only the hero's; the guard reads both files as one stylesheet. Luminous gradients use only the brand light stops (`--glow-violet #9333ea`, `--glow-blue #0676f2`, `--glow-cyan #5dc3db`, `--glow-pink #f56aa3`, `--glow-orange #e3895f`), with violet covering at least half the glow area. The warm orange comes from the owner's own site; it is light only, used sparingly (a benefit card, the worldwide total in why this matters and the final CTA, never How it works, which keeps to the hero's violet, blue and cyan), and never on text, states, or anything that could read as an error (red flags keep violet, blue, cyan and pink). Behind text, glow is capped at 35% alpha in dark (20% for cyan) and 18% in light, and running text there uses the full ink colour; stronger light sits only where no text does (the hero halo's core, the bloom behind the hero card, a card's corner glow, the art panels). Dark gradients carry a static grain overlay at about 6% to prevent banding. Glow colours are never used for text, icons, control borders or focus rings.
 
 ### Dark mode background colors
 
 Use only these:
 
 `#000000` · `#181818` · `#1F1F1F` · `#272727` · `#313131` · `#131209`
+
+These are the only flat dark surfaces. Luminous layers (B4) may paint the brand light stops at the alphas above over `#000000` or `#181818`; the ground beneath them is always one of the listed colours.
 
 ## B5. Hero section
 
@@ -290,11 +296,11 @@ Use only these:
 - **Dark theme:** left to right gradient on the heading text, `#FFFFFF` → `#9B9B9B`.
 - **Light theme:** left to right gradient on the heading text, `#000000` → `#666666`.
 
-This is the one place gradients are used, and only on text, never on the background.
+The hero heading keeps this text gradient. Background light follows the luminous sections rule in B4.
 
 ### Layout
 
-- Heading and subheading both get a **max width of 680px**.
+- The subheading gets a **max width of 680px**. The hero heading gets 680px with Heading 1, or 800px when it uses Display 1.
 - Read the heading copy and insert line breaks at **meaningful** points.
 - Never break a line in a way that cuts a phrase awkwardly or makes the sentence harder to read. Break where the thought breaks.
 
@@ -313,6 +319,10 @@ Motion should feel weighted and decelerate into place. Never ship a browser defa
 Animate only `transform` and `opacity`. Never animate `top`, `left`, `width`, or `height`.
 
 Respect `prefers-reduced-motion`: replace movement with a plain opacity change.
+
+**Ambient loops.** Decorative loops inside a luminous section may use `cubic-bezier(0.37,0,0.63,1)` (sine) and must last 4s or longer per cycle. They animate transform and opacity only.
+
+**One motion controller.** Every animation, whether an entrance, a loop or scroll driven, follows the motion state of the section it sits in: held when the section is off screen or the tab is hidden, and removed entirely, showing the composed final state, when the visitor pauses animations or prefers reduced motion. The visitor pauses from a visible, keyboard reachable control in the footer of every page (WCAG 2.2.2); the choice is remembered and announced. Scroll driven sequences use CSS scroll timelines where the browser has them, with a reveal on entry where it does not.
 
 ### Navigation
 
@@ -339,9 +349,10 @@ Every piece of sample content should read like it came from a real product with 
 - **Write the copy.** No placeholder Latin, no "Your headline here". Draft real sentences in the product's voice.
 - **People.** Give testimonials and team members full, specific names that fit the product's audience and region. Never reuse one face for two people.
 - **Brands and logos.** Invent names that sound like they belong in the product's industry. A logistics tool's customers sound like logistics companies, not generic tech startups.
-- **Never invent facts.** On a real product's page, prices, guarantees, statistics, customer counts, testimonials, and logos must come from the user or a real source. When a fact is missing, use a clearly marked placeholder such as `{{price}}` or `{{testimonial}}` instead of making one up.
+- **Never invent facts.** On a real product's page, prices, guarantees, statistics, customer counts, testimonials, and logos must come from the user or a real source. When a fact is missing, use a clearly marked placeholder such as `{{price}}` or `{{testimonial}}` instead of making one up. On the PhishAI landing page every figure lives in `frontend/src/features/landing/stakes.ts` with its source's name, year and link, shown and linked beside the figure, worded as the source states it (reported, estimated, in a test, in a study); `stakes.test.ts` fails on a figure without one and on the claims the research rules out.
 - **Sample numbers.** In fictional demos and prototypes (where the invented names and brands above are fine), avoid suspiciously round figures. Pricing should look like real pricing, metrics should carry a decimal or an odd final digit, and dates across a list should vary.
 - **Banned filler words.** Do not write "revolutionize", "supercharge", "cutting edge", "effortless", "transform your workflow", "take it to the next level", "harness the power", or "world class". Say what the product does in plain terms instead.
+- **Scenario frames.** The simulated message sits in a neutral frame that looks like the real client: a mail reading pane (decorative toolbar, subject, sender row), a browser window (tab strip with the page title, address bar, and the page showing its own brand name), or a phone call screen (caller, decorative controls, and the recording's elapsed time only while it plays). The frame follows the theme tokens, is built only from the scenario's own fields, invents nothing the scenario does not carry (no recipient, time, call state or timer), shows every field a red flag may quote, hides decorative controls from assistive technology, and shows nothing that could be read as a clue: the padlock appears only where the scenario's address is https. Elsewhere the frame is as tall as its message; in the demo it is at most as tall as the room left on screen (so the answer buttons stay in view on laptops) and a longer message scrolls inside it, in a named, focusable region, which keeps at least 10rem: when long bars leave less, the whole frame scrolls instead. On phones the answer buttons are sticky at the bottom edge of the viewport while the scenario is on screen.
 - **Sentence case** for headings and buttons.
 - **System messages.** Confirmations are calm and specific ("Invoice sent to Dana"). Errors say what failed and what to do next ("Upload failed. The file is over 20 MB."). No cute interjections, no exclamation marks.
 
@@ -373,6 +384,7 @@ Things that get forgotten and make a page feel unfinished:
 - Semantic HTML: `<nav>`, `<main>`, `<article>`, `<aside>`, `<section>`
 - A way back from every page
 - A check at 390px wide: no horizontal overflow, buttons keep their text inside, and the primary action is visible in the first screen
+- Art that is sharp where it is seen: every picture ships at least as many pixels as it covers on screen, on phones at 2x and 3x and on tablets, laptops and wide desktops at 2x (`e2e/landing-art.spec.ts`). Never upscale a render to get there; where the image model cannot give enough pixels for something with crisp edges, draw it in SVG instead (the prism, the envelope scene). Only soft, edgeless light may ship at the model's largest size (the hero conduits, named in `heroPictures.ts`)
 
 ## B11. Tagline reveal section (mandatory)
 
@@ -428,10 +440,10 @@ Then build section by section per A6.
 - [ ] Every text element uses a named text style (Heading, Title, Body, Button, Caption)
 - [ ] Every spacing value comes from the spacing table
 - [ ] Nested radii follow the formula
-- [ ] No single sided card borders, no background gradients
-- [ ] Hero heading and subheading capped at 680px with meaningful line breaks
+- [ ] No single sided card borders; gradients, glow and glass only in the luminous sections (B4)
+- [ ] Hero subheading capped at 680px, heading at 680px (Heading 1) or 800px (Display 1), with meaningful line breaks
 - [ ] Icons from Phosphor, Solar, or Iconamoon
-- [ ] Every transition uses the B7 base curve, scroll reveals use IntersectionObserver
+- [ ] Every transition uses the B7 base curve, scroll reveals use IntersectionObserver, ambient loops follow B7 (sine, 4s or longer), and every animation follows its section's motion state and the footer control
 - [ ] Tagline reveal section present, minimum two lines, words activate one at a time on scroll
 - [ ] No invented prices, stats, or testimonials; missing facts use marked placeholders
 - [ ] Checked at 390px with no overflow

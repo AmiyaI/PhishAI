@@ -2,6 +2,7 @@
 // copy rules in docs/design-rules.md (no hyphens, no exclamation marks, no
 // filler words, sentence case). Every claim here is a fact about the product.
 
+
 export const hero = {
   headingLines: ['Spot phishing without', 'learning it the hard way'],
   subheading:
@@ -56,6 +57,12 @@ export const steps = {
 } as const
 
 export const tagline = ['Every scam leaves a trace.', 'Learn to see it before you click.']
+
+/** The prism section: one message goes in, its red flags come out (PrismSection.tsx, prismSample.ts). */
+export const prism = {
+  heading: 'One message in. Its red flags out.',
+  body: 'Every scenario you answer comes apart like this, so you learn the signs that give a scam away.',
+}
 
 export const faq = {
   heading: 'Questions, answered',

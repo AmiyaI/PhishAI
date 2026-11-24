@@ -24,3 +24,4 @@ describe('activeWordCount', () => {
     expect(activeWordCount({ top: -2000, height: 100 }, VIEWPORT, 12)).toBe(12)
   })
 })
+

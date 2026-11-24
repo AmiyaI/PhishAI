@@ -1,0 +1,1129 @@
+/*
+ * The luminous sections after the hero: why this matters, benefits, how it
+ * works, the tagline's envelope, the prism and the final call to action.
+ *
+ * They arrive with the chunk after the hero (BelowTheFold.tsx imports this
+ * file), so on a slow phone their styles never hold up the first paint; the
+ * hero, its tokens and the motion rules every section follows stay in
+ * index.css. Same layer as index.css's components, so the utilities still win.
+ * The design rule guards read both files as one stylesheet.
+ */
+@layer components {
+  /*
+   * Benefits: the three channels in the fish's glass on a black panel, and
+   * four cards, each with its own light: a coloured glow in its corner behind
+   * an obsidian icon tile, and an edge that lights up on hover.
+   */
+  .benefits-stage {
+    position: relative;
+    isolation: isolate;
+
+    .benefits-art {
+      overflow: hidden;
+      border-radius: var(--radius-3xl);
+      background-color: var(--color-art);
+    }
+    .benefit-card {
+      --tone: var(--glow-violet);
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      border: 1px solid var(--glass-edge);
+      background-color: var(--surface);
+      /* The reveal's fade, and the hover lift. */
+      transition:
+        opacity 700ms var(--ease-base),
+        transform 500ms var(--ease-base);
+    }
+    .benefit-card[data-tone='blue'] {
+      --tone: var(--glow-blue);
+    }
+    .benefit-card[data-tone='cyan'] {
+      --tone: var(--glow-cyan);
+    }
+    .benefit-card[data-tone='orange'] {
+      --tone: var(--glow-orange);
+    }
+    .benefit-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: radial-gradient(
+        circle at calc(var(--spacing) * 12) calc(var(--spacing) * 12),
+        color-mix(in srgb, var(--tone) var(--tone-glow), transparent),
+        transparent calc(var(--spacing) * 48)
+      );
+    }
+    /* A lit edge, fading in on hover: a gradient border drawn by a mask. */
+    .benefit-card::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      padding: 1px;
+      border-radius: inherit;
+      background: linear-gradient(135deg, var(--tone), transparent 55%);
+      mask:
+        linear-gradient(black 0 0) content-box exclude,
+        linear-gradient(black 0 0);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 300ms var(--ease-base);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .benefit-card:hover {
+        transform: translateY(calc(var(--spacing) * -1));
+      }
+      .benefit-card:hover::after {
+        opacity: 1;
+      }
+    }
+    /* An obsidian tile in both themes, lit from inside in the card's colour. */
+    .benefit-icon {
+      display: grid;
+      place-items: center;
+      width: calc(var(--spacing) * 12);
+      height: calc(var(--spacing) * 12);
+      border-radius: var(--radius-xl);
+      color: #fafafa;
+      background-color: #181818;
+      background-image: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--tone) 60%, transparent), transparent 75%);
+      box-shadow:
+        inset 0 0 0 1px color-mix(in srgb, var(--tone) 45%, transparent),
+        0 8px 24px -8px color-mix(in srgb, var(--tone) 60%, transparent);
+    }
+  }
+
+  /*
+   * Why this matters: quiet light around flat surfaces. One violet light
+   * behind the heading, a warm orange accent on the worldwide total, and the
+   * voice line in the hero's violet, blue and cyan. The figures sit on the
+   * page's own surfaces, and text over light uses the full ink colour (B4).
+   */
+  .stakes-stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(56% calc(var(--spacing) * 160) at 12% 0%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-b), transparent), transparent 72%),
+        radial-gradient(36% calc(var(--spacing) * 120) at 88% 4%, color-mix(in srgb, var(--glow-blue) var(--tone-glow), transparent), transparent 70%);
+    }
+    .stakes-grain {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background-image: var(--grain-image);
+      background-size: 128px 128px;
+      opacity: var(--grain-opacity);
+      mix-blend-mode: overlay;
+      /* Only over the light, where a gradient could band; the flat ground stays clean. */
+      mask-image: radial-gradient(70% calc(var(--spacing) * 160) at 50% 0%, black, transparent 75%);
+    }
+
+    /* The four figures and the worldwide total as one ledger: cells on the surface, hairlines between them. */
+    .stakes-ledger {
+      gap: 1px;
+      border: 1px solid var(--line);
+      background-color: var(--line);
+    }
+    .stakes-cell {
+      background-color: var(--surface);
+    }
+    .stakes-global {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        background:
+          radial-gradient(60% 140% at 100% 100%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 70%),
+          radial-gradient(36% 110% at 100% 100%, color-mix(in srgb, var(--glow-orange) var(--cta-glow-b), transparent), transparent 70%);
+      }
+    }
+    .stakes-figure {
+      font-variant-numeric: tabular-nums;
+      text-wrap: balance;
+    }
+    /* From the two column ledger up a figure is short enough to stay on one line, so no word is left alone and the labels line up across a row (B1). */
+    @media (min-width: 48rem) {
+      .stakes-figure {
+        white-space: nowrap;
+      }
+    }
+
+    /* A source beside every figure: an underlined link that names who published it and when. */
+    .stakes-source {
+      text-decoration-line: underline;
+      text-decoration-color: var(--ink-muted);
+      text-underline-offset: 3px;
+      transition: text-decoration-color 300ms var(--ease-base);
+
+      &:hover {
+        text-decoration-color: currentColor;
+      }
+    }
+    .stakes-source-icon {
+      display: inline;
+      margin-inline-start: 2px;
+      vertical-align: baseline;
+    }
+
+    /* How AI changed the scam, beside a voice line that breathes while the section is on screen. */
+    .stakes-ai {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      border: 1px solid var(--glass-edge);
+      background-color: var(--surface);
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        background:
+          radial-gradient(48% 70% at 78% 0%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-b), transparent), transparent 72%),
+          radial-gradient(30% 50% at 96% 0%, color-mix(in srgb, var(--glow-cyan) var(--tone-glow), transparent), transparent 70%);
+      }
+    }
+    .stakes-voice {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: calc(var(--spacing) * 1);
+      height: calc(var(--spacing) * 16);
+    }
+    .stakes-bar {
+      flex: 0 0 auto;
+      width: calc(var(--spacing) * 1);
+      border-radius: var(--radius-full);
+      background: linear-gradient(to top, var(--glow-violet), var(--glow-violet) 45%, var(--glow-blue) 80%, var(--glow-cyan));
+      animation: stakes-speak 4800ms var(--ease-sine) infinite alternate both;
+    }
+    .stakes-bar:nth-child(3n + 2) {
+      animation-delay: -1600ms;
+    }
+    .stakes-bar:nth-child(3n) {
+      animation-delay: -3200ms;
+    }
+
+    .stakes-story {
+      border: 1px solid var(--glass-edge);
+      background-color: var(--surface);
+    }
+    /* The three cases: a row that scrolls sideways below lg, three columns from lg. */
+    .stakes-stories-scroll {
+      margin-inline: calc(var(--spacing) * -4);
+      padding-inline: calc(var(--spacing) * 4);
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      scroll-padding-inline: calc(var(--spacing) * 4);
+      /* A visible, thin scrollbar so a mouse user can see and drag the row; touch and keyboard users scroll it as before. */
+      scrollbar-width: thin;
+      scrollbar-color: var(--ink-muted) transparent;
+      padding-bottom: calc(var(--spacing) * 3);
+      border-radius: var(--radius-2xl);
+    }
+    .stakes-stories {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: min(85%, calc(var(--spacing) * 96));
+    }
+    .stakes-stories > li {
+      scroll-snap-align: start;
+    }
+    @media (min-width: 40rem) {
+      .stakes-stories-scroll {
+        margin-inline: calc(var(--spacing) * -6);
+        padding-inline: calc(var(--spacing) * 6);
+        scroll-padding-inline: calc(var(--spacing) * 6);
+      }
+    }
+    @media (min-width: 64rem) {
+      .stakes-stories-scroll {
+        margin-inline: 0;
+        padding-inline: 0;
+        overflow: visible;
+      }
+      .stakes-stories {
+        grid-auto-flow: row;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+  }
+  @keyframes stakes-speak {
+    from {
+      transform: scaleY(0.5);
+    }
+    to {
+      transform: scaleY(1);
+    }
+  }
+
+  /*
+   * How it works: calm and clean. The page's own surface, the three steps
+   * side by side, and one accent: the numbered line, lit in the hero's violet,
+   * blue and cyan. Running text uses the full ink colour (B4).
+   */
+  .steps-stage {
+    position: relative;
+    background-color: var(--surface);
+
+    /* The 1, 2, 3 progression, joined by a line that fills as the steps scroll past. */
+    .steps-track {
+      position: relative;
+      display: grid;
+      row-gap: calc(var(--spacing) * 12);
+    }
+    /* Phones: the number in its own column, the step beside it. */
+    .step {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      column-gap: calc(var(--spacing) * 6);
+      row-gap: calc(var(--spacing) * 4);
+      align-content: start;
+    }
+    .step-number {
+      grid-row: span 3;
+    }
+    /* Each step's piece of the product, shown as it is, with no frame around it. */
+    .step-preview {
+      max-width: var(--container-sm);
+    }
+    /*
+     * Side by side: four shared rows (number, preview, heading, paragraph), so
+     * every preview is as tall as the tallest and the headings and paragraphs
+     * line up across the three steps.
+     */
+    @media (min-width: 768px) {
+      .steps-track {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-rows: repeat(4, auto);
+        column-gap: calc(var(--spacing) * 8);
+        row-gap: calc(var(--spacing) * 4);
+      }
+      .step {
+        grid-row: span 4;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: subgrid;
+        row-gap: inherit;
+      }
+      .step-number {
+        grid-row: auto;
+        margin-bottom: calc(var(--spacing) * 2);
+      }
+      .step-preview {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        max-width: none;
+      }
+    }
+    /*
+     * The line runs from the first number's centre to the last one's, never on past it.
+     * Phones: it shares the column with the steps, spanning the first two rows and
+     * reaching across the gap to the third number's centre, however tall the steps are.
+     */
+    .step {
+      grid-column: 1;
+    }
+    .step:nth-child(2) {
+      grid-row: 1;
+    }
+    .step:nth-child(3) {
+      grid-row: 2;
+    }
+    .step:nth-child(4) {
+      grid-row: 3;
+    }
+    .steps-line {
+      position: relative;
+      grid-column: 1;
+      grid-row: 1 / span 2;
+      justify-self: start;
+      width: 2px;
+      margin-left: calc(var(--spacing) * 6 - 1px);
+      margin-top: calc(var(--spacing) * 6);
+      margin-bottom: calc(var(--spacing) * -18);
+      border-radius: calc(infinity * 1px);
+      background-color: var(--line);
+      pointer-events: none;
+    }
+    .steps-line-fill {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      transform-origin: top;
+      background: linear-gradient(to bottom, var(--glow-violet), var(--glow-blue) 55%, var(--glow-cyan));
+      box-shadow: 0 0 calc(var(--spacing) * 3) color-mix(in srgb, var(--glow-violet) 60%, transparent);
+    }
+    /*
+     * Side by side: from the first number's centre to the third's, which sits a column
+     * width (less the number's half) from the track's end: (track - two gaps) / 3 - 1.5rem.
+     */
+    @media (min-width: 768px) {
+      .step:nth-child(n) {
+        grid-column: auto;
+        grid-row: 1 / span 4;
+      }
+      .steps-line {
+        /* Out of the grid again, so it is placed against the whole track, not a grid area. */
+        position: absolute;
+        grid-column: auto;
+        grid-row: auto;
+        justify-self: auto;
+        left: calc(var(--spacing) * 6);
+        right: calc((100% - var(--spacing) * 16) / 3 - var(--spacing) * 6);
+        top: calc(var(--spacing) * 6 - 1px);
+        width: auto;
+        height: 2px;
+        margin: 0;
+      }
+      .steps-line-fill {
+        transform-origin: left;
+        background: linear-gradient(to right, var(--glow-violet), var(--glow-blue) 55%, var(--glow-cyan));
+      }
+    }
+    .step-number {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: calc(var(--spacing) * 12);
+      height: calc(var(--spacing) * 12);
+      flex: none;
+      border-radius: calc(infinity * 1px);
+      color: #ffffff;
+      background-color: var(--accent);
+      background-image: linear-gradient(135deg, var(--glow-violet), var(--glow-blue));
+      box-shadow:
+        0 0 0 calc(var(--spacing) * 1.5) var(--surface),
+        0 0 calc(var(--spacing) * 6) color-mix(in srgb, var(--glow-violet) 55%, transparent);
+    }
+  }
+  @supports (animation-timeline: view()) {
+    .steps-stage .steps-track {
+      view-timeline-name: --steps;
+    }
+    .steps-stage .steps-line-fill {
+      animation: steps-fill-y both var(--ease-sine);
+      animation-timeline: --steps;
+      animation-range: entry 40% contain 50%;
+    }
+    @media (min-width: 768px) {
+      .steps-stage .steps-line-fill {
+        animation-name: steps-fill-x;
+      }
+    }
+  }
+  @keyframes steps-fill-x {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes steps-fill-y {
+    from {
+      transform: scaleY(0);
+    }
+  }
+
+  /*
+   * The tagline's envelope: a fishing line lowers a hook toward a sealed
+   * envelope while a scan ring sweeps its seal, all driven by the scroll, and
+   * the hook stops short: caught before the click. The same object sits
+   * straight on the page in both themes, with no card of its own: obsidian
+   * glass in dark, frosted violet glass in light. The resting state below is the final, composed one; the scroll
+   * timeline (or, without one, the reveal) animates toward it.
+   */
+  .trace-stage {
+    position: relative;
+    --ta-ink: color-mix(in srgb, var(--glow-violet) 14%, black);
+    --ta-bodyfill-a: color-mix(in srgb, var(--glow-violet) 22%, black);
+    --ta-bodyfill-b: color-mix(in srgb, var(--glow-violet) 12%, black);
+    --ta-left-a: color-mix(in srgb, var(--glow-violet) 40%, black);
+    --ta-left-b: color-mix(in srgb, var(--glow-violet) 18%, black);
+    --ta-right-a: color-mix(in srgb, var(--glow-violet) 28%, black);
+    --ta-right-b: color-mix(in srgb, var(--glow-violet) 12%, black);
+    --ta-low-a: color-mix(in srgb, var(--glow-violet) 20%, black);
+    --ta-low-b: color-mix(in srgb, var(--glow-violet) 56%, black);
+    --ta-flap-a: color-mix(in srgb, var(--glow-violet) 54%, black);
+    --ta-flap-b: color-mix(in srgb, var(--glow-violet) 30%, black);
+    --ta-rim-a: color-mix(in srgb, var(--glow-cyan) 50%, #ffffff);
+    --ta-rim-b: color-mix(in srgb, var(--glow-violet) 35%, #ffffff);
+    --ta-rim-c: color-mix(in srgb, var(--glow-violet) 70%, #ffffff);
+    --ta-inner-a: color-mix(in srgb, var(--glow-violet) 50%, transparent);
+    --ta-bloom-a: color-mix(in srgb, var(--glow-violet) 30%, transparent);
+    --ta-ground-a: color-mix(in srgb, var(--glow-violet) 55%, transparent);
+    --ta-reflect-a: color-mix(in srgb, var(--glow-violet) 22%, transparent);
+    --ta-fold: color-mix(in srgb, #ffffff 42%, transparent);
+    --ta-flap-edge: color-mix(in srgb, #ffffff 78%, transparent);
+    --ta-inset: color-mix(in srgb, #ffffff 12%, transparent);
+    --ta-flap-shadow: color-mix(in srgb, black 62%, transparent);
+    --ta-contact: color-mix(in srgb, black 70%, transparent);
+    --ta-sheen: 0.22;
+
+    /* The panel only clips the hook while it is still above the scene; it draws no card of its own. */
+    .trace-panel {
+      position: relative;
+      overflow: hidden;
+      /* A wide, soft pool of violet light under the scene, beyond the envelope's own glow. */
+      background-image: radial-gradient(60% 40% at 50% 60%, color-mix(in srgb, var(--glow-violet) 14%, transparent), transparent 75%);
+    }
+    /* The drawn envelope and hook: every colour from the tokens above. */
+    .trace-art {
+      overflow: visible;
+      :is(.ta-bodyfill-a, .ta-bodyfill-b, .ta-left-a, .ta-left-b, .ta-right-a, .ta-right-b, .ta-low-a, .ta-low-b, .ta-flap-a, .ta-flap-b, .ta-rim-a, .ta-rim-b, .ta-rim-c, .ta-inner-a, .ta-bloom-a, .ta-ground-a, .ta-reflect-a) {
+        stop-color: var(--ta-stop);
+      }
+      .ta-bodyfill-a { --ta-stop: var(--ta-bodyfill-a); }
+      .ta-bodyfill-b { --ta-stop: var(--ta-bodyfill-b); }
+      .ta-left-a { --ta-stop: var(--ta-left-a); }
+      .ta-left-b { --ta-stop: var(--ta-left-b); }
+      .ta-right-a { --ta-stop: var(--ta-right-a); }
+      .ta-right-b { --ta-stop: var(--ta-right-b); }
+      .ta-low-a { --ta-stop: var(--ta-low-a); }
+      .ta-low-b { --ta-stop: var(--ta-low-b); }
+      .ta-flap-a { --ta-stop: var(--ta-flap-a); }
+      .ta-flap-b { --ta-stop: var(--ta-flap-b); }
+      .ta-rim-a { --ta-stop: var(--ta-rim-a); }
+      .ta-rim-b { --ta-stop: var(--ta-rim-b); }
+      .ta-rim-c { --ta-stop: var(--ta-rim-c); }
+      .ta-inner-a { --ta-stop: var(--ta-inner-a); }
+      .ta-bloom-a { --ta-stop: var(--ta-bloom-a); }
+      .ta-ground-a { --ta-stop: var(--ta-ground-a); }
+      .ta-reflect-a { --ta-stop: var(--ta-reflect-a); }
+      :is(.ta-inner-b, .ta-bloom-b, .ta-ground-b, .ta-reflect-b) {
+        stop-color: var(--glow-violet);
+        stop-opacity: 0;
+      }
+      .ta-sheen-a {
+        stop-color: #ffffff;
+        stop-opacity: var(--ta-sheen);
+      }
+      .ta-sheen-b {
+        stop-color: #ffffff;
+        stop-opacity: 0;
+      }
+      .ta-dome-a {
+        stop-color: color-mix(in srgb, var(--glow-violet) 30%, #ffffff);
+      }
+      .ta-dome-b {
+        stop-color: color-mix(in srgb, var(--glow-violet) 80%, black);
+      }
+      .ta-dome-c {
+        stop-color: color-mix(in srgb, var(--glow-violet) 30%, black);
+      }
+      .ta-steel-a {
+        stop-color: #8b8b94;
+      }
+      .ta-steel-b {
+        stop-color: #f4f4f5;
+      }
+      .ta-fold {
+        stroke: var(--ta-fold);
+        stroke-width: 1.75px;
+      }
+      .ta-flap-edge {
+        stroke: var(--ta-flap-edge);
+        stroke-width: 2.25px;
+      }
+      .ta-flap-shadow {
+        fill: var(--ta-flap-shadow);
+      }
+      .ta-contact {
+        fill: var(--ta-contact);
+      }
+      .ta-inset {
+        stroke: var(--ta-inset);
+        stroke-width: 1.5px;
+      }
+      .ta-edge {
+        stroke-width: 2.5px;
+      }
+      .ta-rim {
+        stroke: var(--glow-cyan);
+        stroke-width: 3px;
+      }
+      .ta-rim-glow {
+        stroke: var(--glow-cyan);
+        stroke-width: 12px;
+        opacity: 0.28;
+      }
+      .ta-underglow {
+        stroke: var(--glow-violet);
+        stroke-width: 12px;
+        opacity: 0.4;
+      }
+      .ta-seal-base {
+        fill: var(--ta-ink);
+        stroke: color-mix(in srgb, var(--glow-violet) 70%, #ffffff);
+        stroke-width: 2px;
+      }
+      .ta-seal-edge {
+        stroke: color-mix(in srgb, var(--glow-violet) 45%, #ffffff);
+        stroke-width: 2px;
+      }
+      .ta-glint {
+        fill: #ffffff;
+        opacity: 0.85;
+      }
+      .ta-hook-shadow {
+        stroke: var(--ta-ink);
+        stroke-width: 14px;
+      }
+      .trace-hook-metal {
+        stroke-width: 9px;
+      }
+      .ta-hook-eye {
+        stroke-width: 5px;
+      }
+      .ta-hook-eye-shadow {
+        stroke-width: 9px;
+      }
+      .ta-hook-shine {
+        stroke: #ffffff;
+        stroke-width: 2px;
+        opacity: 0.9;
+      }
+      .ta-hook-rim {
+        stroke: var(--glow-cyan);
+        stroke-width: 2px;
+        opacity: 0.8;
+      }
+      .ta-hook-barb {
+        fill: #d4d4d8;
+        stroke: var(--ta-ink);
+        stroke-width: 2px;
+      }
+    }
+    .trace-line {
+      stroke: var(--glow-violet);
+      transform-box: fill-box;
+      transform-origin: top;
+    }
+    .trace-line-glow {
+      stroke: var(--glow-violet);
+      opacity: 0.35;
+      transform-box: fill-box;
+      transform-origin: top;
+    }
+    .trace-hook {
+      transform-box: view-box;
+      transform-origin: 587px 0;
+    }
+    .trace-hook-wrap {
+      stroke: var(--glow-violet);
+    }
+    .trace-ring {
+      stroke: var(--glow-violet);
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .trace-ring-glow {
+      stroke: var(--glow-violet);
+      opacity: 0.4;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .trace-sweep {
+      stroke: var(--glow-cyan);
+      opacity: 0;
+      transform-box: view-box;
+      transform-origin: 588px 548px;
+    }
+    /* Once the ring is complete it keeps breathing softly while the section is on screen. */
+    .trace-ring-glow {
+      animation: trace-breathe 4000ms var(--ease-sine) infinite alternate both;
+    }
+
+    @supports (animation-timeline: view()) {
+      .trace-scene {
+        view-timeline-name: --trace;
+      }
+      .trace-line,
+      .trace-line-glow {
+        animation: trace-line both var(--ease-sine);
+        animation-timeline: --trace;
+        animation-range: entry 20% contain 45%;
+      }
+      .trace-hook {
+        animation: trace-hook both var(--ease-sine);
+        animation-timeline: --trace;
+        animation-range: entry 20% contain 55%;
+      }
+      .trace-sweep {
+        animation: trace-sweep both var(--ease-sine);
+        animation-timeline: --trace;
+        animation-range: entry 45% contain 60%;
+      }
+      .trace-ring {
+        animation: trace-ring both var(--ease-sine);
+        animation-timeline: --trace;
+        animation-range: entry 45% contain 60%;
+      }
+    }
+    @supports not (animation-timeline: view()) {
+      .trace-scene[data-revealed='false'] :is(.trace-line, .trace-line-glow, .trace-hook, .trace-ring, .trace-sweep) {
+        animation-play-state: paused;
+      }
+      .trace-line,
+      .trace-line-glow {
+        animation: trace-line 1400ms var(--ease-base) both;
+      }
+      .trace-hook {
+        animation: trace-hook 1800ms var(--ease-base) both;
+      }
+      .trace-sweep,
+      .trace-ring {
+        animation: trace-ring 1400ms var(--ease-base) 900ms both;
+      }
+      .trace-sweep {
+        animation-name: trace-sweep;
+      }
+    }
+  }
+  @keyframes trace-line {
+    from {
+      transform: scaleY(0);
+    }
+  }
+  @keyframes trace-hook {
+    from {
+      transform: translateY(-200px) rotate(-7deg);
+    }
+    55% {
+      transform: translateY(-40px) rotate(4deg);
+    }
+    80% {
+      transform: translateY(-6px) rotate(-1.5deg);
+    }
+  }
+  @keyframes trace-sweep {
+    from {
+      opacity: 0;
+      transform: rotate(-90deg);
+    }
+    20% {
+      opacity: 1;
+    }
+    85% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      transform: rotate(270deg);
+    }
+  }
+  @keyframes trace-ring {
+    from {
+      opacity: 0;
+      transform: scale(0.92);
+    }
+    70% {
+      opacity: 0.2;
+    }
+  }
+  /* In light, the same luminous object stands on the page itself: frosted violet glass with deep violet edges, lit from below like the fish on the light hero. */
+  :root[data-theme='light'] .trace-stage {
+    --ta-bodyfill-a: color-mix(in srgb, var(--glow-violet) 14%, white);
+    --ta-bodyfill-b: color-mix(in srgb, var(--glow-violet) 30%, white);
+    --ta-left-a: color-mix(in srgb, var(--glow-violet) 30%, white);
+    --ta-left-b: color-mix(in srgb, var(--glow-violet) 16%, white);
+    --ta-right-a: color-mix(in srgb, var(--glow-violet) 22%, white);
+    --ta-right-b: color-mix(in srgb, var(--glow-violet) 34%, white);
+    --ta-low-a: color-mix(in srgb, var(--glow-violet) 26%, white);
+    --ta-low-b: color-mix(in srgb, var(--glow-violet) 56%, white);
+    --ta-flap-a: color-mix(in srgb, var(--glow-violet) 13%, white);
+    --ta-flap-b: color-mix(in srgb, var(--glow-violet) 30%, white);
+    --ta-rim-a: color-mix(in srgb, var(--glow-violet) 55%, white);
+    --ta-rim-b: color-mix(in srgb, var(--glow-violet) 75%, black);
+    --ta-rim-c: color-mix(in srgb, var(--glow-violet) 80%, black);
+    --ta-inner-a: color-mix(in srgb, var(--glow-violet) 38%, transparent);
+    --ta-bloom-a: color-mix(in srgb, var(--glow-violet) 16%, transparent);
+    --ta-ground-a: color-mix(in srgb, var(--glow-violet) 30%, transparent);
+    --ta-reflect-a: color-mix(in srgb, var(--glow-violet) 20%, transparent);
+    --ta-fold: color-mix(in srgb, var(--glow-violet) 55%, transparent);
+    --ta-flap-edge: color-mix(in srgb, var(--glow-violet) 75%, black);
+    --ta-inset: color-mix(in srgb, #ffffff 70%, transparent);
+    --ta-flap-shadow: color-mix(in srgb, var(--glow-violet) 80%, transparent);
+    --ta-contact: color-mix(in srgb, var(--glow-violet) 55%, transparent);
+    --ta-sheen: 0.7;
+    --ta-ink: color-mix(in srgb, var(--glow-violet) 55%, black);
+
+    .ta-hook-shadow {
+      stroke: color-mix(in srgb, var(--glow-violet) 35%, #52525b);
+    }
+    .ta-hook-barb {
+      stroke: color-mix(in srgb, var(--glow-violet) 35%, #52525b);
+    }
+    .trace-panel {
+      background-image: radial-gradient(60% 40% at 50% 60%, color-mix(in srgb, var(--glow-violet) 9%, transparent), transparent 75%);
+    }
+  }
+  @keyframes trace-breathe {
+    from {
+      opacity: 0.25;
+    }
+    to {
+      opacity: 0.55;
+    }
+  }
+
+  /*
+   * The prism: one message goes in, its red flags come out. On the black art
+   * panel in dark; on a light panel with a soft violet light in light, where
+   * the drawn glass takes a deeper tint and darker edges so it still reads.
+   * The beam and rays are drawn over it (PrismSection.tsx), each ray ending
+   * at its label, with light travelling along them.
+   */
+  .prism-stage {
+    position: relative;
+    --beam: #fafafa;
+    --pg-face-top: color-mix(in srgb, #ffffff 16%, transparent);
+    --pg-face-mid: color-mix(in srgb, var(--glow-violet) 22%, transparent);
+    --pg-face-low: color-mix(in srgb, var(--glow-violet) 44%, transparent);
+    --pg-core: color-mix(in srgb, var(--glow-violet) 66%, transparent);
+    --pg-lit-out: color-mix(in srgb, #ffffff 70%, transparent);
+    --pg-lit-mid: color-mix(in srgb, #ffffff 26%, transparent);
+    --pg-lit-in: color-mix(in srgb, #ffffff 6%, transparent);
+    --pg-shade-out: color-mix(in srgb, var(--glow-cyan) 40%, transparent);
+    --pg-shade-mid: color-mix(in srgb, var(--glow-violet) 30%, transparent);
+    --pg-shade-in: color-mix(in srgb, var(--glow-violet) 12%, transparent);
+    --pg-base-out: color-mix(in srgb, #ffffff 46%, transparent);
+    --pg-base-mid: color-mix(in srgb, var(--glow-violet) 30%, transparent);
+    --pg-base-in: color-mix(in srgb, #ffffff 8%, transparent);
+    --pg-fringe-a: color-mix(in srgb, var(--glow-violet) 40%, #ffffff);
+    --pg-fringe-b: color-mix(in srgb, var(--glow-cyan) 45%, #ffffff);
+    --pg-fringe-n: #ffffff;
+    --pg-fringe-c: color-mix(in srgb, var(--glow-pink) 45%, #ffffff);
+    --pg-fringe-opacity: 0.32;
+    --pg-edge: color-mix(in srgb, #ffffff 80%, transparent);
+    --pg-edge-soft: color-mix(in srgb, #ffffff 30%, transparent);
+    --pg-back: color-mix(in srgb, #ffffff 18%, transparent);
+    --pg-sheen: color-mix(in srgb, #ffffff 12%, transparent);
+    --pg-rim: var(--glow-cyan);
+    --pg-spec: #ffffff;
+
+    .prism-panel {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      border-radius: var(--radius-3xl);
+      background-color: var(--color-art);
+      color: var(--ink);
+    }
+    .prism-object {
+      position: relative;
+      width: 260px;
+    }
+    @media (min-width: 640px) {
+      .prism-object {
+        width: 320px;
+      }
+    }
+    @media (min-width: 1024px) {
+      .prism-object {
+        width: 360px;
+      }
+    }
+    /* The drawn glass: every colour from the tokens above. */
+    .prism-glass {
+      overflow: visible;
+      .pg-face-top {
+        stop-color: var(--pg-face-top);
+      }
+      .pg-face-mid {
+        stop-color: var(--pg-face-mid);
+      }
+      .pg-face-low {
+        stop-color: var(--pg-face-low);
+      }
+      .pg-core-in {
+        stop-color: var(--pg-core);
+      }
+      .pg-core-out {
+        stop-color: transparent;
+      }
+      .pg-lit-out {
+        stop-color: var(--pg-lit-out);
+      }
+      .pg-lit-mid {
+        stop-color: var(--pg-lit-mid);
+      }
+      .pg-lit-in {
+        stop-color: var(--pg-lit-in);
+      }
+      .pg-shade-out {
+        stop-color: var(--pg-shade-out);
+      }
+      .pg-shade-mid {
+        stop-color: var(--pg-shade-mid);
+      }
+      .pg-shade-in {
+        stop-color: var(--pg-shade-in);
+      }
+      .pg-base-out {
+        stop-color: var(--pg-base-out);
+      }
+      .pg-base-mid {
+        stop-color: var(--pg-base-mid);
+      }
+      .pg-base-in {
+        stop-color: var(--pg-base-in);
+      }
+      .pg-fringe-a {
+        stop-color: var(--pg-fringe-a);
+      }
+      .pg-fringe-b {
+        stop-color: var(--pg-fringe-b);
+      }
+      .pg-fringe-n {
+        stop-color: var(--pg-fringe-n);
+      }
+      .pg-fringe-c {
+        stop-color: var(--pg-fringe-c);
+      }
+      .pg-fringe {
+        opacity: var(--pg-fringe-opacity);
+      }
+      .pg-back {
+        stroke: var(--pg-back);
+        stroke-width: 1px;
+        stroke-linejoin: round;
+      }
+      .pg-spec-top {
+        stop-color: var(--pg-spec);
+        stop-opacity: 0.95;
+      }
+      .pg-spec-mid {
+        stop-color: var(--pg-spec);
+        stop-opacity: 0.35;
+      }
+      .pg-spec-low {
+        stop-color: var(--pg-spec);
+        stop-opacity: 0;
+      }
+      .pg-edge {
+        stroke: var(--pg-edge);
+        stroke-width: 1.5px;
+        stroke-linejoin: round;
+      }
+      .pg-edge-inner,
+      .pg-edge-miter {
+        stroke: var(--pg-edge-soft);
+        stroke-width: 1px;
+        stroke-linejoin: round;
+      }
+      .pg-rim {
+        stroke: var(--pg-rim);
+        stroke-width: 1.5px;
+        stroke-linecap: round;
+      }
+      .pg-sheen-on {
+        stop-color: var(--pg-sheen);
+      }
+      .pg-sheen-off {
+        stop-color: transparent;
+      }
+      .pg-glint {
+        fill: var(--pg-spec);
+      }
+    }
+    .prism-halo {
+      position: absolute;
+      inset: -20%;
+      z-index: -1;
+      pointer-events: none;
+      background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) 45%, transparent), transparent 75%);
+      animation: prism-breathe 4000ms var(--ease-sine) infinite alternate both;
+    }
+    .prism-lines {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      pointer-events: none;
+    }
+    .prism-beam {
+      stroke: var(--beam);
+      opacity: 0.9;
+    }
+    .prism-beam-inner {
+      stroke: var(--beam);
+      opacity: 0.5;
+    }
+    .prism-ray {
+      opacity: 0.95;
+    }
+    .prism-ray-glow {
+      opacity: 0.32;
+    }
+    /* Stacked, the rays run side by side down the gutter, so their glow is narrower than a lane. */
+    @media (max-width: 1023px) {
+      .prism-ray-glow {
+        stroke-width: 6px;
+        opacity: 0.25;
+      }
+    }
+    :is(.prism-ray, .prism-ray-glow)[data-ray='violet'] {
+      stroke: var(--glow-violet);
+    }
+    :is(.prism-ray, .prism-ray-glow)[data-ray='blue'] {
+      stroke: var(--glow-blue);
+    }
+    :is(.prism-ray, .prism-ray-glow)[data-ray='cyan'] {
+      stroke: var(--glow-cyan);
+    }
+    :is(.prism-ray, .prism-ray-glow)[data-ray='pink'] {
+      stroke: var(--glow-pink);
+    }
+    /* Light travelling along the beam and the rays, carried by Web Animations. */
+    .prism-packet {
+      --tone: var(--glow-violet);
+      position: absolute;
+      left: 0;
+      top: 0;
+      z-index: 2;
+      width: calc(var(--spacing) * 10);
+      height: calc(var(--spacing) * 3);
+      border-radius: calc(infinity * 1px);
+      opacity: 0;
+      pointer-events: none;
+      background: radial-gradient(closest-side, var(--pulse-core), color-mix(in srgb, var(--tone) 70%, transparent) 55%, transparent);
+    }
+    .prism-packet[data-ray='blue'] {
+      --tone: var(--glow-blue);
+    }
+    .prism-packet[data-ray='cyan'] {
+      --tone: var(--glow-cyan);
+    }
+    .prism-packet[data-ray='pink'] {
+      --tone: var(--glow-pink);
+    }
+    .prism-flag {
+      --tone: var(--glow-violet);
+      position: relative;
+      isolation: isolate;
+    }
+    .prism-flag[data-ray='blue'] {
+      --tone: var(--glow-blue);
+    }
+    .prism-flag[data-ray='cyan'] {
+      --tone: var(--glow-cyan);
+    }
+    .prism-flag[data-ray='pink'] {
+      --tone: var(--glow-pink);
+    }
+    /* Where the ray lands: a lit dot in the ray's colour. */
+    .prism-flag-mark {
+      width: calc(var(--spacing) * 3);
+      height: calc(var(--spacing) * 3);
+      flex: none;
+      border-radius: calc(infinity * 1px);
+      background-color: var(--tone);
+      box-shadow: 0 0 calc(var(--spacing) * 3) var(--tone);
+    }
+    /* The label lights up when its ray's light arrives. */
+    .prism-flag-glow {
+      position: absolute;
+      inset: calc(var(--spacing) * -2);
+      z-index: -1;
+      border-radius: var(--radius-2xl);
+      opacity: 0;
+      pointer-events: none;
+      background: radial-gradient(80% 120% at 0% 50%, color-mix(in srgb, var(--tone) 20%, transparent), transparent 75%);
+    }
+    .prism-evidence {
+      position: relative;
+    }
+    .prism-evidence-glow {
+      position: absolute;
+      inset: calc(var(--spacing) * -1);
+      border-radius: var(--radius-sm);
+      opacity: 0;
+      pointer-events: none;
+      background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) 30%, transparent), transparent);
+    }
+  }
+  :root[data-theme='light'] .prism-stage {
+    --beam: var(--ink-muted);
+    --pg-face-top: color-mix(in srgb, var(--glow-violet) 6%, transparent);
+    --pg-face-mid: color-mix(in srgb, var(--glow-violet) 16%, transparent);
+    --pg-face-low: color-mix(in srgb, var(--glow-violet) 22%, transparent);
+    --pg-core: color-mix(in srgb, var(--glow-violet) 30%, transparent);
+    --pg-sheen: color-mix(in srgb, #ffffff 45%, transparent);
+    --pg-lit-out: color-mix(in srgb, #ffffff 95%, transparent);
+    --pg-lit-mid: color-mix(in srgb, #ffffff 50%, transparent);
+    --pg-lit-in: color-mix(in srgb, var(--glow-violet) 8%, transparent);
+    --pg-shade-out: color-mix(in srgb, var(--glow-blue) 30%, transparent);
+    --pg-shade-mid: color-mix(in srgb, var(--glow-violet) 30%, transparent);
+    --pg-shade-in: color-mix(in srgb, var(--glow-violet) 14%, transparent);
+    --pg-base-out: color-mix(in srgb, #ffffff 80%, transparent);
+    --pg-base-mid: color-mix(in srgb, var(--glow-violet) 24%, transparent);
+    --pg-base-in: color-mix(in srgb, var(--glow-violet) 10%, transparent);
+    --pg-fringe-opacity: 0.45;
+    --pg-edge: color-mix(in srgb, var(--glow-violet) 60%, black);
+    --pg-edge-soft: color-mix(in srgb, var(--glow-violet) 38%, transparent);
+    --pg-back: color-mix(in srgb, var(--glow-violet) 24%, transparent);
+    --pg-rim: color-mix(in srgb, var(--glow-cyan) 70%, var(--glow-blue));
+
+    .prism-panel {
+      border: 1px solid var(--glass-edge);
+      background-color: var(--surface-2);
+      background-image: radial-gradient(60% 75% at 50% 45%, color-mix(in srgb, var(--glow-violet) 12%, transparent), transparent 70%);
+    }
+    .prism-halo {
+      background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) 18%, transparent), transparent 75%);
+    }
+  }
+  @keyframes prism-breathe {
+    from {
+      opacity: 0.7;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  /* The final call to action: a violet and blue glow seen through reeded glass. */
+  .cta-stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+    }
+    &::before {
+      background:
+        radial-gradient(46% 78% at 50% 0%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 72%),
+        radial-gradient(26% 56% at 20% 0%, color-mix(in srgb, var(--glow-blue) var(--cta-glow-b), transparent), transparent 70%),
+        radial-gradient(26% 56% at 80% 0%, color-mix(in srgb, var(--glow-orange) var(--cta-glow-b), transparent), transparent 70%);
+    }
+    /* Reeded glass: fine vertical highlights over the glow only. */
+    &::after {
+      background: repeating-linear-gradient(90deg, var(--reed-light) 0 1px, transparent 1px calc(var(--spacing) * 3));
+      mask-image: radial-gradient(60% 90% at 50% 0%, black, transparent 80%);
+    }
+  }
+}

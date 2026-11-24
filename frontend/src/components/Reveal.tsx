@@ -6,13 +6,13 @@ type Props = {
   className?: string
   /** Stagger within a group, in milliseconds. */
   delay?: number
-}
+} & Partial<Record<`data-${string}`, string>>
 
 /**
  * Rises 32px and fades in once when it enters the viewport (design rules B7).
  * Content stays visible where IntersectionObserver is unavailable.
  */
-export function Reveal({ children, as: Tag = 'div', className = '', delay = 0 }: Props) {
+export function Reveal({ children, as: Tag = 'div', className = '', delay = 0, ...data }: Props) {
   const ref = useRef<HTMLElement>(null)
   const [revealed, setRevealed] = useState(() => typeof IntersectionObserver === 'undefined')
 
@@ -36,6 +36,7 @@ export function Reveal({ children, as: Tag = 'div', className = '', delay = 0 }:
 
   return (
     <Tag
+      {...data}
       ref={ref}
       className={`reveal ${className}`}
       data-revealed={revealed}

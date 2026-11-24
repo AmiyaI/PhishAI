@@ -4,7 +4,9 @@
 /*
  * Design tokens. Every visual value resolves through docs/design-rules.md:
  * Geist only, Tailwind's type scale through the named text styles below,
- * flat backgrounds, the approved dark surfaces, and one base motion curve.
+ * flat surfaces, with light only in the luminous moments (design rules B4),
+ * the approved dark surfaces, and one base motion curve (plus the sine curve
+ * for ambient loops, B7).
  */
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
@@ -14,6 +16,8 @@
   --font-mono: initial;
 
   --ease-base: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Ambient loops only, inside a luminous moment (design rules B7). */
+  --ease-sine: cubic-bezier(0.37, 0, 0.63, 1);
 }
 
 /*
@@ -46,11 +50,20 @@
   --color-mark: var(--mark);
   --color-scrim: var(--scrim);
   /*
-   * The ground the landing illustrations are drawn on, the same in both
-   * themes: it vanishes into the dark canvas and is a deliberate dark panel
-   * on the light one. One of the approved dark surfaces (B4).
+   * The ground the landing illustrations and the prism are drawn on, the same
+   * in both themes: it vanishes into the dark canvas and is a deliberate dark
+   * stage on the light one. One of the approved dark surfaces (B4).
    */
   --color-art: #000000;
+  /*
+   * The brand's light, decoration only (design rules B4): never text, icons,
+   * control borders or focus rings. Violet is the accent itself.
+   */
+  --color-glow-violet: var(--glow-violet);
+  --color-glow-blue: var(--glow-blue);
+  --color-glow-cyan: var(--glow-cyan);
+  --color-glow-pink: var(--glow-pink);
+  --color-glow-orange: var(--glow-orange);
 }
 
 /*
@@ -90,6 +103,38 @@
   --scrim: rgb(0 0 0 / 0.72);
   --hero-from: #ffffff;
   --hero-to: #9b9b9b;
+  /*
+   * Light for the luminous sections (design rules B4). The stops are the same
+   * in both themes; the strengths are per theme. A strength named in
+   * scripts/design-rules.test.ts as sitting behind text stays at or under 35%
+   * here (20% for cyan) and 18% on the light theme; the stronger ones sit only
+   * where no text does (behind the fish, behind the hero card, inside the
+   * black art panels). e2e/hero.spec.ts measures the text on the light.
+   */
+  --glow-violet: #9333ea;
+  --glow-blue: #0676f2;
+  --glow-cyan: #5dc3db;
+  --glow-pink: #f56aa3;
+  --glow-orange: #e3895f;
+  --halo-core: 55%;
+  --halo-mid: 34%;
+  --halo-edge: 14%;
+  --stage-bloom-a: 55%;
+  --stage-bloom-b: 50%;
+  --stage-bloom-c: 18%;
+  --tone-glow: 30%;
+  --cta-glow-a: 35%;
+  --cta-glow-b: 26%;
+  --reed-light: rgb(255 255 255 / 0.08);
+  --grain-opacity: 0.06;
+  /* Static film grain over dark light, so gradients never band. A data: image (img-src 'self' data:). */
+  --grain-image: url('data:image/png;base64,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');
+  --glass-fill: color-mix(in oklab, var(--surface) 78%, transparent);
+  --glass-edge: rgb(255 255 255 / 0.1);
+  --glass-highlight: rgb(255 255 255 / 0.08);
+  --glass-shadow: 0 0 0 transparent;
+  --button-glow: 0 8px 24px -6px color-mix(in srgb, var(--accent) 45%, transparent);
+  --pulse-core: rgb(255 255 255 / 0.95);
 }
 
 :root[data-theme='light'] {
@@ -112,9 +157,33 @@
   --scrim: rgb(255 255 255 / 0.8);
   --hero-from: #000000;
   --hero-to: #666666;
+  --halo-core: 18%;
+  --halo-mid: 12%;
+  --halo-edge: 6%;
+  --stage-bloom-a: 22%;
+  --stage-bloom-b: 20%;
+  --stage-bloom-c: 25%;
+  --tone-glow: 16%;
+  --cta-glow-a: 18%;
+  --cta-glow-b: 14%;
+  --reed-light: rgb(0 0 0 / 0.035);
+  --grain-opacity: 0;
+  --glass-fill: color-mix(in oklab, #ffffff 80%, transparent);
+  --glass-edge: rgb(0 0 0 / 0.08);
+  --glass-highlight: rgb(255 255 255 / 0.6);
+  --glass-shadow: 0 24px 48px -24px rgb(17 24 39 / 0.18);
+  --button-glow: 0 8px 24px -8px color-mix(in srgb, var(--accent) 35%, transparent);
+  --pulse-core: rgb(255 255 255 / 0.9);
 }
 
 /* Text styles from design rules B1, each defined once. */
+/* Display 1: the hero heading only, from lg up (B1). */
+@utility display-1 {
+  font-size: var(--text-7xl);
+  line-height: var(--text-7xl--line-height);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.03em;
+}
 @utility heading-1 {
   font-size: var(--text-6xl);
   line-height: var(--text-6xl--line-height);
@@ -251,7 +320,7 @@
   font-weight: var(--font-weight-normal);
 }
 
-/* Hero heading color from design rules B5: the one place a gradient is used, on text only. */
+/* Hero heading color from design rules B5, a gradient on the text itself. */
 @utility hero-gradient {
   background-image: linear-gradient(to right, var(--hero-from), var(--hero-to));
   background-clip: text;
@@ -606,6 +675,69 @@
     --accent-ink: var(--button-label);
   }
 
+  /*
+   * Where the sections after the hero will be, while their chunk is on its way: several
+   * screens tall, as they will be, so the footer never shows in their place and a fast
+   * scroll lands in them rather than at the end of the page.
+   */
+  .below-the-fold-pending {
+    min-height: 300svh;
+  }
+
+  /*
+   * A scenario's frame (mail app, browser window, phone): its bars, then the message
+   * (ScrollBody). The frame is as tall as its message (the hero's example, the Train page)
+   * unless it is fitted (data-fit, the demo).
+   */
+  .scenario-frame {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .scenario-frame > [data-scroll-body] {
+    min-height: 0;
+  }
+  /*
+   * A fitted frame, wider than a phone, is at most as tall as the room left under the
+   * site header, the channel row and the answer buttons, so the buttons stay on screen:
+   * below the floating header (the anchor's 6rem scroll margin), the heading row, the tabs
+   * and the answer buttons take about 13rem (12.5rem from lg, where the heading row sits
+   * closer), and the frame gets the rest. A longer message scrolls inside the frame while
+   * its bars stay put. The message always keeps at least 10rem: when the bars of a long
+   * subject, sender or address (or enlarged text) leave less, the whole frame scrolls
+   * instead, so nothing is squeezed out or clipped. Phones scroll the page.
+   */
+  @media (min-width: 40rem) {
+    .scenario-frame[data-fit] {
+      max-height: max(20rem, calc(100svh - 19rem));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .scenario-frame[data-fit] > [data-scroll-body] {
+      min-height: 10rem;
+    }
+  }
+  @media (min-width: 64rem) {
+    .scenario-frame[data-fit] {
+      max-height: max(20rem, calc(100svh - 18.5rem));
+    }
+  }
+
+  /*
+   * On a phone the page scrolls, so the answer buttons ride the bottom edge while the
+   * scenario is on screen, and rest in place once its section ends. They sit on the page
+   * colour, take no focus of their own and leave the content above them scrollable.
+   */
+  @media (max-width: 39.999rem) {
+    .verdict-bar {
+      position: sticky;
+      bottom: 0;
+      z-index: 10;
+      padding-block: calc(var(--spacing) * 3);
+      background-color: var(--canvas);
+    }
+  }
+
   /* Evidence highlighted inside a scenario. */
   .evidence {
     background-color: var(--mark);
@@ -624,6 +756,9 @@
     border-radius: var(--radius-md);
     background-color: var(--surface-3);
     animation: skeleton-pulse 1600ms var(--ease-base) infinite alternate;
+  }
+  :root[data-motion='still'] .skeleton {
+    animation: none;
   }
   @keyframes skeleton-pulse {
     from {
@@ -664,8 +799,25 @@
     opacity: 0.3;
   }
 
-  @media (prefers-reduced-motion: reduce) {
+  /*
+   * Nothing moves when the visitor pauses the animations or prefers reduced
+   * motion: theme-init.js and MotionProvider set data-motion="still" on the
+   * root for both, before first paint. Every element shows its final state at
+   * once: no animation (the motion state rules below), no transition into
+   * place, no hover or press displacement.
+   */
+  :root[data-motion='still'] {
+    .reveal,
+    .tagline-word,
+    .benefit-card,
+    .benefit-card::after {
+      transition: none;
+    }
     .reveal[data-revealed='false'] {
+      opacity: 1;
+      transform: none;
+    }
+    .benefit-card:hover {
       transform: none;
     }
     .enter {
@@ -704,6 +856,324 @@
   @keyframes enter-fade {
     from {
       opacity: 0;
+    }
+  }
+}
+
+
+/*
+ * Every animation follows the motion state of the section it is in
+ * (src/motion): a section writes data-motion on its root, and the visitor's
+ * pause writes it on the document root. `paused` holds every CSS animation
+ * where it is (off screen, a hidden tab); `still` removes them all, so every
+ * element shows its final, composed state (the footer control, reduced
+ * motion). Important, so no section's own animation declaration can opt out.
+ */
+[data-motion='paused'],
+[data-motion='paused']::before,
+[data-motion='paused']::after,
+[data-motion='paused'] *,
+[data-motion='paused'] *::before,
+[data-motion='paused'] *::after {
+  animation-play-state: paused !important;
+}
+[data-motion='still'],
+[data-motion='still']::before,
+[data-motion='still']::after,
+[data-motion='still'] *,
+[data-motion='still'] *::before,
+[data-motion='still'] *::after {
+  animation: none !important;
+}
+
+/*
+ * The luminous sections (design rules B4): the hero, the benefits, how it
+ * works, the tagline's envelope, the prism and the final call to action, each
+ * styled only under its own root class, which one component renders once.
+ * The only background light on the page: every gradient here uses only the
+ * brand light stops, at the per theme strengths defined with the tokens, and
+ * every loop is an ambient loop (B7). scripts/design-rules.test.ts parses this
+ * file and holds every gradient, light colour and animation in the source to
+ * these roots.
+ */
+@layer components {
+  /* The hero: a black (or white) stage lit by one fish. */
+  .hero-stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background-color: var(--canvas);
+    --fish-w: 240px;
+    --intro-top: calc(var(--spacing) * 24);
+    --gap-heading: calc(var(--spacing) * 4);
+    --gap-sub: calc(var(--spacing) * 4);
+    --gap-action: calc(var(--spacing) * 6);
+
+    @media (min-width: 640px) {
+      --fish-w: 320px;
+      --gap-heading: calc(var(--spacing) * 6);
+      --gap-sub: calc(var(--spacing) * 6);
+      --gap-action: calc(var(--spacing) * 8);
+    }
+    /* From lg the fish takes what the screen's height leaves, 200px to 480px (heroPictures.ts). */
+    @media (min-width: 1024px) {
+      --fish-w: clamp(200px, calc((100vh - 452px) * 4 / 3), 480px);
+    }
+    /* Short laptop screens keep the action on the first screen with tighter steps of the scale. */
+    @media (min-width: 1024px) and (max-height: 800px) {
+      --intro-top: calc(var(--spacing) * 20);
+      --gap-heading: calc(var(--spacing) * 4);
+      --gap-sub: calc(var(--spacing) * 4);
+      --gap-action: calc(var(--spacing) * 6);
+    }
+
+    .hero-intro {
+      padding-top: var(--intro-top);
+    }
+    .hero-heading {
+      margin-top: var(--gap-heading);
+    }
+    .hero-subheading {
+      margin-top: var(--gap-sub);
+    }
+    .hero-action {
+      margin-top: var(--gap-action);
+    }
+
+    /*
+     * The conduits: one render, wider than the screen. Below lg, two copies show
+     * one upper corner each, around the fish, and fade out before the headline.
+     * From lg one centred copy frames the whole first screen, faded out around
+     * the copy column so no tube passes behind the text.
+     */
+    .hero-conduits {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      mask-image: linear-gradient(
+        to bottom,
+        black calc(var(--intro-top) + var(--fish-w) * 0.3),
+        transparent calc(var(--intro-top) + var(--spacing) * 2 + var(--fish-w) * 0.75)
+      );
+    }
+    .hero-conduit-box {
+      position: absolute;
+      top: 0;
+      aspect-ratio: 1672 / 941;
+      /* The render ends at its bottom edge; the tubes melt away before it does. */
+      mask-image: linear-gradient(to bottom, black 70%, transparent 98%);
+    }
+    .hero-conduit-box[data-variant='full'] {
+      display: none;
+      left: 50%;
+      width: max(100%, 1280px);
+      translate: -50% 0;
+    }
+    .hero-conduit-box[data-variant='left'] {
+      left: 0;
+      width: 200%;
+    }
+    .hero-conduit-box[data-variant='right'] {
+      right: 0;
+      width: 200%;
+    }
+    @media (min-width: 640px) {
+      .hero-conduit-box[data-variant='left'],
+      .hero-conduit-box[data-variant='right'] {
+        width: 140%;
+      }
+    }
+    @media (min-width: 1024px) {
+      .hero-conduits {
+        mask-image: radial-gradient(
+          ellipse 760px 360px at 50% calc(var(--intro-top) + var(--spacing) * 48 + var(--fish-w) * 0.75),
+          transparent 50%,
+          black 100%
+        );
+      }
+      .hero-conduit-box[data-variant='full'] {
+        display: block;
+      }
+      .hero-conduit-box[data-variant='left'],
+      .hero-conduit-box[data-variant='right'] {
+        display: none;
+      }
+    }
+    /* The tubes drift very slightly, so the stage never looks frozen. */
+    .hero-conduit-drift {
+      position: absolute;
+      inset: 0;
+      animation: hero-drift 9000ms var(--ease-sine) infinite alternate both;
+    }
+    /* A packet of light, carried along its tube by a Web Animation (conduits.ts). */
+    .hero-packet {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 6%;
+      aspect-ratio: 3;
+      border-radius: calc(infinity * 1px);
+      opacity: 0;
+      pointer-events: none;
+      background: radial-gradient(closest-side, var(--pulse-core), color-mix(in srgb, var(--glow-cyan) 55%, transparent) 50%, transparent);
+    }
+
+    .hero-grain {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background-image: var(--grain-image);
+      background-size: 128px 128px;
+      opacity: var(--grain-opacity);
+      mix-blend-mode: overlay;
+    }
+
+    /* The fish and its breathing halo. */
+    .hero-fish-slot {
+      position: relative;
+      width: var(--fish-w);
+      aspect-ratio: 4 / 3;
+    }
+    .hero-fish {
+      width: var(--fish-w);
+    }
+    .hero-halo-slot {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      z-index: 0;
+      width: 210%;
+      aspect-ratio: 4 / 3;
+      translate: -50% -50%;
+      pointer-events: none;
+    }
+    .hero-halo {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(
+        closest-side,
+        color-mix(in srgb, var(--glow-violet) var(--halo-core), transparent),
+        color-mix(in srgb, var(--glow-violet) var(--halo-mid), transparent) 42%,
+        color-mix(in srgb, var(--glow-blue) var(--halo-edge), transparent) 62%,
+        transparent 88%
+      );
+    }
+    .hero-breathe {
+      animation: hero-breathe 4000ms var(--ease-sine) infinite alternate both;
+    }
+    .hero-float {
+      animation: hero-float 3500ms var(--ease-sine) infinite alternate both;
+    }
+    /* Fish and halo wait for the picture, however late it arrives, so the fish never pops in. */
+    .hero-fish-slot[data-loaded='false'] .hero-enter-fish,
+    .hero-fish-slot[data-loaded='false'] .hero-halo-slot {
+      opacity: 0;
+      animation: none;
+    }
+
+    /* Entrance. The heading only rises, with no fade, so it paints at once. */
+    .hero-enter-rise {
+      animation: hero-rise 600ms var(--ease-base) both;
+    }
+    .hero-enter {
+      animation: hero-fade-rise 500ms var(--ease-base) both;
+    }
+    .hero-enter[data-delay='1'] {
+      animation-delay: 120ms;
+    }
+    .hero-enter[data-delay='2'] {
+      animation-delay: 200ms;
+    }
+    .hero-enter-fish {
+      position: relative;
+      z-index: 2;
+      animation: hero-fish-in 900ms var(--ease-base) both;
+    }
+    .hero-enter-glow {
+      animation: enter-fade 1200ms var(--ease-base) 120ms both;
+    }
+
+    /* The sample rises out of a violet and blue bloom with dips between its lobes. */
+    .hero-bloom {
+      position: absolute;
+      z-index: 0;
+      left: 50%;
+      top: calc(var(--spacing) * -56);
+      width: min(1440px, 160%);
+      height: calc(var(--spacing) * 176);
+      translate: -50% 0;
+      pointer-events: none;
+      background:
+        radial-gradient(40% 40% at 50% 46%, color-mix(in srgb, var(--glow-violet) var(--stage-bloom-a), transparent), transparent 70%),
+        radial-gradient(24% 34% at 22% 52%, color-mix(in srgb, var(--glow-blue) var(--stage-bloom-b), transparent), transparent 70%),
+        radial-gradient(24% 34% at 78% 52%, color-mix(in srgb, var(--glow-blue) var(--stage-bloom-b), transparent), transparent 70%),
+        radial-gradient(56% 40% at 50% 56%, color-mix(in srgb, var(--glow-cyan) var(--stage-bloom-c), transparent), transparent 80%);
+    }
+    .hero-card {
+      background-color: var(--surface);
+      border: 1px solid var(--glass-edge);
+      box-shadow:
+        inset 0 1px 0 var(--glass-highlight),
+        var(--glass-shadow);
+    }
+    @media (min-width: 768px) {
+      .hero-card {
+        background-color: var(--glass-fill);
+        backdrop-filter: blur(16px);
+      }
+    }
+  }
+  :root[data-theme='light'] .hero-stage .hero-grain {
+    display: none;
+  }
+  @keyframes hero-drift {
+    to {
+      transform: translate(calc(var(--spacing) * 2), calc(var(--spacing) * -3)) scale(1.015);
+    }
+  }
+  @keyframes hero-breathe {
+    from {
+      opacity: 0.8;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes hero-float {
+    to {
+      transform: translateY(calc(var(--spacing) * -2));
+    }
+  }
+  @keyframes hero-rise {
+    from {
+      transform: translateY(calc(var(--spacing) * 4));
+    }
+  }
+  @keyframes hero-fade-rise {
+    from {
+      opacity: 0;
+      transform: translateY(calc(var(--spacing) * 4));
+    }
+  }
+  @keyframes hero-fish-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  /* The primary action's own light: static, never animated. */
+  .btn-glow {
+    box-shadow: var(--button-glow);
+  }
+
+  /* Under reduced motion nothing moves, even before the app knows the setting. */
+  @media (prefers-reduced-motion: reduce) {
+    :is(.hero-stage, .stakes-stage, .benefits-stage, .steps-stage, .trace-stage, .prism-stage, .cta-stage),
+    :is(.hero-stage, .stakes-stage, .benefits-stage, .steps-stage, .trace-stage, .prism-stage, .cta-stage) * {
+      animation: none !important;
     }
   }
 }
