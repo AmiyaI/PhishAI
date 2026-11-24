@@ -226,18 +226,29 @@ the configured model.
   with ["the standard claims that contain information about the calling workflow"](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-with-reusable-workflows)
   plus `job_workflow_ref` for the called one, so a reusable workflow from
   anywhere, called from `deploy.yml` with `id-token: write`, would get a
-  token these roles accept. Requiring `job_workflow_ref` would close that in
-  IAM, but GitHub documents the claim only ["for jobs using a reusable
-  workflow"](https://docs.github.com/en/actions/reference/security/oidc) and
-  says nothing of it for ordinary jobs, so requiring it could reject every
-  deploy. The gap is closed structurally instead, and that guard is load
-  bearing: `.github/scripts/check_workflows.py` fails CI on any
-  `jobs.<id>.uses` in `deploy.yml` or in any workflow that can request a
-  token, and branch protection makes the `ci-ok` check required on the
-  branches the roles trust ([Who can deploy dev](#who-can-deploy-dev)).
-  Step `oidc-claims` of the first deploy prints the real claims of an
-  ordinary job (never the token), including whether `job_workflow_ref` is
-  present, so the trust is checked against what GitHub actually issues.
+  token whose subject (`workflow_ref`) these roles accept. Each role
+  therefore also requires the IAM condition key `job_workflow_ref`
+  ([supported by AWS for GitHub tokens](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html),
+  "Available keys for AWS OIDC federation") to equal the same
+  `deploy.yml@refs/heads/<branch>`: in a job that runs its own workflow the
+  two claims are equal (checked on real tokens, step `oidc-claims`), and in a
+  job that calls a reusable workflow they differ, so IAM rejects it. GitHub
+  documents `job_workflow_ref` only ["for jobs using a reusable
+  workflow"](https://docs.github.com/en/actions/reference/security/oidc), so
+  the claim being present in ordinary jobs is an observed behaviour, which
+  `oidc-claims` re-checks. If GitHub ever stopped sending it, every deploy
+  would fail closed with AccessDenied and nothing would be opened. It is the
+  second layer behind the structural guard, which stays: `.github/scripts/check_workflows.py`
+  fails CI on any `jobs.<id>.uses` in `deploy.yml` or in any workflow that
+  can request a token, and branch protection makes the `ci-ok` check
+  required on the branches the roles trust ([Who can deploy dev](#who-can-deploy-dev)).
+  The condition changes the roles' trust policies, so it takes effect only
+  when the owner re-applies bootstrap (`terraform -chdir=infra/bootstrap plan`,
+  read the in place update of the four roles' `assume_role_policy`, then
+  `apply`); afterwards dispatch a dev deploy (Actions, deploy, Run workflow on
+  `dev`) and confirm its plan job assumes the role. If that fails with
+  AccessDenied on `sts:AssumeRoleWithWebIdentity`, revert the change and
+  re-apply.
   **Subject format.** The template sets `use_immutable_subject` to `false`:
   GitHub's immutable subjects (`repo:OWNER@OWNER-ID/REPO@REPO-ID:...`) are
   opt-in for repositories created before 15 July 2026, and opting in (or a
@@ -770,7 +781,7 @@ printf '%s' "$template" | jq -e --argjson keys "$keys" '.use_default == false an
 )
 ```
 
-10. `oidc-claims` Compare real token claims with the trust policies (claims only, never a token). Expect: subjects match the trust policies' format. The roles expect the same two subjects with .github/workflows/deploy.yml in place of oidc-claims.yml (infra/bootstrap/iam.tf). Note whether job_workflow_ref appears for these ordinary jobs (infra/README.md, Deploy roles). If gh workflow run answers 404, the workflow has not run on dev yet; it runs once when it lands there.
+10. `oidc-claims` Compare real token claims with the trust policies (claims only, never a token). Expect: subjects match the trust policies' format, and job_workflow_ref equals workflow_ref. The roles expect the same two subjects with .github/workflows/deploy.yml in place of oidc-claims.yml (infra/bootstrap/iam.tf). job_workflow_ref must be present and equal workflow_ref in every job, because the roles require it (infra/README.md, Deploy roles). If gh workflow run answers 404, the workflow has not run on dev yet; it runs once when it lands there.
 
 ```sh
 ( set -euo pipefail
@@ -792,7 +803,16 @@ if [ "$actual" != "$expected" ]; then
   printf 'SUBJECT MISMATCH, do not continue: the trust would reject the deploy.\nexpected:\n%s\nactual:\n%s\n' "$expected" "$actual" >&2
   exit 1
 fi
-echo "subjects match the trust policies' format"
+# The roles also require job_workflow_ref to be the deploy workflow
+# (infra/bootstrap/iam.tf): in an ordinary job it must be present and equal
+# workflow_ref, in every job printed.
+workflow_refs=$(printf '%s\n' "$log" | grep -oE '"workflow_ref": "[^"]*"' | sed -E 's/"workflow_ref": "(.*)"/\1/' | sort)
+job_workflow_refs=$(printf '%s\n' "$log" | grep -oE '"job_workflow_ref": "[^"]*"' | sed -E 's/"job_workflow_ref": "(.*)"/\1/' | sort)
+if [ -z "$job_workflow_refs" ] || [ "$job_workflow_refs" != "$workflow_refs" ]; then
+  printf 'JOB_WORKFLOW_REF MISMATCH, do not continue: the roles require it to equal workflow_ref.\nworkflow_ref:\n%s\njob_workflow_ref:\n%s\n' "$workflow_refs" "$job_workflow_refs" >&2
+  exit 1
+fi
+echo "subjects match the trust policies' format, and job_workflow_ref equals workflow_ref"
 )
 ```
 
@@ -946,7 +966,7 @@ trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-api" >&2; fi' EXI
 . "$HOME/.config/phishai/runbook.env"
 cd "$PHISHAI_REPO"
 infra/runbooks/require-account.sh
-url=https://api-dev.phishai.co/v1/demo/scenarios
+url="https://api-dev.phishai.co/v1/demo/scenarios?type=email"
 code=$(curl -sS -o /dev/null -w '%{http_code}' "$url")
 dev_headers=$(curl -sS -o /dev/null -D - -H "Origin: $DEV_URL" "$url")
 prod_headers=$(curl -sS -o /dev/null -D - -H "Origin: https://phishai.co" "$url")
@@ -1017,7 +1037,7 @@ if [ "$count" != 8 ]; then echo "expected the eight security headers, found $cou
 )
 ```
 
-22. `verify-deep-link` A deep link loads the app. Expect: 200 text/html.
+22. `verify-deep-link` A deep link serves the app's index.html (status 404 is the known gap until the production cutover). Expect: `200 text/html; app roots: 1` once the final rewrite rule is live, and until the production cutover `404 text/html; app roots: 1` with the line KNOWN GAP: the app still has the legacy `/<*>` to `/index.html` `404-200` rule, so Amplify redirects a deep link (301) to its trailing slash and serves `index.html` with status 404. The 200 rewrite in `infra/hosting.tf` replaces it with prod's first apply, and step 7 of First deploy of prod checks it. Any other status, a non-HTML answer or no app root fails.
 
 ```sh
 ( set -euo pipefail
@@ -1026,12 +1046,22 @@ trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-deep-link" >&2; f
 cd "$PHISHAI_REPO"
 infra/runbooks/require-account.sh
 PREVIEW_PW=$(cat "$PREVIEW_PASSWORD_FILE")
-result=$(printf 'user = "preview:%s"\n' "$PREVIEW_PW" | curl -K - -sS -o /dev/null -w '%{http_code} %{content_type}' "$DEV_URL/app/progress")
-echo "$result"
+# Until the production cutover the app keeps the legacy rule /<*> to /index.html
+# (404-200): Amplify answers a deep link with a 301 to the trailing slash and
+# then serves index.html with status 404. The 200 rewrite in infra/hosting.tf is
+# applied with prod's first apply (infra/README.md, First deploy of prod, step
+# 7 checks it). So -L follows the redirect and this step checks what dev can
+# guarantee now: the app's own index.html is served, with 200 or the known 404.
+page=$(printf 'user = "preview:%s"\n' "$PREVIEW_PW" | curl -K - -sS -L -w '\n%{http_code} %{content_type} %{num_redirects}' "$DEV_URL/app/progress")
+result=$(printf '%s\n' "$page" | tail -n 1)
+roots=$(printf '%s\n' "$page" | awk 'index($0, "<div id=\"root\"></div>") { n++ } END { print n + 0 }')
+echo "$result; app roots: $roots"
 case "$result" in
-  "200 text/html"*) ;;
-  *) echo "expected 200 text/html" >&2; exit 1 ;;
+  "200 text/html"*) echo "deep links answer 200: the final rewrite rule is already live" ;;
+  "404 text/html"*) echo "KNOWN GAP, accepted until the production cutover: the legacy 404-200 rule serves the app with status 404" ;;
+  *) echo "expected the app's index.html with 200 or, until the cutover, 404" >&2; exit 1 ;;
 esac
+if [ "$roots" != 1 ]; then echo "the deep link did not serve the app's index.html" >&2; exit 1; fi
 )
 ```
 
@@ -1149,7 +1179,9 @@ The cutover, with owner credentials, in this order:
    `terraform -chdir=infra init -reconfigure -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$STATE_BUCKET"`,
    `terraform -chdir=infra plan -var-file=environments/prod.tfvars -out=prod.tfplan`
    (check it shows the app and `main` as imports with in place updates and
-   no replacement), `terraform -chdir=infra apply prod.tfplan`.
+   no replacement, and the app's single `custom_rule` replaced: the legacy
+   `/<*>` `404-200` rule goes, the 200 rewrite of `hosting.tf` comes),
+   `terraform -chdir=infra apply prod.tfplan`.
 4. Pin prod: `terraform -chdir=infra output -json apply_role_scope | infra/bootstrap/scripts/merge-stack-resources.sh prod`
    (dev's entry is kept), then apply bootstrap.
 5. Only now set `AWS_PLAN_ROLE_ARN_PROD` and `AWS_APPLY_ROLE_ARN_PROD` from
@@ -1157,6 +1189,22 @@ The cutover, with owner credentials, in this order:
    at the deploy's first job.
 6. Start `main`'s build through the deploy (it waits for the production
    approval).
+7. Verify the rewrite rule replaced the legacy one (the check the dev deploy
+   cannot make, `verify-deep-link` accepts the legacy 404). Once the build is
+   published, without `-L`, so a redirect shows:
+
+   ```sh
+   curl -sS -o /dev/null -w '%{http_code} %{content_type} %{num_redirects}\n' https://phishai.co/app/progress
+   curl -sS -o /dev/null -w '%{http_code} %{content_type} %{num_redirects}\n' https://phishai.co/app/progress/
+   curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' https://phishai.co/voiceovers/demo-voice-01.mp3
+   ```
+
+   Expect `200 text/html 0` twice (a deep link with and without the trailing
+   slash: status 200, no redirect) and `200 audio/mpeg` (a file is still
+   served as itself). A `301` or a `404` means the legacy rule is still
+   there: check the app's rewrites and redirects in the Amplify console
+   against `custom_rule` in `infra/hosting.tf`, and follow
+   [Rollback](#rollback) if the site is affected.
 
 Until bootstrap is re-applied with prod's pin, a prod deploy from GitHub
 fails closed with AccessDenied. Replacing any pinned resource later (for
@@ -1270,10 +1318,36 @@ path without a static file extension. A `200` rewrite applies even where a
 file exists, so every file type the site ships (including the demo's `.mp3`
 call recordings) is in its exclusions, and a missing file answers 404.
 `tests/security.tftest.hcl`, `frontend/scripts/spa-rewrite.test.ts` and an
-end-to-end check of the built site keep the list complete. Until prod's first
-apply the live `404-200` rule stays, which serves the new site too: a file
-that exists is served as itself and any other path gets `index.html` with
-200.
+end-to-end check of the built site keep the list complete.
+
+**Known gap until the production cutover.** Until prod's first apply the
+live `404-200` rule stays (the owner decided the app wide rule changes at the
+cutover, not before). It serves the new site's files as themselves, but a
+deep link such as `/app/progress` is no file: Amplify answers a path whose
+file is missing with a 301 to the trailing slash (its
+["Trailing slashes and clean URLs"](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#trailing-slashes-and-clean-urls)
+behaviour: `/about` becomes `/about/` "when about.html returns 404") and the
+`404-200` rule then serves `index.html` with status **404**. The page is the
+app and a browser runs it, but the status is wrong, for dev and for the live
+site alike. Step `verify-deep-link` therefore checks what dev can guarantee
+(the app's `index.html` is served, status 200 or the known 404) and says so;
+step 7 of [First deploy of prod](#first-deploy-of-prod-the-cutover-later)
+checks the final behaviour.
+
+Why the rule in `hosting.tf` ends this: Amplify applies redirects from the top
+of the list down and a `200` rewrite answers on the server, so the browser
+keeps the address and no `404` is produced for the path, which is what starts
+the trailing slash redirect ([Setting up redirects and rewrites](https://docs.aws.amazon.com/amplify/latest/userguide/redirects.html),
+"Rewrite (200)" and "Understanding the order of redirects"). Its source is
+the expression of the documented
+["Redirects for single page web apps (SPA)"](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#redirects-for-single-page-web-apps-spa)
+example, whose first alternative `^[^.]+$` matches every path without a dot,
+with and without a trailing slash (`/app/progress` and `/app/progress/`), so
+there is no redirect and no loop, while a path with a listed static extension
+is excluded and is served as the file. `frontend/scripts/spa-rewrite.test.ts`
+evaluates the rule on both forms. That Amplify then really answers `200` with
+no redirect is not provable offline; step 7 of the cutover checks it on the
+live site.
 
 The app is never recreated: name and repository are kept, `description` and
 `iam_service_role_arn` stay unset (clearing either is the only change that
@@ -1347,7 +1421,7 @@ from the runbook):
 | A2 | A branch level `AMPLIFY_MONOREPO_APP_ROOT` is honoured for that branch and is invisible to other branches. | `first-dev-build`; `verify-prod-after-first-build` (main's variables stay `{}`). |
 | A3 | Amplify reads `customHttp.yml` after the build's commands, so the rendered file is the one deployed. | `verify-headers`: `connect-src` names `api-dev.<domain>` and `X-Robots-Tag` is `noindex, nofollow`. If it shows production's values instead, the dev site fails closed (its API calls are blocked by the policy) and nothing is opened; the fix is a frontend change (both API origins in `connect-src`, plus a `<meta name="robots">` from `VITE_ENVIRONMENT`), not an app level setting. |
 | A4 | Headers apply to the deployment of the branch that was built, never to other branches (the docs say to "redeploy any branch that you want the new custom headers to be applied to"). | `verify-prod-after-first-build`, right after the first build: `<domain>` and `www` still serve no `Content-Security-Policy` and no `X-Robots-Tag`, with the same status and home page hash, and the app's `customHeaders` are unchanged. Otherwise [Rollback](#rollback) at once. |
-| A5 | The live `404-200` rule serves an existing file as itself and any missing path as `index.html` with 200 (the examples page shows the rule types but its definition page could not be read). | `verify-audio` (`audio/mpeg`) and `verify-deep-link` (`200 text/html`). |
+| A5 | The live `404-200` rule serves an existing file as itself and any missing path as `index.html`. First deploy of dev found the status of a deep link is 404, after a 301 to the trailing slash: the status is right only after prod's cutover replaces the rule with the 200 rewrite (Hosting, known gap). | `verify-audio` (`audio/mpeg`) and `verify-deep-link` (`index.html` served, 200 or the known 404); the cutover's step 7 for the 200 without a redirect. |
 | A6 | Every branch is served at `https://<branch>.<app id>.amplifyapp.com` (the app's default domain is `<app id>.amplifyapp.com`, read live). | `verify-site`. |
 | A7 | Creating a branch with build on push off starts no build, and a `RELEASE` job of `dev` builds `dev`'s head. | `first-dev-build`; `aws amplify list-jobs --branch-name dev` shows only the deploy's job. |
 | A8 | Branch basic auth (`base64(user:password)`) protects every path of the branch, including `.mp3` files, while app basic auth stays off. | `verify-site` (401 without credentials) and `verify-audio`. |

@@ -279,9 +279,18 @@ steps:
         printf 'SUBJECT MISMATCH, do not continue: the trust would reject the deploy.\nexpected:\n%s\nactual:\n%s\n' "$expected" "$actual" >&2
         exit 1
       fi
-      echo "subjects match the trust policies' format"
+      # The roles also require job_workflow_ref to be the deploy workflow
+      # (infra/bootstrap/iam.tf): in an ordinary job it must be present and equal
+      # workflow_ref, in every job printed.
+      workflow_refs=$(printf '%s\n' "$log" | grep -oE '"workflow_ref": "[^"]*"' | sed -E 's/"workflow_ref": "(.*)"/\1/' | sort)
+      job_workflow_refs=$(printf '%s\n' "$log" | grep -oE '"job_workflow_ref": "[^"]*"' | sed -E 's/"job_workflow_ref": "(.*)"/\1/' | sort)
+      if [ -z "$job_workflow_refs" ] || [ "$job_workflow_refs" != "$workflow_refs" ]; then
+        printf 'JOB_WORKFLOW_REF MISMATCH, do not continue: the roles require it to equal workflow_ref.\nworkflow_ref:\n%s\njob_workflow_ref:\n%s\n' "$workflow_refs" "$job_workflow_refs" >&2
+        exit 1
+      fi
+      echo "subjects match the trust policies' format, and job_workflow_ref equals workflow_ref"
       )
-    expect: "subjects match the trust policies' format. The roles expect the same two subjects with .github/workflows/deploy.yml in place of oidc-claims.yml (infra/bootstrap/iam.tf). Note whether job_workflow_ref appears for these ordinary jobs (infra/README.md, Deploy roles). If gh workflow run answers 404, the workflow has not run on dev yet; it runs once when it lands there."
+    expect: "subjects match the trust policies' format, and job_workflow_ref equals workflow_ref. The roles expect the same two subjects with .github/workflows/deploy.yml in place of oidc-claims.yml (infra/bootstrap/iam.tf). job_workflow_ref must be present and equal workflow_ref in every job, because the roles require it (infra/README.md, Deploy roles). If gh workflow run answers 404, the workflow has not run on dev yet; it runs once when it lands there."
     done: false
 
   - id: github-secrets
@@ -441,7 +450,7 @@ steps:
       . "$HOME/.config/phishai/runbook.env"
       cd "$PHISHAI_REPO"
       infra/runbooks/require-account.sh
-      url=https://api-dev.phishai.co/v1/demo/scenarios
+      url="https://api-dev.phishai.co/v1/demo/scenarios?type=email"
       code=$(curl -sS -o /dev/null -w '%{http_code}' "$url")
       dev_headers=$(curl -sS -o /dev/null -D - -H "Origin: $DEV_URL" "$url")
       prod_headers=$(curl -sS -o /dev/null -D - -H "Origin: https://phishai.co" "$url")
@@ -517,7 +526,7 @@ steps:
     done: false
 
   - id: verify-deep-link
-    title: A deep link loads the app
+    title: A deep link serves the app's index.html (status 404 is the known gap until the production cutover)
     run: |
       ( set -euo pipefail
       trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-deep-link" >&2; fi' EXIT
@@ -525,14 +534,24 @@ steps:
       cd "$PHISHAI_REPO"
       infra/runbooks/require-account.sh
       PREVIEW_PW=$(cat "$PREVIEW_PASSWORD_FILE")
-      result=$(printf 'user = "preview:%s"\n' "$PREVIEW_PW" | curl -K - -sS -o /dev/null -w '%{http_code} %{content_type}' "$DEV_URL/app/progress")
-      echo "$result"
+      # Until the production cutover the app keeps the legacy rule /<*> to /index.html
+      # (404-200): Amplify answers a deep link with a 301 to the trailing slash and
+      # then serves index.html with status 404. The 200 rewrite in infra/hosting.tf is
+      # applied with prod's first apply (infra/README.md, First deploy of prod, step
+      # 7 checks it). So -L follows the redirect and this step checks what dev can
+      # guarantee now: the app's own index.html is served, with 200 or the known 404.
+      page=$(printf 'user = "preview:%s"\n' "$PREVIEW_PW" | curl -K - -sS -L -w '\n%{http_code} %{content_type} %{num_redirects}' "$DEV_URL/app/progress")
+      result=$(printf '%s\n' "$page" | tail -n 1)
+      roots=$(printf '%s\n' "$page" | awk 'index($0, "<div id=\"root\"></div>") { n++ } END { print n + 0 }')
+      echo "$result; app roots: $roots"
       case "$result" in
-        "200 text/html"*) ;;
-        *) echo "expected 200 text/html" >&2; exit 1 ;;
+        "200 text/html"*) echo "deep links answer 200: the final rewrite rule is already live" ;;
+        "404 text/html"*) echo "KNOWN GAP, accepted until the production cutover: the legacy 404-200 rule serves the app with status 404" ;;
+        *) echo "expected the app's index.html with 200 or, until the cutover, 404" >&2; exit 1 ;;
       esac
+      if [ "$roots" != 1 ]; then echo "the deep link did not serve the app's index.html" >&2; exit 1; fi
       )
-    expect: 200 text/html.
+    expect: "`200 text/html; app roots: 1` once the final rewrite rule is live, and until the production cutover `404 text/html; app roots: 1` with the line KNOWN GAP: the app still has the legacy `/<*>` to `/index.html` `404-200` rule, so Amplify redirects a deep link (301) to its trailing slash and serves `index.html` with status 404. The 200 rewrite in `infra/hosting.tf` replaces it with prod's first apply, and step 7 of First deploy of prod checks it. Any other status, a non-HTML answer or no app root fails."
     done: false
 
   - id: verify-tokens

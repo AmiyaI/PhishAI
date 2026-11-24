@@ -457,6 +457,127 @@ def test_every_verify_step_checks_its_result() -> None:
             assert "exit 1" in RUN[step_id], f"{step_id} prints a result without failing on a wrong one"
 
 
+# -- Requests to the API match the contract -----------------------------------
+
+CONTRACT = yaml.safe_load((REPO_ROOT / "api" / "openapi.yaml").read_text())
+API_URL = re.compile(r"""https://api[\w.-]*\.phishai\.co(?P<path>/[^\s"'?]*)(?:\?(?P<query>[^\s"']*))?""")
+# What would make a request something other than the plain GET these checks model.
+NOT_A_GET = re.compile(r"(?<![\w-])(-X|--request|-d|--data[\w-]*|--json|-F|--form|-T|--upload-file)(?![\w-])")
+
+
+def _resolve(node: object) -> object:
+    """Follow local $refs of the contract (#/components/...) until a real node."""
+    while isinstance(node, dict) and "$ref" in node:
+        target: object = CONTRACT
+        for part in str(node["$ref"]).removeprefix("#/").split("/"):
+            target = target[part]  # type: ignore[index]
+        node = target
+    return node
+
+
+def _operation(path: str) -> tuple[dict[str, object], dict[str, object]] | None:
+    for template, item in CONTRACT["paths"].items():
+        if re.fullmatch(re.sub(r"\{[^}]+\}", "[^/]+", re.escape(template).replace(r"\{", "{").replace(r"\}", "}")), path):
+            return item, item.get("get")  # type: ignore[return-value]
+    return None
+
+
+def _contract_problems(name: str, script: str) -> list[str]:
+    """Every request to the API in a step is a call the contract allows: the
+    operation exists for GET, every required query parameter is sent with a
+    value the contract allows, no undeclared one is sent, and a route that
+    needs a token is called with one."""
+    problems = []
+    for found in API_URL.finditer(script):
+        where = f"{name}: {found.group(0)}"
+        lookup = _operation(found.group("path"))
+        if lookup is None:
+            problems.append(f"{where}: no such path in api/openapi.yaml")
+            continue
+        item, operation = lookup
+        if any(NOT_A_GET.search(line) for line in script.splitlines() if "curl" in line):
+            problems.append(f"{where}: the step sends something other than a plain GET, which this check does not model")
+            continue
+        if operation is None:
+            problems.append(f"{where}: the contract has no GET for this path")
+            continue
+        declared = {}
+        for parameter in [*item.get("parameters", []), *operation.get("parameters", [])]:  # type: ignore[union-attr]
+            parameter = _resolve(parameter)
+            if parameter["in"] == "query":  # type: ignore[index]
+                declared[parameter["name"]] = parameter  # type: ignore[index]
+        sent: dict[str, str] = {}
+        for pair in filter(None, (found.group("query") or "").split("&")):
+            key, _, value = pair.partition("=")
+            sent[key] = value
+        for key, parameter in declared.items():
+            if parameter.get("required") and key not in sent:
+                problems.append(f"{where}: the contract requires the query parameter {key}")
+        for key, value in sent.items():
+            if key not in declared:
+                problems.append(f"{where}: the contract does not declare the query parameter {key}")
+                continue
+            allowed = _resolve(declared[key]["schema"]).get("enum")  # type: ignore[union-attr,index]
+            if allowed is not None and value not in allowed:
+                problems.append(f"{where}: {key}={value} is not one of {allowed}")
+        secured = operation.get("security", CONTRACT.get("security", []))
+        if secured and not re.search(r"(?i)authorization", script):
+            problems.append(f"{where}: the route needs a token and the step sends none")
+    return problems
+
+
+def test_the_runbook_calls_the_api_as_the_contract_requires() -> None:
+    called = [step_id for step_id in IDS if API_URL.search(RUN[step_id])]
+    assert "verify-api" in called and "verify-tokens" in called, called
+    for step_id in called:
+        assert _contract_problems(step_id, RUN[step_id]) == [], step_id
+
+
+@pytest.mark.parametrize(
+    ("script", "expected"),
+    [
+        # The first deploy's mistake: the demo list without its required type.
+        ("curl -sS https://api-dev.phishai.co/v1/demo/scenarios", "requires the query parameter type"),
+        ('curl -sS "https://api-dev.phishai.co/v1/demo/scenarios?type=sms"', "type=sms is not one of"),
+        ('curl -sS "https://api-dev.phishai.co/v1/demo/scenarios?type=email&limit=1"', "does not declare the query parameter limit"),
+        ("curl -sS https://api-dev.phishai.co/v1/nowhere", "no such path"),
+        ("curl -sS https://api-dev.phishai.co/v1/me/progress", "needs a token"),
+        ('curl -sS -X POST "https://api-dev.phishai.co/v1/demo/scenarios?type=email"', "other than a plain GET"),
+        ("curl -sS https://api-dev.phishai.co/v1/scenarios", "no GET for this path"),
+    ],
+)
+def test_a_request_that_does_not_match_the_contract_is_caught(script: str, expected: str) -> None:
+    assert any(expected in problem for problem in _contract_problems("x", script)), _contract_problems("x", script)
+
+
+def test_a_request_that_matches_the_contract_passes() -> None:
+    assert _contract_problems("x", 'curl -sS "https://api-dev.phishai.co/v1/demo/scenarios?type=voice"') == []
+    assert _contract_problems("x", 'curl -sS -H "Authorization: Bearer t" https://api-dev.phishai.co/v1/me/progress') == []
+
+
+def test_the_deep_link_check_states_the_known_gap_and_the_cutover_checks_the_fix() -> None:
+    step = next(s for s in STEPS if s["id"] == "verify-deep-link")
+    assert "404" in step["title"] and "cutover" in step["title"]
+    script = step["run"]
+    # dev accepts exactly the final answer or the documented legacy one, and
+    # always requires the app's own page.
+    assert '"200 text/html"*)' in script and '"404 text/html"*)' in script and "KNOWN GAP" in script
+    assert 'if [ "$roots" != 1 ]' in script and " -L " in script
+    readme = (REPO_ROOT / "infra" / "README.md").read_text()
+    cutover = readme.split("\n## First deploy of prod (the cutover, later)\n")[1].split("\n## ")[0]
+    # The cutover has a numbered step that replaces the legacy rule and one that
+    # verifies a deep link strictly: 200, no redirect, with and without the slash.
+    assert re.search(r"(?m)^7\. Verify the rewrite rule replaced the legacy one", cutover)
+    assert "custom_rule" in cutover and "/app/progress/" in cutover and "%{num_redirects}" in cutover
+    assert cutover.count("Expect `200 text/html 0` twice") == 1 and "200 audio/mpeg" in cutover
+
+
+def test_the_trust_check_requires_job_workflow_ref_to_equal_workflow_ref() -> None:
+    script = RUN["oidc-claims"]
+    assert '"job_workflow_ref": "[^"]*"' in script and '"workflow_ref": "[^"]*"' in script
+    assert '[ -z "$job_workflow_refs" ] || [ "$job_workflow_refs" != "$workflow_refs" ]' in script
+
+
 # -- Secrets ---------------------------------------------------------------
 
 SECRET_VARIABLES = ("TF_VAR_alert_email", "TF_VAR_site_basic_auth_password", "PREVIEW_PW", "TEST_PW", "ID_TOKEN", "ACCESS_TOKEN", "TOKENS", "email")
