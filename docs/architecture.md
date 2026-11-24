@@ -159,6 +159,23 @@ excluding domain registration.
   floor (`backend/src/phishai/domain/analyzer/evidence.py` explains why).
   Passing Authentication-Results are not given to the model as evidence at
   all: they are text anyone can type.
+- **The checks are monotone.** The pasted message is attacker controlled
+  text, so the checks are built so that adding text can never take a
+  warning sign away or make the positive summary true (M1, M2), and they
+  never raise and stay linear on anything the API accepts (M3). No decision
+  depends on a position in the text (topmost header, first clause, first
+  mailbox, first or last attribute): every finding is the union over
+  everything present, every header field wherever it is, every result and
+  property, every mailbox, every attribute occurrence, every URL from every
+  path and every URL carried inside one. Nothing is capped before it is
+  checked (the input is bounded at 20,000 characters); only the report to
+  the model is bounded, and a finding survives when its detail is not
+  shown. Parsing is local: a part that cannot be read adds an "unreadable"
+  finding beside what was read. No fact cancels a finding: a pass never
+  offsets a failure. `backend/tests/unit/test_analyzer_monotonicity.py`
+  checks M1 to M3 with Hypothesis over generated (message, edit sequence)
+  pairs rather than chosen examples, and that genuine messages under benign
+  edits produce no high finding.
 - **Which links speak for a message.** Each company in `organizations.py`
   says whether its domains also host what its users publish
   (`hosts_user_content`: shared files and forms, repositories, profiles,
@@ -167,23 +184,29 @@ excluding domain registration.
   domain, which also hosts content from its users"; no list of routes
   decides which pages are the company's own, because no such list can be
   complete. The one positive summary, "every link is on a company's
-  domain", needs every URL found by every path (text, decoded HTML targets
-  and labels, Markdown, URLs carried in another URL's query) to be on a
-  company that hosts no user content, and no cap to have cut the scan. The
+  domain", is a statement about every link found by every path (text, a URL
+  read across a tab or line break as a browser reads it, decoded HTML,
+  every attribute, anchors, Markdown, URLs carried in another URL's query,
+  mailto: addresses): each must be on a company that hosts no user content,
+  and a phone, script or application link is on none. With no link it is
+  vacuously true (noLinks says so), so added text can only falsify it. The
   brand alone under another public suffix (amazon.co.uk) is "possibly a
   regional site, not verified", never a lookalike; only the structures the
   generator builds are (`lookalikes.py`, one matcher for both).
-- **Which Authentication-Results to believe.** The receiving server adds its
-  header at the top (RFC 8601 section 5), so only the topmost one is read as
-  the receiver's statement about the visible From, with DMARC relaxed
-  alignment (RFC 7489 section 3.1.1). Lower ones are earlier hops, where a
-  mailing list or forwarder may legitimately name another domain (RFC 7489
-  section 10.5); they are facts, never findings. ARC headers are earlier-hop
-  claims too and never soften the topmost result. A block with more than one
-  From field was assembled or edited, so there every header counts (fail
-  closed). Addresses are read by the standard library's address-list parser
-  and every domain by the shared bounded host parser, so hostile header
-  values are reported as unreadable instead of raising.
+- **Authentication-Results without a privileged header.** Text can be added
+  above any header, so no position decides which one to believe. A failed
+  DMARC result whose header.from is aligned (RFC 7489 relaxed alignment)
+  with any address a From field shows is high, in any Authentication-Results
+  or ARC-Authentication-Results field, and a pass elsewhere never cancels
+  it. A result about a domain no From shows is what a mailing list or
+  forwarder's earlier hop looks like (RFC 7489 section 10.5) and is no
+  finding by itself, so genuine list and forwarded mail stays clean. Failed
+  SPF and DKIM results are medium: forwarding and gateways break them in
+  genuine mail that passes DMARC. One From field naming mailboxes on two
+  organizational domains is high (clients show one, DMARC judges neither).
+  Addresses and results are read by linear scanners in two readings
+  (strict, and with quotes and parentheses as spaces), so no quote or
+  parenthesis added to a header can wrap a result or an address.
 - **Steering text** in a pasted message is to be rated likely phishing. That
   rule is enforced by the model instructions and the floor, not by code: no
   check detects steering text.
@@ -256,10 +279,17 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   complete.
 - **Hosts are read as a browser reads them.** One parser
   (`analyzer/urls.py`, the WHATWG URL Standard's host rules) serves
-  generation, the analyzer's URL checks and the demo pool: backslashes
-  end the host in http(s) URLs, the last `@` ends the userinfo, percent
-  escapes are decoded, IDN labels become A-labels, trailing dots and ports
-  are dropped, and hosts ending in a number are read as IPv4. A generated
+  generation, the analyzer's URL checks and the demo pool: tabs and
+  newlines are removed, backslashes end the host in http(s) URLs, the last
+  `@` ends the userinfo, percent escapes are decoded, domains go through
+  UTS 46 with the browsers' settings (`analyzer/uts46.py`: nontransitional,
+  so `americanexpreß.com` is `xn--americanexpre-ndb.com`, as in every current
+  browser), trailing dots and ports are dropped, and hosts ending in a
+  number are read as IPv4. The mapping was compared with Node's URL parser
+  for every code point, and `backend/tests/fixtures/whatwg_hosts.json` holds
+  a table of hosts from it that the parser must match or refuse. A host
+  written outside ASCII is never attributed to a company, and one whose
+  browser host cannot be computed with certainty is a high finding. A generated
   URL that a person would read differently from a browser (a backslash,
   userinfo, hidden characters, a percent escaped host, a hex or octal IP) is
   rejected rather than interpreted; the analyzer reports the same forms as
