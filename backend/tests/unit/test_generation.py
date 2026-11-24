@@ -81,6 +81,25 @@ def test_every_type_has_applicable_indicators() -> None:
     assert set(TYPE_INDICATORS) == set(ScenarioType)
     assert IndicatorCategory.UNEXPECTED_ATTACHMENT not in TYPE_INDICATORS[ScenarioType.VOICE]
     assert set(TYPE_INDICATORS[ScenarioType.EMAIL]) == set(EMITTED_CATEGORIES)
+    # The released email targets, literally: dropping one silently stops adaptive
+    # targeting for it.
+    assert [c.value for c in TYPE_INDICATORS[ScenarioType.EMAIL]] == [
+        "credential_request",
+        "code_request",
+        "payment_or_gift_card_request",
+        "money_transfer_request",
+        "personal_information_request",
+        "callback_request",
+        "unexpected_attachment",
+        "remote_access_request",
+        "secrecy_request",
+        "urgency_or_threat",
+        "impersonation",
+        "too_good_to_be_true",
+        "lookalike_domain",
+        "suspicious_link",
+        "sender_mismatch",
+    ]
     assert not set(TYPE_INDICATORS[ScenarioType.VOICE]) & DOMAIN_CATEGORIES
     for categories in TYPE_INDICATORS.values():
         assert len(set(categories)) == len(categories)

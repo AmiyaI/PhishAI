@@ -7,7 +7,6 @@ pair the Lambda is documented to produce was exercised here.
 
 import io
 import json
-import re
 from datetime import timedelta
 from typing import Any
 
@@ -112,9 +111,11 @@ def api(dynamodb: DynamoDBClient) -> Api:
     return build_api(dynamodb)
 
 
-def _generate(api: Api, output: dict[str, Any] = VOICE_OUTPUT, kind: str = "voice") -> str:
+def _generate(
+    api: Api, output: dict[str, Any] = VOICE_OUTPUT, kind: str = "voice", user: str = USER
+) -> str:
     api.bedrock.add_response("converse", text_response(output))
-    response = api.call("generateScenario", json_body={"type": kind})
+    response = api.call("generateScenario", user=user, json_body={"type": kind})
     assert response.status == 201
     scenario_id: str = response.body["id"]
     return scenario_id
@@ -318,15 +319,29 @@ def test_generated_scenario_expires_after_the_retention_period(api: Api) -> None
     assert response.status == 404
 
 
+def _missed_line(api: Api) -> str:
+    prompt = api.bedrock_calls[-1]["messages"][0]["content"][0]["text"]
+    return str(prompt.split("the learner often misses: ")[1].split(".")[0])
+
+
 def test_generate_targets_the_learners_weakest_indicator(api: Api) -> None:
-    scenario_id = _generate(api)
+    # A new learner's email targets are the first two asks; of those the planned email
+    # shows code_request only.
+    _generate(api, EMAIL_OUTPUT, "email", user=THIRD_USER)
+    assert _missed_line(api) == "code_request"
+    # This learner misses an email that flags impersonation, which no new learner targets:
+    # the submitted attempt, saved and loaded again, must put it in the next plan.
+    missed = {
+        **EMAIL_OUTPUT,
+        "redFlags": [
+            {"category": "code_request", "evidence": "Confirm your bank login"},
+            {"category": "impersonation", "evidence": "Chase Online"},
+        ],
+    }
+    scenario_id = _generate(api, missed, "email")
     api.call("submitAttempt", scenarioId=scenario_id, json_body={"verdict": "legitimate"})
     _generate(api, EMAIL_OUTPUT, "email")
-    prompt = api.bedrock_calls[-1]["messages"][0]["content"][0]["text"]
-    # The missed call flagged every request category; email trains the asks first, so the
-    # learner's weakest two are its first two, and the plan carries one of them.
-    missed = prompt.split("misses:")[1].split("\n")[0]
-    assert {"credential_request", "code_request"} & set(re.findall(r"[a-z_]+", missed))
+    assert _missed_line(api) == "code_request, impersonation"
 
 
 def test_generate_requires_sign_in(api: Api) -> None:
