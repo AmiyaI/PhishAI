@@ -20,7 +20,7 @@ from phishai.api.problems import ProblemCode, problem
 from phishai.domain.analysis import FLOOR_NOTE
 from phishai.domain.errors import BUSY_RETRY_AFTER_SECONDS
 from phishai.domain.generation import SCENARIO_RETENTION, make_plan
-from phishai.domain.models import ScenarioType, Verdict
+from phishai.domain.models import REQUEST_CATEGORIES, ScenarioType, Verdict
 from phishai.domain.organizations import ORGANIZATIONS_BY_ID
 from phishai.service import AUDIO_RETRY_AFTER_SECONDS, MAX_SAVE_RETRIES
 from tests.api.harness import (
@@ -50,8 +50,13 @@ VOICE_OUTPUT = {
         "claimedIdentity": "Chase fraud team",  # the harness always plans the first company
         "transcript": "This is the fraud team. Read me the code we just texted you right now.",
     },
+    # The harness plans whichever entry comes first, and validation requires the planned
+    # ask's own category, so the output flags its ask under every request category.
     "redFlags": [
-        {"category": "credential_request", "evidence": "Read me the code we just texted you"},
+        *(
+            {"category": c.value, "evidence": "Read me the code we just texted you"}
+            for c in sorted(REQUEST_CATEGORIES)
+        ),
         {"category": "urgency_or_threat", "evidence": "right now"},
     ],
     "explanation": "Banks never ask you to read back a one-time code.",
@@ -75,7 +80,10 @@ EMAIL_OUTPUT = {
         "subject": "Account review",
         "body": "Confirm your bank login today or your account will be held.",
     },
-    "redFlags": [{"category": "credential_request", "evidence": "Confirm your bank login"}],
+    "redFlags": [  # every request category, as for VOICE_OUTPUT
+        {"category": c.value, "evidence": "Confirm your bank login"}
+        for c in sorted(REQUEST_CATEGORIES)
+    ],
     "explanation": "Chase never asks for your bank login by email.",
 }
 ANALYSIS = {

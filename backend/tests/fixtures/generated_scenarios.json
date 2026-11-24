@@ -93,7 +93,7 @@
         "evidence": "https://secure-login.test/netflix/account"
       },
       {
-        "category": "credential_request",
+        "category": "payment_or_gift_card_request",
         "evidence": "Card number"
       },
       {

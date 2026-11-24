@@ -975,6 +975,21 @@ def _check_link_presence(plan: GenerationPlan, hosts: Sequence[NamedHost]) -> No
         )
 
 
+def _check_planned_ask(generated: GeneratedScenario, plan: GenerationPlan) -> None:
+    """A generated phishing scenario flags its premise's own ask with that ask's category.
+    Any other request category would teach the wrong sign for the words quoted (a call back
+    number listed as a credential request), even though the words are in the message."""
+    if plan.verdict is Verdict.LEGITIMATE:
+        return
+    ask = ASK_CATEGORY[plan.pretext.ask]
+    if ask not in {flag.category for flag in generated.red_flags}:
+        raise GenerationRejectedError(
+            "ask_not_flagged",
+            f"the message {ASK_TEXT[plan.pretext.ask]}: list that as a red flag with the "
+            f"category {ask.value}, quoting the words that ask it",
+        )
+
+
 def _check_evidence(generated: GeneratedScenario) -> None:
     for flag in generated.red_flags:
         if not evidence_in_content(flag.evidence, generated.content):
@@ -1005,6 +1020,8 @@ def build_scenario(
         )
     _check_evidence(generated)
     check_red_flags(generated.red_flags, plan.organization, plan.verdict, hosts)
+    if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
+        _check_planned_ask(generated, plan)
     try:
         return Scenario.model_validate(
             {

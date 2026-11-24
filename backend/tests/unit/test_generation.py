@@ -786,7 +786,7 @@ def test_evidence_matches_despite_quotes_dashes_case_and_line_breaks(evidence: s
 def test_web_evidence_may_quote_any_one_field() -> None:
     flags = [
         {"category": "lookalike_domain", "evidence": "netflix-secure-login.test"},
-        {"category": "credential_request", "evidence": "Card number"},
+        {"category": "payment_or_gift_card_request", "evidence": "Card number"},
         {"category": "urgency_or_threat", "evidence": "membership is on hold"},
     ]
     assert build_scenario(

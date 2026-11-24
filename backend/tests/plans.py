@@ -143,6 +143,7 @@ PHISHING_WEB: dict[str, Any] = {
     "redFlags": [
         {"category": "lookalike_domain", "evidence": "netflix-secure-login.test"},
         {"category": "credential_request", "evidence": "Password"},
+        {"category": "payment_or_gift_card_request", "evidence": "Card number"},
     ],
     "explanation": "Netflix pages live on netflix.com.",
 }

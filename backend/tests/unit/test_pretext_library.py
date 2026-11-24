@@ -22,12 +22,17 @@ from phishai.domain.generation import (
     planned_red_flags,
 )
 from phishai.domain.lookalikes import Technique
-from phishai.domain.models import REQUEST_CATEGORIES, IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.models import (
+    REQUEST_CATEGORIES,
+    RETIRED_CATEGORIES,
+    IndicatorCategory,
+    ScenarioType,
+    Verdict,
+)
 from phishai.domain.organizations import ORGANIZATIONS
 from phishai.domain.pretext_model import (
     ASK_CATEGORY,
     DOMAIN_CATEGORIES,
-    RETIRED_CATEGORIES,
     Ask,
     Channel,
 )
@@ -353,6 +358,26 @@ def test_a_link_in_a_link_free_phishing_premise_is_rejected() -> None:
 def test_phishing_without_a_request_flag_is_rejected() -> None:
     output = generated({**_CALLBACK, "redFlags": _CALLBACK["redFlags"][1:]})
     assert _rejected(output, _callback_plan()) == "no_request_flag"
+
+
+@pytest.mark.parametrize(
+    "other",
+    sorted(c.value for c in REQUEST_CATEGORIES - {_I.CALLBACK_REQUEST}),
+)
+def test_another_request_category_for_the_ask_is_rejected(other: str) -> None:
+    # The words are in the message, but the planned ask is a call back, not this.
+    callback = _CALLBACK["redFlags"][0]
+    flags = [{**callback, "category": other}, *_CALLBACK["redFlags"][1:]]
+    assert _rejected(generated({**_CALLBACK, "redFlags": flags}), _callback_plan()) == (
+        "ask_not_flagged"
+    )
+
+
+def test_every_phishing_plan_requires_its_own_ask_category() -> None:
+    for _, p in _plans(300, seed=3):
+        if p.verdict is Verdict.PHISHING:
+            ask = ASK_CATEGORY[p.pretext.ask]
+            assert f"The ask, {ask.value}, is the main one." in build_generation_prompt(p)
 
 
 def test_a_retired_category_is_rejected() -> None:

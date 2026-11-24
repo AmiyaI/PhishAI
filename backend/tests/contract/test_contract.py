@@ -12,6 +12,7 @@ from phishai.api.problems import PROBLEM_TYPE_PREFIX, STATUS, ProblemCode
 from phishai.api.requests import ANALYSIS_CONTENT_PATTERN, MAX_ANALYSIS_CHARS, SCENARIO_ID
 from phishai.domain.analysis import AnalysisVerdict, Level, MessageKind
 from phishai.domain.demo import load_demo_pool
+from phishai.domain.generation import plan_generation
 from phishai.domain.grading import grade
 from phishai.domain.models import (
     CONTENT_MODELS,
@@ -21,9 +22,10 @@ from phishai.domain.models import (
     ScenarioType,
     Verdict,
 )
-from phishai.domain.profile import MAX_RECENT
+from phishai.domain.pretext_model import ASK_CATEGORY
+from phishai.domain.profile import MAX_RECENT, LearnerProfile
 from phishai.domain.quota import QuotaKind, QuotaScope
-from tests.api.harness import build_api, http_event, invoke
+from tests.api.harness import NOW, AlwaysPhishing, build_api, http_event, invoke
 from tests.bedrock_stubs import text_response
 from tests.contract.openapi import (
     CONTRACT_VERSION,
@@ -215,6 +217,10 @@ def test_demo_attempt_evidence_is_a_literal_excerpt(
 def test_generated_evidence_is_returned_as_the_literal_excerpt(dynamodb: DynamoDBClient) -> None:
     """The model quoted with other typography and case; the API returns the content's own."""
     api = build_api(dynamodb)
+    planned = plan_generation(
+        LearnerProfile(), ScenarioType.VOICE, AlwaysPhishing(), today=NOW.date()
+    )
+    ask = ASK_CATEGORY[planned.pretext.ask].value
     transcript = (
         "Hi, this is the Chase fraud team. Read me the code we just texted\n"
         "you, right now, or we can\u2019t stop the transfer."
@@ -226,7 +232,8 @@ def test_generated_evidence_is_returned_as_the_literal_excerpt(dynamodb: DynamoD
             "transcript": transcript,
         },
         "redFlags": [
-            {"category": "credential_request", "evidence": "READ ME THE CODE we just texted you"},
+            # Its planned ask's own category, whichever entry the harness plans.
+            {"category": ask, "evidence": "READ ME THE CODE we just texted you"},
             {"category": "urgency_or_threat", "evidence": "\u201cright now,\u201d"},
             {"category": "urgency_or_threat", "evidence": "we can't stop the transfer."},
         ],

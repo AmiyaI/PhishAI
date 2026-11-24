@@ -76,7 +76,7 @@ SAMPLES: list[tuple[str, GenerationPlan, dict[str, Any]]] = [
             {"url": "https://secure-login.test/netflix/account"},
             [
                 ["suspicious_link", "https://secure-login.test/netflix/account"],
-                ["credential_request", "card number"],
+                ["payment_or_gift_card_request", "card number"],
                 ["urgency_or_threat", "'membership is on hold.'"],
             ],
         ),
