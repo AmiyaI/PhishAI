@@ -121,7 +121,7 @@ jobs:
           frontend|frontend/pnpm-lock.yaml|frontend/|amplify.yml customHttp.yml api/openapi.yaml infra/cognito.tf infra/hosting.tf backend/src/phishai/data/ backend/tests/fixtures/ .github/workflows/ci.yml
           infra|infra/versions.tf|infra/|api/openapi.yaml .github/workflows/ci.yml
           api|api/openapi.yaml|api/|.github/workflows/ci.yml
-          workflows|.github/workflows/ci.yml|.github/|amplify.yml
+          workflows|.github/workflows/ci.yml|.github/|amplify.yml customHttp.yml infra/
           COMPONENTS
           [ "$failed" = false ]
 
@@ -316,8 +316,11 @@ jobs:
       - name: actionlint
         run: '"$RUNNER_TEMP/actionlint" -color'
       # Artifact paths, working directories and the files steps name, which
-      # actionlint does not check (.github/scripts/check_workflows.py), and
-      # the release commit guard in amplify.yml.
+      # actionlint does not check (.github/scripts/check_workflows.py), the
+      # release commit guard and the per branch header rendering in
+      # amplify.yml, the deploy workflow's environment selection, and the
+      # environment definitions in infra/ (so these also run on infra/ and
+      # customHttp.yml changes).
       - name: Workflow path and release guard checks
         run: uvx --exclude-newer "$TOOL_DEPENDENCY_CUTOFF" --with "pyyaml==${PYYAML_VERSION}" "pytest@${PYTEST_VERSION}" -p no:cacheprovider .github/scripts
       # Template injection, excessive permissions, credential persistence,

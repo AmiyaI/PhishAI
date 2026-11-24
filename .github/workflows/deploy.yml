@@ -1,15 +1,27 @@
 name: deploy
 
+# One workflow for every environment (infra/environments.json): a push to an
+# environment's git branch deploys that environment, main to prod and dev to
+# dev. The jobs, the reviewed plan check and the release guard are the same
+# for both; the config job picks the environment, and with it the state
+# key, the variables file, the deploy roles and the GitHub environment.
+# Not a reusable workflow: the deploy roles trust workflow_ref, the
+# workflow that runs, and a reusable one would also need job_workflow_ref,
+# which GitHub documents only for callers of reusable workflows
+# (infra/bootstrap/iam.tf).
 on:
   push:
-    branches: [main]
+    # Exactly the gitBranch of each environment in infra/environments.json
+    # (.github/scripts/test_deploy_workflow.py).
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions: {}
 
-# Never cancel a deploy half way; queue the next one instead.
+# Never cancel a deploy half way; queue the next one of the same branch
+# instead. Environments deploy independently of each other.
 concurrency:
-  group: deploy-production
+  group: deploy-${{ github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -29,6 +41,63 @@ env:
     | sort_by(.address)
 
 jobs:
+  # The environment of the pushed branch, from infra/environments.json, and
+  # its deploy roles (repository variables AWS_PLAN_ROLE_ARN_<ENV> and
+  # AWS_APPLY_ROLE_ARN_<ENV>, from bootstrap's github_repository_variables
+  # output). Any other branch fails here, so nothing else runs.
+  config:
+    name: Select environment
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      environment: ${{ steps.select.outputs.environment }}
+      github_environment: ${{ steps.select.outputs.github_environment }}
+      plan_role_arn: ${{ steps.select.outputs.plan_role_arn }}
+      apply_role_arn: ${{ steps.select.outputs.apply_role_arn }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select the environment of this branch
+        id: select
+        env:
+          AWS_PLAN_ROLE_ARN_DEV: ${{ vars.AWS_PLAN_ROLE_ARN_DEV }}
+          AWS_APPLY_ROLE_ARN_DEV: ${{ vars.AWS_APPLY_ROLE_ARN_DEV }}
+          AWS_PLAN_ROLE_ARN_PROD: ${{ vars.AWS_PLAN_ROLE_ARN_PROD }}
+          AWS_APPLY_ROLE_ARN_PROD: ${{ vars.AWS_APPLY_ROLE_ARN_PROD }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" != "branch" ]; then
+            echo "::error::Deploys run from an environment's branch, not from $GITHUB_REF_TYPE $GITHUB_REF_NAME."
+            exit 1
+          fi
+          environment=$(jq -r --arg branch "$GITHUB_REF_NAME" \
+            '[.environments | to_entries[] | select(.value.gitBranch == $branch) | .key] | if length == 1 then .[0] else "" end' \
+            infra/environments.json)
+          if [ -z "$environment" ]; then
+            echo "::error::$GITHUB_REF_NAME is not the git branch of exactly one environment in infra/environments.json; nothing is deployed from it."
+            exit 1
+          fi
+          github_environment=$(jq -r --arg e "$environment" '.environments[$e].githubEnvironment' infra/environments.json)
+          suffix=$(printf '%s' "$environment" | tr '[:lower:]' '[:upper:]')
+          plan_variable="AWS_PLAN_ROLE_ARN_$suffix"
+          apply_variable="AWS_APPLY_ROLE_ARN_$suffix"
+          plan_role="${!plan_variable:-}"
+          apply_role="${!apply_variable:-}"
+          missing=""
+          [ -n "$plan_role" ] || missing="$missing $plan_variable (variable)"
+          [ -n "$apply_role" ] || missing="$missing $apply_variable (variable)"
+          if [ -n "$missing" ]; then echo "::error::Missing repository settings for $environment:$missing. See infra/README.md."; exit 1; fi
+          echo "Deploying $GITHUB_REF_NAME to the $environment environment (GitHub environment $github_environment)."
+          {
+            echo "environment=$environment"
+            echo "github_environment=$github_environment"
+            echo "plan_role_arn=$plan_role"
+            echo "apply_role_arn=$apply_role"
+          } >> "$GITHUB_OUTPUT"
+
   build:
     name: Build Lambda package
     runs-on: ubuntu-latest
@@ -67,7 +136,7 @@ jobs:
 
   plan:
     name: Plan
-    needs: build
+    needs: [config, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -77,17 +146,22 @@ jobs:
       run:
         working-directory: infra
     env:
+      ENVIRONMENT: ${{ needs.config.outputs.environment }}
       TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
       TF_VAR_amplify_app_id: ${{ vars.AMPLIFY_APP_ID }}
       # The one commit the site build may publish (infra/hosting.tf).
       TF_VAR_release_commit: ${{ github.sha }}
+      # The dev preview's basic auth password (infra/README.md, Access to
+      # dev). Plan and apply must see the same value or the reviewed plan
+      # differs, so it is a repository secret, given to dev's jobs only.
+      TF_VAR_site_basic_auth_password: ${{ needs.config.outputs.environment == 'dev' && secrets.SITE_BASIC_AUTH_PASSWORD_DEV || '' }}
       TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
-      ROLE_ARN: ${{ vars.AWS_PLAN_ROLE_ARN }}
+      ROLE_ARN: ${{ needs.config.outputs.plan_role_arn }}
     steps:
       - name: Check deploy configuration
         run: |
           missing=""
-          [ -n "$ROLE_ARN" ] || missing="$missing AWS_PLAN_ROLE_ARN (variable)"
+          [ -n "$ROLE_ARN" ] || missing="$missing AWS_PLAN_ROLE_ARN_<ENVIRONMENT> (variable)"
           [ -n "$TF_STATE_BUCKET" ] || missing="$missing TF_STATE_BUCKET (variable)"
           [ -n "$TF_VAR_amplify_app_id" ] || missing="$missing AMPLIFY_APP_ID (variable)"
           [ -n "$TF_VAR_alert_email" ] || missing="$missing ALERT_EMAIL (secret)"
@@ -107,7 +181,7 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ env.ROLE_ARN }}
-          role-session-name: phishai-plan-${{ github.run_id }}
+          role-session-name: phishai-${{ needs.config.outputs.environment }}-plan-${{ github.run_id }}
           aws-region: ${{ env.TF_VAR_region }}
       # Pasted analyzer content must never be logged. Model invocation logging
       # is an account setting outside this stack, so refuse to deploy while
@@ -121,7 +195,8 @@ jobs:
             exit 1
           fi
       - name: Init
-        run: terraform init -lockfile=readonly -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$TF_STATE_BUCKET"
+        # The environment's own state key (backend/<environment>.s3.tfbackend).
+        run: terraform init -lockfile=readonly -backend-config="backend/$ENVIRONMENT.s3.tfbackend" -backend-config="bucket=$TF_STATE_BUCKET"
       # The plan file holds sensitive values, so only the list of changed
       # resources and their actions leaves this job. The apply job plans again
       # and refuses to apply unless that list is identical, so what reaches
@@ -129,10 +204,10 @@ jobs:
       - name: Plan
         run: |
           set -euo pipefail
-          terraform plan -lock-timeout=5m -no-color -out=tfplan
+          terraform plan -lock-timeout=5m -no-color -var-file="environments/$ENVIRONMENT.tfvars" -out=tfplan
           terraform show -json tfplan | jq -S "$PLAN_CHANGES_FILTER" > plan-changes.json
           {
-            echo "### Planned changes"
+            echo "### Planned changes to $ENVIRONMENT"
             echo '```json'
             cat plan-changes.json
             echo '```'
@@ -146,11 +221,13 @@ jobs:
 
   apply:
     name: Apply
-    needs: [build, plan]
-    # The production environment must restrict deployments to main (see
-    # infra/README.md); the apply role trusts only this environment.
-    if: github.ref == 'refs/heads/main'
-    environment: production
+    needs: [config, build, plan]
+    # The environment's GitHub environment (production for prod, with
+    # required reviewers; development for dev). Each must restrict
+    # deployments to its environment's branch (infra/README.md); each apply
+    # role trusts only its own GitHub environment and branch.
+    if: needs.config.outputs.environment != ''
+    environment: ${{ needs.config.outputs.github_environment }}
     runs-on: ubuntu-latest
     # Plan and apply, then the site build (at most 25 minutes).
     timeout-minutes: 60
@@ -161,17 +238,22 @@ jobs:
       run:
         working-directory: infra
     env:
+      ENVIRONMENT: ${{ needs.config.outputs.environment }}
       TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
       TF_VAR_amplify_app_id: ${{ vars.AMPLIFY_APP_ID }}
       # The one commit the site build may publish (infra/hosting.tf).
       TF_VAR_release_commit: ${{ github.sha }}
+      # The dev preview's basic auth password (infra/README.md, Access to
+      # dev). Plan and apply must see the same value or the reviewed plan
+      # differs, so it is a repository secret, given to dev's jobs only.
+      TF_VAR_site_basic_auth_password: ${{ needs.config.outputs.environment == 'dev' && secrets.SITE_BASIC_AUTH_PASSWORD_DEV || '' }}
       TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
-      ROLE_ARN: ${{ vars.AWS_APPLY_ROLE_ARN }}
+      ROLE_ARN: ${{ needs.config.outputs.apply_role_arn }}
     steps:
       - name: Check deploy configuration
         run: |
           missing=""
-          [ -n "$ROLE_ARN" ] || missing="$missing AWS_APPLY_ROLE_ARN (variable)"
+          [ -n "$ROLE_ARN" ] || missing="$missing AWS_APPLY_ROLE_ARN_<ENVIRONMENT> (variable)"
           [ -n "$TF_STATE_BUCKET" ] || missing="$missing TF_STATE_BUCKET (variable)"
           [ -n "$TF_VAR_amplify_app_id" ] || missing="$missing AMPLIFY_APP_ID (variable)"
           [ -n "$TF_VAR_alert_email" ] || missing="$missing ALERT_EMAIL (secret)"
@@ -191,7 +273,7 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ env.ROLE_ARN }}
-          role-session-name: phishai-apply-${{ github.run_id }}
+          role-session-name: phishai-${{ needs.config.outputs.environment }}-apply-${{ github.run_id }}
           aws-region: ${{ env.TF_VAR_region }}
       # Pasted analyzer content must never be logged. Model invocation logging
       # is an account setting outside this stack, so refuse to deploy while
@@ -205,7 +287,8 @@ jobs:
             exit 1
           fi
       - name: Init
-        run: terraform init -lockfile=readonly -backend-config=backend/prod.s3.tfbackend -backend-config="bucket=$TF_STATE_BUCKET"
+        # The environment's own state key (backend/<environment>.s3.tfbackend).
+        run: terraform init -lockfile=readonly -backend-config="backend/$ENVIRONMENT.s3.tfbackend" -backend-config="bucket=$TF_STATE_BUCKET"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: plan-changes
@@ -215,7 +298,7 @@ jobs:
       # The saved plan never leaves this job, so the sensitive values it
       # contains are not uploaded anywhere.
       - name: Plan
-        run: terraform plan -lock-timeout=5m -no-color -out=tfplan
+        run: terraform plan -lock-timeout=5m -no-color -var-file="environments/$ENVIRONMENT.tfvars" -out=tfplan
       - name: Require the plan that was reviewed
         run: |
           set -euo pipefail
@@ -234,9 +317,9 @@ jobs:
       # (Amplify StartJob API), not a commit of our choosing, so the apply has
       # written this commit to the branch (PHISHAI_RELEASE_COMMIT) and the
       # build's first command (amplify.yml) fails for any other commit. If
-      # main moves on before the job starts, that build fails, nothing is
-      # published, and the newer commit's deploy (always run after this one by
-      # the concurrency group) applies and publishes it.
+      # the branch moves on before the job starts, that build fails, nothing
+      # is published, and the newer commit's deploy (always run after this one
+      # by the concurrency group) applies and publishes it.
       - name: Build and publish the site
         env:
           BUILD_DEADLINE_SECONDS: "1500"
