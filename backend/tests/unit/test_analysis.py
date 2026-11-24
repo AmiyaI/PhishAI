@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from pydantic import ValidationError
 
@@ -14,6 +16,7 @@ from phishai.domain.analysis import (
     apply_verdict_floor,
     check_results_text,
 )
+from phishai.domain.analyzer import checks
 from phishai.domain.models import IndicatorCategory
 from tests.schema_rules import assert_structured_output_schema
 
@@ -170,6 +173,28 @@ def test_system_prompt_lists_what_is_not_a_warning_sign_on_its_own() -> None:
         "a message in another language",
     ):
         assert phrase in ANALYSIS_SYSTEM_PROMPT
+
+
+def test_spelling_and_grammar_prove_nothing_and_are_never_offered_as_a_sign() -> None:
+    prompt = " ".join(ANALYSIS_SYSTEM_PROMPT.split())
+    assert "spelling, grammar, formatting or the greeting" in prompt
+    assert "proves nothing either way" in prompt
+    items = analysis_schema()["properties"]["indicators"]["items"]
+    assert "poor_grammar_or_formatting" not in items["properties"]["category"]["enum"]
+
+
+def test_failed_checks_report_no_sign_and_tell_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(checks, "_run_checks", broken)
+    report = checks.run_checks(MessageKind.EMAIL, "Hello")
+    assert report.findings == ()
+    assert report.checks_failed
+    assert json.loads(report.for_model())["checksFailed"] == checks.UNANALYSED
+    assert "checksFailed" in ANALYSIS_SYSTEM_PROMPT
+    monkeypatch.undo()
+    assert "checksFailed" not in json.loads(checks.run_checks(MessageKind.EMAIL, "Hi").for_model())
 
 
 def test_positive_facts_are_never_evidence_by_themselves() -> None:

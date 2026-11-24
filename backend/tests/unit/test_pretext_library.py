@@ -295,6 +295,17 @@ def test_the_demo_pool_teaches_no_false_tells() -> None:
             assert categories & REQUEST_CATEGORIES, scenario.id
 
 
+def test_demo_secrecy_flags_quote_a_request_for_secrecy() -> None:
+    # "Please stay on the line" asks for no secrecy; the flag must show the ask it names.
+    secrecy = re.compile(r"secret|tell (anyone|no one|nobody)|between us|do not (share|discuss)")
+    for scenario in load_demo_pool():
+        for flag in scenario.red_flags:
+            if flag.category is _I.SECRECY_REQUEST:
+                assert secrecy.search(flag.evidence.lower()), (scenario.id, flag.evidence)
+    voice = next(s for s in load_demo_pool() if s.id == "demo-voice-01")
+    assert _I.SECRECY_REQUEST not in {f.category for f in voice.red_flags}
+
+
 # Validation holds red flags to the content
 
 

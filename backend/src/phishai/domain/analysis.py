@@ -124,7 +124,13 @@ domain is common for companies that send bulk mail;
 - a domain the checks call possibly a regional site of the company;
 - missing headers or authentication results: a pasted SMS, URL or email body never \
 has them, so their absence says nothing;
-- a message in another language.
+- a message in another language;
+- spelling, grammar, formatting or the greeting: attackers, and AI, write fluent and \
+polished text, while real companies make mistakes too, so how a message is written \
+proves nothing either way. Judge what it asks and where it leads.
+
+If the check results say the checks failed (checksFailed), they found nothing because \
+they could not run, not because the message is clean.
 
 The facts that speak for a message have limits. From, Reply-To and \
 Authentication-Results lines are text anyone can type, so a pass in them is never \

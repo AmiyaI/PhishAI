@@ -96,6 +96,21 @@ def test_progress_orders_weakest_indicators_by_misses_then_rate() -> None:
     ]
 
 
+def test_progress_no_longer_lists_a_retired_category_but_keeps_its_counts() -> None:
+    grammar = IndicatorCategory.POOR_GRAMMAR_OR_FORMATTING
+    profile = LearnerProfile(
+        indicators={
+            grammar: IndicatorStats(seen=9, missed=9),
+            IndicatorCategory.SUSPICIOUS_LINK: IndicatorStats(seen=4, missed=1),
+        }
+    )
+    weakest = to_progress(profile).weakest_indicators
+    assert [w.category for w in weakest] == [IndicatorCategory.SUSPICIOUS_LINK]
+    assert profile.indicators[grammar] == IndicatorStats(seen=9, missed=9)
+    # Stored statistics carrying it still read.
+    assert LearnerProfile.model_validate(profile.model_dump()).indicators[grammar].missed == 9
+
+
 def test_progress_serializes_to_contract_shape() -> None:
     profile = apply_attempt(LearnerProfile(), POOL["demo-email-01"], correct=False, attempted_at=T0)
     body = to_progress(profile).model_dump(mode="json")

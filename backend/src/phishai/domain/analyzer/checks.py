@@ -136,6 +136,9 @@ class CheckReport(DomainModel):
     evidence: Evidence
     findings: tuple[AnalysisIndicator, ...]
     all_findings: tuple[Finding, ...]
+    # The checks themselves failed. That says nothing about the message, so it is no
+    # warning sign; the model is told, so it does not read the missing findings as clean.
+    checks_failed: bool = False
 
     def for_model(self) -> str:
         """The check results as compact JSON, each URL once, at most MAX_CHECKS_JSON long."""
@@ -514,23 +517,23 @@ def _run_checks(kind: MessageKind, content: str) -> CheckReport:
 
 
 def _unanalysed() -> CheckReport:
-    """The report when the checks failed: one medium finding, nothing from the message,
-    and no positive summary."""
-    finding = _finding(_I.POOR_GRAMMAR_OR_FORMATTING, UNANALYSED, Level.MEDIUM, "unanalysed")
+    """The report when the checks failed: no finding and nothing from the message, no
+    positive summary, and a note for the model that the checks could not run."""
     evidence = Evidence(links=(), no_links=False, every_link_on_company_domain=False, companies=())
     return CheckReport(
         urls=(),
         headers=HeaderReport(headers_found=False),
         evidence=evidence,
-        findings=(finding.indicator(),),
-        all_findings=(finding,),
+        findings=(),
+        all_findings=(),
+        checks_failed=True,
     )
 
 
 def run_checks(kind: MessageKind, content: str) -> CheckReport:
     """Run every check on the message and collect the findings. Never raises: an
     unexpected error is logged by type only (its message may hold pasted text) and becomes
-    a medium "could not be read" finding."""
+    a report with no findings that tells the model the checks could not run."""
     try:
         return _run_checks(kind, content)
     except Exception as error:  # noqa: BLE001 - total by design; the type is logged
@@ -696,6 +699,8 @@ def model_view(report: CheckReport) -> str:
     general_limit = len(report.findings)
     while True:
         view = _view(report, detail=detail, general_limit=general_limit)
+        if report.checks_failed:
+            view["checksFailed"] = UNANALYSED
         rendered = json.dumps(view, ensure_ascii=False, separators=(",", ":"))
         if len(rendered) <= MAX_CHECKS_JSON or (detail == 0 and general_limit == 0):
             return rendered
