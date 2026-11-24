@@ -408,62 +408,71 @@
   .trace-stage {
     position: relative;
     --ta-ink: color-mix(in srgb, var(--glow-violet) 14%, black);
-    --ta-flap-a: color-mix(in srgb, var(--glow-violet) 34%, black);
-    --ta-flap-b: color-mix(in srgb, var(--glow-violet) 20%, black);
-    --ta-left-a: color-mix(in srgb, var(--glow-violet) 38%, black);
-    --ta-left-b: color-mix(in srgb, var(--glow-violet) 22%, black);
-    --ta-right-a: color-mix(in srgb, var(--glow-violet) 26%, black);
-    --ta-right-b: color-mix(in srgb, var(--glow-violet) 14%, black);
-    --ta-low-a: color-mix(in srgb, var(--glow-violet) 26%, black);
-    --ta-low-b: color-mix(in srgb, var(--glow-violet) 62%, black);
-    --ta-ground: color-mix(in srgb, var(--glow-violet) 55%, transparent);
+    --ta-bodyfill-a: color-mix(in srgb, var(--glow-violet) 22%, black);
+    --ta-bodyfill-b: color-mix(in srgb, var(--glow-violet) 12%, black);
+    --ta-left-a: color-mix(in srgb, var(--glow-violet) 40%, black);
+    --ta-left-b: color-mix(in srgb, var(--glow-violet) 18%, black);
+    --ta-right-a: color-mix(in srgb, var(--glow-violet) 28%, black);
+    --ta-right-b: color-mix(in srgb, var(--glow-violet) 12%, black);
+    --ta-low-a: color-mix(in srgb, var(--glow-violet) 20%, black);
+    --ta-low-b: color-mix(in srgb, var(--glow-violet) 56%, black);
+    --ta-flap-a: color-mix(in srgb, var(--glow-violet) 54%, black);
+    --ta-flap-b: color-mix(in srgb, var(--glow-violet) 30%, black);
+    --ta-rim-a: color-mix(in srgb, var(--glow-cyan) 50%, #ffffff);
+    --ta-rim-b: color-mix(in srgb, var(--glow-violet) 35%, #ffffff);
+    --ta-rim-c: color-mix(in srgb, var(--glow-violet) 70%, #ffffff);
+    --ta-inner-a: color-mix(in srgb, var(--glow-violet) 50%, transparent);
+    --ta-bloom-a: color-mix(in srgb, var(--glow-violet) 30%, transparent);
+    --ta-ground-a: color-mix(in srgb, var(--glow-violet) 55%, transparent);
+    --ta-reflect-a: color-mix(in srgb, var(--glow-violet) 22%, transparent);
+    --ta-fold: color-mix(in srgb, #ffffff 42%, transparent);
+    --ta-flap-edge: color-mix(in srgb, #ffffff 78%, transparent);
+    --ta-inset: color-mix(in srgb, #ffffff 12%, transparent);
+    --ta-flap-shadow: color-mix(in srgb, black 62%, transparent);
+    --ta-contact: color-mix(in srgb, black 70%, transparent);
+    --ta-sheen: 0.22;
 
+    /* The panel only clips the hook while it is still above the scene; it draws no card of its own. */
     .trace-panel {
       position: relative;
       overflow: hidden;
-      border-radius: var(--radius-3xl);
-      background-color: var(--color-art);
+      /* A wide, soft pool of violet light under the scene, beyond the envelope's own glow. */
+      background-image: radial-gradient(60% 40% at 50% 60%, color-mix(in srgb, var(--glow-violet) 14%, transparent), transparent 75%);
     }
     /* The drawn envelope and hook: every colour from the tokens above. */
     .trace-art {
       overflow: visible;
-      .ta-flap-a {
-        stop-color: var(--ta-flap-a);
+      :is(.ta-bodyfill-a, .ta-bodyfill-b, .ta-left-a, .ta-left-b, .ta-right-a, .ta-right-b, .ta-low-a, .ta-low-b, .ta-flap-a, .ta-flap-b, .ta-rim-a, .ta-rim-b, .ta-rim-c, .ta-inner-a, .ta-bloom-a, .ta-ground-a, .ta-reflect-a) {
+        stop-color: var(--ta-stop);
       }
-      .ta-flap-b {
-        stop-color: var(--ta-flap-b);
-      }
-      .ta-left-a {
-        stop-color: var(--ta-left-a);
-      }
-      .ta-left-b {
-        stop-color: var(--ta-left-b);
-      }
-      .ta-right-a {
-        stop-color: var(--ta-right-a);
-      }
-      .ta-right-b {
-        stop-color: var(--ta-right-b);
-      }
-      .ta-low-a {
-        stop-color: var(--ta-low-a);
-      }
-      .ta-low-b {
-        stop-color: var(--ta-low-b);
+      .ta-bodyfill-a { --ta-stop: var(--ta-bodyfill-a); }
+      .ta-bodyfill-b { --ta-stop: var(--ta-bodyfill-b); }
+      .ta-left-a { --ta-stop: var(--ta-left-a); }
+      .ta-left-b { --ta-stop: var(--ta-left-b); }
+      .ta-right-a { --ta-stop: var(--ta-right-a); }
+      .ta-right-b { --ta-stop: var(--ta-right-b); }
+      .ta-low-a { --ta-stop: var(--ta-low-a); }
+      .ta-low-b { --ta-stop: var(--ta-low-b); }
+      .ta-flap-a { --ta-stop: var(--ta-flap-a); }
+      .ta-flap-b { --ta-stop: var(--ta-flap-b); }
+      .ta-rim-a { --ta-stop: var(--ta-rim-a); }
+      .ta-rim-b { --ta-stop: var(--ta-rim-b); }
+      .ta-rim-c { --ta-stop: var(--ta-rim-c); }
+      .ta-inner-a { --ta-stop: var(--ta-inner-a); }
+      .ta-bloom-a { --ta-stop: var(--ta-bloom-a); }
+      .ta-ground-a { --ta-stop: var(--ta-ground-a); }
+      .ta-reflect-a { --ta-stop: var(--ta-reflect-a); }
+      :is(.ta-inner-b, .ta-bloom-b, .ta-ground-b, .ta-reflect-b) {
+        stop-color: var(--glow-violet);
+        stop-opacity: 0;
       }
       .ta-sheen-a {
         stop-color: #ffffff;
-        stop-opacity: 0.2;
+        stop-opacity: var(--ta-sheen);
       }
       .ta-sheen-b {
         stop-color: #ffffff;
         stop-opacity: 0;
-      }
-      .ta-ground-a {
-        stop-color: var(--ta-ground);
-      }
-      .ta-ground-b {
-        stop-color: transparent;
       }
       .ta-dome-a {
         stop-color: color-mix(in srgb, var(--glow-violet) 30%, #ffffff);
@@ -481,11 +490,24 @@
         stop-color: #f4f4f5;
       }
       .ta-fold {
-        stroke: color-mix(in srgb, #ffffff 58%, transparent);
+        stroke: var(--ta-fold);
         stroke-width: 1.75px;
       }
+      .ta-flap-edge {
+        stroke: var(--ta-flap-edge);
+        stroke-width: 2.25px;
+      }
+      .ta-flap-shadow {
+        fill: var(--ta-flap-shadow);
+      }
+      .ta-contact {
+        fill: var(--ta-contact);
+      }
+      .ta-inset {
+        stroke: var(--ta-inset);
+        stroke-width: 1.5px;
+      }
       .ta-edge {
-        stroke: color-mix(in srgb, #ffffff 82%, transparent);
         stroke-width: 2.5px;
       }
       .ta-rim {
@@ -496,10 +518,6 @@
         stroke: var(--glow-cyan);
         stroke-width: 12px;
         opacity: 0.28;
-      }
-      .ta-low-edge {
-        stroke: color-mix(in srgb, var(--glow-violet) 55%, #ffffff);
-        stroke-width: 3px;
       }
       .ta-underglow {
         stroke: var(--glow-violet);
@@ -581,7 +599,7 @@
       stroke: var(--glow-cyan);
       opacity: 0;
       transform-box: view-box;
-      transform-origin: 588px 477px;
+      transform-origin: 588px 548px;
     }
     /* Once the ring is complete it keeps breathing softly while the section is on screen. */
     .trace-ring-glow {
@@ -675,24 +693,41 @@
       opacity: 0.2;
     }
   }
-  /* In light, the envelope sits in a light panel, lit from below, like the fish on the light hero. */
+  /* In light, the same luminous object stands on the page itself: frosted violet glass with deep violet edges, lit from below like the fish on the light hero. */
   :root[data-theme='light'] .trace-stage {
-    --ta-ground: color-mix(in srgb, var(--glow-violet) 30%, transparent);
+    --ta-bodyfill-a: color-mix(in srgb, var(--glow-violet) 14%, white);
+    --ta-bodyfill-b: color-mix(in srgb, var(--glow-violet) 30%, white);
+    --ta-left-a: color-mix(in srgb, var(--glow-violet) 30%, white);
+    --ta-left-b: color-mix(in srgb, var(--glow-violet) 16%, white);
+    --ta-right-a: color-mix(in srgb, var(--glow-violet) 22%, white);
+    --ta-right-b: color-mix(in srgb, var(--glow-violet) 34%, white);
+    --ta-low-a: color-mix(in srgb, var(--glow-violet) 26%, white);
+    --ta-low-b: color-mix(in srgb, var(--glow-violet) 56%, white);
+    --ta-flap-a: color-mix(in srgb, var(--glow-violet) 13%, white);
+    --ta-flap-b: color-mix(in srgb, var(--glow-violet) 30%, white);
+    --ta-rim-a: color-mix(in srgb, var(--glow-violet) 55%, white);
+    --ta-rim-b: color-mix(in srgb, var(--glow-violet) 75%, black);
+    --ta-rim-c: color-mix(in srgb, var(--glow-violet) 80%, black);
+    --ta-inner-a: color-mix(in srgb, var(--glow-violet) 38%, transparent);
+    --ta-bloom-a: color-mix(in srgb, var(--glow-violet) 16%, transparent);
+    --ta-ground-a: color-mix(in srgb, var(--glow-violet) 30%, transparent);
+    --ta-reflect-a: color-mix(in srgb, var(--glow-violet) 20%, transparent);
+    --ta-fold: color-mix(in srgb, var(--glow-violet) 55%, transparent);
+    --ta-flap-edge: color-mix(in srgb, var(--glow-violet) 75%, black);
+    --ta-inset: color-mix(in srgb, #ffffff 70%, transparent);
+    --ta-flap-shadow: color-mix(in srgb, var(--glow-violet) 80%, transparent);
+    --ta-contact: color-mix(in srgb, var(--glow-violet) 55%, transparent);
+    --ta-sheen: 0.7;
+    --ta-ink: color-mix(in srgb, var(--glow-violet) 55%, black);
 
-    .ta-edge {
-      stroke: color-mix(in srgb, var(--glow-violet) 45%, black);
-    }
     .ta-hook-shadow {
       stroke: color-mix(in srgb, var(--glow-violet) 35%, #52525b);
     }
     .ta-hook-barb {
       stroke: color-mix(in srgb, var(--glow-violet) 35%, #52525b);
     }
-
     .trace-panel {
-      border: 1px solid var(--glass-edge);
-      background-color: var(--surface-2);
-      background-image: radial-gradient(55% 60% at 50% 80%, color-mix(in srgb, var(--glow-violet) 14%, transparent), transparent 75%);
+      background-image: radial-gradient(60% 40% at 50% 60%, color-mix(in srgb, var(--glow-violet) 9%, transparent), transparent 75%);
     }
   }
   @keyframes trace-breathe {

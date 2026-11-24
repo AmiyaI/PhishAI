@@ -14,66 +14,108 @@ function hookPath(x: number, y: number): string {
 }
 
 /**
- * The scene, drawn so it is sharp at any size and pixel density: an obsidian
- * glass envelope with a violet tint (its four folds each lit their own way,
- * a cool rim along the top edge, a violet underglow along the bottom, a
- * raised glass seal), a fishing line lowering a polished steel hook, and the
- * scan ring that reads the seal. Colours are theme tokens (.trace-scene in
- * sections.css). Decoration only.
+ * The scene, drawn so it is sharp at any size and pixel density: a glass
+ * envelope seen front-on (a 3:2 body, its side and bottom folds meeting
+ * behind a V shaped flap that casts a soft shadow on them, a rim light round
+ * the edge, an inner glow, a raised glass seal at the flap's tip, and a
+ * reflection on the floor), a fishing line lowering a polished steel hook,
+ * and the scan ring that reads the seal. Colours are theme tokens (.trace-stage
+ * in sections.css), so both themes share one composition. Decoration only.
  */
 function TraceArt() {
   const id = useId()
+  // Every resource gets its own id, so no reference can resolve to another kind of element.
   const ref = (name: string) => `url(#${id}${name})`
   const { width, height, envelope, seal, sealRadius, ring, lineX, lineEnd } = TRACE
-  const { topLeft, topRight, bottomRight, bottomLeft } = envelope
-  const centre: Point = [seal.x, seal.y]
+  const { left, right, top, bottom, radius, flapTip, fold } = envelope
+  const cx = seal.x
+  const topLeft: Point = [left, top]
+  const topRight: Point = [right, top]
+  const bottomLeft: Point = [left, bottom]
+  const bottomRight: Point = [right, bottom]
+  const centre: Point = [cx, fold]
+  const tip: Point = [cx, flapTip]
   const hook = hookPath(lineX, lineEnd)
-  const gradient = (name: string, from: Point, to: Point) => (
+  const gradient = (name: string, from: Point, to: Point, stops = 2) => (
     <linearGradient id={`${id}${name}`} x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} gradientUnits="userSpaceOnUse">
-      <stop offset="0" className={`ta-${name}-a`} />
-      <stop offset="1" className={`ta-${name}-b`} />
+      {Array.from({ length: stops }, (_, index) => (
+        <stop key={index} offset={index / (stops - 1)} className={`ta-${name}-${'abc'[index] ?? 'c'}`} />
+      ))}
     </linearGradient>
   )
+  const radial = (name: string, x: number, y: number, r: number, stops: number, squash = 1) => (
+    <radialGradient
+      id={`${id}${name}`}
+      cx={x}
+      cy={y}
+      r={r}
+      gradientTransform={squash === 1 ? undefined : `translate(0 ${String(y)}) scale(1 ${String(squash)}) translate(0 ${String(-y)})`}
+      gradientUnits="userSpaceOnUse"
+    >
+      {Array.from({ length: stops }, (_, index) => (
+        <stop key={index} offset={[0, 0.45, 1][stops === 2 ? index * 2 : index]} className={`ta-${name}-${'abc'[index] ?? 'c'}`} />
+      ))}
+    </radialGradient>
+  )
+  const bodyPath = `M${String(left + radius)} ${String(top)} H${String(right - radius)} Q${String(right)} ${String(top)} ${String(right)} ${String(top + radius)} V${String(bottom - radius)} Q${String(right)} ${String(bottom)} ${String(right - radius)} ${String(bottom)} H${String(left + radius)} Q${String(left)} ${String(bottom)} ${String(left)} ${String(bottom - radius)} V${String(top + radius)} Q${String(left)} ${String(top)} ${String(left + radius)} ${String(top)} Z`
+  const flapPoints = points(topLeft, topRight, tip)
+  const floor = bottom + 14
   return (
     <svg className="trace-art block h-auto w-full" viewBox={`0 0 ${String(width)} ${String(height)}`} fill="none" strokeLinecap="round" strokeLinejoin="round">
       <defs>
-        {gradient('flap', [seal.x, topLeft[1]], centre)}
-        {gradient('left', bottomLeft, centre)}
-        {gradient('right', bottomRight, centre)}
-        {gradient('low', centre, [seal.x, bottomLeft[1]])}
-        {gradient('sheen', topLeft, [seal.x - 60, seal.y - 60])}
+        {gradient('bodyfill', [cx, top], [cx, bottom])}
+        {gradient('left', topLeft, centre)}
+        {gradient('right', topRight, centre)}
+        {gradient('low', centre, [cx, bottom])}
+        {gradient('flap', [cx, top], tip)}
+        {gradient('sheen', topLeft, [cx - 40, top + 150])}
+        {gradient('rim', [cx, top], [cx, bottom], 3)}
+        {gradient('reflect', [cx, floor], [cx, floor + 74])}
         {gradient('steel', [lineX - 90, 0], [lineX + 8, 0])}
-        <radialGradient id={`${id}ground`} cx={seal.x} cy={bottomLeft[1] + 8} r="360" gradientTransform={`translate(0 ${String(bottomLeft[1] + 8)}) scale(1 0.12) translate(0 ${String(-(bottomLeft[1] + 8))})`} gradientUnits="userSpaceOnUse">
-          <stop offset="0" className="ta-ground-a" />
-          <stop offset="1" className="ta-ground-b" />
-        </radialGradient>
-        <radialGradient id={`${id}dome`} cx={seal.x - 14} cy={seal.y - 16} r={sealRadius} gradientUnits="userSpaceOnUse">
-          <stop offset="0" className="ta-dome-a" />
-          <stop offset="0.45" className="ta-dome-b" />
-          <stop offset="1" className="ta-dome-c" />
-        </radialGradient>
-        <clipPath id={`${id}flap`}>
-          <polygon points={points(topLeft, topRight, centre)} />
+        {radial('bloom', cx, (top + bottom) / 2, 470, 2, 0.62)}
+        {radial('inner', cx, bottom + 10, 330, 2, 0.55)}
+        {radial('ground', cx, floor + 2, 380, 2, 0.12)}
+        {radial('dome', cx - 14, seal.y - 16, sealRadius, 3)}
+        <clipPath id={`${id}bodyclip`}>
+          <path d={bodyPath} />
         </clipPath>
+        <clipPath id={`${id}flapclip`}>
+          <polygon points={flapPoints} />
+        </clipPath>
+        <filter id={`${id}soft`} x="-10%" y="-10%" width="120%" height="140%" colorInterpolationFilters="sRGB">
+          <feGaussianBlur stdDeviation="9" />
+        </filter>
+        <filter id={`${id}halo`} x="-20%" y="-20%" width="140%" height="140%" colorInterpolationFilters="sRGB">
+          <feGaussianBlur stdDeviation="6" />
+        </filter>
       </defs>
 
-      {/* The violet light the envelope sits in. */}
-      <ellipse cx={seal.x} cy={bottomLeft[1] + 8} rx="380" ry="46" fill={ref('ground')} />
+      {/* The light the envelope gives off, its floor shadow, and its reflection fading into the floor. */}
+      <ellipse cx={cx} cy={(top + bottom) / 2} rx="470" ry="270" fill={ref('bloom')} />
+      <ellipse cx={cx} cy={floor + 2} rx="380" ry="46" fill={ref('ground')} />
+      <path className="ta-reflect-shape" d={`M${String(left + 6)} ${String(floor)} H${String(right - 6)} L${String(right - 60)} ${String(floor + 74)} H${String(left + 60)} Z`} fill={ref('reflect')} filter={ref('halo')} />
+      <ellipse className="ta-contact" cx={cx} cy={bottom + 5} rx={(right - left) / 2 - 10} ry="7" filter={ref('halo')} />
 
-      {/* The envelope: four folds meeting at the seal, each lit its own way. */}
-      <polygon points={points(topLeft, topRight, centre)} fill={ref('flap')} />
-      <polygon points={points(topLeft, bottomLeft, centre)} fill={ref('left')} />
-      <polygon points={points(topRight, bottomRight, centre)} fill={ref('right')} />
-      <polygon points={points(bottomLeft, bottomRight, centre)} fill={ref('low')} />
-      <polygon clipPath={ref('flap')} points={points(topLeft, [seal.x + 60, topLeft[1]], [seal.x - 40, seal.y])} fill={ref('sheen')} />
-      <path className="ta-fold" d={`M${points(topLeft)} L${points(centre)} L${points(topRight)} M${points(bottomLeft)} L${points(centre)} L${points(bottomRight)}`} />
-      <line className="ta-underglow" x1={bottomLeft[0] + 10} y1={bottomLeft[1]} x2={bottomRight[0] - 10} y2={bottomRight[1]} />
-      <polygon className="ta-edge" points={points(topLeft, topRight, bottomRight, bottomLeft)} />
-      <line className="ta-rim-glow" x1={topLeft[0]} y1={topLeft[1]} x2={topRight[0]} y2={topRight[1]} />
-      <line className="ta-rim" x1={topLeft[0]} y1={topLeft[1]} x2={topRight[0]} y2={topRight[1]} />
-      <line className="ta-low-edge" x1={bottomLeft[0]} y1={bottomLeft[1]} x2={bottomRight[0]} y2={bottomRight[1]} />
+      {/* The body: glass with an inner glow, its folds each lit their own way, and the flap's shadow on them. */}
+      <g clipPath={ref('bodyclip')}>
+        <path d={bodyPath} fill={ref('bodyfill')} />
+        <polygon points={points(topLeft, bottomLeft, centre)} fill={ref('left')} />
+        <polygon points={points(topRight, bottomRight, centre)} fill={ref('right')} />
+        <polygon points={points(bottomLeft, bottomRight, centre)} fill={ref('low')} />
+        <path className="ta-fold" d={`M${points(bottomLeft)} L${points(centre)} L${points(bottomRight)} M${points(centre)} L${points([cx, top + 40])}`} />
+        <rect x={left} y={top} width={right - left} height={bottom - top} fill={ref('inner')} />
+        <polygon className="ta-flap-shadow" points={points([left - 20, top - 8], [right + 20, top - 8], [cx, flapTip + 26])} filter={ref('soft')} />
+        <polygon points={flapPoints} fill={ref('flap')} />
+        <polygon clipPath={ref('flapclip')} points={points(topLeft, [cx + 80, top], [cx - 60, flapTip - 20])} fill={ref('sheen')} />
+      </g>
+      <path className="ta-flap-edge" clipPath={ref('bodyclip')} d={`M${points(topLeft)} L${points(tip)} L${points(topRight)}`} />
+      <path className="ta-inset" d={bodyPath} transform={`translate(${String(cx)} ${String((top + bottom) / 2)}) scale(0.985 0.97) translate(${String(-cx)} ${String(-(top + bottom) / 2)})`} />
+      <path className="ta-edge" d={bodyPath} stroke={ref('rim')} />
+      <line className="ta-rim-glow" x1={left + radius} y1={top} x2={right - radius} y2={top} />
+      <line className="ta-rim" x1={left + radius} y1={top} x2={right - radius} y2={top} />
+      <line className="ta-underglow" x1={left + radius} y1={bottom} x2={right - radius} y2={bottom} />
 
-      {/* The seal: a raised glass button. */}
+      {/* The seal: a raised glass button at the flap's tip. */}
       <circle className="ta-seal-base" cx={seal.x} cy={seal.y} r={sealRadius + 10} />
       <circle cx={seal.x} cy={seal.y} r={sealRadius} fill={ref('dome')} />
       <circle className="ta-seal-edge" cx={seal.x} cy={seal.y} r={sealRadius} />
