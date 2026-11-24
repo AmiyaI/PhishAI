@@ -91,7 +91,12 @@ There is no inline script: the theme is applied before first paint by
 `assets/boot-<hash>.js` with the landing route's preload appended (the
 landing chunk and the hero pictures, on `/` only; `vite.config.ts`,
 `scripts/route-preload.ts`), so the landing page's downloads start with the
-bundle's at no cost of a request of their own. `scripts/hosting.test.ts` fails if `index.html` gains
+bundle's at no cost of a request of their own. Everything after the hero
+(why this matters, the demo and the sections below it) is a second chunk,
+with its own stylesheet (`src/styles/sections.css`), fetched once the page
+has loaded or sooner when the visitor scrolls toward it or the address
+names one of its sections (`LandingPage.tsx`), so none of it competes with
+the first paint on a slow phone. `scripts/hosting.test.ts` fails if `index.html` gains
 an inline script, event handler or style, or if the policy allows
 `'unsafe-inline'` or `'unsafe-eval'` for scripts; `e2e/csp.spec.ts` loads the
 built site under the deployed policy and fails on any violation.
