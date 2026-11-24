@@ -26,6 +26,10 @@ jobs:
       - run: uv run pytest
       - run: uvx "tool@${TOOL}" --flag
       - run: '"$RUNNER_TEMP/actionlint" -color'
+      - run: |
+          terraform init -backend=false -input=false
+          # uv run mypy
+          terraform fmt -check
 """
 
 
@@ -174,3 +178,70 @@ def test_a_nested_agents_chain_over_the_codex_limit_is_caught(repo: Path) -> Non
 def test_ignored_markdown_is_not_checked(repo: Path) -> None:
     write(repo, "CLAUDE.local.md", "[x](nowhere.md)\n")
     assert check_docs.problems(repo) == []
+
+
+def test_a_ci_block_line_must_match_with_its_flags(repo: Path) -> None:
+    write(repo, "AGENTS.md", "```sh ci\nterraform init\n```\n")
+    assert len(check_docs.problems(repo)) == 1
+    write(repo, "AGENTS.md", "```sh ci\nterraform init -backend=false -input=false\n```\n")
+    assert check_docs.problems(repo) == []
+
+
+def test_a_ci_block_line_must_be_the_whole_command(repo: Path) -> None:
+    write(repo, "AGENTS.md", "```sh ci\nterraform fmt\nuv run\n```\n")
+    assert len(check_docs.problems(repo)) == 2
+
+
+def test_a_commented_out_workflow_line_is_not_a_command(repo: Path) -> None:
+    write(repo, "AGENTS.md", "```sh ci\nuv run mypy\n```\n")
+    assert len(check_docs.problems(repo)) == 1
+
+
+def test_ci_block_lines_must_be_in_the_workflows_order(repo: Path) -> None:
+    write(repo, "AGENTS.md", "```sh ci\nterraform fmt -check\nterraform init -backend=false -input=false\n```\n")
+    found = check_docs.problems(repo)
+    assert len(found) == 1
+    assert "different order" in found[0]
+
+
+@pytest.mark.parametrize("domain", ["notexample.com", "example.com.evil.io", "myexample.org", "mail.contest", "a.attest"])
+def test_an_email_domain_that_only_ends_like_a_reserved_one_is_caught(repo: Path, domain: str) -> None:
+    write(repo, "AGENTS.md", f"Mail owner@{domain}.\n")
+    assert len(check_docs.problems(repo)) == 1
+
+
+@pytest.mark.parametrize("domain", ["example.com", "mail.example.org", "phishai.test", "a.b.invalid"])
+def test_reserved_domains_and_their_subdomains_pass(repo: Path, domain: str) -> None:
+    write(repo, "AGENTS.md", f"Mail owner@{domain}.\n")
+    assert check_docs.problems(repo) == []
+
+
+def test_a_reference_link_to_a_missing_file_is_caught(repo: Path) -> None:
+    write(repo, "README.md", "See [the guide][guide] and [also] [x][].\n\n[guide]: does-not-exist.md\n[x]: backend/app.py\n")
+    found = check_docs.problems(repo)
+    assert len(found) == 1
+    assert "does-not-exist.md" in found[0]
+
+
+def test_a_reference_link_needs_its_definition(repo: Path) -> None:
+    write(repo, "README.md", "See [the guide][guide].\n")
+    assert any("[guide]" in p for p in check_docs.problems(repo))
+
+
+def test_a_reference_link_with_a_definition_and_heading_passes(repo: Path) -> None:
+    write(repo, "README.md", "See [the app][App] and [usage][].\n\n[app]: backend/app.py\n[usage]: #usage\n\n## Usage\n")
+    assert check_docs.problems(repo) == []
+
+
+def test_a_setext_heading_is_an_anchor(repo: Path) -> None:
+    write(repo, "docs/guide.md", "Overview\n========\n\nSet up\n------\n")
+    write(repo, "README.md", "[a](docs/guide.md#overview) [b](docs/guide.md#set-up) [c](docs/guide.md#missing)\n")
+    found = check_docs.problems(repo)
+    assert len(found) == 1
+    assert "#missing" in found[0]
+
+
+def test_a_table_separator_is_not_a_setext_heading(repo: Path) -> None:
+    write(repo, "docs/guide.md", "| a | b |\n|---|---|\n| 1 | 2 |\n")
+    write(repo, "README.md", "[a](docs/guide.md#a--b-)\n")
+    assert len(check_docs.problems(repo)) == 1

@@ -6,8 +6,10 @@ that moved, or a command CI no longer runs, sends an agent the wrong way with
 full confidence, so:
 
 1. Every relative link in any Markdown file in the repository (Markdown links
-   and the src and srcset of HTML images) names a file or directory that
-   exists, and a #fragment names a heading of the Markdown file it points to.
+   and reference definitions, and the src and srcset of HTML images) names a
+   file or directory that exists, and a #fragment names a heading (ATX or
+   setext) of the Markdown file it points to. A reference link needs its
+   definition.
 2. Every `@path` import in a CLAUDE.md names a file that exists.
 3. Every code span in a guide that is a repository path names a file or
    directory that exists, or one git ignores (local or generated files such
@@ -15,13 +17,15 @@ full confidence, so:
    placeholders and either ends in "/" or its last segment has a known file
    extension. It is resolved from the repository root, then from the guide's
    own directory.
-4. Every line of a ```sh ci block in an AGENTS.md is a command that a run
-   step in .github/workflows/ci.yml runs, after the workflow's env values are
-   substituted and quotes removed on both sides.
+4. Every line of a ```sh ci block in an AGENTS.md is, whole and with all its
+   flags, a command that a run step in .github/workflows/ci.yml runs (comment
+   lines in the workflow do not run), after the workflow's env values are
+   substituted and quotes removed on both sides, and the lines of a block
+   appear in the workflow in the block's order.
 5. Every `pnpm <script>` in a guide names a script in frontend/package.json or
    a pnpm command.
 6. No guide holds a home directory path, an email address outside the
-   reserved example domains, or a twelve digit number (an AWS account id).
+   reserved example domains (the domain itself or a subdomain), or a twelve digit number (an AWS account id).
 7. Each AGENTS.md and CLAUDE.md is under 200 lines, the size Claude Code's
    memory documentation recommends, and the AGENTS.md files Codex
    concatenates from the root down to any directory stay under its default
@@ -50,13 +54,18 @@ EXTENSIONS = frozenset(
 PNPM_COMMANDS = frozenset(
     "add audit config dlx exec install list outdated remove run store update why".split()
 )
-EXAMPLE_DOMAINS = ("example.com", "example.org", "example.net", ".invalid", ".test")
+# Reserved by RFC 2606 and 6761: the name itself or any subdomain of it.
+EXAMPLE_DOMAINS = ("example.com", "example.org", "example.net", "invalid", "test")
 
 FENCE = re.compile(r"^(```|~~~)([^\n]*)\n(.*?)^\1[ \t]*$", re.MULTILINE | re.DOTALL)
 CODE_SPAN = re.compile(r"`([^`\n]+)`")
 MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 HTML_SOURCE = re.compile(r"""\b(?:src|srcset)\s*=\s*["']([^"']+)["']""")
+REFERENCE_LINK = re.compile(r"!?\[([^\]]*)\]\[([^\]]*)\]")
+REFERENCE_DEFINITION = re.compile(r"^ {0,3}\[([^\]]+)\]:[ \t]*<?([^\s>]+)>?", re.MULTILINE)
 HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$", re.MULTILINE)
+# A paragraph line underlined with === or --- is a setext heading.
+SETEXT_HEADING = re.compile(r"^(?![ \t]*(?:[#>`|*+-]|\d+[.)]))([^\n]*\S[^\n]*)\n {0,3}(?:=+|-+)[ \t]*$", re.MULTILINE)
 IMPORT = re.compile(r"(?:^|\s)@([^\s`]+)")
 PNPM = re.compile(r"\bpnpm\s+(?:run\s+)?([a-z][\w:-]*)")
 EMAIL = re.compile(r"[\w.+-]+@((?:[\w-]+\.)+[A-Za-z]{2,})\b")
@@ -106,8 +115,12 @@ def slug(heading: str) -> str:
 def anchors(path: Path) -> set[str]:
     seen: dict[str, int] = {}
     found: set[str] = set()
-    for match in HEADING.finditer(_without_fences(path.read_text())):
-        base = slug(match.group(1))
+    text = _without_fences(path.read_text())
+    headings = sorted(
+        (m.start(), m.group(1)) for pattern in (HEADING, SETEXT_HEADING) for m in pattern.finditer(text)
+    )
+    for _, heading in headings:
+        base = slug(heading.strip())
         count = seen.get(base, 0)
         seen[base] = count + 1
         found.add(base if count == 0 else f"{base}-{count}")
@@ -122,15 +135,31 @@ def _link_targets(text: str) -> Iterator[str]:
     prose = _prose(text)
     for match in MARKDOWN_LINK.finditer(prose):
         yield match.group(1)
+    for match in REFERENCE_DEFINITION.finditer(prose):
+        yield match.group(2)
     for match in HTML_SOURCE.finditer(prose):
         for candidate in match.group(1).split(","):
             if candidate.strip():
                 yield candidate.strip().split()[0]
 
 
+def _label(label: str) -> str:
+    return " ".join(label.split()).lower()
+
+
+def _undefined_references(text: str) -> list[str]:
+    prose = _prose(text)
+    defined = {_label(m.group(1)) for m in REFERENCE_DEFINITION.finditer(prose)}
+    used = [_label(m.group(2) or m.group(1)) for m in REFERENCE_LINK.finditer(prose)]
+    return sorted({label for label in used if label and label not in defined})
+
+
 def link_problems(root: Path, path: Path) -> list[str]:
     where = path.relative_to(root).as_posix()
-    found = []
+    found = [
+        f"{where}: reference link [{label}] has no [{label}]: definition"
+        for label in _undefined_references(path.read_text())
+    ]
     for target in _link_targets(path.read_text()):
         if _is_external(target):
             continue
@@ -199,9 +228,21 @@ def _substitute(command: str, env: Mapping[str, str]) -> str:
     return " ".join(command.replace('"', "").replace("'", "").split())
 
 
+def _normalized(command: str) -> str:
+    """The command as compared: its program named by basename (a tool CI installs
+    under $RUNNER_TEMP is run by path, a guide says its name)."""
+    program, _, arguments = command.partition(" ")
+    return f"{program.rsplit('/', 1)[-1]} {arguments}".strip()
+
+
+def _load_workflow(root: Path) -> Mapping[str, Any]:
+    return yaml.safe_load((root / ".github" / "workflows" / "ci.yml").read_text())
+
+
 def ci_commands(root: Path) -> list[str]:
-    """Every line of every run step in ci.yml, with the workflow and job env substituted."""
-    workflow: Mapping[str, Any] = yaml.safe_load((root / ".github" / "workflows" / "ci.yml").read_text())
+    """Every command line of every run step in ci.yml, in file order, with the workflow
+    and job env substituted. Comment lines are not commands."""
+    workflow = _load_workflow(root)
     top = {k: str(v) for k, v in (workflow.get("env") or {}).items()}
     lines = []
     for job in (workflow.get("jobs") or {}).values():
@@ -209,14 +250,9 @@ def ci_commands(root: Path) -> list[str]:
         for step in job.get("steps") or []:
             step_env = env | {k: str(v) for k, v in (step.get("env") or {}).items()}
             for line in str(step.get("run") or "").splitlines():
-                if line.strip():
-                    lines.append(_substitute(line, step_env))
+                if line.strip() and not line.strip().startswith("#"):
+                    lines.append(_normalized(_substitute(line, step_env)))
     return lines
-
-
-def _runs(command: str, lines: list[str]) -> bool:
-    pattern = re.compile(rf"(?:^|[\s/]){re.escape(command)}(?:$|\s)")
-    return any(pattern.search(line) for line in lines)
 
 
 def ci_block_problems(root: Path, path: Path) -> list[str]:
@@ -227,16 +263,22 @@ def ci_block_problems(root: Path, path: Path) -> list[str]:
     if not blocks:
         return []
     lines = ci_commands(root)
-    top = yaml.safe_load((root / ".github" / "workflows" / "ci.yml").read_text()).get("env") or {}
-    env = {k: str(v) for k, v in top.items()}
+    env = {k: str(v) for k, v in (_load_workflow(root).get("env") or {}).items()}
     found = []
     for block in blocks:
+        position = -1
         for raw in block.splitlines():
             if not raw.strip() or raw.strip().startswith("#"):
                 continue
-            command = _substitute(raw, env)
-            if not _runs(command, lines):
-                found.append(f"{where}: {raw.strip()!r} is in a `sh ci` block but .github/workflows/ci.yml does not run it")
+            command = _normalized(_substitute(raw, env))
+            if command not in lines:
+                found.append(f"{where}: {raw.strip()!r} is in a `sh ci` block but .github/workflows/ci.yml does not run it, as written")
+                continue
+            later = [i for i, line in enumerate(lines) if line == command and i > position]
+            if later:
+                position = later[0]
+            else:
+                found.append(f"{where}: {raw.strip()!r} is in a `sh ci` block in a different order than .github/workflows/ci.yml runs it")
     return found
 
 
@@ -261,7 +303,7 @@ def private_data_problems(root: Path, path: Path) -> list[str]:
     found = [f"{where}: home directory path {m.group(0)!r}" for m in HOME_PATH.finditer(text)]
     for match in EMAIL.finditer(text):
         domain = match.group(1).lower()
-        if not domain.endswith(EXAMPLE_DOMAINS):
+        if not any(domain == name or domain.endswith("." + name) for name in EXAMPLE_DOMAINS):
             found.append(f"{where}: email address on {domain!r}; use an example domain")
     found += [f"{where}: {m.group(0)} looks like an AWS account id" for m in ACCOUNT_ID.finditer(text)]
     return found
