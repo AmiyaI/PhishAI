@@ -428,7 +428,10 @@ def test_the_verdict_floor_takes_only_findings() -> None:
     )
     report = run_checks(MessageKind.URL, "https://www.ups.com/track")
     assert report.evidence.every_link_on_company_domain
-    assert apply_verdict_floor(answer, report.findings).verdict is AnalysisVerdict.LIKELY_PHISHING
+    assert (
+        apply_verdict_floor(answer, report.findings, checks_failed=False).verdict
+        is AnalysisVerdict.LIKELY_PHISHING
+    )
 
 
 def test_a_failure_lower_in_the_block_is_still_high() -> None:

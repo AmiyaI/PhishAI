@@ -188,8 +188,12 @@ excluding domain registration.
   everything present, no decision depends on a position in the text, nothing
   is capped before it is checked (only the report to the model is bounded),
   and no fact cancels a finding. The checks are total: an unexpected internal
-  error becomes one medium finding with no text from the message, and only its
-  type is logged. `backend/tests/unit/test_analyzer_monotonicity.py` checks
+  error becomes a report with no finding (a failure says nothing about the
+  message) that tells the model the checks could not run, and only its type is
+  logged. The final answer then always starts with a fixed notice that the
+  checks could not run, and a likely_legitimate verdict becomes suspicious
+  with low confidence: with nothing but the model behind it, a failure must
+  never read as safe. `backend/tests/unit/test_analyzer_monotonicity.py` checks
   this with Hypothesis over generated (message, edit sequence) pairs, that
   genuine messages under benign edits produce no high finding, and that
   arbitrary text never raises or reaches a log.

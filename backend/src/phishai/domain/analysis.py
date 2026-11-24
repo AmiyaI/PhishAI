@@ -156,6 +156,13 @@ FLOOR_NOTE = (
     "likely legitimate. The checks can only raise a verdict, and the result is guidance, "
     "not a guarantee."
 )
+# When the deterministic checks could not run, the answer rests on the model alone, so it
+# says so, and it is never rated likely legitimate: a failure must not reassure.
+CHECKS_FAILED_NOTE = (
+    "The automated checks of this message's links and headers could not run, so this "
+    "answer rests on the model's reading alone and the message is not rated likely "
+    "legitimate. Treat it with care; the result is guidance, not a guarantee."
+)
 
 
 def analysis_instructions(kind: MessageKind, delimiter: str) -> str:
@@ -244,21 +251,28 @@ def _merge(
     return findings + tuple(i for i in model if (i.category, i.evidence) not in seen)
 
 
-def apply_verdict_floor(analysis: Analysis, findings: tuple[AnalysisIndicator, ...]) -> Analysis:
+def apply_verdict_floor(
+    analysis: Analysis, findings: tuple[AnalysisIndicator, ...], *, checks_failed: bool
+) -> Analysis:
     """The final answer: the model's analysis bounded below by the deterministic findings.
 
     Every finding is reported. If any is high severity and the model said
     likely_legitimate, the verdict is raised to suspicious and the summary says why.
+    If the checks could not run (`checks_failed`), the summary always starts with
+    CHECKS_FAILED_NOTE, and a likely_legitimate verdict becomes suspicious with low
+    confidence, since nothing but the model stands behind it.
     """
-    verdict, summary = analysis.verdict, analysis.summary
-    floored = verdict is AnalysisVerdict.LIKELY_LEGITIMATE and any(
-        f.severity is Level.HIGH for f in findings
-    )
-    if floored:
+    verdict, confidence, summary = analysis.verdict, analysis.confidence, analysis.summary
+    reassuring = verdict is AnalysisVerdict.LIKELY_LEGITIMATE
+    if checks_failed:
+        if reassuring:
+            verdict, confidence = AnalysisVerdict.SUSPICIOUS, Level.LOW
+        summary = f"{CHECKS_FAILED_NOTE} {summary}"
+    elif reassuring and any(f.severity is Level.HIGH for f in findings):
         verdict, summary = AnalysisVerdict.SUSPICIOUS, f"{FLOOR_NOTE} {summary}"
     return Analysis(
         verdict=verdict,
-        confidence=analysis.confidence,
+        confidence=confidence,
         summary=summary,
         indicators=_merge(findings, analysis.indicators),
         recommended_actions=analysis.recommended_actions,

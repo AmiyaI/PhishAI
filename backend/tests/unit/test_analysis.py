@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from phishai.domain.analysis import (
     ANALYSIS_SYSTEM_PROMPT,
+    CHECKS_FAILED_NOTE,
     FLOOR_NOTE,
     Analysis,
     AnalysisIndicator,
@@ -120,7 +121,9 @@ def _model(verdict: str, indicators: list[dict[str, str]] | None = None) -> Anal
 
 
 def test_high_severity_finding_rules_out_likely_legitimate() -> None:
-    result = apply_verdict_floor(_model("likely_legitimate"), (_finding(Level.HIGH),))
+    result = apply_verdict_floor(
+        _model("likely_legitimate"), (_finding(Level.HIGH),), checks_failed=False
+    )
     assert result.verdict is AnalysisVerdict.SUSPICIOUS
     assert result.summary == f"{FLOOR_NOTE} Model says."
     assert result.indicators == (_finding(Level.HIGH),)
@@ -128,14 +131,14 @@ def test_high_severity_finding_rules_out_likely_legitimate() -> None:
 
 @pytest.mark.parametrize("verdict", ["suspicious", "likely_phishing"])
 def test_floor_never_lowers_or_rewrites_a_stronger_verdict(verdict: str) -> None:
-    result = apply_verdict_floor(_model(verdict), (_finding(Level.HIGH),))
+    result = apply_verdict_floor(_model(verdict), (_finding(Level.HIGH),), checks_failed=False)
     assert result.verdict.value == verdict
     assert result.summary == "Model says."
 
 
 def test_medium_and_low_findings_do_not_move_the_verdict() -> None:
     findings = (_finding(Level.MEDIUM), _finding(Level.LOW, "http://a.test"))
-    result = apply_verdict_floor(_model("likely_legitimate"), findings)
+    result = apply_verdict_floor(_model("likely_legitimate"), findings, checks_failed=False)
     assert result.verdict is AnalysisVerdict.LIKELY_LEGITIMATE
     assert result.indicators == findings
 
@@ -148,7 +151,7 @@ def test_findings_come_first_and_model_duplicates_are_dropped() -> None:
             {"category": "urgency_or_threat", "evidence": "act now", "severity": "medium"},
         ],
     )
-    result = apply_verdict_floor(model, (_finding(Level.HIGH),))
+    result = apply_verdict_floor(model, (_finding(Level.HIGH),), checks_failed=False)
     assert [(i.category.value, i.severity.value) for i in result.indicators] == [
         ("suspicious_link", "high"),
         ("urgency_or_threat", "medium"),
@@ -195,6 +198,27 @@ def test_failed_checks_report_no_sign_and_tell_the_model(monkeypatch: pytest.Mon
     assert "checksFailed" in ANALYSIS_SYSTEM_PROMPT
     monkeypatch.undo()
     assert "checksFailed" not in json.loads(checks.run_checks(MessageKind.EMAIL, "Hi").for_model())
+
+
+def test_failed_checks_never_let_a_safe_answer_through_unchanged() -> None:
+    model = Analysis.model_validate(
+        {**VALID, "verdict": "likely_legitimate", "confidence": "high", "indicators": [],
+         "summary": "This message is safe."}
+    )  # fmt: skip
+    result = apply_verdict_floor(model, (), checks_failed=True)
+    assert result.verdict is AnalysisVerdict.SUSPICIOUS
+    assert result.confidence is Level.LOW
+    assert result.summary == f"{CHECKS_FAILED_NOTE} This message is safe."
+    # The same answer with checks that ran and found nothing passes through.
+    assert apply_verdict_floor(model, (), checks_failed=False) == model
+
+
+@pytest.mark.parametrize("verdict", ["suspicious", "likely_phishing"])
+def test_failed_checks_are_always_noted_and_never_lower_a_verdict(verdict: str) -> None:
+    model = _model(verdict)
+    result = apply_verdict_floor(model, (), checks_failed=True)
+    assert (result.verdict, result.confidence) == (model.verdict, model.confidence)
+    assert result.summary == f"{CHECKS_FAILED_NOTE} Model says."
 
 
 def test_positive_facts_are_never_evidence_by_themselves() -> None:

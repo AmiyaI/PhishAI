@@ -528,7 +528,7 @@ def analyze_sample(analyzer: BedrockMessageAnalyzer, sample: Sample, meter: Mete
             analysis = analyzer.analyze(sample.kind, sample.content, checks)
         except (ModelOutputError, UpstreamError) as error:
             return Outcome(sample, floor, error=type(error).__name__)
-    final = apply_verdict_floor(analysis, checks.findings)
+    final = apply_verdict_floor(analysis, checks.findings, checks_failed=checks.checks_failed)
     reply = final.model_dump_json()
     return Outcome(
         sample,

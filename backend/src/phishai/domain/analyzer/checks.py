@@ -4,7 +4,8 @@ The checks are pure string parsing (`urls`, `redirects`, `headers`, `evidence`):
 fetched or resolved, so pasted content cannot cause outbound requests. Their facts are given
 to the model to explain (`CheckReport.for_model`) and their findings can only raise the
 verdict (`apply_verdict_floor`): a high finding rules out "likely_legitimate", nothing here
-ever lowers a verdict, and the result is guidance, not a guarantee.
+ever lowers a verdict, and the result is guidance, not a guarantee. If the checks
+themselves fail, the final answer says so and is never rated likely_legitimate.
 
 Pasted content is plain text. People paste what they copied from a mail app or a message;
 pasted HTML source is text like anything else, with no markup structure to read (or
@@ -137,7 +138,8 @@ class CheckReport(DomainModel):
     findings: tuple[AnalysisIndicator, ...]
     all_findings: tuple[Finding, ...]
     # The checks themselves failed. That says nothing about the message, so it is no
-    # warning sign; the model is told, so it does not read the missing findings as clean.
+    # warning sign; the model is told, so it does not read the missing findings as clean,
+    # and the final answer says so and is never likely_legitimate (apply_verdict_floor).
     checks_failed: bool = False
 
     def for_model(self) -> str:

@@ -40,7 +40,7 @@ def _final(content: str) -> AnalysisVerdict:
         indicators=(),
         recommended_actions=(),
     )
-    return apply_verdict_floor(answer, _checks(content).findings).verdict
+    return apply_verdict_floor(answer, _checks(content).findings, checks_failed=False).verdict
 
 
 # 1. A malformed base URL raised, with pasted text in the exception ---------------------
