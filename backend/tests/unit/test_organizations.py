@@ -17,6 +17,7 @@ from phishai.domain.pretexts import (
     GIVEN_NAMES,
     LEGITIMATE_LOCAL_PARTS,
     PRETEXTS,
+    channel_organizations,
 )
 
 # Free mailbox domains: an address there says nothing about who sent it.
@@ -93,14 +94,15 @@ def test_pretexts_are_distinct() -> None:
     assert len({p.id for p in PRETEXTS}) == len(PRETEXTS)
 
 
-@pytest.mark.parametrize("org", ORGANIZATIONS, ids=lambda o: o.id)
+@pytest.mark.parametrize("org", channel_organizations(ScenarioType.VOICE), ids=lambda o: o.id)
 def test_legitimate_calls_have_more_than_one_story(org: Organization) -> None:
     stories = [
         p
         for p in PRETEXTS
         if p.verdict is Verdict.LEGITIMATE
         and p.scenario_type is ScenarioType.VOICE
-        and org.sector in p.sectors
+        and p.alias_of is None
+        and p.fits(org)
     ]
     assert len(stories) >= 2, org.id
 

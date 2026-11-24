@@ -36,10 +36,10 @@ from phishai.domain.models import (
     Verdict,
     WebContent,
 )
-from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID
+from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID, Organization
 from phishai.domain.output_schema import UNEXPECTED_FIELD, field_names, safe_location
 from phishai.domain.pretext_model import DOMAIN_CATEGORIES, Ask
-from phishai.domain.pretexts import PRETEXTS, pretext_weights
+from phishai.domain.pretexts import PRETEXTS, channel_organizations, pretext_weights, serves
 from phishai.domain.profile import IndicatorStats, LearnerProfile, TypeProgress
 from tests.plans import (
     ASK_FLAG,
@@ -187,24 +187,23 @@ def test_plan_pretext_fits_the_company_channel_and_answer() -> None:
     for seed in range(60):
         p = make_plan(ScenarioType.WEB, 3, Verdict.PHISHING, TARGETS, Random(seed), today=TODAY)
         assert p.pretext in PRETEXTS
-        assert p.organization.sector in p.pretext.sectors
+        assert p.pretext.fits(p.organization)
         assert p.pretext.scenario_type is ScenarioType.WEB
         assert p.pretext.verdict is Verdict.PHISHING
 
 
 def test_phishing_pretexts_prefer_the_learners_weak_indicators() -> None:
     target = IndicatorCategory.UNEXPECTED_ATTACHMENT
-    sectors = sorted({o.sector for o in ORGANIZATIONS})
     raised = 0
-    for sector in sectors:
+    for org in channel_organizations(ScenarioType.EMAIL):
         for difficulty in range(1, 6):
-            args = (sector, ScenarioType.EMAIL, Verdict.PHISHING, difficulty)
+            args = (org, ScenarioType.EMAIL, Verdict.PHISHING, difficulty)
             plain = pretext_weights(*args)
             aimed = pretext_weights(*args, (target,))
             before = sum(w for p, w in plain.items() if target in p.red_flags)
             after = sum(w for p, w in aimed.items() if target in p.red_flags)
             if 0 < before < 1:
-                assert after > before, (sector, difficulty)
+                assert after > before, (org.id, difficulty)
                 raised += 1
             # A soft preference: every family stays possible.
             assert {p.family for p in aimed} >= {p.family for p in plain}
@@ -907,15 +906,20 @@ def test_evidence_of_only_punctuation_is_rejected(evidence: str) -> None:
     assert _rejected(output) == "evidence_not_quoted"
 
 
-# Every organization and channel can produce a valid scenario.
+# Every channel a company plays can produce a valid scenario of either answer.
 
 
 @pytest.mark.parametrize("organization", ORGANIZATIONS, ids=lambda o: o.id)
-def test_every_company_has_a_story_for_every_channel_and_answer(organization: object) -> None:
-    for scenario_type in ScenarioType:
+def test_every_company_has_stories_of_both_answers_in_each_channel_it_plays(
+    organization: Organization,
+) -> None:
+    played = [c for c in ScenarioType if serves(organization, c)]
+    assert played, organization.id
+    for scenario_type in played:
         for verdict in Verdict:
             assert any(
-                organization.sector in p.sectors  # type: ignore[attr-defined]
+                p.fits(organization)
+                and p.alias_of is None
                 and p.scenario_type is scenario_type
                 and p.verdict is verdict
                 for p in PRETEXTS

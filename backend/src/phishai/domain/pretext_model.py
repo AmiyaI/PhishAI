@@ -24,7 +24,7 @@ from phishai.domain.models import (
     ScenarioType,
     Verdict,
 )
-from phishai.domain.organizations import Sector
+from phishai.domain.organizations import Capability, Organization, Sector
 from phishai.domain.pretext_sources import SOURCES
 
 _I = IndicatorCategory
@@ -166,6 +166,14 @@ class Pretext:
     genuine_markers: tuple[str, ...]  # what makes a genuine message of this kind genuine
     basis: str  # the public source of the researched pattern, in words
     sources: tuple[str, ...]  # its keys in phishai.domain.pretext_sources.SOURCES
+    # What the company must really offer or do for the premise to be about it (a booking
+    # premise needs bookings; a genuine automated security call needs a company that
+    # places such calls), and what it must not. A sector is broad, so these narrow it.
+    requires: frozenset[Capability] = frozenset()
+    forbids: frozenset[Capability] = frozenset()
+    # The id of the entry this one duplicates. An alias keeps an id that learners may
+    # already have been served valid, and is never newly served (phishai.domain.pretexts).
+    alias_of: str | None = None
 
     def __post_init__(self) -> None:
         problems = _problems(self)
@@ -175,6 +183,15 @@ class Pretext:
     @property
     def scenario_type(self) -> ScenarioType | None:
         return self.channel.scenario_type
+
+    def fits(self, organization: Organization) -> bool:
+        """The premise can be about this company: its sector, what it really offers and
+        does, and nothing the premise rules out."""
+        return (
+            organization.sector in self.sectors
+            and self.requires <= organization.capabilities
+            and not self.forbids & organization.capabilities
+        )
 
     def distance(self, difficulty: int) -> int:
         """How far the difficulty is outside this pretext's range; 0 inside it."""
@@ -197,6 +214,10 @@ def _problems(p: Pretext) -> list[str]:  # noqa: PLR0912 (one flat list of entry
         problems.append(f"difficulty is a range within {MIN_DIFFICULTY} to {MAX_DIFFICULTY}")
     if p.channel is Channel.WEB and not p.has_link:
         problems.append("a page always has an address")
+    if p.requires & p.forbids:
+        problems.append("it cannot require and forbid the same capability")
+    if p.alias_of == p.id:
+        problems.append("an alias names another entry")
     if p.red_flags & (DOMAIN_CATEGORIES | RETIRED_CATEGORIES):
         problems.append("domain signs come from the drawn domain, and appearance is no sign")
     if p.verdict is Verdict.PHISHING:

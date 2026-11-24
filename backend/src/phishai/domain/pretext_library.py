@@ -14,11 +14,14 @@ genuine messages that look alarming (real security alerts, receipts, delivery no
 fraud alert calls), because about a third of the scenarios a learner sees are genuine.
 """
 
+from collections.abc import Iterable
+
 from phishai.domain.models import IndicatorCategory, Verdict
-from phishai.domain.organizations import Sector
+from phishai.domain.organizations import ORGANIZATIONS, Capability, Sector
 from phishai.domain.pretext_model import Ask, Channel, Family, Pretext
 
 _A = Ask
+_K = Capability
 _C = Channel
 _F = Family
 _I = IndicatorCategory
@@ -39,6 +42,9 @@ def _phish(  # noqa: PLR0917 (one call per entry, read as a row)
     link: bool,
     basis: str,
     sources: tuple[str, ...],
+    needs: Iterable[Capability] = (),
+    forbids: Iterable[Capability] = (),
+    alias_of: str | None = None,
 ) -> Pretext:
     return Pretext(
         id,
@@ -55,6 +61,9 @@ def _phish(  # noqa: PLR0917 (one call per entry, read as a row)
         genuine_markers=(),
         basis=basis,
         sources=sources,
+        requires=frozenset(needs),
+        forbids=frozenset(forbids),
+        alias_of=alias_of,
     )
 
 
@@ -72,6 +81,9 @@ def _legit(  # noqa: PLR0917 (one call per entry, read as a row)
     link: bool,
     basis: str,
     sources: tuple[str, ...],
+    needs: Iterable[Capability] = (),
+    forbids: Iterable[Capability] = (),
+    alias_of: str | None = None,
 ) -> Pretext:
     return Pretext(
         id,
@@ -88,6 +100,9 @@ def _legit(  # noqa: PLR0917 (one call per entry, read as a row)
         genuine_markers=genuine_markers,
         basis=basis,
         sources=sources,
+        requires=frozenset(needs),
+        forbids=frozenset(forbids),
+        alias_of=alias_of,
     )
 
 
@@ -5068,3 +5083,26 @@ PRETEXTS: tuple[Pretext, ...] = (
         sources=("V17",),
     ),
 )
+
+
+def _check_library(entries: tuple[Pretext, ...]) -> None:
+    """Every entry can be about at least one real company, and an alias names a live entry
+    of the same channel, answer and family. Runs on import, so a broken entry fails the
+    import and the tests, never a learner's lesson."""
+    by_id = {p.id: p for p in entries}
+    if len(by_id) != len(entries):
+        raise ValueError("pretext ids are unique")
+    for p in entries:
+        if p.alias_of is not None:
+            target = by_id.get(p.alias_of)
+            if target is None or target.alias_of is not None:
+                raise ValueError(f"pretext {p.id}: an alias names a live entry")
+            if (target.channel, target.verdict, target.family) != (p.channel, p.verdict, p.family):
+                raise ValueError(f"pretext {p.id}: an alias has its entry's channel and answer")
+        elif not any(p.fits(org) for org in ORGANIZATIONS):
+            raise ValueError(
+                f"pretext {p.id}: no company in its sectors offers {sorted(p.requires)}"
+            )
+
+
+_check_library(PRETEXTS)

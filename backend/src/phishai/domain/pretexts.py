@@ -1,10 +1,11 @@
 """What a generated scenario is about, and the details that make each one different.
 
 The plan picks one researched pretext (phishai.domain.pretext_library) that fits the
-company's sector, the channel and the answer, from a window of nearby difficulty that holds
-several kinds of story (families). Families both answers use weigh more, so the kind of
-story rarely gives the answer away, and pretexts that can show an indicator the learner
-keeps missing weigh more, with the genuine stories of the same kinds (pretext_weights).
+company (its sector and what it really offers and does), the channel and the answer, from
+a window of nearby difficulty that holds several kinds of story (families). Families both
+answers use weigh more, so the kind of story rarely gives the answer away, and pretexts
+that can show an indicator the learner keeps missing weigh more, with the genuine stories
+of the same kinds (pretext_weights).
 Names, mailboxes and caller ids are drawn here too, so two scenarios rarely share them; the
 model is told to use them as given. The attacker's domain is built in phishai.domain.lookalikes.
 """
@@ -15,7 +16,7 @@ from functools import cache
 from random import Random
 
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
-from phishai.domain.organizations import Sector
+from phishai.domain.organizations import ORGANIZATIONS, Capability, Organization, Sector
 from phishai.domain.pretext_library import PRETEXTS
 from phishai.domain.pretext_model import MAX_DIFFICULTY, Family, Pretext
 
@@ -24,10 +25,12 @@ __all__ = [
     "Identities",
     "Pretext",
     "carries",
+    "channel_organizations",
     "choose_pretext",
     "draw_identities",
     "pretext_weights",
     "pretexts_for",
+    "serves",
 ]
 
 
@@ -85,34 +88,83 @@ def draw_identities(verdict: Verdict, rng: Random) -> Identities:
     )
 
 
-# Selection (choose_pretext). A window of nearby difficulty holds at least WINDOW_FAMILIES
-# families, so a learner sees several kinds of story at every level, and the phishing and
-# genuine windows share at least SHARED_FAMILIES of them; a family both answers use weighs
-# more, so the kind of story alone rarely gives the answer away; and a family that can show
-# a target indicator weighs more without shutting the others out, for the genuine answer as
-# much as for phishing, so targeting does not give the answer away either. With these
-# weights and the library's balanced families, the best guess from the kind of story alone
-# is right at most 86 percent of the time in any sector, channel, difficulty and target set
-# (always guessing phishing: 70), 71 on average; in a round that is half phishing, 61 on
-# average, and from the channel and the kind of story alone at most 57 in any channel
-# (tests/unit/test_pretext_library.py).
+# Selection (choose_pretext). A plan is about one company, and a pretext fits it when the
+# premise can be about that company: its sector, and what it really offers and does
+# (Pretext.fits, organizations.Capability), so a booking premise never goes to a grocery
+# app and a genuine automated security call never to a company that says it never calls.
+# A window of nearby difficulty holds at least WINDOW_FAMILIES families, so a learner sees
+# several kinds of story at every level, and the phishing and genuine windows share at
+# least SHARED_FAMILIES of them; a family both answers use weighs more, so the kind of story
+# alone rarely gives the answer away; and a family that can show a target indicator weighs
+# more without shutting the others out, for the genuine answer as much as for phishing, so
+# targeting does not give the answer away either. A company plays a channel only when its
+# fitting entries there give each answer at least MIN_FAMILIES families and both answers
+# share SHARED_FAMILIES (serves): a company that never phones its customers has no genuine
+# call, so a call from it would always be phishing and the company would give the answer
+# away. The measured guess rates are in tests/unit/test_pretext_library.py and
+# docs/architecture.md (Generated scenarios).
 WINDOW_FAMILIES = 4
+MIN_FAMILIES = 3
 SHARED_FAMILIES = 2
 SHARED_FAMILY_WEIGHT = 5.0
 TARGET_WEIGHT = 8.0
 DISTANCE_DECAY = 0.5  # each step of difficulty outside an entry's range halves its weight
 
+# What selection reads of a company: its sector and capabilities. Companies alike in both
+# share every window, so the caches below are kept per profile, not per company.
+type Profile = tuple[Sector, frozenset[Capability]]
+
+
+def profile(organization: Organization) -> Profile:
+    return organization.sector, organization.capabilities
+
+
+def _stand_in(key: Profile) -> Organization:
+    """The first company with this profile, for Pretext.fits."""
+    return next(o for o in ORGANIZATIONS if profile(o) == key)
+
 
 @cache
-def _fitting(sector: Sector, channel: ScenarioType, verdict: Verdict) -> tuple[Pretext, ...]:
-    fitting = tuple(
+def _fitting_profile(key: Profile, channel: ScenarioType, verdict: Verdict) -> tuple[Pretext, ...]:
+    org = _stand_in(key)
+    return tuple(
         p
         for p in PRETEXTS
-        if p.scenario_type is channel and p.verdict is verdict and sector in p.sectors
+        if p.alias_of is None
+        and p.scenario_type is channel
+        and p.verdict is verdict
+        and p.fits(org)
     )
+
+
+def _fitting(
+    organization: Organization, channel: ScenarioType, verdict: Verdict
+) -> tuple[Pretext, ...]:
+    fitting = _fitting_profile(profile(organization), channel, verdict)
     if not fitting:
-        raise ValueError(f"no {verdict} {channel} pretext fits the {sector} sector")
+        raise ValueError(f"no {verdict} {channel} pretext fits {organization.id}")
     return fitting
+
+
+@cache
+def _serves_profile(key: Profile, channel: ScenarioType) -> bool:
+    families = {v: {p.family for p in _fitting_profile(key, channel, v)} for v in Verdict}
+    return (
+        all(len(f) >= MIN_FAMILIES for f in families.values())
+        and len(families[Verdict.PHISHING] & families[Verdict.LEGITIMATE]) >= SHARED_FAMILIES
+    )
+
+
+def serves(organization: Organization, channel: ScenarioType) -> bool:
+    """The company can be the subject of a plan in this channel: both answers have
+    several kinds of story about it there, and share some."""
+    return _serves_profile(profile(organization), channel)
+
+
+@cache
+def channel_organizations(channel: ScenarioType) -> tuple[Organization, ...]:
+    """The companies a plan in this channel may be about, in ORGANIZATIONS order."""
+    return tuple(o for o in ORGANIZATIONS if serves(o, channel))
 
 
 def _reach(fitting: Sequence[Pretext], difficulty: int) -> int:
@@ -126,14 +178,11 @@ def _reach(fitting: Sequence[Pretext], difficulty: int) -> int:
 
 
 @cache
-def pretexts_for(
-    sector: Sector, channel: ScenarioType, verdict: Verdict, difficulty: int
+def _pretexts_for_profile(
+    key: Profile, channel: ScenarioType, verdict: Verdict, difficulty: int
 ) -> tuple[Pretext, ...]:
-    """The pretexts a plan may use: those that fit, nearest the difficulty first. Each
-    answer's window widens one step at a time until it holds WINDOW_FAMILIES families (or
-    every fitting entry), and both widen further until they share SHARED_FAMILIES
-    families, so the kind of story alone does not give the answer away."""
-    fitting = {v: _fitting(sector, channel, v) for v in Verdict}
+    org = _stand_in(key)
+    fitting = {v: _fitting(org, channel, v) for v in Verdict}
     reach = {v: _reach(fitting[v], difficulty) for v in Verdict}
 
     def window(v: Verdict) -> tuple[Pretext, ...]:
@@ -147,6 +196,16 @@ def pretexts_for(
             break
         reach = {v: reach[v] + 1 for v in Verdict}
     return window(verdict)
+
+
+def pretexts_for(
+    organization: Organization, channel: ScenarioType, verdict: Verdict, difficulty: int
+) -> tuple[Pretext, ...]:
+    """The pretexts a plan may use: those that fit the company, nearest the difficulty
+    first. Each answer's window widens one step at a time until it holds WINDOW_FAMILIES
+    families (or every fitting entry), and both widen further until they share
+    SHARED_FAMILIES families, so the kind of story alone does not give the answer away."""
+    return _pretexts_for_profile(profile(organization), channel, verdict, difficulty)
 
 
 # Signs that come from the drawn attacker domain, which needs a link or website to show
@@ -169,7 +228,7 @@ def carries(pretext: Pretext, target: IndicatorCategory) -> bool:
 
 
 def _window(
-    sector: Sector,
+    organization: Organization,
     channel: ScenarioType,
     verdict: Verdict,
     difficulty: int,
@@ -177,10 +236,12 @@ def _window(
 ) -> tuple[Pretext, ...]:
     """The answer's window, and for phishing with targets, when no entry in it carries one,
     the nearest entries that do, at their distance."""
-    window = pretexts_for(sector, channel, verdict, difficulty)
+    window = pretexts_for(organization, channel, verdict, difficulty)
     if targets and not any(carries(p, t) for p in window for t in targets):
         aimed = [
-            p for p in _fitting(sector, channel, verdict) if any(carries(p, t) for t in targets)
+            p
+            for p in _fitting(organization, channel, verdict)
+            if any(carries(p, t) for t in targets)
         ]
         if aimed:
             nearest = min(p.distance(difficulty) for p in aimed)
@@ -189,7 +250,7 @@ def _window(
 
 
 def pretext_weights(
-    sector: Sector,
+    organization: Organization,
     channel: ScenarioType,
     verdict: Verdict,
     difficulty: int,
@@ -203,12 +264,12 @@ def pretext_weights(
     entry that carries a target (when none in the window does, the nearest that do join
     it), or a genuine entry of a family such a phishing entry belongs to. Weighing the
     genuine stories of the same kinds alike keeps targeting from telling the answer."""
-    window = _window(sector, channel, verdict, difficulty, targets)
+    window = _window(organization, channel, verdict, difficulty, targets)
     other = Verdict.LEGITIMATE if verdict is Verdict.PHISHING else Verdict.PHISHING
-    shared = {p.family for p in _window(sector, channel, other, difficulty, targets)}
+    shared = {p.family for p in _window(organization, channel, other, difficulty, targets)}
     aimed_families = {
         p.family
-        for p in _window(sector, channel, Verdict.PHISHING, difficulty, targets)
+        for p in _window(organization, channel, Verdict.PHISHING, difficulty, targets)
         if any(carries(p, t) for t in targets)
     }
 
@@ -236,7 +297,7 @@ def pretext_weights(
 
 
 def choose_pretext(
-    sector: Sector,
+    organization: Organization,
     channel: ScenarioType,
     verdict: Verdict,
     difficulty: int,
@@ -245,7 +306,7 @@ def choose_pretext(
     rng: Random,
 ) -> Pretext:
     """One pretext, drawn as pretext_weights says: the family first, then the entry."""
-    chances = pretext_weights(sector, channel, verdict, difficulty, targets)
+    chances = pretext_weights(organization, channel, verdict, difficulty, targets)
     by_family: dict[Family, dict[Pretext, float]] = {}
     for p, chance in chances.items():
         by_family.setdefault(p.family, {})[p] = chance

@@ -59,7 +59,7 @@ from phishai.domain.models import (
     WebContent,
     evidence_in_content,
 )
-from phishai.domain.organizations import ORGANIZATIONS, Organization, Sector
+from phishai.domain.organizations import ORGANIZATIONS, Organization
 from phishai.domain.output_schema import text
 from phishai.domain.pretext_model import ASK_CATEGORY, ASK_TEXT, Ask
 from phishai.domain.pretexts import (
@@ -68,6 +68,7 @@ from phishai.domain.pretexts import (
     Identities,
     Pretext,
     carries,
+    channel_organizations,
     choose_pretext,
     draw_identities,
 )
@@ -289,35 +290,51 @@ def target_indicators(
     return tuple(sorted(candidates, key=rank)[:TARGET_COUNT])
 
 
-# For a plan with targets, a company whose sector has a phishing premise that can show one
-# weighs this much more, so a weakness only some sectors' stories teach still comes up. A
-# genuine plan weighs companies the same way, so the company never tells the answer.
+# For a plan with targets, a company with a phishing premise that can show one weighs this
+# much more, so a weakness only some companies' stories teach still comes up. A genuine
+# plan weighs companies the same way, so the company never tells the answer. Only the
+# companies that serve the channel are drawn (phishai.domain.pretexts.serves).
 TARGET_SECTOR_WEIGHT = 3
+
+
+def organization_weights(
+    scenario_type: ScenarioType, targets: tuple[IndicatorCategory, ...]
+) -> dict[Organization, float]:
+    """The chance of each company a plan in this channel is about, the same for both
+    answers (TARGET_SECTOR_WEIGHT)."""
+    companies = channel_organizations(scenario_type)
+    weights = [
+        TARGET_SECTOR_WEIGHT if targets and _teaches(o, scenario_type, targets) else 1
+        for o in companies
+    ]
+    total = sum(weights)
+    return {o: w / total for o, w in zip(companies, weights, strict=True)}
 
 
 def _draw_organization(
     scenario_type: ScenarioType, targets: tuple[IndicatorCategory, ...], rng: Random
 ) -> Organization:
-    """The company, drawn alike for both answers (TARGET_SECTOR_WEIGHT)."""
+    """The company, drawn alike for both answers (organization_weights)."""
+    companies = channel_organizations(scenario_type)
     if not targets:
-        return rng.choice(ORGANIZATIONS)
-    weights = [
-        TARGET_SECTOR_WEIGHT if _sector_teaches(o.sector, scenario_type, targets) else 1
-        for o in ORGANIZATIONS
-    ]
-    return rng.choices(ORGANIZATIONS, weights=weights)[0]
+        return rng.choice(companies)
+    weights = organization_weights(scenario_type, targets)
+    return rng.choices(companies, weights=[weights[o] for o in companies])[0]
 
 
 @cache
-def _sector_teaches(
-    sector: Sector, scenario_type: ScenarioType, targets: tuple[IndicatorCategory, ...]
+def _teaches(
+    organization: Organization,
+    scenario_type: ScenarioType,
+    targets: tuple[IndicatorCategory, ...],
 ) -> bool:
     return any(
         carries(p, t)
         for p in PRETEXTS
-        if p.scenario_type is scenario_type
+        if p.alias_of is None
+        and p.scenario_type is scenario_type
         and p.verdict is Verdict.PHISHING
-        and sector in p.sectors
+        and p.fits(organization)
         for t in targets
     )
 
@@ -334,7 +351,7 @@ def make_plan(
     """Pick the company, story, attacker hosts and identities with the given RNG."""
     organization = _draw_organization(scenario_type, targets, rng)
     pretext = choose_pretext(
-        organization.sector, scenario_type, verdict, difficulty, targets=targets, rng=rng
+        organization, scenario_type, verdict, difficulty, targets=targets, rng=rng
     )
     lookalike = (
         draw_lookalike(
@@ -436,7 +453,7 @@ def _channel_lines(plan: GenerationPlan) -> list[str]:
     linked = plan.pretext.has_link
     match plan.scenario_type:
         case ScenarioType.EMAIL:
-            if attacker and not linked:
+            if not linked:
                 link = "It has no link: leave out linkText and linkUrl."
             elif attacker:
                 link = (
@@ -445,8 +462,9 @@ def _channel_lines(plan: GenerationPlan) -> list[str]:
                 )
             else:
                 link = (
-                    "Put the single link, if any, in linkText and linkUrl. linkUrl is on "
-                    f"{org.primary_domain} or a subdomain of it."
+                    "Put the single link in linkText and linkUrl. linkUrl is on "
+                    f"{org.primary_domain} or a subdomain of it and opens the page the email "
+                    "is about, never a sign in form: the learner signs in on their own."
                 )
             return [
                 f"fromName names {org.name}. fromAddress is exactly {_sender(plan)}. "
@@ -1119,9 +1137,21 @@ def _imitates(host: NamedHost, org: Organization) -> bool:
     return found is not None and found[0] == org and found[1].is_lookalike
 
 
-def _check_link_presence(plan: GenerationPlan, hosts: Sequence[NamedHost]) -> None:
-    """A link-free phishing premise names no link or website: the lesson is the ask."""
-    if plan.verdict is Verdict.LEGITIMATE or plan.pretext.has_link:
+def _check_link_presence(
+    content: Content, plan: GenerationPlan, hosts: Sequence[NamedHost]
+) -> None:
+    """A link-free premise has no link. A phishing one also names no website, so the lesson
+    is the ask; a genuine email may name the company's site in its text, but a link is
+    planned (Pretext.has_link) for both answers alike, so whether an email has one does
+    not tell the answer."""
+    if plan.pretext.has_link:
+        return
+    if plan.verdict is Verdict.LEGITIMATE:
+        if isinstance(content, EmailContent) and (content.link_url or content.link_text):
+            raise GenerationRejectedError(
+                "unplanned_link",
+                "this email has no link: leave out linkText and linkUrl",
+            )
         return
     link = next((h for h in hosts if not h.in_address), None)
     if link is not None:
@@ -1165,7 +1195,7 @@ def build_scenario(
         raise GenerationRejectedError("voice_audio", "generated voice content may not carry audio")
     if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
         _check_organization(generated.content, plan, hosts)
-        _check_link_presence(plan, hosts)
+        _check_link_presence(generated.content, plan, hosts)
     if plan.verdict is Verdict.LEGITIMATE and generated.red_flags:
         raise GenerationRejectedError(
             "red_flags_on_legitimate", "a legitimate scenario has no red flags; redFlags is []"

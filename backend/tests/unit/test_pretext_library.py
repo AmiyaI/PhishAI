@@ -35,7 +35,7 @@ from phishai.domain.models import (
     ScenarioType,
     Verdict,
 )
-from phishai.domain.organizations import ORGANIZATIONS, Sector
+from phishai.domain.organizations import ORGANIZATIONS, Organization, Sector
 from phishai.domain.pretext_model import (
     ASK_CATEGORY,
     DOMAIN_CATEGORIES,
@@ -46,18 +46,29 @@ from phishai.domain.pretext_model import (
 )
 from phishai.domain.pretext_sources import SOURCES
 from phishai.domain.pretexts import (
+    MIN_FAMILIES,
     PRETEXTS,
+    SHARED_FAMILIES,
     carries,
+    channel_organizations,
     choose_pretext,
     pretext_weights,
     pretexts_for,
+    profile,
+    serves,
 )
 from phishai.domain.profile import LearnerProfile
 from tests.plans import TODAY, generated, plan, pretext
 
 _I = IndicatorCategory
-SUPPORTED = [p for p in PRETEXTS if p.scenario_type is not None]
-SECTORS = sorted({o.sector for o in ORGANIZATIONS})
+# The live templates: entries a plan can use (not text messages, not aliases).
+SUPPORTED = [p for p in PRETEXTS if p.scenario_type is not None and p.alias_of is None]
+# One company per selection profile (sector and capabilities): companies alike in both
+# have the same windows, so measuring one measures them all.
+PROFILES: dict[tuple[Sector, frozenset[Any]], Organization] = {}
+for _org in ORGANIZATIONS:
+    PROFILES.setdefault(profile(_org), _org)
+STAND_INS = list(PROFILES.values())
 # Appearance and trust cues the research finds unreliable; the trainer never teaches them.
 FALSE_TELLS = re.compile(
     r"(broken|poor|bad) (grammar|spelling)|typos? (is|are) a|generic greeting|served over "
@@ -274,10 +285,12 @@ def test_sms_is_library_data_and_no_plan_uses_it() -> None:
     sms = [p for p in PRETEXTS if p.channel is Channel.SMS]
     assert len(sms) >= 10
     assert all(p.scenario_type is None for p in sms)
-    for sector in SECTORS:
+    for org in STAND_INS:
         for channel in ScenarioType:
+            if not serves(org, channel):
+                continue
             for verdict in Verdict:
-                for p in pretexts_for(sector, channel, verdict, 3):
+                for p in pretexts_for(org, channel, verdict, 3):
                     assert p.channel is not Channel.SMS
 
 
@@ -372,20 +385,20 @@ def test_every_plan_names_a_valid_pretext_for_its_channel_and_company() -> None:
         assert chosen in SUPPORTED
         assert chosen.scenario_type is p.scenario_type
         assert chosen.verdict is p.verdict
-        assert p.organization.sector in chosen.sectors
+        assert chosen.fits(p.organization)
+        assert serves(p.organization, p.scenario_type)
         # From the window near the learner's difficulty.
-        offered = pretext_weights(
-            p.organization.sector, p.scenario_type, p.verdict, difficulty, p.targets
-        )
+        offered = pretext_weights(p.organization, p.scenario_type, p.verdict, difficulty, p.targets)
         assert offered[chosen] > 0
         assert f"Premise: {chosen.story}." in build_generation_prompt(p)
 
 
-# Variety: per company sector, channel and difficulty, several kinds of story, and kinds
-# both answers use, so the kind of story alone does not give the answer away.
+# Variety: per company, channel and difficulty, several kinds of story, and kinds both
+# answers use, so the kind of story alone does not give the answer away. A cell is a
+# company profile (every company alike in sector and capabilities), a channel it plays and
+# a difficulty.
 
-MIN_FAMILIES = 3
-CELLS = [(s, c, d) for s in SECTORS for c in ScenarioType for d in range(1, 6)]
+CELLS = [(o, c, d) for o in STAND_INS for c in ScenarioType if serves(o, c) for d in range(1, 6)]
 OTHER = {Verdict.PHISHING: Verdict.LEGITIMATE, Verdict.LEGITIMATE: Verdict.PHISHING}
 
 
@@ -403,17 +416,17 @@ def _targets(channel: ScenarioType) -> tuple[IndicatorCategory, ...]:
 
 @pytest.mark.parametrize("targeted", [False, True])
 def test_every_cell_offers_several_kinds_of_story(targeted: bool) -> None:
-    for sector, channel, difficulty in CELLS:
+    for org, channel, difficulty in CELLS:
         for verdict in Verdict:
             targets = _targets(channel) if targeted else ()
-            chances = pretext_weights(sector, channel, verdict, difficulty, targets)
+            chances = pretext_weights(org, channel, verdict, difficulty, targets)
             assert abs(sum(chances.values()) - 1) < 1e-9
             families = {f for f, m in _family_mass(chances).items() if m > 0}
-            assert len(families) >= MIN_FAMILIES, (sector, channel, difficulty, verdict)
+            assert len(families) >= MIN_FAMILIES, (org.id, channel, difficulty, verdict)
 
 
 def _guess_accuracy(
-    sector: Sector,
+    org: Organization,
     channel: ScenarioType,
     difficulty: int,
     targets: tuple[IndicatorCategory, ...] = (),
@@ -423,9 +436,7 @@ def _guess_accuracy(
     """How often the best guess from the kind of story alone is right, with phishing at the
     given share (by default its share of generated plans), for a learner with these
     targets."""
-    mass = {
-        v: _family_mass(pretext_weights(sector, channel, v, difficulty, targets)) for v in Verdict
-    }
+    mass = {v: _family_mass(pretext_weights(org, channel, v, difficulty, targets)) for v in Verdict}
     return _best_guess(mass, phishing_share)
 
 
@@ -452,18 +463,18 @@ MEAN_GUESS_ACCURACY = PHISHING_SHARE + 0.05
 
 
 def test_phishing_and_genuine_share_kinds_of_story() -> None:
-    for s, c, d in CELLS:
-        shared = {p.family for p in pretext_weights(s, c, Verdict.PHISHING, d)} & {
-            p.family for p in pretext_weights(s, c, Verdict.LEGITIMATE, d)
+    for o, c, d in CELLS:
+        shared = {p.family for p in pretext_weights(o, c, Verdict.PHISHING, d)} & {
+            p.family for p in pretext_weights(o, c, Verdict.LEGITIMATE, d)
         }
-        assert len(shared) >= 2, (s, c, d)
+        assert len(shared) >= SHARED_FAMILIES, (o.id, c, d)
 
 
 def test_the_kind_of_story_does_not_give_the_answer_away_with_or_without_targets() -> None:
     # Always guessing phishing is right PHISHING_SHARE of the time; knowing the kind of
     # story must add little to that, on average and in every cell, whatever the targets.
     accuracy = {
-        (s, c, d, t): _guess_accuracy(s, c, d, t) for s, c, d in CELLS for t in _target_sets(c)
+        (o, c, d, t): _guess_accuracy(o, c, d, t) for o, c, d in CELLS for t in _target_sets(c)
     }
     assert len(accuracy) > 17_000
     worst = max(accuracy, key=accuracy.__getitem__)
@@ -497,10 +508,10 @@ def _plan_guess_accuracy(channel: ScenarioType, phishing_share: float) -> float:
     """The best guess from the kind of story alone over the channel's generated plans:
     every company drawn alike, every difficulty, no targets."""
     mass: dict[Verdict, dict[Family, float]] = {v: {} for v in Verdict}
-    cells = [(o.sector, d) for o in ORGANIZATIONS for d in range(1, 6)]
-    for sector, difficulty in cells:
+    cells = [(o, d) for o in channel_organizations(channel) for d in range(1, 6)]
+    for org, difficulty in cells:
         for verdict in Verdict:
-            chances = pretext_weights(sector, channel, verdict, difficulty)
+            chances = pretext_weights(org, channel, verdict, difficulty)
             for family, m in _family_mass(chances).items():
                 mass[verdict][family] = mass[verdict].get(family, 0.0) + m / len(cells)
     return _best_guess(mass, phishing_share)
@@ -521,14 +532,14 @@ def test_in_a_balanced_round_the_kind_of_story_tells_little_within_a_cell(
     channel: ScenarioType,
 ) -> None:
     accuracy = [
-        _guess_accuracy(s, c, d, t, phishing_share=BALANCED)
-        for s, c, d in CELLS
+        _guess_accuracy(o, c, d, t, phishing_share=BALANCED)
+        for o, c, d in CELLS
         if c is channel
         for t in _target_sets(c)
     ]
     assert sum(accuracy) / len(accuracy) <= MEAN_BALANCED_CELL_ACCURACY, channel
     untargeted = [
-        _guess_accuracy(s, c, d, phishing_share=BALANCED) for s, c, d in CELLS if c is channel
+        _guess_accuracy(o, c, d, phishing_share=BALANCED) for o, c, d in CELLS if c is channel
     ]
     assert sum(untargeted) / len(untargeted) <= MEAN_BALANCED_CELL_ACCURACY, channel
 
@@ -553,16 +564,18 @@ def test_targeting_weighs_genuine_stories_of_the_aimed_kinds_alike() -> None:
     """The reviewed leak: voice, travel apps, difficulty 1, two ask targets. Without the
     genuine side weighed alike, the kind of story alone guessed right 93 percent of the time."""
     targets = (IndicatorCategory.CREDENTIAL_REQUEST, IndicatorCategory.PAYMENT_OR_GIFT_CARD_REQUEST)
-    sector = Sector.TRAVEL_AND_DELIVERY_APPS
-    plain = _family_mass(pretext_weights(sector, ScenarioType.VOICE, Verdict.LEGITIMATE, 1))
-    aimed = _family_mass(
-        pretext_weights(sector, ScenarioType.VOICE, Verdict.LEGITIMATE, 1, targets)
+    org = next(
+        o
+        for o in channel_organizations(ScenarioType.VOICE)
+        if o.sector is Sector.TRAVEL_AND_DELIVERY_APPS
     )
-    phishing = pretext_weights(sector, ScenarioType.VOICE, Verdict.PHISHING, 1, targets)
+    plain = _family_mass(pretext_weights(org, ScenarioType.VOICE, Verdict.LEGITIMATE, 1))
+    aimed = _family_mass(pretext_weights(org, ScenarioType.VOICE, Verdict.LEGITIMATE, 1, targets))
+    phishing = pretext_weights(org, ScenarioType.VOICE, Verdict.PHISHING, 1, targets)
     carried = {p.family for p in phishing if any(carries(p, t) for t in targets)}
     assert carried & set(aimed)
     assert sum(aimed[f] for f in carried & set(aimed)) > sum(plain.get(f, 0) for f in carried)
-    assert _guess_accuracy(sector, ScenarioType.VOICE, 1, targets) <= MAX_GUESS_ACCURACY
+    assert _guess_accuracy(org, ScenarioType.VOICE, 1, targets) <= MAX_GUESS_ACCURACY
 
 
 def test_family_first_draws_follow_the_family_weights_not_the_entry_counts() -> None:
@@ -570,20 +583,20 @@ def test_family_first_draws_follow_the_family_weights_not_the_entry_counts() -> 
     often than its weight says. Drawing an entry directly from the window would follow the
     entry counts instead, which these cells are chosen to tell apart."""
     checked = 0
-    for sector, channel, difficulty in CELLS:
+    for org, channel, difficulty in CELLS:
         verdict = Verdict.PHISHING
-        chances = pretext_weights(sector, channel, verdict, difficulty)
+        chances = pretext_weights(org, channel, verdict, difficulty)
         mass = _family_mass(chances)
         by_count = {f: sum(p.family is f for p in chances) / len(chances) for f in mass}
         if max(abs(mass[f] - by_count[f]) for f in mass) < 0.15:
             continue
         draws = 3000
         drawn = [
-            choose_pretext(sector, channel, verdict, difficulty, targets=(), rng=Random(n))
+            choose_pretext(org, channel, verdict, difficulty, targets=(), rng=Random(n))
             for n in range(draws)
         ]
         seen = {f: sum(p.family is f for p in drawn) / draws for f in mass}
-        assert max(abs(seen[f] - mass[f]) for f in mass) < 0.04, (sector, channel, difficulty)
+        assert max(abs(seen[f] - mass[f]) for f in mass) < 0.04, (org.id, channel, difficulty)
         checked += 1
         if checked == 4:
             break
@@ -591,13 +604,13 @@ def test_family_first_draws_follow_the_family_weights_not_the_entry_counts() -> 
 
 
 def test_the_same_seed_chooses_the_same_pretext() -> None:
-    sector = ORGANIZATIONS[0].sector
+    org = channel_organizations(ScenarioType.EMAIL)[0]
     first = [
-        choose_pretext(sector, ScenarioType.EMAIL, Verdict.PHISHING, 3, targets=(), rng=Random(s))
+        choose_pretext(org, ScenarioType.EMAIL, Verdict.PHISHING, 3, targets=(), rng=Random(s))
         for s in range(20)
     ]
     again = [
-        choose_pretext(sector, ScenarioType.EMAIL, Verdict.PHISHING, 3, targets=(), rng=Random(s))
+        choose_pretext(org, ScenarioType.EMAIL, Verdict.PHISHING, 3, targets=(), rng=Random(s))
         for s in range(20)
     ]
     assert first == again
