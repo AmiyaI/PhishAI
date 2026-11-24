@@ -90,6 +90,21 @@ def pretexts_for(
     return tuple(p for p in fitting if p.distance(difficulty) == nearest)
 
 
+# Signs that come from the drawn attacker domain, which needs a link or website to show
+# (a phishing email always shows its sender, so lookalike_domain fits any email premise).
+_LINK_SIGNS = frozenset({IndicatorCategory.SUSPICIOUS_LINK, IndicatorCategory.LOOKALIKE_DOMAIN})
+
+
+def carries(pretext: Pretext, target: IndicatorCategory) -> bool:
+    """The pretext can show the target: from its premise, or for a domain sign, through the
+    link or website it has (and for lookalike_domain, through any email's sender)."""
+    if target in pretext.red_flags:
+        return True
+    if target is IndicatorCategory.LOOKALIKE_DOMAIN and pretext.scenario_type is ScenarioType.EMAIL:
+        return True
+    return target in _LINK_SIGNS and pretext.has_link
+
+
 def choose_pretext(
     sector: Sector,
     channel: ScenarioType,
@@ -103,7 +118,7 @@ def choose_pretext(
     any do. The family is drawn first and the entry within it second, so a family with
     many entries is not picked more often than one with few."""
     fitting = pretexts_for(sector, channel, verdict, difficulty)
-    aimed = tuple(p for p in fitting if p.red_flags & set(targets)) or fitting
+    aimed = tuple(p for p in fitting if any(carries(p, t) for t in targets)) or fitting
     families = sorted({p.family for p in aimed})
     family = rng.choice(families)
     return rng.choice([p for p in aimed if p.family is family])

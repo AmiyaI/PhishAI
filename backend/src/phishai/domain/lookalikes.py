@@ -12,11 +12,20 @@ add a hyphen and a word:
 - subdomain: paypal.com.secure-login.net, a host under a domain the attacker registered
 - homoglyph: a combo domain with one Latin letter swapped for a Cyrillic one that looks the
   same, so the browser shows an xn-- name
-- path: secure-login.net, with the brand only in the path
-- generic: secure-login.net, with the brand nowhere in the address
-- hosted: secure-login.pages-host.app, a site on a (fictional) free website-hosting
+- path: account-notice-verify42.net, with the brand only in the path
+- generic: account-notice-verify42.net, with the brand nowhere in the address
+- hosted: secure-login.pageloom-sites.app, a site on a (fictional) free website-hosting
   service anyone can publish on
 - IP address: a documentation address (RFC 5737) for links
+
+A constructed domain must never be a real third party's. The brand-free ones are the
+majority of draws, and a short dictionary pair (login-help.com) is very often registered,
+so they take three distinct words and a two or three digit number, the shape of real
+throwaway phishing domains, from a space of hundreds of millions of names: an existing
+registration is very unlikely, though never impossible. scripts/check_attacker_domains.py
+looks up a large seeded sample of every technique's output, the hosting services and the
+demo pool's hosts in public DNS before each release, and any registered one goes into
+data/registered_attacker_domains.txt, which construction and check_attacker_host refuse.
 
 The techniques are drawn with weights that follow the research rather than the textbook:
 only about one phishing domain in eleven contains the brand it imitates (Interisle,
@@ -48,7 +57,8 @@ import ipaddress
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from functools import lru_cache
+from functools import cache, lru_cache
+from importlib.resources import files
 from random import Random
 from types import MappingProxyType
 
@@ -97,6 +107,10 @@ TECHNIQUE_WEIGHTS: Mapping[ScenarioType, Mapping[Technique, int]] = MappingProxy
         ),
     }
 )
+# When lookalike_domain is a learner's target, the brand templates weigh this much more:
+# about two plans in five carry the brand instead of one in five, so the lesson the learner
+# needs comes up more often while most attacker domains still look like real ones.
+BRAND_TARGET_BOOST = 3
 CHANNEL_TECHNIQUES: Mapping[ScenarioType, tuple[Technique, ...]] = MappingProxyType(
     {channel: tuple(weights) for channel, weights in TECHNIQUE_WEIGHTS.items()}
 )
@@ -111,12 +125,20 @@ ATTACKER_TLDS: tuple[str, ...] = (
     "com", "net", "info", "co", "online", "support", "help", "xyz", "top", "site", "live",
     "app",
 )  # fmt: skip
+# A brand-free attacker domain: this many distinct lure words, the last followed by a
+# number of NUMBER_DIGITS digits (account-notice-verify42.com).
+BRAND_FREE_WORDS = 3
+NUMBER_DIGITS = (2, 3)
+_NUMBERS = tuple(str(n) for n in range(10, 1000))
 # Fictional free website-hosting services: a registrable domain the attacker publishes a
-# site under, so the address is the hosting service's, not the company's.
+# site under, so the address is the hosting service's, not the company's. Coined names, not
+# dictionary pairs, and unregistered when last checked (scripts/check_attacker_domains.py).
 HOSTING_PLATFORMS: tuple[str, ...] = (
-    "pages-host.app", "free-site-builder.com", "my-web-pages.net", "site-hosting.online",
-    "web-builder.site", "share-forms.app",
+    "pageloom-sites.app", "webquarry-host.net", "siteorchard-free.com",
+    "formnest-share.app", "buildwisp-pages.site", "hostmeadow-web.online",
 )  # fmt: skip
+# How many draws construction makes before giving up on avoiding a registered domain.
+_DRAW_ATTEMPTS = 20
 # Cyrillic letters that render like these Latin ones in most fonts.
 HOMOGLYPHS: dict[str, str] = {
     latin: chr(cyrillic)
@@ -149,6 +171,14 @@ _DIGIT_FOR: dict[str, frozenset[str]] = {
     "7": frozenset("t"),
     "8": frozenset("b"),
 }
+
+
+@cache
+def registered_domains() -> frozenset[str]:
+    """Registrable domains the DNS check found registered: never used as an attacker's."""
+    text = files("phishai.data").joinpath("registered_attacker_domains.txt").read_text()
+    lines = (line.split("#", 1)[0].strip().lower() for line in text.splitlines())
+    return frozenset(line for line in lines if line)
 
 
 class Imitation(StrEnum):
@@ -259,10 +289,11 @@ def check_attacker_host(org: Organization, host: str) -> None:
     """Refuse an attacker host that could be the company's own domain, or anyone's.
 
     The host (as a browser resolves it) must be a documentation IP address, or sit on a
-    registrable domain that no organization truly uses and whose name joins words with a
-    hyphen: a bare name (paypal.net, gmail.com) is exactly what a company or a mail
-    provider owns. Code built lookalikes (below) and the curated demo pool's hand written
-    ones (phishai.domain.demo) are both held to this.
+    registrable domain that no organization truly uses, whose name joins words with a
+    hyphen (a bare name such as paypal.net or gmail.com is exactly what a company or a mail
+    provider owns) and that the DNS check has not found registered. Code built lookalikes
+    (below) and the curated demo pool's hand written ones (phishai.domain.demo) are both
+    held to this.
     """
     registrable = registrable_domain(host)
     if registrable is None:  # an IP address
@@ -272,6 +303,8 @@ def check_attacker_host(org: Organization, host: str) -> None:
     label = registrable.split(".")[0]
     if organization_of(registrable) is not None or "-" not in label:
         raise ValueError(f"{host} could belong to {org.name} or another real company")
+    if registrable in registered_domains():
+        raise ValueError(f"{registrable} is registered to someone (registered_attacker_domains)")
 
 
 def _check(org: Organization, lookalike: Lookalike) -> Lookalike:
@@ -295,14 +328,53 @@ def _documentation_address(rng: Random) -> str:
     return str(network[rng.randint(1, 254)])
 
 
-def draw_technique(channel: ScenarioType, rng: Random) -> Technique:
-    weights = TECHNIQUE_WEIGHTS[channel]
+def technique_weights(channel: ScenarioType, *, favour_brand: bool = False) -> dict[Technique, int]:
+    """The channel's technique weights; with favour_brand, the brand-carrying ones weigh
+    BRAND_TARGET_BOOST times as much, for a learner who keeps missing lookalike domains."""
+    boost = BRAND_TARGET_BOOST if favour_brand else 1
+    return {t: w * (boost if t.carries_brand else 1) for t, w in TECHNIQUE_WEIGHTS[channel].items()}
+
+
+def draw_technique(channel: ScenarioType, rng: Random, *, favour_brand: bool = False) -> Technique:
+    weights = technique_weights(channel, favour_brand=favour_brand)
     return rng.choices(tuple(weights), weights=tuple(weights.values()))[0]
 
 
-def draw_lookalike(org: Organization, channel: ScenarioType, rng: Random) -> Lookalike:
-    """Build the attacker's sender domain and link host for a phishing plan."""
-    technique = draw_technique(channel, rng)
+def brand_free_domain(rng: Random) -> str:
+    """A registrable domain with no brand in it: three distinct lure words and a short
+    number under an attacker TLD, such as account-notice-verify42.com (module docstring)."""
+    words: list[str] = []
+    for _ in range(BRAND_FREE_WORDS):
+        words.append(rng.choice([w for w in LURE_WORDS if w not in words]))
+    return f"{'-'.join(words)}{rng.choice(_NUMBERS)}.{rng.choice(ATTACKER_TLDS)}"
+
+
+def _registrables(lookalike: Lookalike) -> set[str]:
+    return {r for h in lookalike.hosts if (r := registrable_domain(h)) is not None}
+
+
+def draw_lookalike(
+    org: Organization,
+    channel: ScenarioType,
+    rng: Random,
+    *,
+    technique: Technique | None = None,
+    favour_brand: bool = False,
+) -> Lookalike:
+    """Build the attacker's sender domain and link host for a phishing plan, with the given
+    technique or one drawn by the channel's weights (favour_brand: technique_weights).
+    Draws again (a bounded number of times) when a domain is on the registered list."""
+    for _ in range(_DRAW_ATTEMPTS):
+        drawn = technique or draw_technique(channel, rng, favour_brand=favour_brand)
+        lookalike = _construct(org, channel, rng, drawn)
+        if not _registrables(lookalike) & registered_domains():
+            return _check(org, lookalike)
+    raise ValueError(f"no unregistered attacker domain for {org.name} in {_DRAW_ATTEMPTS} draws")
+
+
+def _construct(  # noqa: PLR0911 (one return per template)
+    org: Organization, channel: ScenarioType, rng: Random, technique: Technique
+) -> Lookalike:
     # Two choices rather than rng.sample, which never ends with an RNG that always returns
     # the same number (as test doubles do).
     word = rng.choice(LURE_WORDS)
@@ -310,14 +382,16 @@ def draw_lookalike(org: Organization, channel: ScenarioType, rng: Random) -> Loo
     tld = rng.choice(ATTACKER_TLDS)
     token = org.brand_token
     combo = f"{token}-{word}-{other}.{tld}"
-    unrelated = f"{word}-{other}.{tld}"
+    unrelated = brand_free_domain(rng)
     swapped = _homoglyph(token, rng) if technique is _T.HOMOGLYPH else None
     if technique is _T.HOMOGLYPH and swapped is None:
         technique = _T.COMBO
+    if technique not in TECHNIQUE_WEIGHTS[channel]:
+        raise ValueError(f"{technique} is not used for {channel}")
     match technique:
         case _T.SUBDOMAIN:
             host = f"{org.primary_domain}.{unrelated}"
-            lookalike = Lookalike(
+            return Lookalike(
                 technique,
                 host,
                 host,
@@ -325,7 +399,7 @@ def draw_lookalike(org: Organization, channel: ScenarioType, rng: Random) -> Loo
                 f"{unrelated}, a domain the attacker registered",
             )
         case _T.PATH:
-            lookalike = Lookalike(
+            return Lookalike(
                 technique,
                 unrelated,
                 unrelated,
@@ -333,7 +407,7 @@ def draw_lookalike(org: Organization, channel: ScenarioType, rng: Random) -> Loo
                 f"the path, such as https://{unrelated}/{token}/signin",
             )
         case _T.GENERIC:
-            lookalike = Lookalike(
+            return Lookalike(
                 technique,
                 unrelated,
                 unrelated,
@@ -343,18 +417,17 @@ def draw_lookalike(org: Organization, channel: ScenarioType, rng: Random) -> Loo
         case _T.HOSTED:
             platform = rng.choice(HOSTING_PLATFORMS)
             host = f"{word}-{other}.{platform}"
-            mail = f"{other}-{word}.{tld}"
-            lookalike = Lookalike(
+            return Lookalike(
                 technique,
-                mail,
+                unrelated,
                 host,
                 f"{host} for every link: a site published on {platform}, a free "
                 f"website-hosting service anyone can use, unrelated to {org.name}; and "
-                f"{mail}, a domain unrelated to {org.name}, for mail",
+                f"{unrelated}, a domain unrelated to {org.name}, for mail",
             )
         case _T.IP_ADDRESS:
             address = _documentation_address(rng)
-            lookalike = Lookalike(
+            return Lookalike(
                 technique,
                 unrelated,
                 address,
@@ -364,7 +437,7 @@ def draw_lookalike(org: Organization, channel: ScenarioType, rng: Random) -> Loo
         case _T.HOMOGLYPH if swapped is not None:
             spoofed, letter = swapped
             host = f"{spoofed}-{word}-{other}.{tld}"
-            lookalike = Lookalike(
+            return Lookalike(
                 technique,
                 host,
                 host,
@@ -372,7 +445,4 @@ def draw_lookalike(org: Organization, channel: ScenarioType, rng: Random) -> Loo
                 f"a Cyrillic letter that looks the same (a browser shows it as {_host(host)})",
             )
         case _:
-            lookalike = Lookalike(
-                _T.COMBO, combo, combo, f"{combo}: the brand joined to added words"
-            )
-    return _check(org, lookalike)
+            return Lookalike(_T.COMBO, combo, combo, f"{combo}: the brand joined to added words")

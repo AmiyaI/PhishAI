@@ -57,7 +57,10 @@ Put each test where its layer is tested. No test reaches AWS.
   domains the company certainly uses. Attacker domains are built by
   `src/phishai/domain/lookalikes.py`: hyphenated words, with or without the
   brand, never a one character typo, the brand under another ending or a free
-  mailbox.
+  mailbox, and never a short dictionary pair: a brand-free domain has three
+  words and a number. Before each release run
+  `uv run python scripts/check_attacker_domains.py` (free DNS lookups) and
+  list any registered domain it finds with `--write`.
 - What a scenario is about comes from the pretext library,
   `src/phishai/domain/pretext_library.py`. Every entry names the public source
   of its pattern (`basis`) and is a premise, never instructions for a fraud.

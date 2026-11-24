@@ -850,9 +850,19 @@ def test_an_empty_required_field_is_still_rejected() -> None:
         )
 
 
-def test_phishing_plans_carry_varied_attacker_hosts() -> None:
+def _brand_share(targets: tuple[IndicatorCategory, ...], channel: ScenarioType) -> float:
     plans = [
-        make_plan(ScenarioType.EMAIL, 3, Verdict.PHISHING, TARGETS, Random(s), today=TODAY)
+        make_plan(channel, 3, Verdict.PHISHING, targets, Random(s), today=TODAY) for s in range(400)
+    ]
+    lookalikes = [p.lookalike for p in plans if p.lookalike is not None]
+    assert len(lookalikes) == len(plans)
+    return sum(lk.technique.carries_brand for lk in lookalikes) / len(lookalikes)
+
+
+def test_phishing_plans_carry_varied_attacker_hosts() -> None:
+    untargeted = (IndicatorCategory.URGENCY_OR_THREAT, IndicatorCategory.CREDENTIAL_REQUEST)
+    plans = [
+        make_plan(ScenarioType.EMAIL, 3, Verdict.PHISHING, untargeted, Random(s), today=TODAY)
         for s in range(400)
     ]
     lookalikes = [p.lookalike for p in plans if p.lookalike is not None]
@@ -860,5 +870,13 @@ def test_phishing_plans_carry_varied_attacker_hosts() -> None:
     assert len({lk.link_host for lk in lookalikes}) >= 380
     assert {lk.technique for lk in lookalikes} == set(Technique)
     # Most attacker domains do not carry the brand (Interisle 2025: about 9 percent do).
-    brand_share = sum(lk.technique.carries_brand for lk in lookalikes) / len(lookalikes)
-    assert 0.1 <= brand_share <= 0.3
+    assert 0.1 <= _brand_share(untargeted, ScenarioType.EMAIL) <= 0.3
+
+
+@pytest.mark.parametrize("channel", [ScenarioType.EMAIL, ScenarioType.WEB])
+def test_a_learner_who_misses_lookalikes_gets_more_of_them_within_the_mix(
+    channel: ScenarioType,
+) -> None:
+    plain = _brand_share((IndicatorCategory.URGENCY_OR_THREAT,), channel)
+    targeted = _brand_share((IndicatorCategory.LOOKALIKE_DOMAIN,), channel)
+    assert plain + 0.1 <= targeted <= 0.55

@@ -291,15 +291,39 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   defensively, so the "attacker" would be using the company's own domain.
   The plan instead carries the exact sender domain and link host, built from
   drawn words with templates that always add a hyphen and a word: a combo
-  domain (paypal-secure-login.com), a subdomain trick under such a domain
-  (paypal.com.secure-login.net), a combo domain with one letter swapped for a
-  Cyrillic lookalike, the brand only in the path of an unrelated domain, a
-  generic domain with no brand at all, a site on a fictional free hosting
-  service (secure-login.pages-host.app), or a documentation IP address
-  (RFC 5737). The draw is weighted to match reality: only about 9 percent of
-  phishing domains carry the brand (Interisle 2025), so the brand templates
-  get about a fifth of the draws, the generic and hosted ones most of the
-  rest.
+  domain (paypal-secure-login.com), a subdomain trick under a brand-free
+  domain (paypal.com.account-notice-verify42.net), a combo domain with one
+  letter swapped for a Cyrillic lookalike, the brand only in the path of a
+  brand-free domain, a brand-free domain alone, a site on a fictional free
+  hosting service (secure-login.pageloom-sites.app), or a documentation IP
+  address (RFC 5737). The draw is weighted to match reality: only about 9
+  percent of phishing domains carry the brand (Interisle 2025), so the brand
+  templates get about a fifth of the draws, the brand-free and hosted ones
+  most of the rest. When `lookalike_domain` is one of the learner's targets
+  the brand templates weigh three times as much (about two plans in five),
+  so the lesson they need comes up more often inside the same realistic mix.
+- **A constructed domain is never knowingly a real third party's.** Short
+  dictionary pairs are often registered (a sample of 200 two-word domains
+  such as login-help.com had 16 registered), so a brand-free domain takes
+  three distinct lure words and a two or three digit number
+  (account-notice-verify42.com), the shape of real throwaway phishing
+  domains, from a space of hundreds of millions of names; reserved test
+  endings would look nothing like real attacks. The six hosting services
+  are coined names. `backend/scripts/check_attacker_domains.py` looks up a
+  seeded sample of every technique's output for every company and channel,
+  the hosting services and the demo pool's hosts in public DNS (free `dig`
+  queries, no paid service), and fails on a registered or unclear answer;
+  `--write` adds registered ones to
+  `backend/src/phishai/data/registered_attacker_domains.txt`, which
+  construction redraws around and `check_attacker_host` (the demo pool's
+  rule too) refuses. Run it before each release. The last run (9,892
+  distinct registrable domains: 7,280 brand-free, 1,580 combo, 1,019
+  homoglyph, the 6 hosting services and the 7 demo domains) found none
+  registered. Residual risk: the check samples rather than enumerates the
+  space, someone can register a name after the check, and a registered
+  domain without name servers answers like an unregistered one, so a
+  collision stays possible, only very unlikely; the list keeps one from
+  recurring once found.
   A phishing scenario must name exactly the planned hosts and no others, so
   it can never present one of the company's unlisted official domains (a
   company owns hundreds) as the attacker's, without the list having to be

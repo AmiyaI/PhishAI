@@ -6,17 +6,25 @@ from random import Random
 
 import pytest
 
+from phishai.domain import lookalikes
 from phishai.domain.analyzer.urls import parse_url, registrable_domain
 from phishai.domain.lookalikes import (
+    ATTACKER_TLDS,
+    BRAND_FREE_WORDS,
     CHANNEL_TECHNIQUES,
     DOCUMENTATION_IPV4,
     HOMOGLYPHS,
     HOSTING_PLATFORMS,
+    LURE_WORDS,
+    NUMBER_DIGITS,
     TECHNIQUE_WEIGHTS,
     Lookalike,
     Technique,
+    brand_free_domain,
     check_attacker_host,
     draw_lookalike,
+    registered_domains,
+    technique_weights,
 )
 from phishai.domain.models import ScenarioType
 from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID, Organization
@@ -143,7 +151,7 @@ def test_a_brand_without_a_swappable_letter_falls_back_to_a_combo_domain() -> No
 
 @pytest.mark.parametrize(
     "host",
-    ["paypal-security-verify.com", "www.paypal.com.secure-login.net", "192.0.2.44"],
+    ["paypal-security-verify.com", "www.paypal.com.account-notice-verify42.net", "192.0.2.44"],
 )
 def test_attacker_hosts_in_the_built_forms_pass_the_shared_check(host: str) -> None:
     check_attacker_host(ORGANIZATIONS_BY_ID["paypal"], host)  # the demo pool's rule too
@@ -163,3 +171,92 @@ def test_attacker_hosts_in_the_built_forms_pass_the_shared_check(host: str) -> N
 def test_attacker_hosts_that_could_be_someone_elses_are_refused(host: str, problem: str) -> None:
     with pytest.raises(ValueError, match=problem):
         check_attacker_host(ORGANIZATIONS_BY_ID["paypal"], host)
+
+
+# A constructed domain is never a real third party's (lookalikes module docstring).
+
+_BRAND_FREE = re.compile(r"^(?P<words>[a-z]+(?:-[a-z]+)+)(?P<number>\d+)\.(?P<tld>[a-z]+)$")
+# Short dictionary pairs: the shape that was often registered (login-help.com).
+_PAIR = re.compile(r"^[a-z]+-[a-z]+\.[a-z]+$")
+
+
+def _assert_brand_free_shape(registrable: str) -> None:
+    match = _BRAND_FREE.match(registrable)
+    assert match, registrable
+    words = match["words"].split("-")
+    assert len(words) >= BRAND_FREE_WORDS >= 3, registrable
+    assert len(set(words)) == len(words), registrable
+    assert set(words) <= set(LURE_WORDS), registrable
+    assert NUMBER_DIGITS[0] >= 2, registrable
+    assert NUMBER_DIGITS[0] <= len(match["number"]) <= NUMBER_DIGITS[1], registrable
+    assert match["tld"] in ATTACKER_TLDS, registrable
+    assert len(registrable.split(".", maxsplit=1)[0]) >= 15, registrable
+    assert not _PAIR.match(registrable), registrable
+
+
+def test_brand_free_domains_have_three_words_and_a_number() -> None:
+    rng = Random(7)
+    drawn = [brand_free_domain(rng) for _ in range(2000)]
+    for registrable in drawn:
+        _assert_brand_free_shape(registrable)
+    assert len(set(drawn)) >= 1990  # hundreds of millions of names: repeats are rare
+
+
+@pytest.mark.parametrize("channel", list(ScenarioType))
+def test_every_brand_free_registrable_a_plan_uses_has_the_shape(channel: ScenarioType) -> None:
+    for org in ORGANIZATIONS[::5]:
+        for technique in CHANNEL_TECHNIQUES[channel]:
+            if technique.carries_brand:
+                continue
+            for seed in range(15):
+                built = draw_lookalike(org, channel, Random(seed), technique=technique)
+                for host in built.hosts:
+                    registrable = registrable_domain(host)
+                    if registrable is None or registrable in HOSTING_PLATFORMS:
+                        continue
+                    _assert_brand_free_shape(registrable)
+
+
+def test_hosting_services_are_coined_names_not_dictionary_pairs() -> None:
+    common = set(LURE_WORDS) | {"pages", "host", "site", "sites", "web", "free", "my", "share"}
+    for platform in HOSTING_PLATFORMS:
+        label = platform.split(".")[0]
+        assert "-" in label, platform
+        # At least one part is a coined word, not a common one.
+        assert not set(label.split("-")) <= common, platform
+
+
+def test_a_registered_domain_is_never_built_and_always_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    org = ORGANIZATIONS_BY_ID["paypal"]
+    first = draw_lookalike(org, ScenarioType.EMAIL, Random(3), technique=Technique.GENERIC)
+    taken = registrable_domain(first.link_host)
+    assert taken is not None
+    monkeypatch.setattr(lookalikes, "registered_domains", lambda: frozenset({taken}))
+    again = draw_lookalike(org, ScenarioType.EMAIL, Random(3), technique=Technique.GENERIC)
+    assert registrable_domain(again.link_host) != taken
+    with pytest.raises(ValueError, match="registered"):
+        check_attacker_host(org, f"www.{taken}")
+
+
+def test_the_registered_list_is_well_formed() -> None:
+    for domain in registered_domains():
+        assert domain == domain.strip().lower(), domain
+        assert registrable_domain(domain) == domain, domain
+
+
+def test_a_lookalike_target_favours_the_brand_templates_within_the_mix() -> None:
+    for channel in ScenarioType:
+        plain, favoured = technique_weights(channel), technique_weights(channel, favour_brand=True)
+
+        def share(weights: dict[Technique, int]) -> float:
+            return sum(w for t, w in weights.items() if t.carries_brand) / sum(weights.values())
+
+        assert share(plain) < share(favoured) <= 0.5, channel
+    org = ORGANIZATIONS_BY_ID["paypal"]
+    drawn = [
+        draw_lookalike(org, ScenarioType.EMAIL, Random(s), favour_brand=True).technique
+        for s in range(600)
+    ]
+    assert 0.3 <= sum(t.carries_brand for t in drawn) / len(drawn) <= 0.55

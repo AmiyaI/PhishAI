@@ -298,7 +298,14 @@ def make_plan(
         organization.sector, scenario_type, verdict, difficulty, targets=targets, rng=rng
     )
     lookalike = (
-        draw_lookalike(organization, scenario_type, rng) if verdict is Verdict.PHISHING else None
+        draw_lookalike(
+            organization,
+            scenario_type,
+            rng,
+            favour_brand=_I.LOOKALIKE_DOMAIN in targets,
+        )
+        if verdict is Verdict.PHISHING
+        else None
     )
     return GenerationPlan(
         scenario_type=scenario_type,
