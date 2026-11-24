@@ -97,6 +97,53 @@ test('the built shell preloads the landing code and hero pictures on the landing
   expect(fetched.filter((url) => /LandingPage-|BelowTheFold-|hero-(fish|conduits)-/.test(url))).toEqual([])
 })
 
+test('the first screen\'s largest paint is fetched at high priority', async ({ page }, info) => {
+  const phone = info.project.name.startsWith('phone')
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Network.enable')
+  const requests: { url: string; priority: string; at: number }[] = []
+  cdp.on('Network.requestWillBeSent', (event) => {
+    requests.push({ url: event.request.url, priority: event.request.initialPriority, at: event.timestamp })
+  })
+  await page.addInitScript(() => {
+    const paints: string[] = []
+    Object.assign(window, { __lcp: paints })
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as (PerformanceEntry & { url: string })[]) paints.push(entry.url)
+    }).observe({ type: 'largest-contentful-paint', buffered: true })
+  })
+  await page.goto('/', { waitUntil: 'load' })
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await page.waitForTimeout(500)
+  const priority = (stem: string) => requests.find((request) => request.url.includes(`/${stem}-`))?.priority
+  // The fish is the brand mark everywhere; below lg the conduits are the largest paint, so they are high there only.
+  expect(priority('hero-fish')).toBe('High')
+  expect(priority('hero-conduits')).toBe(phone ? 'High' : 'Low')
+  if (phone) {
+    const largest = await page.evaluate(() => (window as unknown as { __lcp: string[] }).__lcp.at(-1) ?? '')
+    expect(largest).toContain('/hero-conduits-')
+  }
+})
+
+test('with accounts configured, the public page paints without waiting for the auth code', async ({ page }) => {
+  // The auth code (Amplify) is held back: the hero must still render, and the session is read once it arrives.
+  let release: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let asked = false
+  await page.route(/\/assets\/amplify-[\w-]+\.js$/, async (route) => {
+    asked = true
+    await held
+    await route.fallback()
+  })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect.poll(() => asked).toBe(true)
+  release()
+  await expect(page.getByRole('region', { name: 'Phishing or legitimate?' })).toBeVisible()
+})
+
 test('the hero pictures are fetched at the size they render at', async ({ page }) => {
   await page.goto('/')
   await fishLoaded(page)

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, Outlet, ScrollRestoration } from 'react-router'
+import { hasStoredSession } from '../auth/storedSession.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import { hero } from '../features/landing/content.ts'
 import { Footer } from './Footer.tsx'
@@ -15,6 +16,10 @@ const ITEMS: readonly NavItem[] = [
 export function SiteLayout() {
   const { state } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
+  // While the session is read (Amplify loads after the first paint), show the link a stored
+  // session suggests, so a signed in visitor's header does not flip from Sign in.
+  const [storedSession] = useState(hasStoredSession)
+  const signedIn = state.status === 'signed-in' || (state.status === 'loading' && storedSession)
 
   return (
     <>
@@ -26,7 +31,7 @@ export function SiteLayout() {
         onMenuChange={setMenuOpen}
         actions={(close, place) => (
           <>
-            {state.status === 'signed-in' ? (
+            {signedIn ? (
               <Link to="/app/train" onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
                 Open the app
               </Link>

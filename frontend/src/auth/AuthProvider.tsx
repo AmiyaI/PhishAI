@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { queryKeys } from '../api/queryKeys.ts'
 import type { AuthService } from './service.ts'
+import { AMPLIFY_STORAGE_PREFIX } from './storedSession.ts'
 import { AuthContext, type AuthState } from './useAuth.ts'
 
 /** Reads the session. Fails closed: if it cannot be read, the visitor is treated as signed out. */
@@ -19,8 +20,6 @@ function userIdOf(state: AuthState): string | null {
   return state.status === 'signed-in' ? state.user.userId : null
 }
 
-/** Amplify keeps its tokens in localStorage under this prefix, shared by every tab of the site. */
-const AMPLIFY_STORAGE_PREFIX = 'CognitoIdentityServiceProvider.'
 
 /**
  * Amplify writes a session as several keys, one after another, and other tabs
