@@ -1201,7 +1201,7 @@ def test_no_kind_of_story_floods_a_beginners_rounds(channel: ScenarioType) -> No
         (new_learner, MAX_TARGETED_CHANNEL_FAMILY_SHARE),
     ):
         for difficulty in range(1, 6):
-            overall: Counter[Family] = Counter()
+            overall: dict[Family, float] = dict.fromkeys(Family, 0.0)
             for verdict in Verdict:
                 for org, share in organization_weights(channel, targets, verdict).items():
                     chances = pretext_weights(org, channel, verdict, difficulty, targets)
@@ -1219,7 +1219,7 @@ def test_no_kind_of_story_floods_a_beginners_rounds(channel: ScenarioType) -> No
                     channel,
                     targets,
                     difficulty,
-                    overall.most_common(1),
+                    max(overall, key=overall.__getitem__),
                 )
 
 

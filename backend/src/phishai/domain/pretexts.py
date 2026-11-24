@@ -295,9 +295,11 @@ def pretext_weights(
             aimed = p.family in aimed_families
         return DISTANCE_DECAY ** p.distance(difficulty) * (TARGET_WEIGHT if aimed else 1.0)
 
-    aimed = aimed_families if verdict is Verdict.LEGITIMATE else {
-        p.family for p in window if any(carries(p, t) for t in targets)
-    }
+    aimed = (
+        aimed_families
+        if verdict is Verdict.LEGITIMATE
+        else {p.family for p in window if any(carries(p, t) for t in targets)}
+    )
     return _family_first(window, weight, shared, aimed)
 
 
@@ -393,17 +395,17 @@ def _never_calls_weights(
     reach = _reach(entries, difficulty)
     window = [p for p in entries if p.distance(difficulty) <= reach]
     if targets and not any(carries(p, t) for p in window for t in targets):
-        aimed = [p for p in entries if any(carries(p, t) for t in targets)]
-        if aimed:
-            nearest = min(p.distance(difficulty) for p in aimed)
-            window += [p for p in aimed if p.distance(difficulty) == nearest]
+        carrying = [p for p in entries if any(carries(p, t) for t in targets)]
+        if carrying:
+            nearest = min(p.distance(difficulty) for p in carrying)
+            window += [p for p in carrying if p.distance(difficulty) == nearest]
 
     def weight(p: Pretext) -> float:
         aimed = any(carries(p, t) for t in targets)
         return DISTANCE_DECAY ** p.distance(difficulty) * (TARGET_WEIGHT if aimed else 1.0)
 
-    aimed = {p.family for p in window if any(carries(p, t) for t in targets)}
-    return _family_first(window, weight, set(), aimed)
+    aimed_families = {p.family for p in window if any(carries(p, t) for t in targets)}
+    return _family_first(window, weight, set(), aimed_families)
 
 
 def choose_pretext(
