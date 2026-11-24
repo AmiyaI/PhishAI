@@ -1,0 +1,92 @@
+# The names and ARNs of one environment, in one place. The stack (infra/)
+# creates resources with these names and infra/bootstrap grants each
+# environment's deploy roles exactly these ARNs, so the two can never drift
+# apart and a role is never granted a name pattern.
+#
+# Exact names, not "<project>-<environment>-*" patterns: the account holds a
+# legacy stack whose names start with phishai-dev- (infra/README.md, Legacy
+# resources), and a pattern would let the dev roles change or read it. The
+# same holds for any future environment whose name is a prefix of another's.
+#
+# No resources and no provider: the module only computes strings.
+
+locals {
+  environments = jsondecode(file("${path.module}/../../environments.json")).environments
+  environment  = local.environments[var.environment]
+
+  name = "${var.project}-${var.environment}"
+  p    = var.partition
+  r    = var.region
+  a    = var.account_id
+
+  resources = {
+    table                        = local.name
+    audio_bucket                 = "${local.name}-audio-${var.account_id}"
+    function                     = "${local.name}-api"
+    function_role                = "${local.name}-api"
+    function_policy              = "${local.name}-api"
+    lambda_log_group             = "/aws/lambda/${local.name}-api"
+    api_access_log_group         = "/aws/apigateway/${local.name}-access"
+    http_api                     = local.name
+    user_pool                    = local.name
+    user_pool_client             = "${local.name}-web"
+    guardrail                    = local.name
+    alerts_topic                 = "${local.name}-alerts"
+    upstream_model_failures      = "${local.name}-upstream-model-failures"
+    lambda_boundary_policy       = "${local.name}-lambda-boundary"
+    plan_role                    = "github-${local.name}-plan"
+    apply_role                   = "github-${local.name}-apply"
+    read_stack_policy            = "github-${local.name}-read-stack"
+    apply_stack_resources_policy = "github-${local.name}-apply-stack-resources"
+  }
+
+  alarms = {
+    lambda_errors           = "${local.name}-api-errors"
+    lambda_throttles        = "${local.name}-api-throttles"
+    api_5xx                 = "${local.name}-api-5xx"
+    upstream_model_failures = "${local.name}-upstream-model-failures"
+  }
+
+  api_domain_name = "${local.environment.apiHost}.${var.domain_name}"
+
+  # Amplify serves every branch at https://<branch>.<app id>.amplifyapp.com
+  # (slashes in a branch name become hyphens). It needs no DNS change and no
+  # domain association, so it is the environment's guaranteed address.
+  amplify_branch_url = "https://${replace(local.environment.amplifyBranch, "/", "-")}.${var.amplify_app_id}.amplifyapp.com"
+  custom_site_urls   = [for h in local.environment.siteHosts : h == "" ? "https://${var.domain_name}" : "https://${h}.${var.domain_name}"]
+  site_url           = local.environment.canonicalSite == "amplifyDefault" ? local.amplify_branch_url : local.custom_site_urls[0]
+  site_origins       = distinct(concat(local.custom_site_urls, local.environment.canonicalSite == "amplifyDefault" ? [local.amplify_branch_url] : []))
+
+  state_prefix = "${var.project}/${var.environment}"
+
+  amplify_app_arn    = "arn:${local.p}:amplify:${local.r}:${local.a}:apps/${var.amplify_app_id}"
+  amplify_branch_arn = "${local.amplify_app_arn}/branches/${local.environment.amplifyBranch}"
+
+  log_group_names = [local.resources.lambda_log_group, local.resources.api_access_log_group]
+
+  arns = {
+    table        = "arn:${local.p}:dynamodb:${local.r}:${local.a}:table/${local.resources.table}"
+    audio_bucket = "arn:${local.p}:s3:::${local.resources.audio_bucket}"
+    # The function and its qualified ARNs (versions and aliases).
+    functions = [
+      "arn:${local.p}:lambda:${local.r}:${local.a}:function:${local.resources.function}",
+      "arn:${local.p}:lambda:${local.r}:${local.a}:function:${local.resources.function}:*",
+    ]
+    function_role          = "arn:${local.p}:iam::${local.a}:role/${local.resources.function_role}"
+    lambda_boundary_policy = "arn:${local.p}:iam::${local.a}:policy/${local.resources.lambda_boundary_policy}"
+    # Log group actions are authorized on the group ARN, some with a ":*"
+    # suffix (log streams), so both forms of each group.
+    log_groups = flatten([
+      for g in local.log_group_names : [
+        "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${g}",
+        "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${g}:*",
+      ]
+    ])
+    lambda_log_streams = "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${local.resources.lambda_log_group}:log-stream:*"
+    alerts_topic       = "arn:${local.p}:sns:${local.r}:${local.a}:${local.resources.alerts_topic}"
+    alarms             = [for n in values(local.alarms) : "arn:${local.p}:cloudwatch:${local.r}:${local.a}:alarm:${n}"]
+    amplify_app        = local.amplify_app_arn
+    amplify_branch     = local.amplify_branch_arn
+    amplify_jobs       = "${local.amplify_branch_arn}/jobs/*"
+  }
+}

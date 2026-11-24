@@ -1,0 +1,29 @@
+{
+  "description": "The deployment environments and what identifies each one. Read by infra/modules/names (so by the stack and by infra/bootstrap) and checked against .github/workflows/deploy.yml by .github/scripts/test_environments.py. Tunable values (quotas, throttles, basic auth) are Terraform variables in infra/environments/<name>.tfvars, not here. See infra/README.md, Environments.",
+  "environments": {
+    "dev": {
+      "gitBranch": "dev",
+      "githubEnvironment": "development",
+      "amplifyBranch": "dev",
+      "amplifyStage": "DEVELOPMENT",
+      "adoptExistingBranch": false,
+      "manageHostingApp": false,
+      "apiHost": "api-dev",
+      "siteHosts": ["dev"],
+      "canonicalSite": "amplifyDefault",
+      "robotsTag": "noindex, nofollow"
+    },
+    "prod": {
+      "gitBranch": "main",
+      "githubEnvironment": "production",
+      "amplifyBranch": "main",
+      "amplifyStage": "PRODUCTION",
+      "adoptExistingBranch": true,
+      "manageHostingApp": true,
+      "apiHost": "api",
+      "siteHosts": ["", "www"],
+      "canonicalSite": "customDomain",
+      "robotsTag": "all"
+    }
+  }
+}
