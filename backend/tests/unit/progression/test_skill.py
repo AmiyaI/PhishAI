@@ -1,3 +1,4 @@
+import math
 from datetime import UTC, datetime, timedelta
 from random import Random
 
@@ -148,7 +149,8 @@ def test_uncertainty_settles_within_about_four_rounds() -> None:
 def test_inactivity_grows_uncertainty_back_to_the_maximum_in_six_months() -> None:
     settled = ChannelSkill(rating=1200, uncertainty=60, last_played_at=T0)
     month = as_of(settled, T0 + timedelta(days=30)).uncertainty
-    assert 60 < month < 350
+    assert month == pytest.approx(math.sqrt(60**2 + (350**2 - 60**2) / 180 * 30))  # 153.0
+    assert as_of(settled, T0 + timedelta(days=179)).uncertainty < 350
     assert as_of(settled, T0 + timedelta(days=180)).uncertainty == pytest.approx(350)
     assert as_of(settled, T0 + timedelta(days=400)).uncertainty == 350
     assert as_of(settled, T0 - timedelta(days=1)).uncertainty == 60  # clock skew: no change
