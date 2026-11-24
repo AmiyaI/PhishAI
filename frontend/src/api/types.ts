@@ -4,7 +4,16 @@ type Schemas = components['schemas']
 
 export type ScenarioType = Schemas['ScenarioType']
 export type Verdict = Schemas['Verdict']
+/**
+ * A red flag category as the API sends it. The contract's enum is open (x-open-enum): a
+ * newer API may send a category this build does not know, so this is the known values or
+ * any other string, and code that reads one must handle an unknown value.
+ */
 export type IndicatorCategory = Schemas['IndicatorCategory']
+/** The categories this build knows, from the contract it was generated from. */
+export type KnownIndicatorCategory = KnownValues<IndicatorCategory>
+/** The literal members of an open enum's type, without the "any other string" member. */
+export type KnownValues<T> = T extends string ? (string extends T ? never : T) : never
 export type Scenario = Schemas['Scenario']
 export type EmailScenario = Schemas['EmailScenario']
 export type VoiceScenario = Schemas['VoiceScenario']

@@ -3,6 +3,7 @@ from pydantic import ValidationError
 
 from phishai.domain.models import (
     CONTENT_MODELS,
+    REQUEST_CATEGORIES,
     EmailContent,
     IndicatorCategory,
     OrganizationView,
@@ -278,3 +279,11 @@ def test_web_content_needs_form_fields_as_strings() -> None:
         submit_label="Sign in",
     )
     assert web.model_dump(mode="json", exclude_none=True)["formFields"] == ["Email", "Password"]
+
+
+def test_request_categories_are_the_asks() -> None:
+    i = IndicatorCategory
+    assert {i.CODE_REQUEST, i.MONEY_TRANSFER_REQUEST, i.CALLBACK_REQUEST} <= REQUEST_CATEGORIES
+    assert i.CREDENTIAL_REQUEST in REQUEST_CATEGORIES
+    assert all(c.value.endswith("_request") for c in REQUEST_CATEGORIES - {i.UNEXPECTED_ATTACHMENT})
+    assert not REQUEST_CATEGORIES & {i.LOOKALIKE_DOMAIN, i.POOR_GRAMMAR_OR_FORMATTING}
