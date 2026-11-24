@@ -33,6 +33,7 @@ from phishai.ports import (
     PoolEntry,
     PoolSnapshot,
     ProfileVersionConflictError,
+    QuotaCounts,
     ServedSets,
     StoredScenario,
 )
@@ -351,6 +352,12 @@ class DynamoRepository:
                 },
             }
         }
+
+    def quota_counts(self, user_id: str, kind: QuotaKind, day: str) -> QuotaCounts:
+        sk = quota_sort_key(kind, day)
+        user = self._get(_user(user_id), sk) or {}
+        everyone = self._get(GLOBAL_PK, sk) or {}
+        return QuotaCounts(user=int(user.get("count", 0)), global_=int(everyone.get("count", 0)))
 
     def consume_quota(
         self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int

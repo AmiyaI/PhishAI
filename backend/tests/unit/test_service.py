@@ -34,6 +34,7 @@ from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy, QuotaScope
 from phishai.ports import (
     AttemptAlreadyRecordedError,
     ProfileVersionConflictError,
+    QuotaCounts,
     StoredScenario,
     pool_audio_owner,
 )
@@ -131,6 +132,12 @@ class FakeRepo:
         self.quota[user] = self.quota.get(user, 0) + 1
         self.quota[everyone] = self.quota.get(everyone, 0) + 1
         return None
+
+    def quota_counts(self, user_id: str, kind: QuotaKind, day: str) -> QuotaCounts:
+        return QuotaCounts(
+            user=self.quota.get((user_id, kind, day), 0),
+            global_=self.quota.get(("GLOBAL", kind, day), 0),
+        )
 
 
 class FakeGenerator:

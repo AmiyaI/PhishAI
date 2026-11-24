@@ -33,6 +33,14 @@ class StoredScenario:
     expires_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class QuotaCounts:
+    """How many calls a day's counters have counted: the learner's and everyone's."""
+
+    user: int
+    global_: int
+
+
 class Repository(Protocol):
     def get_scenario(self, user_id: str, scenario_id: str) -> StoredScenario | None: ...
 
@@ -74,6 +82,11 @@ class Repository(Protocol):
         self, use: ItemUse, item_id: str, token: str, now: datetime
     ) -> None:
         """release_audio_claim for a pool item."""
+        ...
+
+    def quota_counts(self, user_id: str, kind: QuotaKind, day: str) -> QuotaCounts:
+        """The learner's and the global counter for the day, read strongly consistently
+        (0 for a counter not written yet)."""
         ...
 
     def consume_quota(

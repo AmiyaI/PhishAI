@@ -28,8 +28,9 @@ from phishai.domain.progression.pool import (
     pool_item,
     template_catalog,
 )
+from phishai.domain.progression.levels import level_start
 from phishai.domain.progression.skill import preferred_tiers
-from phishai.domain.progression.views import RoundState
+from phishai.domain.progression.views import PracticeStatus, RoundState
 from phishai.domain.quota import QuotaKind, QuotaScope
 from phishai.ports import pool_audio_owner
 from phishai.progression_service import (
@@ -64,6 +65,9 @@ class Unused:
 
     def consume(self, *_: object) -> None:
         raise AssertionError("no quota expected")
+
+    def available(self, *_: object) -> int:
+        return 0  # reading what is left counts nothing
 
 
 def _service(store: FakeProgressionStore, clock: Clock) -> ProgressionService:
@@ -283,8 +287,10 @@ def test_a_start_that_cannot_be_served_closes_and_changes_nothing(
     store.pool[ItemUse.PRACTICE] = [
         e for e in store.pool[ItemUse.PRACTICE] if e.item.id in served
     ]  # nothing fresh is left
-    with pytest.raises(PoolExhaustedError):
+    with pytest.raises(PoolExhaustedError) as refused:
         service.start_round(USER, "round-0002", "Europe/Paris")
+    assert refused.value.practice is not None
+    assert refused.value.practice.status is PracticeStatus.PREPARING
     state = store.get_learner(USER)
     assert state.open_round is not None
     assert state.open_round.round.id == "round-0001"
@@ -297,8 +303,11 @@ def test_a_learner_with_nothing_left_to_make_is_told_so(
     service = _service(store, clock)
     store.pool[ItemUse.PRACTICE].clear()
     monkeypatch.setattr(progression_service, "practice_left", lambda *_: False)
-    with pytest.raises(OutOfPracticeError):
+    with pytest.raises(OutOfPracticeError) as refused:
         service.start_round(USER, "round-0001", "UTC")
+    assert refused.value.practice is not None
+    assert refused.value.practice.status is PracticeStatus.OUT_OF_PRACTICE
+    assert service.progression(USER).practice == refused.value.practice
 
 
 def test_an_open_round_past_its_expiry_reads_as_expired(
@@ -313,6 +322,44 @@ def test_an_open_round_past_its_expiry_reads_as_expired(
     clock.now += timedelta(seconds=1)
     assert service.current_round(USER).status is RoundState.EXPIRED
     assert service.start_round(USER, "round-0001", "UTC").view.round.status is RoundState.EXPIRED
+
+
+def test_the_progress_page_says_whether_a_round_can_start_and_shows_the_open_round(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    service = _service(store, clock)
+    page = service.progression(USER)
+    assert page.practice.status is PracticeStatus.READY
+    assert page.practice.items_needed == 0
+    assert page.open_round is None
+    view = service.start_round(USER, "round-0001", "UTC").view.round
+    open_round = service.progression(USER).open_round
+    assert open_round is not None
+    assert (open_round.id, open_round.status, open_round.answered) == (
+        "round-0001",
+        RoundState.OPEN,
+        0,
+    )
+    assert open_round.item_count == len(view.items)
+    clock.now = view.expires_at + timedelta(seconds=1)
+    expired = service.progression(USER).open_round
+    assert expired is not None
+    assert expired.status is RoundState.EXPIRED
+
+
+def test_an_answer_that_crosses_a_level_says_so(store: FakeProgressionStore, clock: Clock) -> None:
+    service = _service(store, clock)
+    service.start_round(USER, "round-0001", "UTC")
+    item_id = _ids(service)[0]
+    state = store.get_learner(USER)
+    short = level_start(2) - 1  # 1 XP short of level 2
+    store.learners[USER] = state.model_copy(update={"total_xp": short})
+    result = service.answer(USER, "round-0001", item_id, SCENARIOS[item_id].answer)
+    assert result.levels_gained == (2,)
+    assert result.level is not None
+    assert result.level.level == 2
+    repeat = service.answer(USER, "round-0001", item_id, SCENARIOS[item_id].answer)
+    assert repeat.levels_gained == ()
 
 
 def test_an_unknown_zone_keeps_the_stored_one(store: FakeProgressionStore, clock: Clock) -> None:
@@ -334,6 +381,9 @@ class Quota:
         if len(self.charged) >= self.limit:
             raise QuotaExceededError(kind, QuotaScope.GLOBAL, 60)
         self.charged.append((user_id, kind))
+
+    def available(self, user_id: str, kind: QuotaKind) -> int:
+        return max(0, self.limit - len(self.charged))
 
     def consume_system(self, principal: str, kind: QuotaKind, daily_cap: int) -> None:
         assert daily_cap == FILLER_CAP

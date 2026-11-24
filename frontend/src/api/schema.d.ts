@@ -219,7 +219,7 @@ export interface paths {
         put?: never;
         /**
          * Generate one scenario into the shared practice pool, chosen for what this learner's next round lacks. One model call, counted against the `pool` quota.
-         * @description A fallback for a learner who is ahead of the pool: a scheduled filler keeps the pool stocked for everyone. Refused, before anything is counted, when the pool already holds a full round at the learner's level (409 `conflict`), when the learner has met every scenario that can be made (409 `out_of_practice`) or while another request is generating what they need (503, retry after Retry-After). The response says how many more are needed before a round can start; it never says what was generated.
+         * @description A fallback for a learner who is ahead of the pool: the pool is seeded with every template of the scenario library, and a scheduled filler publishes templates added later. Refused, before anything is counted, when the pool already holds a full round at the learner's level (409 `conflict`), when the learner has met every scenario that can be made (409 `out_of_practice`) or while another request is generating what they need (503, retry after Retry-After). The response says how many more are needed before a round can start; it never says what was generated.
          */
         post: operations["addPracticePoolItem"];
         delete?: never;
@@ -239,7 +239,7 @@ export interface paths {
         put?: never;
         /**
          * Synthesize (once per item, for every learner) and return a short lived URL for the audio of a voice item the learner was served in a round or review.
-         * @description The clip is shared: the first request for an item renders it and counts one unit of the `audio` quota; every later request, by any learner who was served the item, gets the cached clip and counts nothing. Not found for an item this learner was never served.
+         * @description The clip is shared and kept as long as the item: the seed and the scheduled filler render every pooled voice item's clip under the pool's own budget. A learner served an item before that renders it once, for everyone, counting one unit of their `audio` quota; every later request, by any learner who was served the item, gets the cached clip and counts nothing. Not found for an item this learner was never served.
          */
         post: operations["createPoolItemAudio"];
         delete?: never;
@@ -451,6 +451,9 @@ export interface components {
             progression?: {
                 xpAwarded: number;
                 achievementsEarned: components["schemas"]["Achievement"][];
+                /** @description The learner's level after this award. */
+                level: components["schemas"]["LevelProgress"];
+                levelsGained: components["schemas"]["LevelsGained"];
             };
         };
         /** @description Chosen by the client (a lowercase UUID), so a retried start returns the same round. */
@@ -468,8 +471,11 @@ export interface components {
         };
         Round: {
             id: components["schemas"]["RoundId"];
-            /** @enum {string} */
-            status: "open" | "closed";
+            /**
+             * @description `open`: answers are accepted. `expired`: still the learner's open round, but past `expiresAt`, so answers are refused (409); start a new round, which closes it. `closed`: recorded (a replayed start of a closed round).
+             * @enum {string}
+             */
+            status: "open" | "expired" | "closed";
             /** Format: date-time */
             openedAt: string;
             /**
@@ -496,6 +502,10 @@ export interface components {
             explanation: string;
             /** @description XP this answer earned when it was recorded (10, 15 or 20 for a right answer by tier, else 0). */
             xpAwarded: number;
+            /** @description The learner's level now, after this answer's XP. Present in the answerRoundItem response; absent on the answered items of a round (getCurrentRound, startRound). */
+            level?: components["schemas"]["LevelProgress"];
+            /** @description Present exactly when `level` is. */
+            levelsGained?: components["schemas"]["LevelsGained"];
         };
         /**
          * @description `counts`: every item answered before the round expired, with at least 3 new items of each class; it earns the round bonuses, a streak day and the round achievements. `too_few_fresh` and `too_small`: finished, but with fewer than 3 new items (or items) of a class. `abandoned`: not every item was answered in time. Answers earn their XP whatever the status.
@@ -572,6 +582,9 @@ export interface components {
         Progression: {
             totalXp: number;
             level: components["schemas"]["LevelProgress"];
+            practice: components["schemas"]["Practice"];
+            /** @description Present while the learner has an open round (open or expired). */
+            openRound?: components["schemas"]["OpenRound"];
             streak: {
                 /** @description 0 once the streak can no longer continue. */
                 days: number;
@@ -624,6 +637,40 @@ export interface components {
             redFlags: components["schemas"]["RedFlag"][];
             explanation: string;
             xpAwarded: number;
+            /** @description The learner's level now, after this review's XP. */
+            level: components["schemas"]["LevelProgress"];
+            levelsGained: components["schemas"]["LevelsGained"];
+        };
+        /** @description Levels this request reached, lowest first; empty when it crossed none, and for a repeat that earned nothing. Show a level-up when it is not empty. */
+        LevelsGained: number[];
+        /** @description Whether this learner can start a round that counts, in aggregate counts only (never per class, so the split of the next round stays hidden). */
+        Practice: {
+            /**
+             * @description `ready`: startRound serves a round now. `preparing`: `itemsNeeded` more new scenarios are needed first; each addPracticePoolItem call generates one (10 to 30 seconds), as far as `fillsAvailable` allows today. `out_of_practice`: the learner has met every scenario that can be made for a class a round needs, so no fill helps until scenarios are added to the library; reviews of misses and the analyzer still earn XP (`today` in getProgression).
+             * @enum {string}
+             */
+            status: "ready" | "preparing" | "out_of_practice";
+            /** @description New scenarios needed before startRound can serve a round; 0 when ready. */
+            itemsNeeded: number;
+            /** @description Fills (addPracticePoolItem) this learner's and everyone's `pool` limits still allow today, read now; 0 when either is used up until midnight UTC. Not a promise: other learners share the global limit. */
+            fillsAvailable: number;
+            /** @description At most this many more rounds of scenarios new to this learner can be made from the current library (in the pool or still to be generated): each needs 8 items with at least 3 of each class. An upper bound; with rounds of 3 to 5 of each class it is usually a few fewer. 0 when out of practice. */
+            freshRoundsLeft: number;
+        };
+        /** @description The learner's open round, without its items (getCurrentRound has them). */
+        OpenRound: {
+            id: components["schemas"]["RoundId"];
+            /**
+             * @description `open`: resume it with getCurrentRound. `expired`: past `expiresAt`, answers are refused; starting a new round closes it.
+             * @enum {string}
+             */
+            status: "open" | "expired";
+            /** Format: date-time */
+            openedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            itemCount: number;
+            answered: number;
         };
         Problem: {
             /** @description URN of the form urn:phishai:problem:<code>. */
@@ -637,7 +684,7 @@ export interface components {
             /** @description Present exactly when `code` is `quota_exceeded`: which daily limit refused the call. Nothing was counted. */
             quota?: {
                 /**
-                 * @description `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free); `pool` counts practice pool fills (addPracticePoolItem and the scheduled filler).
+                 * @description `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free); `pool` counts paid calls for the shared practice pool (addPracticePoolItem, and the scheduled filler's fills and voice clips under its own cap).
                  * @enum {string}
                  */
                 kind: "model" | "audio" | "pool";
@@ -647,10 +694,8 @@ export interface components {
                  */
                 scope: "user" | "global";
             };
-            /** @description Present exactly when `code` is `pool_exhausted`: how many new scenarios (addPracticePoolItem) are needed before a round can start for this learner. */
-            pool?: {
-                itemsNeeded: number;
-            };
+            /** @description Present exactly when `code` is `pool_exhausted` (status `preparing`: how many new scenarios are needed and how many fills today's limits allow) or `out_of_practice` (status `out_of_practice`), as getProgression reports it. */
+            practice?: components["schemas"]["Practice"];
         };
         GatewayError: {
             message: string;
@@ -967,7 +1012,7 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthorized"];
-            /** @description `pool_exhausted`: the pool holds too few scenarios this learner has not seen yet. The `pool` member says how many new scenarios are needed before a round can start. `out_of_practice`: the learner has met every scenario that can be made for one of the classes a round needs, so no fill can help until new premises are added to the scenario library; show it as its own state, not an error. Nothing was changed. */
+            /** @description `pool_exhausted`: the pool holds too few scenarios this learner has not seen yet. The `practice` member says how many new scenarios are needed before a round can start and how many fills today's limits allow. `out_of_practice`: the learner has met every scenario that can be made for one of the classes a round needs, so no fill can help until new premises are added to the scenario library; show it as its own state, not an error. Nothing was changed. */
             409: {
                 headers: {
                     [name: string]: unknown;

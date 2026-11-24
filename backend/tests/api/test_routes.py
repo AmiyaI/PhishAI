@@ -713,8 +713,14 @@ def test_analyze_keeps_a_likely_legitimate_verdict_without_high_findings(api: Ap
     # The analysis as the model gave it, plus the XP the service recorded for it.
     assert response.body == {
         **LEGITIMATE_ANALYSIS,
-        "progression": {"xpAwarded": 10, "achievementsEarned": []},
+        "progression": {
+            "xpAwarded": 10,
+            "achievementsEarned": [],
+            "level": response.body["progression"]["level"],
+            "levelsGained": [],
+        },
     }
+    assert response.body["progression"]["level"]["totalXp"] == 10
 
 
 @pytest.mark.parametrize(

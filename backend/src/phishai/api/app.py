@@ -146,23 +146,28 @@ _PROGRESSION_PROBLEMS: Mapping[type[PhishAIError], tuple[ProblemCode, str]] = Ma
         ),
         OutOfPracticeError: (
             ProblemCode.OUT_OF_PRACTICE,
-            "You have practised every scenario PhishAI can make for now. New ones are added"
-            " as stories and companies are. Nothing was counted.",
+            "You have practised every scenario PhishAI can make for now; new ones come as"
+            " the scenario library grows. Reviewing your misses and checking a real message"
+            " with the analyzer still earn XP. Nothing was counted.",
+        ),
+        PoolExhaustedError: (
+            ProblemCode.POOL_EXHAUSTED,
+            "There are not enough new scenarios for a round yet. Each new scenario you ask"
+            " for takes a few seconds to make. Nothing was counted.",
         ),
     }
 )
 
 
 def _progression_problem(error: PhishAIError) -> Documented | None:
-    if isinstance(error, PoolExhaustedError):
-        return (
-            ProblemCode.POOL_EXHAUSTED,
-            "There are not enough new scenarios for a round yet.",
-            None,
-            {"pool": {"itemsNeeded": error.items_needed}},
-        )
     found = _PROGRESSION_PROBLEMS.get(type(error))
-    return (*found, None, None) if found else None
+    if found is None:
+        return None
+    if isinstance(error, (PoolExhaustedError, OutOfPracticeError)):
+        if error.practice is None:
+            raise RuntimeError("a practice refusal reached the API unexplained")
+        return (*found, None, {"practice": _dump(error.practice)})
+    return (*found, None, None)
 
 
 def _domain_problem(error: PhishAIError) -> Documented | None:

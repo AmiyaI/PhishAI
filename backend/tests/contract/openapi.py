@@ -123,8 +123,9 @@ def validate_response(
         assert ("quota" in body) == (body["code"] == "quota_exceeded"), (
             f"{body['code']} with quota {body.get('quota')!r}"
         )
-        assert ("pool" in body) == (body["code"] == "pool_exhausted"), (
-            f"{body['code']} with pool {body.get('pool')!r}"
+        practice_codes = {"pool_exhausted", "out_of_practice"}
+        assert ("practice" in body) == (body["code"] in practice_codes), (
+            f"{body['code']} with practice {body.get('practice')!r}"
         )
 
 

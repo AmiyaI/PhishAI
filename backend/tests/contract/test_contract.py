@@ -396,7 +396,14 @@ def test_round_and_time_zone_limits_match_the_contract() -> None:
     assert request["required"] == ["roundId", "timeZone"]
 
 
-def test_pool_member_is_documented_for_pool_exhausted() -> None:
-    pool = SCHEMAS["Problem"]["properties"]["pool"]
-    assert pool["required"] == ["itemsNeeded"]
+def test_practice_member_is_documented_for_the_practice_refusals() -> None:
+    practice = SCHEMAS["Problem"]["properties"]["practice"]
+    assert practice["$ref"] == "#/components/schemas/Practice"
+    assert SCHEMAS["Practice"]["required"] == [
+        "status",
+        "itemsNeeded",
+        "fillsAvailable",
+        "freshRoundsLeft",
+    ]
     assert STATUS[ProblemCode.POOL_EXHAUSTED] == 409
+    assert STATUS[ProblemCode.OUT_OF_PRACTICE] == 409

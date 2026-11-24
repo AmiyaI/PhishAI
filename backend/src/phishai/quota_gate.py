@@ -31,6 +31,14 @@ class QuotaGate:
         Persistent contention on the counters raises ServiceBusyError (retry later)."""
         self._consume(user_id, kind, self._quotas.for_kind(kind))
 
+    def available(self, user_id: str, kind: QuotaKind) -> int:
+        """Calls the learner's and the global limit still allow today, read now. A read,
+        not a reservation: other learners share the global limit."""
+        now = self._clock()
+        limits = self._quotas.for_kind(kind)
+        counts = self._repo.quota_counts(user_id, kind, quota_day(now))
+        return max(0, min(limits.per_user - counts.user, limits.global_ - counts.global_))
+
     def consume_system(self, principal: str, kind: QuotaKind, daily_cap: int) -> None:
         """Count one paid call made by the system itself (the scheduled pool filler) under
         its own daily cap, and against the kind's global limit like any learner's call. The

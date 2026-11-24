@@ -41,6 +41,7 @@ from phishai.domain.progression.pool import (
     PoolExhaustedError,
     Reservation,
     fill_target,
+    fresh_rounds_left,
     items_needed,
     live_reservations,
     plan_fill,
@@ -54,12 +55,17 @@ from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, Round, compos
 from phishai.domain.progression.skill import preferred_tiers
 from phishai.domain.progression.views import (
     GradedView,
+    OpenRoundView,
     PoolFillView,
+    PracticeStatus,
+    PracticeView,
+    ProgressionView,
     ReviewItemView,
     RoundItemView,
     RoundStartView,
     RoundState,
     RoundView,
+    XpChange,
 )
 from phishai.domain.quota import QuotaKind
 from phishai.observability import error_fields, logger
@@ -259,7 +265,7 @@ class ProgressionService:
                 reserved = live_reservations(snapshot.reserved, now)
                 if not practice_left(pool, reserved, seen.ids, seen.templates):
                     raise OutOfPracticeError
-                raise PoolExhaustedError(items_needed(pool, seen.ids, seen.templates))
+                raise PoolExhaustedError
             served = ln.serve(plan.items, seen.ids, seen.templates)
             new_state, _ = ln.start(state, served, round_id=round_id, now=now)
             return _Change(
@@ -269,7 +275,10 @@ class ProgressionService:
                 closed=closed,
             ), (True, new_state, closed)
 
-        created, state, closed = self._mutate(user_id, change)
+        try:
+            created, state, closed = self._mutate(user_id, change)
+        except (OutOfPracticeError, PoolExhaustedError) as error:
+            raise error.explained(self.practice(user_id)) from None
         if created:
             assert state.open_round is not None  # noqa: S101 - start always opens one
             view = self._round_view(state.open_round.round, {}, RoundState.OPEN, state.time_zone)
@@ -306,19 +315,23 @@ class ProgressionService:
     def answer(self, user_id: str, round_id: str, item_id: str, verdict: Verdict) -> GradedView:
         now = self._clock()
 
-        def change(state: ln.LearnerState) -> tuple[_Change | None, ln.RecordedAnswer]:
+        def change(
+            state: ln.LearnerState,
+        ) -> tuple[_Change | None, tuple[ln.RecordedAnswer, XpChange]]:
+            unchanged = XpChange.of(state.total_xp, state.total_xp)
             try:
                 new_state, outcome = ln.answer(
                     state, round_id=round_id, item_id=item_id, verdict=verdict, now=now
                 )
             except ln.RoundNotOpenError:
-                return None, self._recorded_in_closed(user_id, round_id, item_id)
+                return None, (self._recorded_in_closed(user_id, round_id, item_id), unchanged)
             if not outcome.new:
-                return None, outcome.recorded
-            return _Change(state=new_state), outcome.recorded
+                return None, (outcome.recorded, unchanged)
+            xp = XpChange.of(state.total_xp, new_state.total_xp)
+            return _Change(state=new_state), (outcome.recorded, xp)
 
-        recorded = self._mutate(user_id, change)
-        return GradedView.of(self._entry(item_id).scenario, recorded.verdict, recorded.xp)
+        recorded, xp = self._mutate(user_id, change)
+        return GradedView.of(self._entry(item_id).scenario, recorded.verdict, recorded.xp, xp)
 
     def _recorded_in_closed(self, user_id: str, round_id: str, item_id: str) -> ln.RecordedAnswer:
         """The answer a closed round recorded for the item (a retry after the round
@@ -434,7 +447,10 @@ class ProgressionService:
                 today=None,
             )
 
-        fill = self._fill(choose, lambda: self._quota.consume(user_id, QuotaKind.POOL))
+        try:
+            fill = self._fill(choose, lambda: self._quota.consume(user_id, QuotaKind.POOL))
+        except OutOfPracticeError as error:
+            raise error.explained(self._practice(user_id, state)) from None
         # A parked item is part of the pool as read, as an indexed one is.
         kept = fill.outcome is not PoolAddOutcome.DUPLICATE
         pool = [*fill.pool, fill.item] if kept else fill.pool
@@ -554,8 +570,51 @@ class ProgressionService:
 
     # Progress, reviews and analyses
 
-    def progression(self, user_id: str) -> ln.Progression:
-        return ln.progression(self._store.get_learner(user_id), self._clock())
+    def progression(self, user_id: str) -> ProgressionView:
+        """The progress page, whether a round can start (practice) and the open round, so
+        the dashboard needs no other request to choose what to show."""
+        now = self._clock()
+        state = self._store.get_learner(user_id)
+        page = ln.progression(state, now)
+        open_round = None
+        if state.open_round is not None:
+            round_ = state.open_round.round
+            open_round = OpenRoundView(
+                id=round_.id,
+                status=RoundState.EXPIRED if is_expired(round_, now) else RoundState.OPEN,
+                opened_at=round_.opened_at,
+                expires_at=round_.expires_at,
+                item_count=len(round_.items),
+                answered=len(state.open_round.answers),
+            )
+        return ProgressionView(
+            **{name: getattr(page, name) for name in ln.Progression.model_fields},
+            practice=self._practice(user_id, state),
+            open_round=open_round,
+        )
+
+    def practice(self, user_id: str) -> PracticeView:
+        return self._practice(user_id, self._store.get_learner(user_id))
+
+    def _practice(self, user_id: str, state: ln.LearnerState) -> PracticeView:
+        """Whether a round that counts can start for this learner, in aggregate counts."""
+        seen = self._store.get_served(user_id, state.served_count)
+        snapshot = self._store.get_pool(PRACTICE)
+        reserved = live_reservations(snapshot.reserved, self._clock())
+        pool = snapshot.items
+        needed = items_needed(pool, seen.ids, seen.templates)
+        if not practice_left(pool, reserved, seen.ids, seen.templates):
+            status = PracticeStatus.OUT_OF_PRACTICE
+        elif needed == 0:
+            status = PracticeStatus.READY
+        else:
+            status = PracticeStatus.PREPARING
+        return PracticeView(
+            status=status,
+            items_needed=needed,
+            fills_available=self._quota.available(user_id, QuotaKind.POOL),
+            fresh_rounds_left=fresh_rounds_left(pool, reserved, seen.ids, seen.templates),
+        )
 
     def reviews(self, user_id: str) -> list[ReviewItemView]:
         state = self._store.get_learner(user_id)
@@ -570,12 +629,15 @@ class ProgressionService:
         ln.find_review(ln_state, item_id)  # 404 before reading the pool
         entry = self._entry(item_id)
 
-        def change(state: ln.LearnerState) -> tuple[_Change | None, ln.ReviewOutcome]:
+        def change(
+            state: ln.LearnerState,
+        ) -> tuple[_Change | None, tuple[ln.ReviewOutcome, XpChange]]:
             new_state, outcome = ln.review(state, entry.item, verdict, now)
-            return (None if new_state == state else _Change(state=new_state)), outcome
+            xp = XpChange.of(state.total_xp, new_state.total_xp)
+            return (None if new_state == state else _Change(state=new_state)), (outcome, xp)
 
-        outcome = self._mutate(user_id, change)
-        return GradedView.of(entry.scenario, outcome.verdict, outcome.xp)
+        outcome, xp = self._mutate(user_id, change)
+        return GradedView.of(entry.scenario, outcome.verdict, outcome.xp, xp)
 
     def record_analysis(self, user_id: str) -> ln.AnalysisAward:
         now = self._clock()

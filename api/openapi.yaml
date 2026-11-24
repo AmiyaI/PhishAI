@@ -253,11 +253,11 @@ paths:
         '409':
           description: >
             `pool_exhausted`: the pool holds too few scenarios this learner has not seen yet.
-            The `pool` member says how many new scenarios are needed before a round can
-            start. `out_of_practice`: the learner has met every scenario that can be made
-            for one of the classes a round needs, so no fill can help until new premises
-            are added to the scenario library; show it as its own state, not an error.
-            Nothing was changed.
+            The `practice` member says how many new scenarios are needed before a round can
+            start and how many fills today's limits allow. `out_of_practice`: the learner
+            has met every scenario that can be made for one of the classes a round needs,
+            so no fill can help until new premises are added to the scenario library; show
+            it as its own state, not an error. Nothing was changed.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -346,8 +346,9 @@ paths:
         Generate one scenario into the shared practice pool, chosen for what this learner's
         next round lacks. One model call, counted against the `pool` quota.
       description: >
-        A fallback for a learner who is ahead of the pool: a scheduled filler keeps the pool
-        stocked for everyone. Refused, before anything is counted, when the pool already
+        A fallback for a learner who is ahead of the pool: the pool is seeded with every
+        template of the scenario library, and a scheduled filler publishes templates added
+        later. Refused, before anything is counted, when the pool already
         holds a full round at the learner's level (409 `conflict`), when the learner has met
         every scenario that can be made (409 `out_of_practice`) or while another request is
         generating what they need (503, retry after Retry-After). The response says how many
@@ -379,10 +380,12 @@ paths:
         Synthesize (once per item, for every learner) and return a short lived URL for the
         audio of a voice item the learner was served in a round or review.
       description: >
-        The clip is shared: the first request for an item renders it and counts one unit of
-        the `audio` quota; every later request, by any learner who was served the item,
-        gets the cached clip and counts nothing. Not found for an item this learner was
-        never served.
+        The clip is shared and kept as long as the item: the seed and the scheduled filler
+        render every pooled voice item's clip under the pool's own budget. A learner served
+        an item before that renders it once, for everyone, counting one unit of their
+        `audio` quota; every later request, by any learner who was served the item, gets
+        the cached clip and counts nothing. Not found for an item this learner was never
+        served.
       parameters:
         - $ref: '#/components/parameters/ItemId'
       responses:
@@ -814,12 +817,16 @@ components:
             The XP this analysis earned (10 for the first 2 a day) and any achievements it
             completed. Absent when the award could not be recorded because storage stayed
             busy; the analysis itself is complete.
-          required: [xpAwarded, achievementsEarned]
+          required: [xpAwarded, achievementsEarned, level, levelsGained]
           properties:
             xpAwarded: { type: integer, minimum: 0 }
             achievementsEarned:
               type: array
               items: { $ref: '#/components/schemas/Achievement' }
+            level:
+              $ref: '#/components/schemas/LevelProgress'
+              description: The learner's level after this award.
+            levelsGained: { $ref: '#/components/schemas/LevelsGained' }
     RoundId:
       type: string
       pattern: '^[a-z0-9-]{8,64}$'
@@ -905,6 +912,14 @@ components:
           type: integer
           minimum: 0
           description: XP this answer earned when it was recorded (10, 15 or 20 for a right answer by tier, else 0).
+        level:
+          $ref: '#/components/schemas/LevelProgress'
+          description: >
+            The learner's level now, after this answer's XP. Present in the answerRoundItem
+            response; absent on the answered items of a round (getCurrentRound, startRound).
+        levelsGained:
+          $ref: '#/components/schemas/LevelsGained'
+          description: Present exactly when `level` is.
     RoundStatus:
       type: string
       enum: [counts, too_few_fresh, too_small, abandoned]
@@ -1016,10 +1031,14 @@ components:
     Progression:
       type: object
       additionalProperties: false
-      required: [totalXp, level, streak, achievements, byChannel, byCategory, calibration, today, timeZone]
+      required: [totalXp, level, streak, achievements, byChannel, byCategory, calibration, today, timeZone, practice]
       properties:
         totalXp: { type: integer, minimum: 0 }
         level: { $ref: '#/components/schemas/LevelProgress' }
+        practice: { $ref: '#/components/schemas/Practice' }
+        openRound:
+          $ref: '#/components/schemas/OpenRound'
+          description: Present while the learner has an open round (open or expired).
         streak:
           type: object
           additionalProperties: false
@@ -1094,7 +1113,7 @@ components:
     ReviewResult:
       type: object
       additionalProperties: false
-      required: [verdict, correct, answer, redFlags, explanation, xpAwarded]
+      required: [verdict, correct, answer, redFlags, explanation, xpAwarded, level, levelsGained]
       properties:
         verdict:
           $ref: '#/components/schemas/Verdict'
@@ -1106,6 +1125,70 @@ components:
           items: { $ref: '#/components/schemas/RedFlag' }
         explanation: { type: string }
         xpAwarded: { type: integer, minimum: 0 }
+        level:
+          $ref: '#/components/schemas/LevelProgress'
+          description: The learner's level now, after this review's XP.
+        levelsGained: { $ref: '#/components/schemas/LevelsGained' }
+    LevelsGained:
+      type: array
+      description: >
+        Levels this request reached, lowest first; empty when it crossed none, and for a
+        repeat that earned nothing. Show a level-up when it is not empty.
+      items: { type: integer, minimum: 2, maximum: 20 }
+    Practice:
+      type: object
+      additionalProperties: false
+      description: >
+        Whether this learner can start a round that counts, in aggregate counts only (never
+        per class, so the split of the next round stays hidden).
+      required: [status, itemsNeeded, fillsAvailable, freshRoundsLeft]
+      properties:
+        status:
+          type: string
+          enum: [ready, preparing, out_of_practice]
+          description: >
+            `ready`: startRound serves a round now. `preparing`: `itemsNeeded` more new
+            scenarios are needed first; each addPracticePoolItem call generates one (10 to
+            30 seconds), as far as `fillsAvailable` allows today. `out_of_practice`: the
+            learner has met every scenario that can be made for a class a round needs, so
+            no fill helps until scenarios are added to the library; reviews of misses and
+            the analyzer still earn XP (`today` in getProgression).
+        itemsNeeded:
+          type: integer
+          minimum: 0
+          description: New scenarios needed before startRound can serve a round; 0 when ready.
+        fillsAvailable:
+          type: integer
+          minimum: 0
+          description: >
+            Fills (addPracticePoolItem) this learner's and everyone's `pool` limits still
+            allow today, read now; 0 when either is used up until midnight UTC. Not a
+            promise: other learners share the global limit.
+        freshRoundsLeft:
+          type: integer
+          minimum: 0
+          description: >
+            At most this many more rounds of scenarios new to this learner can be made
+            from the current library (in the pool or still to be generated): each needs 8
+            items with at least 3 of each class. An upper bound; with rounds of 3 to 5 of
+            each class it is usually a few fewer. 0 when out of practice.
+    OpenRound:
+      type: object
+      additionalProperties: false
+      description: The learner's open round, without its items (getCurrentRound has them).
+      required: [id, status, openedAt, expiresAt, itemCount, answered]
+      properties:
+        id: { $ref: '#/components/schemas/RoundId' }
+        status:
+          type: string
+          enum: [open, expired]
+          description: >
+            `open`: resume it with getCurrentRound. `expired`: past `expiresAt`, answers
+            are refused; starting a new round closes it.
+        openedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        itemCount: { type: integer, minimum: 1, maximum: 8 }
+        answered: { type: integer, minimum: 0, maximum: 8 }
     Problem:
       type: object
       required: [type, title, status, code]
@@ -1143,23 +1226,21 @@ components:
               description: >
                 `model` counts generateScenario and analyzeMessage together;
                 `audio` counts speech synthesis that runs (cached audio is free);
-                `pool` counts practice pool fills (addPracticePoolItem and the
-                scheduled filler).
+                `pool` counts paid calls for the shared practice pool
+                (addPracticePoolItem, and the scheduled filler's fills and voice
+                clips under its own cap).
             scope:
               type: string
               enum: [user, global]
               description: >
                 `user`: this account used its own limit. `global`: all accounts
                 together used the shared limit, whatever this account used.
-        pool:
+        practice:
+          $ref: '#/components/schemas/Practice'
           description: >
-            Present exactly when `code` is `pool_exhausted`: how many new scenarios
-            (addPracticePoolItem) are needed before a round can start for this learner.
-          type: object
-          additionalProperties: false
-          required: [itemsNeeded]
-          properties:
-            itemsNeeded: { type: integer, minimum: 1 }
+            Present exactly when `code` is `pool_exhausted` (status `preparing`: how many
+            new scenarios are needed and how many fills today's limits allow) or
+            `out_of_practice` (status `out_of_practice`), as getProgression reports it.
     GatewayError:
       type: object
       required: [message]

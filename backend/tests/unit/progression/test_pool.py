@@ -22,6 +22,7 @@ from phishai.domain.progression.pool import (
     Reservation,
     cell_templates,
     fill_target,
+    fresh_rounds_left,
     items_needed,
     live_reservations,
     plan_fill,
@@ -527,3 +528,16 @@ def test_every_mastery_achievement_can_be_earned_from_the_pool() -> None:
         assert category in EMITTED_CATEGORIES, achievement
         showing = [p for p in phishing if carries(p, category)]
         assert len(showing) >= 2 * rules.mastery_window, (achievement, len(showing))
+
+
+def test_fresh_rounds_left_is_an_upper_bound_from_the_scarcer_class() -> None:
+    """A new learner can have at most 19 rounds of new scenarios from the library (each
+    needs 8, at least 3 of each class), and none once every genuine template was met."""
+    catalog = {v: {t for c in ScenarioType for t in template_catalog(v, c)} for v in Verdict}
+    total = len(catalog[PHISHING]) + len(catalog[LEGITIMATE])
+    expected = min(len(catalog[PHISHING]) // 3, len(catalog[LEGITIMATE]) // 3, total // 8)
+    assert fresh_rounds_left([], [], set(), set()) == expected == 19
+    assert fresh_rounds_left([], [], set(), catalog[LEGITIMATE]) == 0
+    # Templates in the pool count once, whether published or still to be generated.
+    pool = [item("p0", answer=PHISHING, template=sorted(catalog[PHISHING])[0])]
+    assert fresh_rounds_left(pool, [], set(), set()) == expected

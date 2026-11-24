@@ -218,7 +218,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "type": "object",
         "required": [
           "xpAwarded",
-          "achievementsEarned"
+          "achievementsEarned",
+          "level",
+          "levelsGained"
         ],
         "properties": {
           "xpAwarded": {
@@ -230,6 +232,12 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
             "items": {
               "$ref": "Achievement"
             }
+          },
+          "level": {
+            "$ref": "LevelProgress"
+          },
+          "levelsGained": {
+            "$ref": "LevelsGained"
           }
         }
       }
@@ -452,6 +460,53 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       }
     }
   },
+  "LevelsGained": {
+    "type": "array",
+    "items": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 20
+    }
+  },
+  "OpenRound": {
+    "type": "object",
+    "required": [
+      "id",
+      "status",
+      "openedAt",
+      "expiresAt",
+      "itemCount",
+      "answered"
+    ],
+    "properties": {
+      "id": {
+        "$ref": "RoundId"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "open",
+          "expired"
+        ]
+      },
+      "openedAt": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "itemCount": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 8
+      },
+      "answered": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 8
+      }
+    }
+  },
   "Organization": {
     "type": "object",
     "required": [
@@ -489,6 +544,37 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
     ],
     "properties": {
       "itemsNeeded": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "Practice": {
+    "type": "object",
+    "required": [
+      "status",
+      "itemsNeeded",
+      "fillsAvailable",
+      "freshRoundsLeft"
+    ],
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "preparing",
+          "out_of_practice"
+        ]
+      },
+      "itemsNeeded": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "fillsAvailable": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "freshRoundsLeft": {
         "type": "integer",
         "minimum": 0
       }
@@ -600,7 +686,8 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "byCategory",
       "calibration",
       "today",
-      "timeZone"
+      "timeZone",
+      "practice"
     ],
     "properties": {
       "totalXp": {
@@ -609,6 +696,12 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "level": {
         "$ref": "LevelProgress"
+      },
+      "practice": {
+        "$ref": "Practice"
+      },
+      "openRound": {
+        "$ref": "OpenRound"
       },
       "streak": {
         "type": "object",
@@ -754,7 +847,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "answer",
       "redFlags",
       "explanation",
-      "xpAwarded"
+      "xpAwarded",
+      "level",
+      "levelsGained"
     ],
     "properties": {
       "verdict": {
@@ -778,6 +873,12 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "xpAwarded": {
         "type": "integer",
         "minimum": 0
+      },
+      "level": {
+        "$ref": "LevelProgress"
+      },
+      "levelsGained": {
+        "$ref": "LevelsGained"
       }
     }
   },
@@ -799,6 +900,7 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "type": "string",
         "enum": [
           "open",
+          "expired",
           "closed"
         ]
       },
@@ -852,6 +954,12 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "xpAwarded": {
         "type": "integer",
         "minimum": 0
+      },
+      "level": {
+        "$ref": "LevelProgress"
+      },
+      "levelsGained": {
+        "$ref": "LevelsGained"
       }
     }
   },

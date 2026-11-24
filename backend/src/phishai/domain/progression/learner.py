@@ -485,6 +485,8 @@ def review(
 class AnalysisAward(DomainModel):
     xp_awarded: Count
     achievements_earned: tuple[AchievementView, ...]
+    level: LevelProgress
+    levels_gained: tuple[int, ...]
 
 
 def record_analysis(state: LearnerState, now: datetime) -> tuple[LearnerState, AnalysisAward]:
@@ -496,7 +498,12 @@ def record_analysis(state: LearnerState, now: datetime) -> tuple[LearnerState, A
             "total_xp": state.total_xp + payout.xp,
             "achievements": awarded.stats,
         }
-    ), AnalysisAward(xp_awarded=payout.xp, achievements_earned=_earned_views(awarded.new))
+    ), AnalysisAward(
+        xp_awarded=payout.xp,
+        achievements_earned=_earned_views(awarded.new),
+        level=level_progress(state.total_xp + payout.xp),
+        levels_gained=levels_gained(state.total_xp, state.total_xp + payout.xp),
+    )
 
 
 # Reading

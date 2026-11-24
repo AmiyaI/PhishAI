@@ -96,8 +96,18 @@ def test_an_empty_pool_refuses_honestly_with_the_items_needed(api: Api) -> None:
     response = _start(api)
     assert response.status == 409
     assert response.body["code"] == "pool_exhausted"
-    assert response.body["pool"] == {"itemsNeeded": 6}  # 3 of each class to start
+    # 3 of each class to start; the learner's 3 of the global 4 fills are left today; and
+    # the library holds at most 19 rounds of new scenarios (66 genuine, 92 phishing).
+    assert response.body["practice"] == {
+        "status": "preparing",
+        "itemsNeeded": 6,
+        "fillsAvailable": 3,
+        "freshRoundsLeft": 19,
+    }
     assert api.call("getCurrentRound").status == 404
+    progress = api.call("getProgression").body
+    assert progress["practice"] == response.body["practice"]
+    assert "openRound" not in progress
 
 
 def test_a_fill_generates_one_item_for_one_quota_unit(
@@ -192,7 +202,7 @@ def test_the_scheduled_filler_stocks_through_the_real_generator(api: Api) -> Non
     assert _counter(api, f"USER#{POOL_FILLER}", "pool") == 1
     assert _counter(api, GLOBAL_PK, "pool") == 1
     assert _counter(api, GLOBAL_PK, "model") == 0
-    assert _start(api).body["pool"] == {"itemsNeeded": 5}  # the item is in the pool
+    assert _start(api).body["practice"]["itemsNeeded"] == 5  # the item is in the pool
 
 
 def test_the_seed_script_runs_the_filler_through_the_real_generator(api: Api) -> None:
@@ -208,7 +218,7 @@ def test_the_seed_script_runs_the_filler_through_the_real_generator(api: Api) ->
     assert outcomes["cap"] == 1
     assert len(api.bedrock_calls) == 1
     assert _counter(api, GLOBAL_PK, "pool") == 0
-    assert _start(api).body["pool"] == {"itemsNeeded": 5}
+    assert _start(api).body["practice"]["itemsNeeded"] == 5
 
 
 def test_a_fill_with_no_fresh_template_left_is_refused_before_counting(
@@ -296,11 +306,16 @@ def test_answering_pays_once_and_never_changes_the_recorded_verdict(seeded: Api)
     )
     wrong = "legitimate" if truth == "phishing" else "phishing"
     repeat = _answer(seeded, first, wrong)
-    assert repeat.body == answered.body
+    # The repeat pays nothing, so it gains no level; the rest is what was recorded.
+    assert repeat.body == {**answered.body, "levelsGained": []}
+    assert answered.body["level"]["totalXp"] == answered.body["xpAwarded"]
     progression = seeded.call("getProgression").body
     assert progression["totalXp"] == answered.body["xpAwarded"]
+    assert progression["openRound"]["answered"] == 1
+    assert progression["openRound"]["status"] == "open"
     current = seeded.call("getCurrentRound").body
-    assert current["items"][0]["result"] == answered.body
+    graded = {k: v for k, v in answered.body.items() if k not in {"level", "levelsGained"}}
+    assert current["items"][0]["result"] == graded  # a round's items carry no level
 
 
 def test_answer_refusals(seeded: Api) -> None:
@@ -378,7 +393,7 @@ def test_the_pool_runs_out_honestly_after_every_template_was_served(seeded: Api)
     _start(seeded, ROUND_2)
     third = _start(seeded, "0d5e1a2b-0000-4000-8000-000000000003")
     assert third.status == 409
-    assert third.body["pool"]["itemsNeeded"] == 6
+    assert third.body["practice"]["itemsNeeded"] == 6
 
 
 def test_learners_never_see_each_others_rounds_or_progress(seeded: Api) -> None:

@@ -60,11 +60,12 @@ weak category focus and per category accuracy claim more than they do.
 
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
+from copy import copy
 from datetime import date, datetime
 from functools import cache
 from random import Random
 from types import MappingProxyType
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, Self
 
 from phishai.domain.errors import PhishAIError, ServiceBusyError
 from phishai.domain.generation import TARGET_COUNT, TYPE_INDICATORS, GenerationPlan, make_plan
@@ -82,24 +83,44 @@ from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import ItemUse, PoolItem, Tier, tier_for_difficulty
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundRules
 
+if TYPE_CHECKING:
+    from phishai.domain.progression.views import PracticeView
+
 # Difficulties (1 to 5) that fold into each tier (phishai.domain.progression.items).
 TIER_DIFFICULTIES: Mapping[int, tuple[int, ...]] = {1: (1, 2), 2: (3,), 3: (4, 5)}
 TIERS = tuple(TIER_DIFFICULTIES)
 
 
-class OutOfPracticeError(PhishAIError):
+class _PracticeError(PhishAIError):
+    """A refusal that the learner's practice state explains. The service attaches that
+    state (getProgression's `practice`) before it reaches the API."""
+
+    def __init__(self, message: str, practice: PracticeView | None = None) -> None:
+        super().__init__(message)
+        self.practice = practice
+
+    def explained(self, practice: PracticeView) -> Self:
+        """The same refusal, with the practice state that explains it."""
+        explained = copy(self)
+        explained.practice = practice
+        return explained
+
+
+class OutOfPracticeError(_PracticeError):
     """The learner has met every template that exists for a class they are short of, so no
     round that counts can be made for them until entries are added to the library.
     Nothing was counted."""
 
+    def __init__(self, practice: PracticeView | None = None) -> None:
+        super().__init__("no new practice can be made", practice)
 
-class PoolExhaustedError(PhishAIError):
-    """The pool cannot give this learner a round that counts yet. `items_needed` new items
-    would let a round start."""
 
-    def __init__(self, items_needed: int) -> None:
-        super().__init__("the pool holds too few fresh items for a round")
-        self.items_needed = items_needed
+class PoolExhaustedError(_PracticeError):
+    """The pool cannot give this learner a round that counts yet; new items would let one
+    start (how many: `practice.items_needed`)."""
+
+    def __init__(self, practice: PracticeView | None = None) -> None:
+        super().__init__("the pool holds too few fresh items for a round", practice)
 
 
 class PoolAlreadySufficientError(PhishAIError):
@@ -317,6 +338,23 @@ def items_needed(
     return sum(_start_deficits(_fresh(pool, (), seen_ids, seen_templates), rules).values())
 
 
+def _fresh_per_class(
+    pool: Sequence[PoolItem],
+    reserved: Sequence[Reservation],
+    seen_ids: Collection[str],
+    seen_templates: Collection[str],
+) -> dict[Verdict, int]:
+    """Per class, the templates new to the learner that a round could still serve: in the
+    pool, being generated, or still possible to generate."""
+    fresh = _fresh(pool, reserved, seen_ids, seen_templates)
+    unavailable = unavailable_templates(pool, reserved)
+    return {
+        verdict: len({f.template for f in fresh if f.verdict is verdict})
+        + sum(len(generatable(verdict, c, unavailable, seen_templates)) for c in ScenarioType)
+        for verdict in Verdict
+    }
+
+
 def practice_left(
     pool: Sequence[PoolItem],
     reserved: Sequence[Reservation],
@@ -326,16 +364,25 @@ def practice_left(
 ) -> bool:
     """Whether a round that counts can still be made for this learner from the pool, the
     fills in progress and every template that could still be generated."""
-    fresh = _fresh(pool, reserved, seen_ids, seen_templates)
-    unavailable = unavailable_templates(pool, reserved)
-    for verdict in Verdict:
-        have = len({f.template for f in fresh if f.verdict is verdict})
-        can_make = sum(
-            len(generatable(verdict, c, unavailable, seen_templates)) for c in ScenarioType
-        )
-        if have + can_make < rules.min_per_class:
-            return False
-    return True
+    per_class = _fresh_per_class(pool, reserved, seen_ids, seen_templates)
+    return all(n >= rules.min_per_class for n in per_class.values())
+
+
+def fresh_rounds_left(
+    pool: Sequence[PoolItem],
+    reserved: Sequence[Reservation],
+    seen_ids: Collection[str],
+    seen_templates: Collection[str],
+    rules: RoundRules = DEFAULT_ROUND_RULES,
+) -> int:
+    """At most how many more rounds of templates new to this learner can be made: each
+    needs `size` items with at least `min_per_class` of each class. An upper bound: rounds
+    that draw more than the minimum of a class use it up sooner."""
+    per_class = _fresh_per_class(pool, reserved, seen_ids, seen_templates)
+    return min(
+        *(n // rules.min_per_class for n in per_class.values()),
+        sum(per_class.values()) // rules.size,
+    )
 
 
 def fill_target(

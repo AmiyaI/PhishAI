@@ -16,11 +16,25 @@ from phishai.domain.models import (
 )
 from phishai.domain.progression.days import Instant
 from phishai.domain.progression.items import Count
-from phishai.domain.progression.learner import AnalysisAward, RoundSummary
+from phishai.domain.progression.learner import AnalysisAward, Progression, RoundSummary
+from phishai.domain.progression.levels import LevelProgress, level_progress, levels_gained
+
+
+class XpChange(DomainModel):
+    """A request's XP as the learner sees it: their level after it, and the levels it
+    reached (empty when none, or for a repeat that earned nothing)."""
+
+    level: LevelProgress
+    levels_gained: tuple[int, ...]
+
+    @classmethod
+    def of(cls, before_xp: int, after_xp: int) -> Self:
+        return cls(level=level_progress(after_xp), levels_gained=levels_gained(before_xp, after_xp))
 
 
 class GradedView(DomainModel):
-    """A graded verdict with the XP it earned (RoundAnswerResult, ReviewResult)."""
+    """A graded verdict with the XP it earned (RoundAnswerResult, ReviewResult), and the
+    level change when it answers the request that paid it (absent on a round's items)."""
 
     verdict: Verdict
     correct: bool
@@ -28,9 +42,13 @@ class GradedView(DomainModel):
     red_flags: tuple[RedFlag, ...]
     explanation: Text
     xp_awarded: Count
+    level: LevelProgress | None = None
+    levels_gained: tuple[int, ...] | None = None
 
     @classmethod
-    def of(cls, scenario: Scenario, verdict: Verdict, xp: int) -> Self:
+    def of(
+        cls, scenario: Scenario, verdict: Verdict, xp: int, change: XpChange | None = None
+    ) -> Self:
         graded = grade(scenario, verdict)
         return cls(
             verdict=graded.verdict,
@@ -39,6 +57,8 @@ class GradedView(DomainModel):
             red_flags=graded.red_flags,
             explanation=graded.explanation,
             xp_awarded=xp,
+            level=change.level if change else None,
+            levels_gained=change.levels_gained if change else None,
         )
 
 
@@ -74,6 +94,39 @@ class ReviewItemView(DomainModel):
 
 class PoolFillView(DomainModel):
     items_needed: Count
+
+
+class PracticeStatus(StrEnum):
+    READY = "ready"  # startRound serves a round now
+    PREPARING = "preparing"  # items_needed new scenarios first (addPracticePoolItem)
+    OUT_OF_PRACTICE = "out_of_practice"  # nothing new can be made for a class a round needs
+
+
+class PracticeView(DomainModel):
+    """Whether the learner can start a round that counts, in aggregate counts only."""
+
+    status: PracticeStatus
+    items_needed: Count
+    fills_available: Count
+    fresh_rounds_left: Count
+
+
+class OpenRoundView(DomainModel):
+    """The learner's open round without its items (getCurrentRound has them)."""
+
+    id: Text
+    status: RoundState
+    opened_at: Instant
+    expires_at: Instant
+    item_count: Count
+    answered: Count
+
+
+class ProgressionView(Progression):
+    """getProgression: the progress page, whether a round can start, and the open round."""
+
+    practice: PracticeView
+    open_round: OpenRoundView | None = None
 
 
 class AnalysisResult(Analysis):
