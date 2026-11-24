@@ -7,6 +7,7 @@ import {
   SECTION_ROOTS,
   animationViolations,
   animationsIn,
+  keyframeViolations,
   gradientViolations,
   lightColourViolations,
   motionRulesPresent,
@@ -136,6 +137,8 @@ describe('design rules', () => {
     for (const colour of ['yellow', 'rebeccapurple', 'gold', 'Canvas', 'ButtonFace', 'rgb(255 0 0)', 'oklch(70% 0.2 30)', 'var(--accent)']) {
       expect(caught(`.hero-stage .x { background: radial-gradient(${colour}, transparent); }`), colour).not.toEqual([])
     }
+    // A gradient inside keyframes, where no section scopes it.
+    expect(caught('@keyframes shift { from { background: linear-gradient(red, blue); } }')).not.toEqual([])
     // And the real thing passes.
     expect(caught('.hero-stage .x { background: radial-gradient(color-mix(in srgb, var(--glow-violet) var(--halo-core), transparent), transparent); }')).toEqual([])
   })
@@ -148,6 +151,7 @@ describe('design rules', () => {
     expect(caught('.hero-stage .label { color: var(--glow-cyan); }')).not.toEqual([])
     expect(caught('.prism-stage .chip { border: 1px solid var(--glow-pink); }')).not.toEqual([])
     expect(caught('.faq-item { box-shadow: 0 0 8px var(--glow-violet); }')).not.toEqual([])
+    expect(caught('@keyframes glow { to { box-shadow: 0 0 8px var(--glow-violet); } }')).not.toEqual([])
   })
 
   it('keeps Display 1 for the hero heading (B1)', () => {
@@ -170,7 +174,19 @@ describe('design rules', () => {
     expect(caught('.hero-stage .x { animation: hero-float 1.5s var(--ease-sine) infinite alternate; }')).not.toEqual([])
     // A one off animation outside a section.
     expect(caught('.faq-item { animation: hero-rise 600ms var(--ease-base) both; }')).not.toEqual([])
+    // A selector that only mentions the motion state attribute is not a motion state rule.
+    expect(caught('.demo[data-motion="running"] { animation: spin 100ms linear infinite; }')).not.toEqual([])
+    // Every animation in a list is checked, not just the first.
+    expect(caught('.hero-stage .x { animation: slow 6s infinite, fast 100ms infinite; }')).not.toEqual([])
+    expect(caught('.hero-stage .x { animation-name: a, b; animation-duration: 6s, 100ms; animation-iteration-count: infinite; }')).not.toEqual([])
     expect(caught('.hero-stage .x { animation: hero-float 3500ms var(--ease-sine) infinite alternate both; }')).toEqual([])
+  })
+
+  it('animates only transform and opacity in every keyframe (B7)', () => {
+    expect(keyframeViolations(RULES)).toEqual([])
+    expect(keyframeViolations(parseRules('@keyframes grow { from { width: 0; } }'))).not.toEqual([])
+    expect(keyframeViolations(parseRules('@keyframes glow { to { box-shadow: 0 0 8px black; } }'))).not.toEqual([])
+    expect(keyframeViolations(parseRules('@keyframes fade { from { opacity: 0; transform: translateY(8px); } }'))).toEqual([])
   })
 
   it('makes every animation obey the motion state of its section: held off screen, gone when paused or reduced (B7)', () => {

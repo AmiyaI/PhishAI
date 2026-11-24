@@ -49,10 +49,13 @@ export function TraceSection({ lines }: { lines: readonly string[] }) {
   const [active, setActive] = useState(0)
   const [revealed, setRevealed] = useState(() => typeof IntersectionObserver === 'undefined')
 
-  // The word by word reveal: one passive scroll listener, one measurement per frame.
+  const still = motion === 'still'
+
+  // The word by word reveal: one passive scroll listener, one measurement per frame. Still,
+  // every word is lit from the start and nothing listens to the scroll.
   useEffect(() => {
     const element = heading.current
-    if (!element) return
+    if (!element || still) return
     let frame = 0
     const measure = () => {
       frame = 0
@@ -71,7 +74,7 @@ export function TraceSection({ lines }: { lines: readonly string[] }) {
       window.removeEventListener('resize', onScroll)
       if (frame !== 0) window.cancelAnimationFrame(frame)
     }
-  }, [total])
+  }, [total, still])
 
   // Without scroll timelines the scene plays once as it scrolls into view.
   useEffect(() => {
@@ -107,7 +110,7 @@ export function TraceSection({ lines }: { lines: readonly string[] }) {
               const wordIndex = (offsets[line] ?? 0) + position
               return (
                 <span key={`${line}-${position}`}>
-                  <span data-active={wordIndex < active} className="tagline-word">
+                  <span data-active={still || wordIndex < active} className="tagline-word">
                     {word}
                   </span>
                   {position < lineWords.length - 1 ? ' ' : null}

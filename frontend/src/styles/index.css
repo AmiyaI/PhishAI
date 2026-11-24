@@ -123,14 +123,13 @@
   --stage-bloom-b: 50%;
   --stage-bloom-c: 18%;
   --tone-glow: 30%;
-  --sweep-violet: 30%;
-  --sweep-orange: 26%;
-  --sweep-cyan: 18%;
-  --sweep-blue: 28%;
+  --sweep-violet: 16%;
+  --sweep-orange: 14%;
+  --sweep-cyan: 10%;
+  --sweep-blue: 14%;
   --cta-glow-a: 35%;
   --cta-glow-b: 26%;
   --reed-light: rgb(255 255 255 / 0.08);
-  --constellation: rgb(255 255 255 / 0.28);
   --grain-opacity: 0.06;
   /* Static film grain over dark light, so gradients never band. A data: image (img-src 'self' data:). */
   --grain-image: url('data:image/png;base64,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');
@@ -169,14 +168,13 @@
   --stage-bloom-b: 20%;
   --stage-bloom-c: 25%;
   --tone-glow: 16%;
-  --sweep-violet: 18%;
-  --sweep-orange: 16%;
-  --sweep-cyan: 12%;
-  --sweep-blue: 16%;
+  --sweep-violet: 10%;
+  --sweep-orange: 9%;
+  --sweep-cyan: 7%;
+  --sweep-blue: 9%;
   --cta-glow-a: 18%;
   --cta-glow-b: 14%;
   --reed-light: rgb(0 0 0 / 0.035);
-  --constellation: rgb(10 10 10 / 0.22);
   --grain-opacity: 0;
   --glass-fill: color-mix(in oklab, #ffffff 80%, transparent);
   --glass-edge: rgb(0 0 0 / 0.08);
@@ -707,10 +705,6 @@
   :root[data-motion='still'] .skeleton {
     animation: none;
   }
-  /* Paused by the visitor, a scroll reveal is a plain fade, as under reduced motion. */
-  :root[data-motion='still'] .reveal[data-revealed='false'] {
-    transform: none;
-  }
   @keyframes skeleton-pulse {
     from {
       opacity: 1;
@@ -750,8 +744,25 @@
     opacity: 0.3;
   }
 
-  @media (prefers-reduced-motion: reduce) {
+  /*
+   * Nothing moves when the visitor pauses the animations or prefers reduced
+   * motion: theme-init.js and MotionProvider set data-motion="still" on the
+   * root for both, before first paint. Every element shows its final state at
+   * once: no animation (the motion state rules below), no transition into
+   * place, no hover or press displacement.
+   */
+  :root[data-motion='still'] {
+    .reveal,
+    .tagline-word,
+    .benefit-card,
+    .benefit-card::after {
+      transition: none;
+    }
     .reveal[data-revealed='false'] {
+      opacity: 1;
+      transform: none;
+    }
+    .benefit-card:hover {
       transform: none;
     }
     .enter {
@@ -1189,10 +1200,10 @@
   }
 
   /*
-   * How it works: a conic sweep of violet, orange, cyan and blue lights the
-   * band from one point, the way the owner's own site does, with faint
-   * PhishAI icons drifting on it like a constellation. Running text on it uses
-   * the full ink colour (B4).
+   * How it works: a soft conic wash of violet, orange, cyan and blue lights
+   * the band from one corner, the way the owner's own site does, and nothing
+   * else competes with the three steps. Running text on it uses the full ink
+   * colour (B4).
    */
   .steps-stage {
     position: relative;
@@ -1225,46 +1236,59 @@
       opacity: var(--grain-opacity);
       mix-blend-mode: overlay;
     }
-    .constellation {
-      position: absolute;
-      inset: 0;
-      z-index: -1;
-      pointer-events: none;
-      color: var(--constellation);
-    }
-    .constellation-cluster {
-      position: absolute;
-      width: calc(var(--spacing) * 72);
-      animation: constellation-drift 24000ms var(--ease-sine) infinite alternate both;
-    }
-    .constellation-cluster[data-cluster='0'] {
-      top: 3%;
-      right: 3%;
-    }
-    .constellation-cluster[data-cluster='1'] {
-      display: none;
-      top: 3%;
-      right: 34%;
-      animation-duration: 30000ms;
-      animation-delay: -9000ms;
-    }
-    .constellation-cluster[data-cluster='2'] {
-      display: none;
-      bottom: 3%;
-      right: 3%;
-      animation-duration: 27000ms;
-      animation-delay: -15000ms;
-    }
-    @media (min-width: 768px) {
-      .constellation-cluster[data-cluster='1'],
-      .constellation-cluster[data-cluster='2'] {
-        display: block;
-      }
-    }
-
     /* The 1, 2, 3 progression, joined by a line that fills as the steps scroll past. */
     .steps-track {
       position: relative;
+      display: grid;
+      row-gap: calc(var(--spacing) * 12);
+    }
+    /* Phones: the number in its own column, the step beside it. */
+    .step {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      column-gap: calc(var(--spacing) * 6);
+      row-gap: calc(var(--spacing) * 4);
+      align-content: start;
+    }
+    .step-number {
+      grid-row: span 3;
+    }
+    /* Each step's piece of the product, in one glass card per step. */
+    .step-preview {
+      max-width: var(--container-sm);
+      padding: calc(var(--spacing) * 3);
+      border: 1px solid var(--glass-edge);
+      border-radius: var(--radius-3xl);
+      background-color: var(--glass-fill);
+    }
+    /*
+     * Side by side: four shared rows (number, preview, heading, paragraph), so
+     * every preview is as tall as the tallest and the headings and paragraphs
+     * line up across the three steps.
+     */
+    @media (min-width: 768px) {
+      .steps-track {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-rows: repeat(4, auto);
+        column-gap: calc(var(--spacing) * 8);
+        row-gap: calc(var(--spacing) * 4);
+      }
+      .step {
+        grid-row: span 4;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: subgrid;
+        row-gap: inherit;
+      }
+      .step-number {
+        grid-row: auto;
+        margin-bottom: calc(var(--spacing) * 2);
+      }
+      .step-preview {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        max-width: none;
+      }
     }
     .steps-line {
       position: absolute;
@@ -1341,11 +1365,6 @@
   }
   :root[data-theme='light'] .steps-stage .steps-grain {
     display: none;
-  }
-  @keyframes constellation-drift {
-    to {
-      transform: translate(calc(var(--spacing) * 6), calc(var(--spacing) * -4));
-    }
   }
 
   /*

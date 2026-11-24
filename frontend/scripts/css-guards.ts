@@ -159,10 +159,14 @@ export function gradientsIn(value: string): string[] {
 export function gradientViolations(rules: readonly FlatRule[]): string[] {
   const found: string[] = []
   for (const rule of rules) {
-    if (isKeyframes(rule)) continue
     for (const { property, value } of rule.declarations) {
       const gradients = gradientsIn(value)
       if (gradients.length === 0) continue
+      // Keyframes belong to no section, and a gradient is never animated (design rules B7).
+      if (isKeyframes(rule)) {
+        found.push(`${rule.at.join(' ')} ${rule.selector} { ${property} } animates a gradient`)
+        continue
+      }
       // The hero heading's text gradient is design rules B5's own utility.
       if (rule.selector === '@utility hero-gradient') continue
       if (!sectionOf(rule.selector)) found.push(`${rule.selector} { ${property} } paints light outside a luminous section`)
@@ -190,10 +194,11 @@ const OFF_LIMITS = /^(?:color|border(?:-[\w-]+)?|outline(?:-color)?|caret-color|
 export function lightColourViolations(rules: readonly FlatRule[]): string[] {
   const found: string[] = []
   for (const rule of rules) {
-    if (isKeyframes(rule) || isTheme(rule)) continue
+    if (isTheme(rule)) continue
     for (const { property, value } of rule.declarations) {
       if (!/var\(--(?:glow-|tone\b)/.test(value)) continue
-      if (!sectionOf(rule.selector)) found.push(`${rule.selector} { ${property} } uses a light colour outside a luminous section`)
+      if (isKeyframes(rule)) found.push(`${rule.at.join(' ')} ${rule.selector} { ${property} } animates a light colour`)
+      else if (!sectionOf(rule.selector)) found.push(`${rule.selector} { ${property} } uses a light colour outside a luminous section`)
       else if (OFF_LIMITS.test(property)) found.push(`${rule.selector} { ${property} } uses a light colour on ${property}`)
     }
   }
@@ -211,32 +216,73 @@ function milliseconds(token: string): number | null {
 
 export type Loop = { selector: string; section: string | null; cycle: number }
 
+type Animation = { duration: number; infinite: boolean; alternate: boolean }
+
+const DIRECTIONS = new Set(['normal', 'reverse', 'alternate', 'alternate-reverse'])
+
 /**
- * Every animation declaration, shorthand or longhand, outside the motion
- * state rules: where it is, and for an infinite one how long a full cycle is
- * (there and back for an alternating one). A duration given by a longhand
- * elsewhere in the same rule is taken into account.
+ * Every animation a rule declares, one per entry of its shorthand list or of
+ * its longhand lists (cycled as the browser cycles them), each with its own
+ * duration, iteration count and direction.
+ */
+export function animationsOf(declarations: readonly Declaration[]): Animation[] {
+  const list = (property: string) => {
+    const declaration = [...declarations].reverse().find((d) => d.property === property)
+    return declaration ? topLevel(declaration.value, ',').map((item) => item.trim()) : []
+  }
+  const shorthand = list('animation').filter((item) => item !== 'none')
+  const fromShorthand = shorthand.map((item): Animation => {
+    const words = item.split(/\s+/)
+    const times = words.map(milliseconds).filter((value): value is number => value !== null)
+    return { duration: times[0] ?? 0, infinite: words.includes('infinite'), alternate: words.some((word) => word.startsWith('alternate')) }
+  })
+  const names = list('animation-name').filter((name) => name !== 'none')
+  const durations = list('animation-duration').map((value) => milliseconds(value) ?? 0)
+  const counts = list('animation-iteration-count')
+  const directions = list('animation-direction').filter((value) => DIRECTIONS.has(value))
+  const count = Math.max(fromShorthand.length, names.length, durations.length > 0 || counts.length > 0 ? 1 : 0)
+  return Array.from({ length: count }, (_, index) => {
+    const base = fromShorthand[index % Math.max(fromShorthand.length, 1)] ?? { duration: 0, infinite: false, alternate: false }
+    const pick = <T,>(values: readonly T[]) => (values.length > 0 ? values[index % values.length] : undefined)
+    const duration = pick(durations)
+    const iteration = pick(counts)
+    const direction = pick(directions)
+    return {
+      duration: duration ?? base.duration,
+      infinite: iteration !== undefined ? iteration === 'infinite' : base.infinite,
+      alternate: direction !== undefined ? direction.startsWith('alternate') : base.alternate,
+    }
+  })
+}
+
+/**
+ * Every rule that declares an animation, and every infinite one with the
+ * length of its full cycle (there and back for an alternating one). Only the
+ * declarations that disable animation are left out (animation: none, and the
+ * play state the motion rules hold), whatever their selector.
  */
 export function animationsIn(rules: readonly FlatRule[]): { animated: string[]; loops: Loop[] } {
   const animated: string[] = []
   const loops: Loop[] = []
   for (const rule of rules) {
-    if (isKeyframes(rule) || rule.selector.includes('data-motion')) continue
-    const declarations = rule.declarations.filter(({ property }) => property === 'animation' || (property.startsWith('animation-') && property !== 'animation-play-state'))
-    const active = declarations.filter(({ value }) => value !== 'none')
-    if (active.length === 0) continue
+    if (isKeyframes(rule)) continue
+    const animations = animationsOf(rule.declarations)
+    if (animations.length === 0) continue
     animated.push(rule.selector)
-    const words = active.flatMap(({ property, value }) => (property === 'animation' || property === 'animation-iteration-count' || property === 'animation-direction' || property === 'animation-duration' ? value.split(/[\s,]+/) : []))
-    if (!words.includes('infinite')) continue
-    const durations = active
-      .filter(({ property }) => property === 'animation' || property === 'animation-duration')
-      .flatMap(({ value }) => value.split(/[\s,]+/))
-      .map(milliseconds)
-      .filter((value): value is number => value !== null && value > 0)
-    const duration = durations[0] ?? 0
-    loops.push({ selector: rule.selector, section: sectionOf(rule.selector), cycle: duration * (words.includes('alternate') ? 2 : 1) })
+    for (const animation of animations) {
+      if (!animation.infinite) continue
+      loops.push({ selector: rule.selector, section: sectionOf(rule.selector), cycle: animation.duration * (animation.alternate ? 2 : 1) })
+    }
   }
   return { animated, loops }
+}
+
+/** Keyframes that animate anything but transform and opacity, the properties the compositor can run (design rules B7). */
+export function keyframeViolations(rules: readonly FlatRule[]): string[] {
+  const allowed = /^(?:transform|translate|rotate|scale|opacity|animation-timing-function)$/
+  return rules
+    .filter(isKeyframes)
+    .flatMap((rule) => rule.declarations.filter((d) => !allowed.test(d.property)).map((d) => `${rule.at.join(' ')} ${rule.selector} animates ${d.property}`))
 }
 
 /** Animations outside the luminous sections and the interface's own states, and loops that are fast or outside a section. */
@@ -260,7 +306,7 @@ export function animationViolations(rules: readonly FlatRule[]): string[] {
  * neither can be overridden.
  */
 export function motionRulesPresent(rules: readonly FlatRule[]): { paused: boolean; still: boolean } {
-  const covers = (rule: FlatRule, state: string) =>
+  const covers = (rule: FlatRule, state: string): boolean =>
     topLevel(rule.selector, ',').some((part) => new RegExp(`\\[data-motion=["']?${state}["']?\\]\\s+\\*$`).test(part.trim()))
   return {
     paused: rules.some((rule) => covers(rule, 'paused') && rule.declarations.some((d) => d.property === 'animation-play-state' && d.value === 'paused' && d.important)),

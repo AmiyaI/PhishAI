@@ -111,23 +111,16 @@ test('the hero pictures are fetched at the size they render at', async ({ page }
 })
 
 /**
- * Animations that move something, anywhere under `root`: CSS animations, CSS
- * transitions of anything but opacity, and scripted ones. A plain fade is
- * allowed when nothing may move (design rules B7).
+ * Every animation and transition running under an element: when nothing may
+ * move, there must be none at all, not even a fade into place.
  */
 function movingIn(element: Element): number {
-  return element
-    .getAnimations({ subtree: true })
-    .filter((animation) => animation.playState === 'running')
-    .filter((animation) => !(animation instanceof CSSTransition && animation.transitionProperty === 'opacity')).length
+  return element.getAnimations({ subtree: true }).filter((animation) => animation.playState === 'running').length
 }
 
 /** The same, for the whole page. */
 function movingOnPage(): number {
-  return document
-    .getAnimations()
-    .filter((animation) => animation.playState === 'running')
-    .filter((animation) => !(animation instanceof CSSTransition && animation.transitionProperty === 'opacity')).length
+  return document.getAnimations().filter((animation) => animation.playState === 'running').length
 }
 
 /** The play state of every looping animation in a section, CSS and scripted alike. */
@@ -197,6 +190,31 @@ test('the footer control stops every animation on the page, with the mouse or th
   await expect(hero(page)).toHaveAttribute('data-motion', 'still')
   expect(await hero(page).evaluate(movingIn)).toBe(0)
   await expect(hero(page).locator('.hero-enter').first()).toHaveCSS('opacity', '1')
+})
+
+test('paused, nothing moves anywhere: no hover lift, no reveal, no tagline fade, and no scroll work', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem('phishai-motion', 'paused')
+  })
+  await page.goto('/')
+  // Scroll through the page: reveals and the tagline show their final state at once.
+  await page.evaluate(async () => {
+    for (let y = 0; y < document.documentElement.scrollHeight; y += 300) {
+      window.scrollTo({ top: y, behavior: 'instant' })
+      await new Promise((resolve) => setTimeout(resolve, 40))
+      if (document.getAnimations().some((animation) => animation.playState === 'running')) throw new Error(`Something moved at ${String(y)}px.`)
+    }
+  })
+  const words = trace(page).locator('.tagline-word')
+  await expect(words.first()).toHaveAttribute('data-active', 'true')
+  expect(await words.evaluateAll((elements) => elements.every((element) => getComputedStyle(element).opacity === '1'))).toBe(true)
+  // Hovering a card does not lift it.
+  const card = page.getByRole('region', { name: 'Training that shows its work' }).locator('.benefit-card').first()
+  await card.scrollIntoViewIfNeeded()
+  await card.hover()
+  await page.waitForTimeout(150)
+  await expect(card).toHaveCSS('transform', 'none')
+  expect(await page.evaluate(movingOnPage)).toBe(0)
 })
 
 test('the hero holds its motion once it is scrolled away, and picks it up again', async ({ page }) => {
@@ -286,6 +304,33 @@ test('the envelope scene shows its composed state, still, under reduced motion a
   expect(await hookOffset(page)).toBe(0)
   await expect(trace(page)).toHaveAttribute('data-motion', 'still')
 })
+
+for (const width of [1280, 768]) {
+  test(`the three steps line up side by side at ${String(width)} wide: one height of preview, one line of headings and of paragraphs`, async ({ page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('desktop'), 'Side by side is a desktop and tablet layout.')
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/')
+    const steps = page.getByRole('region', { name: 'How it works' })
+    await steps.evaluate((element) => {
+      element.scrollIntoView({ block: 'center', behavior: 'instant' })
+    })
+    await page.waitForTimeout(900)
+    const tops = (selector: string) => steps.locator(selector).evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top))
+    const heights = await steps.locator('.step-preview').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height))
+    for (const [name, values] of [
+      ['headings', await tops('.step-title')],
+      ['paragraphs', await tops('.step-body')],
+      ['previews', await tops('.step-preview')],
+      ['preview heights', heights],
+    ] as const) {
+      expect(values, name).toHaveLength(3)
+      expect(Math.max(...values) - Math.min(...values), name).toBeLessThanOrEqual(1)
+    }
+    // Nothing decorative is drawn over the steps.
+    await expect(steps.locator('.constellation')).toHaveCount(0)
+    await expect(steps.locator('sup')).toHaveCount(0)
+  })
+}
 
 test('nothing in the lit sections is cut off at the edge of the screen', async ({ page }) => {
   // A section clips what spills out of it, so a scroll width check alone would not see text

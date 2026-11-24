@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { MotionProvider } from '../../motion/MotionProvider.tsx'
 import { MOTION_STORAGE_KEY, REDUCED_MOTION_QUERY } from '../../motion/motionStore.ts'
 import { mockMatchMedia } from '../../test/media.ts'
@@ -50,7 +50,14 @@ describe('trace section', () => {
 
   it('shows the composed final state, still, when paused from the footer or under reduced motion', () => {
     window.localStorage.setItem(MOTION_STORAGE_KEY, 'paused')
-    expect(renderTrace()).toHaveAttribute('data-motion', 'still')
+    const listeners = vi.spyOn(window, 'addEventListener')
+    const section = renderTrace()
+    expect(section).toHaveAttribute('data-motion', 'still')
+    // Every word is lit at once, and nothing listens to the scroll.
+    const words = [...section.querySelectorAll('.tagline-word')]
+    expect(words.length).toBeGreaterThan(5)
+    expect(words.every((word) => word.getAttribute('data-active') === 'true')).toBe(true)
+    expect(listeners.mock.calls.filter(([type]) => type === 'scroll')).toEqual([])
   })
 
   it('is still under reduced motion', () => {

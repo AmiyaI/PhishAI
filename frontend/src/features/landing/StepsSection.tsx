@@ -1,91 +1,10 @@
-import {
-  AtIcon,
-  BrowserIcon,
-  CheckCircleIcon,
-  EnvelopeSimpleIcon,
-  FishSimpleIcon,
-  LinkIcon,
-  LockSimpleIcon,
-  PhoneIcon,
-  ShieldCheckIcon,
-  ShieldWarningIcon,
-  type Icon,
-} from '@phosphor-icons/react'
+import { CheckCircleIcon, ShieldWarningIcon } from '@phosphor-icons/react'
 import { useRef, type ReactNode } from 'react'
 import { Reveal } from '../../components/Reveal.tsx'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
 import { steps } from './content.ts'
 import { INDICATOR_LABELS } from '../../scenario/labels.ts'
 import { heroFlags, heroScenario } from './heroSample.ts'
-
-type Star = { icon: Icon | 'hook'; x: number; y: number }
-
-/** Three small groups of PhishAI's world, each joined like a constellation and drifting on its own. */
-const CLUSTERS: readonly (readonly Star[])[] = [
-  [
-    { icon: EnvelopeSimpleIcon, x: 24, y: 40 },
-    { icon: LinkIcon, x: 132, y: 12 },
-    { icon: ShieldCheckIcon, x: 236, y: 72 },
-  ],
-  [
-    { icon: PhoneIcon, x: 20, y: 64 },
-    { icon: AtIcon, x: 128, y: 120 },
-    { icon: LockSimpleIcon, x: 232, y: 36 },
-  ],
-  [
-    { icon: BrowserIcon, x: 20, y: 96 },
-    { icon: FishSimpleIcon, x: 124, y: 32 },
-    { icon: 'hook', x: 236, y: 104 },
-  ],
-]
-
-const STAR = 28
-
-/** A fish hook, drawn in the icons' line style (Phosphor has none). */
-function Hook({ x, y }: { x: number; y: number }) {
-  return (
-    <path
-      d={`M${String(x + 16)} ${String(y + 2)} V${String(y + 18)} a7 7 0 0 1 -14 0 v-4 l-3 4`}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  )
-}
-
-/** Faint icons drifting slowly on the light, joined by thin lines. Decoration only. */
-function Constellation() {
-  return (
-    <div aria-hidden className="constellation">
-      {CLUSTERS.map((stars, cluster) => (
-        <svg key={cluster} className="constellation-cluster" data-cluster={cluster} viewBox="0 0 288 160" fill="none">
-          {stars.slice(1).map((star, index) => {
-            const from = stars[index] ?? star
-            return (
-              <line
-                key={index}
-                x1={from.x + STAR / 2}
-                y1={from.y + STAR / 2}
-                x2={star.x + STAR / 2}
-                y2={star.y + STAR / 2}
-                stroke="currentColor"
-                strokeWidth="1"
-                opacity="0.6"
-              />
-            )
-          })}
-          {stars.map((star, index) => {
-            if (star.icon === 'hook') return <Hook key={index} x={star.x} y={star.y} />
-            const StarIcon = star.icon
-            return <StarIcon key={index} x={star.x} y={star.y} width={STAR} height={STAR} weight="duotone" />
-          })}
-        </svg>
-      ))}
-    </div>
-  )
-}
 
 /** Step one: the scenario, a message in its own inbox styling. */
 function ScenarioMini() {
@@ -125,10 +44,9 @@ function FlagMini() {
   const flag = heroFlags[0]
   if (!flag) return null
   return (
-    <div className="flex flex-col gap-2 rounded-xl bg-surface-2 p-3">
+    <div className="flex flex-col gap-2 px-1 py-2">
       <span className="truncate caption-4">
         <mark className="evidence">{flag.evidence}</mark>
-        <sup className="ms-1 text-accent-ink">1</sup>
       </span>
       <span className="flex items-center gap-2 caption-1">
         <span className="grid size-6 place-items-center rounded-full bg-accent caption-3 text-on-accent">1</span>
@@ -143,8 +61,10 @@ const VISUALS: readonly ReactNode[] = [<ScenarioMini key="scenario" />, <Verdict
 /**
  * How it works, as a real progression: numbered steps joined by a line of
  * light that fills as they scroll past, each with a small piece of the
- * product. A conic sweep of the brand's light colours lights the band from
- * one corner, with faint icons drifting on it. Running text here is in the
+ * product. A soft conic wash of the brand's light colours lights the band
+ * from one corner and nothing else competes with the steps. Side by side, the
+ * steps share their rows (a subgrid), so the previews are one height and the
+ * headings and paragraphs each start on one line. Running text here is in the
  * full ink colour, as it sits on light (design rules B4).
  */
 export function StepsSection() {
@@ -154,29 +74,26 @@ export function StepsSection() {
     <section ref={section} id="how-it-works" aria-labelledby="how-heading" className="steps-stage" data-motion={motion}>
       <div aria-hidden className="steps-light" />
       <div aria-hidden className="steps-grain" />
-      <Constellation />
       <div className="mx-auto w-full max-w-6xl px-4 py-24 sm:px-6">
         <Reveal>
           <h2 id="how-heading" className="heading-4 sm:heading-3">
             {steps.heading}
           </h2>
         </Reveal>
-        <ol className="steps-track mt-12 grid gap-12 md:grid-cols-3 md:gap-8">
+        <ol className="steps-track mt-12">
           <li aria-hidden className="steps-line">
             <span className="steps-line-fill" />
           </li>
           {steps.items.map((step, index) => (
-            <Reveal as="li" key={step.title} delay={index * 90} className="relative flex min-w-0 gap-6 md:flex-col">
+            <Reveal as="li" key={step.title} delay={index * 90} className="step">
               <span aria-hidden className="step-number heading-6">
                 {index + 1}
               </span>
-              <div className="flex min-w-0 flex-1 flex-col gap-4">
-                <div aria-hidden className="max-w-sm">
-                  {VISUALS[index]}
-                </div>
-                <h3 className="heading-6">{step.title}</h3>
-                <p className="body-3 text-ink">{step.body}</p>
+              <div aria-hidden className="step-preview">
+                {VISUALS[index]}
               </div>
+              <h3 className="step-title heading-6">{step.title}</h3>
+              <p className="step-body body-3 text-ink">{step.body}</p>
             </Reveal>
           ))}
         </ol>
