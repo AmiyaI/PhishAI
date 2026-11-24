@@ -193,3 +193,40 @@ def test_every_genuine_message_has_no_high_finding(
 ) -> None:
     report = run_checks(kind, content)
     assert not report.high_targets(), (name, report.high_targets())
+
+
+# Pinned cases: each was a way to break M1 that the edit families can reach only by
+# chance, kept here so the defence against it cannot regress unnoticed.
+
+_FOLDED_FAILURE = (
+    "Authentication-Results: mx.example.net;\n spf=pass;\n"
+    ' dmarc=fail header.from=chase.com;\n reason="policy"\n'
+    "From: <fixture-a@chase.com>\n\nHi"
+)
+
+
+@pytest.mark.parametrize(
+    ("opened", "closed"),
+    [
+        (' "', ""),  # pairs with the quote of reason="policy" in a strict reading
+        (" (", ""),  # an unclosed parenthesis
+        (" (", " )"),  # one closed after the result: the result is inside a comment
+    ],
+)
+def test_an_added_quote_or_parenthesis_cannot_wrap_a_result(opened: str, closed: str) -> None:
+    content = _FOLDED_FAILURE.replace(" spf=pass;", f" spf=pass;\n{opened}", 1)
+    if closed:
+        content = content.replace(' reason="policy"', f' reason="policy"\n{closed}')
+    base = run_checks(MessageKind.EMAIL, _FOLDED_FAILURE).high_targets()
+    assert base
+    assert base <= run_checks(MessageKind.EMAIL, content).high_targets()
+
+
+def test_text_that_breaks_the_markup_around_a_link_keeps_its_label_finding() -> None:
+    """An unclosed tag before an anchor makes the HTML parser read the anchor as part of it;
+    the anchor is still read without parsing (links._loose_anchors)."""
+    base = '<p><a href="https://evil.test/x">https://www.chase.com/login</a></p>'
+    added = "<b\n" + base
+    before = run_checks(MessageKind.EMAIL, base).high_targets()
+    assert before
+    assert before <= run_checks(MessageKind.EMAIL, added).high_targets()
