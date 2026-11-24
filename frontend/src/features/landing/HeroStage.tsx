@@ -15,7 +15,7 @@ import { useAmbientMotion } from './useAmbientMotion.ts'
 type Box = { variant: 'full' | 'left' | 'right'; pulses: readonly { conduit: ConduitId; slot: 0 | 1 }[] }
 
 const BOXES: readonly Box[] = [
-  // From sm: one copy, centred. The pulses alternate between opposite corners.
+  // From lg: one copy, centred. The pulses alternate between opposite corners.
   {
     variant: 'full',
     pulses: [
@@ -23,7 +23,7 @@ const BOXES: readonly Box[] = [
       { conduit: 'lower-right', slot: 1 },
     ],
   },
-  // Phones: two copies, each showing one upper corner.
+  // Below lg: two copies, each showing one upper corner.
   { variant: 'left', pulses: [{ conduit: 'upper-left', slot: 0 }] },
   { variant: 'right', pulses: [{ conduit: 'upper-right', slot: 1 }] },
 ]

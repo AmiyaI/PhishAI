@@ -808,17 +808,22 @@
   }
 
   /*
-   * The conduits: one render, wider than the screen. Phones show two copies,
-   * each with one upper corner, faded out above the headline; from sm one
-   * centred copy, faded out around the copy column so no tube passes behind
-   * the text.
+   * The conduits: one render, wider than the screen. Below lg, two copies show
+   * one upper corner each, around the fish, and fade out before the headline
+   * (whose top follows the fish's 4:3 box, 96px down). From lg one centred
+   * copy frames the whole first screen, faded out around the copy column so no
+   * tube passes behind the text.
    */
   .hero-conduits {
     position: absolute;
     inset: 0;
     z-index: 0;
     pointer-events: none;
-    mask-image: linear-gradient(to bottom, black calc(var(--spacing) * 40), transparent calc(var(--spacing) * 72));
+    mask-image: linear-gradient(
+      to bottom,
+      black calc(var(--spacing) * 24 + var(--fish-w) * 0.3),
+      transparent calc(var(--spacing) * 26 + var(--fish-w) * 0.75)
+    );
   }
   .hero-conduit-box {
     position: absolute;
@@ -830,7 +835,7 @@
   .hero-conduit-box[data-variant='full'] {
     display: none;
     left: 50%;
-    width: 150%;
+    width: max(100%, 1280px);
     translate: -50% 0;
   }
   .hero-conduit-box[data-variant='left'] {
@@ -842,6 +847,12 @@
     width: 200%;
   }
   @media (min-width: 640px) {
+    .hero-conduit-box[data-variant='left'],
+    .hero-conduit-box[data-variant='right'] {
+      width: 140%;
+    }
+  }
+  @media (min-width: 1024px) {
     /*
      * Clear around the copy: an ellipse centred on the headline, subhead and
      * action, which start under the fish (96px down, then the fish's 4:3 box).
@@ -859,11 +870,6 @@
     .hero-conduit-box[data-variant='left'],
     .hero-conduit-box[data-variant='right'] {
       display: none;
-    }
-  }
-  @media (min-width: 1024px) {
-    .hero-conduit-box[data-variant='full'] {
-      width: max(100%, 1280px);
     }
   }
 

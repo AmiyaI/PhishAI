@@ -106,14 +106,15 @@ export const heroFishArt: Art = {
 /**
  * The glowing conduits behind the hero, with transparency so the same file
  * lights the black stage and sits as saturated tubes on the white one. The
- * layer is wider than the screen (index.css, .hero-conduit-box): twice the
- * stage on phones, where two copies show one corner each, half again as wide
- * from sm, and at least 1280px from lg. Soft enough that the 1672px render
+ * layer is wider than the screen (index.css, .hero-conduit-box): below lg two
+ * copies show one upper corner each, twice the stage wide on phones and 1.4
+ * times from sm, and from lg one centred copy at least 1280px wide. Soft
+ * enough that the 1672px render
  * stays crisp at those sizes.
  */
 export const heroConduitsArt: Art = {
   id: 'hero-conduits',
-  sizes: '(min-width: 1280px) 100vw, (min-width: 1024px) 1280px, (min-width: 640px) 150vw, 200vw',
+  sizes: '(min-width: 1280px) 100vw, (min-width: 1024px) 1280px, (min-width: 640px) 140vw, 200vw',
   renditions: [
     { width: 836, height: 470, avif: conduits836Avif, webp: conduits836Webp, fallback: conduits836Png },
     { width: 1672, height: 941, avif: conduits1672Avif, webp: conduits1672Webp },
