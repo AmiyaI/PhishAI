@@ -8,7 +8,9 @@ relative to `backend/`.
 
 - `src/phishai/domain/` is pure: no `boto3`, `botocore` or
   `aws_lambda_powertools`, and no imports from `adapters`, `api`, `service` or
-  `wiring`. `tests/unit/test_architecture.py` enforces this.
+  `wiring`. `tests/unit/test_architecture.py` enforces this. Pass the clock,
+  time zone and random generator in as arguments, as
+  `src/phishai/domain/progression/` does (rules in `docs/progression.md`).
 - `src/phishai/adapters/` is the only code that talks to AWS. It translates
   AWS errors into domain errors (`src/phishai/adapters/upstream.py`).
 - `src/phishai/api/` holds routes, request validation, the auth claim and
@@ -28,6 +30,8 @@ Put each test where its layer is tested. No test reaches AWS.
   status.
 - `tests/contract/`: responses checked against `../api/openapi.yaml`, and the
   settings, keys and IAM actions against `../infra/function-contract.json`.
+- Property tests draw their cases from a seeded `random.Random`, so a failure
+  reproduces.
 - Coverage below 90 percent fails the run (`pyproject.toml`). Warnings are
   errors.
 

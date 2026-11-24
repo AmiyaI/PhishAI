@@ -11,12 +11,13 @@ The same rules apply to people and to coding agents. Agents also follow
 
 ## Branches
 
-- `dev` is the integration branch. `main` is production: a push to `main`
-  deploys.
+- `dev` is the integration branch and deploys the dev preview environment.
+  `main` is production. A merge into either deploys it.
 - Branch from `dev` with a short prefixed name, for example
   `feat/progression-core`, `fix/analyzer-calibration` or `docs/agent-guides`.
 - Every change reaches `dev` through a pull request, and `dev` reaches `main`
-  through a pull request. Nobody pushes to either directly.
+  through a pull request. Branch protection on both requires a pull request
+  and the `ci-ok` check, and nobody pushes to either directly.
 - Pull requests are squash merged, so the title becomes the commit on `dev`.
 
 ## Commits and pull requests

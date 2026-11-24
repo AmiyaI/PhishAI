@@ -18,10 +18,12 @@ People start at `README.md`. The reasons behind the design are in
 - `frontend/`: the React 19 site. Rules in `frontend/AGENTS.md`.
 - `infra/`: Terraform for the stack and the one-time bootstrap. Rules in
   `infra/AGENTS.md`.
-- `docs/`: architecture, roadmap and the design rules the site follows.
+- `docs/`: architecture, roadmap, the progression rules and the design rules
+  the site follows.
 - `.github/workflows/ci.yml`: CI. Its `ci-ok` job is the one check a merge
   needs.
-- `.github/workflows/deploy.yml`: the production deploy, from `main` only.
+- `.github/workflows/deploy.yml`: deploys the environment of the pushed
+  branch, `dev` to dev and `main` to prod.
 - `.github/scripts/`: pytest guards for the workflows, the site release guard,
   the secret scan, and the links, paths and commands in these guides.
 - `amplify.yml`, `customHttp.yml`: the site build and its response headers,
@@ -92,8 +94,9 @@ uvx --exclude-newer 2026-11-23T14:00:00Z --with pyyaml==6.0.4 pytest@9.2.0 -p no
 uvx --exclude-newer 2026-11-23T14:00:00Z zizmor@1.32.0 --format=github .
 ```
 
-CI also scans the full git history for secrets with gitleaks on every pull
-request (allowlist and reasons in `.gitleaks.toml`).
+CI also scans the full history of the commit under test for secrets with
+gitleaks on every pull request and push (allowlist and reasons in
+`.gitleaks.toml`).
 
 ## How to work here
 
@@ -143,8 +146,9 @@ request (allowlist and reasons in `.gitleaks.toml`).
 - Never commit secrets, AWS account ids, app ids, personal email addresses,
   machine specific paths or real people's data. CI's secret scan reads the
   whole history, and a pushed secret stays public.
-- Never push to `main` or `dev` directly, and never force push a shared
-  branch.
+- Never push to `main` or `dev` directly, never force push a shared branch,
+  and never merge a pull request: a merge into `dev` deploys the dev
+  environment and one into `main` deploys production. The owner merges.
 - Keep personal notes, local paths and account details out of committed
   files. Put them in your tool's user level instructions, or for Claude Code
   in `CLAUDE.local.md`, which git ignores.

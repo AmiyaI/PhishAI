@@ -20,9 +20,11 @@ the message.
   inside the app: links are shown as text that cannot be clicked, forms take
   no input, and phone numbers are in the fictional 555-0100 to 555-0199 range.
 
-The production site is [phishai.co](https://phishai.co/), served from `main`.
-This README describes the `dev` branch, which is ahead of `main` and is not
-deployed yet.
+The production site is [phishai.co](https://phishai.co/), served from `main`,
+which still runs the previous version of PhishAI. This README describes the
+`dev` branch: it deploys to a password protected preview environment and
+reaches phishai.co at the production cutover described in
+[infra/README.md](infra/README.md#first-deploy-of-prod-the-cutover-later).
 
 ## Features
 
@@ -115,13 +117,16 @@ every other job passed or was skipped, and it is the one check a merge needs. Th
 
 ## Deploys
 
-Nothing is deployed from a laptop. A push to `main` runs
+Nothing is deployed from a laptop. Two environments, `dev` and `prod`, come
+from the same Terraform, each with its own resources, accounts, quotas and
+deploy roles. A merge into `dev` deploys the dev preview and a merge into
+`main` deploys production, through
 [the deploy workflow](.github/workflows/deploy.yml): it builds the Lambda
-package, plans with a read-only role, plans again and applies in the
-`production` environment only if the change list matches the reviewed plan,
-and then builds the site from that same commit. GitHub Actions reaches AWS
-through OIDC, with no stored keys. The one-time setup and the runbooks are in
-[infra/README.md](infra/README.md).
+package, plans with a read-only role, plans again and applies only if the
+change list matches the reviewed plan (production also waits for approval),
+and then builds that environment's site from the same commit. GitHub Actions
+reaches AWS through OIDC, with no stored keys. The environments, the one-time
+setup and the runbooks are in [infra/README.md](infra/README.md).
 
 ## Project structure
 
@@ -130,7 +135,7 @@ through OIDC, with no stored keys. The one-time setup and the runbooks are in
 | [`api/openapi.yaml`](api/openapi.yaml) | The API contract. It changes before the code. |
 | [`backend/`](backend) | The Python API on AWS Lambda |
 | [`frontend/`](frontend) | The website and web app |
-| [`infra/`](infra) | Terraform for AWS and the deploy roles |
+| [`infra/`](infra) | Terraform for both environments and the deploy roles |
 | [`docs/`](docs) | Architecture, roadmap and design rules |
 | [`.github/`](.github) | CI, the deploy workflow and their guard tests |
 | `amplify.yml`, `customHttp.yml` | Site build and response headers |
@@ -139,7 +144,10 @@ through OIDC, with no stored keys. The one-time setup and the runbooks are in
 ## Roadmap
 
 What comes next, and the AWS facts each step rests on, is in
-[docs/roadmap.md](docs/roadmap.md).
+[docs/roadmap.md](docs/roadmap.md). Progression is on `dev` already as a
+tested rules engine that the API and the site do not use yet: XP, levels, a
+daily streak, achievements and certificate assessments
+([docs/progression.md](docs/progression.md)).
 
 ## Contributing
 
