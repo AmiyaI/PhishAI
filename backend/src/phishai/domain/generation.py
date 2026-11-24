@@ -17,6 +17,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from functools import cache
 from random import Random
 from typing import Any
 
@@ -304,6 +305,7 @@ def _draw_organization(
     return rng.choices(ORGANIZATIONS, weights=weights)[0]
 
 
+@cache
 def _sector_teaches(
     sector: Sector, scenario_type: ScenarioType, targets: tuple[IndicatorCategory, ...]
 ) -> bool:

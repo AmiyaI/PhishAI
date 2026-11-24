@@ -41,6 +41,7 @@ from phishai.domain.pretext_model import (
     Family,
     Pretext,
 )
+from phishai.domain.pretext_sources import SOURCES
 from phishai.domain.pretexts import PRETEXTS, choose_pretext, pretext_weights, pretexts_for
 from phishai.domain.profile import LearnerProfile
 from tests.plans import TODAY, generated, plan, pretext
@@ -71,7 +72,75 @@ def test_the_library_is_large_and_about_a_third_genuine() -> None:
 def test_every_entry_traces_to_a_named_source() -> None:
     for p in PRETEXTS:
         assert len(p.basis) >= 10, p.id
-        assert not re.search(r"\bS\d+\b|unverified|no source", p.basis, re.IGNORECASE), p.id
+        assert not re.search(
+            r"\bS\d+\b|unverified|no source|derived from|section \d", p.basis, re.I
+        ), p.id
+        # Its sources are keys of the controlled list, which holds only opened sources.
+        assert p.sources, p.id
+        assert len(set(p.sources)) == len(p.sources), p.id
+        assert set(p.sources) <= set(SOURCES), p.id
+    used = {key for p in PRETEXTS for key in p.sources}
+    assert used == set(SOURCES)  # no source listed that nothing rests on
+    for key, url in SOURCES.items():
+        assert re.fullmatch(r"[EVP][1-9]\d*", key), key
+        assert url.startswith("https://"), key
+
+
+def test_bases_name_what_their_sources_say() -> None:
+    # A text message page is no basis for a call, and no basis cites a year its source
+    # does not carry or a source the research marked unverified.
+    for p in PRETEXTS:
+        if p.channel is Channel.VOICE:
+            assert "V34" not in p.sources, p.id  # Verizon's page is about texts
+        assert "Consumer Sentinel" not in p.basis, p.id
+        assert not re.search(r"KnowBe4 legitimate-service[^;]*20\d\d", p.basis), p.id
+
+
+# Every field of an entry is read into the prompt, so none may name a brand, give a domain
+# or number, or ask for something the plan forbids.
+_FIELDS = ("story", "sender_role", "genuine_markers")
+_BRANDS = sorted(
+    {n for org in ORGANIZATIONS for n in org.names if n[0].isupper()} | {"Microsoft", "Google"},
+    key=len,
+    reverse=True,
+)
+_CONTRADICTIONS = re.compile(
+    r"webmail|gmail|outlook\.com|yahoo|personal (e-?mail|address)|free (mail|e-?mail)"
+    r"|https?://|\.(com|net|org)\b|\d{3}-\d{4}",
+    re.IGNORECASE,
+)
+
+
+def _text(p: Pretext, field: str) -> str:
+    value = getattr(p, field)
+    return " ; ".join(value) if isinstance(value, tuple) else value
+
+
+def test_no_field_names_a_brand_or_contradicts_the_plan() -> None:
+    for p in PRETEXTS:
+        for field in _FIELDS:
+            text = _text(p, field)
+            named = [n for n in _BRANDS if re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", text)]
+            assert not named, (p.id, field, named)
+            found = _CONTRADICTIONS.search(text)
+            assert not found, (p.id, field, found.group(0) if found else None)
+            if p.verdict is Verdict.LEGITIMATE and p.ask is not Ask.CONFIRM_BY_KEYPRESS:
+                assert not re.search(r"press (1|2|one|a key)", text, re.I), (p.id, field)
+
+
+def test_genuine_entries_ask_for_no_keypress_except_the_researched_bank_alert() -> None:
+    # Pressing a key on an unexpected robocall can bring more calls (FTC); only the bank's
+    # automated fraud alert has a researched genuine form.
+    keypress = {p.id for p in SUPPORTED if p.ask is Ask.CONFIRM_BY_KEYPRESS}
+    assert keypress
+    assert all(p.family is Family.BANK_FRAUD_ALERT for p in PRETEXTS if p.id in keypress)
+
+
+def test_a_page_that_asks_for_a_code_is_genuine_only_on_the_companys_domain() -> None:
+    for p in PRETEXTS:
+        if p.verdict is Verdict.LEGITIMATE and p.family is Family.ONE_TIME_CODE and p.has_link:
+            markers = " ".join(p.genuine_markers)
+            assert re.search(r"own domain|company's domain|own site", markers), p.id
 
 
 def test_many_real_attacks_have_no_link() -> None:
@@ -165,6 +234,8 @@ _ASK = pretext(_PHISH).red_flags
         (_PHISH, {"difficulty": (0, 2)}, "difficulty"),
         (_PHISH, {"sectors": frozenset()}, "sector"),
         (_PHISH, {"basis": ""}, "basis"),
+        (_PHISH, {"sources": ()}, "source"),
+        (_PHISH, {"sources": ("E999",)}, "source"),
         (_LEGIT, {"red_flags": frozenset({_I.CREDENTIAL_REQUEST})}, "no red flags"),
         (_LEGIT, {"ask": Ask.SIGN_IN}, "is a phishing ask"),
         (_LEGIT, {"genuine_markers": ()}, "what makes it genuine"),

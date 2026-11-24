@@ -9,7 +9,8 @@ drawn words (and for some techniques the company's brand token) by templates tha
 add a hyphen and a word:
 
 - combo: paypal-secure-login.com
-- subdomain: paypal.com.secure-login.net, a host under a domain the attacker registered
+- subdomain: paypal.com.account-notice-verify42.net, a host under a domain the attacker
+  registered
 - homoglyph: a combo domain with one Latin letter swapped for a Cyrillic one that looks the
   same, so the browser shows an xn-- name
 - path: account-notice-verify42.net, with the brand only in the path

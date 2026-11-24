@@ -261,25 +261,46 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   listed, because an address there is anyone's.
 - **Researched pretexts** (`pretext_library.py`, rules in
   `pretext_model.py`). About 175 entries, each a pattern from the project's
-  research on email phishing, phone and text scams and phishing pages, naming
-  its public source (FTC, FBI IC3, APWG, vendor threat reports, the banks' own
-  guidance). An entry fixes the premise, the ask (what the message wants the
-  learner to do: sign in, share a code, pay, move money, install something,
-  call a number, open a file), the sender, the sectors it fits, a difficulty
-  range and whether it has a link; a genuine entry says what makes a genuine
-  message of its kind genuine. Many real attacks carry no link (callback
-  invoices, payment detail changes, every phone scam), and so do many entries.
-  The plan picks a family first and an entry within it, nearest the learner's
-  difficulty and preferring the indicators they miss, so a stream of scenarios
-  covers many kinds of story. Text message entries are library data only until
+  research on email phishing, phone and text scams and phishing pages. Each
+  names its public source in words (`basis`) and by key (`sources`) in
+  `pretext_sources.py`, the controlled list of the sources the research
+  opened and read (FTC, FBI IC3, APWG, vendor threat reports, the banks' own
+  guidance); what the research marked unverified is not on it, and a call
+  never rests on a page about text messages. An entry fixes the premise, the
+  ask (what the message wants the learner to do: sign in, share a code, pay,
+  move money, install something, call a number, open a file), the sender,
+  the sectors it fits, a difficulty range and whether it has a link; a
+  genuine entry says what makes a genuine message of its kind genuine. Many
+  real attacks carry no link (callback invoices, payment detail changes,
+  every phone scam), and so do many entries. Genuine automated calls ask for
+  nothing, not even a keypress (the FTC warns that pressing a key on a
+  robocall brings more calls), except the bank's fraud alert, which has a
+  researched genuine form. Text message entries are library data only until
   that channel exists.
+- **Choosing a pretext** (`pretexts.py`, `pretext_weights`). The entries that
+  fit the company's sector, the channel and the answer form a window around
+  the learner's difficulty, widened step by step until it holds four kinds of
+  story (families) and the phishing and genuine windows share two. A family
+  both answers use weighs three times as much, the family is drawn first and
+  an entry within it second, and each step of difficulty outside an entry's
+  range halves its weight. For phishing, a premise that can show one of the
+  learner's targets weighs six times as much (the nearest such premise joins
+  the window if none is in it), a company whose sector can teach a target is
+  drawn three times as often, and a lookalike target makes the brand
+  templates three times as likely. Every channel's targets are only the
+  categories its premises and attacker domains can show. The tests measure
+  the result over every sector, channel and difficulty: at least three
+  families per cell, two shared between the answers, and the kind of story
+  alone predicting the answer little better than always guessing phishing
+  (on average 76 percent right, against 70; at most 87 in any cell).
 - **Difficulty is the premise.** How plausible and well targeted the story is,
   never planted typos (NIST Phish Scale premise alignment; lure difficulty
   moves failure rates far more than training, Ho et al. 2025). Every scenario
   is written fluently, because AI-written phishing is. A genuine scenario's
   difficulty is how alarming it looks.
 - **The ask is the lesson, and some trusted things prove nothing.** A phishing
-  scenario must flag its ask with a request category. Caller ID, a padlock or
+  scenario must flag its ask with that ask's own request category (a call
+  back number listed as a credential request is rejected). Caller ID, a padlock or
   https, a real logo and a polished look are never taught as a sign or as
   reassurance; the prompt names them per channel as proving nothing.
   Validation also refuses red flags the content cannot show (a link flag

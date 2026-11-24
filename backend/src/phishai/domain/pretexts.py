@@ -11,6 +11,7 @@ as given. The attacker's domain is built in phishai.domain.lookalikes.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import cache
 from random import Random
 
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
@@ -96,12 +97,13 @@ TARGET_WEIGHT = 6.0
 DISTANCE_DECAY = 0.5  # each step of difficulty outside an entry's range halves its weight
 
 
-def _fitting(sector: Sector, channel: ScenarioType, verdict: Verdict) -> list[Pretext]:
-    fitting = [
+@cache
+def _fitting(sector: Sector, channel: ScenarioType, verdict: Verdict) -> tuple[Pretext, ...]:
+    fitting = tuple(
         p
         for p in PRETEXTS
         if p.scenario_type is channel and p.verdict is verdict and sector in p.sectors
-    ]
+    )
     if not fitting:
         raise ValueError(f"no {verdict} {channel} pretext fits the {sector} sector")
     return fitting
@@ -117,6 +119,7 @@ def _reach(fitting: Sequence[Pretext], difficulty: int) -> int:
     return MAX_DIFFICULTY
 
 
+@cache
 def pretexts_for(
     sector: Sector, channel: ScenarioType, verdict: Verdict, difficulty: int
 ) -> tuple[Pretext, ...]:

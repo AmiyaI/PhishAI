@@ -25,6 +25,7 @@ from phishai.domain.models import (
     Verdict,
 )
 from phishai.domain.organizations import Sector
+from phishai.domain.pretext_sources import SOURCES
 
 _I = IndicatorCategory
 
@@ -163,7 +164,8 @@ class Pretext:
     red_flags: frozenset[IndicatorCategory]  # from the premise; phishing only
     has_link: bool  # a link or website the learner is pushed to (always for web)
     genuine_markers: tuple[str, ...]  # what makes a genuine message of this kind genuine
-    basis: str  # the public source of the researched pattern
+    basis: str  # the public source of the researched pattern, in words
+    sources: tuple[str, ...]  # its keys in phishai.domain.pretext_sources.SOURCES
 
     def __post_init__(self) -> None:
         problems = _problems(self)
@@ -186,6 +188,8 @@ def _problems(p: Pretext) -> list[str]:  # noqa: PLR0912 (one flat list of entry
         problems.append(f"the id starts with {p.channel.value}-")
     if not (p.story and p.sender_role and p.basis):
         problems.append("story, sender role and basis are required")
+    if not p.sources or any(key not in SOURCES for key in p.sources):
+        problems.append("it names at least one source, each a key of SOURCES")
     if not p.sectors or not p.sectors <= _ALL_SECTORS:
         problems.append("it fits at least one sector")
     low, high = p.difficulty
