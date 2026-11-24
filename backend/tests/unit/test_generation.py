@@ -33,7 +33,7 @@ from phishai.domain.models import (
 )
 from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID
 from phishai.domain.pretext_model import DOMAIN_CATEGORIES
-from phishai.domain.pretexts import PRETEXTS, pretexts_for
+from phishai.domain.pretexts import PRETEXTS, pretext_weights
 from phishai.domain.profile import IndicatorStats, LearnerProfile, TypeProgress
 from tests.plans import (
     ASK_FLAG,
@@ -168,15 +168,22 @@ def test_plan_pretext_fits_the_company_channel_and_answer() -> None:
 
 
 def test_phishing_pretexts_prefer_the_learners_weak_indicators() -> None:
-    targets = (IndicatorCategory.UNEXPECTED_ATTACHMENT,)
-    chosen = {
-        make_plan(ScenarioType.EMAIL, 3, Verdict.PHISHING, targets, Random(s), today=TODAY)
-        for s in range(80)
-    }
-    for p in chosen:
-        fitting = pretexts_for(p.organization.sector, ScenarioType.EMAIL, Verdict.PHISHING, 3)
-        if any(IndicatorCategory.UNEXPECTED_ATTACHMENT in x.red_flags for x in fitting):
-            assert IndicatorCategory.UNEXPECTED_ATTACHMENT in p.pretext.red_flags
+    target = IndicatorCategory.UNEXPECTED_ATTACHMENT
+    sectors = sorted({o.sector for o in ORGANIZATIONS})
+    raised = 0
+    for sector in sectors:
+        for difficulty in range(1, 6):
+            args = (sector, ScenarioType.EMAIL, Verdict.PHISHING, difficulty)
+            plain = pretext_weights(*args)
+            aimed = pretext_weights(*args, (target,))
+            before = sum(w for p, w in plain.items() if target in p.red_flags)
+            after = sum(w for p, w in aimed.items() if target in p.red_flags)
+            if 0 < before < 1:
+                assert after > before, (sector, difficulty)
+                raised += 1
+            # A soft preference: every family stays possible.
+            assert {p.family for p in aimed} >= {p.family for p in plain}
+    assert raised >= 5
 
 
 # Prompts and schema

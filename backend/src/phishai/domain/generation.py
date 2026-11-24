@@ -55,13 +55,14 @@ from phishai.domain.models import (
     WebContent,
     evidence_in_content,
 )
-from phishai.domain.organizations import ORGANIZATIONS, Organization
+from phishai.domain.organizations import ORGANIZATIONS, Organization, Sector
 from phishai.domain.pretext_model import ASK_CATEGORY, ASK_TEXT
 from phishai.domain.pretexts import (
     FICTIONAL_LINES,
     PRETEXTS,
     Identities,
     Pretext,
+    carries,
     choose_pretext,
     draw_identities,
 )
@@ -283,6 +284,39 @@ def target_indicators(
     return tuple(sorted(candidates, key=rank)[:TARGET_COUNT])
 
 
+# For a phishing plan with targets, a company whose sector has a premise that can show one
+# weighs this much more, so a weakness only some sectors' stories teach still comes up.
+TARGET_SECTOR_WEIGHT = 3
+
+
+def _draw_organization(
+    scenario_type: ScenarioType,
+    verdict: Verdict,
+    targets: tuple[IndicatorCategory, ...],
+    rng: Random,
+) -> Organization:
+    if verdict is Verdict.LEGITIMATE or not targets:
+        return rng.choice(ORGANIZATIONS)
+    weights = [
+        TARGET_SECTOR_WEIGHT if _sector_teaches(o.sector, scenario_type, targets) else 1
+        for o in ORGANIZATIONS
+    ]
+    return rng.choices(ORGANIZATIONS, weights=weights)[0]
+
+
+def _sector_teaches(
+    sector: Sector, scenario_type: ScenarioType, targets: tuple[IndicatorCategory, ...]
+) -> bool:
+    return any(
+        carries(p, t)
+        for p in PRETEXTS
+        if p.scenario_type is scenario_type
+        and p.verdict is Verdict.PHISHING
+        and sector in p.sectors
+        for t in targets
+    )
+
+
 def make_plan(
     scenario_type: ScenarioType,
     difficulty: int,
@@ -293,7 +327,7 @@ def make_plan(
     today: date,
 ) -> GenerationPlan:
     """Pick the company, story, attacker hosts and identities with the given RNG."""
-    organization = rng.choice(ORGANIZATIONS)
+    organization = _draw_organization(scenario_type, verdict, targets, rng)
     pretext = choose_pretext(
         organization.sector, scenario_type, verdict, difficulty, targets=targets, rng=rng
     )

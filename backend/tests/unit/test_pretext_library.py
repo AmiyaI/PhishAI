@@ -13,6 +13,8 @@ from phishai.domain.generation import (
     GENERATION_SYSTEM_PROMPT,
     GENUINE_DIFFICULTY_GUIDE,
     NON_TELLS,
+    PHISHING_SHARE,
+    TYPE_INDICATORS,
     GeneratedScenario,
     GenerationPlan,
     GenerationRejectedError,
@@ -20,6 +22,7 @@ from phishai.domain.generation import (
     build_scenario,
     make_plan,
     planned_red_flags,
+    target_indicators,
 )
 from phishai.domain.lookalikes import Technique
 from phishai.domain.models import (
@@ -29,14 +32,17 @@ from phishai.domain.models import (
     ScenarioType,
     Verdict,
 )
-from phishai.domain.organizations import ORGANIZATIONS
+from phishai.domain.organizations import ORGANIZATIONS, Sector
 from phishai.domain.pretext_model import (
     ASK_CATEGORY,
     DOMAIN_CATEGORIES,
     Ask,
     Channel,
+    Family,
+    Pretext,
 )
-from phishai.domain.pretexts import PRETEXTS, choose_pretext, pretexts_for
+from phishai.domain.pretexts import PRETEXTS, choose_pretext, pretext_weights, pretexts_for
+from phishai.domain.profile import LearnerProfile
 from tests.plans import TODAY, generated, plan, pretext
 
 _I = IndicatorCategory
@@ -176,19 +182,44 @@ def test_a_malformed_entry_is_refused_when_it_is_built(
 
 
 def _plans(count: int, seed: int = 0) -> list[tuple[int, GenerationPlan]]:
+    """Plans across channels, answers and difficulties, each with zero, one or two targets
+    drawn from what its channel trains."""
     rng = Random(seed)
     plans = []
     for n in range(count):
         channel = list(ScenarioType)[n % 3]
         verdict = list(Verdict)[(n // 3) % 2]
         difficulty = 1 + (n // 6) % 5
+        targets = tuple(rng.sample(TYPE_INDICATORS[channel], n % 3))
         plans.append(
             (
                 difficulty,
-                make_plan(channel, difficulty, verdict, (), Random(rng.random()), today=TODAY),
+                make_plan(channel, difficulty, verdict, targets, Random(rng.random()), today=TODAY),
             )
         )
     return plans
+
+
+@pytest.mark.parametrize("channel", list(ScenarioType))
+def test_every_target_a_channel_trains_is_planned_more_often_when_targeted(
+    channel: ScenarioType,
+) -> None:
+    # A target no premise or attacker domain of the channel can show would never be taught;
+    # targeting is a preference, so it raises the rate without shutting other stories out.
+    def rate(target: IndicatorCategory, targets: tuple[IndicatorCategory, ...]) -> float:
+        plans = [
+            make_plan(channel, d, Verdict.PHISHING, targets, Random(s), today=TODAY)
+            for d in range(1, 6)
+            for s in range(60)
+        ]
+        return sum(target in planned_red_flags(p) for p in plans) / len(plans)
+
+    for target in TYPE_INDICATORS[channel]:
+        targeted, untargeted = rate(target, (target,)), rate(target, ())
+        assert targeted >= 0.1, (channel, target, targeted)
+        # A rare sign comes up at least half as often again; a common one stays common.
+        floor = 1.5 * untargeted if untargeted < 0.5 else untargeted - 0.03
+        assert targeted >= floor, (channel, target, targeted, untargeted)
 
 
 def test_every_plan_names_a_valid_pretext_for_its_channel_and_company() -> None:
@@ -198,31 +229,90 @@ def test_every_plan_names_a_valid_pretext_for_its_channel_and_company() -> None:
         assert chosen.scenario_type is p.scenario_type
         assert chosen.verdict is p.verdict
         assert p.organization.sector in chosen.sectors
-        # Nearest the learner's difficulty among those that fit.
-        fitting = [
-            x
-            for x in SUPPORTED
-            if x.scenario_type is chosen.scenario_type
-            and x.verdict is chosen.verdict
-            and p.organization.sector in x.sectors
-        ]
-        assert chosen.distance(difficulty) == min(x.distance(difficulty) for x in fitting)
+        # From the window near the learner's difficulty.
+        offered = pretext_weights(
+            p.organization.sector, p.scenario_type, p.verdict, difficulty, p.targets
+        )
+        assert offered[chosen] > 0
         assert f"Premise: {chosen.story}." in build_generation_prompt(p)
 
 
-@pytest.mark.parametrize("channel", list(ScenarioType))
-@pytest.mark.parametrize("verdict", list(Verdict))
-@pytest.mark.parametrize("difficulty", [1, 3, 5])
-def test_seeded_choices_cover_every_family_that_fits(
-    channel: ScenarioType, verdict: Verdict, difficulty: int
-) -> None:
-    for sector in SECTORS:
-        fitting = pretexts_for(sector, channel, verdict, difficulty)
-        drawn = {
-            choose_pretext(sector, channel, verdict, difficulty, targets=(), rng=Random(s))
-            for s in range(60)
+# Variety: per company sector, channel and difficulty, several kinds of story, and kinds
+# both answers use, so the kind of story alone does not give the answer away.
+
+MIN_FAMILIES = 3
+CELLS = [(s, c, d) for s in SECTORS for c in ScenarioType for d in range(1, 6)]
+OTHER = {Verdict.PHISHING: Verdict.LEGITIMATE, Verdict.LEGITIMATE: Verdict.PHISHING}
+
+
+def _family_mass(chances: dict[Pretext, float]) -> dict[Family, float]:
+    mass: dict[Family, float] = {}
+    for p, chance in chances.items():
+        mass[p.family] = mass.get(p.family, 0.0) + chance
+    return mass
+
+
+def _targets(channel: ScenarioType) -> tuple[IndicatorCategory, ...]:
+    """A new learner's targets: the channel's first two indicators."""
+    return target_indicators(LearnerProfile(), channel)
+
+
+@pytest.mark.parametrize("targeted", [False, True])
+def test_every_cell_offers_several_kinds_of_story(targeted: bool) -> None:
+    for sector, channel, difficulty in CELLS:
+        for verdict in Verdict:
+            targets = _targets(channel) if targeted else ()
+            chances = pretext_weights(sector, channel, verdict, difficulty, targets)
+            assert abs(sum(chances.values()) - 1) < 1e-9
+            families = {f for f, m in _family_mass(chances).items() if m > 0}
+            assert len(families) >= MIN_FAMILIES, (sector, channel, difficulty, verdict)
+
+
+def _guess_accuracy(sector: Sector, channel: ScenarioType, difficulty: int) -> float:
+    """How often the best guess from the kind of story alone is right, with phishing at its
+    real share of plans."""
+    mass = {v: _family_mass(pretext_weights(sector, channel, v, difficulty)) for v in Verdict}
+    share = {Verdict.PHISHING: PHISHING_SHARE, Verdict.LEGITIMATE: 1 - PHISHING_SHARE}
+    families = set(mass[Verdict.PHISHING]) | set(mass[Verdict.LEGITIMATE])
+    return sum(max(share[v] * mass[v].get(f, 0.0) for v in Verdict) for f in families)
+
+
+def test_phishing_and_genuine_share_kinds_of_story() -> None:
+    for s, c, d in CELLS:
+        shared = {p.family for p in pretext_weights(s, c, Verdict.PHISHING, d)} & {
+            p.family for p in pretext_weights(s, c, Verdict.LEGITIMATE, d)
         }
-        assert {p.family for p in drawn} == {p.family for p in fitting}, sector
+        assert len(shared) >= 2, (s, c, d)
+    # Always guessing phishing is right PHISHING_SHARE of the time; knowing the kind of
+    # story must add little to that, on average and in every cell.
+    accuracy = [_guess_accuracy(s, c, d) for s, c, d in CELLS]
+    assert sum(accuracy) / len(accuracy) <= PHISHING_SHARE + 0.1
+    assert max(accuracy) <= 0.9
+
+
+def test_family_first_draws_follow_the_family_weights_not_the_entry_counts() -> None:
+    """choose_pretext draws the family first: a family with many entries is not drawn more
+    often than its weight says. Drawing an entry directly from the window would follow the
+    entry counts instead, which these cells are chosen to tell apart."""
+    checked = 0
+    for sector, channel, difficulty in CELLS:
+        verdict = Verdict.PHISHING
+        chances = pretext_weights(sector, channel, verdict, difficulty)
+        mass = _family_mass(chances)
+        by_count = {f: sum(p.family is f for p in chances) / len(chances) for f in mass}
+        if max(abs(mass[f] - by_count[f]) for f in mass) < 0.15:
+            continue
+        draws = 3000
+        drawn = [
+            choose_pretext(sector, channel, verdict, difficulty, targets=(), rng=Random(n))
+            for n in range(draws)
+        ]
+        seen = {f: sum(p.family is f for p in drawn) / draws for f in mass}
+        assert max(abs(seen[f] - mass[f]) for f in mass) < 0.04, (sector, channel, difficulty)
+        checked += 1
+        if checked == 4:
+            break
+    assert checked == 4
 
 
 def test_the_same_seed_chooses_the_same_pretext() -> None:

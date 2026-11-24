@@ -7,6 +7,7 @@ pair the Lambda is documented to produce was exercised here.
 
 import io
 import json
+import re
 from datetime import timedelta
 from typing import Any
 
@@ -321,7 +322,10 @@ def test_generate_targets_the_learners_weakest_indicator(api: Api) -> None:
     api.call("submitAttempt", scenarioId=scenario_id, json_body={"verdict": "legitimate"})
     _generate(api, EMAIL_OUTPUT, "email")
     prompt = api.bedrock_calls[-1]["messages"][0]["content"][0]["text"]
-    assert "credential_request" in prompt.split("misses:")[1]
+    # The missed call flagged every request category; email trains the asks first, so the
+    # learner's weakest two are its first two, and the plan carries one of them.
+    missed = prompt.split("misses:")[1].split("\n")[0]
+    assert {"credential_request", "code_request"} & set(re.findall(r"[a-z_]+", missed))
 
 
 def test_generate_requires_sign_in(api: Api) -> None:

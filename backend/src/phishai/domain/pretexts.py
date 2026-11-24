@@ -1,9 +1,10 @@
 """What a generated scenario is about, and the details that make each one different.
 
 The plan picks one researched pretext (phishai.domain.pretext_library) that fits the
-company's sector, the channel, the answer and the learner's difficulty, preferring
-pretexts that carry the indicators the learner keeps missing, and spreading picks across
-families so a stream of scenarios covers many kinds of story. Names, mailboxes and caller
+company's sector, the channel and the answer, from a window of nearby difficulty that holds
+several kinds of story (families). Families both answers use weigh more, so the kind of
+story rarely gives the answer away, and for phishing, pretexts that can show an indicator
+the learner keeps missing weigh more (pretext_weights). Names, mailboxes and caller
 ids are drawn here too, so two scenarios rarely share them; the model is told to use them
 as given. The attacker's domain is built in phishai.domain.lookalikes.
 """
@@ -15,9 +16,18 @@ from random import Random
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.organizations import Sector
 from phishai.domain.pretext_library import PRETEXTS
-from phishai.domain.pretext_model import Pretext
+from phishai.domain.pretext_model import MAX_DIFFICULTY, Family, Pretext
 
-__all__ = ["PRETEXTS", "Identities", "Pretext", "choose_pretext", "draw_identities", "pretexts_for"]
+__all__ = [
+    "PRETEXTS",
+    "Identities",
+    "Pretext",
+    "carries",
+    "choose_pretext",
+    "draw_identities",
+    "pretext_weights",
+    "pretexts_for",
+]
 
 
 # Common given and family names, none of a public figure on its own.
@@ -74,11 +84,19 @@ def draw_identities(verdict: Verdict, rng: Random) -> Identities:
     )
 
 
-def pretexts_for(
-    sector: Sector, channel: ScenarioType, verdict: Verdict, difficulty: int
-) -> tuple[Pretext, ...]:
-    """The pretexts that fit, nearest the difficulty: those whose range holds it, or when
-    none does, those whose range is closest to it."""
+# Selection (choose_pretext). A window of nearby difficulty holds at least WINDOW_FAMILIES
+# families, so a learner sees several kinds of story at every level, and the phishing and
+# genuine windows share at least SHARED_FAMILIES of them; a family both answers use weighs
+# more, so the kind of story alone rarely gives the answer away; and for phishing, a family
+# that can show a target indicator weighs more without shutting the others out.
+WINDOW_FAMILIES = 4
+SHARED_FAMILIES = 2
+SHARED_FAMILY_WEIGHT = 3.0
+TARGET_WEIGHT = 6.0
+DISTANCE_DECAY = 0.5  # each step of difficulty outside an entry's range halves its weight
+
+
+def _fitting(sector: Sector, channel: ScenarioType, verdict: Verdict) -> list[Pretext]:
     fitting = [
         p
         for p in PRETEXTS
@@ -86,23 +104,104 @@ def pretexts_for(
     ]
     if not fitting:
         raise ValueError(f"no {verdict} {channel} pretext fits the {sector} sector")
-    nearest = min(p.distance(difficulty) for p in fitting)
-    return tuple(p for p in fitting if p.distance(difficulty) == nearest)
+    return fitting
+
+
+def _reach(fitting: Sequence[Pretext], difficulty: int) -> int:
+    """How far from the difficulty the window must reach to hold WINDOW_FAMILIES families,
+    or every fitting entry."""
+    for reach in range(MAX_DIFFICULTY):
+        window = [p for p in fitting if p.distance(difficulty) <= reach]
+        if len({p.family for p in window}) >= WINDOW_FAMILIES or len(window) == len(fitting):
+            return reach
+    return MAX_DIFFICULTY
+
+
+def pretexts_for(
+    sector: Sector, channel: ScenarioType, verdict: Verdict, difficulty: int
+) -> tuple[Pretext, ...]:
+    """The pretexts a plan may use: those that fit, nearest the difficulty first. Each
+    answer's window widens one step at a time until it holds WINDOW_FAMILIES families (or
+    every fitting entry), and both widen further until they share SHARED_FAMILIES
+    families, so the kind of story alone does not give the answer away."""
+    fitting = {v: _fitting(sector, channel, v) for v in Verdict}
+    reach = {v: _reach(fitting[v], difficulty) for v in Verdict}
+
+    def window(v: Verdict) -> tuple[Pretext, ...]:
+        return tuple(p for p in fitting[v] if p.distance(difficulty) <= reach[v])
+
+    for _ in range(MAX_DIFFICULTY):
+        shared = {p.family for p in window(Verdict.PHISHING)} & {
+            p.family for p in window(Verdict.LEGITIMATE)
+        }
+        if len(shared) >= SHARED_FAMILIES or all(reach[v] >= MAX_DIFFICULTY for v in Verdict):
+            break
+        reach = {v: reach[v] + 1 for v in Verdict}
+    return window(verdict)
 
 
 # Signs that come from the drawn attacker domain, which needs a link or website to show
 # (a phishing email always shows its sender, so lookalike_domain fits any email premise).
 _LINK_SIGNS = frozenset({IndicatorCategory.SUSPICIOUS_LINK, IndicatorCategory.LOOKALIKE_DOMAIN})
+# A phishing email's sender shows a lookalike or an unrelated domain whatever its premise.
+_SENDER_SIGNS = frozenset({IndicatorCategory.LOOKALIKE_DOMAIN, IndicatorCategory.SENDER_MISMATCH})
 
 
 def carries(pretext: Pretext, target: IndicatorCategory) -> bool:
-    """The pretext can show the target: from its premise, or for a domain sign, through the
-    link or website it has (and for lookalike_domain, through any email's sender)."""
+    """A phishing pretext can show the target: from its premise, or for a domain sign,
+    through the link or website it has, or through any phishing email's sender."""
+    if pretext.verdict is not Verdict.PHISHING:
+        return False
     if target in pretext.red_flags:
         return True
-    if target is IndicatorCategory.LOOKALIKE_DOMAIN and pretext.scenario_type is ScenarioType.EMAIL:
+    if pretext.scenario_type is ScenarioType.EMAIL and target in _SENDER_SIGNS:
         return True
     return target in _LINK_SIGNS and pretext.has_link
+
+
+def pretext_weights(
+    sector: Sector,
+    channel: ScenarioType,
+    verdict: Verdict,
+    difficulty: int,
+    targets: Sequence[IndicatorCategory] = (),
+) -> dict[Pretext, float]:
+    """The chance of each pretext a plan may use, family first: each family's share is its
+    weight (its best entry's, times SHARED_FAMILY_WEIGHT when the other answer's window has
+    the family too), split among its entries by their own weights, so a family with many
+    entries is not drawn more often than one with few. An entry weighs DISTANCE_DECAY per
+    step of difficulty outside its range, times TARGET_WEIGHT if it carries a target; when
+    no entry in the window carries one, the nearest entries that do join it."""
+    window = pretexts_for(sector, channel, verdict, difficulty)
+    other = Verdict.LEGITIMATE if verdict is Verdict.PHISHING else Verdict.PHISHING
+    shared = {p.family for p in pretexts_for(sector, channel, other, difficulty)}
+    if targets and not any(carries(p, t) for p in window for t in targets):
+        # No nearby premise shows a target: add the nearest that do, at their distance.
+        aimed = [
+            p for p in _fitting(sector, channel, verdict) if any(carries(p, t) for t in targets)
+        ]
+        if aimed:
+            nearest = min(p.distance(difficulty) for p in aimed)
+            window += tuple(p for p in aimed if p.distance(difficulty) == nearest)
+
+    def weight(p: Pretext) -> float:
+        aimed = any(carries(p, t) for t in targets)
+        return DISTANCE_DECAY ** p.distance(difficulty) * (TARGET_WEIGHT if aimed else 1.0)
+
+    families: dict[Family, list[Pretext]] = {}
+    for p in sorted(window, key=lambda p: (p.family, p.id)):
+        families.setdefault(p.family, []).append(p)
+    family_weight = {
+        f: max(weight(p) for p in entries) * (SHARED_FAMILY_WEIGHT if f in shared else 1.0)
+        for f, entries in families.items()
+    }
+    total = sum(family_weight.values())
+    chances: dict[Pretext, float] = {}
+    for f, entries in families.items():
+        within = sum(weight(p) for p in entries)
+        for p in entries:
+            chances[p] = family_weight[f] / total * weight(p) / within
+    return chances
 
 
 def choose_pretext(
@@ -114,11 +213,12 @@ def choose_pretext(
     targets: Sequence[IndicatorCategory],
     rng: Random,
 ) -> Pretext:
-    """One fitting pretext. For phishing, those carrying a target indicator come first if
-    any do. The family is drawn first and the entry within it second, so a family with
-    many entries is not picked more often than one with few."""
-    fitting = pretexts_for(sector, channel, verdict, difficulty)
-    aimed = tuple(p for p in fitting if any(carries(p, t) for t in targets)) or fitting
-    families = sorted({p.family for p in aimed})
-    family = rng.choice(families)
-    return rng.choice([p for p in aimed if p.family is family])
+    """One pretext, drawn as pretext_weights says: the family first, then the entry."""
+    chances = pretext_weights(sector, channel, verdict, difficulty, targets)
+    by_family: dict[Family, dict[Pretext, float]] = {}
+    for p, chance in chances.items():
+        by_family.setdefault(p.family, {})[p] = chance
+    families = list(by_family)
+    family = rng.choices(families, weights=[sum(by_family[f].values()) for f in families])[0]
+    entries = by_family[family]
+    return rng.choices(list(entries), weights=list(entries.values()))[0]
