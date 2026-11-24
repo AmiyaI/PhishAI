@@ -1,5 +1,5 @@
 import { ArrowDownIcon, ArrowUpRightIcon, CheckCircleIcon } from '@phosphor-icons/react'
-import { Fragment, useRef } from 'react'
+import { Fragment, useEffect, useRef, useState, type RefObject } from 'react'
 import { Link } from 'react-router'
 import { Reveal } from '../../components/Reveal.tsx'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
@@ -40,6 +40,30 @@ function Figure({ stat, size }: { stat: Stat; size: 'lead' | 'stat' | 'ai' }) {
   )
 }
 
+/**
+ * Whether a row overflows sideways. Only then is it a named tab stop, so a
+ * keyboard user can scroll it and a screen reader announces it (as the
+ * scenario frames do, frames.tsx).
+ */
+function useScrollsSideways(row: RefObject<HTMLElement | null>): boolean {
+  const [scrolls, setScrolls] = useState(false)
+  useEffect(() => {
+    const node = row.current
+    if (!node) return
+    const measure = () => {
+      setScrolls(node.scrollWidth > node.clientWidth + 1)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => {
+      observer.disconnect()
+    }
+  }, [row])
+  return scrolls
+}
+
 /** Bar heights of the voice line, as a speaking voice rises and falls. Decoration only. */
 const VOICE = [3, 5, 8, 6, 10, 14, 9, 12, 16, 11, 7, 12, 16, 14, 9, 6, 10, 13, 8, 5, 9, 12, 7, 4, 6, 3] as const
 const BAR_HEIGHT: Record<number, string> = {
@@ -71,6 +95,9 @@ const BAR_HEIGHT: Record<number, string> = {
 export function StakesSection() {
   const root = useRef<HTMLElement>(null)
   const motion = useSectionMotion(root)
+  const storiesRow = useRef<HTMLDivElement>(null)
+  const storiesScroll = useScrollsSideways(storiesRow)
+  const scrolling = storiesScroll ? { tabIndex: 0, role: 'region', 'aria-labelledby': 'stakes-stories-heading' } : {}
   return (
     <section ref={root} id="why-it-matters" aria-labelledby="stakes-heading" className="stakes-stage" data-motion={motion}>
       <div aria-hidden className="stakes-grain" />
@@ -131,7 +158,7 @@ export function StakesSection() {
             </h3>
           </Reveal>
           {/* Below lg the three cases sit side by side in a row that scrolls sideways, so the section stays short on a phone. */}
-          <div role="region" aria-labelledby="stakes-stories-heading" tabIndex={0} className="stakes-stories-scroll mt-8">
+          <div ref={storiesRow} className="stakes-stories-scroll mt-8" {...scrolling}>
             <ul className="stakes-stories gap-4">
               {stakes.stories.items.map((story, index) => (
                 <Reveal as="li" key={story.id} delay={index * 80} className="stakes-story flex flex-col gap-3 rounded-2xl p-6">

@@ -103,7 +103,8 @@ describe('landing page', () => {
 
   it('shows every figure beside a link to its source, opening safely in a new tab', async () => {
     renderApp('/', { auth: createFakeAuth() })
-    const section = (await screen.findByRole('heading', { level: 2, name: stakes.heading }, LOADED)).closest('section') as HTMLElement
+    const section = (await screen.findByRole('heading', { level: 2, name: stakes.heading }, LOADED)).closest('section')
+    if (!section) throw new Error('why this matters has no section')
     for (const stat of allStats) {
       const figure = within(section).getByText(stat.figure, { selector: '.stakes-figure' })
       const item = figure.closest('li') as HTMLElement

@@ -89,7 +89,7 @@ test('public pages', async ({ page }, testInfo) => {
 /**
  * The landing page's luminous sections, each on its own: the hero as the
  * first screen shows it (and at 1440 wide, and on a short laptop screen, on
- * desktop), the benefits, how it works, the tagline's envelope once its
+ * desktop), why this matters, the benefits, how it works, the tagline's envelope once its
  * scroll sequence has played, the prism, and the final call to action.
  */
 test('landing moments', async ({ page }, testInfo) => {
@@ -110,6 +110,7 @@ test('landing moments', async ({ page }, testInfo) => {
   await page.goto('/')
   await revealAll(page)
   for (const [region, name] of [
+    ["Scams aren't rare. For most people, they arrive every week.", 'why-it-matters'],
     ['Training that shows its work', 'benefits'],
     ['How it works', 'how-it-works'],
     ['What PhishAI teaches', 'trace'],
@@ -134,6 +135,9 @@ test('signed in pages', async ({ page }, testInfo) => {
 
   await page.goto('/app/train')
   await page.getByRole('button', { name: 'Generate scenario' }).click()
+  // The scenario as the learner first sees it, in its frame, before the answer.
+  await expect(page.getByRole('button', { name: 'Phishing' })).toBeVisible()
+  await capture(page, 'train-scenario', project)
   await page.getByRole('button', { name: 'Phishing' }).click()
   await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
   await capture(page, 'train', project)
