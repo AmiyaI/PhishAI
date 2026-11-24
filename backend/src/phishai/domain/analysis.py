@@ -164,6 +164,18 @@ CHECKS_FAILED_NOTE = (
     "answer rests on the model's reading alone and the message is not rated likely "
     "legitimate. Treat it with care; the result is guidance, not a guarantee."
 )
+# When a verdict had to be raised from likely_legitimate, the model's own words argued
+# for the verdict it no longer has, so its summary and actions are replaced by this fixed
+# guidance rather than shown under a verdict they contradict. Its indicators stay.
+RAISED_ACTIONS = (
+    "Treat this message with caution until you have checked it.",
+    "Check it through a channel you already trust, such as the company's own app or a "
+    "number you already have, never through the links, numbers or addresses it gives.",
+)
+CHECKS_FAILED_ACTIONS = (
+    *RAISED_ACTIONS,
+    "Try the analysis again later, when the automated checks can run.",
+)
 
 
 def analysis_instructions(kind: MessageKind, delimiter: str) -> str:
@@ -253,24 +265,31 @@ def apply_verdict_floor(
 ) -> Analysis:
     """The final answer: the model's analysis bounded below by the deterministic findings.
 
-    Every finding is reported. If any is high severity and the model said
-    likely_legitimate, the verdict is raised to suspicious and the summary says why.
-    If the checks could not run (`checks_failed`), the summary always starts with
-    CHECKS_FAILED_NOTE, and a likely_legitimate verdict becomes suspicious with low
-    confidence, since nothing but the model stands behind it.
+    Every finding is reported, and nothing lowers a verdict. If any finding is high
+    severity and the model said likely_legitimate, the verdict is raised to suspicious.
+    If the checks could not run (`checks_failed`), a likely_legitimate verdict becomes
+    suspicious with low confidence, since nothing but the model stands behind it, and
+    a stronger verdict keeps the model's text after CHECKS_FAILED_NOTE.
+
+    A raised verdict never carries the model's summary or recommended actions: they
+    were written for likely_legitimate and would reassure under a warning. They are
+    replaced by the fixed note and actions for the reason it was raised.
     """
-    verdict, confidence, summary = analysis.verdict, analysis.confidence, analysis.summary
-    reassuring = verdict is AnalysisVerdict.LIKELY_LEGITIMATE
+    reassuring = analysis.verdict is AnalysisVerdict.LIKELY_LEGITIMATE
+    verdict, confidence = analysis.verdict, analysis.confidence
+    summary, actions = analysis.summary, analysis.recommended_actions
     if checks_failed:
         if reassuring:
             verdict, confidence = AnalysisVerdict.SUSPICIOUS, Level.LOW
-        summary = f"{CHECKS_FAILED_NOTE} {summary}"
+            summary, actions = CHECKS_FAILED_NOTE, CHECKS_FAILED_ACTIONS
+        else:
+            summary = f"{CHECKS_FAILED_NOTE} {summary}"
     elif reassuring and any(f.severity is Level.HIGH for f in findings):
-        verdict, summary = AnalysisVerdict.SUSPICIOUS, f"{FLOOR_NOTE} {summary}"
+        verdict, summary, actions = AnalysisVerdict.SUSPICIOUS, FLOOR_NOTE, RAISED_ACTIONS
     return Analysis(
         verdict=verdict,
         confidence=confidence,
         summary=summary,
         indicators=_merge(findings, analysis.indicators),
-        recommended_actions=analysis.recommended_actions,
+        recommended_actions=actions,
     )

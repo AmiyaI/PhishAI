@@ -17,7 +17,12 @@ from mypy_boto3_dynamodb import DynamoDBClient
 
 from phishai.adapters.dynamodb import GLOBAL_PK, QUOTA_CONFLICT_RETRIES, TTL_ATTRIBUTE
 from phishai.api.problems import ProblemCode, problem
-from phishai.domain.analysis import CHECKS_FAILED_NOTE, FLOOR_NOTE
+from phishai.domain.analysis import (
+    CHECKS_FAILED_ACTIONS,
+    CHECKS_FAILED_NOTE,
+    FLOOR_NOTE,
+    RAISED_ACTIONS,
+)
 from phishai.domain.analyzer import checks as analyzer_checks
 from phishai.domain.errors import BUSY_RETRY_AFTER_SECONDS
 from phishai.domain.generation import SCENARIO_RETENTION, make_plan
@@ -681,7 +686,8 @@ def test_analyze_floor_overrides_a_likely_legitimate_model_verdict(api: Api) -> 
     response = _analyze(api, DECEPTIVE_LINK, kind="email")
     assert response.status == 200
     assert response.body["verdict"] == "suspicious"
-    assert response.body["summary"].startswith(FLOOR_NOTE)
+    assert response.body["summary"] == FLOOR_NOTE
+    assert response.body["recommendedActions"] == list(RAISED_ACTIONS)
 
 
 def test_analyze_says_when_the_checks_could_not_run_and_never_calls_it_safe(
@@ -696,7 +702,8 @@ def test_analyze_says_when_the_checks_could_not_run_and_never_calls_it_safe(
     response = _analyze(api, "Your statement is ready in the app.", kind="email")
     assert response.status == 200
     assert (response.body["verdict"], response.body["confidence"]) == ("suspicious", "low")
-    assert response.body["summary"] == f"{CHECKS_FAILED_NOTE} This message is safe."
+    assert response.body["summary"] == CHECKS_FAILED_NOTE
+    assert response.body["recommendedActions"] == list(CHECKS_FAILED_ACTIONS)
 
 
 def test_analyze_keeps_a_likely_legitimate_verdict_without_high_findings(api: Api) -> None:

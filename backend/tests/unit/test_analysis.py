@@ -5,8 +5,10 @@ from pydantic import ValidationError
 
 from phishai.domain.analysis import (
     ANALYSIS_SYSTEM_PROMPT,
+    CHECKS_FAILED_ACTIONS,
     CHECKS_FAILED_NOTE,
     FLOOR_NOTE,
+    RAISED_ACTIONS,
     Analysis,
     AnalysisIndicator,
     AnalysisVerdict,
@@ -125,7 +127,8 @@ def test_high_severity_finding_rules_out_likely_legitimate() -> None:
         _model("likely_legitimate"), (_finding(Level.HIGH),), checks_failed=False
     )
     assert result.verdict is AnalysisVerdict.SUSPICIOUS
-    assert result.summary == f"{FLOOR_NOTE} Model says."
+    # The model's summary and actions argued for likely_legitimate; none of them stays.
+    assert (result.summary, result.recommended_actions) == (FLOOR_NOTE, RAISED_ACTIONS)
     assert result.indicators == (_finding(Level.HIGH),)
 
 
@@ -134,6 +137,7 @@ def test_floor_never_lowers_or_rewrites_a_stronger_verdict(verdict: str) -> None
     result = apply_verdict_floor(_model(verdict), (_finding(Level.HIGH),), checks_failed=False)
     assert result.verdict.value == verdict
     assert result.summary == "Model says."
+    assert result.recommended_actions == _model(verdict).recommended_actions
 
 
 def test_medium_and_low_findings_do_not_move_the_verdict() -> None:
@@ -205,10 +209,14 @@ def test_failed_checks_never_let_a_safe_answer_through_unchanged() -> None:
         {**VALID, "verdict": "likely_legitimate", "confidence": "high", "indicators": [],
          "summary": "This message is safe."}
     )  # fmt: skip
+    model = model.model_copy(update={"recommended_actions": ("You can safely reply.",)})
     result = apply_verdict_floor(model, (), checks_failed=True)
     assert result.verdict is AnalysisVerdict.SUSPICIOUS
     assert result.confidence is Level.LOW
-    assert result.summary == f"{CHECKS_FAILED_NOTE} This message is safe."
+    # Nothing the model wrote for likely_legitimate reaches the learner under the warning.
+    assert result.summary == CHECKS_FAILED_NOTE
+    assert result.recommended_actions == CHECKS_FAILED_ACTIONS
+    assert "safe" not in result.summary + " ".join(result.recommended_actions)
     # The same answer with checks that ran and found nothing passes through.
     assert apply_verdict_floor(model, (), checks_failed=False) == model
 
@@ -219,6 +227,23 @@ def test_failed_checks_are_always_noted_and_never_lower_a_verdict(verdict: str) 
     result = apply_verdict_floor(model, (), checks_failed=True)
     assert (result.verdict, result.confidence) == (model.verdict, model.confidence)
     assert result.summary == f"{CHECKS_FAILED_NOTE} Model says."
+    assert result.recommended_actions == model.recommended_actions
+
+
+def test_a_raised_verdict_keeps_the_model_indicators() -> None:
+    listed = [{"category": "urgency_or_threat", "evidence": "act now", "severity": "medium"}]
+    model = _model("likely_legitimate", listed)
+    for findings, failed in (((_finding(Level.HIGH),), False), ((), True)):
+        result = apply_verdict_floor(model, findings, checks_failed=failed)
+        assert result.verdict is AnalysisVerdict.SUSPICIOUS
+        assert result.indicators == findings + model.indicators
+
+
+def test_the_fixed_guidance_says_what_to_do() -> None:
+    assert any("channel you already trust" in a for a in RAISED_ACTIONS)
+    assert set(RAISED_ACTIONS) < set(CHECKS_FAILED_ACTIONS)
+    assert any("again later" in a for a in CHECKS_FAILED_ACTIONS)
+    assert "could not run" in CHECKS_FAILED_NOTE
 
 
 def test_positive_facts_are_never_evidence_by_themselves() -> None:

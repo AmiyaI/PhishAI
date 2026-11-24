@@ -5,6 +5,7 @@ from random import Random
 import pytest
 
 from phishai.domain.analysis import (
+    CHECKS_FAILED_ACTIONS,
     CHECKS_FAILED_NOTE,
     FLOOR_NOTE,
     Analysis,
@@ -563,7 +564,7 @@ def test_analyze_applies_the_verdict_floor_to_the_model_answer() -> None:
     h = Harness(verdict="likely_legitimate")
     analysis = h.service.analyze(USER, MessageKind.URL, "https://bank.example@evil.test/")
     assert analysis.verdict is AnalysisVerdict.SUSPICIOUS
-    assert analysis.summary.startswith(FLOOR_NOTE)
+    assert analysis.summary == FLOOR_NOTE
     assert analysis.indicators[0].evidence == "https://bank.example@evil.test/"
 
 
@@ -580,7 +581,8 @@ def test_analyze_with_failed_checks_never_passes_a_safe_answer_through(
     [(_, _, report)] = h.analyzer.calls
     assert report.checks_failed
     assert (analysis.verdict, analysis.confidence) == (AnalysisVerdict.SUSPICIOUS, Level.LOW)
-    assert analysis.summary == f"{CHECKS_FAILED_NOTE} This message is safe."
+    assert analysis.summary == CHECKS_FAILED_NOTE
+    assert analysis.recommended_actions == CHECKS_FAILED_ACTIONS
 
 
 def test_progress_for_new_learner_is_empty() -> None:

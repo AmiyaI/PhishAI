@@ -193,7 +193,12 @@ excluding domain registration.
   logged. The final answer then always starts with a fixed notice that the
   checks could not run, and a likely_legitimate verdict becomes suspicious
   with low confidence: with nothing but the model behind it, a failure must
-  never read as safe. `backend/tests/unit/test_analyzer_monotonicity.py` checks
+  never read as safe. Whenever a verdict is raised from likely_legitimate, by
+  a high finding or by failed checks, the model's summary and recommended
+  actions are replaced by fixed guidance (treat it with caution, check it
+  through a channel you already trust, and after a failure try again later),
+  because they were written for the verdict it no longer has; its indicators
+  stay. A stronger model verdict keeps its own text. `backend/tests/unit/test_analyzer_monotonicity.py` checks
   this with Hypothesis over generated (message, edit sequence) pairs, that
   genuine messages under benign edits produce no high finding, and that
   arbitrary text never raises or reaches a log.
