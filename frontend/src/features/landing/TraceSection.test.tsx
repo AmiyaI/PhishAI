@@ -65,3 +65,37 @@ describe('trace section', () => {
     expect(renderTrace({ [REDUCED_MOTION_QUERY]: true })).toHaveAttribute('data-motion', 'still')
   })
 })
+
+describe('trace art resources', () => {
+  const REFERENCES: Record<string, readonly string[]> = {
+    fill: ['linearGradient', 'radialGradient', 'pattern'],
+    stroke: ['linearGradient', 'radialGradient', 'pattern'],
+    'clip-path': ['clipPath'],
+    mask: ['mask'],
+    filter: ['filter'],
+  }
+
+  it('gives every resource its own id, and every url(#id) reference resolves to the right kind of element, across two instances', () => {
+    mockMatchMedia({})
+    const { container } = render(
+      <MotionProvider>
+        <TraceSection lines={tagline} />
+        <TraceSection lines={tagline} />
+      </MotionProvider>,
+    )
+    const ids = [...container.querySelectorAll('[id]')].map((element) => element.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    let checked = 0
+    for (const element of container.querySelectorAll('svg *')) {
+      for (const [attribute, kinds] of Object.entries(REFERENCES)) {
+        const match = /^url\(#(.+)\)$/.exec(element.getAttribute(attribute) ?? '')
+        if (!match) continue
+        const target = container.ownerDocument.getElementById(match[1] ?? '')
+        expect(target, `${attribute} -> #${match[1] ?? ''}`).not.toBeNull()
+        expect(kinds, `${attribute} -> #${match[1] ?? ''}`).toContain(target?.localName)
+        checked += 1
+      }
+    }
+    expect(checked).toBeGreaterThan(8)
+  })
+})
