@@ -100,7 +100,7 @@ test('the landing pictures, light and motion render under the deployed policy', 
     const image = hero.locator(`[data-art="${art}"] img:visible`).first()
     await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBeGreaterThan(0)
   }
-  const dark = (await page.evaluate(() => document.documentElement.dataset['theme'])) === 'dark'
+  const dark = (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark'
   if (dark) await expect(hero.locator('.hero-grain')).toHaveCSS('background-image', /^url\("data:image\/png;base64,/)
   await expect(hero.locator('.hero-pulse').first()).toHaveAttribute('style', /left: [\d.]+%/)
   await expect(hero.locator('.hero-pulse').first()).toHaveCSS('animation-name', 'hero-pulse')

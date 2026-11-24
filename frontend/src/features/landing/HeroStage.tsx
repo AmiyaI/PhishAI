@@ -136,7 +136,7 @@ export function HeroStage() {
         </button>
       )}
 
-      <div className="relative mx-auto mt-16 w-full max-w-6xl px-4 sm:px-6">
+      <div className="relative mx-auto mt-16 w-full max-w-6xl px-4 pb-12 sm:px-6">
         <div aria-hidden className="hero-bloom" />
         <Reveal as="figure" className="hero-card relative z-[2] rounded-3xl p-2 sm:p-3" delay={120}>
           <figcaption className="sr-only">An example email with its red flags marked and explained.</figcaption>

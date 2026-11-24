@@ -196,7 +196,6 @@ async function worstContrast(page: Page, text: Locator, colours: readonly (reado
   await text.scrollIntoViewIfNeeded()
   // Resolved once: hidden text no longer matches a role or text locator.
   const element = await text.elementHandle()
-  if (!element) throw new Error('No text element.')
   const inset = await element.evaluate((node: HTMLElement) => {
     node.style.setProperty('color', 'transparent', 'important')
     node.style.setProperty('background-image', 'none', 'important')
