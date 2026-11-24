@@ -63,8 +63,30 @@ def test_an_http_event_is_never_an_internal_task(monkeypatch: pytest.MonkeyPatch
     handler = _import_handler(monkeypatch, VALID)
     body = json.dumps({"phishai": {"task": "stock-practice-pool"}})
     assert handler.internal_task(http_event("POST", "/v1/practice-pool/items", body=body)) is None
-    assert handler.internal_task({"phishai": {"task": 3}}) is None
-    assert handler.internal_task({"phishai": "stock-practice-pool"}) is None
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"phishai": {"task": 3}},
+        {"phishai": "stock-practice-pool"},
+        {"phishai": {"task": "stock-practice-pool", "extra": 1}},
+        # A mixed envelope: HTTP fields beside the internal task.
+        {
+            **http_event("POST", "/v1/practice-pool/items"),
+            "phishai": {"task": "stock-practice-pool"},
+        },
+    ],
+)
+def test_a_malformed_or_mixed_internal_event_runs_nothing(
+    monkeypatch: pytest.MonkeyPatch, event: dict[str, object]
+) -> None:
+    """Only the filler's exact input is an internal task. Anything else that carries the
+    key is refused before it reaches the app or the filler."""
+    handler = _import_handler(monkeypatch, VALID)
+    monkeypatch.setattr(handler.progression, "stock_pool", lambda: pytest.fail("ran"))
+    with pytest.raises(ValueError, match="malformed internal event"):
+        handler.lambda_handler(event, FakeLambdaContext())
 
 
 def test_log_level_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:

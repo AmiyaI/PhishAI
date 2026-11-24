@@ -565,13 +565,14 @@ RELATIVE_DATES_RULE = (
 _MONTHS = "January|February|March|April|June|July|August|September|October|November|December"
 _WEEKDAYS = "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday"
 # What RELATIVE_DATES_RULE forbids: a capitalized month or weekday name ("May" only next
-# to a day number, since "may" is also a verb), a year from 2000 to 2099, or a numeric
-# date with its year such as 11/24/2026, 24.11.26 or 2026-11-24. Times of day, "24/7" and
-# documentation IP addresses (203.0.113.5) are not dates.
+# to a day number, since "may" is also a verb), a year from 2000 to 2099 standing alone,
+# or a numeric date with its year such as 11/24/2026, 24.11.26 or 2026-11-24. Times of
+# day, "24/7" and documentation IP addresses (203.0.113.5) are not dates, and neither is
+# a number that is part of a reference or an amount (A7Q-2031, #2031, $2045.00, 2031.50).
 _CALENDAR_DATE = re.compile(
     rf"\b(?:{_MONTHS}|{_WEEKDAYS})\b"
     r"|\bMay\s+\d{1,2}\b|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?May\b"
-    r"|\b20\d\d\b"
+    r"|(?<![\w$#£€.,/-])20\d\d(?![\w-]|[.,]\d)"
     r"|\b\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})\b|\b\d{4}-\d{2}-\d{2}\b"
 )
 

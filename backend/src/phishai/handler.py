@@ -3,8 +3,16 @@
 Two kinds of event reach the function: HTTP API requests, resolved by the app, and the
 scheduled pool filler's event, which EventBridge sends with a fixed input (infra/
 scheduler.tf). An HTTP API event never has the filler's top level key (its request body
-is under "body"), and only API Gateway and that one EventBridge rule may invoke the
-function, so no request can start a fill this way.
+is under "body", headers and query under their own keys), so no HTTP request can start a
+fill. An event that carries the key must be exactly the filler's input; one that also
+carries anything else, such as HTTP fields, is refused.
+
+Who can invoke. The function's resource policy lets API Gateway and the one EventBridge
+rule invoke it, but that policy is not an exclusive allowlist: a principal in the same
+account whose own IAM policy allows lambda:InvokeFunction can invoke it directly, with
+any event. The trust assumption is therefore that every such principal is the owner's
+(the deploy roles are denied invocation, infra/bootstrap/iam.tf). Such a caller could
+run a stock run, which the filler's own daily cap and the global pool quota still bound.
 """
 
 import os
@@ -29,12 +37,20 @@ STOCK_POOL_TASK = "stock-practice-pool"
 
 
 def internal_task(event: dict[str, Any]) -> str | None:
-    """The internal task an event asks for, or None for an HTTP API event."""
-    task = event.get(INTERNAL_EVENT_KEY)
-    if not isinstance(task, dict):
+    """The internal task an event asks for, or None for an HTTP API event. Raises
+    ValueError for an event that carries the internal key in any other shape than the
+    filler's exact input (a mixed or malformed envelope)."""
+    if INTERNAL_EVENT_KEY not in event:
         return None
-    name = task.get("task")
-    return name if isinstance(name, str) else None
+    task = event[INTERNAL_EVENT_KEY]
+    if (
+        set(event) != {INTERNAL_EVENT_KEY}
+        or not isinstance(task, dict)
+        or set(task) != {"task"}
+        or not isinstance(task["task"], str)
+    ):
+        raise ValueError("malformed internal event")
+    return task["task"]
 
 
 # clear_state: the logger is module global and survives warm starts, so keys appended

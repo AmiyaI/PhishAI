@@ -858,7 +858,13 @@ components:
       required: [id, status, openedAt, expiresAt, timeZone, items]
       properties:
         id: { $ref: '#/components/schemas/RoundId' }
-        status: { type: string, enum: [open, closed] }
+        status:
+          type: string
+          enum: [open, expired, closed]
+          description: >
+            `open`: answers are accepted. `expired`: still the learner's open round, but
+            past `expiresAt`, so answers are refused (409); start a new round, which
+            closes it. `closed`: recorded (a replayed start of a closed round).
         openedAt: { type: string, format: date-time }
         expiresAt:
           type: string

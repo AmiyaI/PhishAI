@@ -1008,6 +1008,7 @@ def test_a_pool_plan_asks_for_relative_dates_instead_of_today() -> None:
         "Your account will be closed on Friday.",
         "Pay by 12/05/2026 to avoid a fee.",
         "Renewal for 2027 is due.",
+        "Renewal (2027) is due.",
         "Your payment of May 3 failed.",
         "Due 2026-12-01.",
     ],
@@ -1027,6 +1028,10 @@ def test_a_pool_item_with_a_calendar_date_is_rejected(body: str) -> None:
         "Your PayPal password was changed today. Contact us within 24 hours if not you.",
         "Our help team is available 24/7. You may sign in at paypal.com any time.",
         "Your latest statement is ready, in 3 days we will send a reminder at 9:30.",
+        # Reference numbers in the prompt's own format and amounts are not years.
+        "Your reference is A7Q-2031. Keep it for your records.",
+        "We received your payment of $2045.00 and order #2031 has shipped.",
+        "Your balance is 2031.50 and your case number is 20-2031.",
     ],
 )
 def test_relative_dates_pass(body: str) -> None:

@@ -769,8 +769,9 @@ level things exist once: the state bucket, the GitHub OIDC provider and the
 monthly budget are in `infra/bootstrap` (owner only), and the hosting app's
 app level settings belong to prod, whose first apply is the production
 cutover. Idle cost of dev is near zero: every component scales to zero;
-the only standing items are its four CloudWatch alarms (free within the
-account's ten free alarms, 0.10 US dollars each a month beyond them) and
+the only standing items are its five CloudWatch alarms (the two
+environments' ten use up the account's ten free alarms exactly, so any
+other alarm in the account costs 0.10 US dollars a month) and
 point in time recovery on an almost empty table. The full
 ownership table and the first deploy are in
 [infra/README.md](../infra/README.md#environments).

@@ -48,7 +48,8 @@ class RoundItemView(DomainModel):
 
 
 class RoundState(StrEnum):
-    OPEN = "open"
+    OPEN = "open"  # answers are accepted
+    EXPIRED = "expired"  # still the learner's open round, but past expiresAt: answers refused
     CLOSED = "closed"
 
 

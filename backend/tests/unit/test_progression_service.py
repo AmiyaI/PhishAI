@@ -298,6 +298,20 @@ def test_a_learner_with_nothing_left_to_make_is_told_so(
         service.start_round(USER, "round-0001", "UTC")
 
 
+def test_an_open_round_past_its_expiry_reads_as_expired(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """The client need not compare expiresAt with its own clock: the server says so."""
+    service = _service(store, clock)
+    view = service.start_round(USER, "round-0001", "UTC").view.round
+    assert view.status is RoundState.OPEN
+    clock.now = view.expires_at
+    assert service.current_round(USER).status is RoundState.OPEN  # answers still accepted
+    clock.now += timedelta(seconds=1)
+    assert service.current_round(USER).status is RoundState.EXPIRED
+    assert service.start_round(USER, "round-0001", "UTC").view.round.status is RoundState.EXPIRED
+
+
 def test_an_unknown_zone_keeps_the_stored_one(store: FakeProgressionStore, clock: Clock) -> None:
     service = _service(store, clock)
     _big_pool(store, 2)

@@ -49,7 +49,7 @@ from phishai.domain.progression.pool import (
     stock_target,
     unavailable_templates,
 )
-from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, Round, compose_round
+from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, Round, compose_round, is_expired
 from phishai.domain.progression.skill import preferred_tiers
 from phishai.domain.progression.views import (
     GradedView,
@@ -274,11 +274,17 @@ class ProgressionService:
             created=False, view=RoundStartView(round=self._replay(user_id, round_id))
         )
 
+    def _open_view(self, state: ln.LearnerState) -> RoundView:
+        """The learner's open round, as expired once past its expiry (answers refused)."""
+        assert state.open_round is not None  # noqa: S101 - callers check
+        open_ = state.open_round
+        status = RoundState.EXPIRED if is_expired(open_.round, self._clock()) else RoundState.OPEN
+        return self._round_view(open_.round, open_.answers, status, state.time_zone)
+
     def _replay(self, user_id: str, round_id: str) -> RoundView:
         state = self._store.get_learner(user_id)
         if state.open_round is not None and state.open_round.round.id == round_id:
-            open_ = state.open_round
-            return self._round_view(open_.round, open_.answers, RoundState.OPEN, state.time_zone)
+            return self._open_view(state)
         record = self._store.get_closed_round(user_id, round_id)
         if record is None:
             raise ln.RoundNotOpenError
@@ -288,8 +294,7 @@ class ProgressionService:
         state = self._store.get_learner(user_id)
         if state.open_round is None:
             raise ln.RoundNotOpenError
-        open_ = state.open_round
-        return self._round_view(open_.round, open_.answers, RoundState.OPEN, state.time_zone)
+        return self._open_view(state)
 
     def answer(self, user_id: str, round_id: str, item_id: str, verdict: Verdict) -> GradedView:
         now = self._clock()
