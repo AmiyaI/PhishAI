@@ -23,9 +23,18 @@ same parsers and the same list of companies the generator is held to
 - a URL inside another URL's query proves nothing by itself (a search for a URL, a return
   address after sign in). It is reported as "contains another URL in its query" with that
   URL's own facts and findings; `checks` says at what severity.
-- the one positive summary, `every_link_on_company_domain`: true only when the message has
-  at least one URL, every URL from every path is on the domain of a company that does not
-  host its users' content, and no cap cut the scan short (`truncated` says so when one did).
+- a host written with characters outside ASCII is never said to be on anyone's domain, even
+  when a browser maps it to a company's (urls says why); nor is one that is ambiguous.
+- links that are not web pages (`OtherLink`): a mailto: address with the facts of its
+  domain, a phone number (tel:, sms:), code or inline content (javascript:, data:), or an
+  application's scheme.
+- the one positive summary, `every_link_on_company_domain`: true only when every web URL
+  from every path, every URL carried inside one, and every other link is on the domain of a
+  company that does not host its users' content (a mailto: address on such a domain is; a
+  phone number, code or an application link is on no domain). It is a statement about all
+  links, so a message without any is vacuously true (`no_links` says so): that way text
+  added to a message can only make it false, never true (checks: monotonicity). Nothing is
+  left unread, so no cap can make it true either.
 - the sender: the company whose domain the single From address uses, with the same wording.
 
 None of this lowers a verdict in code: there is no ceiling symmetrical to the floor, and
@@ -47,7 +56,10 @@ for the model; only failures, misalignment and unreadable results are, as findin
 (`checks`).
 """
 
+from functools import lru_cache
+
 from phishai.domain.analysis import AnalysisIndicator
+from phishai.domain.analyzer.links import LinkKind
 from phishai.domain.analyzer.urls import UrlReport
 from phishai.domain.lookalikes import Imitation, imitation, organization_of
 from phishai.domain.models import DomainModel
@@ -84,6 +96,19 @@ class LinkFact(DomainModel):
     embedded: tuple[EmbeddedUrl, ...] = ()  # contains another URL in its query
 
 
+class OtherLink(DomainModel):
+    """A link that is not a web page."""
+
+    kind: LinkKind
+    target: str  # as written
+    sources: tuple[str, ...]
+    fact: str
+    # For mailto:, each address with the company whose domain it uses.
+    addresses: tuple[str, ...] = ()
+    organizations: tuple[str | None, ...] = ()
+    on_company_domain: bool = False  # every address on a company domain without user content
+
+
 class SenderFact(DomainModel):
     address: str
     organization: str | None = None
@@ -99,8 +124,8 @@ class ImitatingAddress(DomainModel):
 
 class Evidence(DomainModel):
     links: tuple[LinkFact, ...]
+    other_links: tuple[OtherLink, ...] = ()
     no_links: bool
-    truncated: bool  # a cap stopped the scan: more URLs or links than were read
     every_link_on_company_domain: bool  # see the module docstring for when
     companies: tuple[str, ...]  # the companies whose domains serve the links
     sender: SenderFact | None = None  # the From address, when there is exactly one
@@ -108,13 +133,24 @@ class Evidence(DomainModel):
     imitating_addresses: tuple[ImitatingAddress, ...] = ()
 
 
+_NOT_ASCII = (
+    "written with characters outside ASCII, so a reader cannot tell it from another host; "
+    "the checks attribute it to no company"
+)
+
+
+@lru_cache(maxsize=8192)
 def domain_fact(
-    host: str | None, unicode_host: str | None
+    host: str | None, unicode_host: str | None, attributable: bool = True
 ) -> tuple[Organization | None, tuple[Organization, Imitation] | None, str]:
-    """(owner, imitation, plain fact) for a host as the shared parser read it."""
+    """(owner, imitation, plain fact) for a host as the shared parser read it. A host that
+    is not `attributable` (urls.UrlReport.attributable) is never given an owner."""
     if host is None:
         return None, None, "not a readable address"
     owner = organization_of(host)
+    if not attributable:
+        imitated = imitation(host, unicode_host) if owner is None else None
+        return None, imitated, _NOT_ASCII
     if owner is not None:
         suffix = ", which also hosts content from its users" if owner.hosts_user_content else ""
         return owner, None, f"on {owner.name}'s domain{suffix}"
@@ -134,7 +170,7 @@ def url_fact(
         return None, None, "an IP address instead of a domain"
     if report.ambiguities:
         return None, None, "written so that a person and a browser read different hosts"
-    return domain_fact(report.host, report.unicode_host)
+    return domain_fact(report.host, report.unicode_host, report.attributable)
 
 
 def link_fact(
@@ -176,24 +212,21 @@ def _on_company_domain(organization: str | None, hosts_user_content: bool) -> bo
 def summarize(
     links: tuple[LinkFact, ...],
     *,
-    truncated: bool,
+    other_links: tuple[OtherLink, ...] = (),
     sender: SenderFact | None,
     imitating: tuple[ImitatingAddress, ...],
 ) -> Evidence:
-    """The facts and the summary. Every URL of every path must be in `links`."""
-    every = (
-        bool(links)
-        and not truncated
-        and all(
-            _on_company_domain(link.organization, link.hosts_user_content)
-            and all(_on_company_domain(e.organization, e.hosts_user_content) for e in link.embedded)
-            for link in links
-        )
-    )
+    """The facts and the summary. Every web URL of every path must be in `links`, with
+    every URL carried inside it in `embedded`, and every other link in `other_links`."""
+    every = all(
+        _on_company_domain(link.organization, link.hosts_user_content)
+        and all(_on_company_domain(e.organization, e.hosts_user_content) for e in link.embedded)
+        for link in links
+    ) and all(other.on_company_domain for other in other_links)
     return Evidence(
         links=links,
-        no_links=not links and not truncated,
-        truncated=truncated,
+        other_links=other_links,
+        no_links=not links and not other_links,
         every_link_on_company_domain=every,
         companies=tuple(dict.fromkeys(link.organization for link in links if link.organization)),
         sender=sender,

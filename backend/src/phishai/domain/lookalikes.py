@@ -35,6 +35,7 @@ company's regional site, not verified, and never as a lookalike.
 import ipaddress
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import lru_cache
 from random import Random
 
 from phishai.domain.analyzer.urls import parse_url, registrable_domain
@@ -117,6 +118,7 @@ class Imitation(StrEnum):
         return self is not Imitation.OTHER_SUFFIX
 
 
+@lru_cache(maxsize=8192)
 def organization_of(host: str | None) -> Organization | None:
     """The organization whose true domains include the host's registrable domain."""
     registrable = registrable_domain(host) if host else None
@@ -157,6 +159,7 @@ def _structure(
     return None
 
 
+@lru_cache(maxsize=8192)
 def imitation(
     host: str | None, unicode_host: str | None = None
 ) -> tuple[Organization, Imitation] | None:

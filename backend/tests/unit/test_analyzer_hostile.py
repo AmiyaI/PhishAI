@@ -4,7 +4,10 @@ The API accepts up to 20,000 characters (api.requests.MAX_ANALYSIS_CHARS), and t
 is counted before the checks run, so a crash here is a paid 500. The corpus holds the
 reviewers' inputs plus generated families: huge tokens, nested and unbalanced comments,
 NULs and control characters, thousands of headers, lone surrogates and 20,000 character
-lines, each in every header the checks read and in URL, HTML and Markdown positions. No
+lines, each in every header the checks read and in URL, HTML and Markdown positions. As
+nothing is capped before it is checked, it also holds the most distinct things a message
+can carry: URLs, IP addresses, mailboxes, anchors, authentication results, URL lines a
+browser joins, and redirects nested as deep as the input allows. No
 regular expression or library call may be super linear on them: every case must finish
 well inside a generous bound (the Lambda timeout is 29 seconds).
 """
@@ -27,6 +30,29 @@ _HEADERS = ("From", "Reply-To", "Sender", "Return-Path", "Authentication-Results
 
 def _fit(text: str) -> str:
     return text[:N]
+
+
+def _uncapped_payloads() -> Iterator[tuple[str, str]]:
+    """Nothing is capped before it is checked, so the worst cases are many distinct things."""
+    yield "nested-redirects", "https://www.google.com/url?q=" * (N // 29)
+    yield (
+        "nested-encoded",
+        "https://www.google.com/url?q=https%3A%2F%2Fwww.google.com%2Furl%3Fq%3D" * 300,
+    )
+    yield "distinct-urls", " ".join(f"https://h{i}.example/" for i in range(N // 17))
+    yield "distinct-ips", " ".join(f"http://192.0.{i // 250}.{i % 250}/" for i in range(N // 20))
+    yield "distinct-mailboxes", ", ".join(f"<f@d{i}.example>" for i in range(N // 18))
+    yield (
+        "distinct-anchors",
+        "".join(f'<a href="https://h{i}.example/">h{i}.test</a>' for i in range(500)),
+    )
+    yield "url-lines", "\n".join(f"https://h{i}.example" for i in range(N // 22))
+    yield "joined-lines", "https://a.example\n" + "\n".join("b" for _ in range(N // 2 - 20))
+    yield "ar-results", "dmarc=fail header.from=a.example " * (N // 33)
+    yield "ar-properties", "dmarc=fail " + "header.from=a.example " * (N // 22)
+    yield "display-name", '"' + "a" * 9000 + "@" + "b-" * 4500 + '" <x@y.example>'
+    yield "address-list", "fixture@a.example, " * (N // 19)
+    yield "group", "g: " + "fixture@a.example, " * (N // 20) + ";"
 
 
 def _payloads() -> Iterator[tuple[str, str]]:
@@ -67,9 +93,7 @@ def _payloads() -> Iterator[tuple[str, str]]:
     yield "ipv6-colons", "http://[" + ":" * (N - 10) + "]/"
     yield "huge-port", "http://a.example:" + "9" * (N - 20) + "/"
     yield "query-urls", "https://www.google.com/url?" + "q=https%3A%2F%2Fa.example&" * 700
-    yield "display-name", '"' + "a" * 9000 + "@" + "b-" * 4500 + '" <x@y.example>'
-    yield "address-list", "fixture@a.example, " * (N // 19)
-    yield "group", "g: " + "fixture@a.example, " * (N // 20) + ";"
+    yield from _uncapped_payloads()
     rng = Random(8)
     alphabet = 'a-.@<>()",;:=\\/[]%?#&\n\t \x00\u0430\ud800é'
     for i in range(6):

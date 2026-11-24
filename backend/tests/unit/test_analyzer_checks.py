@@ -49,13 +49,14 @@ def test_compare_link_text_returns_empty_without_links() -> None:
     assert compare_link_text("no links here") == []
 
 
-def test_compare_link_text_is_bounded() -> None:
+def test_compare_link_text_reads_every_link() -> None:
+    """Rewritten for the monotone design: no cap on what is checked (it was 50 links)."""
     md = " ".join(f"[x{i}](https://a{i}.test/)" for i in range(100))
-    assert len(compare_link_text(md)) == 50
+    assert len(compare_link_text(md)) == 100
 
 
 def _results(report: HeaderReport, method: str) -> list[str]:
-    return [r.result for r in report.receiver_results(method)]
+    return [r.result for r in report.results(method)]
 
 
 def test_parse_email_headers_detects_mismatches_and_auth_failures() -> None:
@@ -94,7 +95,7 @@ def test_parse_email_headers_without_headers() -> None:
     report = parse_email_headers("Hi Sam, are we still on for lunch?")
     assert not report.headers_found
     assert report.from_address is None
-    assert report.receiver is None
+    assert report.authentication == ()
 
 
 def _found(content: str, kind: MessageKind = MessageKind.EMAIL) -> set[tuple[str, str, str]]:

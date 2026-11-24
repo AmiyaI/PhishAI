@@ -1,35 +1,56 @@
 """Deterministic checks over a pasted message. Every check runs on every message.
 
-The checks are pure string parsing (`urls`, `links`, `headers`, `evidence`): nothing is
-fetched or resolved, so pasted content cannot cause outbound requests. Their facts are
-given to the model to explain (`CheckReport.for_model`), and their findings set the verdict
-floor (`apply_verdict_floor`). The facts in `evidence` only inform the model; why they never
-lower a verdict is in that module's docstring.
+The checks are pure string parsing (`urls`, `links`, `redirects`, `headers`, `evidence`):
+nothing is fetched or resolved, so pasted content cannot cause outbound requests. Their facts
+are given to the model to explain (`CheckReport.for_model`), and their findings set the
+verdict floor (`apply_verdict_floor`). The facts in `evidence` only inform the model; why
+they never lower a verdict is in that module's docstring.
 
-Every URL is found by every path (raw text, decoded HTML anchor targets and labels,
-Markdown targets and labels) and checked the same way. A URL carried in another URL's
-query or fragment is checked too, with one rule for how much it can weigh: by itself a URL
-in a query proves nothing (a search for a URL, a return address after sign in), so its
-findings count at most medium, which never trips the floor. Only when the outer URL is a
-known redirect endpoint (`REDIRECT_ENDPOINTS`: following it lands on the carried URL) does
-a high finding of the carried URL stay high.
+Monotonicity. The pasted message is attacker controlled text, so the checks are built so
+that adding text to it can never take a warning sign away or make the positive summary true:
 
-Authentication-Results (`headers` says which header is the receiver's and why): in the
-topmost header, a failed DMARC result, or a DMARC result for a domain that is not aligned
-with every From address, is high. Alignment is DMARC relaxed alignment (RFC 7489 section
-3.1.1): the organizational domains, which the shared parser takes from the Public Suffix
-List, must be equal. More than one DMARC result, disagreeing SPF results, a failed SPF
-result, failed DKIM with no passing signature, a header.from that is not a domain, or a
-topmost header that cannot be read are medium. Lower headers are earlier hops and
-produce no finding, except in a block with more than one From field, where every header
-is read as the receiver's (`HeaderReport.evaluated`).
+- every finding is a union over everything present: every header field wherever it is,
+  every authentication result and property, every mailbox of every address field, every
+  attribute occurrence and link target, every URL from every path and every URL carried in
+  one. No decision depends on a position (topmost, first, last) in the text;
+- nothing is capped before it is checked (the API bounds a message at 20,000 characters, and
+  every check is linear in it); only the report to the model is bounded, and a finding
+  survives when its detail is not shown;
+- parsing is local: a part that cannot be read adds an "unreadable" finding and never
+  replaces what was read around it;
+- no finding is cancelled by another fact. A pass never offsets a failure, and the summary
+  (`evidence.summarize`) is a statement about every link, which more links can only falsify.
+
+tests/unit/test_analyzer_monotonicity.py checks this property over generated messages and
+edits rather than chosen examples.
+
+URLs. Every URL is found by every path (raw text, the text with HTML character references
+decoded, decoded HTML attribute values of every tag, anchor and Markdown targets and labels,
+and for a pasted URL any token that starts with a host) and read the way a browser reads it
+(`urls`). Only http and https targets are web URLs; other link kinds are classified
+(`links.classify`). A URL carried in another URL's query or fragment is checked too, with
+one rule for how much it can weigh: by itself it proves nothing (a search for a URL, a
+return address after sign in), so its findings count at most medium, which never trips the
+floor. Only on a chain of declared redirect destinations of known endpoints
+(`redirects.REDIRECT_ENDPOINTS`: following it lands on the carried URL) does a high finding
+stay high.
+
+Authentication results, from every Authentication-Results and ARC-Authentication-Results
+field: a failed DMARC result whose header.from is aligned (RFC 7489 relaxed alignment: equal
+organizational domains, from the Public Suffix List) with any address a From field shows is
+high, wherever it is. A result about a domain no From shows is an earlier hop's (a mailing
+list or forwarder rewrote From, RFC 7489 section 10.5) and produces no finding by itself, so
+genuine list and forwarded mail stay clean without trusting any header's position. A failed
+SPF or DKIM result is medium: forwarding breaks SPF and gateways break DKIM signatures of
+genuine mail whose DMARC result passes, and since no pass may cancel a failure, either one
+at high would floor that mail. A passing result is never positive evidence.
 """
 
+import html
 import json
-import re
+from collections import deque
 from collections.abc import Iterable, Iterator
 from typing import Any
-from urllib.parse import parse_qsl, unquote
 
 from phishai.domain.analysis import AnalysisIndicator, Level, MessageKind
 from phishai.domain.analyzer.evidence import (
@@ -37,6 +58,7 @@ from phishai.domain.analyzer.evidence import (
     Evidence,
     ImitatingAddress,
     LinkFact,
+    OtherLink,
     SenderFact,
     domain_fact,
     embedded_url,
@@ -45,53 +67,60 @@ from phishai.domain.analyzer.evidence import (
 )
 from phishai.domain.analyzer.headers import (
     FAILED_RESULTS,
-    MAX_MAILBOXES,
+    AuthenticationHeader,
     HeaderReport,
     Mailbox,
     parse_email_headers,
 )
-from phishai.domain.analyzer.links import LinkReport, scan_links
+from phishai.domain.analyzer.links import (
+    LinkKind,
+    LinkReport,
+    LinkScan,
+    classify,
+    mailto_addresses,
+    scan_links,
+)
+from phishai.domain.analyzer.redirects import (
+    MAX_REDIRECTS,
+    Carried,
+    carried_urls,
+    redirect_endpoint,
+)
 from phishai.domain.analyzer.urls import (
-    MAX_URL_LENGTH,
-    MAX_URLS,
-    RESERVED_TLDS,
     UrlReport,
-    has_known_public_suffix,
     parse_domain,
     parse_url,
     readable_text,
-    scan_urls,
+    text_urls,
 )
+from phishai.domain.lookalikes import organization_of
 from phishai.domain.models import DomainModel, IndicatorCategory
 
 _I = IndicatorCategory
 _SEVERITY_ORDER = (Level.LOW, Level.MEDIUM, Level.HIGH)
-
-# Endpoints that send the browser on to a URL they carry: (registrable domain, path, the
-# query parameters holding the target, or None when the target follows the path).
-REDIRECT_ENDPOINTS: tuple[tuple[str, str, frozenset[str] | None], ...] = (
-    ("google.com", "/url", frozenset({"q", "url"})),
-    ("google.com", "/amp/s/", None),
-    ("facebook.com", "/l.php", frozenset({"u"})),
-    ("instagram.com", "/", frozenset({"u"})),  # l.instagram.com/?u=
-    ("linkedin.com", "/redir/redirect", frozenset({"url"})),
-    ("youtube.com", "/redirect", frozenset({"q"})),
-)
-MAX_EMBEDDED_PER_URL = 3
-MAX_EMBEDDED = 20
 # The check results sent to the model never exceed this many characters (about 12,000
 # tokens), whatever the input; tests/unit/test_analyzer_hostile.py holds it to that.
 MAX_CHECKS_JSON = 40_000
 _SHOWN_URL = 160  # characters of a URL shown in the check results; the message has it all
 _SHOWN_TEXT = 120
 _SHOWN_MAILBOXES = 10
-_BARE_HOST = re.compile(r"([a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,16})(/\S*)?", re.IGNORECASE)
-_SCHEME = re.compile(r"https?://", re.IGNORECASE)
-# An address written in a display name. It may only start where a run of address
-# characters starts, and every part is bounded, so the search is linear.
-_ADDRESS_IN_TEXT = re.compile(
-    r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,16}", re.IGNORECASE
-)
+
+
+class Finding(DomainModel):
+    """A warning sign with what it is about, normalised (`target`): the host a URL leads
+    to, the address a display name shows, the domain a result is about. Two findings about
+    the same thing written two ways (case, character references, percent escapes) have the
+    same target."""
+
+    category: IndicatorCategory
+    severity: Level
+    evidence: str
+    target: str
+
+    def indicator(self) -> AnalysisIndicator:
+        return AnalysisIndicator(
+            category=self.category, evidence=self.evidence, severity=self.severity
+        )
 
 
 class CheckReport(DomainModel):
@@ -102,98 +131,61 @@ class CheckReport(DomainModel):
     headers: HeaderReport
     evidence: Evidence
     findings: tuple[AnalysisIndicator, ...]
+    all_findings: tuple[Finding, ...]
 
     def for_model(self) -> str:
         """The check results as compact JSON, each URL once, at most MAX_CHECKS_JSON long."""
         return model_view(self)
 
+    def high_targets(self) -> frozenset[tuple[IndicatorCategory, str]]:
+        """(category, target) of every high finding."""
+        return frozenset(
+            (f.category, f.target) for f in self.all_findings if f.severity is Level.HIGH
+        )
+
 
 def _finding(
-    category: IndicatorCategory, evidence: str | None, severity: Level
-) -> Iterator[AnalysisIndicator]:
-    if evidence:
-        yield AnalysisIndicator(category=category, evidence=evidence, severity=severity)
+    category: IndicatorCategory, evidence: str | None, severity: Level, target: str
+) -> Finding:
+    # Evidence is shown as written; a finding is never dropped for lack of it.
+    return Finding(category=category, severity=severity, evidence=evidence or target, target=target)
 
 
-def url_findings(report: UrlReport) -> Iterator[AnalysisIndicator]:
+def url_target(report: UrlReport) -> str:
+    """What a URL finding is about: the host a browser connects to. Every warning sign of a
+    URL is about where it leads, and the host is the same however the URL is written (case,
+    escapes, character references) and whatever path follows it."""
+    return f"host:{report.host}" if report.valid else f"unreadable:{report.url}"
+
+
+def url_findings(report: UrlReport) -> Iterator[Finding]:
     """Warning signs in one URL's structure and the brand its host may imitate."""
     if not report.valid:
         return
-    url = report.url
+    url, target = report.url, url_target(report)
     # https://bank.example@evil.test/ and https://evil.test\@bank.example/ each show one host
     # and open another; escapes, hidden characters and odd IPv4 forms hide the real one.
     if report.ambiguities:
-        yield from _finding(_I.SUSPICIOUS_LINK, url, Level.HIGH)
+        yield _finding(_I.SUSPICIOUS_LINK, url, Level.HIGH, target)
     if report.is_ip_literal:
-        yield from _finding(_I.SUSPICIOUS_LINK, url, Level.HIGH)
-    if report.mixed_script or report.invalid_punycode or report.embedded_domain:
-        yield from _finding(_I.LOOKALIKE_DOMAIN, url, Level.HIGH)
+        yield _finding(_I.SUSPICIOUS_LINK, url, Level.HIGH, target)
+    # A host older software reads as a company's domain (americanexpreß.com).
+    deviation = report.transitional_host and organization_of(report.transitional_host)
+    if report.mixed_script or report.invalid_punycode or report.embedded_domain or deviation:
+        yield _finding(_I.LOOKALIKE_DOMAIN, url, Level.HIGH, target)
     elif report.punycode or report.non_ascii:
-        yield from _finding(_I.LOOKALIKE_DOMAIN, url, Level.MEDIUM)
+        yield _finding(_I.LOOKALIKE_DOMAIN, url, Level.MEDIUM, target)
     if report.excessive_subdomains or report.suspicious_tld:
-        yield from _finding(_I.SUSPICIOUS_LINK, url, Level.MEDIUM)
+        yield _finding(_I.SUSPICIOUS_LINK, url, Level.MEDIUM, target)
     if report.scheme == "http":
-        yield from _finding(_I.SUSPICIOUS_LINK, url, Level.LOW)
+        yield _finding(_I.SUSPICIOUS_LINK, url, Level.LOW, target)
     if not report.ambiguities and not report.is_ip_literal:
-        _, imitated, _ = domain_fact(report.host, report.unicode_host)
+        _, imitated, _ = domain_fact(report.host, report.unicode_host, report.attributable)
         if imitated is not None and imitated[1].is_lookalike:
-            yield from _finding(_I.LOOKALIKE_DOMAIN, url, Level.MEDIUM)
+            yield _finding(_I.LOOKALIKE_DOMAIN, url, Level.MEDIUM, target)
 
 
-def _redirect_endpoint(report: UrlReport) -> tuple[str, str, frozenset[str] | None] | None:
-    for registrable, path, parameters in REDIRECT_ENDPOINTS:
-        if report.registrable_domain != registrable:
-            continue
-        if (parameters is None and report.path.startswith(path)) or report.path == path:
-            return registrable, path, parameters
-    return None
-
-
-def _as_url(value: str, *, endpoint: bool) -> str | None:
-    """The URL a carried value names, if it names one.
-
-    A scheme, "//" or "www." always do; a bare host does when a path follows it or the
-    outer URL is a redirect endpoint, and its suffix is a known or reserved one.
-    """
-    value = value.strip()
-    if not value or len(value) > MAX_URL_LENGTH:
-        return None
-    if _SCHEME.match(value):
-        return value
-    if value.startswith("//"):
-        return "https:" + value
-    if value.lower().startswith("www."):
-        return "https://" + value
-    bare = _BARE_HOST.fullmatch(value)
-    if bare is None or not (bare.group(2) or endpoint):
-        return None
-    host = bare.group(1).lower()
-    known = has_known_public_suffix(host) or host.rpartition(".")[2] in RESERVED_TLDS
-    return "https://" + value if known else None
-
-
-def carried_urls(report: UrlReport) -> tuple[list[str], bool]:
-    """(URLs carried in the query or fragment, or after a path-form endpoint, whether any
-    were left out). Values are percent-decoded up to twice (a double-encoded target)."""
-    endpoint = _redirect_endpoint(report)
-    values: list[str] = []
-    if endpoint is not None and endpoint[2] is None:
-        values.append("https://" + report.path.removeprefix(endpoint[1]))
-    for part in (report.query, report.fragment):
-        if part:
-            values += [v for _, v in parse_qsl(part, keep_blank_values=True)]
-    if report.fragment and "=" not in report.fragment:
-        values.append(unquote(report.fragment))
-    found: list[str] = []
-    for value in values:
-        decoded = unquote(value) if "%" in value else value
-        url = _as_url(decoded, endpoint=endpoint is not None)
-        if url is not None and url not in found:
-            found.append(url)
-    return found[:MAX_EMBEDDED_PER_URL], len(found) > MAX_EMBEDDED_PER_URL
-
-
-def _capped(findings: Iterable[AnalysisIndicator], keep_high: bool) -> Iterator[AnalysisIndicator]:
+def _capped(findings: Iterable[Finding], keep_high: bool) -> Iterator[Finding]:
     for finding in findings:
         if finding.severity is Level.HIGH and not keep_high:
             yield finding.model_copy(update={"severity": Level.MEDIUM})
@@ -201,127 +193,185 @@ def _capped(findings: Iterable[AnalysisIndicator], keep_high: bool) -> Iterator[
             yield finding
 
 
-def _strongest(findings: Iterable[AnalysisIndicator]) -> tuple[AnalysisIndicator, ...]:
-    """One finding per category and evidence, at its highest severity, in first-seen order."""
-    best: dict[tuple[IndicatorCategory, str], AnalysisIndicator] = {}
+def _strongest(findings: Iterable[Finding]) -> tuple[AnalysisIndicator, ...]:
+    """One indicator per category and evidence, at its highest severity, first seen first."""
+    best: dict[tuple[IndicatorCategory, str], Finding] = {}
     for finding in findings:
         key = (finding.category, finding.evidence)
         current = best.get(key)
         rank = _SEVERITY_ORDER.index(finding.severity)
         if current is None or rank > _SEVERITY_ORDER.index(current.severity):
             best[key] = finding
-    return tuple(best.values())
+    return tuple(f.indicator() for f in best.values())
 
 
 # Headers -------------------------------------------------------------------------------
 
 
-def _org_domains(mailboxes: Iterable[Mailbox]) -> list[str | None]:
-    return [m.registrable_domain for m in mailboxes]
-
-
-def _names_another_address(mailbox: Mailbox) -> bool:
-    """A display name that shows an address other than the one it is sent from."""
-    shown = (a.lower() for a in _ADDRESS_IN_TEXT.findall(mailbox.display_name or ""))
-    return any(a != mailbox.address for a in shown)
-
-
 def _imitating(headers: HeaderReport) -> tuple[ImitatingAddress, ...]:
-    mailboxes = (*headers.from_mailboxes, *headers.reply_to, *headers.sender, *headers.return_path)
     found: dict[str, ImitatingAddress] = {}
-    for mailbox in mailboxes:
-        _, imitated, _ = domain_fact(mailbox.domain, mailbox.unicode_domain)
-        if imitated is not None and imitated[1].is_lookalike and mailbox.address not in found:
-            org, structure = imitated
-            found[mailbox.address] = ImitatingAddress(
-                address=mailbox.address, brand_imitated=org.name, imitation=structure
+    for field in headers.fields:
+        for mailbox in field.mailboxes:
+            _, imitated, _ = domain_fact(
+                mailbox.domain, mailbox.unicode_domain, mailbox.attributable
             )
+            if imitated is not None and imitated[1].is_lookalike and mailbox.address not in found:
+                org, structure = imitated
+                found[mailbox.address] = ImitatingAddress(
+                    address=mailbox.address, brand_imitated=org.name, imitation=structure
+                )
     return tuple(found.values())
 
 
-def _dmarc_findings(headers: HeaderReport) -> Iterator[AnalysisIndicator]:
-    """Every DMARC result of the receiver's header, each with its own header.from."""
-    senders = _org_domains(headers.from_mailboxes)
-    dmarc = headers.receiver_results("dmarc")
+def _aligned(domain: str | None, senders: frozenset[str]) -> bool:
+    return domain is not None and domain in senders
+
+
+def _dmarc_findings(header: AuthenticationHeader, senders: frozenset[str]) -> Iterator[Finding]:
+    """A failed DMARC result is about its header.from, and, so that no text added inside the
+    header can detach a property from its result, about every header.from the header names;
+    it is high when any of them is aligned with a From. Both readings of the header
+    count (`headers._lex`: strict, and loose with quotes and parentheses read as spaces).
+    """
+    dmarc = [r for r in header.results if r.method == "dmarc"]
     if len(dmarc) > 1:
-        yield from _finding(_I.SENDER_MISMATCH, "more than one dmarc result", Level.MEDIUM)
-    for result in dmarc:
-        if result.result in FAILED_RESULTS:
-            yield from _finding(_I.SENDER_MISMATCH, f"dmarc={result.result}", Level.HIGH)
-        written = result.properties.get("header.from")
-        if written is None:
-            continue
+        yield _finding(
+            _I.SENDER_MISMATCH, "more than one dmarc result", Level.MEDIUM, "dmarc:several"
+        )
+    for written in dict.fromkeys(v for r in dmarc for v in r.values("header.from")):
         domain = parse_domain(written)
         if domain is None or domain.registrable_domain is None:
-            yield from _finding(_I.SENDER_MISMATCH, "unreadable header.from", Level.MEDIUM)
-        elif any(s != domain.registrable_domain for s in senders):  # relaxed alignment
-            yield from _finding(_I.SENDER_MISMATCH, f"header.from={domain.host}", Level.HIGH)
+            yield _finding(
+                _I.SENDER_MISMATCH, "unreadable header.from", Level.MEDIUM, "dmarc:unreadable"
+            )
+    readings = (*header.results, *header.loose_results)
+    named = dict.fromkeys(v for r in readings for v in r.values("header.from"))
+    aligned = [
+        d.registrable_domain
+        for value in named
+        if (d := parse_domain(value)) is not None and _aligned(d.registrable_domain, senders)
+    ]
+    failures = dict.fromkeys(
+        r.result for r in readings if r.method == "dmarc" and r.result in FAILED_RESULTS
+    )
+    for failure in failures:
+        evidence = f"dmarc={failure}"
+        for registrable in dict.fromkeys(aligned):
+            yield _finding(_I.SENDER_MISMATCH, evidence, Level.HIGH, f"{evidence}:{registrable}")
+        if not named:
+            # Which From it judged is not stated: a failure to report, not one to floor on.
+            yield _finding(_I.SENDER_MISMATCH, evidence, Level.MEDIUM, f"{evidence}:")
 
 
-def _authentication_findings(headers: HeaderReport) -> Iterator[AnalysisIndicator]:
-    evaluated = headers.evaluated
-    if not evaluated:
-        return
-    if not all(header.readable for header in evaluated):
-        yield from _finding(_I.SENDER_MISMATCH, "unreadable Authentication-Results", Level.MEDIUM)
-    yield from _dmarc_findings(headers)
-    spf = headers.receiver_results("spf")
+def _result_findings(header: AuthenticationHeader, senders: frozenset[str]) -> Iterator[Finding]:
+    """Findings of one authentication header. Each result stands alone: none cancels one."""
+    yield from _dmarc_findings(header, senders)
+    spf = [r for r in header.results if r.method == "spf"]
     if len({r.result for r in spf}) > 1:
-        yield from _finding(_I.SENDER_MISMATCH, "spf results disagree", Level.MEDIUM)
+        yield _finding(_I.SENDER_MISMATCH, "spf results disagree", Level.MEDIUM, "spf:disagree")
     for result in spf:
         if result.result in FAILED_RESULTS:
-            yield from _finding(_I.SENDER_MISMATCH, f"spf={result.result}", Level.MEDIUM)
-    dkim = headers.receiver_results("dkim")
+            evidence = f"spf={result.result}"
+            yield _finding(_I.SENDER_MISMATCH, evidence, Level.MEDIUM, evidence)
+    dkim = [r for r in header.results if r.method == "dkim"]
     if not any(
         r.result == "pass" for r in dkim
     ):  # one broken signature beside a good one is normal
         for result in dkim:
             if result.result in FAILED_RESULTS:
-                yield from _finding(_I.SENDER_MISMATCH, f"dkim={result.result}", Level.MEDIUM)
+                evidence = f"dkim={result.result}"
+                yield _finding(_I.SENDER_MISMATCH, evidence, Level.MEDIUM, evidence)
 
 
-def _first(
-    findings: Iterator[AnalysisIndicator], limit: int = MAX_MAILBOXES
-) -> Iterator[AnalysisIndicator]:
-    """At most `limit` findings of one kind. All mailboxes are checked, so a warning sign
-    added after many harmless addresses is still found; only the count reported is bounded."""
-    for count, finding in enumerate(findings):
-        if count == limit:
-            return
-        yield finding
+def _authentication_findings(headers: HeaderReport) -> Iterator[Finding]:
+    senders = headers.from_domains
+    for header in headers.authentication:
+        if not header.readable:
+            yield _finding(
+                _I.SENDER_MISMATCH,
+                f"unreadable {header.field}",
+                Level.MEDIUM,
+                f"unreadable:{header.field}",
+            )
+        yield from _result_findings(header, senders)
 
 
-def _spoofing(headers: HeaderReport) -> Iterator[AnalysisIndicator]:
-    for mailbox in headers.from_mailboxes:
-        if _names_another_address(mailbox):
-            yield from _finding(_I.SENDER_MISMATCH, mailbox.display_name, Level.HIGH)
+def _spoofing(headers: HeaderReport) -> Iterator[Finding]:
+    """A display name that shows an address other than the one it is sent from: for each
+    mailbox, and for the field as a whole (a shown address that is none of its mailboxes),
+    so that no separator added between a display name and its address hides it. Both
+    readings of each field count (`headers._lex`)."""
+    for field in headers.fields:
+        if field.name != "From":
+            continue
+        for mailboxes, shown_in_field in (
+            (field.mailboxes, field.shown_addresses),
+            (field.loose_mailboxes, field.loose_shown),
+        ):
+            for mailbox in mailboxes:
+                for shown in mailbox.shown_addresses:
+                    if shown != mailbox.address:
+                        yield _finding(
+                            _I.SENDER_MISMATCH, mailbox.display_name, Level.HIGH, f"display:{shown}"
+                        )
+            addresses = {m.address for m in mailboxes}
+            for shown in shown_in_field:
+                if shown not in addresses:
+                    yield _finding(_I.SENDER_MISMATCH, shown, Level.HIGH, f"display:{shown}")
+
+
+def _several_domains(headers: HeaderReport) -> Iterator[Finding]:
+    """One From field with mailboxes on more than one organizational domain. Clients show
+    one of them and DMARC cannot judge such a field (RFC 7489 section 6.6.1), so whichever
+    is authenticated, another is what the reader may see: high, for each such mailbox."""
+    for field in headers.fields:
+        if field.name != "From":
+            continue
+        for mailboxes in (field.mailboxes, field.loose_mailboxes):
+            domains = {m.registrable_domain for m in mailboxes if m.registrable_domain}
+            if len(domains) < 2:  # noqa: PLR2004
+                continue
+            for mailbox in mailboxes:
+                yield _finding(
+                    _I.SENDER_MISMATCH,
+                    mailbox.address,
+                    Level.HIGH,
+                    f"from-domains:{mailbox.address}",
+                )
 
 
 def _misaligned(
-    mailboxes: tuple[Mailbox, ...], senders: list[str | None], severity: Level
-) -> Iterator[AnalysisIndicator]:
+    mailboxes: tuple[Mailbox, ...], senders: list[str | None], severity: Level, kind: str
+) -> Iterator[Finding]:
     for mailbox in mailboxes:
         if any(s != mailbox.registrable_domain for s in senders):
-            yield from _finding(_I.SENDER_MISMATCH, mailbox.address, severity)
+            yield _finding(
+                _I.SENDER_MISMATCH, mailbox.address, severity, f"{kind}:{mailbox.address}"
+            )
 
 
-def _header_findings(headers: HeaderReport) -> Iterator[AnalysisIndicator]:
+def _header_findings(headers: HeaderReport) -> Iterator[Finding]:
     if not headers.headers_found:
         return
-    yield from _first(_spoofing(headers))
+    yield from _spoofing(headers)
+    yield from _several_domains(headers)
     if headers.from_fields > 1:
-        yield from _finding(_I.SENDER_MISMATCH, "more than one From header", Level.MEDIUM)
+        yield _finding(_I.SENDER_MISMATCH, "more than one From header", Level.MEDIUM, "from:fields")
     if headers.several_in_one_from:
-        yield from _finding(_I.SENDER_MISMATCH, "more than one address in From", Level.MEDIUM)
+        yield _finding(
+            _I.SENDER_MISMATCH, "more than one address in From", Level.MEDIUM, "from:addresses"
+        )
     for name in headers.unreadable:
-        yield from _finding(_I.SENDER_MISMATCH, f"unreadable {name}", Level.MEDIUM)
+        yield _finding(_I.SENDER_MISMATCH, f"unreadable {name}", Level.MEDIUM, f"unreadable:{name}")
     yield from _authentication_findings(headers)
-    senders = _org_domains(headers.from_mailboxes)
-    yield from _first(_misaligned(headers.reply_to, senders, Level.MEDIUM))
+    senders = [m.registrable_domain for m in headers.from_mailboxes]
+    yield from _misaligned(headers.reply_to, senders, Level.MEDIUM, "reply-to")
     # A bounce address on another domain is common for bulk senders, so weak on its own.
-    yield from _first(_misaligned(headers.return_path, senders, Level.LOW))
-    for imitating in _imitating(headers)[:MAX_MAILBOXES]:
-        yield from _finding(_I.LOOKALIKE_DOMAIN, imitating.address, Level.MEDIUM)
+    yield from _misaligned(headers.return_path, senders, Level.LOW, "return-path")
+    for imitating in _imitating(headers):
+        yield _finding(
+            _I.LOOKALIKE_DOMAIN, imitating.address, Level.MEDIUM, f"address:{imitating.address}"
+        )
 
 
 def _sender_fact(headers: HeaderReport) -> SenderFact | None:
@@ -329,7 +379,7 @@ def _sender_fact(headers: HeaderReport) -> SenderFact | None:
     if headers.multiple_from or len(headers.from_mailboxes) != 1 or "From" in headers.unreadable:
         return None
     [mailbox] = headers.from_mailboxes
-    owner, _, fact = domain_fact(mailbox.domain, mailbox.unicode_domain)
+    owner, _, fact = domain_fact(mailbox.domain, mailbox.unicode_domain, mailbox.attributable)
     return SenderFact(
         address=mailbox.address,
         organization=owner.name if owner else None,
@@ -338,89 +388,245 @@ def _sender_fact(headers: HeaderReport) -> SenderFact | None:
     )
 
 
-# URLs from every path -------------------------------------------------------------------
+# Links from every path ----------------------------------------------------------------
 
 
-def _candidates(
-    kind: MessageKind, content: str, links: tuple[LinkReport, ...]
-) -> tuple[dict[str, list[str]], bool]:
-    """Every distinct URL with the paths it was found by, and whether a cap was hit."""
-    found: dict[str, list[str]] = {}
-    truncated = False
+class _Candidates:
+    """Every link found, by kind, with the paths that found it, in order."""
 
-    def add(url: str, source: str) -> None:
-        nonlocal truncated
-        url = url.strip()
-        if not url:
-            return
-        if url not in found and len(found) == MAX_URLS:
-            truncated = True
-            return
-        sources = found.setdefault(url, [])
-        if source not in sources:
-            sources.append(source)
+    def __init__(self, bases: tuple[str, ...]) -> None:
+        self.bases = bases
+        self.web: dict[str, list[str]] = {}
+        self.other: dict[tuple[LinkKind, str], list[str]] = {}
 
-    scan = scan_urls(content)
-    truncated = scan.truncated
-    for url in scan.urls:
-        add(url, "text")
-    candidate = content.strip()
-    # A pasted URL is often a bare host and path ("bank-login.test/verify").
-    bare = 0 < len(candidate) <= MAX_URL_LENGTH and not any(ch.isspace() for ch in candidate)
-    if not scan.urls and kind is MessageKind.URL and bare:
-        add(candidate, "text")
+    def add(self, value: str, source: str) -> None:
+        for kind, text in classify(value, self.bases):
+            if kind is LinkKind.RELATIVE:
+                continue
+            sources = (
+                self.web.setdefault(text, [])
+                if kind is LinkKind.WEB
+                else (self.other.setdefault((kind, text), []))
+            )
+            if source not in sources:
+                sources.append(source)
+
+    def add_text(self, text: str, source: str, *, bare_hosts: bool = False) -> None:
+        for found in text_urls(text, bare_hosts=bare_hosts):
+            if html.unescape(found.url) != found.url:
+                continue  # read where character references are decoded (_candidates)
+            if found.cut is None:
+                self.add(found.url, source)
+            elif _reads_differently(found.url, found.cut):
+                self.add(found.url, f"{source}, read across a line break")
+
+
+def _signature(report: UrlReport) -> tuple[object, ...]:
+    """Everything any check reads from a URL: its host, how it is written, what it carries."""
+    return (
+        report.valid,
+        report.error,
+        report.scheme,
+        report.host,
+        report.unicode_host,
+        report.port,
+        report.userinfo,
+        report.ambiguities,
+        report.non_ascii,
+        report.transitional_host,
+        redirect_endpoint(report),
+        tuple(carried_urls(report)),
+    )
+
+
+def _reads_differently(joined: str, cut: str) -> bool:
+    """Whether a reading across a line break changes anything a check reads. A URL at the
+    end of a line followed by a word usually only gains a longer path, which no check reads."""
+    kinds = classify(joined), classify(cut)
+    if kinds[0] != [(LinkKind.WEB, joined)] or kinds[1] != [(LinkKind.WEB, cut)]:
+        return True
+    return _signature(parse_url(joined)) != _signature(parse_url(cut))
+
+
+def _candidates(kind: MessageKind, content: str, scan: LinkScan) -> _Candidates:
+    found = _Candidates(scan.bases)
+    # A pasted URL may lack a scheme ("bank-login.test/verify"), so its tokens are read too.
+    # A URL written with character references is read as HTML reads it, decoded: written
+    # as is, it is no URL (&#104;ttps://), or the same one with another path.
+    found.add_text(content, "text", bare_hosts=kind is MessageKind.URL)
+    decoded = html.unescape(content)
+    if decoded != content:
+        found.add_text(decoded, "decoded text", bare_hosts=kind is MessageKind.URL)
+    for link in scan.links:
+        for target in link.targets:
+            found.add(target, "link target")
+        found.add_text(link.text, "link label")
+    for value in scan.attributes:
+        found.add(value, "attribute")
+    return found
+
+
+class _Carried:
+    """The URLs carried inside the message's URLs (redirects.carried_urls), each read once."""
+
+    def __init__(self) -> None:
+        self._reports: dict[str, UrlReport] = {}
+        self._children: dict[str, list[Carried]] = {}
+
+    def report(self, url: str) -> UrlReport:
+        if url not in self._reports:
+            self._reports[url] = parse_url(url)
+        return self._reports[url]
+
+    def _of(self, report: UrlReport) -> list[Carried]:
+        if report.url not in self._children:
+            self._children[report.url] = carried_urls(report)
+        return self._children[report.url]
+
+    def walk(self, root: UrlReport) -> tuple[dict[str, bool], bool]:
+        """({carried URL: reached through declared destinations only}, whether more lie
+        deeper than MAX_REDIRECTS), for the URLs carried in the root at any depth up to
+        that. Breadth first, so each URL is found at its shallowest depth."""
+        found: dict[str, bool] = {}
+        deeper = False
+        queue = deque([(root, 0, True)])
+        while queue:
+            report, depth, chain = queue.popleft()
+            children = self._of(report)
+            if children and depth == MAX_REDIRECTS:
+                deeper = True
+                continue
+            for carried in children:
+                destination = chain and carried.destination
+                if carried.url in found and (found[carried.url] or not destination):
+                    continue
+                found[carried.url] = destination
+                queue.append((self.report(carried.url), depth + 1, destination))
+        return found, deeper
+
+
+# What stands for the URLs nested deeper than a browser follows: never on a company domain.
+_NESTED_TOO_DEEP = EmbeddedUrl(
+    url="(more URLs nested deeper than a browser follows redirects)",
+    fact=f"nested more than {MAX_REDIRECTS} levels deep; not read",
+)
+
+
+def _other_link(kind: LinkKind, target: str, sources: list[str]) -> tuple[OtherLink, list[Finding]]:
+    findings: list[Finding] = []
+    if kind is LinkKind.MAILTO:
+        addresses = mailto_addresses(target)
+        organizations: list[str | None] = []
+        on_company = bool(addresses)
+        for address in addresses:
+            domain = parse_domain(address.rpartition("@")[2])
+            owner, imitated, _ = (
+                domain_fact(domain.host, domain.unicode_host, domain.attributable)
+                if domain
+                else (None, None, "")
+            )
+            organizations.append(owner.name if owner else None)
+            on_company = on_company and owner is not None and not owner.hosts_user_content
+            if imitated is not None and imitated[1].is_lookalike:
+                findings.append(
+                    _finding(_I.LOOKALIKE_DOMAIN, address, Level.MEDIUM, f"address:{address}")
+                )
+        names = sorted({o for o in organizations if o})
+        fact = (
+            "an email address on " + ", ".join(f"{n}'s domain" for n in names)
+            if names and on_company
+            else "an email address the checks do not attribute to a company"
+        )
+        return (
+            OtherLink(
+                kind=kind,
+                target=target,
+                sources=tuple(sources),
+                fact=fact,
+                addresses=tuple(addresses),
+                organizations=tuple(organizations),
+                on_company_domain=on_company,
+            ),
+            findings,
+        )
+    if kind is LinkKind.SCRIPT:
+        findings.append(_finding(_I.SUSPICIOUS_LINK, target, Level.MEDIUM, f"script:{target}"))
+    facts = {
+        LinkKind.PHONE: "a phone number the message supplies, on no domain",
+        LinkKind.SCRIPT: "code or inline content that no domain serves",
+        LinkKind.OTHER: "a link that opens an application or protocol, not a web page",
+    }
+    return OtherLink(kind=kind, target=target, sources=tuple(sources), fact=facts[kind]), findings
+
+
+def _label_findings(links: tuple[LinkReport, ...]) -> Iterator[Finding]:
     for link in links:
-        add(link.href, "link target")
-        for url in scan_urls(link.text).urls:
-            add(url, "link label")
-    return found, truncated
+        for target in link.mismatched:  # the label shows a domain the link does not land on
+            parsed = parse_url(target)
+            key = url_target(parsed) if parsed.valid else target
+            yield _finding(_I.SUSPICIOUS_LINK, target, Level.HIGH, f"label:{key}")
 
 
 def run_checks(kind: MessageKind, content: str) -> CheckReport:
     """Run every check on the message and collect the findings."""
     content = readable_text(content)
-    link_scan = scan_links(content)
-    candidates, truncated = _candidates(kind, content, link_scan.links)
-    truncated = truncated or link_scan.truncated
+    scan = scan_links(content)
+    candidates = _candidates(kind, content, scan)
     headers = parse_email_headers(content)
-    reports: list[UrlReport] = []
+    reports = [parse_url(url) for url in candidates.web]
+    carried = _Carried()
+    findings: list[Finding] = []
     facts: list[LinkFact] = []
-    findings: list[AnalysisIndicator] = []
-    embedded_total = 0
-    for url, sources in candidates.items():
-        report = parse_url(url)
-        reports.append(report)
+    own: dict[str, tuple[Finding, ...]] = {}
+
+    def findings_of(url: str) -> tuple[Finding, ...]:
+        if url not in own:
+            own[url] = tuple(url_findings(carried.report(url)))
+        return own[url]
+
+    for report, sources in zip(reports, candidates.web.values(), strict=True):
         findings += url_findings(report)
-        carried, more = carried_urls(report) if report.valid else ([], False)
-        endpoint = report.valid and _redirect_endpoint(report) is not None
-        if embedded_total + len(carried) > MAX_EMBEDDED:
-            carried, more = carried[: MAX_EMBEDDED - embedded_total], True
-        truncated = truncated or more
-        embedded_total += len(carried)
+        reached, deeper = carried.walk(report)
         embedded: list[EmbeddedUrl] = []
-        for inner_url in carried:
-            inner = parse_url(inner_url)
-            own = tuple(url_findings(inner))
-            keep_high = endpoint and any(f.severity is Level.HIGH for f in own)
-            findings += _capped(own, keep_high)
-            embedded.append(embedded_url(inner, own))
-        facts.append(link_fact(report, tuple(sources), tuple(embedded), redirect_endpoint=endpoint))
-    for link in link_scan.links:
-        if link.mismatch:  # the label names one domain, the target is another
-            findings += _finding(_I.SUSPICIOUS_LINK, link.href, Level.HIGH)
+        for url, destination in reached.items():
+            inner = findings_of(url)
+            findings += _capped(inner, keep_high=destination)
+            embedded.append(embedded_url(carried.report(url), tuple(f.indicator() for f in inner)))
+        if deeper:
+            findings.append(
+                _finding(
+                    _I.SUSPICIOUS_LINK, report.url, Level.MEDIUM, f"nested:{url_target(report)}"
+                )
+            )
+            embedded.append(_NESTED_TOO_DEEP)
+        facts.append(
+            link_fact(
+                report,
+                tuple(sources),
+                tuple(embedded),
+                redirect_endpoint=redirect_endpoint(report) is not None,
+            )
+        )
+    others: list[OtherLink] = []
+    for (link_kind, target), sources in candidates.other.items():
+        other, extra = _other_link(link_kind, target, sources)
+        others.append(other)
+        findings += extra
+    findings += _label_findings(scan.links)
     findings += _header_findings(headers)
     evidence = summarize(
         tuple(facts),
-        truncated=truncated,
+        other_links=tuple(others),
         sender=_sender_fact(headers),
         imitating=_imitating(headers),
     )
     return CheckReport(
         urls=tuple(reports),
-        links=link_scan.links,
+        links=scan.links,
         headers=headers,
         evidence=evidence,
         findings=_strongest(findings),
+        all_findings=tuple(findings),
     )
 
 
@@ -448,11 +654,16 @@ _URL_FLAGS = (
     ("hidden_characters", "hidden_characters"),
     ("percent_encoded_host", "percent_encoded_host"),
     ("noncanonical_ip", "noncanonical_ip"),
+    ("unverifiable_host", "unverifiable_host"),
 )
 
 
 def _flags(report: UrlReport) -> list[str]:
     flags = [name for name, attribute in _URL_FLAGS if getattr(report, attribute)]
+    if report.transitional_host:
+        flags.append(
+            f"older software reads the host as {_shown(report.transitional_host, _SHOWN_TEXT)}"
+        )
     if report.scheme == "http":
         flags.append("plain_http")
     if not report.valid:
@@ -461,7 +672,7 @@ def _flags(report: UrlReport) -> list[str]:
 
 
 def _brief(findings: Iterable[AnalysisIndicator]) -> list[str]:
-    return [f"{f.severity.value} {f.category.value}" for f in findings]
+    return list(dict.fromkeys(f"{f.severity.value} {f.category.value}" for f in findings))
 
 
 def _url_entry(
@@ -501,6 +712,7 @@ def _mailboxes(mailboxes: tuple[Mailbox, ...]) -> list[dict[str, Any]]:
 def _headers_view(headers: HeaderReport, evidence: Evidence) -> dict[str, Any]:
     if not headers.headers_found:
         return {"found": False}
+    auth = [h for h in headers.authentication if h.field == "Authentication-Results"]
     view: dict[str, Any] = {
         "found": True,
         "from": _mailboxes(headers.from_mailboxes),
@@ -511,10 +723,8 @@ def _headers_view(headers: HeaderReport, evidence: Evidence) -> dict[str, Any]:
         "returnPath": _mailboxes(headers.return_path),
         "unreadable": list(headers.unreadable),
         "authenticationResults": {
-            "receiver": _shown(headers.receiver.authserv_id, _SHOWN_TEXT)
-            if headers.receiver
-            else None,
-            "earlierHops": len(headers.earlier_hops),
+            "headers": len(auth),
+            "servers": [_shown(h.authserv_id, _SHOWN_TEXT) for h in auth[:_SHOWN_MAILBOXES]],
             "arcHeaders": headers.arc_hops,
         },
     }
@@ -536,6 +746,10 @@ def _view(report: CheckReport, *, detail: int, general_limit: int) -> dict[str, 
     links = [
         _url_entry(r, f, by_url)
         for r, f in list(zip(report.urls, evidence.links, strict=True))[:detail]
+    ]
+    others = [
+        {"link": _shown(o.target), "kind": o.kind.value, "fact": o.fact}
+        for o in evidence.other_links[:detail]
     ]
     labels = [
         {
@@ -564,9 +778,12 @@ def _view(report: CheckReport, *, detail: int, general_limit: int) -> dict[str, 
             "noLinks": evidence.no_links,
             "everyLinkOnCompanyDomain": evidence.every_link_on_company_domain,
             "companies": list(evidence.companies),
-            "truncated": evidence.truncated,
+            # Every link was checked; true when this report leaves some out for length.
+            "truncated": detail < len(report.urls) or detail < len(evidence.other_links),
         },
     }
+    if others:
+        view["otherLinks"] = others
     if general_limit < len(general):
         view["summary"]["findingsNotShown"] = len(general) - general_limit
     if detail < len(report.urls):
@@ -584,7 +801,8 @@ def model_view(report: CheckReport) -> str:
     beside it; other findings are listed once. Should a message still produce more, URL
     details are dropped from the end until it fits, and the summary says how many.
     """
-    detail, general_limit = len(report.urls), len(report.findings)
+    detail = max(len(report.urls), len(report.evidence.other_links))
+    general_limit = len(report.findings)
     while True:
         view = _view(report, detail=detail, general_limit=general_limit)
         rendered = json.dumps(view, ensure_ascii=False, separators=(",", ":"))

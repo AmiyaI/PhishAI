@@ -1,9 +1,15 @@
-"""Every reproducing input from the two independent reviews of PR #8, as a test.
+"""Every reproducing input from the first two independent reviews of PR #8, as a test.
 
 Codex review: findings 1 to 10. Claude review: B1, S1 to S4, N1 to N3 (S5, S6 and N4 are
 about the instructions, the evaluation sets and the docs; they are tested where those live:
 test_analysis.py and test_analyzer_eval_set.py). Each test states the behaviour the
 finding asked for, so it failed on the code the reviews read.
+
+The third review's inputs are in test_analyzer_rereview.py. That review showed that a
+header's position cannot decide which one to believe, so the tests here that encoded the
+topmost-header rule (Codex 1 to 3, B1) are rewritten to the rule that replaced it: a failed
+DMARC result aligned with any From is high wherever it is, a result about a domain no From
+shows is no finding, and no pass cancels a failure. Each rewritten test says so.
 """
 
 import time
@@ -51,37 +57,46 @@ def _final(content: str, kind: MessageKind = MessageKind.EMAIL) -> AnalysisVerdi
 
 # Codex 1 and 2: added text must not remove the floor ------------------------------------
 
-CODEX_1_ORIGINAL = f"From: <fixture-only@evil.example>\n{_AR}header.from=paypal.com\n\nHello."
+# Rewritten to the new rule: the original's high came from a pass about a domain the From
+# does not show, which is now no finding (an earlier hop's result looks the same). The
+# finding's point, that an added clause cannot remove the floor, is kept on a failure.
+CODEX_1_ORIGINAL = (
+    "From: <fixture-only@paypal.com>\n"
+    + _AR.replace("dmarc=pass", "dmarc=fail")
+    + "header.from=paypal.com\n\nHello."
+)
 
 
 def test_codex_1_an_added_dmarc_clause_does_not_remove_the_floor() -> None:
-    assert ("sender_mismatch", "header.from=paypal.com", "high") in _found(CODEX_1_ORIGINAL)
+    assert ("sender_mismatch", "dmarc=fail", "high") in _found(CODEX_1_ORIGINAL)
     added = CODEX_1_ORIGINAL.replace(
-        "dmarc=pass header.from=paypal.com",
-        "dmarc=pass header.from=evil.example; dmarc=pass header.from=paypal.com",
+        "dmarc=fail header.from=paypal.com",
+        "dmarc=pass header.from=evil.example; dmarc=fail header.from=paypal.com",
     )
     found = _found(added)
-    assert ("sender_mismatch", "header.from=paypal.com", "high") in found
-    # Two DMARC results in the receiving server's header contradict each other.
+    assert ("sender_mismatch", "dmarc=fail", "high") in found
+    # Two DMARC results in one header contradict each other.
     assert ("sender_mismatch", "more than one dmarc result", "medium") in found
     assert _final(added) is AnalysisVerdict.SUSPICIOUS
 
 
 def test_codex_1_every_dmarc_result_keeps_its_own_domain() -> None:
     added = CODEX_1_ORIGINAL.replace(
-        "dmarc=pass header.from=paypal.com",
-        "dmarc=pass header.from=evil.example; dmarc=pass header.from=paypal.com",
+        "dmarc=fail header.from=paypal.com",
+        "dmarc=pass header.from=evil.example; dmarc=fail header.from=paypal.com",
     )
-    receiver = _checks(added).headers.receiver
-    assert receiver is not None
-    dmarc = [r for r in receiver.results if r.method == "dmarc"]
-    assert [r.properties["header.from"] for r in dmarc] == ["evil.example", "paypal.com"]
+    [header] = _checks(added).headers.authentication
+    dmarc = [r for r in header.results if r.method == "dmarc"]
+    assert [r.values("header.from") for r in dmarc] == [("evil.example",), ("paypal.com",)]
 
 
 def test_codex_2_every_mailbox_in_one_from_field_is_checked() -> None:
-    content = CODEX_1_ORIGINAL.replace(
-        "From: <fixture-only@evil.example>",
-        "From: <fixture-only@paypal.com>, <fixture-only@evil.example>",
+    """Rewritten to the new rules: the pass is no finding, and a From that names mailboxes
+    on two organizational domains is high for each of them (clients show one, DMARC can
+    judge neither)."""
+    content = (
+        "From: <fixture-only@paypal.com>, <fixture-only@evil.example>\n"
+        f"{_AR}header.from=paypal.com\n\nHello."
     )
     report = _checks(content)
     assert [m.address for m in report.headers.from_mailboxes] == [
@@ -89,7 +104,8 @@ def test_codex_2_every_mailbox_in_one_from_field_is_checked() -> None:
         "fixture-only@evil.example",
     ]
     found = _found(content)
-    assert ("sender_mismatch", "header.from=paypal.com", "high") in found
+    assert ("sender_mismatch", "fixture-only@paypal.com", "high") in found
+    assert ("sender_mismatch", "fixture-only@evil.example", "high") in found
     assert ("sender_mismatch", "more than one address in From", "medium") in found
     assert report.evidence.sender is None  # no one sender to describe
     assert _final(content) is AnalysisVerdict.SUSPICIOUS
@@ -106,12 +122,17 @@ CODEX_3_LIST = (
 
 
 def test_codex_3_a_list_that_rewrote_from_is_not_floored() -> None:
+    """Rewritten: both headers are read the same way, in either order; the list's hop is
+    about a domain no From shows, so it is no finding without being called an earlier hop."""
     assert not _high(CODEX_3_LIST)
     assert _final(CODEX_3_LIST) is AnalysisVerdict.LIKELY_LEGITIMATE
     headers = _checks(CODEX_3_LIST).headers
-    assert headers.receiver is not None
-    assert headers.receiver.authserv_id == "mx.example.net"
-    assert [h.authserv_id for h in headers.earlier_hops] == ["lists.example.org"]
+    assert [h.authserv_id for h in headers.authentication] == [
+        "mx.example.net",
+        "lists.example.org",
+    ]
+    lines = CODEX_3_LIST.split("\n")
+    assert not _high("\n".join([lines[1], lines[0], *lines[2:]]))
 
 
 B1_RECEIVER = (
@@ -132,22 +153,27 @@ def test_b1_a_genuine_list_message_in_header_order_is_not_floored() -> None:
     assert _final(content) is AnalysisVerdict.LIKELY_LEGITIMATE
 
 
-def test_b1_as_written_the_topmost_header_names_another_domain() -> None:
-    """B1's input lists the list's hop first. The topmost header is then a statement that
-    DMARC was evaluated for another From than the one shown, which is the forgery signal."""
+def test_b1_as_written_the_order_of_the_headers_decides_nothing() -> None:
+    """Rewritten: B1's input lists the list's hop first. The old rule took the topmost
+    header for the receiver's and floored this genuine message; no position is privileged
+    now, and a pass about a domain no From shows is no finding."""
     content = f"{B1_LIST_HOP}\n{B1_RECEIVER}\n{B1_FROM}"
-    assert ("sender_mismatch", "header.from=bigbank-news.example", "high") in _found(content)
+    assert not _high(content)
+    assert _final(content) is AnalysisVerdict.LIKELY_LEGITIMATE
 
 
-def test_b1_a_failure_on_an_earlier_hop_under_a_receiver_pass_is_no_high_finding() -> None:
+def test_b1_a_failure_aligned_with_the_from_is_high_under_any_pass() -> None:
+    """Rewritten: this asserted no finding, because the failure sat below a pass. Text
+    can be added above any header (Codex re-review 1), so a failure aligned with the From
+    is high wherever it is, and a pass does not cancel it."""
     content = (
         f"{_AR}header.from=example.org\n"
         "Authentication-Results: relay.example.net; spf=fail; dkim=fail; dmarc=fail "
         "header.from=example.org\n"
         "From: <fixture-only@example.org>\n\nForwarded note."
     )
-    assert not _high(content)
-    assert not {f for f in _found(content) if f[0] == "sender_mismatch"}
+    assert ("sender_mismatch", "dmarc=fail", "high") in _found(content)
+    assert _final(content) is AnalysisVerdict.SUSPICIOUS
 
 
 # Codex 4: comments are not properties ---------------------------------------------------
@@ -160,10 +186,9 @@ def test_codex_4_a_comment_is_not_read_as_a_property() -> None:
         "header.from=example.org\n\nMailing list discussion."
     )
     assert _found(content) == set()
-    receiver = _checks(content).headers.receiver
-    assert receiver is not None
-    [dmarc] = receiver.results
-    assert dmarc.properties == {"header.from": "example.org"}
+    [header] = _checks(content).headers.authentication
+    [dmarc] = header.results
+    assert dmarc.properties == (("header.from", "example.org"),)
 
 
 # Codex 5 to 8 and Claude S2, S4: what counts toward "every link is on the company's domain"
@@ -339,13 +364,17 @@ def test_a_company_that_hosts_no_user_content_backs_the_summary() -> None:
     assert evidence.companies == ("UPS",)
 
 
-def test_s4_a_url_past_the_cap_makes_the_summary_false_and_says_so() -> None:
+def test_s4_a_url_after_many_others_is_checked() -> None:
+    """Rewritten for the monotone design: there is no cap, so the 51st URL is checked and
+    found (it was only reported as "truncated")."""
     content = " ".join(f"https://www.ups.com/track?n={i}" for i in range(50))
     assert _checks(content, MessageKind.SMS).evidence.every_link_on_company_domain
     content += " https://paypal-secure-login.com/verify"
-    evidence = _checks(content, MessageKind.SMS).evidence
-    assert evidence.truncated
-    assert not evidence.every_link_on_company_domain
+    report = _checks(content, MessageKind.SMS)
+    assert not report.evidence.every_link_on_company_domain
+    assert ("lookalike_domain", "https://paypal-secure-login.com/verify", "medium") in _found(
+        content, MessageKind.SMS
+    )
 
 
 def test_s4_a_url_written_both_as_a_label_and_as_text_is_kept() -> None:

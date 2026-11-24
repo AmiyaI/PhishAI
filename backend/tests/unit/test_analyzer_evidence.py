@@ -150,13 +150,24 @@ def test_a_url_carried_in_a_query_is_reported_with_its_own_facts(url: str, carri
         "http://192.0.2.10/paypal.com/signin",  # an IP address with the brand in the path
         "https://xn--pypal-secure-login-rwo.com/",  # a Cyrillic letter
         "https://paypal-secure-login.com/",  # the brand joined to other words
-        "not a url",
+        "https://\uff50aypal.com/",  # a browser reads paypal.com; a reader cannot tell
+        "https://americanexpre\u00df.com/",  # xn--americanexpre-ndb.com to a browser
     ],
 )
 def test_hostile_links_never_count_toward_the_summary(url: str) -> None:
     evidence = _evidence(url, MessageKind.URL)
+    assert evidence.links
     assert all(link.organization is None for link in evidence.links)
     assert not evidence.every_link_on_company_domain
+
+
+def test_text_without_a_link_has_no_link_facts() -> None:
+    """Rewritten for M2: the summary is a statement about every link, so with no link it
+    is vacuously true (adding a link can then only make it false); noLinks says why."""
+    evidence = _evidence("not a url", MessageKind.URL)
+    assert evidence.links == ()
+    assert evidence.no_links
+    assert evidence.every_link_on_company_domain
 
 
 @pytest.mark.parametrize(
@@ -208,9 +219,11 @@ def test_the_summary_counts_every_link_and_names_the_companies() -> None:
     assert evidence.companies == ("Netflix",)
     mixed = _evidence("https://www.netflix.com/browse https://bit.ly/x", MessageKind.SMS)
     assert not mixed.every_link_on_company_domain
+    # Vacuously true without links (M2: added text can only make it false); noLinks says so.
     none = _evidence("Your Uber code is 482913. Never share this code.", MessageKind.SMS)
     assert none.no_links
-    assert not none.every_link_on_company_domain
+    assert none.every_link_on_company_domain
+    assert none.companies == ()
 
 
 @pytest.mark.parametrize(
@@ -249,7 +262,6 @@ def test_the_sender_fact_names_the_company_and_no_pass_is_summarised() -> None:
 @pytest.mark.parametrize(
     ("auth", "expected"),
     [
-        (PASS.format(d="microsoft.com"), ("sender_mismatch", "header.from=microsoft.com", "high")),
         (
             "Authentication-Results: mx.example.net; spf=softfail; dkim=pass; dmarc=pass "
             "header.from=paypal.com\n",
@@ -283,6 +295,21 @@ def test_the_receivers_header_is_checked_result_by_result(
     assert expected in _found(content)
 
 
+@pytest.mark.parametrize("result", ["pass", "fail"])
+def test_a_result_about_a_domain_no_from_shows_is_no_finding(result: str) -> None:
+    """Rewritten to the new rule: a result about a domain no From address shows is an
+    earlier hop's (a list or forwarder that rewrote From) and is no finding by itself,
+    wherever it is. The old rule floored it in the topmost header only."""
+    auth = (
+        f"Authentication-Results: mx.example.net; spf={result} smtp.mailfrom=microsoft.com; "
+        f"dkim=pass header.d=microsoft.com; dmarc={result} header.from=microsoft.com\n"
+    )
+    content = f"{auth}From: PayPal <fixture-service@paypal.com>\n\nThanks."
+    found = _found(content)
+    assert not [f for f in found if f[2] == "high"]
+    assert not [f for f in found if f[1].startswith(("dmarc", "header.from"))]
+
+
 def test_a_passing_signature_beside_a_broken_one_is_no_finding() -> None:
     content = (
         "Authentication-Results: mx.example.net; dkim=fail header.d=lists.example.org; "
@@ -293,12 +320,17 @@ def test_a_passing_signature_beside_a_broken_one_is_no_finding() -> None:
 
 
 def test_relaxed_alignment_accepts_a_subdomain_on_either_side() -> None:
-    """RFC 7489 section 3.1.1: the organizational domains must match."""
+    """RFC 7489 section 3.1.1: the organizational domains must match. A failure is high
+    when aligned with a From, on either side of a subdomain, and no finding when it is
+    about another organizational domain (rewritten to the new rule: that was high)."""
+    fail = PASS.replace("dmarc=pass", "dmarc=fail")
     for sender, written in (("paypal.com", "mail.paypal.com"), ("e.paypal.com", "paypal.com")):
         content = PASS.format(d=written) + f"From: <fixture-service@{sender}>\n\nThanks."
         assert _found(content) == set(), (sender, written)
-    unrelated = PASS.format(d="paypal.co.uk") + "From: <fixture-service@paypal.com>\n\nThanks."
-    assert ("sender_mismatch", "header.from=paypal.co.uk", "high") in _found(unrelated)
+        failed = fail.format(d=written) + f"From: <fixture-service@{sender}>\n\nThanks."
+        assert ("sender_mismatch", "dmarc=fail", "high") in _found(failed), (sender, written)
+    unrelated = fail.format(d="paypal.co.uk") + "From: <fixture-service@paypal.com>\n\nThanks."
+    assert not [f for f in _found(unrelated) if f[2] == "high"]
 
 
 def test_brands_in_sender_and_reply_to_domains_are_medium_findings() -> None:
@@ -395,18 +427,18 @@ def test_the_verdict_floor_takes_only_findings() -> None:
     assert apply_verdict_floor(answer, report.findings).verdict is AnalysisVerdict.LIKELY_PHISHING
 
 
-def test_a_failure_on_an_earlier_hop_is_a_fact_not_a_finding() -> None:
-    """The topmost header is the receiving server's; a lower one was written upstream."""
+def test_a_failure_lower_in_the_block_is_still_high() -> None:
+    """Rewritten to the new rule (it asserted no finding): no header's position makes it
+    the one to believe, because text can be added above any header. A failure aligned
+    with the From is high wherever it is, and a pass elsewhere does not cancel it."""
     content = (
         PASS.format(d="chase.com")
         + "Authentication-Results: relay.example.net; spf=fail; dkim=none; dmarc=fail "
         "header.from=chase.com\nFrom: <fixture-only@chase.com>\n\nHi"
     )
     report = parse_email_headers(content)
-    assert report.receiver is not None
-    assert [r.result for r in report.receiver_results("dmarc")] == ["pass"]
-    assert [h.results[-1].result for h in report.earlier_hops] == ["fail"]
-    assert _found(content) == set()
+    assert [r.result for r in report.results("dmarc")] == ["pass", "fail"]
+    assert ("sender_mismatch", "dmarc=fail", "high") in _found(content)
 
 
 def test_in_an_assembled_block_every_header_counts() -> None:
@@ -437,8 +469,11 @@ def test_a_second_from_header_cannot_realign_the_sender() -> None:
     after = _found(added + original)
     assert _found(original) <= after
     assert ("sender_mismatch", "fixture-only@desk.example", "medium") in after
-    assert ("sender_mismatch", "header.from=microsoft.com", "high") in after
     assert ("sender_mismatch", "more than one From header", "medium") in after
+    # The pass about microsoft.com is no finding either way (rewritten to the new rule);
+    # with a failure, the added From could only make it aligned, so high.
+    failed = original.replace("dmarc=pass", "dmarc=fail")
+    assert ("sender_mismatch", "dmarc=fail", "high") in _found(added + failed)
 
 
 def test_a_display_name_naming_another_address_in_any_from_is_reported() -> None:
