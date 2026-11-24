@@ -227,5 +227,11 @@ def test_a_zone_that_names_no_offset_is_refused() -> None:
         def utcoffset(self, dt: datetime | None) -> timedelta | None:
             return None
 
+        def dst(self, dt: datetime | None) -> timedelta | None:
+            return None
+
+        def tzname(self, dt: datetime | None) -> str | None:
+            return None
+
     with pytest.raises(ValueError, match="aware"):
         utc(datetime(2026, 1, 1, tzinfo=Nowhere()))

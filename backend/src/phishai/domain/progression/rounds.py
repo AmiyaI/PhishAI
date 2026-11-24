@@ -87,10 +87,6 @@ class RoundPlan(DomainModel):
     shortfalls: tuple[Shortfall, ...] = ()
 
 
-def _other(verdict: Verdict) -> Verdict:
-    return Verdict.LEGITIMATE if verdict is Verdict.PHISHING else Verdict.PHISHING
-
-
 def _split(
     wanted: Mapping[Verdict, int], own: Mapping[Verdict, int], shared: int, rules: RoundRules
 ) -> dict[Verdict, int]:

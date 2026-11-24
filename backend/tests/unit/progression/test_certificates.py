@@ -1,6 +1,7 @@
 from collections import Counter
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import FrozenInstanceError
+from dataclasses import fields as dataclass_fields
 from datetime import UTC, date, datetime, time, timedelta
 from fractions import Fraction
 from functools import cache
@@ -8,6 +9,7 @@ from inspect import signature
 from itertools import product
 from random import Random
 from types import MappingProxyType
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -768,7 +770,7 @@ def test_a_certificate_is_issued_then_due_then_expires() -> None:
 
 
 def test_rules_objects_are_frozen_constants() -> None:
-    rules = [
+    rules: list[Any] = [
         DEFAULT_XP_RULES,
         DEFAULT_ROUND_RULES,
         DEFAULT_SKILL_RULES,
@@ -778,7 +780,7 @@ def test_rules_objects_are_frozen_constants() -> None:
     for rule in rules:
         assert not hasattr(rule, "__dict__")  # slotted: no stray attributes
         with pytest.raises(FrozenInstanceError):
-            rule.__setattr__(next(iter(rule.__slots__)), None)
+            setattr(rule, dataclass_fields(rule)[0].name, None)
 
 
 def test_renewal_is_fixed_when_the_certificate_is_issued() -> None:
