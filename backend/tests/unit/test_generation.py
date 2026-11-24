@@ -919,7 +919,7 @@ def test_every_company_has_stories_of_both_answers_in_each_channel_it_plays(
         for verdict in Verdict:
             assert any(
                 p.fits(organization)
-                and p.alias_of is None
+                and p.live
                 and p.scenario_type is scenario_type
                 and p.verdict is verdict
                 for p in PRETEXTS

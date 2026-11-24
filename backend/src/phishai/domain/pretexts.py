@@ -130,10 +130,7 @@ def _fitting_profile(key: Profile, channel: ScenarioType, verdict: Verdict) -> t
     return tuple(
         p
         for p in PRETEXTS
-        if p.alias_of is None
-        and p.scenario_type is channel
-        and p.verdict is verdict
-        and p.fits(org)
+        if p.live and p.scenario_type is channel and p.verdict is verdict and p.fits(org)
     )
 
 

@@ -101,7 +101,7 @@ def test_legitimate_calls_have_more_than_one_story(org: Organization) -> None:
         for p in PRETEXTS
         if p.verdict is Verdict.LEGITIMATE
         and p.scenario_type is ScenarioType.VOICE
-        and p.alias_of is None
+        and p.live
         and p.fits(org)
     ]
     assert len(stories) >= 2, org.id

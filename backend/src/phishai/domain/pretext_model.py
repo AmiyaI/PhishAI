@@ -171,9 +171,12 @@ class Pretext:
     # places such calls), and what it must not. A sector is broad, so these narrow it.
     requires: frozenset[Capability] = frozenset()
     forbids: frozenset[Capability] = frozenset()
-    # The id of the entry this one duplicates. An alias keeps an id that learners may
-    # already have been served valid, and is never newly served (phishai.domain.pretexts).
+    # An entry that is no longer served keeps its id valid, because learners may already
+    # have been served it: alias_of names the live entry it duplicates, or retired says why
+    # no real company fits its premise. Neither is ever newly served
+    # (phishai.domain.pretexts).
     alias_of: str | None = None
+    retired: str | None = None
 
     def __post_init__(self) -> None:
         problems = _problems(self)
@@ -183,6 +186,11 @@ class Pretext:
     @property
     def scenario_type(self) -> ScenarioType | None:
         return self.channel.scenario_type
+
+    @property
+    def live(self) -> bool:
+        """It may be newly served: not an alias and not retired."""
+        return self.alias_of is None and self.retired is None
 
     def fits(self, organization: Organization) -> bool:
         """The premise can be about this company: its sector, what it really offers and
@@ -218,6 +226,10 @@ def _problems(p: Pretext) -> list[str]:  # noqa: PLR0912 (one flat list of entry
         problems.append("it cannot require and forbid the same capability")
     if p.alias_of == p.id:
         problems.append("an alias names another entry")
+    if p.alias_of is not None and p.retired is not None:
+        problems.append("an entry is an alias or retired, not both")
+    if p.retired is not None and not p.retired:
+        problems.append("a retired entry says why")
     if p.red_flags & (DOMAIN_CATEGORIES | RETIRED_CATEGORIES):
         problems.append("domain signs come from the drawn domain, and appearance is no sign")
     if p.verdict is Verdict.PHISHING:

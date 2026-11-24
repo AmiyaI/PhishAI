@@ -37,6 +37,8 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         "E14": (
             "https://microsoft.com/en-us/security/blog/2026/07/23/email-threat-landscape-q2-2026-trends-and-insights"
         ),
+        # IRS Tax Tip 2025-46, "Ways to tell if the IRS is reaching out or if it's a
+        # scammer", 2025-07-08.
         "E16": (
             "https://www.irs.gov/newsroom/ways-to-tell-if-the-irs-is-reaching-out-or-if-its-a-scammer"
         ),
@@ -92,11 +94,6 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         "E56": (
             "https://consumer.ftc.gov/consumer-alerts/2025/07/are-you-really-out-cloud-storage-or-message-scam"
         ),
-        # Facebook (Meta) newsroom, checking recent security and login emails in settings,
-        # 2017-12-20 (page updated 2021-06-17).
-        "E57": (
-            "https://about.fb.com/br/news/2017/12/novo-recurso-de-seguranca-revela-se-e-mails-do-facebook-sao-legitimos/"
-        ),
         # Instagram (Meta) blog, "Helping you understand what's going on with your account"
         # (Account Status), 2021-10-11 (updated 2025-10-14).
         "E58": (
@@ -146,6 +143,8 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         "P34": (
             "https://www.kaspersky.co.za/about/press-releases/kaspersky-detected-a-fivefold-surge-in-qr-code-phishing-attacks-in-the-second-half-of-2025"
         ),
+        # FIDO Alliance, "FIDO Passkeys: Passwordless Authentication", undated (read
+        # 2026-11-24).
         "P45": "https://fidoalliance.org/passkeys/",
         "P46": (
             "https://www.cisa.gov/sites/default/files/publications/fact-sheet-implementing-phishing-resistant-mfa-508c.pdf"
@@ -220,5 +219,7 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         "V48": (
             "https://consumer.ftc.gov/consumer-alerts/2020/08/scammers-customer-service-another-imposter-scam"
         ),
+        # US Postal Inspection Service, "Vishing", last updated 2024-06-17.
+        "V49": "https://www.uspis.gov/news/scam-article/vishing",
     }
 )

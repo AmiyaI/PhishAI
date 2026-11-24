@@ -62,7 +62,7 @@ from tests.plans import TODAY, generated, plan, pretext
 
 _I = IndicatorCategory
 # The live templates: entries a plan can use (not text messages, not aliases).
-SUPPORTED = [p for p in PRETEXTS if p.scenario_type is not None and p.alias_of is None]
+SUPPORTED = [p for p in PRETEXTS if p.scenario_type is not None and p.live]
 # One company per selection profile (sector and capabilities): companies alike in both
 # have the same windows, so measuring one measures them all.
 PROFILES: dict[tuple[Sector, frozenset[Any]], Organization] = {}

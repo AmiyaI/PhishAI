@@ -331,7 +331,7 @@ def _teaches(
     return any(
         carries(p, t)
         for p in PRETEXTS
-        if p.alias_of is None
+        if p.live
         and p.scenario_type is scenario_type
         and p.verdict is Verdict.PHISHING
         and p.fits(organization)

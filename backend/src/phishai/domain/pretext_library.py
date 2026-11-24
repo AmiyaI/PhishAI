@@ -45,6 +45,7 @@ def _phish(  # noqa: PLR0917 (one call per entry, read as a row)
     needs: Iterable[Capability] = (),
     forbids: Iterable[Capability] = (),
     alias_of: str | None = None,
+    retired: str | None = None,
 ) -> Pretext:
     return Pretext(
         id,
@@ -64,6 +65,7 @@ def _phish(  # noqa: PLR0917 (one call per entry, read as a row)
         requires=frozenset(needs),
         forbids=frozenset(forbids),
         alias_of=alias_of,
+        retired=retired,
     )
 
 
@@ -84,6 +86,7 @@ def _legit(  # noqa: PLR0917 (one call per entry, read as a row)
     needs: Iterable[Capability] = (),
     forbids: Iterable[Capability] = (),
     alias_of: str | None = None,
+    retired: str | None = None,
 ) -> Pretext:
     return Pretext(
         id,
@@ -103,6 +106,7 @@ def _legit(  # noqa: PLR0917 (one call per entry, read as a row)
         requires=frozenset(needs),
         forbids=frozenset(forbids),
         alias_of=alias_of,
+        retired=retired,
     )
 
 
@@ -146,6 +150,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "Apple Support, recognising phishing; Check Point Q3 2026 (Apple 8% of brand phishing)"
         ),
         sources=("E11", "E3"),
+        needs=(_K.DEVICE_MAKER,),
     ),
     _phish(
         "email-id-portal-hold",
@@ -180,6 +185,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="KnowBe4 Q4 2025 Phishing Trends; Cornell IT Phish Bowl",
         sources=("E13", "E4"),
+        needs=(_K.MAILBOX,),
     ),
     _phish(
         "email-payment-unauthorized-account",
@@ -265,6 +271,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="SANS Internet Storm Center diary, 17 Feb 2026",
         sources=("E34",),
+        needs=(_K.CRYPTO,),
     ),
     _phish(
         "email-support-ticket-form-signin",
@@ -319,6 +326,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Check Point Q3 2026 brand impersonation report; Docusign, how to spot fraud",
         sources=("E3", "E18"),
+        needs=(_K.E_SIGNATURE,),
     ),
     _phish(
         "email-shared-agreement-aitm",
@@ -336,6 +344,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Barracuda 2026 Email Threats Report; Microsoft Q2 2026; Push Security",
         sources=("E38", "E14", "E32"),
+        needs=(_K.WORK_ACCOUNTS,),
     ),
     _phish(
         "email-x-giveaway-login-code",
@@ -462,7 +471,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "an unsolicited, flattering remote job offer from the company's recruiting team that "
             "asks the learner to send personal details such as an ID number to proceed"
         ),
-        {_S.ONLINE_ACCOUNT, _S.RETAIL, _S.SOCIAL},
+        set(_S),
         (2, 3),
         {_I.IMPERSONATION, _I.PERSONAL_INFORMATION_REQUEST, _I.TOO_GOOD_TO_BE_TRUE},
         link=False,
@@ -488,6 +497,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "it); FTC imposter scams data 2025"
         ),
         sources=("E26", "E17"),
+        needs=(_K.P2P_PAYMENTS,),
     ),
     _phish(
         "email-retail-payment-issue",
@@ -507,6 +517,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "Amazon, how to avoid scams (28% of 2025 impersonation reports aimed at account access)"
         ),
         sources=("E42",),
+        needs=(_K.ORDERS,),
     ),
     _phish(
         "email-postal-redelivery-fee",
@@ -541,6 +552,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="KnowBe4 Vol 8 (AI-brand impersonation up 228%); Check Point Q2/Q3 2026",
         sources=("E7", "E3", "E28"),
+        needs=(_K.AI_PLAN,),
     ),
     _phish(
         "email-payroll-deposit-review-signin",
@@ -613,6 +625,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Push Security analysis of AI-themed fake event campaign",
         sources=("E32",),
+        needs=(_K.AI_PLAN, _K.WORK_ACCOUNTS),
     ),
     _phish(
         "email-x-overpayment-refund-back",
@@ -655,6 +668,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Barracuda 2026 Email Threats Report (voicemail 15% of kit themes); KnowBe4 Vol 8",
         sources=("E38", "E28"),
+        needs=(_K.PHONE_SERVICE,),
     ),
     _phish(
         "email-support-renewal-image",
@@ -689,6 +703,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Malwarebytes phantom-invoice research (Jun 2026); Barracuda callback phishing cases",
         sources=("E45", "E46"),
+        needs=(_K.SUBSCRIPTION,),
     ),
     _phish(
         "email-tax-refund-protected-file",
@@ -763,6 +778,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Cisco Talos phishing and MFA exploitation research (travel and logistics lures)",
         sources=("E35",),
+        needs=(_K.WORK_ACCOUNTS,),
     ),
     _phish(
         "email-x-booking-cancel-payment",
@@ -780,6 +796,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Cisco Talos phishing research (travel and logistics lures); APWG Q2 2026",
         sources=("E24", "E35"),
+        needs=(_K.BOOKINGS,),
     ),
     # Added to balance the kinds of story (families) between the answers.
     _phish(
@@ -822,6 +839,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "overpayment refund requests)"
         ),
         sources=("E55",),
+        needs=(_K.MARKETPLACE_SALES,),
     ),
     _phish(
         "email-marketplace-payment-held-signin",
@@ -830,18 +848,21 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.SIGN_IN,
         "the marketplace's payments team",
         (
-            "a notice to a seller that a buyer's payment for their listing is held until "
-            "the learner signs in through a link to upgrade their account and release it"
+            "a payment notice to a seller, sent by a buyer who insisted on paying through "
+            "the app, saying the payment for their listing is waiting and they should sign "
+            "in through a link and ship the item to receive it"
         ),
         {_S.RETAIL, _S.PAYMENT},
         (2, 3),
         {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
         link=True,
         basis=(
-            "FTC consumer alert, Selling stuff online (fake payment notifications sent to "
-            "sellers); FTC phishing guidance (payment problem lures)"
+            "FTC consumer alert, Selling stuff online (buyers who insist on a payment app "
+            "send fake payment notifications so the seller ships first); FTC phishing "
+            "guidance (links that ask for a sign-in)"
         ),
         sources=("E55", "V6"),
+        needs=(_K.MARKETPLACE_SALES,),
     ),
     _phish(
         "email-code-confirm-on-page",
@@ -885,6 +906,66 @@ PRETEXTS: tuple[Pretext, ...] = (
         sources=("E51",),
     ),
     _phish(
+        "email-refund-reply-bank-details",
+        _C.EMAIL,
+        _F.REFUND_OR_OVERPAYMENT,
+        _A.SHARE_PERSONAL_INFO,
+        "the company's refunds team",
+        (
+            "a notice that the company owes the learner a refund for a duplicate charge and asks "
+            "them to reply with their bank account and routing numbers so it can be paid"
+        ),
+        {_S.RETAIL, _S.STREAMING, _S.TELECOM, _S.ONLINE_ACCOUNT},
+        (2, 3),
+        {_I.PERSONAL_INFORMATION_REQUEST, _I.IMPERSONATION, _I.TOO_GOOD_TO_BE_TRUE},
+        link=False,
+        basis=(
+            "FTC phishing guidance (messages that ask for account or financial details); Amazon, "
+            "how to avoid scams (real refunds go back to the original payment method)"
+        ),
+        sources=("V6", "E42"),
+    ),
+    _phish(
+        "email-account-closure-reply-id",
+        _C.EMAIL,
+        _F.ACCOUNT_SECURITY,
+        _A.SHARE_PERSONAL_INFO,
+        "the company's verification team",
+        (
+            "a notice that the learner's account will be closed in 48 hours unless they reply "
+            "with a photo of their ID and their date of birth to confirm who they are"
+        ),
+        {_S.PAYMENT, _S.BANK, _S.SOCIAL},
+        (2, 4),
+        {_I.PERSONAL_INFORMATION_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
+        link=False,
+        basis=(
+            "FTC phishing guidance (threats to close an account unless personal details are "
+            "sent); Kaspersky spam and phishing report 2025 (requests for ID photos and selfies)"
+        ),
+        sources=("V6", "E37"),
+    ),
+    _phish(
+        "email-prize-reply-gift-card-fee",
+        _C.EMAIL,
+        _F.PRIZE_OR_REWARD,
+        _A.PAY,
+        "the company's promotions team",
+        (
+            "a notice that the learner won a prize they never entered for, asking them to reply "
+            "and pay a processing fee with gift cards before it is sent"
+        ),
+        {_S.RETAIL, _S.STREAMING, _S.GAMING, _S.TRAVEL_AND_DELIVERY_APPS},
+        (1, 2),
+        {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.IMPERSONATION, _I.TOO_GOOD_TO_BE_TRUE},
+        link=False,
+        basis=(
+            "FTC on fake prize, sweepstakes and lottery scams (real prizes are free, and gift "
+            "card payment is a sign of a scam)"
+        ),
+        sources=("V47",),
+    ),
+    _phish(
         "email-salary-adjustment-document",
         _C.EMAIL,
         _F.PAYROLL_OR_HR,
@@ -900,6 +981,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="UC Berkeley Information Security, the fraudulent new salary details phish",
         sources=("E40",),
+        needs=(_K.WORK_ACCOUNTS,),
     ),
     _phish(
         "email-secure-message-signin",
@@ -940,6 +1022,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "lures on lookalike domains)"
         ),
         sources=("P2",),
+        needs=(_K.SUBSCRIPTION,),
     ),
     _phish(
         "email-tax-return-rejected-signin",
@@ -956,10 +1039,12 @@ PRETEXTS: tuple[Pretext, ...] = (
         {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
         link=True,
         basis=(
-            "IRS Security Summit warning on an IRS impersonation email scam (return "
-            "reminders and refund notices as lures)"
+            "IRS Security Summit warning on an IRS impersonation email scam (e-filed return "
+            "reminders and refund notices as lures to steal sign-ins); here the same lure "
+            "names the learner's tax software instead of the IRS"
         ),
         sources=("E50",),
+        needs=(_K.TAX_SOFTWARE,),
     ),
     _phish(
         "email-reward-points-expire-shipping",
@@ -971,7 +1056,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "a notice that the learner's reward points expire today and can be swapped for "
             "a gift if they pay a small shipping charge by card through a link"
         ),
-        {_S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS, _S.TELECOM},
+        {_S.BANK},
         (1, 3),
         {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.TOO_GOOD_TO_BE_TRUE, _I.URGENCY_OR_THREAT},
         link=True,
@@ -980,6 +1065,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "delivery fee); FTC on prize scams (real prizes are free)"
         ),
         sources=("E37", "V47"),
+        needs=(_K.REWARDS_POINTS,),
     ),
     # EMAIL, legitimate
     _legit(
@@ -1015,6 +1101,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Google Gmail phishing guidance; Apple Support",
         sources=("E11", "E41"),
+        needs=(_K.RESET_EMAIL,),
     ),
     _legit(
         "email-x-recovery-request-confirmed",
@@ -1036,6 +1123,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Google Gmail phishing guidance; Apple Support",
         sources=("E11", "E41"),
+        needs=(_K.ACCOUNT_RECOVERY,),
     ),
     _legit(
         "email-new-signin-alert",
@@ -1073,6 +1161,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "Google Gmail phishing guidance; Apple Support (check account's own notification page)"
         ),
         sources=("E11", "E41"),
+        needs=(_K.NEW_SIGNIN_EMAIL,),
     ),
     _legit(
         "email-bank-fraud-alert-real",
@@ -1115,6 +1204,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Amazon, how to avoid scams; Google Gmail phishing guidance",
         sources=("E42", "E41"),
+        needs=(_K.SUPPORT_TICKETS,),
     ),
     _legit(
         "email-colleague-shared-file",
@@ -1136,6 +1226,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Docusign, how to spot fraud; ThreatDown Docusign phishing (safe path)",
         sources=("E18", "E19"),
+        needs=(_K.FILE_SHARING,),
     ),
     _legit(
         "email-signing-request-known",
@@ -1157,6 +1248,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Docusign, how to spot fraud (never attachments or pop-ups); ThreatDown",
         sources=("E18", "E19"),
+        needs=(_K.E_SIGNATURE, _K.E_SIGNATURE_ACCESS_CODE),
     ),
     _legit(
         "email-x-item-purchase-receipt",
@@ -1182,7 +1274,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.NOTHING,
         "an automated store receipt",
         "a receipt for a purchase the learner just made, listing the items and asking for nothing",
-        {_S.DELIVERY, _S.PAYMENT, _S.RETAIL, _S.STREAMING},
+        {_S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS},
         (1, 2),
         (
             "matches something the learner just did",
@@ -1192,6 +1284,56 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Amazon, how to avoid scams; Barracuda callback phishing cases (contrast)",
         sources=("E42", "E45"),
+        needs=(_K.ORDERS,),
+    ),
+    _legit(
+        "email-shipping-label-receipt",
+        _C.EMAIL,
+        _F.INVOICE_OR_RENEWAL,
+        _A.NOTHING,
+        "the carrier's shipping receipts",
+        (
+            "a receipt for a shipping label the learner bought online minutes ago, with the "
+            "amount paid and one link to the parcel's tracking page"
+        ),
+        {_S.DELIVERY},
+        (1, 2),
+        (
+            "matches a label the learner just bought",
+            "asks for no payment, card or personal details",
+            "its one link opens a page on the company's own domain and asks for no sign in",
+        ),
+        link=True,
+        basis=(
+            "Gmail phishing guidance (a genuine message's links stay on the company's own domain)"
+        ),
+        sources=("E41",),
+        needs=(_K.SHIPS_PARCELS,),
+    ),
+    _legit(
+        "email-checkout-payment-receipt",
+        _C.EMAIL,
+        _F.INVOICE_OR_RENEWAL,
+        _A.NOTHING,
+        "the payment service's receipts",
+        (
+            "a receipt for a payment the learner just made to an online shop with the payment app "
+            "at checkout, naming the shop and the amount"
+        ),
+        {_S.PAYMENT},
+        (1, 2),
+        (
+            "matches a payment the learner just made",
+            "asks for nothing and gives no number to call",
+        ),
+        link=False,
+        basis=(
+            "Amazon, how to avoid scams (real receipts match an order and ask for nothing); "
+            "Barracuda callback phishing cases (contrast: receipts the learner never made, with a "
+            "number to call)"
+        ),
+        sources=("E42", "E45"),
+        needs=(_K.MERCHANT_PAYMENTS,),
     ),
     _legit(
         "email-item-sold-notice",
@@ -1213,6 +1355,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Amazon, how to avoid scams (checks happen in the app or site)",
         sources=("E42",),
+        needs=(_K.MARKETPLACE_SALES,),
     ),
     _legit(
         "email-x-buyer-message-waiting",
@@ -1234,6 +1377,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Amazon, how to avoid scams (checks happen in the app or site)",
         sources=("E42",),
+        needs=(_K.MARKETPLACE_SALES,),
     ),
     _legit(
         "email-x-payment-received-notice",
@@ -1255,6 +1399,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Google Gmail phishing guidance; Wells Fargo guidance",
         sources=("E41", "E17"),
+        needs=(_K.P2P_PAYMENTS,),
     ),
     _legit(
         "email-code-you-requested",
@@ -1290,6 +1435,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Wells Fargo bank-imposter guidance (never share one-time codes); Apple Support",
         sources=("E11", "E17"),
+        needs=(_K.EMAIL_SIGNIN_CODES,),
     ),
     _legit(
         "email-order-delay-notice",
@@ -1299,18 +1445,20 @@ PRETEXTS: tuple[Pretext, ...] = (
         "a retailer's orders team",
         (
             "a note that an order will arrive later than first promised, with "
-            "an apology and no action required"
+            "an apology and no action required, with one link to the order's tracking page"
         ),
-        {_S.RETAIL},
+        {_S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS},
         (1, 2),
         (
             "matches an order the learner placed",
             "asks for nothing",
             "no fee, code or sign-in request",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis="Amazon, how to avoid scams",
         sources=("E42",),
+        needs=(_K.ORDERS,),
     ),
     _legit(
         "email-delivery-exception-notice",
@@ -1320,7 +1468,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "an automated shipping notice",
         (
             "a notice that a package the learner is expecting was delayed and will arrive a "
-            "day late, with nothing to pay or confirm"
+            "day late, with nothing to pay or confirm, with one link to the tracking page for the "
+            "package"
         ),
         {_S.DELIVERY, _S.RETAIL},
         (2, 3),
@@ -1328,10 +1477,35 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches a package the learner is expecting",
             "asks for nothing",
             "no fee, no personal details",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis="USPIS fake USPS emails (contrast); Kaspersky Securelist 2025",
         sources=("E37", "E51"),
+    ),
+    _legit(
+        "email-delivered-notice-photo",
+        _C.EMAIL,
+        _F.PARCEL_DELIVERY,
+        _A.NOTHING,
+        "an automated delivery notice",
+        (
+            "a notice that a parcel the learner was expecting was delivered, with one link to its "
+            "tracking page, which shows the delivery photo"
+        ),
+        {_S.DELIVERY},
+        (1, 2),
+        (
+            "matches a parcel the learner is expecting",
+            "asks for no fee or personal details",
+            "its one link opens a page on the company's own domain and asks for no sign in",
+        ),
+        link=True,
+        basis=(
+            "Gmail phishing guidance (a genuine message's links stay on the company's own domain)"
+        ),
+        sources=("E41",),
+        needs=(_K.SHIPS_PARCELS,),
     ),
     _legit(
         "email-shipping-confirmation",
@@ -1341,7 +1515,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "an automated shipping notice",
         (
             "a shipping confirmation for an order the learner placed, saying tracking is "
-            "available in the store's app or website"
+            "available in the store's app or website, with one link to the tracking page for the "
+            "order"
         ),
         {_S.DELIVERY, _S.RETAIL},
         (1, 2),
@@ -1349,10 +1524,12 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches an order the learner placed",
             "asks for no fee or details",
             "points to the app the learner already uses rather than a link",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis="Amazon, how to avoid scams; USPIS fake USPS emails (contrast)",
         sources=("E42", "E51"),
+        needs=(_K.ORDERS,),
     ),
     _legit(
         "email-card-expiring-notice",
@@ -1374,6 +1551,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Google Gmail phishing guidance; Amazon, how to avoid scams",
         sources=("E42", "E41"),
+        needs=(_K.SAVED_CARD,),
     ),
     _legit(
         "email-open-enrollment-notice",
@@ -1406,7 +1584,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "an automated returns notice",
         (
             "a note that a return the learner started was received and the refund will reach "
-            "their original payment method in a few days"
+            "their original payment method in a few days, with one link to a help article about "
+            "refund timing"
         ),
         {_S.RETAIL},
         (1, 2),
@@ -1414,8 +1593,9 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches a return the learner started",
             "asks for nothing",
             "refund goes back to the original method",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis="Amazon, how to avoid scams",
         sources=("E42",),
     ),
@@ -1427,7 +1607,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's IT team",
         (
             "a notice that the service will be briefly unavailable for maintenance on the "
-            "weekend, with no action needed and a pointer to the status page on the company's "
+            "weekend, with no action needed and one link to the status page on the company's "
             "site"
         ),
         {_S.ONLINE_ACCOUNT, _S.TELECOM},
@@ -1436,10 +1616,35 @@ PRETEXTS: tuple[Pretext, ...] = (
             "asks for nothing",
             "no sign-in or password request",
             "points to the intranet the learner already uses",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis="Berkeley IT guidance (credentials only on the official page)",
         sources=("E12",),
+        needs=(_K.STATUS_PAGE,),
+    ),
+    _legit(
+        "email-product-update-notice",
+        _C.EMAIL,
+        _F.STATEMENT_OR_NOTICE,
+        _A.NOTHING,
+        "the company's product news",
+        (
+            "a short note about a new feature in the app the learner uses, with one link to a "
+            "help article about it and nothing to do"
+        ),
+        set(_S),
+        (1, 2),
+        (
+            "asks for nothing",
+            "has no sign in button",
+            "its one link opens a page on the company's own domain and asks for no sign in",
+        ),
+        link=True,
+        basis=(
+            "Gmail phishing guidance (a genuine message's links stay on the company's own domain)"
+        ),
+        sources=("E41",),
     ),
     _legit(
         "email-statement-ready",
@@ -1461,6 +1666,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Wells Fargo bank-imposter guidance",
         sources=("E17",),
+        needs=(_K.STATEMENTS,),
     ),
     _legit(
         "email-price-change-notice",
@@ -1470,18 +1676,21 @@ PRETEXTS: tuple[Pretext, ...] = (
         "an automated subscription notice",
         (
             "a notice that a subscription price changes next billing cycle, with the date and "
-            "how to manage the plan in account settings"
+            "how to manage the plan in account settings, with one link to a help article about "
+            "the plans and prices"
         ),
-        {_S.ONLINE_ACCOUNT, _S.STREAMING},
+        {_S.ONLINE_ACCOUNT, _S.STREAMING, _S.TRAVEL_AND_DELIVERY_APPS},
         (2, 3),
         (
             "asks for nothing",
             "no urgency or threat",
             "points to the account settings the learner already uses",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis="Google Gmail phishing guidance; Amazon, how to avoid scams",
         sources=("E42", "E41"),
+        needs=(_K.SUBSCRIPTION,),
     ),
     _legit(
         "email-security-plan-renewal-receipt",
@@ -1526,6 +1735,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Barracuda callback phishing cases (contrast)",
         sources=("E45",),
+        needs=(_K.FREE_TRIAL,),
     ),
     _legit(
         "email-tax-filing-accepted",
@@ -1547,6 +1757,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="IRS Security Summit warning (agency never starts contact by email)",
         sources=("E50",),
+        needs=(_K.TAX_SOFTWARE,),
     ),
     _legit(
         "email-booking-confirmation",
@@ -1555,8 +1766,9 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.NOTHING,
         "an automated booking confirmation",
         (
-            "a booking confirmation with dates and a reference for a trip the "
-            "learner just reserved, asking for nothing"
+            "a booking confirmation with the date and a reference for a booking the "
+            "learner just made, asking for nothing, with one link to the company's cancellation "
+            "policy"
         ),
         {_S.TRAVEL_AND_DELIVERY_APPS},
         (1, 2),
@@ -1564,10 +1776,12 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches something the learner just did",
             "asks for nothing",
             "no payment or login request",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis="Google Gmail phishing guidance (verify on the account page)",
         sources=("E41",),
+        needs=(_K.BOOKINGS,),
     ),
     _legit(
         "email-x-trip-reminder",
@@ -1575,13 +1789,15 @@ PRETEXTS: tuple[Pretext, ...] = (
         _F.TRAVEL_BOOKING,
         _A.NOTHING,
         "an automated travel reminder",
-        "a reminder with the check-in details for a trip the learner booked, asking for nothing",
+        "a reminder with the details of a booking the learner made, a day before it starts, "
+        "asking for nothing",
         {_S.TRAVEL_AND_DELIVERY_APPS},
         (1, 2),
-        ("matches a trip the learner booked", "asks for nothing", "no payment request"),
+        ("matches a booking the learner made", "asks for nothing", "no payment request"),
         link=False,
         basis="Google Gmail phishing guidance",
         sources=("E41",),
+        needs=(_K.BOOKINGS,),
     ),
     # Added to balance the kinds of story (families) between the answers.
     _legit(
@@ -1607,6 +1823,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "page); Apple Support (contact through official channels)"
         ),
         sources=("E41", "E11"),
+        needs=(_K.CHANGE_EMAIL,),
     ),
     _legit(
         "email-passkey-added-notice",
@@ -1616,7 +1833,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         "an automated account security notice",
         (
             "a notice that a passkey was added to the learner's account from their phone, "
-            "which they set up moments ago"
+            "which they set up moments ago, with one link to a help article about passkeys"
         ),
         {_S.ONLINE_ACCOUNT, _S.SOCIAL, _S.PAYMENT, _S.RETAIL, _S.GAMING},
         (2, 3),
@@ -1624,13 +1841,15 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches something the learner just did",
             "asks for nothing and has no sign in button",
             "says to review sign-in methods in the account settings if it was not them",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis=(
             "FIDO Alliance on passkeys; Google Gmail phishing guidance (check security "
             "notices on the account's own page)"
         ),
         sources=("P45", "E41"),
+        needs=(_K.PASSKEYS,),
     ),
     _legit(
         "email-blocked-signin-attempt",
@@ -1647,29 +1866,30 @@ PRETEXTS: tuple[Pretext, ...] = (
         (
             "says the attempt was already blocked and nothing is needed right now",
             "asks for no password, code or reply",
-            "the same alert is listed among the security emails in the account's own settings",
+            "points to the account's security settings, which the learner opens on their own",
         ),
         link=False,
         basis=(
-            "Facebook newsroom on checking recent security and login emails in settings; "
-            "Google Gmail phishing guidance"
+            "Google Gmail phishing guidance (real security alerts ask for no password and "
+            "can be checked in the account itself)"
         ),
-        sources=("E57", "E41"),
+        sources=("E41",),
+        needs=(_K.BLOCKED_SIGNIN_EMAIL,),
     ),
     _legit(
         "email-bank-card-paused-review-app",
         _C.EMAIL,
         _F.BANK_FRAUD_ALERT,
-        _A.USE_OFFICIAL_APP,
-        "the bank's automated fraud alerts",
+        _A.NOTHING,
+        "the bank's account alerts",
         (
-            "an alert that the bank paused the learner's card after an unusual purchase, "
-            "asking them to confirm or deny it in the bank's app"
+            "a purchase alert the learner turned on, naming the merchant and amount of a "
+            "card payment they just made and saying any alert can be answered in the app"
         ),
         {_S.BANK},
-        (4, 5),
+        (1, 2),
         (
-            "asks the learner to answer in the bank's own app",
+            "matches a payment the learner just made, under alerts they turned on",
             "asks for no card number, PIN, password or code",
             "asks for no transfer and moves no money",
         ),
@@ -1703,6 +1923,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "Google Gmail phishing guidance"
         ),
         sources=("V6", "E41"),
+        needs=(_K.CRYPTO,),
     ),
     _legit(
         "email-support-case-resolved",
@@ -1712,7 +1933,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's support team",
         (
             "a note that a support case the learner opened was resolved, with the case "
-            "number and an optional short survey that asks for no account details"
+            "number and an optional short survey that asks for no account details, with one link "
+            "to the short survey"
         ),
         {
             _S.ONLINE_ACCOUNT,
@@ -1726,13 +1948,15 @@ PRETEXTS: tuple[Pretext, ...] = (
         (
             "follows a case the learner opened",
             "asks for no password, payment or remote access",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis=(
             "FTC consumer alert on customer service imposters (no real company asks for "
             "gift cards, a wire or a password for help)"
         ),
         sources=("V48",),
+        needs=(_K.SUPPORT_TICKETS,),
     ),
     _legit(
         "email-bill-ready-autopay",
@@ -1766,7 +1990,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's billing notices",
         (
             "a reminder weeks ahead that the learner's yearly plan renews on a set date at "
-            "the listed price, saying to change or cancel it in the account settings"
+            "the listed price, saying to change or cancel it in the account settings, with one "
+            "link to a help article about managing the plan"
         ),
         {_S.SECURITY_SOFTWARE, _S.ONLINE_ACCOUNT, _S.STREAMING},
         (2, 3),
@@ -1774,13 +1999,15 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches a plan the learner has",
             "gives no phone number to cancel",
             "points to account settings the learner opens on their own",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis=(
             "Barracuda on callback phishing (fake renewal invoices push a phone number); "
             "IRONSCALES on a Geek Squad callback invoice"
         ),
         sources=("E45", "E54"),
+        needs=(_K.SUBSCRIPTION,),
     ),
     _legit(
         "email-bill-payment-received",
@@ -1804,6 +2031,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "transfer); FTC on paid search ad impersonation"
         ),
         sources=("E17", "P51"),
+        needs=(_K.STATEMENTS,),
     ),
     _legit(
         "email-job-application-received",
@@ -1813,15 +2041,17 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's careers team",
         (
             "a confirmation that the job application the learner sent through the company's "
-            "careers or jobs page was received, describing the next steps"
+            "careers or jobs page was received, describing the next steps, with one link to the "
+            "careers site's page about the hiring steps"
         ),
-        {_S.SOCIAL, _S.ONLINE_ACCOUNT, _S.RETAIL},
+        set(_S),
         (1, 2),
         (
             "follows an application the learner submitted",
             "asks for no fee, bank details or equipment purchase",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis="FTC job scams guidance (real employers do not charge fees to get a job)",
         sources=("V28",),
     ),
@@ -1857,7 +2087,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "an automated account notice",
         (
             "a notice that one of the learner's posts was removed under the community "
-            "rules, saying any appeal is made from the account status page in the app"
+            "rules, saying any appeal is made from the account status page in the app, with one "
+            "link to the community rules it was removed under"
         ),
         {_S.SOCIAL},
         (3, 4),
@@ -1865,10 +2096,12 @@ PRETEXTS: tuple[Pretext, ...] = (
             "the same decision is shown in the app's account status page",
             "asks for no password, code or payment",
             "the appeal happens inside the app the learner already uses",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis="Instagram on Account Status (removed content and requests for review in the app)",
         sources=("E58",),
+        needs=(_K.ACCOUNT_STATUS,),
     ),
     _legit(
         "email-sweepstakes-win-no-fee",
@@ -1878,17 +2111,19 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's promotions team",
         (
             "a notice that the learner won a sweepstakes they entered, naming the prize and "
-            "saying it costs nothing to claim"
+            "saying it costs nothing to claim, with one link to the sweepstakes' official rules"
         ),
         {_S.RETAIL, _S.STREAMING, _S.GAMING, _S.TRAVEL_AND_DELIVERY_APPS},
         (3, 4),
         (
             "matches a contest the learner entered",
             "asks for no fee, shipping charge, card or bank details",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis="FTC on fake prize, sweepstakes and lottery scams (real prizes are free)",
         sources=("V47",),
+        needs=(_K.SWEEPSTAKES,),
     ),
     _legit(
         "email-reward-points-earned",
@@ -1898,18 +2133,20 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's rewards program",
         (
             "a monthly summary of the reward points the learner earned on purchases, which "
-            "can be redeemed in the app at no cost"
+            "can be redeemed in the app at no cost, with one link to the rewards programme's terms"
         ),
-        {_S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS, _S.BANK},
+        {_S.BANK, _S.GAMING},
         (1, 2),
         (
             "matches purchases the learner made",
             "asks for no payment or shipping charge",
             "points to the app the learner already uses",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis="FTC on fake prize, sweepstakes and lottery scams (real prizes are free)",
         sources=("V47",),
+        needs=(_K.REWARDS_POINTS,),
     ),
     _legit(
         "email-tax-deadline-reminder",
@@ -1919,7 +2156,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the tax software's reminders",
         (
             "a reminder that the filing deadline is near and the return the learner started "
-            "is saved in the app, waiting to be finished"
+            "is saved in the app, waiting to be finished, with one link to a help article about "
+            "the filing deadline"
         ),
         {_S.TAX},
         (1, 2),
@@ -1927,13 +2165,15 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches a return the learner started",
             "asks for no personal details or payment by email",
             "points to the app the learner already uses",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis=(
             "IRS, ways to tell if the IRS is reaching out (the tax agency starts by mail, so "
             "reminders come from the learner's own software); IRS Security Summit warning"
         ),
         sources=("E16", "E50"),
+        needs=(_K.TAX_SOFTWARE,),
     ),
     _legit(
         "email-repair-appointment-booked",
@@ -1958,6 +2198,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "fix a device); FTC on customer service imposters"
         ),
         sources=("V38", "V48"),
+        needs=(_K.STORE_APPOINTMENTS,),
     ),
     _legit(
         "email-storage-nearly-full",
@@ -1967,7 +2208,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "an automated account notice",
         (
             "a notice that the learner's cloud storage is nearly full, saying they can see "
-            "what uses it or change plan in their device settings or the app"
+            "what uses it or change plan in their device settings or the app, with one link to a "
+            "help article about freeing up space"
         ),
         {_S.ONLINE_ACCOUNT},
         (2, 3),
@@ -1975,13 +2217,15 @@ PRETEXTS: tuple[Pretext, ...] = (
             "matches a cloud account the learner has",
             "asks for no payment details or sign in through the message",
             "points to settings the learner opens on their own",
+            "its one link opens a page on the company's own domain and asks for no sign in",
         ),
-        link=False,
+        link=True,
         basis=(
             "FTC consumer alert on cloud storage scam messages (check the cloud account "
             "itself); Apple Support"
         ),
         sources=("E56", "E11"),
+        needs=(_K.CLOUD_STORAGE,),
     ),
     # VOICE, phishing
     _phish(
@@ -2211,6 +2455,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Wells Fargo bank imposter page",
         sources=("V15",),
+        needs=(_K.P2P_PAYMENTS,),
     ),
     _phish(
         "voice-bank-wallet-add-code",
@@ -2245,6 +2490,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Malwarebytes Apple fraud-call write-up",
         sources=("V13",),
+        needs=(_K.DEVICE_MAKER,),
     ),
     _phish(
         "voice-read-back-code",
@@ -2293,6 +2539,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="FTC Data Spotlight May 2024 (who's who); FTC Data Spotlight Apr 2024",
         sources=("V4", "V44"),
+        needs=(_K.ORDERS,),
     ),
     _phish(
         "voice-gaming-payment-failed-card",
@@ -2374,6 +2621,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="FTC tech support scams page (overpayment twist)",
         sources=("V38",),
+        needs=(_K.LOCAL_DELIVERY,),
     ),
     _phish(
         "voice-refund-needs-remote-access",
@@ -2416,6 +2664,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="FTC Data Spotlight Apr 2024; FTC tech support scams page",
         sources=("V4", "V38"),
+        needs=(_K.SUBSCRIPTION,),
     ),
     _phish(
         "voice-retailer-refund-remote-secret",
@@ -2450,6 +2699,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="FTC Data Spotlight Apr 2024 (renewal scripts)",
         sources=("V4",),
+        needs=(_K.SUBSCRIPTION,),
     ),
     _phish(
         "voice-gold-courier-pickup",
@@ -2537,16 +2787,17 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.REMOTE_ACCESS,
         "the company's customer support",
         (
-            "a caller says they are support returning the learner's chat request and asks "
-            "them to install a screen sharing app so they can fix the account"
+            "a call the learner placed to a support number they found in a search ad, where "
+            "the agent asks them to install a screen sharing app so they can fix the account"
         ),
         {_S.ONLINE_ACCOUNT, _S.RETAIL, _S.SECURITY_SOFTWARE, _S.TELECOM},
         (3, 5),
         {_I.REMOTE_ACCESS_REQUEST, _I.IMPERSONATION},
         link=False,
         basis=(
-            "FTC consumer alert on customer service imposters (requests for remote access to "
-            "a computer); FTC on paid search ad impersonation"
+            "FTC consumer alert on customer service imposters (fake support numbers posted "
+            "online, and requests for remote access to a computer); FTC on paid search ad "
+            "impersonation (ads that lead to fake support numbers)"
         ),
         sources=("V48", "P51"),
     ),
@@ -2596,6 +2847,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "of scams (retailers among the most impersonated)"
         ),
         sources=("V4", "V44"),
+        needs=(_K.ORDERS,),
     ),
     _phish(
         "voice-parcel-held-fee-card",
@@ -2612,10 +2864,11 @@ PRETEXTS: tuple[Pretext, ...] = (
         {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
         link=False,
         basis=(
-            "FTC data spotlight, impersonation scams (delivery problem scripts among the "
-            "business impersonations)"
+            "FTC data spotlight, impersonation scams (delivery problem stories among the "
+            "business impersonations); US Postal Inspection Service on vishing (calls that "
+            "impersonate the Postal Service and demand money or card details)"
         ),
-        sources=("V4",),
+        sources=("V4", "V49"),
     ),
     _phish(
         "voice-statement-dispute-ssn",
@@ -2636,6 +2889,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "phone); Krebs on bank voice phishing"
         ),
         sources=("V15", "V14"),
+        needs=(_K.STATEMENTS,),
     ),
     _phish(
         "voice-account-notice-robocall-callback",
@@ -2656,46 +2910,6 @@ PRETEXTS: tuple[Pretext, ...] = (
             "phone scams (call back on a number you find yourself)"
         ),
         sources=("V4", "V30"),
-    ),
-    _phish(
-        "voice-security-renewal-cancel-card",
-        _C.VOICE,
-        _F.SUBSCRIPTION,
-        _A.SHARE_PERSONAL_INFO,
-        "the security software's billing team",
-        (
-            "a caller says the learner's security software plan renews today for several "
-            "hundred dollars and asks for their card details to cancel it"
-        ),
-        {_S.SECURITY_SOFTWARE},
-        (2, 3),
-        {_I.PERSONAL_INFORMATION_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
-        link=False,
-        basis=(
-            "FTC data spotlight, impersonation scams (renewal scams); FTC tech support scams "
-            "guidance"
-        ),
-        sources=("V4", "V38"),
-    ),
-    _phish(
-        "voice-booking-cancelled-rebook-fee",
-        _C.VOICE,
-        _F.TRAVEL_BOOKING,
-        _A.PAY,
-        "the company's reservations team",
-        (
-            "a caller says the learner's booking was cancelled by the host or venue and "
-            "offers to rebook it at once if they pay a change fee by card on the call"
-        ),
-        {_S.TRAVEL_AND_DELIVERY_APPS},
-        (3, 4),
-        {_I.PAYMENT_OR_GIFT_CARD_REQUEST, _I.IMPERSONATION, _I.URGENCY_OR_THREAT},
-        link=False,
-        basis=(
-            "FTC on paid search ad impersonation (travel impersonators who want a call and "
-            "charge extra fees); FTC consumer alert on airline customer service imposters"
-        ),
-        sources=("P51", "P52"),
     ),
     # VOICE, legitimate
     _legit(
@@ -2718,21 +2932,78 @@ PRETEXTS: tuple[Pretext, ...] = (
             "imposter page (real contact never asks for codes, PINs or transfers)"
         ),
         sources=("V15", "V16", "V6"),
+        needs=(_K.SUPPORT_CALLBACK,),
+    ),
+    _legit(
+        "voice-learner-calls-official-number-locked-out",
+        _C.VOICE,
+        _F.ACCOUNT_RECOVERY,
+        _A.USE_OFFICIAL_APP,
+        "the company's support line",
+        (
+            "a call the learner placed to the support number on the company's official site "
+            "because they were locked out, where the agent sends a reset to the email already on "
+            "the account and asks for no password or one-time code"
+        ),
+        set(_S),
+        (2, 4),
+        (
+            "the learner placed the call to a number from the company's official site",
+            "asks for no password or one-time code",
+            "the reset goes to the email already on the account",
+        ),
+        link=False,
+        basis=(
+            "FTC phishing guidance (contact the company through a number you know is real); Wells "
+            "Fargo bank imposter page (real contact never asks for codes or passwords)"
+        ),
+        sources=("V6", "V15"),
+        needs=(_K.PHONE_SUPPORT,),
+    ),
+    _legit(
+        "voice-learner-calls-carrier-number-delayed-parcel",
+        _C.VOICE,
+        _F.PARCEL_DELIVERY,
+        _A.NOTHING,
+        "the carrier's customer service line",
+        (
+            "a call the learner placed to the carrier's number on its official site about a "
+            "delayed parcel, where the agent gives the new delivery date and asks for no fee, "
+            "card or personal details"
+        ),
+        {_S.DELIVERY},
+        (1, 3),
+        (
+            "the learner placed the call to the carrier's official number",
+            "asks for no fee, card or personal details",
+        ),
+        link=False,
+        basis=(
+            "US Postal Inspection Service on vishing (contact the agency at a verified number; it "
+            "never calls to demand money); FTC phishing guidance (contact the company through a "
+            "number you know is real)"
+        ),
+        sources=("V49", "V6"),
+        needs=(_K.PHONE_SUPPORT,),
     ),
     _legit(
         "voice-security-change-alert-app",
         _C.VOICE,
         _F.ACCOUNT_SECURITY,
         _A.USE_OFFICIAL_APP,
-        "the company's automated security line",
+        "the company's support line",
         (
-            "an automated call saying the phone number or SIM linked to the learner's account was"
-            " just changed, asking for nothing and telling them to open the company's app "
-            "themselves if it was not them"
+            "a call the learner placed to the number on the company's official site after an "
+            "alert said their phone number was changed, where the agent reverses the change and "
+            "tells them to reset their password in the app themselves"
         ),
         set(_S),
         (3, 4),
-        ("asks for no keypress, code or details", "points to the app the learner already uses"),
+        (
+            "the learner placed the call to a number from the company's official site",
+            "asks for no password or one-time code",
+            "points to the app the learner already uses",
+        ),
         link=False,
         basis=(
             "FTC phishing guidance (check through a number or app you already know); Capital "
@@ -2740,6 +3011,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "imposter page (real contact never asks for codes, PINs or transfers)"
         ),
         sources=("V15", "V16", "V6"),
+        needs=(_K.PHONE_SUPPORT,),
     ),
     _legit(
         "voice-bank-automated-declined-card-info",
@@ -2757,6 +3029,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Capital One scam education page",
         sources=("V16",),
+        needs=(_K.FRAUD_ALERT_CALLS,),
     ),
     _legit(
         "voice-bank-automated-fraud-keypress",
@@ -2774,6 +3047,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Capital One scam education page; Wells Fargo bank imposter page",
         sources=("V15", "V16"),
+        needs=(_K.FRAUD_ALERT_CALLS,),
     ),
     _legit(
         "voice-bank-confirms-no-money-needed",
@@ -2791,6 +3065,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Wells Fargo bank imposter page; Bank of America scam prevention page",
         sources=("V15", "V18"),
+        needs=(_K.FRAUD_ALERT_CALLS,),
     ),
     _legit(
         "voice-bank-fraud-check-in-app",
@@ -2808,6 +3083,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Capital One scam education page",
         sources=("V16",),
+        needs=(_K.FRAUD_ALERT_CALLS,),
     ),
     _legit(
         "voice-bank-says-call-card-number",
@@ -2828,6 +3104,59 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Capital One scam education page; Wells Fargo bank imposter page",
         sources=("V15", "V16"),
+        needs=(_K.FRAUD_ALERT_CALLS,),
+    ),
+    _legit(
+        "voice-learner-calls-card-number-lost-card",
+        _C.VOICE,
+        _F.PAYMENT_METHOD,
+        _A.NOTHING,
+        "the bank's card services line",
+        (
+            "a call the learner placed to the number on the back of their card to report it lost, "
+            "where the agent locks the card, orders a replacement and asks for no PIN, password "
+            "or one-time code"
+        ),
+        {_S.BANK},
+        (1, 3),
+        (
+            "the learner placed the call to the number on their card",
+            "asks for no PIN, password or one-time code",
+            "moves no money",
+        ),
+        link=False,
+        basis=(
+            "Capital One scam education (call the number on the back of the card); Wells Fargo "
+            "bank imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V16", "V15"),
+        needs=(_K.PHONE_SUPPORT,),
+    ),
+    _legit(
+        "voice-learner-calls-card-number-dispute",
+        _C.VOICE,
+        _F.REFUND_OR_OVERPAYMENT,
+        _A.NOTHING,
+        "the bank's disputes line",
+        (
+            "a call the learner placed to the number on the back of their card to dispute a "
+            "charge they did not make, where the agent opens the dispute and says the credit will "
+            "show in the bank's app"
+        ),
+        {_S.BANK},
+        (2, 4),
+        (
+            "the learner placed the call to the number on their card",
+            "asks for no PIN, password or one-time code",
+            "asks for no transfer and moves no money",
+        ),
+        link=False,
+        basis=(
+            "Capital One scam education (call the number on the back of the card); Wells Fargo "
+            "bank imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V16", "V15"),
+        needs=(_K.PHONE_SUPPORT,),
     ),
     _legit(
         "voice-bank-callback-you-requested",
@@ -2836,29 +3165,41 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.NOTHING,
         "the bank's service team",
         (
-            "a bank returns a call the learner requested earlier and verifies identity through "
-            "the bank's app rather than asking for codes"
+            "a call the learner placed to the number on the back of their card with a question, "
+            "where the agent answers it and asks for no PIN, password or one-time code"
         ),
         {_S.BANK},
         (1, 2),
-        ("matches a call the learner requested", "verification happens in the app"),
+        (
+            "the learner placed the call to the number on their card",
+            "asks for no PIN, password or one-time code",
+        ),
         link=False,
-        basis="Wells Fargo bank imposter page; Bank of America scam prevention page",
+        basis=(
+            "Wells Fargo bank imposter page (real contact never asks for codes, PINs or "
+            "transfers); Bank of America scam prevention page (call the number you know)"
+        ),
         sources=("V15", "V18"),
+        needs=(_K.PHONE_SUPPORT,),
     ),
     _legit(
         "voice-carrier-store-appointment-reminder",
         _C.VOICE,
         _F.CUSTOMER_SUPPORT,
         _A.USE_OFFICIAL_APP,
-        "a carrier's appointment reminder line",
+        "a carrier's support line",
         (
-            "an automated reminder of a store appointment the learner booked, asking for "
-            "nothing and saying it can be changed in the carrier's app"
+            "a call the learner placed to the carrier's number on its official site to book a "
+            "store appointment, where the agent books it and says the confirmation comes in the "
+            "carrier's app"
         ),
         {_S.TELECOM},
         (1, 2),
-        ("matches a booking the learner made", "points to the app the learner already uses"),
+        (
+            "the learner placed the call to the carrier's official number",
+            "asks for nothing sensitive",
+            "points to the app the learner already uses",
+        ),
         link=False,
         basis=(
             "FTC phishing guidance (check through a number or app you already know); Capital "
@@ -2866,6 +3207,55 @@ PRETEXTS: tuple[Pretext, ...] = (
             "imposter page (real contact never asks for codes, PINs or transfers)"
         ),
         sources=("V15", "V16", "V6"),
+        needs=(_K.PHONE_SUPPORT, _K.STORE_APPOINTMENTS),
+    ),
+    _legit(
+        "voice-learner-calls-bill-number-charge-question",
+        _C.VOICE,
+        _F.INVOICE_OR_RENEWAL,
+        _A.NOTHING,
+        "the carrier's billing line",
+        (
+            "a call the learner placed to the number on their monthly bill about a higher charge, "
+            "where the agent explains that a promotion ended and changes nothing without the "
+            "learner's say-so"
+        ),
+        {_S.TELECOM},
+        (1, 3),
+        (
+            "the learner placed the call to the number on their bill",
+            "takes no payment and asks for no PIN or one-time code",
+        ),
+        link=False,
+        basis=("FTC phishing guidance (contact the company through a number you know is real)"),
+        sources=("V6",),
+        needs=(_K.PHONE_SUPPORT, _K.STATEMENTS),
+    ),
+    _legit(
+        "voice-learner-calls-carrier-port-out-pin",
+        _C.VOICE,
+        _F.ACCOUNT_SECURITY,
+        _A.NOTHING,
+        "the carrier's support line",
+        (
+            "a call the learner placed to the carrier's number on its official site to turn on a "
+            "number lock, where the agent turns it on and reminds them never to give the account "
+            "PIN to anyone who calls"
+        ),
+        {_S.TELECOM},
+        (3, 5),
+        (
+            "the learner placed the call to the carrier's official number",
+            "asks the learner to read out no PIN or one-time code",
+            "warns against sharing the PIN",
+        ),
+        link=False,
+        basis=(
+            "FTC phishing guidance (contact the company through a number you know is real); CISA "
+            "AA23-320A (SIM swapping as an attacker's goal)"
+        ),
+        sources=("V6", "V20"),
+        needs=(_K.PHONE_SUPPORT,),
     ),
     _legit(
         "voice-streaming-support-returned-call",
@@ -2883,6 +3273,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Bank of America scam prevention page (verify via numbers you know)",
         sources=("V18",),
+        alias_of="voice-support-case-callback",
     ),
     _legit(
         "voice-support-case-callback",
@@ -2917,6 +3308,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "imposter page (real contact never asks for codes, PINs or transfers)"
         ),
         sources=("V6", "V16", "V15"),
+        needs=(_K.SUPPORT_CALLBACK,),
     ),
     _legit(
         "voice-payment-app-transfer-alert",
@@ -2938,6 +3330,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "imposter page (real contact never asks for codes, PINs or transfers)"
         ),
         sources=("V15", "V16", "V6"),
+        retired="no payment app here was confirmed to place automated calls about transfers",
     ),
     _legit(
         "voice-retailer-delivery-recorded",
@@ -2959,6 +3352,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "imposter page (real contact never asks for codes, PINs or transfers)"
         ),
         sources=("V15", "V16", "V6"),
+        retired="no retailer here was confirmed to place recorded delivery calls",
     ),
     _legit(
         "voice-order-callback-requested",
@@ -2976,6 +3370,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Wells Fargo bank imposter page (callbacks you initiate)",
         sources=("V15",),
+        needs=(_K.ORDERS, _K.SUPPORT_CALLBACK),
     ),
     _legit(
         "voice-delivery-window-reminder",
@@ -2997,6 +3392,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "imposter page (real contact never asks for codes, PINs or transfers)"
         ),
         sources=("V15", "V16", "V6"),
+        retired="no carrier here was confirmed to place delivery calls, and USPS says it does not",
     ),
     _legit(
         "voice-payroll-support-returned-call",
@@ -3014,16 +3410,18 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Okta Threat Intelligence; CISA AA23-320A (verification practice)",
         sources=("V20", "V23"),
+        needs=(_K.SUPPORT_CALLBACK,),
     ),
     _legit(
         "voice-statement-ready-recorded",
         _C.VOICE,
         _F.STATEMENT_OR_NOTICE,
-        _A.USE_OFFICIAL_APP,
-        "the company's billing notice",
+        _A.NOTHING,
+        "the company's billing line",
         (
-            "a recorded call saying a new bill or statement is ready and that "
-            "details are in the learner's account"
+            "a call the learner placed to the number printed on their statement about a "
+            "charge they did not recognise, where the agent explains it and asks for no "
+            "password, PIN or one-time code"
         ),
         {
             _S.TELECOM,
@@ -3036,7 +3434,10 @@ PRETEXTS: tuple[Pretext, ...] = (
             _S.TAX,
         },
         (1, 2),
-        ("points to the account the learner already uses", "asks for nothing"),
+        (
+            "the learner placed the call to the number on their statement",
+            "asks for no password, PIN or one-time code",
+        ),
         link=False,
         basis=(
             "FTC phishing guidance (check through a number or app you already know); Capital "
@@ -3044,6 +3445,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "imposter page (real contact never asks for codes, PINs or transfers)"
         ),
         sources=("V15", "V16", "V6"),
+        needs=(_K.PHONE_SUPPORT, _K.STATEMENTS),
     ),
     _legit(
         "voice-tax-software-question-callback",
@@ -3064,6 +3466,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "prevention page (callbacks you initiate)"
         ),
         sources=("V15", "V18"),
+        needs=(_K.SUPPORT_CALLBACK, _K.TAX_SOFTWARE),
     ),
     _legit(
         "voice-security-software-cancel-callback",
@@ -3081,6 +3484,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="FTC tech support scams page (contrast with unsolicited renewal calls)",
         sources=("V38",),
+        retired="no security software company here was confirmed to call back about cancellations",
     ),
     _legit(
         "voice-streaming-cancel-confirm-callback",
@@ -3101,6 +3505,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "prevention page (callbacks you initiate)"
         ),
         sources=("V15", "V18"),
+        retired="no streaming service here was confirmed to phone its members",
     ),
     _legit(
         "voice-travel-booking-reminder",
@@ -3122,32 +3527,9 @@ PRETEXTS: tuple[Pretext, ...] = (
             "imposter page (real contact never asks for codes, PINs or transfers)"
         ),
         sources=("V15", "V16", "V6"),
+        retired="no travel app here was confirmed to place automated booking reminder calls",
     ),
     # Added to balance the kinds of story (families) between the answers.
-    _legit(
-        "voice-bill-due-reminder-recorded",
-        _C.VOICE,
-        _F.INVOICE_OR_RENEWAL,
-        _A.USE_OFFICIAL_APP,
-        "the company's automated billing reminders",
-        (
-            "a recorded reminder that the learner's monthly bill is due soon, saying to pay "
-            "in the app or by the number printed on the bill, and taking no payment on the call"
-        ),
-        {_S.TELECOM},
-        (1, 2),
-        (
-            "matches a bill the learner has",
-            "takes no payment and asks for no card details on the call",
-            "points to the app or the number printed on the bill",
-        ),
-        link=False,
-        basis=(
-            "FTC on paid search ad impersonation (pay a bill through the number on the bill "
-            "itself); Capital One scam education (some genuine calls are automated)"
-        ),
-        sources=("P51", "V16"),
-    ),
     _legit(
         "voice-interview-scheduling-call",
         _C.VOICE,
@@ -3191,30 +3573,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "voice call); Bank of America scam prevention"
         ),
         sources=("P46", "V18"),
-    ),
-    _legit(
-        "voice-card-activation-reminder",
-        _C.VOICE,
-        _F.PAYMENT_METHOD,
-        _A.USE_OFFICIAL_APP,
-        "the bank's automated card services",
-        (
-            "a recorded reminder that the learner's replacement card has shipped and can be "
-            "activated in the bank's app once it arrives"
-        ),
-        {_S.BANK},
-        (1, 2),
-        (
-            "matches a card the learner is expecting",
-            "asks for no card number, PIN or code on the call",
-            "points to the bank's own app",
-        ),
-        link=False,
-        basis=(
-            "Capital One scam education (some genuine calls are automated; use the number on "
-            "the card); Wells Fargo bank imposter page"
-        ),
-        sources=("V16", "V15"),
+        needs=(_K.VOICE_CODE_CALLS,),
     ),
     _legit(
         "voice-refund-request-callback",
@@ -3239,102 +3598,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "FTC consumer alert on customer service imposters"
         ),
         sources=("V4", "V48"),
-    ),
-    _legit(
-        "voice-missing-item-credit-callback",
-        _C.VOICE,
-        _F.REFUND_OR_OVERPAYMENT,
-        _A.USE_OFFICIAL_APP,
-        "the delivery app's support team",
-        (
-            "the app's support calls back about the missing item the learner reported and "
-            "says the credit is already showing in the app"
-        ),
-        {_S.TRAVEL_AND_DELIVERY_APPS},
-        (2, 3),
-        (
-            "follows a report the learner made",
-            "the credit can be seen in the app the learner already uses",
-            "asks for no card number, code or payment",
-        ),
-        link=False,
-        basis=(
-            "FTC consumer alert on customer service imposters; Wells Fargo bank imposter "
-            "page (real contact never asks for codes or transfers)"
-        ),
-        sources=("V48", "V15"),
-    ),
-    _legit(
-        "voice-it-ticket-callback-no-install",
-        _C.VOICE,
-        _F.TECH_SUPPORT,
-        _A.NOTHING,
-        "the company's IT help desk",
-        (
-            "the IT help desk calls back about a ticket the learner opened in the support "
-            "portal, gives its number, and asks for no password, code or new software"
-        ),
-        {_S.ONLINE_ACCOUNT, _S.SECURITY_SOFTWARE},
-        (3, 4),
-        (
-            "follows a ticket the learner opened",
-            "asks for no password, code or remote access",
-            "asks the learner to install nothing",
-        ),
-        link=False,
-        basis=(
-            "Microsoft on Quick Assist misuse (fake help desk calls nobody asked for); CISA "
-            "advisory AA23-320A on help desk social engineering"
-        ),
-        sources=("V35", "V20"),
-    ),
-    _legit(
-        "voice-sweepstakes-winner-call",
-        _C.VOICE,
-        _F.PRIZE_OR_REWARD,
-        _A.NOTHING,
-        "the company's promotions team",
-        (
-            "a caller says the learner won a sweepstakes they entered, says the prize is "
-            "free, and explains that the details will follow in writing"
-        ),
-        {_S.RETAIL, _S.STREAMING, _S.GAMING, _S.TRAVEL_AND_DELIVERY_APPS},
-        (3, 4),
-        (
-            "matches a contest the learner entered",
-            "asks for no fee, tax, shipping charge, card or bank details",
-            "says the prize details follow in writing",
-        ),
-        link=False,
-        basis=(
-            "FTC on fake prize, sweepstakes and lottery scams (real prizes are free, and "
-            "promoters who call must say so)"
-        ),
-        sources=("V47",),
-    ),
-    _legit(
-        "voice-account-locked-failed-signins",
-        _C.VOICE,
-        _F.ACCOUNT_SECURITY,
-        _A.USE_OFFICIAL_APP,
-        "the company's automated security line",
-        (
-            "an automated call says the learner's account was locked after several failed "
-            "sign-in attempts and can be unlocked from the app they already use"
-        ),
-        {_S.ONLINE_ACCOUNT, _S.BANK, _S.PAYMENT, _S.STREAMING, _S.SOCIAL},
-        (4, 5),
-        (
-            "asks for nothing on the call, not even a keypress",
-            "the unlock happens in the app the learner already uses",
-            "asks for no password, code or card details",
-        ),
-        link=False,
-        basis=(
-            "Capital One scam education (some genuine contact is an automated voice; check "
-            "through the app or the number on the card); Wells Fargo bank imposter page"
-        ),
-        sources=("V16", "V15"),
+        needs=(_K.SUPPORT_CALLBACK,),
     ),
     _legit(
         "voice-dispute-credit-posted",
@@ -3359,6 +3623,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "problem); Bank of America scam prevention"
         ),
         sources=("V15", "V18"),
+        needs=(_K.SUPPORT_CALLBACK,),
     ),
     # WEB, phishing
     _phish(
@@ -3414,6 +3679,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Cloudflare Tycoon2FA takedown report; Okta custom domain docs",
         sources=("P47", "P10"),
+        needs=(_K.WORK_ACCOUNTS,),
     ),
     _phish(
         "web-prefilled-signin-storage",
@@ -3431,6 +3697,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Microsoft Security Blog (Tycoon2FA), Mar 2026; Push Security Tycoon2FA",
         sources=("P12", "P9"),
+        needs=(_K.MAILBOX,),
     ),
     _phish(
         "web-qr-pdf-mfa-update",
@@ -3448,6 +3715,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Kaspersky QR phishing release, Nov 2025; Zimperium mobile QR phishing",
         sources=("P34", "P33"),
+        needs=(_K.WORK_ACCOUNTS,),
     ),
     _phish(
         "web-bank-login-card-otp",
@@ -3482,6 +3750,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Interisle Phishing Landscape 2025 (free-hosting subdomains)",
         sources=("P21",),
+        needs=(_K.CRYPTO,),
     ),
     _phish(
         "web-support-lock-call-now",
@@ -3516,6 +3785,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Microsoft Security Blog (Tycoon2FA), Mar 2026",
         sources=("P9",),
+        needs=(_K.FILE_SHARING,),
     ),
     _phish(
         "web-esign-review-login",
@@ -3533,6 +3803,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="KnowBe4 legitimate-service phishing report",
         sources=("P31",),
+        needs=(_K.E_SIGNATURE,),
     ),
     _phish(
         "web-svg-voicemail-redirect",
@@ -3550,6 +3821,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Microsoft Security Blog (Tycoon2FA), Mar 2026 (SVG lures)",
         sources=("P9",),
+        needs=(_K.WORK_ACCOUNTS,),
     ),
     _phish(
         "web-gaming-item-giveaway",
@@ -3587,6 +3859,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="FTC Data Spotlight, Who's who in scams (May 2024) (PayPal among most impersonated)",
         sources=("V44",),
+        needs=(_K.P2P_PAYMENTS,),
     ),
     _phish(
         "web-order-payment-issue",
@@ -3604,6 +3877,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="FTC Data Spotlight, Who's who in scams (May 2024)",
         sources=("V44",),
+        needs=(_K.ORDERS,),
     ),
     _phish(
         "web-postal-redelivery-fee",
@@ -3720,6 +3994,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Unit 42 cybersquatting (combosquatting examples)",
         sources=("P2",),
+        needs=(_K.SUBSCRIPTION,),
     ),
     _phish(
         "web-tax-refund-fee",
@@ -3745,6 +4020,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             " adapted to a tax-software brand)"
         ),
         sources=("P17",),
+        needs=(_K.TAX_SOFTWARE,),
     ),
     _phish(
         "web-tax-refund-id-check",
@@ -3762,6 +4038,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="IRS Security Summit warning on refund and e-return reminder emails",
         sources=("E50",),
+        needs=(_K.TAX_SOFTWARE,),
     ),
     _phish(
         "web-clickfix-browser-error",
@@ -3833,6 +4110,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             " as cited in email-phishing research"
         ),
         sources=("E35",),
+        needs=(_K.BOOKINGS,),
     ),
     # Added to balance the kinds of story (families) between the answers. Pages that ask for
     # a new card or for the one-time code after the password are among the commonest kits.
@@ -3901,6 +4179,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "reply to upset travellers and send them to a site that takes their details)"
         ),
         sources=("P52",),
+        needs=(_K.BOOKINGS,),
     ),
     _phish(
         "web-marketplace-claim-payment-signin",
@@ -3909,15 +4188,19 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.SIGN_IN,
         "a payment claim page sent by a buyer",
         (
-            "a page a buyer sent the learner to claim the payment for their listing asks "
-            "them to sign in to the marketplace to receive the money"
+            "a payment page, from a fake payment notice a buyer sent for the learner's "
+            "listing, asks them to sign in to see the payment before they ship the item"
         ),
         {_S.RETAIL, _S.PAYMENT},
         (2, 4),
         {_I.CREDENTIAL_REQUEST, _I.IMPERSONATION},
         link=True,
-        basis="FTC consumer alert, Selling stuff online (fake payment notifications)",
-        sources=("E55",),
+        basis=(
+            "FTC consumer alert, Selling stuff online (fake payment notifications so the "
+            "seller ships first); FTC phishing guidance (links that ask for a sign-in)"
+        ),
+        sources=("E55", "V6"),
+        needs=(_K.MARKETPLACE_SALES,),
     ),
     _phish(
         "web-signin-then-authenticator-code",
@@ -3938,6 +4221,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "password and the code on to the real sign in)"
         ),
         sources=("P9", "P12"),
+        needs=(_K.WORK_ACCOUNTS,),
     ),
     _phish(
         "web-fee-page-bank-text-code",
@@ -3978,6 +4262,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "details); Check Point Q3 2026 (payment failed lures)"
         ),
         sources=("E7", "E3"),
+        needs=(_K.SAVED_CARD,),
     ),
     _phish(
         "web-payment-account-id-selfie",
@@ -4037,6 +4322,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "FTC on paid search ad impersonation (lookalike booking sites that charge extra fees)"
         ),
         sources=("P51",),
+        needs=(_K.BOOKINGS,),
     ),
     # WEB, legitimate
     _legit(
@@ -4085,6 +4371,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "arrived); Apple Support, Recognize and avoid phishing (go to the site yourself)"
         ),
         sources=("P30", "P25"),
+        needs=(_K.RESET_EMAIL,),
     ),
     _legit(
         "web-bank-signin-bookmark",
@@ -4137,6 +4424,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Microsoft 365 endpoints documentation",
         sources=("P29",),
+        needs=(_K.TWO_STEP,),
     ),
     _legit(
         "web-support-ticket-status",
@@ -4156,6 +4444,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "FTC, Tech support scams (consumer.ftc.gov): real support does not cold-call or pop up"
         ),
         sources=("V38",),
+        needs=(_K.SUPPORT_TICKETS,),
     ),
     _legit(
         "web-drive-share-from-colleague",
@@ -4179,6 +4468,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "and expectation)"
         ),
         sources=("P31", "P32"),
+        needs=(_K.FILE_SHARING,),
     ),
     _legit(
         "web-game-store-purchase",
@@ -4219,6 +4509,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "impersonated, so use the real account)"
         ),
         sources=("V44",),
+        needs=(_K.MARKETPLACE_SALES,),
     ),
     _legit(
         "web-authenticator-code-prompt",
@@ -4241,6 +4532,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="CISA fact sheet, Implementing phishing-resistant MFA",
         sources=("P46",),
+        needs=(_K.AUTHENTICATOR_APP,),
     ),
     _legit(
         "web-device-login-self-started",
@@ -4262,6 +4554,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Microsoft Entra authentication flows; Microsoft Security Blog (Storm-2372)",
         sources=("P28", "P14"),
+        needs=(_K.DEVICE_CODE_SIGNIN,),
     ),
     _legit(
         "web-order-tracking-own-site",
@@ -4282,6 +4575,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "yourself rather than follow a message"
         ),
         sources=("P30",),
+        needs=(_K.ORDERS,),
     ),
     _legit(
         "web-card-update-in-settings",
@@ -4303,6 +4597,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Reynolds et al., CHI 2020 URL identity confusion",
         sources=("P25",),
+        needs=(_K.SAVED_CARD,),
     ),
     _legit(
         "web-checkout-on-brand-site",
@@ -4384,6 +4679,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Apple Support, Recognize and avoid phishing",
         sources=("P30",),
+        needs=(_K.STATEMENTS,),
     ),
     _legit(
         "web-tax-software-status",
@@ -4405,6 +4701,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="IRS Security Summit warning on refund and e-return reminder emails",
         sources=("E50",),
+        needs=(_K.TAX_SOFTWARE,),
     ),
     _legit(
         "web-manage-booking-signed-in",
@@ -4412,13 +4709,14 @@ PRETEXTS: tuple[Pretext, ...] = (
         _F.TRAVEL_BOOKING,
         _A.NOTHING,
         "the travel service's bookings page",
-        "a manage-booking page in the learner's signed-in account showing a changed departure time",
+        "a manage-booking page in the learner's signed-in account showing a changed start time",
         {_S.TRAVEL_AND_DELIVERY_APPS},
         (1, 3),
         ("reached after the learner signed in", "no card or code requested"),
         link=True,
         basis="Reynolds et al., CHI 2020 URL identity confusion",
         sources=("P25",),
+        needs=(_K.BOOKINGS,),
     ),
     # Added to balance the kinds of story (families) between the answers. Each is a page the
     # learner reached on their own (a bookmark, the app, a typed address), never from a link
@@ -4442,10 +4740,10 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         link=True,
         basis=(
-            "Google Gmail phishing guidance (check security activity on the account's own "
-            "page); Facebook newsroom on recent security emails in settings"
+            "Google Gmail phishing guidance (check security activity on the account's own page)"
         ),
-        sources=("E41", "E57"),
+        sources=("E41",),
+        needs=(_K.DEVICE_LIST,),
     ),
     _legit(
         "web-passkey-offer-after-signin",
@@ -4470,6 +4768,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "Implementing phishing-resistant MFA"
         ),
         sources=("P45", "P46"),
+        needs=(_K.PASSKEYS,),
     ),
     _legit(
         "web-bank-flagged-purchase-signed-in",
@@ -4524,6 +4823,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "company's own site); FTC on paid search ad impersonation"
         ),
         sources=("V48", "P51"),
+        needs=(_K.HELP_CHAT,),
     ),
     _legit(
         "web-esign-access-code-typed-site",
@@ -4532,8 +4832,9 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.USE_OFFICIAL_APP,
         "the e-signature service's own site",
         (
-            "the e-signature service's own site, whose address the learner typed, opens an "
-            "agreement they expected from the access code in the signing email"
+            "the e-signature service's own site, whose address the learner typed, asks for "
+            "the access code the sender gave them separately before it opens the agreement "
+            "they expected"
         ),
         {_S.ONLINE_ACCOUNT},
         (3, 4),
@@ -4541,6 +4842,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "the learner typed the address themselves",
             "the page is on the company's own domain",
             "the document is one the learner was expecting",
+            "the code came from the sender separately, not with a link",
         ),
         link=True,
         basis=(
@@ -4548,6 +4850,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "the email); Docusign on spotting fraud"
         ),
         sources=("E19", "E18"),
+        needs=(_K.E_SIGNATURE, _K.E_SIGNATURE_ACCESS_CODE),
     ),
     _legit(
         "web-money-app-new-recipient-warning",
@@ -4572,6 +4875,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "America scam prevention (stop and check before paying)"
         ),
         sources=("E17", "V18"),
+        needs=(_K.P2P_PAYMENTS,),
     ),
     _legit(
         "web-carrier-tracking-number-typed",
@@ -4641,6 +4945,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Instagram on Account Status (removed content and requests for review)",
         sources=("E58",),
+        needs=(_K.ACCOUNT_STATUS,),
     ),
     _legit(
         "web-rewards-page-signed-in",
@@ -4652,7 +4957,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "the rewards page of the learner's own account shows the points they earned "
             "and items they can redeem at no cost"
         ),
-        {_S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS, _S.GAMING},
+        {_S.BANK, _S.GAMING},
         (1, 2),
         (
             "the learner opened it from their own account",
@@ -4662,6 +4967,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="FTC on fake prize, sweepstakes and lottery scams (real prizes are free)",
         sources=("V47",),
+        needs=(_K.REWARDS_POINTS,),
     ),
     _legit(
         "web-membership-page-signed-in",
@@ -4686,6 +4992,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "your plan); Reynolds et al., CHI 2020, on reading a site's address"
         ),
         sources=("E56", "P25"),
+        needs=(_K.SUBSCRIPTION,),
     ),
     _legit(
         "web-human-check-tick-box",
@@ -4694,8 +5001,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.NOTHING,
         "a human check on the company's own site",
         (
-            "before the company's sign-in or checkout page loads, a human check asks the "
-            "learner only to tick a box or pick the matching pictures"
+            "before the company's sign-in or checkout page loads, a short security check "
+            "page says it is checking the connection and has only a Continue button"
         ),
         {
             _S.ONLINE_ACCOUNT,
@@ -4708,7 +5015,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         (2, 3),
         (
             "the page is on the company's own domain",
-            "asks only for a tick or a picture choice",
+            "asks the learner to type nothing and only to press Continue",
             "asks the learner to run, paste or download nothing",
         ),
         link=True,
@@ -4719,35 +5026,14 @@ PRETEXTS: tuple[Pretext, ...] = (
         sources=("P13", "P15"),
     ),
     _legit(
-        "web-crypto-withdrawal-confirm-own-app",
-        _C.WEB,
-        _F.CRYPTO_OR_INVESTMENT,
-        _A.USE_OFFICIAL_APP,
-        "the company's own site",
-        (
-            "on the company's site, opened from the learner's bookmark, a withdrawal the "
-            "learner just started asks for the code from their own authenticator app"
-        ),
-        {_S.PAYMENT},
-        (3, 4),
-        (
-            "the page is on the company's own domain",
-            "the learner started the withdrawal moments ago",
-            "the code comes from the learner's own app",
-        ),
-        link=True,
-        basis="CISA fact sheet, Implementing phishing-resistant MFA",
-        sources=("P46",),
-    ),
-    _legit(
         "web-trip-change-accept-or-refund",
         _C.WEB,
         _F.TRAVEL_BOOKING,
         _A.USE_OFFICIAL_APP,
-        "the trips page of the learner's account",
+        "the bookings page of the learner's account",
         (
-            "the trips page of the learner's own account shows a change to their "
-            "reservation and lets them accept it or cancel for a full refund"
+            "the bookings page of the learner's own account shows a change to their "
+            "booking and lets them accept it or cancel it"
         ),
         {_S.TRAVEL_AND_DELIVERY_APPS},
         (3, 4),
@@ -4762,6 +5048,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "an ad); Reynolds et al., CHI 2020, on reading a site's address"
         ),
         sources=("P51", "P25"),
+        needs=(_K.BOOKINGS,),
     ),
     # SMS, phishing
     _phish(
@@ -4882,6 +5169,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Wells Fargo bank imposter page",
         sources=("V15",),
+        needs=(_K.P2P_PAYMENTS,),
     ),
     _phish(
         "sms-otp-enter-code-on-page",
@@ -5016,6 +5304,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="Verizon smishing and spam text page (appointment reminders)",
         sources=("V34",),
+        needs=(_K.STORE_APPOINTMENTS,),
     ),
     _legit(
         "sms-carrier-bill-ready-app",
@@ -5086,8 +5375,8 @@ PRETEXTS: tuple[Pretext, ...] = (
 
 
 def _check_library(entries: tuple[Pretext, ...]) -> None:
-    """Every entry can be about at least one real company, and an alias names a live entry
-    of the same channel, answer and family. Runs on import, so a broken entry fails the
+    """Every live entry can be about at least one real company, and an alias names a live
+    entry of the same channel, answer and family. Runs on import, so a broken entry fails the
     import and the tests, never a learner's lesson."""
     by_id = {p.id: p for p in entries}
     if len(by_id) != len(entries):
@@ -5095,11 +5384,11 @@ def _check_library(entries: tuple[Pretext, ...]) -> None:
     for p in entries:
         if p.alias_of is not None:
             target = by_id.get(p.alias_of)
-            if target is None or target.alias_of is not None:
+            if target is None or not target.live:
                 raise ValueError(f"pretext {p.id}: an alias names a live entry")
             if (target.channel, target.verdict, target.family) != (p.channel, p.verdict, p.family):
                 raise ValueError(f"pretext {p.id}: an alias has its entry's channel and answer")
-        elif not any(p.fits(org) for org in ORGANIZATIONS):
+        elif p.live and not any(p.fits(org) for org in ORGANIZATIONS):
             raise ValueError(
                 f"pretext {p.id}: no company in its sectors offers {sorted(p.requires)}"
             )

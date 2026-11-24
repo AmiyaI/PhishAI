@@ -38,6 +38,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
 
+from phishai.domain.organization_facts import FACTS, Capability
+
+__all__ = ["ORGANIZATIONS", "ORGANIZATIONS_BY_ID", "Capability", "Organization", "Sector"]
+
 
 class Sector(StrEnum):
     BANK = "bank"
@@ -53,63 +57,6 @@ class Sector(StrEnum):
     GAMING = "gaming"
     SECURITY_SOFTWARE = "security_software"
     TRAVEL_AND_DELIVERY_APPS = "travel_and_delivery_apps"
-
-
-class Capability(StrEnum):
-    """What a company really offers or does today, which a pretext may require
-    (phishai.domain.pretext_model). A sector is broad (Okta and Dropbox are both online
-    accounts, DoorDash and Airbnb both travel and delivery apps), so a premise about
-    something only some of its companies offer names that thing here, and a plan pairs it
-    only with a company that has it. Each company's set holds only what its own pages
-    confirm (the page for each is in phishai.domain.organization_sources); a fact that
-    could not be confirmed is left out, which only narrows what a plan may say."""
-
-    # Products and services
-    ORDERS = "orders"  # customers buy goods or items from or through it, with a receipt
-    LOCAL_DELIVERY = "local_delivery"  # couriers bring orders from restaurants or stores
-    BOOKINGS = "bookings"  # stays, scheduled rides or event tickets booked for a date
-    MARKETPLACE_SALES = "marketplace_sales"  # people sell items, or are paid for them, here
-    P2P_PAYMENTS = "p2p_payments"  # customers send money to other people with it
-    CRYPTO = "crypto"  # customers buy, hold and send cryptocurrency in it
-    CLOUD_STORAGE = "cloud_storage"  # files kept under a storage quota that can be raised
-    FILE_SHARING = "file_sharing"  # people share files and folders with colleagues
-    E_SIGNATURE = "e_signature"  # it runs its own e-signature service
-    E_SIGNATURE_ACCESS_CODE = "e_signature_access_code"  # a sender can require a code
-    MAILBOX = "mailbox"  # it provides email mailboxes
-    PHONE_SERVICE = "phone_service"  # phone numbers or lines with voicemail
-    DEVICE_MAKER = "device_maker"  # consumer devices tied to an account it runs
-    WORK_ACCOUNTS = "work_accounts"  # employers give staff accounts on it for work
-    SUBSCRIPTION = "subscription"  # a recurring paid plan sold to individuals
-    FREE_TRIAL = "free_trial"  # a free trial of that plan for new members
-    SAVED_CARD = "saved_card"  # a payment card saved in the account
-    AI_PLAN = "ai_plan"  # a paid plan whose main feature is an AI assistant
-    REWARDS_POINTS = "rewards_points"  # points earned on purchases and redeemed
-    SWEEPSTAKES = "sweepstakes"  # sweepstakes customers enter, under published rules
-    STATEMENTS = "statements"  # periodic statements or bills
-    TAX_SOFTWARE = "tax_software"
-    STORE_APPOINTMENTS = "store_appointments"  # service appointments at its own stores
-    STATUS_PAGE = "status_page"  # a published service status page
-    HELP_CHAT = "help_chat"  # a support chat opened from its own app or site
-    SUPPORT_TICKETS = "support_tickets"  # support requests opened and followed online
-    # Contact by phone
-    SUPPORT_CALLBACK = "support_callback"  # support phones back when the customer asks
-    AUTOMATED_CALLS = "automated_calls"  # recorded calls about the customer's own account
-    FRAUD_ALERT_CALLS = "fraud_alert_calls"  # unasked calls about suspicious activity
-    SECURITY_CALLS = "security_calls"  # automated calls about sign-ins, locks, changes
-    VOICE_CODE_CALLS = "voice_code_calls"  # a sign-in code read out by a call one chose
-    # Account security
-    TWO_STEP = "two_step"  # a second step after the password
-    AUTHENTICATOR_APP = "authenticator_app"  # codes from a third-party authenticator app
-    PASSKEYS = "passkeys"
-    EMAIL_SIGNIN_CODES = "email_signin_codes"  # one-time codes sent by email
-    NEW_SIGNIN_EMAIL = "new_signin_email"  # an email about a sign-in on a new device
-    BLOCKED_SIGNIN_EMAIL = "blocked_signin_email"  # an email about a blocked attempt
-    RESET_EMAIL = "reset_email"  # a password reset email the customer asked for
-    CHANGE_EMAIL = "change_email"  # an email confirming the password was changed
-    DEVICE_LIST = "device_list"  # settings list signed-in devices and sign them out
-    DEVICE_CODE_SIGNIN = "device_code_signin"  # a TV or CLI shows a code typed on its site
-    ACCOUNT_RECOVERY = "account_recovery"  # a recovery process that emails about requests
-    ACCOUNT_STATUS = "account_status"  # removed posts and reviews on an account status page
 
 
 # The simple-icons release the slugs and colours below were checked against, and the
@@ -134,7 +81,8 @@ class Organization:
     # that its users publish, so a link there says nothing about who wrote the page. The
     # default is True: an organization nobody has thought about is treated conservatively.
     hosts_user_content: bool = True
-    # What it really offers or does today, which a pretext may require (Capability).
+    # What it really offers or does today, which a pretext may require: the keys of its
+    # entry in phishai.domain.organization_facts.FACTS, each with the page that says so.
     capabilities: frozenset[Capability] = frozenset()
 
     def __post_init__(self) -> None:
@@ -168,8 +116,8 @@ def _org(
     *aliases: str,
     brand: str | None = None,
     user_content: bool = True,
-    does: frozenset[Capability] = frozenset(),
 ) -> Organization:
+    does = frozenset(FACTS.get(slug, {}))
     return Organization(
         slug, name, sector, domains, slug, color, aliases, brand, user_content, does
     )
@@ -184,9 +132,9 @@ def _unlisted(
     *aliases: str,
     brand: str | None = None,
     user_content: bool = True,
-    does: frozenset[Capability] = frozenset(),
 ) -> Organization:
     """A brand Simple Icons has no icon for (at the version above)."""
+    does = frozenset(FACTS.get(org_id, {}))
     return Organization(
         org_id, name, sector, domains, None, color, aliases, brand, user_content, does
     )
@@ -395,3 +343,5 @@ ORGANIZATIONS: tuple[Organization, ...] = (
 ORGANIZATIONS_BY_ID: Mapping[str, Organization] = MappingProxyType(
     {org.id: org for org in ORGANIZATIONS}
 )
+if set(FACTS) - set(ORGANIZATIONS_BY_ID):
+    raise ValueError("every company in organization_facts.FACTS is in ORGANIZATIONS")
