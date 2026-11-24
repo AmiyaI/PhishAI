@@ -1037,7 +1037,7 @@ if [ "$count" != 8 ]; then echo "expected the eight security headers, found $cou
 )
 ```
 
-22. `verify-deep-link` A deep link serves the app's index.html (status 404 is the known gap until the production cutover). Expect: `200 text/html; app roots: 1` once the final rewrite rule is live, and until the production cutover `404 text/html; app roots: 1` with the line KNOWN GAP: the app still has the legacy `/<*>` to `/index.html` `404-200` rule, so Amplify redirects a deep link (301) to its trailing slash and serves `index.html` with status 404. The 200 rewrite in `infra/hosting.tf` replaces it with prod's first apply, and step 7 of First deploy of prod checks it. Any other status, a non-HTML answer or no app root fails.
+22. `verify-deep-link` A deep link serves the deployed index (strict; SPA_REWRITE_APPLIED=no tolerates the legacy 404 until the production cutover). Expect: Strict (the default): `/app/progress` and `/app/progress/` each print 200 text/html with no redirect and the deployed index. With `SPA_REWRITE_APPLIED=no` exported (only until the production cutover, when it is removed): one redirect that only adds or drops the trailing slash of the same address, and status 404, are accepted and printed as KNOWN GAP. In both modes the body must be the deployed index: the one app root and the same hashed entry script as the home page. Any other redirect, status, content type or body, a cross-origin redirect or a transport error fails (infra/runbooks/check-site-routes.sh).
 
 ```sh
 ( set -euo pipefail
@@ -1046,22 +1046,24 @@ trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-deep-link" >&2; f
 cd "$PHISHAI_REPO"
 infra/runbooks/require-account.sh
 PREVIEW_PW=$(cat "$PREVIEW_PASSWORD_FILE")
-# Until the production cutover the app keeps the legacy rule /<*> to /index.html
-# (404-200): Amplify answers a deep link with a 301 to the trailing slash and
-# then serves index.html with status 404. The 200 rewrite in infra/hosting.tf is
-# applied with prod's first apply (infra/README.md, First deploy of prod, step
-# 7 checks it). So -L follows the redirect and this step checks what dev can
-# guarantee now: the app's own index.html is served, with 200 or the known 404.
-page=$(printf 'user = "preview:%s"\n' "$PREVIEW_PW" | curl -K - -sS -L -w '\n%{http_code} %{content_type} %{num_redirects}' "$DEV_URL/app/progress")
-result=$(printf '%s\n' "$page" | tail -n 1)
-roots=$(printf '%s\n' "$page" | awk 'index($0, "<div id=\"root\"></div>") { n++ } END { print n + 0 }')
-echo "$result; app roots: $roots"
-case "$result" in
-  "200 text/html"*) echo "deep links answer 200: the final rewrite rule is already live" ;;
-  "404 text/html"*) echo "KNOWN GAP, accepted until the production cutover: the legacy 404-200 rule serves the app with status 404" ;;
-  *) echo "expected the app's index.html with 200 or, until the cutover, 404" >&2; exit 1 ;;
+# The rewrite rule of infra/hosting.tf replaces the app's legacy /<*> to
+# /index.html 404-200 rule with prod's first apply, the production cutover. By
+# default this step is strict: the deep link, with and without the trailing
+# slash, must answer 200 with no redirect and serve the deployed index. Until
+# the cutover that fails (the legacy rule is inferred to redirect to the trailing
+# slash and answer 404; the cutover's step 7 verifies the final behaviour).
+# Export SPA_REWRITE_APPLIED=no before this step to tolerate exactly that
+# known gap for now; at the cutover stop exporting it (step 7 of
+# First deploy of prod), and this step is strict again.
+case "${SPA_REWRITE_APPLIED:-yes}" in
+  yes) mode=strict ;;
+  no)
+    mode=legacy-gap
+    echo "SPA_REWRITE_APPLIED=no: tolerating the legacy 404-200 rule's 404 on a deep link until the production cutover"
+    ;;
+  *) echo "SPA_REWRITE_APPLIED must be yes or no" >&2; exit 1 ;;
 esac
-if [ "$roots" != 1 ]; then echo "the deep link did not serve the app's index.html" >&2; exit 1; fi
+printf 'user = "preview:%s"\n' "$PREVIEW_PW" | infra/runbooks/check-site-routes.sh "$DEV_URL" /app/progress "$mode"
 )
 ```
 
@@ -1190,21 +1192,23 @@ The cutover, with owner credentials, in this order:
 6. Start `main`'s build through the deploy (it waits for the production
    approval).
 7. Verify the rewrite rule replaced the legacy one (the check the dev deploy
-   cannot make, `verify-deep-link` accepts the legacy 404). Once the build is
-   published, without `-L`, so a redirect shows:
+   cannot make while `SPA_REWRITE_APPLIED=no` tolerates the legacy 404).
+   Once the build is published, stop exporting `SPA_REWRITE_APPLIED` (so
+   `verify-deep-link` is strict again; re-run it) and run the same check
+   against production. It follows no redirect and exits non-zero unless both
+   `/app/progress` and `/app/progress/` answer `200 text/html` with the
+   deployed index and the demo recording answers `200 audio/mpeg`:
 
    ```sh
-   curl -sS -o /dev/null -w '%{http_code} %{content_type} %{num_redirects}\n' https://phishai.co/app/progress
-   curl -sS -o /dev/null -w '%{http_code} %{content_type} %{num_redirects}\n' https://phishai.co/app/progress/
-   curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' https://phishai.co/voiceovers/demo-voice-01.mp3
+   unset SPA_REWRITE_APPLIED
+   infra/runbooks/check-site-routes.sh https://phishai.co /app/progress strict /voiceovers/demo-voice-01.mp3 audio/mpeg < /dev/null
    ```
 
-   Expect `200 text/html 0` twice (a deep link with and without the trailing
-   slash: status 200, no redirect) and `200 audio/mpeg` (a file is still
-   served as itself). A `301` or a `404` means the legacy rule is still
-   there: check the app's rewrites and redirects in the Amplify console
-   against `custom_rule` in `infra/hosting.tf`, and follow
-   [Rollback](#rollback) if the site is affected.
+   Any 301, 404, 5xx, another body or a transport error fails it: the legacy
+   rule is still there (or the rewrite does not behave as inferred). Compare
+   the app's rewrites and redirects in the Amplify console with `custom_rule`
+   in `infra/hosting.tf` and follow [Rollback](#rollback) if the site is
+   affected.
 
 Until bootstrap is re-applied with prod's pin, a prod deploy from GitHub
 fails closed with AccessDenied. Replacing any pinned resource later (for
@@ -1323,27 +1327,32 @@ end-to-end check of the built site keep the list complete.
 **Known gap until the production cutover.** Until prod's first apply the
 live `404-200` rule stays (the owner decided the app wide rule changes at the
 cutover, not before). It serves the new site's files as themselves, but a
-deep link such as `/app/progress` is no file: Amplify answers a path whose
-file is missing with a 301 to the trailing slash (its
-["Trailing slashes and clean URLs"](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#trailing-slashes-and-clean-urls)
-behaviour: `/about` becomes `/about/` "when about.html returns 404") and the
-`404-200` rule then serves `index.html` with status **404**. The page is the
-app and a browser runs it, but the status is wrong, for dev and for the live
-site alike. Step `verify-deep-link` therefore checks what dev can guarantee
-(the app's `index.html` is served, status 200 or the known 404) and says so;
-step 7 of [First deploy of prod](#first-deploy-of-prod-the-cutover-later)
-checks the final behaviour.
+deep link such as `/app/progress` is no file. What the first dev deploy
+observed is a 301 to the trailing slash and then `index.html` with status
+**404**. That is an inference from Amplify's documentation, not a documented
+fact: the docs show only that a path whose file returns 404 gets a trailing
+slash (["Trailing slashes and clean URLs"](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#trailing-slashes-and-clean-urls),
+`/about` becomes `/about/` "when about.html returns 404"), and the `404-200`
+rule then serving `index.html`. The page is the app and a browser runs it, but
+the status is wrong, for dev and for the live site alike. Step
+`verify-deep-link` is strict by default; while the gap exists the owner exports
+`SPA_REWRITE_APPLIED=no` before it, which tolerates exactly that answer
+(one trailing slash redirect of the same address, status 404, the deployed
+index as the body) and prints `KNOWN GAP`. Step 7 of
+[First deploy of prod](#first-deploy-of-prod-the-cutover-later) removes the
+variable and verifies the final behaviour.
 
-Why the rule in `hosting.tf` ends this: Amplify applies redirects from the top
+Why the rule in `hosting.tf` should end this, an inference to be verified at
+the cutover, not documented behaviour: Amplify applies redirects from the top
 of the list down and a `200` rewrite answers on the server, so the browser
-keeps the address and no `404` is produced for the path, which is what starts
-the trailing slash redirect ([Setting up redirects and rewrites](https://docs.aws.amazon.com/amplify/latest/userguide/redirects.html),
+keeps the address, and the documented trigger of the trailing slash redirect,
+a path that returns 404, should not occur ([Setting up redirects and rewrites](https://docs.aws.amazon.com/amplify/latest/userguide/redirects.html),
 "Rewrite (200)" and "Understanding the order of redirects"). Its source is
 the expression of the documented
 ["Redirects for single page web apps (SPA)"](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html#redirects-for-single-page-web-apps-spa)
 example, whose first alternative `^[^.]+$` matches every path without a dot,
 with and without a trailing slash (`/app/progress` and `/app/progress/`), so
-there is no redirect and no loop, while a path with a listed static extension
+no redirect or loop is expected, while a path with a listed static extension
 is excluded and is served as the file. `frontend/scripts/spa-rewrite.test.ts`
 evaluates the rule on both forms. That Amplify then really answers `200` with
 no redirect is not provable offline; step 7 of the cutover checks it on the
@@ -1421,7 +1430,7 @@ from the runbook):
 | A2 | A branch level `AMPLIFY_MONOREPO_APP_ROOT` is honoured for that branch and is invisible to other branches. | `first-dev-build`; `verify-prod-after-first-build` (main's variables stay `{}`). |
 | A3 | Amplify reads `customHttp.yml` after the build's commands, so the rendered file is the one deployed. | `verify-headers`: `connect-src` names `api-dev.<domain>` and `X-Robots-Tag` is `noindex, nofollow`. If it shows production's values instead, the dev site fails closed (its API calls are blocked by the policy) and nothing is opened; the fix is a frontend change (both API origins in `connect-src`, plus a `<meta name="robots">` from `VITE_ENVIRONMENT`), not an app level setting. |
 | A4 | Headers apply to the deployment of the branch that was built, never to other branches (the docs say to "redeploy any branch that you want the new custom headers to be applied to"). | `verify-prod-after-first-build`, right after the first build: `<domain>` and `www` still serve no `Content-Security-Policy` and no `X-Robots-Tag`, with the same status and home page hash, and the app's `customHeaders` are unchanged. Otherwise [Rollback](#rollback) at once. |
-| A5 | The live `404-200` rule serves an existing file as itself and any missing path as `index.html`. First deploy of dev found the status of a deep link is 404, after a 301 to the trailing slash: the status is right only after prod's cutover replaces the rule with the 200 rewrite (Hosting, known gap). | `verify-audio` (`audio/mpeg`) and `verify-deep-link` (`index.html` served, 200 or the known 404); the cutover's step 7 for the 200 without a redirect. |
+| A5 | The live `404-200` rule serves an existing file as itself and any missing path as `index.html`. First deploy of dev observed a 301 to the trailing slash and then status 404 for a deep link (an inference, Hosting, known gap): the status is expected to be right only after prod's cutover replaces the rule with the 200 rewrite. | `verify-audio` (`audio/mpeg`) and `verify-deep-link` (strict, or the known 404 with `SPA_REWRITE_APPLIED=no`, the deployed index in both); the cutover's step 7 for the 200 without a redirect. |
 | A6 | Every branch is served at `https://<branch>.<app id>.amplifyapp.com` (the app's default domain is `<app id>.amplifyapp.com`, read live). | `verify-site`. |
 | A7 | Creating a branch with build on push off starts no build, and a `RELEASE` job of `dev` builds `dev`'s head. | `first-dev-build`; `aws amplify list-jobs --branch-name dev` shows only the deploy's job. |
 | A8 | Branch basic auth (`base64(user:password)`) protects every path of the branch, including `.mp3` files, while app basic auth stays off. | `verify-site` (401 without credentials) and `verify-audio`. |

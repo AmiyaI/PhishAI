@@ -526,7 +526,7 @@ steps:
     done: false
 
   - id: verify-deep-link
-    title: A deep link serves the app's index.html (status 404 is the known gap until the production cutover)
+    title: A deep link serves the deployed index (strict; SPA_REWRITE_APPLIED=no tolerates the legacy 404 until the production cutover)
     run: |
       ( set -euo pipefail
       trap 'rc=$?; if [ "$rc" != 0 ]; then echo "STEP FAILED: verify-deep-link" >&2; fi' EXIT
@@ -534,24 +534,26 @@ steps:
       cd "$PHISHAI_REPO"
       infra/runbooks/require-account.sh
       PREVIEW_PW=$(cat "$PREVIEW_PASSWORD_FILE")
-      # Until the production cutover the app keeps the legacy rule /<*> to /index.html
-      # (404-200): Amplify answers a deep link with a 301 to the trailing slash and
-      # then serves index.html with status 404. The 200 rewrite in infra/hosting.tf is
-      # applied with prod's first apply (infra/README.md, First deploy of prod, step
-      # 7 checks it). So -L follows the redirect and this step checks what dev can
-      # guarantee now: the app's own index.html is served, with 200 or the known 404.
-      page=$(printf 'user = "preview:%s"\n' "$PREVIEW_PW" | curl -K - -sS -L -w '\n%{http_code} %{content_type} %{num_redirects}' "$DEV_URL/app/progress")
-      result=$(printf '%s\n' "$page" | tail -n 1)
-      roots=$(printf '%s\n' "$page" | awk 'index($0, "<div id=\"root\"></div>") { n++ } END { print n + 0 }')
-      echo "$result; app roots: $roots"
-      case "$result" in
-        "200 text/html"*) echo "deep links answer 200: the final rewrite rule is already live" ;;
-        "404 text/html"*) echo "KNOWN GAP, accepted until the production cutover: the legacy 404-200 rule serves the app with status 404" ;;
-        *) echo "expected the app's index.html with 200 or, until the cutover, 404" >&2; exit 1 ;;
+      # The rewrite rule of infra/hosting.tf replaces the app's legacy /<*> to
+      # /index.html 404-200 rule with prod's first apply, the production cutover. By
+      # default this step is strict: the deep link, with and without the trailing
+      # slash, must answer 200 with no redirect and serve the deployed index. Until
+      # the cutover that fails (the legacy rule is inferred to redirect to the trailing
+      # slash and answer 404; the cutover's step 7 verifies the final behaviour).
+      # Export SPA_REWRITE_APPLIED=no before this step to tolerate exactly that
+      # known gap for now; at the cutover stop exporting it (step 7 of
+      # First deploy of prod), and this step is strict again.
+      case "${SPA_REWRITE_APPLIED:-yes}" in
+        yes) mode=strict ;;
+        no)
+          mode=legacy-gap
+          echo "SPA_REWRITE_APPLIED=no: tolerating the legacy 404-200 rule's 404 on a deep link until the production cutover"
+          ;;
+        *) echo "SPA_REWRITE_APPLIED must be yes or no" >&2; exit 1 ;;
       esac
-      if [ "$roots" != 1 ]; then echo "the deep link did not serve the app's index.html" >&2; exit 1; fi
+      printf 'user = "preview:%s"\n' "$PREVIEW_PW" | infra/runbooks/check-site-routes.sh "$DEV_URL" /app/progress "$mode"
       )
-    expect: "`200 text/html; app roots: 1` once the final rewrite rule is live, and until the production cutover `404 text/html; app roots: 1` with the line KNOWN GAP: the app still has the legacy `/<*>` to `/index.html` `404-200` rule, so Amplify redirects a deep link (301) to its trailing slash and serves `index.html` with status 404. The 200 rewrite in `infra/hosting.tf` replaces it with prod's first apply, and step 7 of First deploy of prod checks it. Any other status, a non-HTML answer or no app root fails."
+    expect: "Strict (the default): `/app/progress` and `/app/progress/` each print 200 text/html with no redirect and the deployed index. With `SPA_REWRITE_APPLIED=no` exported (only until the production cutover, when it is removed): one redirect that only adds or drops the trailing slash of the same address, and status 404, are accepted and printed as KNOWN GAP. In both modes the body must be the deployed index: the one app root and the same hashed entry script as the home page. Any other redirect, status, content type or body, a cross-origin redirect or a transport error fails (infra/runbooks/check-site-routes.sh)."
     done: false
 
   - id: verify-tokens

@@ -51,7 +51,8 @@ ROLLBACK = RUNBOOKS / "prod-rollback.sh"
 REQUIRE_ACCOUNT = RUNBOOKS / "require-account.sh"
 S3_EXISTS = RUNBOOKS / "s3-object-exists.sh"
 WAIT_FOR_RUN = RUNBOOKS / "wait-for-run.sh"
-SCRIPTS = [MERGE, SNAPSHOT, ROLLBACK, REQUIRE_ACCOUNT, S3_EXISTS, WAIT_FOR_RUN]
+CHECK_ROUTES = RUNBOOKS / "check-site-routes.sh"
+SCRIPTS = [MERGE, SNAPSHOT, ROLLBACK, REQUIRE_ACCOUNT, S3_EXISTS, WAIT_FOR_RUN, CHECK_ROUTES]
 README_SH = re.findall(r"(?ms)^ *```sh\n(.*?)^ *```", (REPO_ROOT / "infra" / "README.md").read_text())
 # macOS's own bash (3.2) where it exists, as the operator may run it.
 BASH = "/bin/bash" if Path("/bin/bash").exists() else "bash"
@@ -482,47 +483,72 @@ def _operation(path: str) -> tuple[dict[str, object], dict[str, object]] | None:
     return None
 
 
+ASSIGNED_URL = re.compile(r"""(?m)^[ \t]*(\w+)=["']?(https?://[^"'\s]+)["']?[ \t]*$""")
+# Variables a runbook step may use in a curl address: the dev site, which is
+# not the API (the runbook.env the step loads defines it).
+SITE_VARIABLES = ("$DEV_URL", "${DEV_URL}")
+
+
+def _curl_lines(script: str) -> list[str]:
+    """The step's curl commands with backslash continuations joined and the
+    URLs it assigns to variables substituted in."""
+    joined = re.sub(r"\\\n[ \t]*", " ", script)
+    for name, url in ASSIGNED_URL.findall(joined):
+        joined = re.sub(rf"\$\{{{name}\}}|\${name}\b", lambda _: url, joined)
+    return [line for line in joined.splitlines() if re.search(r"(?<![\w-])curl\b", line)]
+
+
 def _contract_problems(name: str, script: str) -> list[str]:
     """Every request to the API in a step is a call the contract allows: the
     operation exists for GET, every required query parameter is sent with a
-    value the contract allows, no undeclared one is sent, and a route that
-    needs a token is called with one."""
+    value the contract allows, no undeclared one is sent, and the very curl
+    command of a route that needs a token sends one. A request whose address
+    cannot be read (built from a variable the step does not assign a literal
+    URL to) fails, it is never skipped."""
     problems = []
-    for found in API_URL.finditer(script):
-        where = f"{name}: {found.group(0)}"
-        lookup = _operation(found.group("path"))
-        if lookup is None:
-            problems.append(f"{where}: no such path in api/openapi.yaml")
+    for line in _curl_lines(script):
+        found_here = list(API_URL.finditer(line))
+        if not found_here:
+            command = re.split(r"\s\|\s|\)", line.split("curl", 1)[1])[0].strip()
+            address = command.split()[-1].strip("\"'") if command.split() else ""
+            if "$" in address and not address.startswith(SITE_VARIABLES):
+                problems.append(f"{name}: the request address {address} is built from a variable the contract check cannot resolve")
             continue
-        item, operation = lookup
-        if any(NOT_A_GET.search(line) for line in script.splitlines() if "curl" in line):
-            problems.append(f"{where}: the step sends something other than a plain GET, which this check does not model")
-            continue
-        if operation is None:
-            problems.append(f"{where}: the contract has no GET for this path")
-            continue
-        declared = {}
-        for parameter in [*item.get("parameters", []), *operation.get("parameters", [])]:  # type: ignore[union-attr]
-            parameter = _resolve(parameter)
-            if parameter["in"] == "query":  # type: ignore[index]
-                declared[parameter["name"]] = parameter  # type: ignore[index]
-        sent: dict[str, str] = {}
-        for pair in filter(None, (found.group("query") or "").split("&")):
-            key, _, value = pair.partition("=")
-            sent[key] = value
-        for key, parameter in declared.items():
-            if parameter.get("required") and key not in sent:
-                problems.append(f"{where}: the contract requires the query parameter {key}")
-        for key, value in sent.items():
-            if key not in declared:
-                problems.append(f"{where}: the contract does not declare the query parameter {key}")
+        for found in found_here:
+            where = f"{name}: {found.group(0)}"
+            lookup = _operation(found.group("path"))
+            if lookup is None:
+                problems.append(f"{where}: no such path in api/openapi.yaml")
                 continue
-            allowed = _resolve(declared[key]["schema"]).get("enum")  # type: ignore[union-attr,index]
-            if allowed is not None and value not in allowed:
-                problems.append(f"{where}: {key}={value} is not one of {allowed}")
-        secured = operation.get("security", CONTRACT.get("security", []))
-        if secured and not re.search(r"(?i)authorization", script):
-            problems.append(f"{where}: the route needs a token and the step sends none")
+            item, operation = lookup
+            if NOT_A_GET.search(line):
+                problems.append(f"{where}: the request sends something other than a plain GET, which this check does not model")
+                continue
+            if operation is None:
+                problems.append(f"{where}: the contract has no GET for this path")
+                continue
+            declared = {}
+            for parameter in [*item.get("parameters", []), *operation.get("parameters", [])]:  # type: ignore[union-attr]
+                parameter = _resolve(parameter)
+                if parameter["in"] == "query":  # type: ignore[index]
+                    declared[parameter["name"]] = parameter  # type: ignore[index]
+            sent: dict[str, str] = {}
+            for pair in filter(None, (found.group("query") or "").split("&")):
+                key, _, value = pair.partition("=")
+                sent[key] = value
+            for key, parameter in declared.items():
+                if parameter.get("required") and key not in sent:
+                    problems.append(f"{where}: the contract requires the query parameter {key}")
+            for key, value in sent.items():
+                if key not in declared:
+                    problems.append(f"{where}: the contract does not declare the query parameter {key}")
+                    continue
+                allowed = _resolve(declared[key]["schema"]).get("enum")  # type: ignore[union-attr,index]
+                if allowed is not None and value not in allowed:
+                    problems.append(f"{where}: {key}={value} is not one of {allowed}")
+            secured = operation.get("security", CONTRACT.get("security", []))
+            if secured and not re.search(r"(?i)authorization", line):
+                problems.append(f"{where}: the route needs a token and this request sends none")
     return problems
 
 
@@ -544,6 +570,15 @@ def test_the_runbook_calls_the_api_as_the_contract_requires() -> None:
         ("curl -sS https://api-dev.phishai.co/v1/me/progress", "needs a token"),
         ('curl -sS -X POST "https://api-dev.phishai.co/v1/demo/scenarios?type=email"', "other than a plain GET"),
         ("curl -sS https://api-dev.phishai.co/v1/scenarios", "no GET for this path"),
+        # A continued command is one command.
+        ('curl -sS \\\n  -X POST \\\n  "https://api-dev.phishai.co/v1/demo/scenarios?type=email"', "other than a plain GET"),
+        # A variable the step assigns is resolved, so its request is still checked.
+        ('url=https://api-dev.phishai.co/v1/demo/scenarios\ncurl -sS "$url"', "requires the query parameter type"),
+        # A request built from anything else is a failure, not a skip.
+        ('curl -sS "$base/v1/demo/scenarios?type=email"', "cannot resolve"),
+        ('curl -sS "$(printf %s "$x")"', "cannot resolve"),
+        # The token must be sent by the request that needs it, not by another one in the step.
+        ('curl -sS -H "Authorization: Bearer t" https://api-dev.phishai.co/v1/demo/scenarios?type=email\ncurl -sS https://api-dev.phishai.co/v1/me/progress', "needs a token"),
     ],
 )
 def test_a_request_that_does_not_match_the_contract_is_caught(script: str, expected: str) -> None:
@@ -553,23 +588,200 @@ def test_a_request_that_does_not_match_the_contract_is_caught(script: str, expec
 def test_a_request_that_matches_the_contract_passes() -> None:
     assert _contract_problems("x", 'curl -sS "https://api-dev.phishai.co/v1/demo/scenarios?type=voice"') == []
     assert _contract_problems("x", 'curl -sS -H "Authorization: Bearer t" https://api-dev.phishai.co/v1/me/progress') == []
+    assert _contract_problems("x", 'u="https://api-dev.phishai.co/v1/demo/scenarios?type=web"\ncurl -sS "$u"') == []
+    # The dev site is not the API: its curl commands are not API requests.
+    assert _contract_problems("x", 'curl -K - -sS "$DEV_URL/"') == []
 
 
-def test_the_deep_link_check_states_the_known_gap_and_the_cutover_checks_the_fix() -> None:
-    step = next(s for s in STEPS if s["id"] == "verify-deep-link")
-    assert "404" in step["title"] and "cutover" in step["title"]
-    script = step["run"]
-    # dev accepts exactly the final answer or the documented legacy one, and
-    # always requires the app's own page.
-    assert '"200 text/html"*)' in script and '"404 text/html"*)' in script and "KNOWN GAP" in script
-    assert 'if [ "$roots" != 1 ]' in script and " -L " in script
+INDEX = '<html><script type="module" crossorigin src="/assets/index-AbCd1234.js"></script><body><div id="root"></div></body></html>'
+OTHER_INDEX = INDEX.replace("AbCd1234", "ZzZz9999")
+SITE = "https://site.example"
+HTML = "text/html; charset=utf-8"
+
+ROUTES_CURL = """#!/usr/bin/env python3
+import json, os, sys
+
+args = sys.argv[1:]
+sys.stdin.read()
+url = args[-1]
+mode = "follow" if "-L" in args else "nofollow"
+routes = json.load(open(os.environ["STUB_ROUTES"]))
+answer = routes.get(url, {}).get(mode)
+if answer is None:
+    sys.stderr.write("curl: (7) stub: no route for " + url + "\\n")
+    sys.exit(7)
+status, redirects, final, ctype, body = answer
+sys.stdout.write(body + "\\n" + f"{status} {redirects} {final or url} {ctype}")
+"""
+
+
+def _route(status: int = 200, redirects: int = 0, final: str = "", ctype: str = HTML, body: str = INDEX) -> list[object]:
+    return [status, redirects, final, ctype, body]
+
+
+def _both(answer: list[object]) -> dict[str, list[object]]:
+    return {"follow": answer, "nofollow": answer}
+
+
+def _site(**overrides: dict[str, list[object]]) -> dict[str, dict[str, list[object]]]:
+    routes = {
+        f"{SITE}/": _both(_route()),
+        f"{SITE}/app/progress": _both(_route()),
+        f"{SITE}/app/progress/": _both(_route()),
+        f"{SITE}/voiceovers/demo.mp3": _both(_route(ctype="audio/mpeg", body="")),
+    }
+    for key, value in overrides.items():
+        routes[SITE + key] = value
+    return routes
+
+
+def _check(tmp_path: Path, routes: dict[str, object], *arguments: str) -> subprocess.CompletedProcess[str]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    curl = bin_dir / "curl"
+    curl.write_text(ROUTES_CURL)
+    curl.chmod(0o755)
+    table = tmp_path / "routes.json"
+    table.write_text(json.dumps(routes))
+    env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "STUB_ROUTES": str(table)}
+    return subprocess.run(
+        [BASH, str(CHECK_ROUTES), SITE, "/app/progress", *arguments], env=env, input='user = "x:y"\n', capture_output=True, text=True
+    )
+
+
+def test_a_strict_check_passes_a_site_that_serves_the_app_with_200_and_no_redirect(tmp_path: Path) -> None:
+    result = _check(tmp_path, _site(), "strict", "/voiceovers/demo.mp3", "audio/mpeg")
+    assert result.returncode == 0, result.stderr
+    assert "no redirect" in result.stdout and "200 audio/mpeg" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        # The legacy answer and every other status or redirect.
+        ({"/app/progress": {"nofollow": _route(301, 0), "follow": _route(404, 1, f"{SITE}/app/progress/")}}, "expected 200 with no redirect"),
+        ({"/app/progress": _both(_route(404))}, "expected 200 with no redirect"),
+        ({"/app/progress/": _both(_route(500))}, "expected 200 with no redirect"),
+        ({"/app/progress/": _both(_route(200, 1, f"{SITE}/app/progress"))}, "expected 200 with no redirect"),
+        # Not the app: another page, a bare root element, another content type.
+        ({"/app/progress": _both(_route(body=OTHER_INDEX))}, "not the deployed index"),
+        ({"/app/progress": _both(_route(body='<div id="root"></div>'))}, "not the deployed index"),
+        ({"/app/progress": _both(_route(body=INDEX + INDEX))}, "not the deployed index"),
+        ({"/app/progress": _both(_route(ctype="application/json"))}, "not text/html"),
+        # The home page itself is not an app.
+        ({"/": _both(_route(body="<html></html>"))}, "not the app's index"),
+        ({"/": _both(_route(500))}, "not 200 with none"),
+        # The file.
+        ({"/voiceovers/demo.mp3": _both(_route(500, ctype="audio/mpeg"))}, "not 200 with none"),
+        ({"/voiceovers/demo.mp3": _both(_route(ctype=HTML))}, "not audio/mpeg"),
+        ({"/voiceovers/demo.mp3": {"nofollow": _route(301), "follow": _route(ctype="audio/mpeg")}}, "not 200 with none"),
+    ],
+)
+def test_a_strict_check_fails_anything_but_the_final_behaviour(tmp_path: Path, overrides: dict[str, object], message: str) -> None:
+    result = _check(tmp_path, _site(**overrides), "strict", "/voiceovers/demo.mp3", "audio/mpeg")  # type: ignore[arg-type]
+    assert result.returncode != 0 and message in result.stderr, (result.stdout, result.stderr)
+
+
+def test_a_strict_check_fails_a_transport_error(tmp_path: Path) -> None:
+    routes = _site()
+    del routes[f"{SITE}/app/progress/"]
+    result = _check(tmp_path, routes, "strict")
+    assert result.returncode != 0 and "did not answer" in result.stderr
+
+
+def test_three_server_errors_never_pass(tmp_path: Path) -> None:
+    routes = _site(
+        **{
+            "/app/progress": _both(_route(500)),
+            "/app/progress/": _both(_route(500)),
+            "/voiceovers/demo.mp3": _both(_route(500)),
+        }
+    )
+    assert _check(tmp_path, routes, "strict", "/voiceovers/demo.mp3", "audio/mpeg").returncode != 0
+
+
+LEGACY = {"nofollow": _route(301, 0, ""), "follow": _route(404, 1, f"{SITE}/app/progress/")}
+
+
+def test_the_legacy_gap_is_tolerated_only_in_its_one_documented_shape(tmp_path: Path) -> None:
+    result = _check(tmp_path, _site(**{"/app/progress": LEGACY}), "legacy-gap")
+    assert result.returncode == 0, result.stderr
+    assert "KNOWN GAP" in result.stdout
+    # The final rewrite rule is also fine in this mode.
+    assert _check(tmp_path, _site(), "legacy-gap").returncode == 0
+    # Dropping the slash is the other direction of the same transition.
+    other = {"follow": _route(404, 1, f"{SITE}/app/progress"), "nofollow": _route(301)}
+    assert _check(tmp_path, _site(**{"/app/progress": other}), "legacy-gap").returncode == 0
+
+
+@pytest.mark.parametrize(
+    ("answer", "message"),
+    [
+        # The redirect that destroys the route, and one to another origin.
+        (_route(404, 1, f"{SITE}/"), "only add or drop the trailing slash"),
+        (_route(200, 1, f"{SITE}/"), "only add or drop the trailing slash"),
+        (_route(404, 1, "https://elsewhere.example/app/progress/"), "only add or drop the trailing slash"),
+        (_route(404, 1, f"{SITE}/app/progress/?next=/"), "only add or drop the trailing slash"),
+        # Other statuses are not the known gap.
+        (_route(500, 1, f"{SITE}/app/progress/"), "expected 200 or"),
+        (_route(403, 0, f"{SITE}/app/progress"), "expected 200 or"),
+        # The known status with anything but the deployed index.
+        (_route(404, 1, f"{SITE}/app/progress/", ctype="application/json"), "not text/html"),
+        (_route(404, 1, f"{SITE}/app/progress/", body="<html>Not Found</html>"), "not the deployed index"),
+        (_route(404, 1, f"{SITE}/app/progress/", body=OTHER_INDEX), "not the deployed index"),
+        (_route(404, 1, f"{SITE}/app/progress/", body='<div id="root"></div>'), "not the deployed index"),
+    ],
+)
+def test_the_legacy_gap_check_fails_everything_else(tmp_path: Path, answer: list[object], message: str) -> None:
+    result = _check(tmp_path, _site(**{"/app/progress": {"follow": answer, "nofollow": _route(301)}}), "legacy-gap")  # type: ignore[arg-type]
+    assert result.returncode != 0 and message in result.stderr, (result.stdout, result.stderr)
+
+
+@pytest.mark.parametrize("arguments", [(), ("lenient",)])
+def test_the_check_refuses_a_missing_or_unknown_mode(tmp_path: Path, arguments: tuple[str, ...]) -> None:
+    assert _check(tmp_path, _site(), *arguments).returncode != 0
+
+
+def _deep_link_step_tail(tmp_path: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    """Run the deep link step from its mode gate on, with the shared check replaced by one that prints its arguments."""
+    script = RUN["verify-deep-link"]
+    tail = script[script.index('case "${SPA_REWRITE_APPLIED:-yes}"') :].rsplit("\n)", 1)[0]
+    runbooks = tmp_path / "infra" / "runbooks"
+    runbooks.mkdir(parents=True)
+    check = runbooks / "check-site-routes.sh"
+    check.write_text('#!/bin/sh\ncat > /dev/null\necho "check $*"\n')
+    check.chmod(0o755)
+    environment = {"PATH": os.environ["PATH"], "DEV_URL": SITE, "PREVIEW_PW": "pw", **env}
+    return subprocess.run([BASH, "-c", f"set -euo pipefail\n{tail}"], cwd=tmp_path, env=environment, capture_output=True, text=True)
+
+
+def test_the_dev_step_is_strict_unless_the_gap_is_tolerated_on_purpose(tmp_path: Path) -> None:
+    default = _deep_link_step_tail(tmp_path)
+    assert default.returncode == 0 and default.stdout.strip() == f"check {SITE} /app/progress strict", default.stderr
+    yes = _deep_link_step_tail(tmp_path / "a", SPA_REWRITE_APPLIED="yes")
+    assert yes.stdout.strip() == f"check {SITE} /app/progress strict"
+    tolerated = _deep_link_step_tail(tmp_path / "b", SPA_REWRITE_APPLIED="no")
+    assert f"check {SITE} /app/progress legacy-gap" in tolerated.stdout and "tolerating" in tolerated.stdout
+    for value in ("maybe", "No"):
+        refused = _deep_link_step_tail(tmp_path / f"c{value}", SPA_REWRITE_APPLIED=value)
+        assert refused.returncode != 0 and "must be yes or no" in refused.stderr, value
+
+
+def test_the_route_check_hands_its_credentials_to_curl_on_stdin_only() -> None:
+    text = CHECK_ROUTES.read_text()
+    uses = [line.strip() for line in text.splitlines() if "$auth" in line]
+    assert len(uses) == 1 and "| curl -K - " in uses[0] and "printf '%s\\n' \"$auth\"" in uses[0], uses
+
+
+def test_the_cutover_and_the_dev_step_run_the_same_check() -> None:
+    assert "infra/runbooks/check-site-routes.sh" in RUN["verify-deep-link"]
     readme = (REPO_ROOT / "infra" / "README.md").read_text()
     cutover = readme.split("\n## First deploy of prod (the cutover, later)\n")[1].split("\n## ")[0]
-    # The cutover has a numbered step that replaces the legacy rule and one that
-    # verifies a deep link strictly: 200, no redirect, with and without the slash.
     assert re.search(r"(?m)^7\. Verify the rewrite rule replaced the legacy one", cutover)
-    assert "custom_rule" in cutover and "/app/progress/" in cutover and "%{num_redirects}" in cutover
-    assert cutover.count("Expect `200 text/html 0` twice") == 1 and "200 audio/mpeg" in cutover
+    assert "infra/runbooks/check-site-routes.sh https://phishai.co /app/progress strict /voiceovers/demo-voice-01.mp3 audio/mpeg < /dev/null" in cutover
+    assert "unset SPA_REWRITE_APPLIED" in cutover
+    # The path the cutover names is a recording the site ships.
+    assert (REPO_ROOT / "frontend" / "public" / "voiceovers" / "demo-voice-01.mp3").exists()
 
 
 def test_the_trust_check_requires_job_workflow_ref_to_equal_workflow_ref() -> None:
@@ -598,8 +810,8 @@ def _secret_problems(name: str, script: str) -> list[str]:
             found.append(f"{where}: can print secrets")
         for command in re.split(r"\|\|?|&&|;", code):
             if re.search(r"^\s*(echo|printf)\b", command) and any(re.search(rf"\$\{{?{v}\b", command) for v in SECRET_VARIABLES):
-                # Only into gh secret set or curl -K - (stdin), or into a file.
-                if not re.search(r"\|\s*(gh secret set|curl -K -)", code) and not re.search(r"\s>\s*\"\$", command):
+                # Only into gh secret set, curl -K - or the shared route check (which hands its stdin to curl -K -), or into a file.
+                if not re.search(r"\|\s*(gh secret set|curl -K -|infra/runbooks/check-site-routes\.sh )", code) and not re.search(r"\s>\s*\"\$", command):
                     found.append(f"{where}: prints a secret valued variable")
         for file in SECRET_FILES:
             if re.search(rf'\bcat "\${file}"', code) and not re.search(rf'=\$\(cat "\${file}"\)', code):
