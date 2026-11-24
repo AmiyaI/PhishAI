@@ -78,8 +78,24 @@ for required in phishai/handler.py phishai/data/demo_scenarios.json; do
     exit 1
   fi
 done
+# Nothing written on this machine may record its paths. Wheel contents are
+# pinned by hash and identical everywhere, so they are not searched: a wheel
+# can legitimately contain a path from the machine that built the wheel (the
+# pydantic-core SBOM names its own CI runner's home directory, which is also
+# the home directory of this project's CI runner). What can differ between
+# machines is what the install step generates (the dist-info bookkeeping
+# files) and this project's own package.
+if find "${build_dir}" -name "direct_url.json" | grep -q .; then
+  echo "direct_url.json records an absolute path on this machine" >&2
+  exit 1
+fi
+generated=()
+while IFS= read -r -d "" file; do
+  generated+=("${file}")
+done < <(find "${build_dir}" \( -path "${build_dir}/phishai/*" -o -path "*.dist-info/RECORD" \
+  -o -path "*.dist-info/INSTALLER" -o -path "*.dist-info/REQUESTED" \) -type f -print0)
 for machine_path in "${backend_dir}" "${HOME}"; do
-  if grep -rIlF -- "${machine_path}" "${build_dir}" >&2; then
+  if grep -IlF -- "${machine_path}" "${generated[@]}" >&2; then
     echo "the files above mention ${machine_path}; the package must not depend on this machine" >&2
     exit 1
   fi
