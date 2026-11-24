@@ -6,11 +6,16 @@ import { MotionContext, REDUCED_MOTION_QUERY, prefersReducedMotion, readStoredPa
  * The visitor's choice from the footer control is remembered across visits,
  * and the system's reduced motion setting stops everything as well. The root
  * element carries the result as data-motion, so stylesheet rules outside any
- * section (the loading skeleton) can follow it too.
+ * section (the loading skeleton) can follow it too. It also holds the one live
+ * region that confirms a change the visitor made, whichever of the page's
+ * controls (beside the skip link, in the footer) they used, so a change is
+ * announced once.
  */
 export function MotionProvider({ children }: { children: ReactNode }) {
   const [userPaused, setUserPaused] = useState(readStoredPause)
   const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion)
+  // Announce only a change the visitor made, not the state a page loads in.
+  const [changed, setChanged] = useState(false)
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
@@ -35,8 +40,16 @@ export function MotionProvider({ children }: { children: ReactNode }) {
       storePause(!paused)
       return !paused
     })
+    setChanged(true)
   }, [])
 
   const value = useMemo(() => ({ still, userPaused, reducedMotion, toggle }), [still, userPaused, reducedMotion, toggle])
-  return <MotionContext value={value}>{children}</MotionContext>
+  return (
+    <MotionContext value={value}>
+      {children}
+      <span className="sr-only" role="status" aria-live="polite">
+        {changed ? (userPaused ? 'Animations paused.' : 'Animations playing.') : ''}
+      </span>
+    </MotionContext>
+  )
 }

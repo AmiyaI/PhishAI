@@ -45,7 +45,7 @@ function FlagMini() {
   if (!flag) return null
   return (
     <div className="flex flex-col gap-2 px-1 py-2">
-      <span className="truncate caption-4">
+      <span className="caption-4 wrap-anywhere">
         <mark className="evidence">{flag.evidence}</mark>
       </span>
       <span className="flex items-center gap-2 caption-1">

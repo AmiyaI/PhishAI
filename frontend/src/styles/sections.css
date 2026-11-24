@@ -333,12 +333,29 @@
         max-width: none;
       }
     }
+    /*
+     * The line runs from the first number's centre to the last one's, never on past it.
+     * Phones: it shares the column with the steps, spanning the first two rows and
+     * reaching across the gap to the third number's centre, however tall the steps are.
+     */
+    .step:nth-child(2) {
+      grid-row: 1;
+    }
+    .step:nth-child(3) {
+      grid-row: 2;
+    }
+    .step:nth-child(4) {
+      grid-row: 3;
+    }
     .steps-line {
-      position: absolute;
-      left: calc(var(--spacing) * 6 - 1px);
-      top: calc(var(--spacing) * 6);
-      bottom: calc(var(--spacing) * 6);
+      position: relative;
+      grid-column: 1;
+      grid-row: 1 / span 2;
+      justify-self: start;
       width: 2px;
+      margin-left: calc(var(--spacing) * 6 - 1px);
+      margin-top: calc(var(--spacing) * 6);
+      margin-bottom: calc(var(--spacing) * -18);
       border-radius: calc(infinity * 1px);
       background-color: var(--line);
       pointer-events: none;
@@ -351,14 +368,22 @@
       background: linear-gradient(to bottom, var(--glow-violet), var(--glow-blue) 55%, var(--glow-cyan));
       box-shadow: 0 0 calc(var(--spacing) * 3) color-mix(in srgb, var(--glow-violet) 60%, transparent);
     }
+    /*
+     * Side by side: from the first number's centre to the third's, which sits a column
+     * width (less the number's half) from the track's end: (track - two gaps) / 3 - 1.5rem.
+     */
     @media (min-width: 768px) {
+      .step:nth-child(n) {
+        grid-row: 1 / span 4;
+      }
       .steps-line {
+        position: absolute;
         left: calc(var(--spacing) * 6);
-        right: calc(var(--spacing) * 6);
+        right: calc((100% - var(--spacing) * 16) / 3 - var(--spacing) * 6);
         top: calc(var(--spacing) * 6 - 1px);
-        bottom: auto;
         width: auto;
         height: 2px;
+        margin: 0;
       }
       .steps-line-fill {
         transform-origin: left;
