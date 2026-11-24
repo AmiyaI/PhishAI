@@ -515,6 +515,57 @@ run "boundary_limits_the_function_role" {
   }
 }
 
+run "deploy_roles_manage_only_the_pool_filler_rule" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      for action in ["events:PutRule", "events:DeleteRule", "events:PutTargets", "events:RemoveTargets", "events:TagResource", "events:UntagResource", "events:EnableRule", "events:DisableRule"] :
+      anytrue([
+        for s in jsondecode(aws_iam_role_policy.apply["prod"].policy).Statement :
+        s.Effect == "Allow" && contains(flatten([s.Action]), action) && flatten([s.Resource]) == ["arn:aws:events:us-east-1:111122223333:rule/phishai-prod-pool-filler"]
+      ])
+    ])
+    error_message = "The apply role must manage the pool filler rule, by its exact ARN only."
+  }
+
+  assert {
+    condition = alltrue([
+      for e in ["dev", "prod"] : alltrue([
+        for p in [aws_iam_role_policy.plan[e].policy, aws_iam_role_policy.apply[e].policy, aws_iam_policy.read_stack[e].policy] : alltrue([
+          for s in jsondecode(p).Statement : flatten([s.Resource]) == ["arn:aws:events:us-east-1:111122223333:rule/phishai-${e}-pool-filler"]
+          if s.Effect == "Allow" && anytrue([for a in flatten([s.Action]) : startswith(a, "events:")])
+        ])
+      ])
+    ])
+    error_message = "Every events permission of a deploy role must name only its own environment's pool filler rule."
+  }
+}
+
+run "deploy_roles_manage_the_function_event_invoke_config" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      for action in ["lambda:PutFunctionEventInvokeConfig", "lambda:UpdateFunctionEventInvokeConfig", "lambda:DeleteFunctionEventInvokeConfig"] :
+      anytrue([
+        for s in jsondecode(aws_iam_role_policy.apply["prod"].policy).Statement :
+        s.Effect == "Allow" && contains(flatten([s.Action]), action) && toset(flatten([s.Resource])) == toset([
+          "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api",
+          "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api:*",
+        ])
+      ])
+      ]) && anytrue([
+      for s in jsondecode(aws_iam_policy.read_stack["prod"].policy).Statement :
+      contains(flatten([s.Action]), "lambda:GetFunctionEventInvokeConfig") && toset(flatten([s.Resource])) == toset([
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api",
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api:*",
+      ])
+    ])
+    error_message = "The deploy roles must manage and read the function's event invoke config on the function ARNs only."
+  }
+}
+
 run "apply_role_manages_the_function_log_metric_filter" {
   command = apply
 
@@ -980,7 +1031,9 @@ run "deploy_roles_read_only_the_stack" {
         "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-api-throttles",
         "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-api-5xx",
         "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-upstream-model-failures",
+        "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-pool-filler-failures",
       ])
+      ReadPoolFillerRule = ["arn:aws:events:us-east-1:111122223333:rule/phishai-prod-pool-filler"]
       ReadAlertsTopic = sort([
         "arn:aws:sns:us-east-1:111122223333:phishai-prod-alerts",
         "arn:aws:sns:us-east-1:111122223333:phishai-prod-alerts:*",
@@ -1147,6 +1200,7 @@ run "environments_cannot_touch_each_other_or_the_legacy_stack" {
           "arn:aws:logs:us-east-1:111122223333:log-group:/aws/apigateway/phishai-prod-access",
           "arn:aws:sns:us-east-1:111122223333:phishai-prod-alerts",
           "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-api-errors",
+          "arn:aws:events:us-east-1:111122223333:rule/phishai-prod-pool-filler",
           "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app",
           "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/main",
           "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/main/jobs/0000000001",
@@ -1174,6 +1228,7 @@ run "environments_cannot_touch_each_other_or_the_legacy_stack" {
           "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-dev-api",
           "arn:aws:sns:us-east-1:111122223333:phishai-dev-alerts",
           "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-dev-api-errors",
+          "arn:aws:events:us-east-1:111122223333:rule/phishai-dev-pool-filler",
           "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/dev",
           "arn:aws:amplify:us-east-1:111122223333:apps/d0example0app/branches/dev/jobs/0000000001",
           "arn:aws:s3:::phishai-tfstate-111122223333/phishai/dev/terraform.tfstate",

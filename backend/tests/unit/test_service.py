@@ -19,8 +19,14 @@ from phishai.domain.generation import SCENARIO_RETENTION, GenerationPlan
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario, ScenarioType, Verdict, VoiceContent
 from phishai.domain.profile import LearnerProfile
+from phishai.domain.progression.items import ItemUse
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy, QuotaScope
-from phishai.ports import AttemptAlreadyRecordedError, ProfileVersionConflictError, StoredScenario
+from phishai.ports import (
+    AttemptAlreadyRecordedError,
+    ProfileVersionConflictError,
+    StoredScenario,
+    pool_audio_owner,
+)
 from phishai.progression_service import ProgressionService
 from phishai.quota_gate import QuotaGate
 from phishai.service import (
@@ -93,6 +99,16 @@ class FakeRepo:
         held = self.claims.get((user_id, scenario_id))
         if held is not None and held[0] == token:
             self.claims[(user_id, scenario_id)] = (token, now)
+
+    def claim_pool_audio(
+        self, use: ItemUse, item_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        return self.claim_audio(pool_audio_owner(use), item_id, token, now, expires_at)
+
+    def release_pool_audio_claim(
+        self, use: ItemUse, item_id: str, token: str, now: datetime
+    ) -> None:
+        self.release_audio_claim(pool_audio_owner(use), item_id, token, now)
 
     def consume_quota(
         self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
@@ -185,6 +201,7 @@ class Harness:
             {
                 QuotaKind.MODEL: QuotaLimits(per_user=quota, global_=global_quota),
                 QuotaKind.AUDIO: QuotaLimits(per_user=audio_quota, global_=global_quota),
+                QuotaKind.POOL: QuotaLimits(per_user=quota, global_=global_quota),
             }
         )
         self.progression = ProgressionService(
@@ -195,6 +212,7 @@ class Harness:
             rng=AlwaysPhishing(),
             new_id=lambda: next(self.ids),
             sleep=self._sleep,
+            stock_per_cell=4,
         )
         self.service = TrainingService(
             demo=DemoPool(POOL.values()),

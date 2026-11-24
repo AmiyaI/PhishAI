@@ -54,11 +54,15 @@ class AnalyzeRequest(RequestBody):
     ]
 
 
-def _known_zone(name: str) -> str:
+def _known_zone(name: str) -> str | None:
+    """The name if the zone database knows it, else None. A browser that cannot tell its
+    zone reports one the database does not hold (Chromium sends "Etc/Unknown"); that must
+    not block practice, so the round starts and the stored zone is kept, which is UTC until
+    a known zone arrives (contract, StartRoundRequest)."""
     try:
         ZoneInfo(name)
     except ZoneInfoNotFoundError, ValueError:
-        raise ValueError("unknown time zone") from None
+        return None
     return name
 
 
@@ -71,7 +75,8 @@ TimeZoneName = Annotated[
 
 class StartRoundRequest(RequestBody):
     round_id: Annotated[str, StringConstraints(pattern=ROUND_ID_PATTERN)] = Field(alias="roundId")
-    time_zone: TimeZoneName = Field(alias="timeZone")
+    # None when the zone is unknown: the stored zone is kept.
+    time_zone: TimeZoneName | None = Field(alias="timeZone")
 
 
 def _describe(error: ErrorDetails) -> str:

@@ -9,27 +9,44 @@ already recorded and returns that, or applies it to the newer state. Contention 
 outlasts the retries is ServiceBusyError (503 with Retry-After) and nothing was written.
 
 Starting a round, answering, completing and reviewing never call a model and count
-against no quota. Only addPracticePoolItem calls one, after the `model` quota counted it.
+against no quota. Only pool fills call one: the scheduled filler (stock_pool) and a
+learner's addPracticePoolItem, both counted against the `pool` quota (never the
+analyzer's `model` quota) after a reservation made the fill visible to every other
+request and before the model is called.
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
 from random import Random
 
 from phishai.backoff import full_jitter
-from phishai.domain.errors import ServiceBusyError
-from phishai.domain.models import Verdict
+from phishai.domain.errors import (
+    ContentBlockedError,
+    QuotaExceededError,
+    ScenarioNotFoundError,
+    ServiceBusyError,
+    UpstreamError,
+)
+from phishai.domain.generation import GenerationPlan
+from phishai.domain.models import Scenario, Verdict
 from phishai.domain.progression import learner as ln
-from phishai.domain.progression.days import local_date
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.pool import (
+    FillTarget,
+    OutOfPracticeError,
     PoolExhaustedError,
+    Reservation,
     fill_target,
     items_needed,
+    live_reservations,
     plan_fill,
     plan_template,
     pool_item,
+    practice_left,
+    stock_target,
+    unavailable_templates,
 )
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, Round, compose_round
 from phishai.domain.progression.skill import preferred_tiers
@@ -43,8 +60,10 @@ from phishai.domain.progression.views import (
     RoundView,
 )
 from phishai.domain.quota import QuotaKind
+from phishai.observability import error_fields, logger
 from phishai.ports import (
     LearnerWrite,
+    PoolAddOutcome,
     PoolEntry,
     ProfileVersionConflictError,
     ProgressionStore,
@@ -59,6 +78,20 @@ WRITE_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
 # when it expires.
 CLOSED_ROUND_RETENTION = timedelta(days=30)
 PRACTICE = ItemUse.PRACTICE
+# A reservation outlives the function's 29 second timeout, so a live fill never loses it,
+# and lapses soon after, so a fill that died frees its template and cell.
+FILL_LEASE = timedelta(minutes=2)
+MAX_RESERVE_RETRIES = 4
+# The quota principal the scheduled filler counts under. Learner ids are Cognito subs
+# (UUIDs), so no learner can share it.
+POOL_FILLER = "system:pool-filler"
+
+
+type _Pool = tuple[PoolItem, ...]
+
+
+class _StockedError(Exception):
+    """Internal: the filler found every cell stocked; nothing to reserve or count."""
 
 
 class PoolItemMissingError(RuntimeError):
@@ -73,6 +106,29 @@ class _Change:
     served: tuple[PoolItem, ...] = ()
     served_from: int = 0
     closed: ln.ClosedRecord | None = None
+
+
+class StockOutcome(StrEnum):
+    """What one run of the scheduled filler did."""
+
+    FILLED = "filled"  # one item generated into the emptiest cell
+    STOCKED = "stocked"  # every cell is at its target or used up: nothing generated
+    QUOTA = "quota"  # the day's pool quota is used up: nothing generated
+    BUSY = "busy"  # the pool stayed contended: nothing generated, the next run retries
+    FAILED = "failed"  # the model's output was unusable or blocked: counted, not retried
+
+
+@dataclass(frozen=True, slots=True)
+class StockResult:
+    outcome: StockOutcome
+    adopted: int = 0  # parked items indexed this run
+
+
+@dataclass(frozen=True, slots=True)
+class _Fill:
+    pool: tuple[PoolItem, ...]
+    item: PoolItem
+    outcome: PoolAddOutcome
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +148,9 @@ class ProgressionService:
         rng: Random,
         new_id: Callable[[], str],
         sleep: Callable[[float], None],
+        stock_per_cell: int,
     ) -> None:
+        self._stock_per_cell = stock_per_cell
         self._store = store
         self._generator = generator
         self._quota = quota
@@ -161,7 +219,10 @@ class ProgressionService:
 
     # Rounds
 
-    def start_round(self, user_id: str, round_id: str, time_zone: str) -> RoundStartResult:
+    def start_round(self, user_id: str, round_id: str, time_zone: str | None) -> RoundStartResult:
+        """Open a new round. The open round is closed first under its own zone and state,
+        then the zone is taken (None keeps the stored one), then the round is composed from
+        the resulting skill: all in the one write of the event."""
         now = self._clock()
 
         def change(
@@ -171,9 +232,11 @@ class ProgressionService:
                 return None, (False, state, None)
             if self._store.get_closed_round(user_id, round_id) is not None:
                 return None, (False, state, None)
-            state = ln.with_time_zone(state, time_zone, now)
-            seen = self._store.get_served(user_id, state.served_count)
-            pool = self._store.get_pool(PRACTICE)
+            served_from = state.served_count
+            state, closed = ln.prepare_start(state, time_zone, now)
+            seen = self._store.get_served(user_id, served_from)
+            snapshot = self._store.get_pool(PRACTICE)
+            pool = snapshot.items
             plan = compose_round(
                 pool,
                 weak_categories=ln.weakest_categories(state),
@@ -184,13 +247,16 @@ class ProgressionService:
             )
             least = DEFAULT_ROUND_RULES.min_per_class
             if any(sum(i.answer is v for i in plan.items) < least for v in Verdict):
+                reserved = live_reservations(snapshot.reserved, now)
+                if not practice_left(pool, reserved, seen.ids, seen.templates):
+                    raise OutOfPracticeError
                 raise PoolExhaustedError(items_needed(pool, seen.ids, seen.templates))
             served = ln.serve(plan.items, seen.ids, seen.templates)
-            new_state, closed = ln.start(state, served, round_id=round_id, now=now)
+            new_state, _ = ln.start(state, served, round_id=round_id, now=now)
             return _Change(
                 state=new_state,
                 served=plan.items,
-                served_from=state.served_count,
+                served_from=served_from,
                 closed=closed,
             ), (True, new_state, closed)
 
@@ -270,33 +336,135 @@ class ProgressionService:
 
     # The shared pool
 
+    def _fill(
+        self,
+        choose: Callable[[_Pool, list[Reservation]], tuple[FillTarget, GenerationPlan]],
+        charge: Callable[[], None],
+    ) -> _Fill:
+        """Generate one pool item: plan from the pool as read, reserve the plan's template
+        and cell against that read (a concurrent fill makes the reservation fail, and the
+        plan is made again from the newer pool, now counting the other fill), count the
+        quota, call the model, publish. Everything that refuses does so before the quota
+        counts; a refused or failed fill releases its reservation."""
+        for retry in range(MAX_RESERVE_RETRIES):
+            if retry:
+                self._sleep(full_jitter(retry, WRITE_CONFLICT_BACKOFF_SECONDS, self._rng))
+            now = self._clock()
+            snapshot = self._store.get_pool(PRACTICE)
+            target, plan = choose(snapshot.items, live_reservations(snapshot.reserved, now))
+            token = self._new_id()
+            reservation = Reservation(
+                template_id=plan_template(plan),
+                verdict=target.verdict,
+                channel=target.channel,
+                tier=target.tier,
+                token=token,
+                expires_at=now + FILL_LEASE,
+            )
+            if self._store.reserve_fill(PRACTICE, reservation, snapshot.revision, now):
+                break
+        else:
+            raise ServiceBusyError
+        try:
+            charge()
+            scenario = self._generator.generate(plan, self._new_id())
+        except BaseException:
+            self._release(token)
+            raise
+        item = pool_item(scenario, reservation.template_id, PRACTICE)
+        outcome = self._store.add_pool_item(PRACTICE, scenario, item, token)
+        if outcome is not PoolAddOutcome.ADDED:
+            # Counts only: no scenario text, no learner.
+            logger.warning("pool item not indexed", extra={"pool_outcome": outcome})
+        return _Fill(pool=snapshot.items, item=item, outcome=outcome)
+
+    def _release(self, token: str) -> None:
+        try:
+            self._store.release_fill(PRACTICE, token, self._clock())
+        except Exception as error:  # noqa: BLE001 - best effort: the reservation lapses; keep the real error
+            logger.warning("pool reservation release failed", extra=error_fields(error))
+
     def add_pool_item(self, user_id: str) -> PoolFillView:
-        """Generate one item for what this learner's next full round lacks. Everything that
-        can refuse (pool already sufficient, no fresh template) refuses before the quota
-        counts; the quota counts before the model is called."""
+        """Generate one item for what this learner's next round lacks, counted against the
+        `pool` quota. Refusals (out of practice, already enough, a fill for them in
+        progress) come before the quota counts."""
+        self._store.adopt_parked(PRACTICE)  # also when the scheduled filler is off
         state = self._store.get_learner(user_id)
         seen = self._store.get_served(user_id, state.served_count)
-        pool = self._store.get_pool(PRACTICE)
-        target = fill_target(
-            pool,
-            seen_ids=seen.ids,
-            seen_templates=seen.templates,
-            tiers=preferred_tiers(state.skill),
-            rng=self._rng,
-        )
-        plan = plan_fill(
-            target,
-            weak_categories=ln.weakest_categories(state),
-            pool_templates={i.template_id for i in pool},
-            seen_templates=seen.templates,
-            rng=self._rng,
-            today=local_date(self._clock(), state.zone),
-        )
-        self._quota.consume(user_id, QuotaKind.MODEL)
-        scenario = self._generator.generate(plan, self._new_id())
-        item = pool_item(scenario, plan_template(plan), PRACTICE)
-        self._store.add_pool_item(PRACTICE, scenario, item)
-        return PoolFillView(items_needed=items_needed([*pool, item], seen.ids, seen.templates))
+        tiers = preferred_tiers(state.skill)
+        weak = ln.weakest_categories(state)
+
+        def choose(
+            pool: tuple[PoolItem, ...], reserved: list[Reservation]
+        ) -> tuple[FillTarget, GenerationPlan]:
+            target = fill_target(
+                pool,
+                reserved=reserved,
+                seen_ids=seen.ids,
+                seen_templates=seen.templates,
+                tiers=tiers,
+                rng=self._rng,
+            )
+            return target, plan_fill(
+                target,
+                weak_categories=weak,
+                unavailable=unavailable_templates(pool, reserved),
+                seen_templates=seen.templates,
+                rng=self._rng,
+                today=None,
+            )
+
+        fill = self._fill(choose, lambda: self._quota.consume(user_id, QuotaKind.POOL))
+        pool = [*fill.pool, fill.item] if fill.outcome is PoolAddOutcome.ADDED else fill.pool
+        return PoolFillView(items_needed=items_needed(pool, seen.ids, seen.templates))
+
+    def stock_pool(self, charge: Callable[[], None] | None = None) -> StockResult:
+        """One run of the scheduled filler: index any parked items, then generate one item
+        into the emptiest cell below the stock target, counted against the `pool` quota
+        under the filler's own principal (or by `charge`, which the seed script passes to
+        enforce its own call cap). Stops, generating nothing, once every cell is stocked."""
+        adopted = self._store.adopt_parked(PRACTICE)
+        pay = charge or (lambda: self._quota.consume_system(POOL_FILLER, QuotaKind.POOL))
+
+        def choose(
+            pool: tuple[PoolItem, ...], reserved: list[Reservation]
+        ) -> tuple[FillTarget, GenerationPlan]:
+            target = stock_target(pool, reserved, per_cell=self._stock_per_cell, rng=self._rng)
+            if target is None:
+                raise _StockedError
+            return target, plan_fill(
+                target,
+                weak_categories=(),
+                unavailable=unavailable_templates(pool, reserved),
+                seen_templates=(),
+                rng=self._rng,
+                today=None,
+            )
+
+        try:
+            self._fill(choose, pay)
+        except _StockedError:
+            return StockResult(StockOutcome.STOCKED, adopted)
+        except QuotaExceededError:
+            return StockResult(StockOutcome.QUOTA, adopted)
+        except ServiceBusyError:
+            return StockResult(StockOutcome.BUSY, adopted)
+        except (UpstreamError, ContentBlockedError) as error:
+            # Expected failures of a paid call end the run normally, so the scheduler's
+            # asynchronous invocation is never retried into another paid call; the next
+            # scheduled run tries again. Anything else propagates (the errors alarm).
+            logger.warning("pool stock run failed", extra=error_fields(error))
+            return StockResult(StockOutcome.FAILED, adopted)
+        return StockResult(StockOutcome.FILLED, adopted)
+
+    def served_pool_scenario(self, user_id: str, item_id: str) -> Scenario:
+        """A pool scenario this learner has been served (an item of one of their rounds or
+        reviews); not found for any other, so a learner can reach only what they were
+        given."""
+        state = self._store.get_learner(user_id)
+        if item_id not in self._store.get_served(user_id, state.served_count).ids:
+            raise ScenarioNotFoundError
+        return self._entry(item_id).scenario
 
     # Progress, reviews and analyses
 

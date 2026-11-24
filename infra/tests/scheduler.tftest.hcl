@@ -1,0 +1,262 @@
+# The scheduled practice pool filler of the stack in the prod environment, asserted
+# against a mocked AWS provider. No AWS credentials are needed and nothing is
+# created. The dev environment, and what keeps the two apart, is in
+# environments.tftest.hcl.
+
+mock_provider "aws" {
+  mock_data "aws_caller_identity" {
+    defaults = {
+      account_id = "111122223333"
+    }
+  }
+
+  mock_data "aws_partition" {
+    defaults = {
+      partition  = "aws"
+      dns_suffix = "amazonaws.com"
+    }
+  }
+
+  mock_data "aws_route53_zone" {
+    defaults = {
+      zone_id = "Z0EXAMPLE0ZONE"
+      name    = "phishai.co"
+    }
+  }
+
+  mock_data "aws_iam_policy" {
+    defaults = {
+      arn = "arn:aws:iam::111122223333:policy/phishai-prod-lambda-boundary"
+    }
+  }
+
+  mock_resource "aws_dynamodb_table" {
+    defaults = {
+      arn = "arn:aws:dynamodb:us-east-1:111122223333:table/phishai-prod"
+    }
+  }
+
+  mock_resource "aws_s3_bucket" {
+    defaults = {
+      arn                         = "arn:aws:s3:::phishai-prod-audio-111122223333"
+      id                          = "phishai-prod-audio-111122223333"
+      bucket_regional_domain_name = "phishai-prod-audio-111122223333.s3.us-east-1.amazonaws.com"
+    }
+  }
+
+  mock_resource "aws_cloudwatch_log_group" {
+    defaults = {
+      arn = "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-api"
+    }
+  }
+
+  mock_resource "aws_bedrock_guardrail" {
+    defaults = {
+      guardrail_arn = "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0example"
+      guardrail_id  = "gr0example"
+    }
+  }
+
+  mock_resource "aws_bedrock_guardrail_version" {
+    defaults = {
+      version = "1"
+    }
+  }
+
+  mock_resource "aws_iam_role" {
+    defaults = {
+      arn = "arn:aws:iam::111122223333:role/phishai-prod-api"
+    }
+  }
+
+  mock_resource "aws_lambda_function" {
+    defaults = {
+      arn        = "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api"
+      invoke_arn = "arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api/invocations"
+    }
+  }
+
+  mock_resource "aws_apigatewayv2_api" {
+    defaults = {
+      id            = "api0example"
+      execution_arn = "arn:aws:execute-api:us-east-1:111122223333:api0example"
+      api_endpoint  = "https://api0example.execute-api.us-east-1.amazonaws.com"
+    }
+  }
+
+  mock_resource "aws_apigatewayv2_authorizer" {
+    defaults = {
+      id = "authz0example"
+    }
+  }
+
+  mock_resource "aws_cognito_user_pool" {
+    defaults = {
+      id       = "us-east-1_EXAMPLE"
+      arn      = "arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_EXAMPLE"
+      endpoint = "cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE"
+    }
+  }
+
+  mock_resource "aws_cognito_user_pool_client" {
+    defaults = {
+      id = "exampleclientid0123456789"
+    }
+  }
+
+  mock_resource "aws_acm_certificate" {
+    defaults = {
+      arn = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      domain_validation_options = [
+        {
+          domain_name           = "api.phishai.co"
+          resource_record_name  = "_example.api.phishai.co."
+          resource_record_type  = "CNAME"
+          resource_record_value = "_example.acm-validations.aws."
+        }
+      ]
+    }
+  }
+
+  mock_resource "aws_apigatewayv2_domain_name" {
+    defaults = {
+      # Mocked per block element: only the computed attributes.
+      domain_name_configuration = {
+        hosted_zone_id     = "Z1UJRXOUMOOFQ8"
+        target_domain_name = "d-example.execute-api.us-east-1.amazonaws.com"
+      }
+    }
+  }
+
+  mock_resource "aws_cloudwatch_event_rule" {
+    defaults = {
+      arn = "arn:aws:events:us-east-1:111122223333:rule/phishai-prod-pool-filler"
+    }
+  }
+
+  mock_resource "aws_sns_topic" {
+    defaults = {
+      arn = "arn:aws:sns:us-east-1:111122223333:phishai-prod-alerts"
+    }
+  }
+}
+
+# What environments/prod.tfvars sets, plus the values the deploy passes.
+variables {
+  environment             = "prod"
+  site_basic_auth_enabled = false
+  alert_email             = "alerts@example.com"
+  lambda_zip_path         = "tests/fixtures/fake-lambda-package"
+  amplify_app_id          = "d0example0app"
+  import_existing_hosting = false
+  release_commit          = "0123456789abcdef0123456789abcdef01234567"
+}
+
+# Off by default: the owner enables the filler after the first deploy and the
+# one-time seed.
+run "filler_is_disabled_by_default" {
+  command = apply
+
+  assert {
+    condition     = var.pool_filler_enabled == false && aws_cloudwatch_event_rule.pool_filler.state == "DISABLED"
+    error_message = "The pool filler rule must exist but be DISABLED unless pool_filler_enabled is true."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_event_rule.pool_filler.name == "phishai-prod-pool-filler" && aws_cloudwatch_event_rule.pool_filler.schedule_expression == "rate(2 hours)"
+    error_message = "The rule must carry the environment's name and run every 2 hours by default."
+  }
+}
+
+run "environment_tfvars_keep_the_filler_disabled" {
+  command = plan
+
+  assert {
+    condition = !var.pool_filler_enabled && alltrue([
+      for env in ["dev", "prod"] :
+      one(regex("(?m)^pool_filler_enabled\\s*=\\s*(\\S+)\\s*$", file("environments/${env}.tfvars"))) == "false"
+    ])
+    error_message = "environments/dev.tfvars and environments/prod.tfvars must both set pool_filler_enabled = false; the owner enables it after the seed."
+  }
+}
+
+run "filler_is_enabled_when_asked" {
+  command = apply
+
+  variables {
+    pool_filler_enabled  = true
+    pool_filler_schedule = "cron(0 */3 * * ? *)"
+  }
+
+  assert {
+    condition     = aws_cloudwatch_event_rule.pool_filler.state == "ENABLED" && aws_cloudwatch_event_rule.pool_filler.schedule_expression == "cron(0 */3 * * ? *)"
+    error_message = "With pool_filler_enabled the rule must be ENABLED on the given schedule."
+  }
+}
+
+run "filler_invokes_the_api_function_with_the_fixed_task_and_never_retries" {
+  command = apply
+
+  assert {
+    condition     = aws_cloudwatch_event_target.pool_filler.input == jsonencode({ phishai = { task = "stock-practice-pool" } }) && aws_cloudwatch_event_target.pool_filler.input == "{\"phishai\":{\"task\":\"stock-practice-pool\"}}"
+    error_message = "The target input must be exactly the fixed stock-practice-pool task."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_event_target.pool_filler.arn == aws_lambda_function.api.arn && aws_cloudwatch_event_target.pool_filler.rule == aws_cloudwatch_event_rule.pool_filler.name && aws_cloudwatch_event_target.pool_filler.role_arn == null
+    error_message = "The target must be the API function, with no role (the function's resource policy admits the rule)."
+  }
+
+  assert {
+    condition     = one(aws_cloudwatch_event_target.pool_filler.retry_policy).maximum_retry_attempts == 0 && one(aws_cloudwatch_event_target.pool_filler.retry_policy).maximum_event_age_in_seconds == 60
+    error_message = "A paid call must never be retried automatically: 0 retries; the next scheduled run retries."
+  }
+}
+
+run "asynchronous_invocations_are_never_retried" {
+  command = apply
+
+  assert {
+    condition     = aws_lambda_function_event_invoke_config.api.function_name == aws_lambda_function.api.function_name && aws_lambda_function_event_invoke_config.api.maximum_retry_attempts == 0 && aws_lambda_function_event_invoke_config.api.maximum_event_age_in_seconds == 60
+    error_message = "Lambda must not retry an asynchronous invocation: a paid call is never retried automatically."
+  }
+}
+
+run "only_the_filler_rule_may_invoke_through_events" {
+  command = apply
+
+  assert {
+    condition     = aws_lambda_permission.pool_filler.principal == "events.amazonaws.com" && aws_lambda_permission.pool_filler.source_arn == aws_cloudwatch_event_rule.pool_filler.arn && aws_lambda_permission.pool_filler.source_arn == module.names.arns.pool_filler_rule && aws_lambda_permission.pool_filler.action == "lambda:InvokeFunction" && aws_lambda_permission.pool_filler.function_name == aws_lambda_function.api.function_name
+    error_message = "EventBridge may invoke the function only for the pool filler rule."
+  }
+}
+
+run "failed_filler_invocations_raise_an_alarm" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      aws_cloudwatch_metric_alarm.pool_filler_failures.namespace == "AWS/Events",
+      aws_cloudwatch_metric_alarm.pool_filler_failures.metric_name == "FailedInvocations",
+      aws_cloudwatch_metric_alarm.pool_filler_failures.dimensions == tomap({ RuleName = "phishai-prod-pool-filler" }),
+      aws_cloudwatch_metric_alarm.pool_filler_failures.statistic == "Sum",
+      aws_cloudwatch_metric_alarm.pool_filler_failures.threshold == 1,
+      aws_cloudwatch_metric_alarm.pool_filler_failures.comparison_operator == "GreaterThanOrEqualToThreshold",
+      aws_cloudwatch_metric_alarm.pool_filler_failures.treat_missing_data == "notBreaching",
+      aws_cloudwatch_metric_alarm.pool_filler_failures.alarm_name == "phishai-prod-pool-filler-failures",
+      aws_cloudwatch_metric_alarm.pool_filler_failures.alarm_actions == toset([aws_sns_topic.alerts.arn]),
+      aws_cloudwatch_metric_alarm.pool_filler_failures.ok_actions == toset([aws_sns_topic.alerts.arn]),
+    ])
+    error_message = "A failed scheduled invocation must raise an alarm to the alerts topic."
+  }
+}
+
+run "rejects_a_schedule_that_is_not_rate_or_cron" {
+  command = plan
+
+  variables {
+    pool_filler_schedule = "every 2 hours"
+  }
+
+  expect_failures = [var.pool_filler_schedule]
+}

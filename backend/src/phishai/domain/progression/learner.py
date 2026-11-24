@@ -18,7 +18,8 @@ What is kept, and why (docs/progression.md, "What the wiring needs"):
 - the most recent misses for review, at most MAX_REVIEWS.
 
 Events, each one transition and one write:
-- start: close the open round (below), then open the new one;
+- start: close the open round (below) under its own zone and state, then take the new
+  zone, then open the new round composed from the resulting state (prepare_start, start);
 - answer: record the first verdict for an item of the open round and pay its XP at once;
 - close (complete, or a start that supersedes the round): round_bonus,
   skill.record_round, achievements.record_round, streak.record_completion,
@@ -321,10 +322,25 @@ def serve(
     )
 
 
+def prepare_start(
+    state: LearnerState, zone_name: str | None, now: datetime
+) -> tuple[LearnerState, ClosedRecord | None]:
+    """The first half of starting a round, before its items are chosen: close the open
+    round under the zone and state it was played in (its streak day and skill are the
+    ones it earned), then take the learner's zone if a change is allowed (None keeps the
+    stored one). The next round is then composed from the state this returns, so a
+    replacing start and a completion followed by a start choose the same difficulty."""
+    state, closed = close_open_round(state, now)
+    if zone_name is not None:
+        state = with_time_zone(state, zone_name, now)
+    return state, closed
+
+
 def start(
     state: LearnerState, items: Sequence[ServedItem], *, round_id: str, now: datetime
 ) -> tuple[LearnerState, ClosedRecord | None]:
-    """Close the open round, then open a new one of these items."""
+    """Close the open round if one is still open (prepare_start already closed it in the
+    service), then open a new one of these items."""
     state, closed = close_open_round(state, now)
     round_ = open_round(items, round_id=round_id, opened_at=now)
     return (

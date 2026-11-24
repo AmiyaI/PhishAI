@@ -44,10 +44,11 @@ const PROBLEM_CODE_SET: Record<ProblemCode, true> = {
   internal_error: true,
   service_unavailable: true,
   pool_exhausted: true,
+  out_of_practice: true,
 }
 
 // Records keyed by the generated unions, as for PROBLEM_CODE_SET.
-const QUOTA_KIND_SET: Record<QuotaKind, true> = { model: true, audio: true }
+const QUOTA_KIND_SET: Record<QuotaKind, true> = { model: true, audio: true, pool: true }
 const QUOTA_SCOPE_SET: Record<QuotaScope, true> = { user: true, global: true }
 
 export function isQuotaKind(value: unknown): value is QuotaKind {

@@ -75,6 +75,11 @@ paths:
     post:
       operationId: generateScenario
       summary: Generate a scenario targeted at the learner's weakest indicators.
+      deprecated: true
+      description: >
+        Deprecated: practice moves to rounds (startRound), served from the shared practice
+        pool, which costs no model call per item. Kept until the site has moved, then
+        removed one release later.
       requestBody:
         required: true
         content:
@@ -163,6 +168,12 @@ paths:
     get:
       operationId: getProgress
       summary: The learner's totals, accuracy by channel and weakest indicators.
+      deprecated: true
+      description: >
+        Deprecated: replaced by getProgression (GET /v1/me/progression), the XP, level,
+        daily streak and accuracy of rounds. Its `currentStreak` is a run of correct
+        answers on the older per learner flow. Kept until the site has moved, then removed
+        one release later.
       responses:
         '200':
           description: Progress computed from recorded attempts.
@@ -213,8 +224,10 @@ paths:
         returned as `closedRound`. Safe to retry: the client chooses `roundId`, and a request
         that repeats an id the learner already used returns that round with 200 instead of
         starting another. When the pool cannot give the learner a round that counts, the
-        answer is 409 `pool_exhausted` with the number of new scenarios needed
-        (addPracticePoolItem); a smaller round is served, never a padded one.
+        answer is 409 `pool_exhausted` with the number of new scenarios needed before a
+        round can start (addPracticePoolItem), or 409 `out_of_practice` when the learner has
+        met every scenario that can be made for now; a smaller round is served, never a
+        padded one.
       requestBody:
         required: true
         content:
@@ -235,8 +248,12 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409':
           description: >
-            `pool_exhausted`: the pool holds too few scenarios this learner has not seen. The
-            `pool` member says how many new scenarios a full round needs.
+            `pool_exhausted`: the pool holds too few scenarios this learner has not seen yet.
+            The `pool` member says how many new scenarios are needed before a round can
+            start. `out_of_practice`: the learner has met every scenario that can be made
+            for one of the classes a round needs, so no fill can help until new stories or
+            companies are added; show it as its own state, not an error. Nothing was
+            changed.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -323,11 +340,14 @@ paths:
       operationId: addPracticePoolItem
       summary: >
         Generate one scenario into the shared practice pool, chosen for what this learner's
-        next full round lacks. One model call, counted against the `model` quota.
+        next round lacks. One model call, counted against the `pool` quota.
       description: >
-        Refused with 409, before anything is counted, when the pool already holds a full
-        round of scenarios this learner has not seen. The response says how many more are
-        needed; it never says what was generated.
+        A fallback for a learner who is ahead of the pool: a scheduled filler keeps the pool
+        stocked for everyone. Refused, before anything is counted, when the pool already
+        holds a full round at the learner's level (409 `conflict`), when the learner has met
+        every scenario that can be made (409 `out_of_practice`) or while another request is
+        generating what they need (503, retry after Retry-After). The response says how many
+        more are needed before a round can start; it never says what was generated.
       responses:
         '201':
           description: A scenario was added to the pool.
@@ -337,12 +357,55 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409':
           description: >
-            `conflict`: the pool already holds a full round for this learner, or no story
-            the learner has not seen is left to generate. Nothing was counted.
+            `conflict`: the pool already holds a full round for this learner at their
+            level. `out_of_practice`: no scenario the learner has not met is left to
+            generate. Nothing was counted.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/practice-pool/items/{itemId}/audio:
+    post:
+      operationId: createPoolItemAudio
+      summary: >
+        Synthesize (once per item, for every learner) and return a short lived URL for the
+        audio of a voice item the learner was served in a round or review.
+      description: >
+        The clip is shared: the first request for an item renders it and counts one unit of
+        the `audio` quota; every later request, by any learner who was served the item,
+        gets the cached clip and counts nothing. Not found for an item this learner was
+        never served.
+      parameters:
+        - $ref: '#/components/parameters/ItemId'
+      responses:
+        '200':
+          description: Audio location.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [url, expiresInSeconds]
+                properties:
+                  url: { type: string, format: uri }
+                  expiresInSeconds:
+                    type: integer
+                    description: >
+                      Upper bound on how long the URL works. It can stop working
+                      sooner (when the credentials that signed it expire), so a
+                      client that gets 403 from it requests a new one.
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: The item is not a voice scenario.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '502': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
@@ -744,7 +807,9 @@ components:
         An IANA time zone name, such as Europe/Paris. The streak, the first round bonus and
         the daily review and analysis limits follow the learner's local date in it. A
         different zone is accepted at most once in 24 hours; until then the stored one
-        stays in effect.
+        stays in effect. A well formed name the zone database does not know (Chromium
+        reports Etc/Unknown when it cannot tell) does not block practice: the round starts
+        and the stored zone is kept, which is UTC until a known zone is sent.
     StartRoundRequest:
       type: object
       additionalProperties: false
@@ -983,7 +1048,10 @@ components:
         itemsNeeded:
           type: integer
           minimum: 0
-          description: New scenarios still needed before the pool holds a full round for this learner.
+          description: >
+            New scenarios still needed before startRound can serve this learner a round; 0
+            means start now. Further fills, while accepted, make the round fuller and
+            closer to the learner's level.
     ReviewItem:
       type: object
       additionalProperties: false
@@ -1026,6 +1094,7 @@ components:
             - internal_error
             - service_unavailable
             - pool_exhausted
+            - out_of_practice
         detail: { type: string }
         requestId: { type: string }
         quota:
@@ -1038,10 +1107,12 @@ components:
           properties:
             kind:
               type: string
-              enum: [model, audio]
+              enum: [model, audio, pool]
               description: >
                 `model` counts generateScenario and analyzeMessage together;
-                `audio` counts speech synthesis that runs (cached audio is free).
+                `audio` counts speech synthesis that runs (cached audio is free);
+                `pool` counts practice pool fills (addPracticePoolItem and the
+                scheduled filler).
             scope:
               type: string
               enum: [user, global]
@@ -1051,7 +1122,7 @@ components:
         pool:
           description: >
             Present exactly when `code` is `pool_exhausted`: how many new scenarios
-            (addPracticePoolItem) the pool needs before it holds a full round for this learner.
+            (addPracticePoolItem) are needed before a round can start for this learner.
           type: object
           additionalProperties: false
           required: [itemsNeeded]

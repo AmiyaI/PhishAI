@@ -7,3 +7,8 @@ environment = "prod"
 
 # The public site has no password.
 site_basic_auth_enabled = false
+
+# The owner enables the scheduled practice pool filler after the first deploy
+# and the one-time seed (backend/scripts/seed_practice_pool.py), by setting
+# this to true (infra/README.md, Practice pool filler).
+pool_filler_enabled = false

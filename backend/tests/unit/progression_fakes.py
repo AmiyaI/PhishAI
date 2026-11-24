@@ -1,11 +1,20 @@
 """An in-memory ProgressionStore with the adapter's semantics, for service tests."""
 
 from collections.abc import Callable
+from datetime import datetime
 
 from phishai.domain.models import Scenario
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
-from phishai.ports import LearnerWrite, PoolEntry, ProfileVersionConflictError, ServedSets
+from phishai.domain.progression.pool import Reservation, live_reservations
+from phishai.ports import (
+    LearnerWrite,
+    PoolAddOutcome,
+    PoolEntry,
+    PoolSnapshot,
+    ProfileVersionConflictError,
+    ServedSets,
+)
 
 
 class FakeProgressionStore:
@@ -18,6 +27,13 @@ class FakeProgressionStore:
         # Run before the next save, to simulate a concurrent writer (then removed).
         self.before_save: list[Callable[[], object]] = []
         self.conflicts = 0  # saves to refuse as contended, before any other check
+        self.reserved: dict[ItemUse, list[Reservation]] = {use: [] for use in ItemUse}
+        self.revision: dict[ItemUse, int] = dict.fromkeys(ItemUse, 0)
+        self.templates: dict[tuple[ItemUse, str], str] = {}  # published template -> item id
+        self.parked: dict[ItemUse, list[PoolEntry]] = {use: [] for use in ItemUse}
+        # Run before the next reservation, to simulate a concurrent fill (then removed).
+        self.before_reserve: list[Callable[[], object]] = []
+        self.busy_publishes = 0  # publishes that stay contended (the item is parked)
 
     def get_learner(self, user_id: str) -> ln.LearnerState:
         return self.learners.get(user_id, ln.LearnerState())
@@ -48,11 +64,64 @@ class FakeProgressionStore:
     def get_closed_round(self, user_id: str, round_id: str) -> ln.ClosedRecord | None:
         return self.closed.get((user_id, round_id))
 
-    def get_pool(self, use: ItemUse) -> list[PoolItem]:
-        return [entry.item for entry in self.pool[use]]
+    def get_pool(self, use: ItemUse) -> PoolSnapshot:
+        items = tuple(entry.item for entry in self.pool[use])
+        return PoolSnapshot(
+            items=items,
+            reserved=tuple(self.reserved[use]),
+            revision=self.revision[use],
+            count=len(items),
+        )
 
     def get_pool_entry(self, use: ItemUse, item_id: str) -> PoolEntry | None:
-        return next((e for e in self.pool[use] if e.item.id == item_id), None)
+        entries = [*self.pool[use], *self.parked[use]]
+        return next((e for e in entries if e.item.id == item_id), None)
 
-    def add_pool_item(self, use: ItemUse, scenario: Scenario, item: PoolItem) -> None:
-        self.pool[use].append(PoolEntry(scenario=scenario, item=item))
+    def reserve_fill(
+        self, use: ItemUse, reservation: Reservation, expected_revision: int, now: datetime
+    ) -> bool:
+        if self.before_reserve:
+            self.before_reserve.pop(0)()
+        if self.revision[use] != expected_revision:
+            return False
+        live = live_reservations(self.reserved[use], now)
+        if any(r.template_id == reservation.template_id for r in live):
+            return False
+        self.reserved[use] = [*live, reservation]
+        self.revision[use] += 1
+        return True
+
+    def release_fill(self, use: ItemUse, token: str, now: datetime) -> None:
+        kept = [r for r in live_reservations(self.reserved[use], now) if r.token != token]
+        if kept != self.reserved[use]:
+            self.reserved[use] = kept
+            self.revision[use] += 1
+
+    def add_pool_item(
+        self, use: ItemUse, scenario: Scenario, item: PoolItem, token: str | None = None
+    ) -> PoolAddOutcome:
+        if self.busy_publishes:
+            self.busy_publishes -= 1
+            self.parked[use].append(PoolEntry(scenario=scenario, item=item))
+            return PoolAddOutcome.PARKED
+        return self._publish(use, PoolEntry(scenario=scenario, item=item), token)
+
+    def _publish(self, use: ItemUse, entry: PoolEntry, token: str | None) -> PoolAddOutcome:
+        key = (use, entry.item.template_id)
+        self.reserved[use] = [r for r in self.reserved[use] if r.token != token]
+        self.revision[use] += 1
+        if key in self.templates:
+            same = self.templates[key] == entry.item.id
+            return PoolAddOutcome.ADDED if same else PoolAddOutcome.DUPLICATE
+        self.templates[key] = entry.item.id
+        self.pool[use].append(entry)
+        return PoolAddOutcome.ADDED
+
+    def adopt_parked(self, use: ItemUse) -> int:
+        parked, self.parked[use] = self.parked[use], []
+        outcomes = [self._publish(use, entry, None) for entry in parked]
+        return sum(o is PoolAddOutcome.ADDED for o in outcomes)
+
+    def add(self, use: ItemUse, scenario: Scenario, item: PoolItem) -> None:
+        """Test setup: publish an item directly."""
+        self._publish(use, PoolEntry(scenario=scenario, item=item), None)

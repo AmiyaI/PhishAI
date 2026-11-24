@@ -538,31 +538,82 @@ item.
 - **Templates.** A template is a company, a channel and a story
   (`pretexts.py`): two scenarios of one template are the same message with
   other names and numbers. Stories belong to one answer, so a template never
-  spans both classes.
+  spans both classes. `pool.template_id` and `pool.template_catalog` are the
+  only places that say what a template is and which exist (every company
+  times every story that fits it), so adding companies or stories extends
+  practice with no count to update.
 - **Legitimate items carry no categories yet.** The generation plan does not
   say which warning signs a genuine message resembles; inventing categories
   would make the weak category focus claim more than it does. The focus
   applies to phishing items until the plan describes them.
-- **Ready.** The pool holds a full round for a learner when each class has at
-  least 5 fresh templates (the largest share of a class a round can draw), so
-  every 3 to 5 split the composer draws is served in full.
-  `pool.items_needed` counts the missing ones.
-- **Thin.** A start whose plan has fewer than 3 items of a class is refused
-  with `pool_exhausted` and the number of items needed, never served padded
-  or with repeats. A plan with at least 3 of each class but fewer than 8
-  items is served as it is: it counts.
-- **Filling.** `addPracticePoolItem` generates one item per request, counted
-  as one `model` unit, and is refused before counting when the pool is ready
-  for the learner. What to generate is decided in code: the class furthest
-  short, its channel with the fewest fresh templates, the tier the skill
-  estimate prefers there, and for phishing the learner's weakest categories
-  that channel can carry. The plan is redrawn until its template is new to
-  the learner and to the pool; when none is found in 64 draws the request is
-  refused (`conflict`), never served a repeat. A learner who has met every
-  template of a class is out of new practice until new stories or companies
-  are added.
-- **Nothing leaks the split.** Fill responses and `pool_exhausted` say only
-  how many items are needed in total, never per class.
+- **Cells.** A cell is a class, a channel and a tier. The pool is stocked,
+  read and filled by cell.
+- **Can start.** A start whose plan has at least 3 items of each class is
+  served (fewer than 8 counts too). `pool.items_needed` counts the new items
+  missing before that is true, and is what `pool_exhausted` and a fill's
+  response report (`itemsNeeded`, 0 means start now), never per class.
+- **Ready at the learner's level.** The pool holds a full round for a learner
+  when each class has at least 5 fresh templates (the largest share of a class
+  a round can draw) at the tier the skill estimate prefers in each item's
+  channel, so every 3 to 5 split is served in full and difficulty keeps
+  adapting as the learner improves: a learner the estimate puts at tier 3 is
+  not "ready" on a pool of tier 1 items.
+- **Out of new practice.** When, for a class, the learner's fresh templates
+  plus every template that could still be generated (catalog minus pool minus
+  what the learner has met) are fewer than 3, no round that counts can be
+  made for them until stories or companies are added. Starting a round then
+  answers `out_of_practice`, its own 409 code, which the screens show as a
+  state of its own, not an error.
+- **Scheduled filler** (`pool.stock_target`, `ProgressionService.stock_pool`).
+  An EventBridge schedule invokes the function with a fixed internal event
+  (not an HTTP route; `infra/scheduler.tf`, disabled until the owner enables
+  it per environment). Each run first indexes any parked item (below), then
+  generates at most one item into a cell holding fewest items among those
+  below `POOL_STOCK_PER_CELL` (4 by default, so 72 items in all) for which a
+  template is still left, and stops generating once every cell is stocked.
+  It counts against the `pool` quota under its own principal, bounded by the
+  global `pool` limit (12 a day by default), never the analyzer's `model`
+  quota. A one time seed (`backend/scripts/seed_practice_pool.py`, the owner's
+  paid run) stocks the pool before the round screens ship.
+- **Fill on demand** (`addPracticePoolItem`, `pool.fill_target`). A fallback
+  for a learner who is ahead of the pool: one item per request, counted
+  against the `pool` quota (per learner and global), refused before counting
+  when the pool is ready for the learner (`conflict`), when they are out of
+  new practice (`out_of_practice`), or while another request is generating
+  what they need (503 with Retry-After). What to generate is decided in code:
+  a class short of starting first, then a class short of ready; of its
+  channels, one that still has a template nobody generated and the learner
+  has not met (falling back across channels before refusing), the one with
+  the fewest fresh templates at the learner's tier; the tier the estimate
+  prefers there; for phishing a story aimed at the learner's weakest
+  categories when one is left. The template is picked from the computed set
+  of templates still available, so a refusal always means none is left.
+- **Reservations.** Every fill, scheduled or on demand, first reserves its
+  template and cell on the pool index, conditioned on the index revision it
+  planned from, before the quota counts and the model is paid. A concurrent
+  fill's reservation then fails, and it plans again from the newer pool,
+  where the first fill counts toward readiness and stock and its template is
+  taken: two fills never generate the same template and a stampede never
+  overfills. A reservation lapses after 2 minutes if its fill dies, and is
+  released at once when the quota refuses or the model call fails.
+- **Publishing.** The item, a permanent claim on its template
+  (`TEMPLATE#<id>`, naming the one item that may have it), the index count
+  and revision and the index page are written in one transaction, so a
+  template is published at most once whatever any planner saw. A duplicate is
+  discarded and logged. When the index stays contended through the retries,
+  the paid item is parked (stored and listed under `PARKED`), never lost, and
+  the next fill, scheduled or on demand, indexes it first. A scheduled run
+  whose model call fails ends normally (counted, logged), so the asynchronous
+  invocation is never retried into another paid call.
+- **Dates.** A pool item is served for months, so it is generated without a
+  calendar date: the prompt asks for relative dates (today, within 24 hours,
+  this month) and validation rejects a month or weekday name, a year or a
+  numeric date, which sends the scenario back to the model once like any
+  rejected output. A learner's own generated scenario still uses their today.
+- **Audio.** A voice item's audio is rendered once per item, not per learner
+  (`createPoolItemAudio`, cached under the pool's own prefix), for any learner
+  who was served the item; the first request counts one `audio` unit, later
+  ones by anyone are free.
 
 ## How it is wired (`learner.py`)
 
@@ -577,8 +628,11 @@ changed, the served count, the open round and up to 30 misses to review. The
 served scenario and template ids are kept forever beside it, in pages
 (`SERVED#<n>`), marked when served, not when answered.
 
-**The time zone.** Starting a round sends the learner's IANA zone; an unknown
-one is a 400. The first zone is taken; after that a different one at most
+**The time zone.** Starting a round sends the learner's IANA zone. A malformed
+name is a 400; a well formed one the zone database does not know (Chromium
+sends `Etc/Unknown` when it cannot tell) never blocks practice: the round
+starts and the stored zone is kept, which is UTC until a known zone arrives.
+The first zone is taken; after that a different one at most
 once in 24 elapsed hours, and otherwise the stored one stays in effect (the
 round says which). Until a first round, analyses and reviews use UTC. The
 Lambda package ships `tzdata`, since Lambda runtime images carry no zone
@@ -586,9 +640,13 @@ database (`test_architecture.py` pins it as a runtime dependency).
 
 **Events.**
 - **Start** (`startRound`): retry safe by a client chosen round id. Closes
-  the open round first (recorded as below and returned as `closedRound`),
-  composes from the pool with the learner's weakest categories and preferred
-  tiers, marks the items served, opens the round.
+  the open round first, under the zone and state it was played in (recorded
+  as below and returned as `closedRound`), then takes the new zone, then
+  composes from the pool with the weakest categories and preferred tiers of
+  the resulting state, marks the items served and opens the round, all in the
+  event's one write (`learner.prepare_start`, `learner.start`). So a
+  replacing start and a completion followed by a start credit the same
+  streak day and choose the same difficulty.
 - **Answer** (`answerRoundItem`): the first verdict per item is recorded with
   its server measured time (from the later of the opening and the previous
   answer) and `answer_xp` is added to total XP in the same write. Repeats,

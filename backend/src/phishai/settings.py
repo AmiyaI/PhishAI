@@ -36,6 +36,10 @@ class Settings(BaseModel):
     global_daily_quota: DailyLimit = Field(alias="GLOBAL_DAILY_QUOTA")
     user_daily_audio_quota: DailyLimit = Field(alias="USER_DAILY_AUDIO_QUOTA")
     global_daily_audio_quota: DailyLimit = Field(alias="GLOBAL_DAILY_AUDIO_QUOTA")
+    user_daily_pool_quota: DailyLimit = Field(alias="USER_DAILY_POOL_QUOTA")
+    global_daily_pool_quota: DailyLimit = Field(alias="GLOBAL_DAILY_POOL_QUOTA")
+    # Practice items the scheduled filler keeps in every cell (class, channel and tier).
+    pool_stock_per_cell: Annotated[int, Field(ge=1, le=100)] = Field(alias="POOL_STOCK_PER_CELL")
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(alias="LOG_LEVEL")
 
     @classmethod
@@ -60,6 +64,9 @@ class Settings(BaseModel):
                 ),
                 QuotaKind.AUDIO: QuotaLimits(
                     per_user=self.user_daily_audio_quota, global_=self.global_daily_audio_quota
+                ),
+                QuotaKind.POOL: QuotaLimits(
+                    per_user=self.user_daily_pool_quota, global_=self.global_daily_pool_quota
                 ),
             }
         )

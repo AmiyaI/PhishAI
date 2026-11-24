@@ -6,6 +6,7 @@ from datetime import datetime
 from phishai.domain.errors import QuotaExceededError
 from phishai.domain.quota import (
     QuotaKind,
+    QuotaLimits,
     QuotaPolicy,
     quota_day,
     quota_expiry,
@@ -27,9 +28,18 @@ class QuotaGate:
         """Count one paid call. Storage errors propagate, so the call is refused.
 
         Persistent contention on the counters raises ServiceBusyError (retry later)."""
+        self._consume(user_id, kind, self._quotas.for_kind(kind))
+
+    def consume_system(self, principal: str, kind: QuotaKind) -> None:
+        """Count one paid call made by the system itself (the scheduled pool filler), which
+        only the global limit bounds: its own counter shares the global limit."""
+        limits = self._quotas.for_kind(kind)
+        self._consume(principal, kind, QuotaLimits(per_user=limits.global_, global_=limits.global_))
+
+    def _consume(self, user_id: str, kind: QuotaKind, limits: QuotaLimits) -> None:
         now = self._clock()
         exhausted = self._repo.consume_quota(
-            user_id, kind, quota_day(now), self._quotas.for_kind(kind), quota_expiry(now)
+            user_id, kind, quota_day(now), limits, quota_expiry(now)
         )
         if exhausted is not None:
             logger.info("quota exhausted", extra={"quota_kind": kind, "quota_scope": exhausted})

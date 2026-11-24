@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from typing import Protocol
 
 from phishai.domain.analysis import Analysis, MessageKind
@@ -12,6 +13,7 @@ from phishai.domain.models import Scenario
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.learner import ClosedRecord, LearnerState
+from phishai.domain.progression.pool import Reservation
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
 
 
@@ -61,6 +63,19 @@ class Repository(Protocol):
         """Free the claim at once if token still owns it; otherwise do nothing."""
         ...
 
+    def claim_pool_audio(
+        self, use: ItemUse, item_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        """claim_audio for a pool item: one claim per item, whoever asks, so one synthesis
+        serves every learner."""
+        ...
+
+    def release_pool_audio_claim(
+        self, use: ItemUse, item_id: str, token: str, now: datetime
+    ) -> None:
+        """release_audio_claim for a pool item."""
+        ...
+
     def consume_quota(
         self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
     ) -> QuotaScope | None:
@@ -90,6 +105,25 @@ class PoolEntry:
 
 
 @dataclass(frozen=True, slots=True)
+class PoolSnapshot:
+    """The pool as one read saw it: its descriptors, the fills in progress (lapsed ones
+    included; phishai.domain.progression.pool.live_reservations filters them) and the
+    revision every pool write advances, so a reservation is made against what was read."""
+
+    items: tuple[PoolItem, ...] = ()
+    reserved: tuple[Reservation, ...] = ()
+    revision: int = 0
+    count: int = 0  # descriptors in the index; equals len(items) when they were read
+
+
+class PoolAddOutcome(StrEnum):
+    ADDED = "added"  # indexed: rounds can serve it now
+    PARKED = "parked"  # stored but not indexed, because the index stayed busy; the
+    # scheduled filler indexes it (adopt_parked), so the paid item is not lost
+    DUPLICATE = "duplicate"  # its template was already published: discarded, never served
+
+
+@dataclass(frozen=True, slots=True)
 class LearnerWrite:
     """What one progression event writes, all in one transaction with the learner state.
 
@@ -108,7 +142,9 @@ class LearnerWrite:
 
 
 class ProgressionStore(Protocol):
-    """Per learner progression and the shared scenario pool. Every read is consistent."""
+    """Per learner progression and the shared scenario pool. Every read is strongly
+    consistent: exactly-once payment and fresh serving depend on reading what the
+    previous event wrote."""
 
     def get_learner(self, user_id: str) -> LearnerState: ...
 
@@ -123,13 +159,33 @@ class ProgressionStore(Protocol):
 
     def get_closed_round(self, user_id: str, round_id: str) -> ClosedRecord | None: ...
 
-    def get_pool(self, use: ItemUse) -> list[PoolItem]: ...
+    def get_pool(self, use: ItemUse) -> PoolSnapshot: ...
 
     def get_pool_entry(self, use: ItemUse, item_id: str) -> PoolEntry | None: ...
 
-    def add_pool_item(self, use: ItemUse, scenario: Scenario, item: PoolItem) -> None:
-        """Add a scenario and its descriptor to the pool, atomically; retried on
-        contention, ServiceBusyError when it persists."""
+    def reserve_fill(
+        self, use: ItemUse, reservation: Reservation, expected_revision: int, now: datetime
+    ) -> bool:
+        """Record a fill in progress if the pool is still at `expected_revision`, dropping
+        lapsed reservations in the same write. False when the pool changed or the write met
+        contention: re-read and plan again."""
+        ...
+
+    def release_fill(self, use: ItemUse, token: str, now: datetime) -> None:
+        """Drop the reservation this token holds, best effort (it lapses anyway)."""
+        ...
+
+    def add_pool_item(
+        self, use: ItemUse, scenario: Scenario, item: PoolItem, token: str | None = None
+    ) -> PoolAddOutcome:
+        """Publish a scenario and its descriptor, claim its template for good and drop the
+        reservation `token` holds, all or nothing; retried on contention. A template that
+        is already published is DUPLICATE (nothing added). When contention outlasts the
+        retries the item is PARKED, never lost."""
+        ...
+
+    def adopt_parked(self, use: ItemUse) -> int:
+        """Publish the parked items (no model call); returns how many were indexed."""
         ...
 
 
@@ -147,14 +203,22 @@ class MessageAnalyzer(Protocol):
     def analyze(self, kind: MessageKind, content: str, checks: CheckReport) -> Analysis: ...
 
 
+def pool_audio_owner(use: ItemUse) -> str:
+    """The AudioStore owner of a pool's audio: shared by every learner, and never a learner
+    id (those never contain a slash)."""
+    return f"pool/{use.value}"
+
+
 class AudioStore(Protocol):
-    """Audio per learner and scenario. The storage layout is the adapter's concern."""
+    """Audio per owner and scenario. The owner is a learner id for their own generated
+    scenarios, or pool_audio_owner for the shared pool. The storage layout is the
+    adapter's concern."""
 
     @property
     def url_ttl_seconds(self) -> int: ...
 
-    def exists(self, user_id: str, scenario_id: str) -> bool: ...
+    def exists(self, owner: str, scenario_id: str) -> bool: ...
 
-    def synthesize(self, user_id: str, scenario_id: str, text: str) -> None: ...
+    def synthesize(self, owner: str, scenario_id: str, text: str) -> None: ...
 
-    def presign(self, user_id: str, scenario_id: str) -> str: ...
+    def presign(self, owner: str, scenario_id: str) -> str: ...

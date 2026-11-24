@@ -179,6 +179,7 @@ const PROBLEM_TITLES: Record<ProblemCode, string> = {
   internal_error: 'Internal error',
   service_unavailable: 'Service Unavailable',
   pool_exhausted: 'Conflict',
+  out_of_practice: 'Conflict',
 }
 
 /** The limit a quota refusal names when a test does not say: the learner's own model calls. */

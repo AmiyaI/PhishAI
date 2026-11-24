@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 from botocore.exceptions import ClientError
+from pydantic import TypeAdapter
 
 from phishai.backoff import full_jitter
 from phishai.domain.errors import ServiceBusyError
@@ -22,11 +23,14 @@ from phishai.domain.models import Scenario
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.learner import ClosedRecord, LearnerState
+from phishai.domain.progression.pool import Reservation, live_reservations
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
 from phishai.ports import (
     AttemptAlreadyRecordedError,
     LearnerWrite,
+    PoolAddOutcome,
     PoolEntry,
+    PoolSnapshot,
     ProfileVersionConflictError,
     ServedSets,
     StoredScenario,
@@ -64,6 +68,7 @@ _CONDITION_FAILED = "ConditionalCheckFailed"
 # The error code of a single conditional write (a transaction reports the shorter form).
 _CONDITION_FAILED_EXCEPTION = "ConditionalCheckFailedException"
 _CANCELED = "TransactionCanceledException"
+_TRANSACTION_CONFLICT = "TransactionConflictException"
 # Cancellation reasons of a transaction that changed nothing and may succeed when retried:
 # another transaction was in flight on an item, or the table was scaling.
 _CONTENTION = frozenset({"TransactionConflict", "ThrottlingError", "ProvisionedThroughputExceeded"})
@@ -105,6 +110,14 @@ def pool_page_sort_key(page: int) -> str:
 
 def pool_item_sort_key(item_id: str) -> str:
     return f"ITEM#{item_id}"
+
+
+def pool_template_sort_key(template_id: str) -> str:
+    return f"TEMPLATE#{template_id}"
+
+
+POOL_PARKED_SK = "PARKED"
+_RESERVATIONS = TypeAdapter(list[Reservation])
 
 
 def _key(pk: str, sk: str) -> Item:
@@ -253,15 +266,35 @@ class DynamoRepository:
     def claim_audio(
         self, user_id: str, scenario_id: str, token: str, now: datetime, expires_at: datetime
     ) -> bool:
-        """Take the right to synthesize this scenario's audio, once, for a limited time.
+        """Take the right to synthesize this scenario's audio, once, for a limited time."""
+        return self._claim(_user(user_id), scenario_id, token, now, expires_at)
 
-        One conditional PutItem: it succeeds when no claim exists or the existing one has
+    def release_audio_claim(
+        self, user_id: str, scenario_id: str, token: str, now: datetime
+    ) -> None:
+        self._release_claim(_user(user_id), scenario_id, token, now)
+
+    def claim_pool_audio(
+        self, use: ItemUse, item_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        """The same claim for a pool item, one per item whoever asks (POOL#<use>)."""
+        return self._claim(pool_pk(use), item_id, token, now, expires_at)
+
+    def release_pool_audio_claim(
+        self, use: ItemUse, item_id: str, token: str, now: datetime
+    ) -> None:
+        self._release_claim(pool_pk(use), item_id, token, now)
+
+    def _claim(
+        self, pk: str, scenario_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        """One conditional PutItem: it succeeds when no claim exists or the existing one has
         expired. DynamoDB deletes expired items lazily, so expiry is checked in the condition
         and not left to TTL; the TTL attribute only cleans the item up afterwards. Returns
         False when another request holds a live claim. Throttling past the SDK's retries is
         ServiceBusyError; any other error propagates (fail closed).
         """
-        item = _key(_user(user_id), audio_claim_sort_key(scenario_id))
+        item = _key(pk, audio_claim_sort_key(scenario_id))
         item |= _serialize({"claimedBy": token, TTL_ATTRIBUTE: int(expires_at.timestamp())})
         try:
             self._client.put_item(
@@ -280,16 +313,14 @@ class DynamoRepository:
             raise
         return True
 
-    def release_audio_claim(
-        self, user_id: str, scenario_id: str, token: str, now: datetime
-    ) -> None:
+    def _release_claim(self, pk: str, scenario_id: str, token: str, now: datetime) -> None:
         """Expire the claim now, if this token still owns it. A claim another request took
         over, or one that is gone, is left alone. (The function may not DeleteItem; an
         expiry in the past frees the claim and TTL removes the item.)"""
         try:
             self._client.update_item(
                 TableName=self._table,
-                Key=_key(_user(user_id), audio_claim_sort_key(scenario_id)),
+                Key=_key(pk, audio_claim_sort_key(scenario_id)),
                 UpdateExpression="SET #ttl = :now",
                 ConditionExpression="claimedBy = :token",
                 ExpressionAttributeNames={"#ttl": TTL_ATTRIBUTE},
@@ -453,14 +484,24 @@ class DynamoRepository:
 
     # The shared pool
 
-    def get_pool(self, use: ItemUse) -> list[PoolItem]:
-        meta = self._get(pool_pk(use), POOL_INDEX_SK)
-        count = int(meta["count"]) if meta else 0
+    def _index(self, use: ItemUse) -> PoolSnapshot:
+        """The index item alone: the reservations and revision, items left empty."""
+        meta = self._get(pool_pk(use), POOL_INDEX_SK) or {}
+        return PoolSnapshot(
+            reserved=tuple(_RESERVATIONS.validate_json(meta.get("pending", "[]"))),
+            revision=int(meta.get("rev", 0)),
+            count=int(meta.get("count", 0)),
+        )
+
+    def get_pool(self, use: ItemUse) -> PoolSnapshot:
+        index = self._index(use)
         items: list[PoolItem] = []
-        for page in range(-(-count // POOL_PAGE)):
+        for page in range(-(-index.count // POOL_PAGE)):
             values = self._get(pool_pk(use), pool_page_sort_key(page)) or {}
             items += [PoolItem.model_validate(d) for d in values.get("items", [])]
-        return items
+        return PoolSnapshot(
+            items=tuple(items), reserved=index.reserved, revision=index.revision, count=index.count
+        )
 
     def get_pool_entry(self, use: ItemUse, item_id: str) -> PoolEntry | None:
         values = self._get(pool_pk(use), pool_item_sort_key(item_id))
@@ -471,42 +512,133 @@ class DynamoRepository:
             item=PoolItem.model_validate(values["item"]),
         )
 
-    def add_pool_item(self, use: ItemUse, scenario: Scenario, item: PoolItem) -> None:
-        """Put the scenario, bump the index count from the value read, and append the
-        descriptor to the page that count selects, in one transaction. A concurrent add
-        fails the count condition; it is re-read and retried with jittered backoff."""
+    def _index_update(
+        self,
+        use: ItemUse,
+        index: PoolSnapshot,
+        reserved: list[Reservation],
+        *,
+        count: int | None = None,
+    ) -> TransactWriteItemTypeDef:
+        """Set the index's reservations (and count) if its revision is still the one read.
+        Every pool write advances the revision, so two writers never both succeed on one
+        read: the loser re-reads and plans again."""
+        revision = index.revision
+        condition = "attribute_not_exists(#rev)" if revision == 0 else "#rev = :rev"
+        expression = "SET #rev = :next, #pending = :pending"
+        names = {"#rev": "rev", "#pending": "pending"}
+        values: Item = {
+            ":next": {"N": str(revision + 1)},
+            ":pending": {"S": _RESERVATIONS.dump_json(reserved).decode()},
+        }
+        if revision:
+            values[":rev"] = {"N": str(revision)}
+        if count is not None:
+            expression += ", #count = :count"
+            names["#count"] = "count"
+            values[":count"] = {"N": str(count)}
+        return {
+            "Update": {
+                "TableName": self._table,
+                "Key": _key(pool_pk(use), POOL_INDEX_SK),
+                "UpdateExpression": expression,
+                "ConditionExpression": condition,
+                "ExpressionAttributeNames": names,
+                "ExpressionAttributeValues": values,
+            }
+        }
+
+    def _write_index(self, update: TransactWriteItemTypeDef) -> bool:
+        """One conditional index update; False when the revision moved on or the write met
+        contention, ServiceBusyError when throttled past the SDK's retries."""
+        try:
+            self._client.update_item(**update["Update"])
+        except ClientError as error:
+            code = _error_code(error)
+            if code in _THROTTLED:
+                raise ServiceBusyError from error
+            if code in {_CONDITION_FAILED_EXCEPTION, _TRANSACTION_CONFLICT}:
+                return False
+            raise
+        return True
+
+    def reserve_fill(
+        self, use: ItemUse, reservation: Reservation, expected_revision: int, now: datetime
+    ) -> bool:
+        index = self._index(use)
+        if index.revision != expected_revision:
+            return False
+        live = live_reservations(index.reserved, now)
+        if any(r.template_id == reservation.template_id for r in live):
+            return False
+        return self._write_index(self._index_update(use, index, [*live, reservation]))
+
+    def release_fill(self, use: ItemUse, token: str, now: datetime) -> None:
+        for attempt in range(POOL_WRITE_RETRIES):
+            if attempt:
+                self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
+            index = self._index(use)
+            if not any(r.token == token for r in index.reserved):
+                return
+            kept = [r for r in live_reservations(index.reserved, now) if r.token != token]
+            if self._write_index(self._index_update(use, index, kept)):
+                return
+        # Left to lapse at its expiry; nothing is lost but a short wait for that template.
+
+    def add_pool_item(
+        self, use: ItemUse, scenario: Scenario, item: PoolItem, token: str | None = None
+    ) -> PoolAddOutcome:
+        """Put the scenario, claim its template for good (TEMPLATE#<id>, which only ever
+        names one item), advance the index's count and revision from the values read and
+        append the descriptor to the page that count selects, all in one transaction. A
+        concurrent pool write fails the revision condition; it is re-read and retried with
+        jittered backoff. When that persists the item is parked instead of lost."""
         if item.id != scenario.id or item.use is not use:
             raise ValueError("a pool descriptor describes its own scenario and pool")
         stored = _key(pool_pk(use), pool_item_sort_key(item.id)) | _serialize(
             {"scenario": _json(scenario), "item": item.model_dump(mode="json")}
         )
+        put: TransactWriteItemTypeDef = {
+            "Put": {
+                "TableName": self._table,
+                "Item": stored,
+                "ConditionExpression": "attribute_not_exists(pk)",
+            }
+        }
+        outcome = self._publish(use, item, put, token)
+        if outcome is not None:
+            return outcome
+        self._park(use, stored, item.id)
+        return PoolAddOutcome.PARKED
+
+    def _publish(
+        self,
+        use: ItemUse,
+        item: PoolItem,
+        first: TransactWriteItemTypeDef,
+        token: str | None,
+    ) -> PoolAddOutcome | None:
+        """The publishing transaction, retried on contention; None when contention
+        outlasted the retries (nothing was written)."""
+        template = _key(pool_pk(use), pool_template_sort_key(item.template_id)) | _serialize(
+            {"itemId": item.id}
+        )
         for attempt in range(POOL_WRITE_RETRIES):
             if attempt:
                 self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
-            meta = self._get(pool_pk(use), POOL_INDEX_SK)
-            count = int(meta["count"]) if meta else 0
-            count_condition = "attribute_not_exists(#count)" if count == 0 else "#count = :expected"
-            values: Item = {":next": {"N": str(count + 1)}}
-            if count:
-                values[":expected"] = {"N": str(count)}
+            index = self._index(use)
+            count = index.count
+            kept = [r for r in index.reserved if r.token != token]
             items: list[TransactWriteItemTypeDef] = [
+                first,
                 {
                     "Put": {
                         "TableName": self._table,
-                        "Item": stored,
+                        "Item": template,
                         "ConditionExpression": "attribute_not_exists(pk)",
                     }
                 },
-                {
-                    "Update": {
-                        "TableName": self._table,
-                        "Key": _key(pool_pk(use), POOL_INDEX_SK),
-                        "UpdateExpression": "SET #count = :next",
-                        "ConditionExpression": count_condition,
-                        "ExpressionAttributeNames": {"#count": "count"},
-                        "ExpressionAttributeValues": values,
-                    }
-                },
+                self._index_update(use, index, kept, count=count + 1),
                 {
                     "Update": {
                         "TableName": self._table,
@@ -527,10 +659,70 @@ class DynamoRepository:
                 reasons = _cancellation_reasons(error)
                 if reasons is None or len(reasons) != len(items):
                     raise
+                if reasons[1] == _CONDITION_FAILED:
+                    return self._already_published(use, item)
                 if reasons[0] == _CONDITION_FAILED:
-                    raise  # the scenario id is already in the pool: a defect, never a retry
-                if reasons[1] == _CONDITION_FAILED or _CONTENTION.intersection(reasons):
+                    raise  # the scenario id is already stored: a defect, never a retry
+                if reasons[2] == _CONDITION_FAILED or _CONTENTION.intersection(reasons):
                     continue
                 raise
-            return
-        raise ServiceBusyError
+            return PoolAddOutcome.ADDED
+        return None
+
+    def _already_published(self, use: ItemUse, item: PoolItem) -> PoolAddOutcome:
+        """The template is taken: by this very item (a retry after a lost response), or by
+        another one, which makes this item a duplicate that must never be served."""
+        claim = self._get(pool_pk(use), pool_template_sort_key(item.template_id)) or {}
+        return PoolAddOutcome.ADDED if claim.get("itemId") == item.id else PoolAddOutcome.DUPLICATE
+
+    def _park(self, use: ItemUse, stored: Item, item_id: str) -> None:
+        """Store the scenario and list it for adoption, two single item writes that do not
+        touch the contended index."""
+        try:
+            self._client.put_item(
+                TableName=self._table, Item=stored, ConditionExpression="attribute_not_exists(pk)"
+            )
+            self._client.update_item(
+                TableName=self._table,
+                Key=_key(pool_pk(use), POOL_PARKED_SK),
+                UpdateExpression="ADD #ids :id",
+                ExpressionAttributeNames={"#ids": "ids"},
+                ExpressionAttributeValues={":id": {"SS": [item_id]}},
+            )
+        except ClientError as error:
+            if _error_code(error) in _THROTTLED | {_TRANSACTION_CONFLICT}:
+                raise ServiceBusyError from error
+            raise
+
+    def adopt_parked(self, use: ItemUse) -> int:
+        parked = (self._get(pool_pk(use), POOL_PARKED_SK) or {}).get("ids", set())
+        adopted = 0
+        for item_id in sorted(parked):
+            entry = self.get_pool_entry(use, item_id)
+            outcome = PoolAddOutcome.DUPLICATE
+            if entry is not None:
+                # A Put of the same content that requires the item to exist: no new IAM
+                # action (ConditionCheck would need one) and nothing changes if it does.
+                stored = _key(pool_pk(use), pool_item_sort_key(item_id)) | _serialize(
+                    {"scenario": _json(entry.scenario), "item": entry.item.model_dump(mode="json")}
+                )
+                exists: TransactWriteItemTypeDef = {
+                    "Put": {
+                        "TableName": self._table,
+                        "Item": stored,
+                        "ConditionExpression": "attribute_exists(pk)",
+                    }
+                }
+                found = self._publish(use, entry.item, exists, None)
+                if found is None:
+                    break  # still busy: the next run adopts it
+                outcome = found
+            self._client.update_item(
+                TableName=self._table,
+                Key=_key(pool_pk(use), POOL_PARKED_SK),
+                UpdateExpression="DELETE #ids :id",
+                ExpressionAttributeNames={"#ids": "ids"},
+                ExpressionAttributeValues={":id": {"SS": [item_id]}},
+            )
+            adopted += outcome is PoolAddOutcome.ADDED
+        return adopted

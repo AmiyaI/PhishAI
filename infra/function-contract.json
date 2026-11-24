@@ -18,6 +18,9 @@
     "GLOBAL_DAILY_QUOTA",
     "USER_DAILY_AUDIO_QUOTA",
     "GLOBAL_DAILY_AUDIO_QUOTA",
+    "USER_DAILY_POOL_QUOTA",
+    "GLOBAL_DAILY_POOL_QUOTA",
+    "POOL_STOCK_PER_CELL",
     "LOG_LEVEL"
   ],
   "table": {
@@ -28,7 +31,8 @@
     "audioClaimSortKey": "AUDIOCLAIM#<scenarioId>",
     "quotaKinds": [
       "model",
-      "audio"
+      "audio",
+      "pool"
     ]
   },
   "permissions": {

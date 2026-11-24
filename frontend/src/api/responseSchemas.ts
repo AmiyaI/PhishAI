@@ -69,6 +69,21 @@ export const RESPONSES: Readonly<Record<string, Schema>> = {
   "post /v1/practice-pool/items 201": {
     "$ref": "PoolFillResult"
   },
+  "post /v1/practice-pool/items/{itemId}/audio 200": {
+    "type": "object",
+    "required": [
+      "url",
+      "expiresInSeconds"
+    ],
+    "properties": {
+      "url": {
+        "type": "string"
+      },
+      "expiresInSeconds": {
+        "type": "integer"
+      }
+    }
+  },
   "get /v1/me/progression 200": {
     "$ref": "Progression"
   },

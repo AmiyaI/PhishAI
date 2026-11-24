@@ -37,6 +37,8 @@ Lambda "api" (Python, arm64, reserved concurrency)
    |     + Guardrail (Standard tier, cross-Region guardrail profile)
    |-- Polly generative voice -> S3 audio cache -> presigned URL
    '-- CloudWatch: alarms on errors, throttles, 5xx and failed model calls
+EventBridge schedule -> the same Lambda with a fixed internal event: the
+   practice pool filler (no HTTP route; disabled until the owner enables it)
 ```
 
 One Lambda serves every route. The code is layered so that the HTTP handler,
@@ -73,26 +75,29 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   package and are graded in memory, so the demo touches no other service.
 - Every model or speech call requires a signed in user. Cognito only issues
   tokens to accounts with a confirmed email address.
-- Quotas are counted per kind: `model` (scenario generation and message
-  analysis) and `audio` (speech synthesis that actually runs; a cached clip is
-  free). Each paid call atomically increments two DynamoDB counters of its kind
+- Quotas are counted per kind: `model` (a learner's own scenario generation
+  and message analysis), `audio` (speech synthesis that actually runs; a
+  cached clip is free) and `pool` (generating shared practice pool items, by
+  the scheduled filler or a learner's fill). Each paid call atomically increments two DynamoDB counters of its kind
   before it runs, a per user daily counter and a global daily counter, in one
   transaction. Either one at its limit returns 429 with `Retry-After` and a
   `quota` member naming which limit (kind, and user or global), and
-  increments neither. The four limits are Terraform variables: 20 model calls
+  increments neither. The six limits are Terraform variables: 20 model calls
   per learner and 30 across all learners per UTC day, 3 syntheses per learner
-  and 5 across all learners per UTC day. The global counters are the ceiling
+  and 5 across all learners per UTC day, 6 pool items per learner and 12
+  across all learners and the filler per UTC day. The global counters are the ceiling
   on spend, because creating more accounts does not raise them. A call that
   then fails upstream still counts.
 - The quota check fails closed: if a counter cannot be updated, the call is
   refused. Contention that outlasts the retries is a 503 `service_unavailable`
   with `Retry-After` (nothing counted, safe to retry); any other storage
   failure is a 500. Neither reaches Bedrock or Polly.
-- Every route runs on one function whose reserved concurrency (80) is shared
+- Every route runs on one function whose reserved concurrency (100) is shared
   by all of them. Paid calls are the slow ones (up to the 29 second
-  timeout), and the global quotas cap how many can start in a UTC day (35).
-  Calls started just before midnight are still running when the next day's
-  quota starts, so at most twice that (70) can be in flight at once, and the
+  timeout), and the global quotas cap how many can start in a UTC day (47:
+  30 model, 5 audio, 12 pool). Calls started just before midnight are still
+  running when the next day's quota starts, so at most twice that (94) can be
+  in flight at once, and the
   reserved concurrency is kept above twice the global quotas (Terraform
   refuses a smaller value): parallel paid calls, from one account or many,
   can never hold every slot and throttle the public demo or the other signed
@@ -133,16 +138,34 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
 - Practice rounds come from a shared pool of generated scenarios (owner's
   decision, 2026-11-23: generated once, served to many, two learners may see
   the same scenario), so starting, answering and completing a round never
-  call a model. The pool grows one scenario per `addPracticePoolItem`
-  request, which counts one `model` unit like generation and analysis and is
-  refused before counting when the pool already holds a full round for the
-  learner. The global quota therefore still caps all model spend, fills
-  included, and a fill costs what a generation costs. A learner who has
-  played through the pool needs about 8 fills a round; learners who have not
-  yet met those items play them for free, so model spend follows the most
-  active learner's pace rather than the number of learners. Fills share the
-  `model` quota with analyses, so heavy filling can use up the day's global
-  allowance; a separate pool quota is the owner's call.
+  call a model. The pool is stocked by a scheduled filler (owner's decision,
+  2026-11-24): an EventBridge schedule invokes the function with a fixed
+  internal event (not an HTTP route) every 2 hours; each run generates at
+  most one item into the emptiest cell (class, channel and tier) below
+  `pool_stock_per_cell` (4, so 72 items) and generates nothing once every
+  cell is stocked. A learner who is ahead of the pool can still fill on
+  demand (`addPracticePoolItem`) as a fallback. Both count against the
+  `pool` quota, never `model`, so pool filling can never use up the
+  analyzer's day, and two accounts filling cannot either: the per learner
+  `pool` limit (6) bounds one account, the global one (12) everything. The
+  filler is disabled per environment until the owner enables it
+  (`pool_filler_enabled`), after a one time seed run
+  (`backend/scripts/seed_practice_pool.py`: `--confirm-cost`, `--max-calls`,
+  prints its cost ceiling, the owner's paid run).
+- Cost of the pool at list prices: a fill is one generation unit, at worst
+  two Converse calls of about 1,300 and 2,700 input tokens and 1,200 output
+  tokens each (`GENERATION_MAX_TOKENS`) plus about 20 guardrail text units:
+  about 2 cents. At the default cap of 12 a day that is at most 360 fills and
+  about **7 US dollars a month**, typically about half (most fills need one
+  call); the filler stops spending once the pool is stocked, so in a steady
+  month the spend follows learners who are ahead of the pool. Seeding 72
+  items costs at most about 1.44 dollars. Monthly ceiling of the stack at the
+  default caps: about 28 (model) + 13 (audio) + 7 (pool), about 48 US dollars
+  at list prices, above the 10 dollar budget alert; lowering the global caps
+  is the owner's call.
+- Shared voice items are synthesized once per item, not per learner
+  (`createPoolItemAudio`), so one Polly render serves everyone and the
+  `audio` quota counts it once.
 
 Expected idle cost: under one US dollar a month plus the Route 53 hosted zone,
 excluding domain registration.
@@ -456,15 +479,18 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Generated scenario | `USER#<sub>` | `SCENARIO#<id>` | Full scenario with answer. Expires 90 days after creation. |
 | Attempt | `USER#<sub>` | `ATTEMPT#<scenarioId>` | Snapshot of verdict, result, type, difficulty, indicators, time. |
 | Learner profile | `USER#<sub>` | `PROFILE` | Totals, streak, stats by type, per indicator seen and missed, last 20 attempts, version. |
-| User daily quota | `USER#<sub>` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`). TTL a day after the UTC day ends. |
+| User daily quota | `USER#<sub>` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`). TTL a day after the UTC day ends. The scheduled filler counts under `USER#system:pool-filler` (no Cognito sub has that form), whose limit is the global one. |
 | Audio claim | `USER#<sub>` | `AUDIOCLAIM#<scenarioId>` | Held by the one request synthesizing that scenario's audio (`claimedBy` token). `expiresAt` is 30 s after the claim, checked in the condition expression because TTL deletion is lazy, and also the TTL attribute that cleans the item up. Released (expiry set to now) if the quota refuses or synthesis fails. |
-| Global daily quota | `GLOBAL` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`). TTL a day after the UTC day ends. |
+| Global daily quota | `GLOBAL` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`). TTL a day after the UTC day ends. |
 | Learner progression | `USER#<sub>` | `PROGRESSION` | One versioned item: total XP, the day's ledger, streak, hidden skill estimate (JSON text, so its float ratings survive), achievement stats, accuracy tallies, the last 40 (answer, verdict) pairs, time zone, served count, the open round with its answers, and up to 30 misses to review (item ids only). |
 | Served set page | `USER#<sub>` | `SERVED#<n>` | String sets `ids` and `templates` of the learner's served items 2,000n to 2,000n + 1,999, forever, so an item is fresh exactly when neither set holds it. |
 | Closed round | `USER#<sub>` | `ROUND#<roundId>` | The round, its answers and its summary, so a retried completion or answer returns what was recorded. TTL 30 days after it closed. |
-| Pool index | `POOL#<use>` | `INDEX` | `count` of descriptors in the pool (`use` is `practice`; `assessment` is reserved for certificate forms). |
+| Pool index | `POOL#<use>` | `INDEX` | `count` of descriptors in the pool (`use` is `practice`; `assessment` is reserved for certificate forms), `rev`, advanced by every pool write, and `pending`, the fills in progress (template, cell, token, expiry) as JSON text. A fill reserves its template and cell here, conditioned on `rev`, before it is paid. |
 | Pool index page | `POOL#<use>` | `INDEX#<n>` | Descriptors 500n to 500n + 499 (id, template, channel, answer, tier, red flag categories, use), appended in order. |
 | Pool scenario | `POOL#<use>` | `ITEM#<scenarioId>` | The full scenario with its answer and its descriptor. Shared by every learner; no TTL. |
+| Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>` | `itemId` of the one item that may have this template; put with `attribute_not_exists` in the publishing transaction, so a template is published once. |
+| Parked pool items | `POOL#<use>` | `PARKED` | String set `ids` of paid items stored but not yet indexed because the index stayed contended; the scheduled filler indexes them. |
+| Pool audio claim | `POOL#<use>` | `AUDIOCLAIM#<itemId>` | As the learner's audio claim, one per pool item whoever asks; the clip is `audio/pool/<use>/<itemId>.mp3`. |
 
 Recording an attempt is one DynamoDB transaction: put the attempt if it does
 not exist, and put the new profile if its version is unchanged. The new

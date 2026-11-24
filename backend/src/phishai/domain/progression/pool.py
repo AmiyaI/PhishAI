@@ -2,63 +2,86 @@
 
 Scenarios are generated once and served to many learners (approved by the owner on
 2026-11-23), so a round of 8 items costs no model call when the pool already holds 8 the
-learner has never been served. The pool grows only when a learner's next round needs it:
-one model call per request (`addPracticePoolItem`), counted against the same daily `model`
-quotas as generation and analysis, and refused before anything is counted when the pool
-already holds a full round for that learner.
+learner has never been served. The pool is kept stocked by a scheduled filler with its
+own daily `pool` quota (stock_target): every cell (class, channel and tier) toward a
+target number of items, stopping when stocked. A learner who is ahead of the pool can
+still ask for one item at a time (addPracticePoolItem, fill_target), counted against the
+same `pool` quota, never the analyzer's `model` quota.
 
-What is generated is decided here, in code, from the pool and the learner, never by the
-client:
-- the class (phishing or legitimate) whose fresh templates fall furthest short of a full
-  round's largest share of that class (size - min_per_class, 5 of 8), so that once the
-  pool is ready every 3 to 5 split the composer draws can be served and the round says
-  nothing about what the learner asked to generate;
-- the channel of that class with the fewest fresh templates for the learner;
+What is generated is decided here, in code, never by the client. For a learner:
+- a class short of the 3 fresh templates a round needs to start comes first, then a class
+  short of a full round's largest share (size - min_per_class, 5 of 8) at the tier the
+  skill estimate prefers in each channel, so difficulty keeps adapting as the learner
+  improves;
+- of that class, a channel that still has a template nobody has generated and the learner
+  has not met (falling back across channels), the one with the fewest fresh templates at
+  the learner's tier;
 - the tier the skill estimate prefers in that channel, as a scenario difficulty;
-- for phishing, the learner's weakest red flag categories that the channel can carry.
-The plan is then drawn again until its template (company, channel and story) is one the
-learner has never been served and the pool does not already hold, so every generated item
-adds a fresh template. When no such template is left the request is refused with a
-reason, never served a repeat.
+- for phishing, a story aimed at the learner's weakest red flag categories when one is
+  left.
+The template is picked from the computed set of templates still available, so a refusal
+always means none is left (no random draw decides exhaustion). When no new practice can
+be made for a class the learner is short of, that is its own honest state
+(OutOfPracticeError), not a retry.
+
+A fill in progress is a Reservation: written before the model is paid, it counts toward
+readiness and stock and makes its template unavailable, so concurrent fills neither pick
+the same template nor overfill a nearly ready pool. It expires on its own if the fill
+dies.
 
 The response to a fill and the pool_exhausted problem carry only how many items are still
-needed in total, never per class, so a learner cannot learn the split of their next round.
+needed before a round can start, never per class, so a learner cannot learn the split of
+their next round.
 
-Templates. A template is a company, a channel and a story (phishai.domain.pretexts):
-two scenarios of one template are the same message with different names and numbers,
-so knowing the answer to one gives away the other. Stories belong to one answer, so a
-template never spans both classes. Legitimate items carry no categories yet: the
-generation plan does not describe which warning signs a genuine message resembles, and
-inventing them would make the composer's weak category focus claim more than it does.
+Templates. A template is a company, a channel and a story: two scenarios of one template
+are the same message with different names and numbers, so knowing the answer to one gives
+away the other. template_id and template_catalog are the only places that say what a
+template is and which exist. Stories belong to one answer, so a template never spans both
+classes. Legitimate items carry no categories yet: the generation plan does not describe
+which warning signs a genuine message resembles, and inventing them would make the
+composer's weak category focus claim more than it does.
 """
 
 import hashlib
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, datetime
+from functools import cache
 from random import Random
+from types import MappingProxyType
+from typing import NamedTuple
 
-from phishai.domain.errors import PhishAIError
-from phishai.domain.generation import TARGET_COUNT, TYPE_INDICATORS, GenerationPlan, make_plan
-from phishai.domain.models import DomainModel, IndicatorCategory, Scenario, ScenarioType, Verdict
-from phishai.domain.progression.items import ItemUse, PoolItem, tier_for_difficulty
+from phishai.domain.errors import PhishAIError, ServiceBusyError
+from phishai.domain.generation import TARGET_COUNT, TYPE_INDICATORS, GenerationPlan, plan_for
+from phishai.domain.models import (
+    DomainModel,
+    IndicatorCategory,
+    Scenario,
+    ScenarioType,
+    Text,
+    Verdict,
+)
+from phishai.domain.organizations import ORGANIZATIONS, Organization
+from phishai.domain.pretexts import Pretext, pretexts_for
+from phishai.domain.progression.days import Instant, utc
+from phishai.domain.progression.items import ItemUse, PoolItem, Tier, tier_for_difficulty
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundRules
 
 # Difficulties (1 to 5) that fold into each tier (phishai.domain.progression.items).
 TIER_DIFFICULTIES: Mapping[int, tuple[int, ...]] = {1: (1, 2), 2: (3,), 3: (4, 5)}
-# How many plans to draw looking for a template that is new to the learner and the pool.
-# Plans are pure and cheap; the company and story are drawn uniformly, so with dozens of
-# companies and stories per channel this finds one unless nearly all are used.
-MAX_PLAN_DRAWS = 64
+TIERS = tuple(TIER_DIFFICULTIES)
 
 
-class NoFreshTemplateError(PhishAIError):
-    """Every story the generator could write for this learner's next item is one they have
-    been served or the pool already holds. Nothing was counted."""
+class OutOfPracticeError(PhishAIError):
+    """The learner has met every template that exists for a class they are short of, so no
+    round that counts can be made for them until new stories or companies are added.
+    Nothing was counted."""
 
 
 class PoolExhaustedError(PhishAIError):
-    """The pool cannot give this learner a round that counts. `items_needed` new items
-    would make it hold a full round for them."""
+    """The pool cannot give this learner a round that counts yet. `items_needed` new items
+    would let a round start."""
 
     def __init__(self, items_needed: int) -> None:
         super().__init__("the pool holds too few fresh items for a round")
@@ -66,7 +89,23 @@ class PoolExhaustedError(PhishAIError):
 
 
 class PoolAlreadySufficientError(PhishAIError):
-    """The pool already holds a full round for this learner; generating would waste quota."""
+    """The pool already holds a full round for this learner (or everything that could
+    still be generated for them would add nothing); generating would waste quota."""
+
+
+# A fill takes a model call of up to the function's 29 second timeout.
+FILL_RETRY_AFTER_SECONDS = 15
+
+
+class FillInProgressError(ServiceBusyError):
+    """What this learner needs is being generated by another request right now; retry
+    shortly (503 with Retry-After). Nothing was counted."""
+
+    def __init__(self) -> None:
+        super().__init__(FILL_RETRY_AFTER_SECONDS)
+
+
+# Templates
 
 
 def template_id(organization_id: str, channel: ScenarioType, story: str) -> str:
@@ -77,6 +116,26 @@ def template_id(organization_id: str, channel: ScenarioType, story: str) -> str:
 
 def plan_template(plan: GenerationPlan) -> str:
     return template_id(plan.organization.id, plan.scenario_type, plan.pretext)
+
+
+@dataclass(frozen=True, slots=True)
+class TemplateSource:
+    """What a template is made of, so a plan can be built for exactly that template."""
+
+    organization: Organization
+    pretext: Pretext
+
+
+@cache
+def template_catalog(verdict: Verdict, channel: ScenarioType) -> Mapping[str, TemplateSource]:
+    """Every template the generator can write for a class and channel, by id. Derived from
+    the companies and stories, so adding either extends practice with no count to update."""
+    catalog = {
+        template_id(org.id, channel, pretext.story): TemplateSource(org, pretext)
+        for org in ORGANIZATIONS
+        for pretext in pretexts_for(org.sector, channel, verdict, ())
+    }
+    return MappingProxyType(catalog)
 
 
 def pool_item(scenario: Scenario, template: str, use: ItemUse) -> PoolItem:
@@ -97,35 +156,108 @@ def pool_item(scenario: Scenario, template: str, use: ItemUse) -> PoolItem:
     )
 
 
-def _fresh(
-    pool: Sequence[PoolItem], seen_ids: Collection[str], seen_templates: Collection[str]
-) -> list[PoolItem]:
+# Fills in progress
+
+
+class FillTarget(DomainModel):
+    """A cell of the pool: what one fill generates."""
+
+    verdict: Verdict
+    channel: ScenarioType
+    tier: Tier
+
+
+class Reservation(DomainModel):
+    """A fill in progress: its template and cell, the token of the request that holds it,
+    and when it lapses if that request dies before publishing."""
+
+    template_id: Text
+    verdict: Verdict
+    channel: ScenarioType
+    tier: Tier
+    token: Text
+    expires_at: Instant
+
+
+def live_reservations(reserved: Sequence[Reservation], now: datetime) -> list[Reservation]:
+    return [r for r in reserved if r.expires_at > utc(now)]
+
+
+def unavailable_templates(pool: Sequence[PoolItem], reserved: Sequence[Reservation]) -> set[str]:
+    """Templates the pool holds or a fill in progress is generating."""
+    return {i.template_id for i in pool} | {r.template_id for r in reserved}
+
+
+def generatable(
+    verdict: Verdict,
+    channel: ScenarioType,
+    unavailable: Collection[str],
+    seen_templates: Collection[str] = (),
+) -> list[str]:
+    """Templates of a class and channel nobody has generated or is generating and the
+    learner has never met, in the catalog's order (companies, then their stories)."""
     return [
-        item
-        for item in pool
-        if item.use is ItemUse.PRACTICE
-        and item.id not in seen_ids
-        and item.template_id not in seen_templates
+        t
+        for t in template_catalog(verdict, channel)
+        if t not in unavailable and t not in seen_templates
     ]
 
 
-def fresh_templates(
-    pool: Sequence[PoolItem], seen_ids: Collection[str], seen_templates: Collection[str]
-) -> dict[Verdict, set[str]]:
-    """Per class, the templates of practice items the learner has never been served."""
-    fresh = _fresh(pool, seen_ids, seen_templates)
-    return {v: {i.template_id for i in fresh if i.answer is v} for v in Verdict}
+# Readiness for one learner
+
+
+class _Fresh(NamedTuple):
+    template: str
+    verdict: Verdict
+    channel: ScenarioType
+    tier: int
+
+
+def _fresh(
+    pool: Sequence[PoolItem],
+    reserved: Sequence[Reservation],
+    seen_ids: Collection[str],
+    seen_templates: Collection[str],
+) -> list[_Fresh]:
+    """Templates the learner has never been served: practice items in the pool, and fills
+    in progress (which become such items)."""
+    items = [
+        _Fresh(i.template_id, i.answer, i.channel, i.tier)
+        for i in pool
+        if i.use is ItemUse.PRACTICE
+        and i.id not in seen_ids
+        and i.template_id not in seen_templates
+    ]
+    pending = [
+        _Fresh(r.template_id, r.verdict, r.channel, r.tier)
+        for r in reserved
+        if r.template_id not in seen_templates
+    ]
+    return items + pending
+
+
+class _Deficits(NamedTuple):
+    start: dict[Verdict, int]  # short of the fewest a round of that class needs
+    full: dict[Verdict, int]  # short of a full round's largest share at the preferred tier
 
 
 def _deficits(
-    pool: Sequence[PoolItem],
-    seen_ids: Collection[str],
-    seen_templates: Collection[str],
-    rules: RoundRules,
-) -> dict[Verdict, int]:
+    fresh: Sequence[_Fresh], tiers: Mapping[ScenarioType, int], rules: RoundRules
+) -> _Deficits:
     full_share = rules.size - rules.min_per_class
-    templates = fresh_templates(pool, seen_ids, seen_templates)
-    return {v: max(0, full_share - len(templates[v])) for v in Verdict}
+    at_tier = {
+        v: {f.template for f in fresh if f.verdict is v and f.tier == tiers[f.channel]}
+        for v in Verdict
+    }
+    return _Deficits(
+        start=_start_deficits(fresh, rules),
+        full={v: max(0, full_share - len(at_tier[v])) for v in Verdict},
+    )
+
+
+def _start_deficits(fresh: Sequence[_Fresh], rules: RoundRules) -> dict[Verdict, int]:
+    any_tier = {v: {f.template for f in fresh if f.verdict is v} for v in Verdict}
+    return {v: max(0, rules.min_per_class - len(any_tier[v])) for v in Verdict}
 
 
 def items_needed(
@@ -134,68 +266,154 @@ def items_needed(
     seen_templates: Collection[str],
     rules: RoundRules = DEFAULT_ROUND_RULES,
 ) -> int:
-    """New items needed before the pool holds a full round for this learner: enough fresh
-    templates in each class for the largest share of it a round can draw."""
-    return sum(_deficits(pool, seen_ids, seen_templates, rules).values())
+    """New items needed before a round that counts can start for this learner: 0 means
+    startRound serves one now."""
+    return sum(_start_deficits(_fresh(pool, (), seen_ids, seen_templates), rules).values())
 
 
-class FillTarget(DomainModel):
-    verdict: Verdict
-    channel: ScenarioType
-    tier: int
+def practice_left(
+    pool: Sequence[PoolItem],
+    reserved: Sequence[Reservation],
+    seen_ids: Collection[str],
+    seen_templates: Collection[str],
+    rules: RoundRules = DEFAULT_ROUND_RULES,
+) -> bool:
+    """Whether a round that counts can still be made for this learner from the pool, the
+    fills in progress and every template that could still be generated."""
+    fresh = _fresh(pool, reserved, seen_ids, seen_templates)
+    unavailable = unavailable_templates(pool, reserved)
+    for verdict in Verdict:
+        have = len({f.template for f in fresh if f.verdict is verdict})
+        can_make = sum(
+            len(generatable(verdict, c, unavailable, seen_templates)) for c in ScenarioType
+        )
+        if have + can_make < rules.min_per_class:
+            return False
+    return True
 
 
 def fill_target(
     pool: Sequence[PoolItem],
     *,
+    reserved: Sequence[Reservation] = (),
     seen_ids: Collection[str],
     seen_templates: Collection[str],
     tiers: Mapping[ScenarioType, int],
     rng: Random,
     rules: RoundRules = DEFAULT_ROUND_RULES,
 ) -> FillTarget:
-    """What to generate next for this learner. Raises PoolAlreadySufficientError when the
-    pool already holds a full round for them."""
-    deficits = _deficits(pool, seen_ids, seen_templates, rules)
-    largest = max(deficits.values())
-    if largest == 0:
-        raise PoolAlreadySufficientError
-    verdict = rng.choice([v for v in Verdict if deficits[v] == largest])
-    fresh = _fresh(pool, seen_ids, seen_templates)
-    per_channel = {
-        channel: len({i.template_id for i in fresh if i.answer is verdict and i.channel is channel})
+    """What to generate next for this learner. `reserved` are the live fills in progress.
+
+    Raises OutOfPracticeError when no round that counts can be made for them any more,
+    FillInProgressError when only fills in progress stand between them and a round,
+    PoolAlreadySufficientError when the pool already holds what they need (or nothing
+    that could be generated would add to it)."""
+    if not practice_left(pool, reserved, seen_ids, seen_templates, rules):
+        raise OutOfPracticeError
+    fresh = _fresh(pool, reserved, seen_ids, seen_templates)
+    start, full = _deficits(fresh, tiers, rules)
+    unavailable = unavailable_templates(pool, reserved)
+    short = [v for v in Verdict if start[v] or full[v]]
+    for verdict in _most_short_first(short, start, full, rng):
+        options = [c for c in ScenarioType if generatable(verdict, c, unavailable, seen_templates)]
+        if not options:
+            continue
+        at_tier = {
+            c: len(
+                {
+                    f.template
+                    for f in fresh
+                    if f.verdict is verdict and f.channel is c and f.tier == tiers[c]
+                }
+            )
+            for c in options
+        }
+        fewest = min(at_tier.values())
+        channel = rng.choice([c for c in options if at_tier[c] == fewest])
+        return FillTarget(verdict=verdict, channel=channel, tier=tiers[channel])
+    published = _deficits(_fresh(pool, (), seen_ids, seen_templates), tiers, rules)
+    if any(published.start.values()) or (not short and any(published.full.values())):
+        raise FillInProgressError
+    raise PoolAlreadySufficientError
+
+
+def _most_short_first(
+    short: list[Verdict], start: Mapping[Verdict, int], full: Mapping[Verdict, int], rng: Random
+) -> list[Verdict]:
+    """The classes most short of a round first; the RNG breaks ties."""
+    order: list[Verdict] = []
+    left = list(short)
+    while left:
+        most = max((start[v], full[v]) for v in left)
+        pick = rng.choice([v for v in left if (start[v], full[v]) == most])
+        order.append(pick)
+        left.remove(pick)
+    return order
+
+
+# Stock for everyone
+
+
+def stock_target(
+    pool: Sequence[PoolItem],
+    reserved: Sequence[Reservation],
+    *,
+    per_cell: int,
+    rng: Random,
+) -> FillTarget | None:
+    """The cell the scheduled filler generates into next: of the cells holding fewer than
+    `per_cell` practice items (fills in progress included) for which a template is still
+    left, one of those holding fewest. None when every cell is stocked or used up."""
+    counts = Counter(
+        (i.answer, i.channel, i.tier) for i in pool if i.use is ItemUse.PRACTICE
+    ) + Counter((r.verdict, r.channel, r.tier) for r in reserved)
+    unavailable = unavailable_templates(pool, reserved)
+    open_cells = [
+        (verdict, channel, tier)
+        for verdict in Verdict
         for channel in ScenarioType
-    }
-    fewest = min(per_channel.values())
-    channel = rng.choice([c for c in ScenarioType if per_channel[c] == fewest])
-    return FillTarget(verdict=verdict, channel=channel, tier=tiers[channel])
+        if generatable(verdict, channel, unavailable)
+        for tier in TIERS
+        if counts[(verdict, channel, tier)] < per_cell
+    ]
+    if not open_cells:
+        return None
+    fewest = min(counts[cell] for cell in open_cells)
+    verdict, channel, tier = rng.choice([c for c in open_cells if counts[c] == fewest])
+    return FillTarget(verdict=verdict, channel=channel, tier=tier)
 
 
 def plan_fill(
     target: FillTarget,
     *,
     weak_categories: Sequence[IndicatorCategory],
-    pool_templates: Collection[str],
+    unavailable: Collection[str],
     seen_templates: Collection[str],
     rng: Random,
-    today: date,
+    today: date | None,
 ) -> GenerationPlan:
-    """A generation plan for the target whose template is new to the learner and the pool.
-    `weak_categories` is weakest first. Raises NoFreshTemplateError when none is found."""
+    """A generation plan for the target, of a template picked from those still available
+    to the learner and the pool (never a repeat). `weak_categories` is weakest first; a
+    phishing story aimed at them is preferred when one is left. Pool items pass `today`
+    None, so the message names no calendar date and never looks out of date. Raises
+    OutOfPracticeError when no template is left for the target."""
     targets: tuple[IndicatorCategory, ...] = ()
     if target.verdict is Verdict.PHISHING:
         carried = TYPE_INDICATORS[target.channel]
         targets = tuple(c for c in weak_categories if c in carried)[:TARGET_COUNT]
-    for _ in range(MAX_PLAN_DRAWS):
-        plan = make_plan(
-            target.channel,
-            rng.choice(TIER_DIFFICULTIES[target.tier]),
-            target.verdict,
-            targets,
-            rng,
-            today=today,
-        )
-        template = plan_template(plan)
-        if template not in pool_templates and template not in seen_templates:
-            return plan
-    raise NoFreshTemplateError
+    options = generatable(target.verdict, target.channel, unavailable, seen_templates)
+    if not options:
+        raise OutOfPracticeError
+    catalog = template_catalog(target.verdict, target.channel)
+    aimed = [t for t in options if catalog[t].pretext.indicators & set(targets)]
+    source = catalog[rng.choice(aimed or options)]
+    return plan_for(
+        source.organization,
+        source.pretext.story,
+        scenario_type=target.channel,
+        difficulty=rng.choice(TIER_DIFFICULTIES[target.tier]),
+        verdict=target.verdict,
+        targets=targets,
+        rng=rng,
+        today=today,
+    )

@@ -42,7 +42,7 @@ from phishai.domain.progression.learner import (
     RoundNotOpenError,
 )
 from phishai.domain.progression.pool import (
-    NoFreshTemplateError,
+    OutOfPracticeError,
     PoolAlreadySufficientError,
     PoolExhaustedError,
 )
@@ -64,7 +64,11 @@ def _dump(model: BaseModel) -> object:
     return model.model_dump(mode="json", exclude_none=True)
 
 
-_QUOTA_SUBJECT = {QuotaKind.MODEL: "scenario and analysis", QuotaKind.AUDIO: "audio"}
+_QUOTA_SUBJECT = {
+    QuotaKind.MODEL: "scenario and analysis",
+    QuotaKind.AUDIO: "audio",
+    QuotaKind.POOL: "practice scenario",
+}
 
 
 def _quota_detail(error: QuotaExceededError) -> str:
@@ -130,9 +134,10 @@ _PROGRESSION_PROBLEMS: Mapping[type[PhishAIError], tuple[ProblemCode, str]] = Ma
             ProblemCode.CONFLICT,
             "There are already enough new scenarios for a full round. Nothing was counted.",
         ),
-        NoFreshTemplateError: (
-            ProblemCode.CONFLICT,
-            "No new kind of scenario is left to generate for you. Nothing was counted.",
+        OutOfPracticeError: (
+            ProblemCode.OUT_OF_PRACTICE,
+            "You have practised every scenario PhishAI can make for now. New ones are added"
+            " as stories and companies are. Nothing was counted.",
         ),
     }
 )
@@ -276,6 +281,12 @@ def create_app(service: TrainingService, progression: ProgressionService) -> API
     def create_scenario_audio(scenario_id: str) -> Response[str]:
         user = caller()
         link = service.audio(user, parse_scenario_id(scenario_id))
+        return _json(HTTPStatus.OK, {"url": link.url, "expiresInSeconds": link.expires_in_seconds})
+
+    @app.post("/v1/practice-pool/items/<item_id>/audio")
+    def create_pool_item_audio(item_id: str) -> Response[str]:
+        user = caller()
+        link = service.pool_audio(user, parse_item_id(item_id))
         return _json(HTTPStatus.OK, {"url": link.url, "expiresInSeconds": link.expires_in_seconds})
 
     @app.get("/v1/me/progress")

@@ -128,6 +128,12 @@ mock_provider "aws" {
     }
   }
 
+  mock_resource "aws_cloudwatch_event_rule" {
+    defaults = {
+      arn = "arn:aws:events:us-east-1:111122223333:rule/phishai-prod-pool-filler"
+    }
+  }
+
   mock_resource "aws_sns_topic" {
     defaults = {
       arn = "arn:aws:sns:us-east-1:111122223333:phishai-prod-alerts"
@@ -167,6 +173,7 @@ run "every_non_demo_route_requires_the_jwt_authorizer" {
       "POST /v1/rounds/{roundId}/items/{itemId}/answer",
       "POST /v1/rounds/{roundId}/completion",
       "POST /v1/practice-pool/items",
+      "POST /v1/practice-pool/items/{itemId}/audio",
       "GET /v1/me/progression",
       "GET /v1/me/reviews",
       "POST /v1/me/reviews/{itemId}/answer",
@@ -546,6 +553,9 @@ run "lambda_is_bounded_and_configured" {
       GLOBAL_DAILY_QUOTA       = "30"
       USER_DAILY_AUDIO_QUOTA   = "3"
       GLOBAL_DAILY_AUDIO_QUOTA = "5"
+      USER_DAILY_POOL_QUOTA    = "6"
+      GLOBAL_DAILY_POOL_QUOTA  = "12"
+      POOL_STOCK_PER_CELL      = "4"
       LOG_LEVEL                = "INFO"
     })
     error_message = "Function environment variables do not match the backend contract."
@@ -733,6 +743,7 @@ run "alerts_reach_the_owner" {
         aws_cloudwatch_metric_alarm.lambda_throttles,
         aws_cloudwatch_metric_alarm.api_5xx,
         aws_cloudwatch_metric_alarm.upstream_model_failures,
+        aws_cloudwatch_metric_alarm.pool_filler_failures,
       ] : alarm.alarm_actions == toset([aws_sns_topic.alerts.arn]) && startswith(alarm.alarm_name, "phishai-prod-")
     ])
     error_message = "Every alarm must notify the alerts topic and carry the environment's name."
@@ -746,6 +757,7 @@ run "alerts_reach_the_owner" {
         aws_cloudwatch_metric_alarm.lambda_throttles,
         aws_cloudwatch_metric_alarm.api_5xx,
         aws_cloudwatch_metric_alarm.upstream_model_failures,
+        aws_cloudwatch_metric_alarm.pool_filler_failures,
       ] : "arn:aws:cloudwatch:us-east-1:111122223333:alarm:${alarm.alarm_name}"
     ])
     error_message = "The alerts topic must admit exactly this environment's alarms."
@@ -993,6 +1005,11 @@ run "quotas_default_to_the_agreed_limits" {
   }
 
   assert {
+    condition     = var.user_daily_pool_quota == 6 && var.global_daily_pool_quota == 12 && var.pool_stock_per_cell == 4
+    error_message = "Pool defaults must be 6 and 12 generated items per day and 4 items per cell."
+  }
+
+  assert {
     condition     = var.model_id == "global.anthropic.claude-haiku-4-5-20251001-v1:0"
     error_message = "The default model must be the Claude Haiku 4.5 global inference profile."
   }
@@ -1039,13 +1056,13 @@ run "paid_calls_can_never_hold_every_function_slot" {
   command = plan
 
   assert {
-    condition     = var.lambda_reserved_concurrency > 2 * (var.global_daily_quota + var.global_daily_audio_quota)
-    error_message = "The default reserved concurrency must exceed twice the global paid call quotas (two UTC days overlap at midnight)."
+    condition     = var.lambda_reserved_concurrency > 2 * (var.global_daily_quota + var.global_daily_audio_quota + var.global_daily_pool_quota)
+    error_message = "The default reserved concurrency must exceed twice the global paid call quotas (model, audio and pool) (two UTC days overlap at midnight)."
   }
 
   assert {
-    condition     = var.lambda_reserved_concurrency == 80
-    error_message = "The default reserved concurrency must be 80 (docs/architecture.md, infra/README.md)."
+    condition     = var.lambda_reserved_concurrency == 100
+    error_message = "The default reserved concurrency must be 100 (docs/architecture.md, infra/README.md)."
   }
 }
 
@@ -1069,10 +1086,86 @@ run "rejects_concurrency_that_two_days_of_paid_calls_could_fill" {
   variables {
     global_daily_quota          = 30
     global_daily_audio_quota    = 5
-    lambda_reserved_concurrency = 70
+    global_daily_pool_quota     = 12
+    lambda_reserved_concurrency = 94
   }
 
   expect_failures = [var.lambda_reserved_concurrency]
+}
+
+# The pool quota counts: 2 * (30 + 5 + 12) = 94 is rejected, 95 is accepted.
+run "pool_quota_counts_toward_the_concurrency_bound" {
+  command = plan
+
+  variables {
+    lambda_reserved_concurrency = 94
+  }
+
+  expect_failures = [var.lambda_reserved_concurrency]
+}
+
+run "concurrency_just_above_twice_all_global_quotas_is_accepted" {
+  command = plan
+
+  variables {
+    lambda_reserved_concurrency = 95
+  }
+
+  assert {
+    condition     = var.lambda_reserved_concurrency == 95
+    error_message = "95 exceeds 2 * (30 + 5 + 12) and must be accepted."
+  }
+}
+
+run "rejects_global_pool_quota_below_user_pool_quota" {
+  command = plan
+
+  variables {
+    user_daily_pool_quota   = 8
+    global_daily_pool_quota = 7
+  }
+
+  expect_failures = [var.global_daily_pool_quota]
+}
+
+run "rejects_fractional_or_zero_pool_quota" {
+  command = plan
+
+  variables {
+    user_daily_pool_quota = 0
+  }
+
+  expect_failures = [var.user_daily_pool_quota]
+}
+
+run "rejects_fractional_global_pool_quota" {
+  command = plan
+
+  variables {
+    global_daily_pool_quota = 12.5
+  }
+
+  expect_failures = [var.global_daily_pool_quota]
+}
+
+run "rejects_pool_stock_out_of_range" {
+  command = plan
+
+  variables {
+    pool_stock_per_cell = 101
+  }
+
+  expect_failures = [var.pool_stock_per_cell]
+}
+
+run "rejects_zero_pool_stock" {
+  command = plan
+
+  variables {
+    pool_stock_per_cell = 0
+  }
+
+  expect_failures = [var.pool_stock_per_cell]
 }
 
 run "rejects_missing_lambda_package" {

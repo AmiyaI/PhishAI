@@ -78,13 +78,13 @@ variable "lambda_zip_path" {
 }
 
 variable "lambda_reserved_concurrency" {
-  description = "Reserved concurrent executions for the API function, shared by every route. Must exceed twice global_daily_quota plus global_daily_audio_quota: paid calls are the slow ones (up to the 29 second timeout), the global quotas cap how many can start in a UTC day, and calls started just before midnight overlap the next day's, so at most twice the global quotas run at once and they can never hold every slot and throttle the demo and the other routes. Reserving costs nothing; the account must keep 100 unreserved. Cost is bounded by the quotas, request rate by the route throttles."
+  description = "Reserved concurrent executions for the API function, shared by every route. Must exceed twice global_daily_quota plus global_daily_audio_quota plus global_daily_pool_quota: paid calls are the slow ones (up to the 29 second timeout), the global quotas (model, audio and pool, all slow paid calls) cap how many can start in a UTC day, and calls started just before midnight overlap the next day's, so at most twice the global quotas run at once and they can never hold every slot and throttle the demo and the other routes. Reserving costs nothing; the account must keep 100 unreserved. Cost is bounded by the quotas, request rate by the route throttles."
   type        = number
-  default     = 80
+  default     = 100
 
   validation {
-    condition     = floor(var.lambda_reserved_concurrency) == var.lambda_reserved_concurrency && var.lambda_reserved_concurrency > 2 * (var.global_daily_quota + var.global_daily_audio_quota)
-    error_message = "lambda_reserved_concurrency must be a whole number greater than twice global_daily_quota plus global_daily_audio_quota (two UTC days of paid calls overlap at midnight). Unreserved (-1) and zero are not allowed."
+    condition     = floor(var.lambda_reserved_concurrency) == var.lambda_reserved_concurrency && var.lambda_reserved_concurrency > 2 * (var.global_daily_quota + var.global_daily_audio_quota + var.global_daily_pool_quota)
+    error_message = "lambda_reserved_concurrency must be a whole number greater than twice global_daily_quota plus global_daily_audio_quota plus global_daily_pool_quota (two UTC days of paid calls overlap at midnight). Unreserved (-1) and zero are not allowed."
   }
 }
 
@@ -149,7 +149,8 @@ variable "polly_engine" {
 
 # Daily quotas are counted per kind (docs/architecture.md, Cost controls):
 # "model" counts generateScenario and analyzeMessage, "audio" counts speech
-# synthesis that actually runs (a cached clip is free). Each kind has a per
+# synthesis that actually runs (a cached clip is free), "pool" counts Bedrock
+# generation of shared practice pool items. Each kind has a per
 # learner and a global counter; the global one is the spend ceiling, because
 # new accounts do not raise it.
 variable "user_daily_quota" {
@@ -193,6 +194,57 @@ variable "global_daily_audio_quota" {
   validation {
     condition     = floor(var.global_daily_audio_quota) == var.global_daily_audio_quota && var.global_daily_audio_quota >= var.user_daily_audio_quota
     error_message = "global_daily_audio_quota must be a whole number no smaller than user_daily_audio_quota."
+  }
+}
+
+variable "user_daily_pool_quota" {
+  description = "Practice pool items one learner may cause to be generated per UTC day (pool kind quota)."
+  type        = number
+  default     = 6
+
+  validation {
+    condition     = var.user_daily_pool_quota >= 1 && floor(var.user_daily_pool_quota) == var.user_daily_pool_quota
+    error_message = "user_daily_pool_quota must be a whole number of at least 1."
+  }
+}
+
+variable "global_daily_pool_quota" {
+  description = "Practice pool items generated across all learners and the scheduled filler per UTC day. The ceiling on Bedrock spend for the shared pool."
+  type        = number
+  default     = 12
+
+  validation {
+    condition     = floor(var.global_daily_pool_quota) == var.global_daily_pool_quota && var.global_daily_pool_quota >= var.user_daily_pool_quota
+    error_message = "global_daily_pool_quota must be a whole number no smaller than user_daily_pool_quota."
+  }
+}
+
+variable "pool_stock_per_cell" {
+  description = "Items the practice pool holds per cell (class, channel, tier). The scheduled filler stops generating once every cell holds this many."
+  type        = number
+  default     = 4
+
+  validation {
+    condition     = floor(var.pool_stock_per_cell) == var.pool_stock_per_cell && var.pool_stock_per_cell >= 1 && var.pool_stock_per_cell <= 100
+    error_message = "pool_stock_per_cell must be a whole number from 1 to 100."
+  }
+}
+
+variable "pool_filler_enabled" {
+  description = "Whether the scheduled practice pool filler runs. Off by default in every environment: the rule exists but is DISABLED until the owner enables it after the first deploy and the one-time seed (backend/scripts/seed_practice_pool.py). Each run generates at most one item, bounded by global_daily_pool_quota."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "pool_filler_schedule" {
+  description = "EventBridge schedule expression of the practice pool filler, rate(...) or cron(...)."
+  type        = string
+  default     = "rate(2 hours)"
+
+  validation {
+    condition     = can(regex("^(rate|cron)\\(.+\\)$", var.pool_filler_schedule))
+    error_message = "pool_filler_schedule must be an EventBridge rate(...) or cron(...) expression."
   }
 }
 

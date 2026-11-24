@@ -1,6 +1,7 @@
 """The progression store on moto: learner state, served sets, closed rounds and the pool."""
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -10,21 +11,31 @@ from mypy_boto3_dynamodb import DynamoDBClient
 
 from phishai.adapters.dynamodb import (
     POOL_PAGE,
+    POOL_PARKED_SK,
     POOL_WRITE_RETRIES,
     SERVED_PAGE,
     TTL_ATTRIBUTE,
     DynamoRepository,
+    _json,
+    _key,
+    _serialize,
+    pool_item_sort_key,
     pool_page_sort_key,
     pool_pk,
     round_sort_key,
 )
 from phishai.domain.demo import load_demo_pool
-from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
-from phishai.domain.progression.pool import pool_item
-from phishai.ports import LearnerWrite, PoolEntry, ProfileVersionConflictError
+from phishai.domain.progression.pool import Reservation, pool_item
+from phishai.ports import (
+    LearnerWrite,
+    PoolAddOutcome,
+    PoolEntry,
+    PoolSnapshot,
+    ProfileVersionConflictError,
+)
 from tests.adapters.test_dynamodb import _canceled
 from tests.conftest import TABLE
 
@@ -32,6 +43,8 @@ USER = "8d1f6a2e-0000-4000-8000-000000000001"
 OTHER = "8d1f6a2e-0000-4000-8000-000000000002"
 NOW = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
 SCENARIOS = load_demo_pool()
+PRACTICE = ItemUse.PRACTICE
+FILL = timedelta(minutes=2)
 
 
 @pytest.fixture
@@ -187,14 +200,17 @@ def test_other_cancellations_propagate(dynamodb: DynamoDBClient) -> None:
 
 
 def test_the_pool_starts_empty_and_keeps_items_in_order(repo: DynamoRepository) -> None:
-    assert repo.get_pool(ItemUse.PRACTICE) == []
+    assert repo.get_pool(ItemUse.PRACTICE) == PoolSnapshot()
     added = []
     for scenario in SCENARIOS[:6]:
         descriptor = pool_item(scenario, f"tpl-{scenario.id}", ItemUse.PRACTICE)
-        repo.add_pool_item(ItemUse.PRACTICE, scenario, descriptor)
+        assert repo.add_pool_item(ItemUse.PRACTICE, scenario, descriptor) is PoolAddOutcome.ADDED
         added.append(descriptor)
-    assert repo.get_pool(ItemUse.PRACTICE) == added
-    assert repo.get_pool(ItemUse.ASSESSMENT) == []
+    pool = repo.get_pool(ItemUse.PRACTICE)
+    assert pool.items == tuple(added)
+    assert pool.count == 6
+    assert pool.revision == 6  # every pool write advances it
+    assert repo.get_pool(ItemUse.ASSESSMENT).items == ()
     assert repo.get_pool_entry(ItemUse.PRACTICE, SCENARIOS[0].id) == PoolEntry(
         SCENARIOS[0], added[0]
     )
@@ -209,12 +225,74 @@ def test_a_descriptor_must_describe_its_own_scenario(repo: DynamoRepository) -> 
         repo.add_pool_item(ItemUse.ASSESSMENT, SCENARIOS[0], descriptor)
 
 
-def test_the_same_scenario_is_never_added_twice(repo: DynamoRepository) -> None:
+def test_the_same_item_added_again_is_recorded_once(repo: DynamoRepository) -> None:
+    """A retry after a lost response finds its own template claim and adds nothing."""
     descriptor = pool_item(SCENARIOS[0], "tpl-a", ItemUse.PRACTICE)
     repo.add_pool_item(ItemUse.PRACTICE, SCENARIOS[0], descriptor)
+    assert repo.add_pool_item(ItemUse.PRACTICE, SCENARIOS[0], descriptor) is PoolAddOutcome.ADDED
+    assert repo.get_pool(ItemUse.PRACTICE).items == (descriptor,)
+
+
+def test_a_second_item_of_a_published_template_is_never_indexed(repo: DynamoRepository) -> None:
+    """Template uniqueness is enforced when publishing, whatever the planner saw."""
+    first = pool_item(SCENARIOS[0], "tpl-a", ItemUse.PRACTICE)
+    second = pool_item(SCENARIOS[1], "tpl-a", ItemUse.PRACTICE)
+    repo.add_pool_item(ItemUse.PRACTICE, SCENARIOS[0], first)
+    assert repo.add_pool_item(ItemUse.PRACTICE, SCENARIOS[1], second) is PoolAddOutcome.DUPLICATE
+    assert repo.get_pool(ItemUse.PRACTICE).items == (first,)
+
+
+def test_a_scenario_id_already_stored_is_a_defect(repo: DynamoRepository) -> None:
+    repo.add_pool_item(ItemUse.PRACTICE, SCENARIOS[0], pool_item(SCENARIOS[0], "tpl-a", PRACTICE))
     with pytest.raises(Exception, match="TransactionCanceled"):
-        repo.add_pool_item(ItemUse.PRACTICE, SCENARIOS[0], descriptor)
-    assert repo.get_pool(ItemUse.PRACTICE) == [descriptor]
+        repo.add_pool_item(
+            ItemUse.PRACTICE, SCENARIOS[0], pool_item(SCENARIOS[0], "tpl-b", PRACTICE)
+        )
+
+
+def _reservation(template: str, token: str, expires_at: datetime) -> Reservation:
+    return Reservation(
+        template_id=template,
+        verdict=Verdict.PHISHING,
+        channel=ScenarioType.EMAIL,
+        tier=1,
+        token=token,
+        expires_at=expires_at,
+    )
+
+
+def test_reservations_are_made_against_the_revision_read(repo: DynamoRepository) -> None:
+    later = NOW + timedelta(minutes=2)
+    assert repo.reserve_fill(PRACTICE, _reservation("tpl-a", "t1", later), 0, NOW)
+    # Planned from the pool before that reservation: refused, so it is planned again.
+    assert not repo.reserve_fill(PRACTICE, _reservation("tpl-b", "t2", later), 0, NOW)
+    pool = repo.get_pool(PRACTICE)
+    assert [r.token for r in pool.reserved] == ["t1"]
+    # Planned from the newer pool, but the same template: still refused.
+    assert not repo.reserve_fill(PRACTICE, _reservation("tpl-a", "t2", later), 1, NOW)
+    assert repo.reserve_fill(PRACTICE, _reservation("tpl-b", "t2", later), 1, NOW)
+    assert {r.token for r in repo.get_pool(PRACTICE).reserved} == {"t1", "t2"}
+
+
+def test_a_lapsed_reservation_frees_its_template(repo: DynamoRepository) -> None:
+    assert repo.reserve_fill(PRACTICE, _reservation("tpl-a", "t1", NOW), 0, NOW)
+    after = NOW + timedelta(seconds=1)
+    assert repo.reserve_fill(PRACTICE, _reservation("tpl-a", "t2", after + FILL), 1, after)
+    assert [r.token for r in repo.get_pool(PRACTICE).reserved] == ["t2"]
+
+
+def test_release_and_publish_drop_only_their_own_reservation(repo: DynamoRepository) -> None:
+    later = NOW + timedelta(minutes=2)
+    repo.reserve_fill(PRACTICE, _reservation("tpl-a", "t1", later), 0, NOW)
+    repo.reserve_fill(PRACTICE, _reservation("tpl-b", "t2", later), 1, NOW)
+    repo.release_fill(PRACTICE, "t1", NOW)
+    repo.release_fill(PRACTICE, "gone", NOW)  # nothing held: nothing written
+    assert [r.token for r in repo.get_pool(PRACTICE).reserved] == ["t2"]
+    descriptor = pool_item(SCENARIOS[0], "tpl-b", PRACTICE)
+    repo.add_pool_item(PRACTICE, SCENARIOS[0], descriptor, "t2")
+    pool = repo.get_pool(PRACTICE)
+    assert pool.reserved == ()
+    assert pool.items == (descriptor,)
 
 
 def test_pool_pages_roll_over_at_the_page_size(
@@ -244,7 +322,7 @@ def test_pool_pages_roll_over_at_the_page_size(
     )
     descriptor = pool_item(SCENARIOS[0], "tpl-a", ItemUse.PRACTICE)
     repo.add_pool_item(ItemUse.PRACTICE, SCENARIOS[0], descriptor)
-    pool = repo.get_pool(ItemUse.PRACTICE)
+    pool = repo.get_pool(ItemUse.PRACTICE).items
     assert len(pool) == POOL_PAGE + 1
     assert pool[-1] == descriptor
     page1 = dynamodb.get_item(
@@ -276,31 +354,95 @@ def test_a_full_page_of_the_largest_descriptors_fits_in_a_dynamodb_item() -> Non
     assert size < 400_000
 
 
-def test_pool_adds_retry_a_concurrent_add_then_give_up_busy(dynamodb: DynamoDBClient) -> None:
+def test_pool_adds_retry_a_concurrent_write_then_park_the_item(dynamodb: DynamoDBClient) -> None:
+    """A paid item is never lost: when the index stays contended it is stored and listed
+    for adoption, and the next adoption indexes it."""
     repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
     descriptor = pool_item(SCENARIOS[0], "tpl-a", ItemUse.PRACTICE)
     empty_meta: dict[str, Any] = {}
     with Stubber(dynamodb) as stub:
         stub.add_response("get_item", empty_meta)
         stub.add_client_error(
-            "transact_write_items", **_canceled("None", "ConditionalCheckFailed", "None")
+            "transact_write_items", **_canceled("None", "None", "ConditionalCheckFailed", "None")
         )
         stub.add_response("get_item", empty_meta)
         stub.add_response("transact_write_items", {})
-        repo.add_pool_item(ItemUse.PRACTICE, SCENARIOS[0], descriptor)
+        assert repo.add_pool_item(PRACTICE, SCENARIOS[0], descriptor) is PoolAddOutcome.ADDED
         stub.assert_no_pending_responses()
     with Stubber(dynamodb) as stub:
         for _ in range(POOL_WRITE_RETRIES):
             stub.add_response("get_item", empty_meta)
             stub.add_client_error(
-                "transact_write_items", **_canceled("None", "TransactionConflict", "None")
+                "transact_write_items", **_canceled("None", "None", "TransactionConflict", "None")
             )
-        with pytest.raises(ServiceBusyError):
-            repo.add_pool_item(ItemUse.PRACTICE, SCENARIOS[0], descriptor)
+        stub.add_response("put_item", {})
+        stub.add_response("update_item", {})
+        assert repo.add_pool_item(PRACTICE, SCENARIOS[0], descriptor) is PoolAddOutcome.PARKED
+        stub.assert_no_pending_responses()
     with Stubber(dynamodb) as stub:
         stub.add_response("get_item", empty_meta)
         stub.add_client_error(
-            "transact_write_items", **_canceled("None", "ValidationError", "None")
+            "transact_write_items", **_canceled("None", "None", "ValidationError", "None")
         )
         with pytest.raises(Exception, match="TransactionCanceled"):
-            repo.add_pool_item(ItemUse.PRACTICE, SCENARIOS[0], descriptor)
+            repo.add_pool_item(PRACTICE, SCENARIOS[0], descriptor)
+
+
+def test_parked_items_are_adopted_once(repo: DynamoRepository, dynamodb: DynamoDBClient) -> None:
+    descriptor = pool_item(SCENARIOS[0], "tpl-a", PRACTICE)
+    duplicate = pool_item(SCENARIOS[2], "tpl-b", PRACTICE)
+    repo.add_pool_item(PRACTICE, SCENARIOS[1], pool_item(SCENARIOS[1], "tpl-b", PRACTICE))
+    for scenario, item in ((SCENARIOS[0], descriptor), (SCENARIOS[2], duplicate)):
+        stored = _key(pool_pk(PRACTICE), pool_item_sort_key(item.id)) | _serialize(
+            {"scenario": _json(scenario), "item": item.model_dump(mode="json")}
+        )
+        repo._park(PRACTICE, stored, item.id)
+    assert repo.get_pool(PRACTICE).count == 1
+    assert repo.adopt_parked(PRACTICE) == 1  # the duplicate is dropped, never indexed
+    assert [i.id for i in repo.get_pool(PRACTICE).items] == [SCENARIOS[1].id, SCENARIOS[0].id]
+    assert repo.adopt_parked(PRACTICE) == 0
+    parked = dynamodb.get_item(
+        TableName=TABLE, Key=_key(pool_pk(PRACTICE), POOL_PARKED_SK), ConsistentRead=True
+    )["Item"]
+    assert "ids" not in parked
+
+
+def test_every_progression_and_pool_read_is_strongly_consistent(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """Exactly-once payment depends on it: a start reads the learner and then the served
+    sets, and a served set read that missed a concurrent start would serve, and pay for,
+    the same items again. Every read path is exercised and every GetItem must be
+    consistent."""
+    state, record = _saved_round(repo)
+    repo.save_learner(
+        USER,
+        LearnerWrite(
+            state=state,
+            expected_version=1,
+            closed=record,
+            closed_expires_at=NOW + timedelta(days=30),
+        ),
+    )
+    descriptor = pool_item(SCENARIOS[0], "tpl-a", PRACTICE)
+    repo.add_pool_item(PRACTICE, SCENARIOS[0], descriptor)
+    reads: list[dict[str, Any]] = []
+    dynamodb.meta.events.register(
+        "provide-client-params.dynamodb.GetItem", lambda params, **_: reads.append(params)
+    )
+    calls: list[Callable[[], object]] = [
+        lambda: repo.get_learner(USER),
+        lambda: repo.get_served(USER, 8),
+        lambda: repo.get_closed_round(USER, "round-1"),
+        lambda: repo.get_pool(PRACTICE),
+        lambda: repo.get_pool_entry(PRACTICE, SCENARIOS[0].id),
+        lambda: repo.reserve_fill(PRACTICE, _reservation("tpl-z", "t", NOW + FILL), 1, NOW),
+        lambda: repo.release_fill(PRACTICE, "t", NOW),
+        lambda: repo.add_pool_item(PRACTICE, SCENARIOS[0], descriptor),
+        lambda: repo.adopt_parked(PRACTICE),
+    ]
+    for call in calls:
+        before = len(reads)
+        call()
+        assert len(reads) > before, call
+    assert all(r.get("ConsistentRead") is True for r in reads), reads

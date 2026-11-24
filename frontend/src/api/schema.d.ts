@@ -47,7 +47,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Generate a scenario targeted at the learner's weakest indicators. */
+        /**
+         * Generate a scenario targeted at the learner's weakest indicators.
+         * @deprecated
+         * @description Deprecated: practice moves to rounds (startRound), served from the shared practice pool, which costs no model call per item. Kept until the site has moved, then removed one release later.
+         */
         post: operations["generateScenario"];
         delete?: never;
         options?: never;
@@ -96,7 +100,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The learner's totals, accuracy by channel and weakest indicators. */
+        /**
+         * The learner's totals, accuracy by channel and weakest indicators.
+         * @deprecated
+         * @description Deprecated: replaced by getProgression (GET /v1/me/progression), the XP, level, daily streak and accuracy of rounds. Its `currentStreak` is a run of correct answers on the older per learner flow. Kept until the site has moved, then removed one release later.
+         */
         get: operations["getProgress"];
         put?: never;
         post?: never;
@@ -134,7 +142,7 @@ export interface paths {
         put?: never;
         /**
          * Start a practice round of up to 8 items from the shared scenario pool. Never calls a model and counts against no quota.
-         * @description Items are ones the learner has never been served, by scenario or by template, 3 to 5 of them legitimate. Starting a round closes the learner's open round first, which is recorded (abandoned unless every item was answered before it expired) and returned as `closedRound`. Safe to retry: the client chooses `roundId`, and a request that repeats an id the learner already used returns that round with 200 instead of starting another. When the pool cannot give the learner a round that counts, the answer is 409 `pool_exhausted` with the number of new scenarios needed (addPracticePoolItem); a smaller round is served, never a padded one.
+         * @description Items are ones the learner has never been served, by scenario or by template, 3 to 5 of them legitimate. Starting a round closes the learner's open round first, which is recorded (abandoned unless every item was answered before it expired) and returned as `closedRound`. Safe to retry: the client chooses `roundId`, and a request that repeats an id the learner already used returns that round with 200 instead of starting another. When the pool cannot give the learner a round that counts, the answer is 409 `pool_exhausted` with the number of new scenarios needed before a round can start (addPracticePoolItem), or 409 `out_of_practice` when the learner has met every scenario that can be made for now; a smaller round is served, never a padded one.
          */
         post: operations["startRound"];
         delete?: never;
@@ -210,10 +218,30 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Generate one scenario into the shared practice pool, chosen for what this learner's next full round lacks. One model call, counted against the `model` quota.
-         * @description Refused with 409, before anything is counted, when the pool already holds a full round of scenarios this learner has not seen. The response says how many more are needed; it never says what was generated.
+         * Generate one scenario into the shared practice pool, chosen for what this learner's next round lacks. One model call, counted against the `pool` quota.
+         * @description A fallback for a learner who is ahead of the pool: a scheduled filler keeps the pool stocked for everyone. Refused, before anything is counted, when the pool already holds a full round at the learner's level (409 `conflict`), when the learner has met every scenario that can be made (409 `out_of_practice`) or while another request is generating what they need (503, retry after Retry-After). The response says how many more are needed before a round can start; it never says what was generated.
          */
         post: operations["addPracticePoolItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/practice-pool/items/{itemId}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Synthesize (once per item, for every learner) and return a short lived URL for the audio of a voice item the learner was served in a round or review.
+         * @description The clip is shared: the first request for an item renders it and counts one unit of the `audio` quota; every later request, by any learner who was served the item, gets the cached clip and counts nothing. Not found for an item this learner was never served.
+         */
+        post: operations["createPoolItemAudio"];
         delete?: never;
         options?: never;
         head?: never;
@@ -426,7 +454,7 @@ export interface components {
         };
         /** @description Chosen by the client (a lowercase UUID), so a retried start returns the same round. */
         RoundId: string;
-        /** @description An IANA time zone name, such as Europe/Paris. The streak, the first round bonus and the daily review and analysis limits follow the learner's local date in it. A different zone is accepted at most once in 24 hours; until then the stored one stays in effect. */
+        /** @description An IANA time zone name, such as Europe/Paris. The streak, the first round bonus and the daily review and analysis limits follow the learner's local date in it. A different zone is accepted at most once in 24 hours; until then the stored one stays in effect. A well formed name the zone database does not know (Chromium reports Etc/Unknown when it cannot tell) does not block practice: the round starts and the stored zone is kept, which is UTC until a known zone is sent. */
         TimeZone: string;
         StartRoundRequest: {
             roundId: components["schemas"]["RoundId"];
@@ -579,7 +607,7 @@ export interface components {
             correct: number;
         };
         PoolFillResult: {
-            /** @description New scenarios still needed before the pool holds a full round for this learner. */
+            /** @description New scenarios still needed before startRound can serve this learner a round; 0 means start now. Further fills, while accepted, make the round fuller and closer to the learner's level. */
             itemsNeeded: number;
         };
         ReviewItem: {
@@ -602,23 +630,23 @@ export interface components {
             title: string;
             status: number;
             /** @enum {string} */
-            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted";
+            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice";
             detail?: string;
             requestId?: string;
             /** @description Present exactly when `code` is `quota_exceeded`: which daily limit refused the call. Nothing was counted. */
             quota?: {
                 /**
-                 * @description `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free).
+                 * @description `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free); `pool` counts practice pool fills (addPracticePoolItem and the scheduled filler).
                  * @enum {string}
                  */
-                kind: "model" | "audio";
+                kind: "model" | "audio" | "pool";
                 /**
                  * @description `user`: this account used its own limit. `global`: all accounts together used the shared limit, whatever this account used.
                  * @enum {string}
                  */
                 scope: "user" | "global";
             };
-            /** @description Present exactly when `code` is `pool_exhausted`: how many new scenarios (addPracticePoolItem) the pool needs before it holds a full round for this learner. */
+            /** @description Present exactly when `code` is `pool_exhausted`: how many new scenarios (addPracticePoolItem) are needed before a round can start for this learner. */
             pool?: {
                 itemsNeeded: number;
             };
@@ -938,7 +966,7 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthorized"];
-            /** @description `pool_exhausted`: the pool holds too few scenarios this learner has not seen. The `pool` member says how many new scenarios a full round needs. */
+            /** @description `pool_exhausted`: the pool holds too few scenarios this learner has not seen yet. The `pool` member says how many new scenarios are needed before a round can start. `out_of_practice`: the learner has met every scenario that can be made for one of the classes a round needs, so no fill can help until new stories or companies are added; show it as its own state, not an error. Nothing was changed. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1073,7 +1101,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description `conflict`: the pool already holds a full round for this learner, or no story the learner has not seen is left to generate. Nothing was counted. */
+            /** @description `conflict`: the pool already holds a full round for this learner at their level. `out_of_practice`: no scenario the learner has not met is left to generate. Nothing was counted. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1083,6 +1111,49 @@ export interface operations {
                 };
             };
             422: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["Problem"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createPoolItemAudio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audio location. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        url: string;
+                        /** @description Upper bound on how long the URL works. It can stop working sooner (when the credentials that signed it expire), so a client that gets 403 from it requests a new one. */
+                        expiresInSeconds: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            /** @description The item is not a voice scenario. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             429: components["responses"]["TooManyRequests"];
             502: components["responses"]["Problem"];
             503: components["responses"]["ServiceUnavailable"];

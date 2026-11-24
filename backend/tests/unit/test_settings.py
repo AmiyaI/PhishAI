@@ -16,6 +16,9 @@ VALID = {
     "GLOBAL_DAILY_QUOTA": "50",
     "USER_DAILY_AUDIO_QUOTA": "5",
     "GLOBAL_DAILY_AUDIO_QUOTA": "10",
+    "USER_DAILY_POOL_QUOTA": "4",
+    "GLOBAL_DAILY_POOL_QUOTA": "12",
+    "POOL_STOCK_PER_CELL": "4",
     "LOG_LEVEL": "INFO",
 }
 
@@ -33,6 +36,8 @@ def test_settings_load_from_environment() -> None:
     policy = settings.quota_policy()
     assert policy.for_kind(QuotaKind.MODEL) == QuotaLimits(per_user=20, global_=50)
     assert policy.for_kind(QuotaKind.AUDIO) == QuotaLimits(per_user=5, global_=10)
+    assert policy.for_kind(QuotaKind.POOL) == QuotaLimits(per_user=4, global_=12)
+    assert settings.pool_stock_per_cell == 4
 
 
 def test_missing_variables_are_all_named() -> None:
@@ -54,6 +59,10 @@ def test_blank_values_count_as_missing() -> None:
         ("GLOBAL_DAILY_QUOTA", "-1"),
         ("USER_DAILY_AUDIO_QUOTA", "0"),
         ("GLOBAL_DAILY_AUDIO_QUOTA", "2.5"),
+        ("USER_DAILY_POOL_QUOTA", "0"),
+        ("GLOBAL_DAILY_POOL_QUOTA", "many"),
+        ("POOL_STOCK_PER_CELL", "0"),
+        ("POOL_STOCK_PER_CELL", "101"),
         ("GUARDRAIL_VERSION", "latest"),
         ("POLLY_ENGINE", "robot"),
         ("LOG_LEVEL", "VERBOSE"),

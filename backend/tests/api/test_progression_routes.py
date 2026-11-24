@@ -9,10 +9,18 @@ from phishai.adapters.dynamodb import GLOBAL_PK, DynamoRepository
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.progression.items import ItemUse
-from phishai.domain.progression.pool import NoFreshTemplateError, pool_item
+from phishai.domain.progression.pool import FillInProgressError, OutOfPracticeError, pool_item
 from phishai.ports import ProfileVersionConflictError
-from tests.api.harness import NOW, OTHER_USER, USER, USER_MODEL_QUOTA, Api, build_api
-from tests.api.test_routes import EMAIL_OUTPUT, _counter
+from tests.api.harness import (
+    NOW,
+    OTHER_USER,
+    USER,
+    USER_AUDIO_QUOTA,
+    USER_POOL_QUOTA,
+    Api,
+    build_api,
+)
+from tests.api.test_routes import EMAIL_OUTPUT, _counter, _expect_polly
 from tests.bedrock_stubs import text_response
 from tests.conftest import TABLE
 
@@ -84,7 +92,7 @@ def test_an_empty_pool_refuses_honestly_with_the_items_needed(api: Api) -> None:
     response = _start(api)
     assert response.status == 409
     assert response.body["code"] == "pool_exhausted"
-    assert response.body["pool"] == {"itemsNeeded": 10}
+    assert response.body["pool"] == {"itemsNeeded": 6}  # 3 of each class to start
     assert api.call("getCurrentRound").status == 404
 
 
@@ -94,32 +102,47 @@ def test_a_fill_generates_one_item_for_one_quota_unit(
     api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
     response = api.call("addPracticePoolItem")
     assert response.status == 201
-    assert response.body == {"itemsNeeded": 9}  # never what was generated
+    assert response.body == {"itemsNeeded": 5}  # never what was generated
     assert len(api.bedrock_calls) == 1
-    assert _counter(api, f"USER#{USER}", "model") == 1
-    assert _counter(api, GLOBAL_PK, "model") == 1
+    # The pool quota, never the analyzer's model quota.
+    assert _counter(api, f"USER#{USER}", "pool") == 1
+    assert _counter(api, GLOBAL_PK, "pool") == 1
+    assert _counter(api, GLOBAL_PK, "model") == 0
+    # The prompt asks for relative dates: a pool item is served for months.
+    prompt = api.bedrock_calls[0]["messages"][0]["content"][0]["text"]
+    assert "write no calendar date" in prompt
+    assert "Today is" not in prompt
 
 
 def test_a_fill_with_no_fresh_template_left_is_refused_before_counting(
     api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def exhausted(*_: object, **__: object) -> None:
-        raise NoFreshTemplateError
+        raise OutOfPracticeError
 
     monkeypatch.setattr("phishai.progression_service.plan_fill", exhausted)
     response = api.call("addPracticePoolItem")
     assert response.status == 409
-    assert response.body["code"] == "conflict"
-    assert _counter(api, f"USER#{USER}", "model") == 0
+    assert response.body["code"] == "out_of_practice"
+    assert _counter(api, f"USER#{USER}", "pool") == 0
     assert api.bedrock_calls == []
 
 
-def test_a_fill_is_refused_without_counting_when_the_pool_is_ready(seeded: Api) -> None:
-    # 9 phishing and 6 legitimate fresh templates: a full round in every split.
-    response = seeded.call("addPracticePoolItem")
+def test_a_fill_is_refused_without_counting_when_the_pool_is_ready(api: Api) -> None:
+    # 5 phishing and 5 legitimate fresh templates at a new learner's tier: a full round
+    # in every split.
+    repo = DynamoRepository(api.dynamodb, TABLE, sleep=lambda _: None)
+    for verdict in ("phishing", "legitimate"):
+        for scenario in [s for s in SCENARIOS.values() if s.answer.value == verdict][:5]:
+            easy = scenario.model_copy(update={"difficulty": 1})
+            repo.add_pool_item(
+                ItemUse.PRACTICE, easy, pool_item(easy, f"tpl-{easy.id}", ItemUse.PRACTICE)
+            )
+    response = api.call("addPracticePoolItem")
     assert response.status == 409
+    assert response.body["code"] == "conflict"
     assert "Nothing was counted" in response.body["detail"]
-    assert _counter(seeded, f"USER#{USER}", "model") == 0
+    assert _counter(api, f"USER#{USER}", "pool") == 0
 
 
 def test_fill_failures_map_like_generation(api: Api) -> None:
@@ -129,14 +152,14 @@ def test_fill_failures_map_like_generation(api: Api) -> None:
         "converse", service_error_code="ThrottlingException", http_status_code=429
     )
     assert api.call("addPracticePoolItem").status == 502
-    for _ in range(USER_MODEL_QUOTA - 2):
+    for _ in range(USER_POOL_QUOTA - 2):
         api.bedrock.add_client_error(
             "converse", service_error_code="ThrottlingException", http_status_code=429
         )
         api.call("addPracticePoolItem")
     refused = api.call("addPracticePoolItem")
     assert refused.status == 429
-    assert refused.body["quota"] == {"kind": "model", "scope": "user"}
+    assert refused.body["quota"] == {"kind": "pool", "scope": "user"}
 
 
 def test_a_round_serves_fresh_items_without_answers_and_a_retry_returns_it(seeded: Api) -> None:
@@ -258,7 +281,7 @@ def test_the_pool_runs_out_honestly_after_every_template_was_served(seeded: Api)
     _start(seeded, ROUND_2)
     third = _start(seeded, "0d5e1a2b-0000-4000-8000-000000000003")
     assert third.status == 409
-    assert third.body["pool"]["itemsNeeded"] == 10
+    assert third.body["pool"]["itemsNeeded"] == 6
 
 
 def test_learners_never_see_each_others_rounds_or_progress(seeded: Api) -> None:
@@ -272,8 +295,18 @@ def test_learners_never_see_each_others_rounds_or_progress(seeded: Api) -> None:
     assert _start(seeded, ROUND, user=OTHER_USER).status == 201
 
 
+def test_an_unknown_zone_never_blocks_practice(seeded: Api) -> None:
+    """Chromium reports Etc/Unknown when it cannot tell: the round starts and the stored
+    zone (UTC until a known one arrives) is kept."""
+    started = _start(seeded, zone="Etc/Unknown")
+    assert started.status == 201
+    assert started.body["round"]["timeZone"] == "UTC"
+    seeded.call("completeRound", roundId=ROUND)
+    assert _start(seeded, ROUND_2, zone="Mars/Phobos").body["round"]["timeZone"] == "UTC"
+
+
 def test_time_zones_are_validated_without_echoing_them(seeded: Api) -> None:
-    for zone in ["Mars/Phobos", "../../etc/passwd", "", "x" * 65, "Europe//Paris"]:
+    for zone in ["../../etc/passwd", "", "x" * 65, "Europe//Paris", "Europe/Par is"]:
         response = _start(seeded, zone=zone)
         assert response.status == 400, zone
         if zone:
@@ -385,3 +418,120 @@ def test_an_analysis_still_answers_when_its_award_cannot_be_recorded(
     response = api.call("analyzeMessage", json_body={"kind": "sms", "content": "Lunch?"})
     assert response.status == 200
     assert "progression" not in response.body
+
+
+# createPoolItemAudio
+
+
+def _voice_pool(api: Api) -> None:
+    """Voice items only (3 copies of each demo call), so every served item is a call."""
+    repo = DynamoRepository(api.dynamodb, TABLE, sleep=lambda _: None)
+    voice = [s for s in SCENARIOS.values() if s.type.value == "voice"]
+    for n in range(3):
+        for scenario in voice:
+            copy = scenario.model_copy(update={"id": f"{scenario.id}-c{n}"})
+            repo.add_pool_item(
+                ItemUse.PRACTICE, copy, pool_item(copy, f"tpl-{copy.id}", ItemUse.PRACTICE)
+            )
+
+
+def test_pool_voice_audio_is_rendered_once_for_every_learner(api: Api) -> None:
+    """One synthesis serves everyone who was served the item, and the audio quota is
+    charged once, to the learner whose request rendered it."""
+    _voice_pool(api)
+    mine = _item_ids(_start(api))
+    theirs = _item_ids(_start(api, user=OTHER_USER))
+    shared = next(i for i in mine if i in theirs)
+    _expect_polly(api)
+    first = api.call("createPoolItemAudio", itemId=shared)
+    second = api.call("createPoolItemAudio", user=OTHER_USER, itemId=shared)
+    assert first.status == second.status == 200
+    assert f"audio/pool/practice/{shared}.mp3" in first.body["url"]
+    assert f"audio/pool/practice/{shared}.mp3" in second.body["url"]
+    api.polly.assert_no_pending_responses()
+    assert _counter(api, f"USER#{USER}", "audio") == 1
+    assert _counter(api, f"USER#{OTHER_USER}", "audio") == 0
+    assert _counter(api, GLOBAL_PK, "audio") == 1
+
+
+def test_pool_audio_reaches_only_items_the_learner_was_served(api: Api) -> None:
+    _voice_pool(api)
+    mine = _item_ids(_start(api))
+    every = {
+        f"{s.id}-c{n}" for s in SCENARIOS.values() for n in range(3) if s.type.value == "voice"
+    }
+    unserved = sorted(every - set(mine))[0]
+    assert api.call("createPoolItemAudio", itemId=unserved).status == 404
+    assert api.call("createPoolItemAudio", user=OTHER_USER, itemId=mine[0]).status == 404
+    assert api.call("createPoolItemAudio", itemId="NOT_AN_ID").status == 400
+    assert api.call("createPoolItemAudio", user=None, itemId=mine[0]).status == 401
+
+
+def test_pool_audio_of_a_message_that_is_not_a_call_is_a_conflict(seeded: Api) -> None:
+    ids = _item_ids(_start(seeded))
+    written = next(i for i in ids if SCENARIOS[i].type.value != "voice")
+    response = seeded.call("createPoolItemAudio", itemId=written)
+    assert response.status == 409
+    assert seeded.call("createPoolItemAudio", itemId="demo-none-00").status == 404
+
+
+def test_pool_audio_is_refused_with_the_audio_quota_used_up(api: Api) -> None:
+    _voice_pool(api)
+    mine = _item_ids(_start(api))
+    for item_id in mine[:USER_AUDIO_QUOTA]:
+        _expect_polly(api)
+        assert api.call("createPoolItemAudio", itemId=item_id).status == 200
+    refused = api.call("createPoolItemAudio", itemId=mine[USER_AUDIO_QUOTA])
+    assert refused.status == 429
+    assert refused.body["quota"] == {"kind": "audio", "scope": "user"}
+
+
+def test_pool_audio_failures_map_like_scenario_audio(api: Api) -> None:
+    _voice_pool(api)
+    mine = _item_ids(_start(api))
+    api.polly.add_client_error("synthesize_speech", service_error_code="ServiceFailureException")
+    assert api.call("createPoolItemAudio", itemId=mine[0]).status == 502
+
+
+def test_out_of_practice_is_told_apart_from_a_short_pool(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("phishai.progression_service.practice_left", lambda *_: False)
+    response = _start(api)
+    assert response.status == 409
+    assert response.body["code"] == "out_of_practice"
+    assert "pool" not in response.body
+
+
+def test_a_fill_while_another_generates_what_is_needed_is_retried_later(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def in_progress(*_: object, **__: object) -> None:
+        raise FillInProgressError
+
+    monkeypatch.setattr("phishai.progression_service.fill_target", in_progress)
+    response = api.call("addPracticePoolItem")
+    assert response.status == 503
+    assert response.headers["Retry-After"] == "15"
+    assert _counter(api, f"USER#{USER}", "pool") == 0
+
+
+def test_pool_audio_being_rendered_by_another_request_is_retried_later(api: Api) -> None:
+    """The claim is per item, whoever asks: a second learner's request waits for the one
+    already rendering it and is charged nothing."""
+    _voice_pool(api)
+    mine = _item_ids(_start(api))
+    later = int((NOW + timedelta(seconds=60)).timestamp())
+    api.dynamodb.put_item(
+        TableName=TABLE,
+        Item={
+            "pk": {"S": "POOL#practice"},
+            "sk": {"S": f"AUDIOCLAIM#{mine[0]}"},
+            "claimedBy": {"S": "another-request"},
+            "expiresAt": {"N": str(later)},
+        },
+    )
+    response = api.call("createPoolItemAudio", itemId=mine[0])
+    assert response.status == 503
+    assert response.headers["Retry-After"] == "5"
+    assert _counter(api, f"USER#{USER}", "audio") == 0

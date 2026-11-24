@@ -1,21 +1,48 @@
 """ProgressionService under concurrency and retries: double submits, two devices, a round
 completed twice, writes that keep conflicting."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from random import Random
 
 import pytest
 
+from phishai import progression_service
 from phishai.domain.demo import load_demo_pool
-from phishai.domain.errors import ServiceBusyError
-from phishai.domain.models import Scenario, Verdict
+from phishai.domain.errors import (
+    ContentBlockedError,
+    ModelOutputError,
+    QuotaExceededError,
+    ScenarioNotFoundError,
+    ServiceBusyError,
+)
+from phishai.domain.generation import GenerationPlan
+from phishai.domain.models import Scenario, ScenarioType, Verdict
 from phishai.domain.progression.items import ItemUse
-from phishai.domain.progression.pool import pool_item
+from phishai.domain.progression.pool import (
+    TIER_DIFFICULTIES,
+    FillInProgressError,
+    OutOfPracticeError,
+    PoolAlreadySufficientError,
+    PoolExhaustedError,
+    pool_item,
+)
+from phishai.domain.progression.skill import preferred_tiers
 from phishai.domain.progression.views import RoundState
-from phishai.progression_service import MAX_WRITE_RETRIES, PoolItemMissingError, ProgressionService
+from phishai.domain.quota import QuotaKind, QuotaScope
+from phishai.progression_service import (
+    MAX_RESERVE_RETRIES,
+    MAX_WRITE_RETRIES,
+    POOL_FILLER,
+    PoolItemMissingError,
+    ProgressionService,
+    StockOutcome,
+    StockResult,
+)
 from tests.unit.progression_fakes import FakeProgressionStore
 
 USER = "user-1"
+OTHER = "user-2"
 NOW = datetime(2026, 11, 23, 12, tzinfo=UTC)
 SCENARIOS = {s.id: s for s in load_demo_pool()}
 
@@ -38,7 +65,7 @@ class Unused:
 
 def _service(store: FakeProgressionStore, clock: Clock) -> ProgressionService:
     for scenario in SCENARIOS.values():
-        store.add_pool_item(
+        store.add(
             ItemUse.PRACTICE, scenario, pool_item(scenario, f"tpl-{scenario.id}", ItemUse.PRACTICE)
         )
     return ProgressionService(
@@ -49,6 +76,7 @@ def _service(store: FakeProgressionStore, clock: Clock) -> ProgressionService:
         rng=Random(7),
         new_id=lambda: "unused",
         sleep=lambda _: None,
+        stock_per_cell=4,
     )
 
 
@@ -167,3 +195,370 @@ def test_late_completion_of_a_finished_round_counts_across_the_day_boundary(
     state = store.get_learner(USER)
     assert state.streak.day is not None
     assert state.streak.day.day.isoformat() == "2026-11-23"
+
+
+# Starting a round that replaces one: close it first, under its own zone and state.
+
+
+def _big_pool(store: FakeProgressionStore, copies: int) -> None:
+    """The demo scenarios several times over, each copy its own scenario and template."""
+    for n in range(copies):
+        for scenario in SCENARIOS.values():
+            copy = scenario.model_copy(update={"id": f"{scenario.id}-c{n}"})
+            store.add(ItemUse.PRACTICE, copy, pool_item(copy, f"tpl-{copy.id}", ItemUse.PRACTICE))
+
+
+def _truth(store: FakeProgressionStore, item_id: str) -> Verdict:
+    entry = store.get_pool_entry(ItemUse.PRACTICE, item_id)
+    assert entry is not None
+    return entry.scenario.answer
+
+
+def _finish(
+    service: ProgressionService, store: FakeProgressionStore, clock: Clock, round_id: str
+) -> None:
+    for item_id in _ids(service):
+        clock.now += timedelta(seconds=60)
+        service.answer(USER, round_id, item_id, _truth(store, item_id))
+
+
+def test_a_replacing_start_with_a_new_zone_keeps_the_finished_rounds_own_day(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """Finished just after midnight on November 24 in Tokyo, then replaced by a start that
+    moves the learner to Los Angeles (where it is still November 23): the round is closed
+    under Tokyo, as an explicit completion would, and only then does the zone change."""
+    service = _service(store, clock)
+    _big_pool(store, 3)
+    clock.now = datetime(2026, 11, 21, 15, tzinfo=UTC)  # Tokyo first set two days earlier
+    service.start_round(USER, "round-0001", "Asia/Tokyo")
+    service.complete(USER, "round-0001")
+    clock.now = datetime(2026, 11, 23, 15, 5, tzinfo=UTC)  # 00:05 on the 24th in Tokyo
+    service.start_round(USER, "round-0002", "Asia/Tokyo")
+    _finish(service, store, clock, "round-0002")
+    clock.now += timedelta(minutes=5)
+    started = service.start_round(USER, "round-0003", "America/Los_Angeles")
+    assert started.view.closed_round is not None
+    assert started.view.closed_round.status.value == "counts"
+    state = store.get_learner(USER)
+    assert state.time_zone == "America/Los_Angeles"
+    assert state.streak.day is not None
+    assert state.streak.day.day.isoformat() == "2026-11-24"
+
+
+def test_a_replacing_start_composes_from_the_skill_the_closed_round_earned(
+    store: FakeProgressionStore, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "Start next round" and "complete, then start" choose difficulty from the same
+    state: the skill estimate after the previous round closed."""
+    service = _service(store, clock)
+    _big_pool(store, 3)
+    service.start_round(USER, "round-0001", "UTC")
+    _finish(service, store, clock, "round-0001")
+    used: list[object] = []
+    real = preferred_tiers
+
+    def spy(estimate: object, *args: object) -> object:
+        used.append(estimate)
+        return real(estimate, *args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(progression_service, "preferred_tiers", spy)
+    before = store.get_learner(USER).skill
+    service.start_round(USER, "round-0002", "UTC")
+    after = store.get_learner(USER).skill
+    assert after != before  # closing the round updated the estimate
+    assert used == [after]
+
+
+def test_a_start_that_cannot_be_served_closes_and_changes_nothing(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    service = _service(store, clock)
+    service.start_round(USER, "round-0001", "UTC")
+    served = set(_ids(service))
+    store.pool[ItemUse.PRACTICE] = [
+        e for e in store.pool[ItemUse.PRACTICE] if e.item.id in served
+    ]  # nothing fresh is left
+    with pytest.raises(PoolExhaustedError):
+        service.start_round(USER, "round-0002", "Europe/Paris")
+    state = store.get_learner(USER)
+    assert state.open_round is not None
+    assert state.open_round.round.id == "round-0001"
+    assert state.time_zone == "UTC"
+
+
+def test_a_learner_with_nothing_left_to_make_is_told_so(
+    store: FakeProgressionStore, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _service(store, clock)
+    store.pool[ItemUse.PRACTICE].clear()
+    monkeypatch.setattr(progression_service, "practice_left", lambda *_: False)
+    with pytest.raises(OutOfPracticeError):
+        service.start_round(USER, "round-0001", "UTC")
+
+
+def test_an_unknown_zone_keeps_the_stored_one(store: FakeProgressionStore, clock: Clock) -> None:
+    service = _service(store, clock)
+    _big_pool(store, 2)
+    service.start_round(USER, "round-0001", None)
+    assert store.get_learner(USER).time_zone == "UTC"
+
+
+# Pool fills: reserved before the paid call, published once per template.
+
+
+class Quota:
+    def __init__(self, limit: int = 100) -> None:
+        self.charged: list[tuple[str, QuotaKind]] = []
+        self.limit = limit
+
+    def consume(self, user_id: str, kind: QuotaKind) -> None:
+        if len(self.charged) >= self.limit:
+            raise QuotaExceededError(kind, QuotaScope.GLOBAL, 60)
+        self.charged.append((user_id, kind))
+
+    def consume_system(self, principal: str, kind: QuotaKind) -> None:
+        self.consume(principal, kind)
+
+
+class Generator:
+    """A scenario of the planned channel, answer and difficulty; runs `during` (once each)
+    while the model would be working, to simulate a request that overlaps it."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.during: list[Callable[[], object]] = []
+
+    def generate(self, plan: GenerationPlan, scenario_id: str) -> Scenario:
+        self.calls += 1
+        if self.during:
+            self.during.pop(0)()
+        base = next(
+            s
+            for s in SCENARIOS.values()
+            if s.type is plan.scenario_type and s.answer is plan.verdict
+        )
+        return base.model_copy(update={"id": scenario_id, "difficulty": plan.difficulty})
+
+
+def _filling(
+    store: FakeProgressionStore, clock: Clock, quota: Quota, generator: Generator, per_cell: int = 1
+) -> ProgressionService:
+    ids = iter(f"9a0c0de0-0000-4000-8000-{n:012d}" for n in range(1, 10_000))
+    return ProgressionService(
+        store=store,
+        generator=generator,
+        quota=quota,  # type: ignore[arg-type]
+        clock=clock,
+        rng=Random(11),
+        new_id=lambda: next(ids),
+        sleep=lambda _: None,
+        stock_per_cell=per_cell,
+    )
+
+
+def _one_short(store: FakeProgressionStore) -> None:
+    """A pool one legitimate item short of a full round for a new learner."""
+    phishing = [s for s in SCENARIOS.values() if s.answer is Verdict.PHISHING][:5]
+    legitimate = [s for s in SCENARIOS.values() if s.answer is Verdict.LEGITIMATE][:4]
+    for scenario in [*phishing, *legitimate]:
+        copy = scenario.model_copy(update={"difficulty": 1})
+        store.add(ItemUse.PRACTICE, copy, pool_item(copy, f"tpl-{copy.id}", ItemUse.PRACTICE))
+
+
+def test_overlapping_fills_charge_once_and_add_one_item(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """The second fill arrives while the first is paying the model: it sees the first's
+    reservation, and waits (503) instead of paying for the same need."""
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    _one_short(store)
+    second: list[BaseException] = []
+
+    def overlap() -> None:
+        try:
+            service.add_pool_item(OTHER)
+        except FillInProgressError as error:
+            second.append(error)
+
+    generator.during.append(overlap)
+    assert service.add_pool_item(USER).items_needed == 0
+    assert len(second) == 1
+    assert quota.charged == [(USER, QuotaKind.POOL)]
+    assert generator.calls == 1
+    assert len(store.pool[ItemUse.PRACTICE]) == 10
+    assert store.reserved[ItemUse.PRACTICE] == []
+
+
+def test_a_fill_planned_from_a_stale_pool_plans_again_and_never_duplicates(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """Both fills read the same pool. The first reserves, pays and publishes; the second's
+    reservation is refused (the pool moved on), it plans again from the newer pool and
+    finds nothing left to pay for."""
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    _one_short(store)
+    store.before_reserve.append(lambda: service.add_pool_item(OTHER))
+    with pytest.raises(PoolAlreadySufficientError):
+        service.add_pool_item(USER)
+    assert quota.charged == [(OTHER, QuotaKind.POOL)]
+    templates = [e.item.template_id for e in store.pool[ItemUse.PRACTICE]]
+    assert len(templates) == len(set(templates)) == 10
+
+
+def test_a_refused_or_failed_fill_releases_its_reservation(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    quota, generator = Quota(limit=0), Generator()
+    service = _filling(store, clock, quota, generator)
+    with pytest.raises(QuotaExceededError):
+        service.add_pool_item(USER)
+    assert generator.calls == 0
+    assert store.reserved[ItemUse.PRACTICE] == []
+
+    def fail() -> None:
+        raise RuntimeError
+
+    quota.limit = 10
+    generator.during.append(fail)
+    with pytest.raises(RuntimeError):
+        service.add_pool_item(USER)
+    assert store.reserved[ItemUse.PRACTICE] == []
+    assert quota.charged == [(USER, QuotaKind.POOL)]  # counted before the call, not refunded
+
+
+def test_fills_count_against_the_pool_quota_never_the_model_quota(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    assert service.add_pool_item(USER).items_needed == 5
+    assert quota.charged == [(USER, QuotaKind.POOL)]
+
+
+def test_fills_that_keep_losing_the_reservation_are_busy_and_charge_nothing(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+
+    def bump() -> None:
+        store.revision[ItemUse.PRACTICE] += 1
+
+    store.before_reserve.extend([bump] * MAX_RESERVE_RETRIES)
+    with pytest.raises(ServiceBusyError):
+        service.add_pool_item(USER)
+    assert quota.charged == []
+    assert generator.calls == 0
+
+
+# The scheduled filler
+
+
+def test_the_filler_stocks_every_cell_then_stops_and_charges_its_own_principal(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator, per_cell=1)
+    cells = len(Verdict) * len(ScenarioType) * len(TIER_DIFFICULTIES)
+    for _ in range(cells):
+        assert service.stock_pool().outcome is StockOutcome.FILLED
+    assert service.stock_pool() == StockResult(StockOutcome.STOCKED)
+    assert generator.calls == cells
+    assert quota.charged == [(POOL_FILLER, QuotaKind.POOL)] * cells
+    items = [e.item for e in store.pool[ItemUse.PRACTICE]]
+    assert {(i.answer, i.channel, i.tier) for i in items} == {
+        (v, c, t) for v in Verdict for c in ScenarioType for t in TIER_DIFFICULTIES
+    }
+
+
+def test_the_filler_stops_at_the_pool_quota_without_calling_the_model(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    quota, generator = Quota(limit=1), Generator()
+    service = _filling(store, clock, quota, generator)
+    assert service.stock_pool().outcome is StockOutcome.FILLED
+    assert service.stock_pool().outcome is StockOutcome.QUOTA
+    assert generator.calls == 1
+    assert store.reserved[ItemUse.PRACTICE] == []
+
+
+def test_a_parked_item_is_adopted_by_the_next_filler_run(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    store.busy_publishes = 1
+    assert service.stock_pool().outcome is StockOutcome.FILLED
+    assert store.pool[ItemUse.PRACTICE] == []
+    result = service.stock_pool()
+    assert result.adopted == 1
+    assert len(store.pool[ItemUse.PRACTICE]) == 2
+
+
+def test_the_seed_script_can_charge_its_own_cap(store: FakeProgressionStore, clock: Clock) -> None:
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    charged: list[None] = []
+    assert service.stock_pool(charge=lambda: charged.append(None)).outcome is StockOutcome.FILLED
+    assert charged == [None]
+    assert quota.charged == []
+
+
+def test_the_filler_reports_a_busy_pool(store: FakeProgressionStore, clock: Clock) -> None:
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+
+    def bump() -> None:
+        store.revision[ItemUse.PRACTICE] += 1
+
+    store.before_reserve.extend([bump] * MAX_RESERVE_RETRIES)
+    assert service.stock_pool().outcome is StockOutcome.BUSY
+    assert quota.charged == []
+
+
+# Pool audio reaches only what the learner was served.
+
+
+def test_a_pool_scenario_is_reachable_only_once_served(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    service = _service(store, clock)
+    service.start_round(USER, "round-0001", "UTC")
+    served = _ids(service)[0]
+    assert service.served_pool_scenario(USER, served).id == served
+    unserved = next(i for i in SCENARIOS if i not in _ids(service))
+    with pytest.raises(ScenarioNotFoundError):
+        service.served_pool_scenario(USER, unserved)
+    with pytest.raises(ScenarioNotFoundError):
+        service.served_pool_scenario(OTHER, served)
+
+
+@pytest.mark.parametrize("error", [ModelOutputError(), ContentBlockedError()])
+def test_a_failed_paid_call_ends_the_filler_run_without_a_retry(
+    store: FakeProgressionStore, clock: Clock, error: Exception
+) -> None:
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+
+    def fail() -> None:
+        raise error
+
+    generator.during.append(fail)
+    assert service.stock_pool().outcome is StockOutcome.FAILED
+    assert quota.charged == [(POOL_FILLER, QuotaKind.POOL)]  # counted, never refunded
+    assert store.reserved[ItemUse.PRACTICE] == []
+
+
+def test_a_learner_fill_adopts_parked_items_first(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    store.busy_publishes = 1
+    service.add_pool_item(USER)
+    assert store.pool[ItemUse.PRACTICE] == []
+    assert service.add_pool_item(USER).items_needed == 4
+    assert len(store.pool[ItemUse.PRACTICE]) == 2

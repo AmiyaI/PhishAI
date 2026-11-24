@@ -152,7 +152,10 @@ class GenerationPlan:
     pretext: str
     identities: Identities
     lookalike: Lookalike | None  # the attacker's exact hosts; phishing only
-    today: date  # the learner's today, so the message's dates are current
+    # The learner's today, so the message's dates are current. None for a shared pool
+    # item, which is served for months: the message then names no calendar date at all
+    # (RELATIVE_DATES_RULE, checked by build_scenario).
+    today: date | None
 
 
 def target_indicators(
@@ -180,11 +183,37 @@ def make_plan(
     targets: tuple[IndicatorCategory, ...],
     rng: Random,
     *,
-    today: date,
+    today: date | None,
 ) -> GenerationPlan:
     """Pick the company, story, attacker hosts and identities with the given RNG."""
     organization = rng.choice(ORGANIZATIONS)
     pretext = rng.choice(pretexts_for(organization.sector, scenario_type, verdict, targets))
+    return plan_for(
+        organization,
+        pretext.story,
+        scenario_type=scenario_type,
+        difficulty=difficulty,
+        verdict=verdict,
+        targets=targets,
+        rng=rng,
+        today=today,
+    )
+
+
+def plan_for(
+    organization: Organization,
+    story: str,
+    *,
+    scenario_type: ScenarioType,
+    difficulty: int,
+    verdict: Verdict,
+    targets: tuple[IndicatorCategory, ...],
+    rng: Random,
+    today: date | None,
+) -> GenerationPlan:
+    """A plan for a company and story already chosen: draws the attacker hosts and the
+    fictional identities with the given RNG. `today` None asks for a message without
+    calendar dates (a shared pool item is served for months)."""
     lookalike = (
         draw_lookalike(organization, scenario_type, rng) if verdict is Verdict.PHISHING else None
     )
@@ -194,7 +223,7 @@ def make_plan(
         verdict=verdict,
         targets=targets,
         organization=organization,
-        pretext=pretext.story,
+        pretext=story,
         identities=draw_identities(verdict, rng),
         lookalike=lookalike,
         today=today,
@@ -280,13 +309,42 @@ def _channel_lines(plan: GenerationPlan) -> list[str]:
             ]
 
 
+# A shared pool item is generated once and served for months, so a calendar date in it
+# would soon look out of date, which is itself a cue learners are taught to distrust.
+RELATIVE_DATES_RULE = (
+    "Dates: this message is reused for months, so write no calendar date, weekday, month "
+    "name or year anywhere. Say when things happen relatively, such as today, yesterday, "
+    "within 24 hours, in 3 days, this month or your latest statement."
+)
+_MONTHS = "January|February|March|April|June|July|August|September|October|November|December"
+_WEEKDAYS = "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday"
+# What RELATIVE_DATES_RULE forbids: a capitalized month or weekday name ("May" only next
+# to a day number, since "may" is also a verb), a year from 2000 to 2099, or a numeric
+# date with its year such as 11/24/2026, 24.11.26 or 2026-11-24. Times of day, "24/7" and
+# documentation IP addresses (203.0.113.5) are not dates.
+_CALENDAR_DATE = re.compile(
+    rf"\b(?:{_MONTHS}|{_WEEKDAYS})\b"
+    r"|\bMay\s+\d{1,2}\b|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?May\b"
+    r"|\b20\d\d\b"
+    r"|\b\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})\b|\b\d{4}-\d{2}-\d{2}\b"
+)
+
+
+def _check_no_calendar_dates(generated: GeneratedScenario) -> None:
+    text = "\n".join([_checked_text(generated.content), generated.explanation])
+    if _CALENDAR_DATE.search(text):
+        raise GenerationRejectedError(
+            "calendar_date", "write no calendar dates, weekdays, month names or years"
+        )
+
+
 def build_generation_prompt(plan: GenerationPlan) -> str:
     org = plan.organization
     targets = ", ".join(t.value for t in plan.targets)
     true_domains = ", ".join(org.domains)
     today = plan.today
     lines = [
-        f"Today is {today:%A} {today.day} {today:%B %Y}.",
+        RELATIVE_DATES_RULE if today is None else f"Today is {today:%A} {today.day} {today:%B %Y}.",
         f"Channel: {plan.scenario_type.value}.",
         f"Difficulty: {plan.difficulty} of 5, {DIFFICULTY_GUIDE[plan.difficulty]}.",
         f"Company: {org.name}. Its true domains: {true_domains}.",
@@ -796,6 +854,8 @@ def build_scenario(
             "no_red_flags", "a phishing scenario lists every warning sign in redFlags"
         )
     _check_evidence(generated)
+    if plan.today is None:
+        _check_no_calendar_dates(generated)
     try:
         return Scenario.model_validate(
             {

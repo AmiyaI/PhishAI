@@ -97,6 +97,9 @@ request.
 | `GLOBAL_DAILY_QUOTA` | Model calls across all learners per UTC day | `30` |
 | `USER_DAILY_AUDIO_QUOTA` | Speech syntheses per learner per UTC day | `3` |
 | `GLOBAL_DAILY_AUDIO_QUOTA` | Speech syntheses across all learners per UTC day | `5` |
+| `USER_DAILY_POOL_QUOTA` | Practice pool fills per learner per UTC day (`addPracticePoolItem`) | `6` |
+| `GLOBAL_DAILY_POOL_QUOTA` | Practice pool fills across all learners and the scheduled filler per UTC day | `12` |
+| `POOL_STOCK_PER_CELL` | Items the scheduled filler keeps in every pool cell (class, channel, tier), 1 to 100 | `4` |
 | `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` | `INFO` |
 
 Quotas are whole numbers from 1 to 1,000,000. `AWS_REGION` is set by Lambda.
@@ -152,7 +155,9 @@ it; the Terraform tests check the stack against the same file.
   `unauthenticated` 401, `not_found` 404, `conflict` 409, `content_blocked`
   422, `quota_exceeded` 429, `upstream_error` 502, `internal_error` 500,
   `service_unavailable` 503 (with `Retry-After`), `pool_exhausted` 409 (with
-  a `pool` member saying how many new scenarios a round needs).
+  a `pool` member saying how many new scenarios are needed before a round can
+  start), `out_of_practice` 409 (the learner has met every scenario that can
+  be made for now).
   Unexpected exceptions are returned as a generic 500, so no internal text
   reaches the client, and logged with their type, AWS error code and stack
   frames for the whole cause chain but never their message, which may hold
@@ -172,11 +177,23 @@ it; the Terraform tests check the stack against the same file.
   completed round returns the summary it recorded. Every event is one
   versioned write of the learner state, retried on conflict, 503 when the
   conflict persists. A pool that cannot give the learner a round that counts
-  is a 409 `pool_exhausted`, never a padded or repeated round.
-- **The shared pool** grows through `POST /v1/practice-pool/items`: one
-  generated scenario per request, counted against the `model` quota, chosen in
-  code for what this learner's next full round lacks, and refused (409, not
-  counted) when the pool already holds one. Rules in `docs/progression.md`.
+  is a 409 `pool_exhausted`, or `out_of_practice` when no fill can help, never
+  a padded or repeated round.
+- **The shared pool** is stocked by the scheduled filler: EventBridge invokes
+  the function with `{"phishai": {"task": "stock-practice-pool"}}`
+  (`phishai.handler`), and each run indexes parked items and generates at most
+  one item, counted against the `pool` quota, until every cell is stocked. A
+  learner ahead of the pool can also fill through
+  `POST /v1/practice-pool/items`: one generated scenario per request, counted
+  against the `pool` quota (never `model`), chosen in code for what this
+  learner's next round lacks, and refused (not counted) when the pool already
+  holds a full round at their level, when they are out of new practice, or
+  while another fill generates what they need (503). Every fill reserves its
+  template before it is paid and publishes it once. Voice items get audio
+  through `POST /v1/practice-pool/items/{itemId}/audio`, rendered once per
+  item for every learner who was served it. The one time seed is
+  `scripts/seed_practice_pool.py` (paid, the owner's run). Rules in
+  `docs/progression.md`.
 - **Progression** (`GET /v1/me/progression`) is XP, level, streak,
   achievements, accuracy per channel and red flag category, and the lean of
   the last 40 answers, in the learner's stored time zone. Reviews of past

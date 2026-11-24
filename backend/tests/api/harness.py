@@ -41,10 +41,13 @@ USER_MODEL_QUOTA = 3
 GLOBAL_MODEL_QUOTA = 5
 USER_AUDIO_QUOTA = 2
 GLOBAL_AUDIO_QUOTA = 3
+USER_POOL_QUOTA = 3
+GLOBAL_POOL_QUOTA = 4
 QUOTAS = QuotaPolicy(
     {
         QuotaKind.MODEL: QuotaLimits(per_user=USER_MODEL_QUOTA, global_=GLOBAL_MODEL_QUOTA),
         QuotaKind.AUDIO: QuotaLimits(per_user=USER_AUDIO_QUOTA, global_=GLOBAL_AUDIO_QUOTA),
+        QuotaKind.POOL: QuotaLimits(per_user=USER_POOL_QUOTA, global_=GLOBAL_POOL_QUOTA),
     }
 )
 URL_TTL = 300
@@ -211,6 +214,7 @@ def build_api(dynamodb: DynamoDBClient) -> Api:
         rng=AlwaysPhishing(),
         new_id=lambda: next(ids),
         sleep=lambda _: None,
+        stock_per_cell=4,
     )
     service = TrainingService(
         demo=DemoPool(load_demo_pool()),

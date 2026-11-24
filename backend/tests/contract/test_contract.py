@@ -65,6 +65,7 @@ LAMBDA_STATUSES = {
     "answerRoundItem": {200, 400, 401, 404, 409, 503},
     "completeRound": {200, 400, 401, 404, 503},
     "addPracticePoolItem": {201, 401, 409, 422, 429, 502, 503},
+    "createPoolItemAudio": {200, 400, 401, 404, 409, 429, 502, 503},
     "getProgression": {200, 401},
     "listReviewItems": {200, 401},
     "answerReviewItem": {200, 400, 401, 404, 503},
@@ -80,6 +81,7 @@ WRITING_OPERATIONS = {
     "answerRoundItem",
     "completeRound",
     "addPracticePoolItem",
+    "createPoolItemAudio",
     "answerReviewItem",
 }
 # Answered by API Gateway before the Lambda runs: stage throttling on every route, and
