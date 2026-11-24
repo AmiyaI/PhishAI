@@ -187,3 +187,16 @@ def test_the_runbook_verifies_everything_the_first_deploy_must_prove() -> None:
     # first use, without rules).
     assert 'select(.key | endswith("_PROD") | not)' in run["github-variables"]
     assert ids.index("github-environment-development") < ids.index("github-variables")
+
+
+def test_one_region_everywhere() -> None:
+    # infra/environments.json names the Region the runbook's AWS CLI calls
+    # use; the stack, bootstrap, the deploy workflow and every backend must
+    # agree with it, or a command would look for the stack in another Region.
+    region = json.loads((INFRA / "environments.json").read_text())["region"]
+    assert _variable_default(STACK_TF["variables.tf"], "region") == region
+    assert _variable_default(BOOTSTRAP_TF["variables.tf"], "region") == region
+    deploy = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "deploy.yml").read_text())
+    assert deploy["env"]["TF_VAR_region"] == region
+    for backend in [*(INFRA / "backend").glob("*.s3.tfbackend"), INFRA / "bootstrap" / "backend" / "bootstrap.s3.tfbackend"]:
+        assert re.search(rf'(?m)^region\s*=\s*"{region}"$', backend.read_text()), backend.name

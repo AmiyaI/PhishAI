@@ -1,5 +1,6 @@
 {
-  "description": "The deployment environments and what identifies each one. Read by infra/modules/names (so by the stack and by infra/bootstrap) and read by the deploy workflow to pick the environment of a pushed branch (.github/scripts/test_deploy_workflow.py and test_environments.py check the two agree). Tunable values (quotas, throttles, basic auth) are Terraform variables in infra/environments/<name>.tfvars, not here. See infra/README.md, Environments.",
+  "description": "The deployment environments and what identifies each one. Read by infra/modules/names (so by the stack and by infra/bootstrap) and read by the deploy workflow to pick the environment of a pushed branch (.github/scripts/test_deploy_workflow.py and test_environments.py check the two agree). region is the AWS Region of every environment and of bootstrap (the runbook's AWS CLI calls use it; test_environments.py keeps every Terraform default, backend and the deploy workflow equal to it). Tunable values (quotas, throttles, basic auth) are Terraform variables in infra/environments/<name>.tfvars, not here. See infra/README.md, Environments.",
+  "region": "us-east-1",
   "environments": {
     "dev": {
       "gitBranch": "dev",
