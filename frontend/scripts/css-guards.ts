@@ -208,6 +208,9 @@ export function lightColourViolations(rules: readonly FlatRule[]): string[] {
 /** Animation in the interface itself, outside the luminous sections: states that arrive once, never loops but the loading skeleton. */
 export const UI_ANIMATIONS = new Set(['.faq-item[open] .faq-answer', '.bar-fill', '.skeleton', '.enter'])
 
+/** The root's still state (paused or reduced motion), as a prefix of a selector. */
+const STILL_SCOPE = /^:root\[data-motion=["']?still["']?\]\s+/
+
 function milliseconds(token: string): number | null {
   const match = /^(-?[\d.]+)(ms|s)$/.exec(token)
   if (!match) return null
@@ -290,7 +293,9 @@ export function animationViolations(rules: readonly FlatRule[]): string[] {
   const { animated, loops } = animationsIn(rules)
   const found: string[] = []
   for (const selector of animated) {
-    if (!sectionOf(selector) && !UI_ANIMATIONS.has(selector)) found.push(`${selector} animates outside a luminous section`)
+    // The still state may swap an interface state's animation for a gentler one; it is the same element.
+    const target = selector.replace(STILL_SCOPE, '')
+    if (!sectionOf(selector) && !UI_ANIMATIONS.has(target)) found.push(`${selector} animates outside a luminous section`)
   }
   for (const loop of loops) {
     if (loop.selector === '.skeleton') continue

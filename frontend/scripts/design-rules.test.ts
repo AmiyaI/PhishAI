@@ -176,6 +176,9 @@ describe('design rules', () => {
     expect(caught('.faq-item { animation: hero-rise 600ms var(--ease-base) both; }')).not.toEqual([])
     // A selector that only mentions the motion state attribute is not a motion state rule.
     expect(caught('.demo[data-motion="running"] { animation: spin 100ms linear infinite; }')).not.toEqual([])
+    // The still state may only swap an interface state's own animation, never animate anything else.
+    expect(caught(":root[data-motion='still'] .demo { animation: fade 1s both; }")).not.toEqual([])
+    expect(caught(":root[data-motion='still'] .enter { animation-name: enter-fade; }")).toEqual([])
     // Every animation in a list is checked, not just the first.
     expect(caught('.hero-stage .x { animation: slow 6s infinite, fast 100ms infinite; }')).not.toEqual([])
     expect(caught('.hero-stage .x { animation-name: a, b; animation-duration: 6s, 100ms; animation-iteration-count: infinite; }')).not.toEqual([])
