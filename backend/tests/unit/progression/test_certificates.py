@@ -443,6 +443,58 @@ def test_templates_shared_across_cells_match_brute_force() -> None:
     assert outcomes[False] > 3
 
 
+def test_a_template_in_both_classes_counts_once_and_in_one_class() -> None:
+    """Template x has a phishing email tier 1 item and a legitimate email tier 2 item.
+    Phishing needs another tier 1 item but has no room left in its channels (voice is
+    short); legitimate needs an email item but has no tier 2 room. A flow that entered
+    x as phishing tier 1 and left it as legitimate email would fill both with one item;
+    only real cells count, so 2 items are missing, not 1."""
+    email, voice, web = ScenarioType.EMAIL, ScenarioType.VOICE, ScenarioType.WEB
+    shared = [
+        item(
+            "x-phishing",
+            answer=PHISHING,
+            channel=email,
+            tier=1,
+            template="x",
+            use=ItemUse.ASSESSMENT,
+        ),
+        item(
+            "x-legitimate",
+            answer=LEGITIMATE,
+            channel=email,
+            tier=2,
+            template="x",
+            use=ItemUse.ASSESSMENT,
+        ),
+    ]
+    cells = {
+        (PHISHING, web, 1): 4,
+        (PHISHING, voice, 2): 2,
+        (PHISHING, email, 2): 2,
+        (PHISHING, web, 2): 2,
+        (PHISHING, email, 3): 2,
+        (PHISHING, web, 3): 2,
+        (LEGITIMATE, email, 1): 2,
+        (LEGITIMATE, voice, 1): 3,
+        (LEGITIMATE, voice, 2): 3,
+        (LEGITIMATE, web, 2): 3,
+        (LEGITIMATE, web, 3): 3,
+    }
+    pool = [*shared, *pool_with(cells)]
+    assert _brute_missing(pool, SPOTTER) == 2
+    for seed in range(10):
+        missing = missing_for_seed(pool, seed)
+        assert sum(m.count for m in missing) == 2
+        assert len(form_of(SPOTTER, with_missing(pool, missing), seed=seed).items) == 30
+
+
+def missing_for_seed(pool: list[PoolItem], seed: int) -> tuple[MissingItems, ...]:
+    with pytest.raises(FormUnavailableError) as raised:
+        form_of(SPOTTER, pool, seed=seed)
+    return raised.value.missing
+
+
 def test_adding_an_item_to_the_pool_never_makes_a_form_harder() -> None:
     """Monotone in the pool: with one more unseen item, a form that was possible still is,
     and never more items are missing."""
