@@ -10,10 +10,10 @@ assessments all work on these, never on the scenario text.
 An answered item carries everything the rules need to judge it: whether it was fresh (the
 learner had never been served this scenario or any scenario of its template), the verdict
 (or none, when the round closed before it was answered) and the answer time the server
-measured, which is validated here: a negative, infinite or NaN time is refused, never paid.
+measured. Speed is never judged (a quick expert is not penalised); the time is kept for
+feedback and validated here, so a negative, infinite or NaN time is refused.
 """
 
-from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, Self
 
@@ -60,45 +60,11 @@ class PoolItem(DomainModel):
     use: ItemUse = ItemUse.PRACTICE
 
 
-@dataclass(frozen=True, slots=True)
-class AnswerTimeRules:
-    # Answers faster than reading allows earn nothing and count as not credited. The time
-    # required is the content length at 100 characters a second (about 1,000 words a
-    # minute, four times the average adult silent reading speed of about 240 and beyond
-    # skimming, so no one who read the item is caught), never under 2 seconds (seeing the
-    # item and pressing a button) and never over 8 (an expert can spot a lookalike sender
-    # without reading a long body). Measured by the server, from serving the item to
-    # receiving the answer.
-    chars_per_second: int = 100
-    floor_seconds: float = 2.0
-    ceiling_seconds: float = 8.0
-
-    def __post_init__(self) -> None:
-        if self.chars_per_second < 1:
-            raise ValueError("the reading speed is at least 1 character a second")
-        if not 0 < self.floor_seconds <= self.ceiling_seconds:
-            raise ValueError("the answer time floor is positive and at most the ceiling")
-
-
-DEFAULT_ANSWER_TIME_RULES = AnswerTimeRules()
-
-
-def required_answer_seconds(
-    content_chars: int, rules: AnswerTimeRules = DEFAULT_ANSWER_TIME_RULES
-) -> float:
-    """The shortest plausible answer time for content of this many characters."""
-    if content_chars < 0:
-        raise ValueError("content length cannot be negative")
-    reading = content_chars / rules.chars_per_second
-    return min(rules.ceiling_seconds, max(rules.floor_seconds, reading))
-
-
 class AnsweredItem(DomainModel):
     """One served item as it stood when its round closed."""
 
     item: PoolItem
     fresh: bool  # never served to this learner before, by scenario or by template
-    content_chars: Count  # the length the reading time is judged against
     verdict: Verdict | None = None  # None: not answered before the round closed
     seconds_taken: Seconds | None = None  # set exactly when answered
 
@@ -115,17 +81,6 @@ class AnsweredItem(DomainModel):
     @property
     def correct(self) -> bool:
         return self.verdict is self.item.answer
-
-    @property
-    def too_fast(self) -> bool:
-        return self.seconds_taken is not None and self.seconds_taken < required_answer_seconds(
-            self.content_chars
-        )
-
-    @property
-    def credited(self) -> bool:
-        """Correct and answered at a plausible speed. Freshness is the caller's to check."""
-        return self.correct and not self.too_fast
 
     @property
     def false_alarm(self) -> bool:

@@ -187,3 +187,36 @@ def test_a_step_that_is_not_a_new_day_misses_nothing() -> None:
     mark = mark_day(datetime(2026, 11, 2, 12, tzinfo=NEW_YORK), NEW_YORK)
     step = day_step(mark, datetime(2026, 11, 2, 18, tzinfo=NEW_YORK), NEW_YORK)
     assert (step.new, step.missed, step.missed_day) == (False, 0, None)
+
+
+def test_zone_hopping_opens_at_most_three_days_in_24_hours_and_34_in_30_days() -> None:
+    """Adversarial play: activity every few minutes to hours, reporting the zone that would
+    open a new day soonest (or a random one). A day bonus or a streak day can therefore be
+    had at most 3 times in any 24 elapsed hours and 34 times in 30 days, whatever the zones
+    (in one zone 30 or 31)."""
+    rng = Random(77)
+    names = [
+        "Etc/GMT+12",
+        "Pacific/Kiritimati",
+        "Pacific/Chatham",
+        "Asia/Kathmandu",
+        "America/St_Johns",
+        "Antarctica/Troll",
+        *rng.sample(all_zones(), 20),
+    ]
+    zones = [zone(name) for name in names]
+    for trial in range(12):
+        mark: DayMark | None = None
+        instant = datetime(2026, 3, 1, tzinfo=UTC) + timedelta(hours=rng.randint(0, 5000))
+        start = instant
+        opened: list[datetime] = []
+        while instant < start + timedelta(days=30):
+            opening = [z for z in zones if day_step(mark, instant, z).new]
+            tz = opening[0] if opening and trial % 2 == 0 else rng.choice(zones)
+            step = day_step(mark, instant, tz)
+            if step.new:
+                opened.append(instant)
+            mark = step.mark
+            instant += timedelta(minutes=rng.choice([1, 7, 30, 90, 240, 600]))
+        assert max(sum(d <= o < d + DAY for o in opened) for d in opened) <= 3
+        assert len(opened) <= 34

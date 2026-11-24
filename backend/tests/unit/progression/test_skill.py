@@ -94,11 +94,6 @@ def test_a_correct_answer_raises_the_rating_and_a_miss_lowers_it() -> None:
     assert up.last_played_at == T0
 
 
-def test_a_too_fast_answer_counts_as_not_credited() -> None:
-    update = record_answer(initial_skill(), answered(PHISHING, too_fast=True), T0)
-    assert update.channels[EMAIL].rating < 1000
-
-
 def test_an_item_seen_before_moves_nothing() -> None:
     """Review: the same tier 1 item answered correctly 40 times used to lift the rating
     from 1,000 to 1,190 and the tier to 2. Only its first, fresh, answer counts now."""
@@ -203,7 +198,7 @@ def test_update_invariants_over_random_answers() -> None:
         estimate = record_answer(estimate, item_answer, instant)
         after = estimate.channels[item_answer.item.channel]
         delta = after.rating - before.rating
-        assert (delta > 0) == item_answer.credited
+        assert (delta > 0) == item_answer.correct
         assert abs(delta) <= step_size(before.uncertainty)
         assert R.min_uncertainty <= after.uncertainty <= before.uncertainty
         assert 1 <= choose_tier(estimate, item_answer.item.channel) <= 3

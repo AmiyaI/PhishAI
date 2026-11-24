@@ -4,8 +4,7 @@ Each channel has an Elo style rating r and an uncertainty u; each tier has a fix
 difficulty rating d. With s the logistic scale (400, as in chess Elo):
 
     expected success      P = 1 / (1 + 10 ** ((d - r) / s))
-    after an answer       r' = r + K (o - P), o = 1 if credited (correct and not too
-                          fast), else 0
+    after an answer       r' = r + K (o - P), o = 1 if correct, else 0
     step size             K = K_min + (K_max - K_min) (u - u_min) / (u_max - u_min)
     playing               u' = max(u_min, u * shrink)
     inactivity (days t)   u  = min(u_max, sqrt(u ** 2 + c ** 2 * t)),
@@ -151,7 +150,7 @@ def record_answer(
     channel = answered.item.channel
     skill = as_of(estimate.channels[channel], answered_at, rules)
     expected = expected_success(skill.rating, answered.item.tier, rules)
-    outcome = 1.0 if answered.credited else 0.0
+    outcome = 1.0 if answered.correct else 0.0
     updated = ChannelSkill(
         rating=skill.rating + step_size(skill.uncertainty, rules) * (outcome - expected),
         uncertainty=max(rules.min_uncertainty, skill.uncertainty * rules.shrink_per_answer),

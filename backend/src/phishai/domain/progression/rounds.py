@@ -178,7 +178,6 @@ def compose_round(
 class ServedItem(DomainModel):
     item: PoolItem
     fresh: bool  # never served to this learner before, by scenario or by template
-    content_chars: Count  # the scenario's text length, for the answer time rule
 
 
 class Round(DomainModel):
@@ -280,7 +279,6 @@ def close_round(round_: Round, answers: Mapping[str, Answer], closed_at: datetim
             AnsweredItem(
                 item=served.item,
                 fresh=served.fresh,
-                content_chars=served.content_chars,
                 verdict=answer.verdict if answer else None,
                 seconds_taken=answer.seconds_taken if answer else None,
             )
@@ -317,4 +315,61 @@ def start_round(
     closed = close_round(open_round_, open_answers, now) if open_round_ is not None else None
     return RoundStart(
         closed=closed, round=open_round(items, round_id=round_id, opened_at=now, rules=rules)
+    )
+
+
+# Feedback: how the learner's verdicts lean
+
+
+class Bias(StrEnum):
+    CAUTIOUS = "cautious"  # flags genuine messages more often than it misses phishing
+    BALANCED = "balanced"
+    TRUSTING = "trusting"  # misses phishing more often than it flags genuine messages
+
+
+# A lean is named only when the false alarm rate and the miss rate differ by more than a
+# third: one slip among 3 items of a class is not a habit, two among 4 or 5 are.
+BIAS_MARGIN = Fraction(1, 3)
+
+
+class Calibration(DomainModel):
+    """The answered items in signal detection terms, for the round summary. A rate is None
+    when no item of its class was answered, and then so is the bias."""
+
+    hits: Count  # phishing answered phishing
+    misses: Count  # phishing answered legitimate
+    false_alarms: Count  # legitimate answered phishing
+    correct_rejections: Count  # legitimate answered legitimate
+    hit_rate: Annotated[float, Field(ge=0, le=1)] | None
+    false_alarm_rate: Annotated[float, Field(ge=0, le=1)] | None
+    bias: Bias | None
+
+
+def calibration(answers: Sequence[AnsweredItem]) -> Calibration:
+    """How these answers lean: a round's, or any recent answers the caller chooses."""
+    given = [a for a in answers if a.answered]
+    phishing = [a for a in given if a.item.answer is Verdict.PHISHING]
+    legitimate = [a for a in given if a.item.answer is Verdict.LEGITIMATE]
+    hits = sum(a.correct for a in phishing)
+    false_alarms = sum(a.false_alarm for a in legitimate)
+    bias = None
+    if phishing and legitimate:
+        lean = Fraction(false_alarms, len(legitimate)) - Fraction(
+            len(phishing) - hits, len(phishing)
+        )
+        bias = (
+            Bias.CAUTIOUS
+            if lean > BIAS_MARGIN
+            else Bias.TRUSTING
+            if lean < -BIAS_MARGIN
+            else Bias.BALANCED
+        )
+    return Calibration(
+        hits=hits,
+        misses=len(phishing) - hits,
+        false_alarms=false_alarms,
+        correct_rejections=len(legitimate) - false_alarms,
+        hit_rate=hits / len(phishing) if phishing else None,
+        false_alarm_rate=false_alarms / len(legitimate) if legitimate else None,
+        bias=bias,
     )

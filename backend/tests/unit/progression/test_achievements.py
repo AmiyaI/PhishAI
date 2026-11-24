@@ -104,9 +104,8 @@ def test_mastery_achievements_cover_four_categories() -> None:
 # Each criterion
 
 
-def test_first_catch_needs_a_fresh_credited_phishing_call() -> None:
+def test_first_catch_needs_a_fresh_correct_phishing_call() -> None:
     assert earned_now(apply(AchievementStats(), [answered(LEGITIMATE)])) == set()
-    assert earned_now(apply(AchievementStats(), [answered(PHISHING, too_fast=True)])) == set()
     assert earned_now(apply(AchievementStats(), [answered(PHISHING, fresh=False)])) == set()
     assert earned_now(apply(AchievementStats(), [answered(PHISHING)])) == {A.FIRST_CATCH}
 
@@ -342,7 +341,6 @@ def test_award_invariants_over_random_play() -> None:
                     tier=rng.randint(1, 3),
                     channel=rng.choice(list(ScenarioType)),
                     categories=tuple(rng.sample(list(IndicatorCategory), rng.randint(0, 2))),
-                    too_fast=rng.random() < 0.05,
                     fresh=rng.random() < 0.9,
                 )
                 stats = apply(stats, [answer])

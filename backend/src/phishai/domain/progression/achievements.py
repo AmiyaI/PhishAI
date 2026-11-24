@@ -15,7 +15,7 @@ achievement is introduced receives it at their next event.
 Category mastery (Domain eye, Cool under pressure, Credential guard, Sender check), from
 data the system has, per answer:
 - the category's window: whether each of the learner's last 10 phishing items carrying
-  that red flag was caught (credited: correct and not too fast);
+  that red flag was caught;
 - the legitimate window: whether each of their last 10 legitimate items was cleared.
 A category is mastered when its window holds at least 8 answers with at least 90 percent
 caught, and the legitimate window at least 8 answers with at least 80 percent cleared.
@@ -215,28 +215,28 @@ def _is_weak(window: Sequence[bool], rules: AchievementRules) -> bool:
 def _record_answer(
     stats: AchievementStats, answered: AnsweredItem, rules: AchievementRules
 ) -> AchievementStats:
-    item, credited = answered.item, answered.credited
+    item, correct = answered.item, answered.correct
     by_channel = dict(stats.correct_by_channel)
-    by_channel[item.channel] = by_channel.get(item.channel, 0) + int(credited)
+    by_channel[item.channel] = by_channel.get(item.channel, 0) + int(correct)
     update: dict[str, object] = {"correct_by_channel": by_channel}
     if item.answer is Verdict.PHISHING:
         windows = dict(stats.category_windows)
         weak = set(stats.once_weak)
         for category in dict.fromkeys(item.categories):
-            window = (*windows.get(category, ()), credited)[-rules.mastery_window :]
+            window = (*windows.get(category, ()), correct)[-rules.mastery_window :]
             windows[category] = window
             if _is_weak(window, rules):
                 weak.add(category)
         update |= {
-            "phishing_caught": stats.phishing_caught + int(credited),
+            "phishing_caught": stats.phishing_caught + int(correct),
             "category_windows": windows,
             "once_weak": tuple(c for c in IndicatorCategory if c in weak),
         }
     else:
-        legitimate_window = (*stats.legitimate_window, credited)[-rules.mastery_window :]
+        legitimate_window = (*stats.legitimate_window, correct)[-rules.mastery_window :]
         update["legitimate_window"] = legitimate_window
         if item.tier >= rules.level_head_tier:
-            run = stats.hard_legitimate_run + 1 if credited else 0
+            run = stats.hard_legitimate_run + 1 if correct else 0
             update |= {
                 "hard_legitimate_run": run,
                 "best_hard_legitimate_run": max(stats.best_hard_legitimate_run, run),
@@ -259,9 +259,9 @@ def record_round(
         return stats
     # A round that counts holds at least 3 fresh legitimate items, as No overreach needs.
     phishing = [a for a in fresh if a.item.answer is Verdict.PHISHING]
-    clean = len(fresh) == round_rules.size and all(a.credited for a in fresh)
+    clean = len(fresh) == round_rules.size and all(a.correct for a in fresh)
     no_overreach = not any(a.false_alarm for a in fresh) and 2 * sum(
-        a.credited for a in phishing
+        a.correct for a in phishing
     ) > len(phishing)
     return stats.model_copy(
         update={

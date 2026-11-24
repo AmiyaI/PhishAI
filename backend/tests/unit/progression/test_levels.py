@@ -1,4 +1,6 @@
 from datetime import UTC
+from fractions import Fraction
+from itertools import product
 from random import Random
 
 import pytest
@@ -13,9 +15,9 @@ from phishai.domain.progression.levels import (
     title_for,
     xp_to_advance,
 )
-from phishai.domain.progression.xp import DayLedger, RecentCalls, round_xp
+from phishai.domain.progression.xp import DayLedger, answer_xp, round_bonus
 
-from .factories import round_of
+from .factories import answers_of, closed
 
 # The whole table: the total XP at which each level starts.
 THRESHOLDS = {
@@ -140,23 +142,34 @@ def test_level_invariants_over_random_xp() -> None:
         assert all(level_start(level) <= xp + gain for level in gained)
 
 
-def _typical_day_xp() -> int:
-    """One round a day: 6 of 8 right at tier 1, balanced, by a learner whose recent calls
-    show balanced accuracy, through the real XP rules."""
-    round_ = round_of((True, True, True, False), (True, True, True, False))
-    calls = RecentCalls(phishing=(True,) * 16, legitimate=(True,) * 16)
-    return round_xp(round_, ledger=DayLedger(), calls=calls, zone=UTC).total
+def _expected_day_xp(p: Fraction) -> Fraction:
+    """One round a day of 8 fresh tier 1 items, 4 phishing and 4 legitimate, each right
+    with chance p, through the real XP rules: 80 p for the answers and 20 in bonuses."""
+    total = Fraction(0)
+    for rights in product((True, False), repeat=8):
+        answers = answers_of(rights[:4], rights[4:])
+        chance = p ** sum(rights) * (1 - p) ** (8 - sum(rights))
+        earned = sum(answer_xp(a) for a in answers)
+        earned += round_bonus(closed(answers), ledger=DayLedger(), zone=UTC).total
+        total += chance * earned
+    return total
 
 
-def test_a_typical_day_earns_eighty_xp() -> None:
-    assert _typical_day_xp() == 80  # 60 for the items, 10 completion, 10 first round
-
-
-@pytest.mark.parametrize(("level", "days"), [(2, 1), (5, 6), (10, 18), (20, 62)])
-def test_days_to_reach_a_level_at_one_typical_round_a_day(level: int, days: int) -> None:
-    daily = _typical_day_xp()
-    assert level_for(daily * days) >= level
-    assert level_for(daily * (days - 1)) < level
+@pytest.mark.parametrize(
+    ("p", "daily", "days"),
+    [
+        (Fraction(85, 100), 88, {2: 1, 5: 5, 10: 17, 20: 57}),
+        (Fraction(60, 100), 68, {2: 2, 5: 7, 10: 22, 20: 73}),
+    ],
+)
+def test_days_to_reach_a_level_at_one_round_a_day(
+    p: Fraction, daily: int, days: dict[int, int]
+) -> None:
+    """Tier 1 throughout, so a lower bound: a learner who moves up earns 15 or 20 a call."""
+    assert _expected_day_xp(p) == daily
+    for level, day in days.items():
+        assert level_for(daily * day) >= level
+        assert level_for(daily * (day - 1)) < level
 
 
 def test_progress_at_zero_xp() -> None:

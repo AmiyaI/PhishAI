@@ -13,12 +13,14 @@ from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.rounds import (
     DEFAULT_ROUND_RULES,
     Answer,
+    Bias,
     ClosedRound,
     Round,
     RoundPlan,
     RoundRules,
     RoundStatus,
     ServedItem,
+    calibration,
     close_round,
     compose_round,
     is_expired,
@@ -250,7 +252,7 @@ def test_round_invariants_over_random_pools() -> None:
 
 
 def served(plan_items: tuple[PoolItem, ...], *, fresh: bool = True) -> list[ServedItem]:
-    return [ServedItem(item=i, fresh=fresh, content_chars=300) for i in plan_items]
+    return [ServedItem(item=i, fresh=fresh) for i in plan_items]
 
 
 PLAN = compose(pool_of(40, 40))
@@ -275,7 +277,7 @@ def test_a_round_answered_in_full_before_it_expires_counts() -> None:
     assert done.finished
     assert done.status() is RoundStatus.COUNTS
     assert [a.item for a in done.answered] == [s.item for s in SERVED]
-    assert all(a.answered and a.credited for a in done.answered)
+    assert all(a.answered and a.correct for a in done.answered)
 
 
 def test_unanswered_or_late_rounds_are_abandoned() -> None:
@@ -326,8 +328,8 @@ def test_rounds_validate_their_items_and_answers() -> None:
     with pytest.raises(ValidationError, match="each item once"):
         open_round([*SERVED[:2], SERVED[0]], round_id="r", opened_at=T0)
     twins = [
-        ServedItem(item=item("a", template="same"), fresh=True, content_chars=10),
-        ServedItem(item=item("b", template="same"), fresh=True, content_chars=10),
+        ServedItem(item=item("a", template="same"), fresh=True),
+        ServedItem(item=item("b", template="same"), fresh=True),
     ]
     with pytest.raises(ValidationError, match="one item of a template"):
         open_round(twins, round_id="r", opened_at=T0)
@@ -389,3 +391,52 @@ def test_a_closed_round_may_close_the_instant_it_opens_but_must_expire_after() -
     assert closed(answers, minutes=0).closed_at == closed(answers, minutes=0).opened_at
     with pytest.raises(ValidationError, match="expires after it opens"):
         ClosedRound(id="r", answered=answers, opened_at=T0, expires_at=T0, closed_at=T0)
+
+
+# Feedback
+
+
+@pytest.mark.parametrize(
+    ("phishing", "legitimate", "bias"),
+    [
+        ((True,) * 4, (False,) * 4, Bias.CAUTIOUS),  # always "phishing"
+        ((False,) * 4, (True,) * 4, Bias.TRUSTING),  # always "legitimate"
+        ((True,) * 4, (True,) * 4, Bias.BALANCED),
+        ((False,) * 4, (False,) * 4, Bias.BALANCED),  # wrong both ways: no lean
+        ((True,) * 4, (True, True, True, False), Bias.BALANCED),  # one slip is not a habit
+        ((True,) * 3, (True, False, False), Bias.CAUTIOUS),  # 2 of 3 flagged
+        ((True,) * 4, (True, True, False, False), Bias.CAUTIOUS),  # a lean of a half
+        ((True,) * 3, (True, True, True, True, False), Bias.BALANCED),  # a fifth
+        ((True, True, False), (True,) * 5, Bias.BALANCED),  # exactly a third
+        ((True, False, False), (True,) * 5, Bias.TRUSTING),
+    ],
+)
+def test_the_round_summary_names_the_lean(
+    phishing: tuple[bool, ...], legitimate: tuple[bool, ...], bias: Bias
+) -> None:
+    summary = calibration(answers_of(phishing, legitimate))
+    assert summary.bias is bias
+    assert (summary.hits, summary.misses) == (sum(phishing), len(phishing) - sum(phishing))
+    assert (summary.correct_rejections, summary.false_alarms) == (
+        sum(legitimate),
+        len(legitimate) - sum(legitimate),
+    )
+    assert summary.hit_rate == sum(phishing) / len(phishing)
+    assert summary.false_alarm_rate == (len(legitimate) - sum(legitimate)) / len(legitimate)
+
+
+def test_the_summary_counts_answered_items_and_needs_both_classes_for_a_lean() -> None:
+    skipped = answered(LEGITIMATE, unanswered=True, item_id="u")
+    summary = calibration([*answers_of((True, False), ()), skipped])
+    assert (summary.hits, summary.misses, summary.false_alarms) == (1, 1, 0)
+    assert (summary.hit_rate, summary.false_alarm_rate, summary.bias) == (0.5, None, None)
+    assert calibration([]).bias is None
+    assert set(summary.model_dump(mode="json")) == {
+        "hits",
+        "misses",
+        "falseAlarms",
+        "correctRejections",
+        "hitRate",
+        "falseAlarmRate",
+        "bias",
+    }

@@ -11,9 +11,7 @@ from phishai.domain.progression.rounds import ClosedRound
 PHISHING = Verdict.PHISHING
 LEGITIMATE = Verdict.LEGITIMATE
 T0 = datetime(2026, 11, 23, 12, tzinfo=UTC)
-CHARS = 300  # needs 3 seconds to read
-SLOW = 30.0  # seconds: always plausible
-FAST = 1.0  # seconds: always too fast
+SLOW = 30.0  # seconds taken to answer
 ROUND_MINUTES = 30
 
 
@@ -49,20 +47,18 @@ def answered(
     tier: int = 1,
     channel: ScenarioType = ScenarioType.EMAIL,
     categories: tuple[IndicatorCategory, ...] = (),
-    too_fast: bool = False,
     item_id: str = "s1",
     fresh: bool = True,
     unanswered: bool = False,
 ) -> AnsweredItem:
     pool_item = item(item_id, answer=answer, channel=channel, tier=tier, categories=categories)
     if unanswered:
-        return AnsweredItem(item=pool_item, fresh=fresh, content_chars=CHARS)
+        return AnsweredItem(item=pool_item, fresh=fresh)
     return AnsweredItem(
         item=pool_item,
         fresh=fresh,
-        content_chars=CHARS,
         verdict=answer if correct else other(answer),
-        seconds_taken=FAST if too_fast else SLOW,
+        seconds_taken=SLOW,
     )
 
 
