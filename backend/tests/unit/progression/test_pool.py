@@ -494,22 +494,23 @@ def test_a_fill_aims_at_weak_categories_through_the_librarys_own_weighting() -> 
 
 
 def test_the_filler_never_opens_a_cell_with_nothing_left_in_it() -> None:
-    used = [
-        item(f"u{n}", answer=LEGITIMATE, channel=ScenarioType.VOICE, tier=2, template=t)
-        for n, t in enumerate(cell_templates(LEGITIMATE, ScenarioType.VOICE, 2))
+    """Every template tier 1 of legitimate voice can write is published (at tier 3), while
+    the channel still has templates only higher tiers reach: that cell stays closed though
+    it holds no item, and the cells that can still be filled are."""
+    cell = cell_templates(LEGITIMATE, ScenarioType.VOICE, 1)
+    assert set(template_catalog(LEGITIMATE, ScenarioType.VOICE)) - cell  # a strict subset
+    pool = [
+        item(f"u{n}", answer=LEGITIMATE, channel=ScenarioType.VOICE, tier=3, template=t)
+        for n, t in enumerate(sorted(cell))
     ]
-    # A template of that cell may also sit in another tier's cell; drop those items' cell
-    # count below the target by keeping them out of tier 2's count.
-    pool = [i.model_copy(update={"tier": 1}) for i in used]
     rng = Random(2)
-    for _ in range(200):
+    seen = set()
+    for _ in range(300):
         target = stock_target(pool, (), per_cell=100, rng=rng)
         assert target is not None
-        assert (target.verdict, target.channel, target.tier) != (
-            LEGITIMATE,
-            ScenarioType.VOICE,
-            2,
-        )
+        seen.add((target.verdict, target.channel, target.tier))
+    assert (LEGITIMATE, ScenarioType.VOICE, 1) not in seen
+    assert (LEGITIMATE, ScenarioType.VOICE, 2) in seen
 
 
 def test_every_mastery_achievement_can_be_earned_from_the_pool() -> None:
