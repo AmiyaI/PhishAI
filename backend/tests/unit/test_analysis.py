@@ -41,6 +41,8 @@ def test_analysis_parses_contract_shape() -> None:
         {"summary": ""},
         {"indicators": [{"category": "malware", "evidence": "x", "severity": "high"}]},
         {"extra": True},
+        # XP is the service's to record; model output can never carry it.
+        {"progression": {"xpAwarded": 999, "achievementsEarned": []}},
     ],
 )
 def test_analysis_rejects_invalid_values(change: dict[str, object]) -> None:

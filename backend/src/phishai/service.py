@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from random import Random
 
 from phishai.backoff import full_jitter
-from phishai.domain.analysis import Analysis, MessageKind, apply_verdict_floor
+from phishai.domain.analysis import MessageKind, apply_verdict_floor
 from phishai.domain.analyzer.checks import run_checks
 from phishai.domain.demo import DemoPool
 from phishai.domain.errors import (
@@ -25,6 +25,7 @@ from phishai.domain.models import (
     VoiceContent,
 )
 from phishai.domain.profile import Progress, apply_attempt, to_progress
+from phishai.domain.progression.views import AnalysisResult
 from phishai.domain.quota import QuotaKind, QuotaPolicy
 from phishai.observability import error_fields, logger
 from phishai.ports import (
@@ -195,7 +196,7 @@ class TrainingService:
     def progress(self, user_id: str) -> Progress:
         return to_progress(self._repo.get_profile(user_id))
 
-    def analyze(self, user_id: str, kind: MessageKind, content: str) -> Analysis:
+    def analyze(self, user_id: str, kind: MessageKind, content: str) -> AnalysisResult:
         """Checks in code, one model call, then the floor, then the analysis XP. The content
         is never stored: the award records only that an analysis happened."""
         self._consume_quota(user_id, QuotaKind.MODEL)
@@ -210,4 +211,4 @@ class TrainingService:
             # response says the award was not recorded (progression absent).
             logger.warning("analysis award not recorded: storage busy")
             award = None
-        return analysis.model_copy(update={"progression": award})
+        return AnalysisResult(**dict(analysis), progression=award)

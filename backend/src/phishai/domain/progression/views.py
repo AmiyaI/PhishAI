@@ -4,6 +4,7 @@ ReviewItem, ReviewResult). An item's answer appears only in a result, after grad
 from enum import StrEnum
 from typing import Self
 
+from phishai.domain.analysis import Analysis
 from phishai.domain.grading import grade
 from phishai.domain.models import (
     DomainModel,
@@ -15,7 +16,7 @@ from phishai.domain.models import (
 )
 from phishai.domain.progression.days import Instant
 from phishai.domain.progression.items import Count
-from phishai.domain.progression.learner import RoundSummary
+from phishai.domain.progression.learner import AnalysisAward, RoundSummary
 
 
 class GradedView(DomainModel):
@@ -72,3 +73,11 @@ class ReviewItemView(DomainModel):
 
 class PoolFillView(DomainModel):
     items_needed: Count
+
+
+class AnalysisResult(Analysis):
+    """The analysis response: the model's analysis (parsed as Analysis, which has no room
+    for anything else) and the XP the service recorded for it, or None when storage stayed
+    busy and the award was not recorded."""
+
+    progression: AnalysisAward | None = None
