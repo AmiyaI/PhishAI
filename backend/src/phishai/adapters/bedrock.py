@@ -41,6 +41,7 @@ from phishai.domain.generation import (
     schema_rejection,
 )
 from phishai.domain.models import Scenario
+from phishai.domain.output_schema import field_names, safe_location
 from phishai.observability import logger
 
 if TYPE_CHECKING:
@@ -165,7 +166,9 @@ def _parse[M: BaseModel](model: type[M], message: MessageOutputTypeDef) -> M:
     try:
         return model.model_validate_json(text)
     except ValidationError as error:
-        problems = tuple((tuple(e["loc"]), e["type"]) for e in error.errors())
+        # Locations name only fields of `model`: an extra key is the model's own text.
+        known = field_names(model)
+        problems = tuple((safe_location(e["loc"], known), e["type"]) for e in error.errors())
         logger.warning(
             "model output failed validation",
             extra={

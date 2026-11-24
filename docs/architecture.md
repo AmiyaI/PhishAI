@@ -432,7 +432,11 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   (`domain/output_schema.py`), and a test fails on any field of the
   generation or analysis schema that is looser than its validation without
   saying so. The schema failure is named back to the model by field and
-  rule only, for the planned channel's shape. A reply that is not JSON at
+  rule only, for the planned channel's shape, at most eight problems in a
+  bounded message. A location quotes only indices and names the code
+  defined: Pydantic's location for an extra key is the key the model wrote,
+  so that is named only as an unexpected field, in the corrective turn and in
+  the log line alike (an analysis key could echo the pasted message). A reply that is not JSON at
   all, and an invalid analysis (one call per analysis), are final. If the
   second answer also fails, the request is a 502 and an `upstream model
   failure` record is written, so a model that keeps producing unusable

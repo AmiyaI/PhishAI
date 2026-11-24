@@ -59,7 +59,8 @@ class ModelOutputError(UpstreamError):
 
 
 # Where a schema check failed (field path, with aliases) and its rule, such as
-# (("content", "WebContent", "submitLabel"), "string_too_short"). Never the value.
+# (("content", "WebContent", "submitLabel"), "string_too_short"). Never the value, and
+# never a key the model wrote: any other name is output_schema.UNEXPECTED_FIELD.
 SchemaProblem = tuple[tuple[str | int, ...], str]
 
 

@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
+from itertools import takewhile
 from random import Random
 from types import MappingProxyType
 from typing import Any
@@ -565,6 +566,18 @@ _SCHEMA_RULES: Mapping[str, str] = {
 }
 
 
+# Bounds on what a schema rejection says, so the corrective turn stays short however
+# many errors a reply has.
+MAX_SCHEMA_PROBLEMS_NAMED = 8
+MAX_SCHEMA_REASON_CHARS = 600
+
+
+def _own_field_names(*models: type[DomainModel]) -> frozenset[str]:
+    return frozenset(
+        n for m in models for name, f in m.model_fields.items() for n in (name, f.alias) if n
+    )
+
+
 def schema_rejection(
     scenario_type: ScenarioType, problems: Sequence[SchemaProblem]
 ) -> GenerationRejectedError:
@@ -572,10 +585,15 @@ def schema_rejection(
 
     Content is validated against every channel's shape, so the problems of the other
     channels' shapes are dropped and only the planned one's are named, by field path and
-    rule, never by value.
+    rule, never by value. A path is quoted only as far as it holds indices and field names
+    of the planned shape; anything else, such as an extra key (whose location is the key
+    the model wrote), is named only as an unexpected field, so no text the model wrote
+    returns to it as an instruction. At most MAX_SCHEMA_PROBLEMS_NAMED problems are named.
     """
-    planned = CONTENT_MODELS[scenario_type].__name__
+    planned_model = CONTENT_MODELS[scenario_type]
+    planned = planned_model.__name__
     others = {m.__name__ for m in CONTENT_MODELS.values()} - {planned}
+    known = _own_field_names(GeneratedScenario, RedFlag, planned_model)
     named: list[str] = []
     for loc, rule in problems:
         path = list(loc)
@@ -583,10 +601,26 @@ def schema_rejection(
             continue
         if len(path) > 1 and path[0] == "content" and path[1] == planned:
             del path[1]
-        where = ".".join(str(part) for part in path) or "the reply"
-        named.append(f"{where} {_SCHEMA_RULES.get(rule, f'breaks the rule {rule}')}")
-    reason = "; ".join(dict.fromkeys(named)) or f"content does not have the {scenario_type} shape"
-    return GenerationRejectedError(SCHEMA_INVALID, reason)
+        shown = list(takewhile(lambda p: isinstance(p, int) or p in known, path))
+        where = ".".join(str(part) for part in shown) or "the reply"
+        if len(shown) < len(path):
+            where = f"an unexpected field in {where}"
+        described = _SCHEMA_RULES.get(rule)
+        if described is None:
+            described = f"breaks the rule {rule}" if _RULE_ID.fullmatch(rule) else "breaks a rule"
+        named.append(f"{where} {described}")
+    distinct = list(dict.fromkeys(named))
+    shown_problems = distinct[:MAX_SCHEMA_PROBLEMS_NAMED]
+    if len(distinct) > len(shown_problems):
+        shown_problems.append(f"{len(distinct) - len(shown_problems)} more")
+    reason = "; ".join(shown_problems)[:MAX_SCHEMA_REASON_CHARS]
+    return GenerationRejectedError(
+        SCHEMA_INVALID, reason or f"content does not have the {scenario_type} shape"
+    )
+
+
+# A Pydantic error type (`e["type"]`), quoted only when it has this shape.
+_RULE_ID = re.compile(r"[a-z][a-z0-9_]{0,40}")
 
 
 def _string(description: str | None = None) -> dict[str, Any]:
