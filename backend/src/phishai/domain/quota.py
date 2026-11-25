@@ -14,8 +14,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from enum import StrEnum
 
-# Counters stay readable for a day after their window closes, then DynamoDB TTL removes them.
-_RETENTION = timedelta(days=1)
+# Counters stay readable for a day after their window closes, then DynamoDB TTL removes them
+# (the privacy page states it: backend/tests/fixtures/waitlist_retention.json).
+COUNTER_RETENTION = timedelta(days=1)
 
 
 class QuotaKind(StrEnum):
@@ -81,4 +82,4 @@ def seconds_until_reset(now: datetime) -> int:
 
 def quota_expiry(now: datetime) -> int:
     """Epoch seconds at which the day's counter may be deleted by TTL."""
-    return int((_next_midnight(now) + _RETENTION).timestamp())
+    return int((_next_midnight(now) + COUNTER_RETENTION).timestamp())

@@ -140,18 +140,30 @@ def test_domain_enums_match_the_contract(schema: str, values: list[str]) -> None
     assert SCHEMAS[schema]["enum"] == values
 
 
-def test_only_the_red_flag_category_is_an_open_enum() -> None:
+# The enums a minor version may add values to (docs/architecture.md, Deploys and
+# versions). Exactly these: a new open enum is a reviewed change to this list.
+OPEN_ENUMS = {
+    "IndicatorCategory": [c.value for c in IndicatorCategory],
+    "ProblemCode": [c.value for c in ProblemCode],
+    "QuotaKind": [k.value for k in QuotaKind],
+}
+
+
+def test_only_these_enums_are_open() -> None:
     # A client accepts an unknown value of an open enum by its pattern, so every known
     # value must match it too; every other enum stays closed (docs/architecture.md).
-    open_enums = [name for name, schema in SCHEMAS.items() if schema.get("x-open-enum")]
-    assert open_enums == ["IndicatorCategory"]
-    category = SCHEMAS["IndicatorCategory"]
-    assert category["x-open-enum"] is True
-    assert all(re.fullmatch(category["pattern"], c.value) for c in IndicatorCategory)
+    open_enums = sorted(name for name, schema in SCHEMAS.items() if schema.get("x-open-enum"))
+    assert open_enums == sorted(OPEN_ENUMS)
+    for name, values in OPEN_ENUMS.items():
+        schema = SCHEMAS[name]
+        assert schema["x-open-enum"] is True
+        assert schema["enum"] == values, name
+        assert all(re.fullmatch(schema["pattern"], v) for v in values), name
 
 
 def test_problem_codes_match_the_contract() -> None:
-    assert SCHEMAS["Problem"]["properties"]["code"]["enum"] == [c.value for c in ProblemCode]
+    assert SCHEMAS["Problem"]["properties"]["code"] == {"$ref": "#/components/schemas/ProblemCode"}
+    assert SCHEMAS["ProblemCode"]["enum"] == [c.value for c in ProblemCode]
     assert set(STATUS) == set(ProblemCode)
     assert SCHEMAS["Problem"]["required"] == ["type", "title", "status", "code"]
     assert PROBLEM_TYPE_PREFIX == "urn:phishai:problem:"
@@ -160,7 +172,8 @@ def test_problem_codes_match_the_contract() -> None:
 def test_quota_member_enums_match_the_domain() -> None:
     quota = SCHEMAS["Problem"]["properties"]["quota"]
     assert quota["required"] == ["kind", "scope"]
-    assert quota["properties"]["kind"]["enum"] == [k.value for k in QuotaKind]
+    assert quota["properties"]["kind"] == {"$ref": "#/components/schemas/QuotaKind"}
+    assert SCHEMAS["QuotaKind"]["enum"] == [k.value for k in QuotaKind]
     assert quota["properties"]["scope"]["enum"] == [s.value for s in QuotaScope]
 
 
