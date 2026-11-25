@@ -1,4 +1,4 @@
-"""Fix-its: when one is ready, what counts as similar, and which items a round serves."""
+"""Fix-its: when one is ready, what counts as similar, and which items its check holds."""
 
 from datetime import UTC, datetime, timedelta
 from random import Random
@@ -41,12 +41,19 @@ def _fix_it(
     return fx.acknowledge(opened, at, fx.SeenBy.ACKNOWLEDGED) if seen else opened
 
 
-def test_a_fix_it_is_ready_only_once_seen_and_on_a_later_learner_day() -> None:
+def test_a_fix_it_is_ready_only_once_seen_on_a_later_learner_day_and_8_hours_on() -> None:
     unseen = _fix_it(seen=False)
     assert not fx.is_ready(unseen, LATE + timedelta(days=3), UTC_ZONE)
     fix_it = _fix_it()
     assert not fx.is_ready(fix_it, LATE + timedelta(minutes=59), UTC_ZONE)
-    assert fx.is_ready(fix_it, LATE + timedelta(hours=1), UTC_ZONE)  # 00:00 the next day
+    # 00:00 the next day is a later day, but a mistake at 23:00 is not proved an hour on.
+    assert not fx.is_ready(fix_it, LATE + timedelta(hours=1), UTC_ZONE)
+    assert not fx.is_ready(fix_it, LATE + timedelta(hours=7, minutes=59), UTC_ZONE)
+    assert fx.is_ready(fix_it, LATE + timedelta(hours=8), UTC_ZONE)
+    morning = _fix_it(at=LATE - timedelta(hours=20))  # 03:00: the next day comes first
+    assert fx.is_ready(morning, LATE + timedelta(hours=1), UTC_ZONE)
+    with pytest.raises(ValueError, match="negative"):
+        fx.FixItRules(min_wait=timedelta(hours=-1))
 
 
 def test_changing_time_zone_never_makes_the_same_day_a_later_one() -> None:
@@ -87,6 +94,7 @@ def test_a_failed_try_waits_for_another_day() -> None:
     tried = LATE + timedelta(days=1)
     failed = fx.failed(fix_it, tried, UTC_ZONE)
     assert failed.failed_attempts == 1
+    assert failed.last_failed_at == tried
     assert not fx.is_ready(failed, tried + timedelta(minutes=5), UTC_ZONE)
     assert fx.is_ready(failed, tried + timedelta(days=1), UTC_ZONE)
 
@@ -131,15 +139,9 @@ def test_similar_prefers_the_same_ask_then_the_same_family_never_the_same_templa
     assert fx.similarity(fix_it, item("t", template=mine)) is None
     assert fx.similarity(fix_it, item("g", answer=LEGITIMATE)) is None
     assert fx.similarity(fix_it, item("v", channel=ScenarioType.VOICE)) is None
-    chosen = fx.choose_items(
-        [fix_it],
-        [other, same_family, same_ask],
-        now=LATE + timedelta(days=1),
-        zone=UTC_ZONE,
-        tiers=TIERS,
-        rng=Random(1),
-    )
-    assert chosen == {fix_it.id: same_ask}
+    genuine = item("g2", answer=LEGITIMATE)
+    held = fx.holds([fix_it], [other, same_family, genuine, same_ask], TIERS)
+    assert held == {fix_it.id: fx.CheckPair(similar=same_ask, contrast=genuine)}
     assert fx.category(fix_it) is ASK_CATEGORY[EMAIL_PHISHING[mine].ask]
 
 
@@ -157,52 +159,57 @@ def test_a_template_the_library_no_longer_lists_is_similar_by_module_and_kind() 
     assert fx.template_facts("tpl-withdrawn-entry") is None
 
 
-def test_a_round_serves_at_most_two_ready_fix_its_oldest_first_one_per_template() -> None:
-    fix_its = [_fix_it(f"m{n}", at=LATE - timedelta(hours=n)) for n in range(4)]
-    fix_its.append(_fix_it("unseen", seen=False, at=LATE - timedelta(days=2)))
-    candidates = [item(f"c{n}", template="tpl-shared" if n < 2 else None) for n in range(5)]
-    chosen = fx.choose_items(
-        fix_its, candidates, now=LATE + timedelta(days=1), zone=UTC_ZONE, tiers=TIERS, rng=Random(3)
-    )
-    assert set(chosen) == {"m3", "m2"}  # the two oldest ready ones
-    assert len({i.template_id for i in chosen.values()}) == 2
-    assert (
-        fx.choose_items(fix_its, candidates, now=LATE, zone=UTC_ZONE, tiers=TIERS, rng=Random(3))
-        == {}
-    )  # none ready the same day
-    none = fx.FixItRules(slots_per_round=0)
-    assert (
-        fx.choose_items(
-            fix_its,
-            candidates,
-            now=LATE + timedelta(days=1),
-            zone=UTC_ZONE,
-            tiers=TIERS,
-            rng=Random(3),
-            rules=none,
+def test_a_contrast_is_of_the_same_module_and_the_other_kind_preferring_the_family() -> None:
+    mine = next(iter(EMAIL_PHISHING))
+    fix_it = _fix_it(template=mine)
+    family = EMAIL_PHISHING[mine].family
+    genuine_email = template_catalog(LEGITIMATE, ScenarioType.EMAIL)
+    kin = next((t for t, p in genuine_email.items() if p.family is family), None)
+    stranger = next(t for t, p in genuine_email.items() if p.family is not family)
+    if kin is not None:
+        assert fx.contrast_rank(fix_it, item("k", answer=LEGITIMATE, template=kin)) == (
+            fx.SAME_FAMILY
         )
-        == {}
+    assert fx.contrast_rank(fix_it, item("s", answer=LEGITIMATE, template=stranger)) == (
+        fx.SAME_MODULE
     )
-    with pytest.raises(ValueError, match="negative"):
-        fx.FixItRules(slots_per_round=-1)
+    assert fx.contrast_rank(fix_it, item("p")) is None  # the same kind
+    assert (
+        fx.contrast_rank(fix_it, item("v", answer=LEGITIMATE, channel=ScenarioType.VOICE)) is None
+    )
 
 
-def test_choosing_draws_nothing_from_the_generator_when_no_fix_it_is_ready() -> None:
-    rng = Random(5)
-    state = rng.getstate()
-    fx.choose_items(
-        [_fix_it(seen=False)], [item("c")], now=LATE, zone=UTC_ZONE, tiers=TIERS, rng=rng
-    )
-    assert rng.getstate() == state  # a learner with no ready fix-it composes as before
+def test_holds_give_each_seen_fix_it_its_own_pair_oldest_first() -> None:
+    fix_its = [_fix_it(f"m{n}", at=LATE - timedelta(hours=n)) for n in range(3)]
+    fix_its.append(_fix_it("unseen", seen=False, at=LATE - timedelta(days=2)))
+    phishing = [item(f"p{n}") for n in range(2)]
+    shared = item("p-shared", template="tpl-shared")
+    genuine = [item(f"g{n}", answer=LEGITIMATE) for n in range(3)]
+    candidates = [*phishing, shared, item("p-shared-2", template="tpl-shared"), *genuine]
+    held = fx.holds(fix_its, candidates, TIERS)
+    # Oldest first; the unseen one holds nothing; no template is held twice.
+    assert list(held) == ["m2", "m1", "m0"]
+    items = fx.held_items(held)
+    assert len({i.template_id for i in items}) == len(items) == 6
+    for pair in held.values():
+        assert pair.similar.answer is PHISHING
+        assert pair.contrast.answer is LEGITIMATE
+        assert pair.similar.channel is pair.contrast.channel is ScenarioType.EMAIL
+    # With one contrast fewer, the youngest fix-it has no pair and holds nothing.
+    fewer = fx.holds(fix_its, candidates[:-1], TIERS)
+    assert list(fewer) == ["m2", "m1"]
+    # The same state and pool always hold the same items, in any order of candidates.
+    assert fx.holds(fix_its, candidates[::-1], TIERS) == held
 
 
 def test_the_state_says_what_a_fix_it_waits_for() -> None:
     later = LATE + timedelta(days=1)
     assert fx.state_of(_fix_it(seen=False), later, UTC_ZONE, None) is fx.FixItState.SEE_WHY
-    assert fx.state_of(_fix_it(), LATE, UTC_ZONE, [item("c")]) is fx.FixItState.WAITING
-    assert fx.state_of(_fix_it(), later, UTC_ZONE, [item("c")]) is fx.FixItState.READY
-    no_content = [item("g", answer=LEGITIMATE)]
-    assert fx.state_of(_fix_it(), later, UTC_ZONE, no_content) is fx.FixItState.WAITING_FOR_CONTENT
+    assert fx.state_of(_fix_it(), LATE, UTC_ZONE, has_pair=True) is fx.FixItState.WAITING
+    assert fx.state_of(_fix_it(), later, UTC_ZONE, has_pair=True) is fx.FixItState.READY
+    assert fx.state_of(_fix_it(), later, UTC_ZONE, has_pair=False) is (
+        fx.FixItState.WAITING_FOR_CONTENT
+    )
 
 
 def test_every_phishing_template_names_its_request_category() -> None:

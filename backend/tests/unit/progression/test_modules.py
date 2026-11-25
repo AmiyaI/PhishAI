@@ -40,8 +40,12 @@ def _record(
     if history is not None:
         record = record.model_copy(
             update={
-                "phishing_history": md.History(answered=history[0], correct=history[1]),
-                "genuine_history": md.History(answered=history[2], correct=history[3]),
+                "phishing_history": md.History(
+                    answered=history[0], correct=history[1], harder_correct=history[1]
+                ),
+                "genuine_history": md.History(
+                    answered=history[2], correct=history[3], harder_correct=history[3]
+                ),
             }
         )
     return record
@@ -105,7 +109,9 @@ def test_proficient_needs_the_whole_history_to_beat_guessing() -> None:
     # A clean recent record over a history of guessing: 20 of 40 caught, 20 of 40 flagged.
     record = _record([True] * 8, [True] * 8, history=(40, 20, 40, 20))
     assessed = md.assess(record, 0)
-    assert assessed.score == 100  # the number is the record's
+    # The record alone scores 100, but while the history does not beat guessing the module
+    # shows at most 79, so a score of 80 or more always means Proficient.
+    assert (assessed.raw_score, assessed.score, assessed.capped) == (100, 79, True)
     assert not assessed.history_bar_met
     assert assessed.status_now is md.ModuleStatus.IN_PROGRESS
     assert assessed.cap_reasons == (md.CapReason.HISTORY_BELOW_BAR,)
@@ -113,6 +119,26 @@ def test_proficient_needs_the_whole_history_to_beat_guessing() -> None:
     at_bar = _record([True] * 8, [True] * 8, history=(40, 30, 40, 30))
     assert md.history_bar_met(at_bar)
     assert md.assess(at_bar, 0).status_now is md.ModuleStatus.MASTERED
+
+
+def test_a_right_easy_answer_never_evicts_the_proof_on_harder_items() -> None:
+    """The review's case: a clean record whose only two harder phishing answers are the
+    oldest. A right easy answer pushes one out of the record, but the harder answers are
+    counted over the cycle, so 100 stays 100."""
+    record = md.ModuleRecord()
+    n = 0
+    for answer, tiers in ((PHISHING, [3, 3, 1, 1, 1, 1, 1, 1]), (LEGITIMATE, [3] * 8)):
+        for tier in tiers:
+            n += 1
+            record = md.record_answer(
+                record, item(f"h{n}", answer=answer, tier=tier), correct=True, at=T0
+            )
+    assert md.assess(record, 0).score == 100
+    easy = md.record_answer(record, item("easy", answer=PHISHING, tier=1), correct=True, at=T0)
+    assert sum(a.tier >= 2 for a in easy.phishing) == 1  # one harder answer left the record
+    assert md.assess(easy, 0).score == 100
+    # A record that never had two right harder answers of a kind still stops at 87.
+    assert md.assess(_record([True] * 8, [True] * 8, tier=1), 0).score == 87
 
 
 def test_mastered_stays_for_the_cycle_and_the_score_stays_live() -> None:
@@ -243,6 +269,20 @@ def test_property_one_verdict_and_random_guessing_average_zero() -> None:
             / 4000
         )
         assert abs(mean) < 0.03, bias
+
+
+def test_a_coin_flippers_displayed_score_is_not_zero_on_average() -> None:
+    """Informedness averages 0 for a coin flipper, but the score is floored and never below
+    0, which keeps the positive half: on one full record it averages 158,827 / 16,384,
+    about 9.7, exactly (docs/progression.md says so). Always one verdict scores exactly 0."""
+    total = Fraction(0)
+    for phishing in itertools.product([True, False], repeat=8):
+        for genuine in itertools.product([True, False], repeat=8):
+            total += md.raw_score(phishing, genuine) or 0
+    assert total / 65536 == Fraction(158827, 16384)
+    assert round(float(total / 65536), 1) == 9.7
+    assert md.raw_score((True,) * 8, (False,) * 8) == 0
+    assert md.raw_score((False,) * 8, (True,) * 8) == 0
 
 
 def test_a_coin_flippers_chance_on_one_full_record_is_exact() -> None:

@@ -12,7 +12,7 @@ from phishai.domain.progression import learner as ln
 from phishai.domain.progression import modules as md
 from phishai.domain.progression.items import PoolItem
 from phishai.domain.progression.records import AnswerPhase, ModuleEventKind
-from phishai.domain.progression.rounds import RoundStatus, compose_round
+from phishai.domain.progression.rounds import RoundStatus
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, T0, item, other
 
 EMAIL = ScenarioType.EMAIL
@@ -31,7 +31,7 @@ def _start(
     round_id: str = "round-1",
     corrections: bool = False,
     at: datetime = T0,
-    slots: dict[str, str] | None = None,
+    check: ln.FixItCheckOf | None = None,
 ) -> ln.LearnerState:
     state, _ = ln.start(
         state,
@@ -39,7 +39,7 @@ def _start(
         round_id=round_id,
         now=at,
         corrections=corrections,
-        fix_it_slots=slots,
+        check=check,
     )
     return state
 
@@ -241,48 +241,110 @@ def _with_fix_it(day: int = 0) -> tuple[ln.LearnerState, PoolItem]:
     return state.drained()[0], items[0]
 
 
-def test_an_item_served_for_a_fix_it_proves_it_on_a_later_day() -> None:
+LATER = T0 + timedelta(days=1)
+
+
+def _check(
+    state: ln.LearnerState, missed: PoolItem, *, at: datetime = LATER, round_id: str = "check-1"
+) -> tuple[ln.LearnerState, PoolItem, PoolItem]:
+    """A check of `missed`'s fix-it: a similar phishing email and a genuine email."""
+    similar = item(f"{round_id}-similar", answer=PHISHING, tier=2)
+    contrast = item(f"{round_id}-contrast", answer=LEGITIMATE, tier=2)
+    check = ln.FixItCheckOf(fix_it_id=missed.id, similar_id=similar.id, contrast_id=contrast.id)
+    state = _start(state, [contrast, similar], round_id=round_id, at=at, check=check)
+    return state, similar, contrast
+
+
+def test_a_check_closes_its_fix_it_when_both_items_are_answered_right() -> None:
     state, missed = _with_fix_it()
-    similar = item("similar", answer=PHISHING, tier=2)
-    later = T0 + timedelta(days=1)
-    items = [similar, *_round_items("i")[1:]]
-    state = _start(state, items, round_id="round-2", at=later, slots={similar.id: missed.id})
-    state = _answer(state, similar, right=True, at=later)
+    state, similar, contrast = _check(state, missed)
+    assert state.open_round is not None
+    assert state.open_round.kind is ln.RoundKind.FIX_IT_CHECK
+    state = _answer(state, contrast, right=True, at=LATER)
+    first = state.open_round.answers[contrast.id].module  # type: ignore[union-attr]
+    assert first is not None
+    assert (first.counted, first.fix_it_cleared) == (True, False)  # nothing told yet
+    assert any(f.id == missed.id for f in state.fix_its)
+    state = _answer(state, similar, right=True, at=LATER + timedelta(seconds=5))
+    second = state.open_round.answers[similar.id].module  # type: ignore[union-attr]
+    assert second is not None
+    assert (second.counted, second.fix_it_cleared) == (False, True)
     assert all(f.id != missed.id for f in state.fix_its)
-    change = state.open_round.answers[similar.id].module  # type: ignore[union-attr]
-    assert change is not None
-    assert change.fix_it_cleared
-    assert ModuleEventKind.FIX_IT_CLEARED in [e.kind for e in state.outbox.events]
-    assert state.outbox.answers[-1].fix_it_id == missed.id
+    cleared = next(e for e in state.outbox.events if e.kind is ModuleEventKind.FIX_IT_CLEARED)
+    assert (cleared.item_id, cleared.contrast_item_id) == (similar.id, contrast.id)
+    logged = state.outbox.answers[-2:]
+    assert [(a.item_id, a.counted, a.fix_it_id) for a in logged] == [
+        (contrast.id, True, missed.id),
+        (similar.id, False, missed.id),
+    ]
+    # The first answered entered the record; the second, whose answer followed, did not.
+    record = state.module(EMAIL)
+    assert [a.item_id for a in record.genuine][-1] == contrast.id
+    assert similar.id not in {a.item_id for a in record.phishing}
+    paid = {i: a.xp for i, a in state.open_round.answers.items()}  # type: ignore[union-attr]
+    assert paid[contrast.id] > 0
+    assert paid[similar.id] == 0  # only the counted answer pays
+    state, closed = ln.close_open_round(state, LATER + timedelta(minutes=1))
+    assert closed is not None
+    assert closed.summary.status is RoundStatus.TOO_SMALL  # no bonus, no streak day
+    assert closed.summary.xp.total == paid[contrast.id]
 
 
-def test_a_missed_fix_it_item_fails_it_and_opens_its_own() -> None:
+@pytest.mark.parametrize("wrong_first", [True, False])
+def test_a_check_with_a_wrong_answer_fails_its_fix_it(wrong_first: bool) -> None:
     state, missed = _with_fix_it()
-    similar = item("similar", answer=PHISHING, tier=2)
-    later = T0 + timedelta(days=1)
-    state = _start(
-        state,
-        [similar, *_round_items("j")[1:]],
-        round_id="round-2",
-        at=later,
-        slots={similar.id: missed.id},
-    )
-    state = _answer(state, similar, right=False, at=later)
+    state, similar, contrast = _check(state, missed)
+    first, second = (similar, contrast)
+    state = _answer(state, first, right=not wrong_first, at=LATER)
+    state = _answer(state, second, right=wrong_first, at=LATER + timedelta(seconds=5))
     kept = next(f for f in state.fix_its if f.id == missed.id)
     assert kept.failed_attempts == 1
-    assert not fx.is_ready(kept, later + timedelta(minutes=5), state.zone)
-    assert any(f.id == similar.id for f in state.fix_its)
-    kinds = [e.kind for e in state.outbox.events]
-    assert kinds[:2] == [ModuleEventKind.FIX_IT_FAILED, ModuleEventKind.FIX_IT_OPENED]
+    assert not fx.is_ready(kept, LATER + timedelta(hours=9), state.zone)  # another day
+    assert ModuleEventKind.FIX_IT_FAILED in [e.kind for e in state.outbox.events]
+    # Only a wrong answer that counted opens a fix-it of its own.
+    assert any(f.id == similar.id for f in state.fix_its) is wrong_first
 
 
-def test_only_the_item_served_for_it_can_prove_a_fix_it() -> None:
+def test_a_check_left_unanswered_fails_and_its_similar_item_counts_as_wrong() -> None:
     state, missed = _with_fix_it()
-    later = T0 + timedelta(days=1)
-    items = _round_items("k")
-    state = _start(state, items, round_id="round-2", at=later)  # no places for fix-its
-    state = _play(state, items, set(), at=later)
+    state, similar, contrast = _check(state, missed)
+    state, closed = ln.settle(state, LATER + timedelta(hours=1))
+    assert closed is not None
+    assert closed.summary.status is RoundStatus.ABANDONED
+    assert next(f for f in state.fix_its if f.id == missed.id).failed_attempts == 1
+    unanswered = [a for a in state.outbox.answers if a.phase is AnswerPhase.UNANSWERED]
+    assert {(a.item_id, a.counted) for a in unanswered} == {
+        (similar.id, True),
+        (contrast.id, False),
+    }
+
+
+def test_rounds_never_close_a_fix_it_and_a_check_needs_its_fix_it_ready() -> None:
+    state, missed = _with_fix_it()
+    items = [item("look-alike", answer=PHISHING, tier=2), *_round_items("k")[1:]]
+    state = _start(state, items, round_id="round-2", at=LATER)
+    state = _play(state, items, set(), at=LATER)
+    assert any(f.id == missed.id for f in state.fix_its)  # a resembling item proves nothing
+    state, _ = ln.close_open_round(state, LATER + timedelta(minutes=5))
+    with pytest.raises(ValueError, match="check"):
+        _check(state, missed, at=T0 + timedelta(hours=1))  # the same day: not ready
+    with pytest.raises(ValueError, match="check"):
+        ln.start(
+            state,
+            ln.serve([item("x1"), item("x2", answer=LEGITIMATE)], set(), set()),
+            round_id="check-2",
+            now=LATER,
+            check=ln.FixItCheckOf(fix_it_id=missed.id, similar_id="x1", contrast_id="nope"),
+        )
+
+
+def test_a_correct_review_never_closes_a_fix_it() -> None:
+    state, missed = _with_fix_it()
+    assert any(r.item_id == missed.id for r in state.reviews)
+    state, grade = ln.review(state, missed, missed.answer, LATER, attempt=1)
+    assert grade.correct
     assert any(f.id == missed.id for f in state.fix_its)
+    assert md.CapReason.OPEN_FIX_ITS in ln.module_view(state, EMAIL).cap_reasons
 
 
 def test_a_clean_record_shows_87_until_its_fix_it_closes_then_100() -> None:
@@ -303,10 +365,9 @@ def test_a_clean_record_shows_87_until_its_fix_it_closes_then_100() -> None:
     view = ln.module_view(state, EMAIL)
     assert (view.score, view.capped, view.cap_reasons) == (87, True, (md.CapReason.OPEN_FIX_ITS,))
     at = T0 + timedelta(days=3)
-    similar = item("proof", answer=PHISHING, tier=2)
-    items = [similar, *_round_items("r3")[1:]]
-    state = _start(state, items, round_id="round-3", at=at, slots={similar.id: "r0p0"})
-    state = _play(state, items, set(), at=at)
+    state, similar, contrast = _check(state, item("r0p0"), at=at)
+    state = _answer(state, similar, right=True, at=at)
+    state = _answer(state, contrast, right=True, at=at + timedelta(seconds=5))
     view = ln.module_view(state, EMAIL)
     assert (view.score, view.status, view.open_fix_its) == (100, md.ModuleStatus.MASTERED, 0)
     statuses = [e.status for e in state.outbox.events if e.kind is ModuleEventKind.STATUS_CHANGED]
@@ -316,10 +377,71 @@ def test_a_clean_record_shows_87_until_its_fix_it_closes_then_100() -> None:
     )
 
 
-def test_fix_it_places_must_name_round_items_and_open_fix_its() -> None:
-    items = _round_items("l")
-    with pytest.raises(ValueError, match="fix-it places"):
-        _start(ln.LearnerState(), items, slots={items[0].id: "no-such-fix-it"})
+def _seven_and_seven() -> ln.LearnerState:
+    """Seven right answers of each kind in Email, at tier 2, in one finished round a day
+    earlier: one more of each makes a clean full record."""
+    state = ln.LearnerState()
+    items = _round_items("s", phishing=7, genuine=7)
+    for n in range(2):
+        part = items[n * 7 : (n + 1) * 7]
+        state = _start(state, part, round_id=f"seed-{n}", at=T0 + timedelta(hours=n))
+        state = _play(state, part, set(), at=T0 + timedelta(hours=n))
+        state, _ = ln.close_open_round(state, T0 + timedelta(hours=n, minutes=5))
+    return state.drained()[0]
+
+
+def test_mastered_waits_while_the_open_round_holds_items_of_the_module() -> None:
+    """The reviewers' case: seven right of each, one more of each in an all-email round,
+    then six left unanswered. 100 shows, but Mastered is not granted while the six could
+    still count, and the expired round settles to 25, In progress, never Mastered."""
+    state = _seven_and_seven()
+    items = _round_items("t")
+    state = _start(state, items, round_id="round-t", at=LATER)
+    state = _answer(state, items[0], right=True, at=LATER)
+    state = _answer(state, items[4], right=True, at=LATER + timedelta(seconds=5))
+    view = ln.module_view(state, EMAIL)
+    assert view.score == 100
+    assert view.status is md.ModuleStatus.PROFICIENT
+    assert view.mastered_at is None
+    assert md.CapReason.ANSWERS_PENDING in view.cap_reasons
+    week = LATER + timedelta(days=7)
+    settled, closed = ln.settle(state, week)
+    assert closed is not None
+    assert state.open_round is not None
+    expiry = state.open_round.round.expires_at
+    assert closed.summary.closed_at == expiry
+    view = ln.module_view(settled, EMAIL)
+    assert (view.score, view.status, view.mastered_at) == (25, md.ModuleStatus.IN_PROGRESS, None)
+    # The six fix-its are dated at the expiry, not at the day the learner came back.
+    opened = [f for f in settled.fix_its if f.cause is fx.FixItCause.UNANSWERED]
+    assert len(opened) == 6
+    assert {f.opened_at for f in opened} == {expiry}
+    assert ln.settle(settled, week + timedelta(days=1)) == (settled, None)  # once
+    assert ln.settle(state, week + timedelta(days=30))[0] == settled  # whenever it is read
+
+
+def test_answering_the_last_pending_item_right_grants_mastered() -> None:
+    state = _seven_and_seven()
+    items = _round_items("u", phishing=2, genuine=1)
+    state = _start(state, items, round_id="round-u", at=LATER)
+    state = _answer(state, items[0], right=True, at=LATER)
+    state = _answer(state, items[2], right=True, at=LATER + timedelta(seconds=5))
+    assert ln.module_view(state, EMAIL).status is md.ModuleStatus.PROFICIENT
+    state = _answer(state, items[1], right=True, at=LATER + timedelta(seconds=9))
+    view = ln.module_view(state, EMAIL)
+    assert (view.score, view.status) == (100, md.ModuleStatus.MASTERED)
+    assert view.mastered_at == LATER + timedelta(seconds=9)
+
+
+def test_a_finished_round_left_open_settles_as_finished_when_it_was_played() -> None:
+    items = _round_items("v")
+    state = _start(ln.LearnerState(), items, at=T0)
+    state = _play(state, items, set(), at=T0)
+    settled, closed = ln.settle(state, T0 + timedelta(days=2))
+    assert closed is not None
+    assert closed.summary.status is RoundStatus.COUNTS
+    assert closed.summary.closed_at == T0 + timedelta(seconds=7)
+    assert settled.streak.current == 1
 
 
 def test_acknowledging_is_once_and_refused_for_no_fix_it() -> None:
@@ -352,41 +474,88 @@ def test_migration_turns_pending_reviews_into_seen_fix_its_once() -> None:
     assert [f.id for f in partial.fix_its] == [items[0].id]
 
 
-def test_the_composer_keeps_fix_it_items_inside_the_drawn_split() -> None:
-    pool = [item(f"p{n}", answer=PHISHING) for n in range(10)] + [
-        item(f"g{n}", answer=LEGITIMATE) for n in range(10)
-    ]
-    reserved = (pool[3], pool[12])
-    for seed in range(30):
-        plain = compose_round(
-            pool,
-            weak_categories=(),
-            tiers=dict.fromkeys(ScenarioType, 1),
-            seen_ids=(),
-            seen_templates=(),
-            rng=Random(seed),
+_RANK = {
+    md.ModuleStatus.NOT_SHOWN: 0,
+    md.ModuleStatus.IN_PROGRESS: 1,
+    md.ModuleStatus.PROFICIENT: 2,
+    md.ModuleStatus.MASTERED: 3,
+}
+
+
+def _never_moved_the_wrong_way(change: ln.ModuleChange | None, correct: bool) -> bool:
+    """A right first answer never lowers the displayed score or status, and a wrong one
+    never raises them. A score showing for the first time is not a rise."""
+    assert change is not None
+    before, after = change.score_before, change.score_after
+    status_before, status_after = _RANK[change.status_before], _RANK[change.status_after]
+    if correct:
+        return (before is None or (after is not None and after >= before)) and (
+            status_after >= status_before
         )
-        held = compose_round(
-            pool,
-            weak_categories=(),
-            tiers=dict.fromkeys(ScenarioType, 1),
-            seen_ids=(),
-            seen_templates=(),
-            rng=Random(seed),
-            reserved=reserved,
-        )
-        assert set(reserved) <= set(held.items)
-        for verdict in Verdict:  # the split does not move
-            assert sum(i.answer is verdict for i in held.items) == sum(
-                i.answer is verdict for i in plain.items
-            )
-    seen = compose_round(
-        pool,
-        weak_categories=(),
-        tiers=dict.fromkeys(ScenarioType, 1),
-        seen_ids={pool[3].id},
-        seen_templates=(),
-        rng=Random(1),
-        reserved=reserved,
-    )
-    assert pool[3] not in seen.items  # a reserved item must still be fresh
+    if before is None:
+        return status_after <= _RANK[md.ModuleStatus.IN_PROGRESS]
+    return after is not None and after <= before and status_after <= status_before
+
+
+def test_property_a_right_answer_never_lowers_a_module_and_a_wrong_one_never_raises_it() -> None:
+    """Random play through the learner aggregate: rounds of random channels, kinds and
+    tiers, mistakes, explanations seen, fix-it checks on later days and rounds left to
+    expire. Every first answer moves its module only the way it should, and so does
+    settling an expired round (its unanswered items are wrong)."""
+    rng = Random(20261125)
+    checked = 0
+    for learner in range(15):
+        state = ln.LearnerState()
+        now = T0
+        for n in range(30):
+            now += timedelta(hours=rng.choice([1, 9, 30]))
+            ready = [f for f in state.fix_its if fx.is_ready(f, now, state.zone)]
+            if ready and rng.random() < 0.5:
+                target = ready[0]
+                similar = item(f"L{learner}c{n}s", answer=target.kind, channel=target.module)
+                contrast = item(
+                    f"L{learner}c{n}c", answer=other(target.kind), channel=target.module
+                )
+                pair = [similar, contrast]
+                rng.shuffle(pair)
+                check = ln.FixItCheckOf(
+                    fix_it_id=target.id, similar_id=similar.id, contrast_id=contrast.id
+                )
+                state = _start(state, pair, round_id=f"L{learner}-{n}", at=now, check=check)
+                items = pair
+            else:
+                items = [
+                    item(
+                        f"L{learner}r{n}i{k}",
+                        answer=rng.choice(list(Verdict)),
+                        channel=rng.choice(list(ScenarioType)),
+                        tier=rng.choice([1, 2, 3]),
+                    )
+                    for k in range(8)
+                ]
+                state = _start(state, items, round_id=f"L{learner}-{n}", at=now)
+            leave = rng.random() < 0.15
+            for k, target in enumerate(items):
+                if leave and k >= len(items) // 2:
+                    break
+                right = rng.random() < 0.85
+                state = _answer(state, target, right=right, at=now + timedelta(seconds=k))
+                recorded = state.open_round.answers[target.id]  # type: ignore[union-attr]
+                assert _never_moved_the_wrong_way(recorded.module, right)
+                checked += 1
+            before = {m: ln.module_view(state, m) for m in md.MODULES}
+            if leave:
+                state, _ = ln.settle(state, now + timedelta(hours=1))
+                for m in md.MODULES:
+                    after = ln.module_view(state, m)
+                    if before[m].score is not None:
+                        assert after.score is not None
+                        assert after.score <= before[m].score
+                        assert _RANK[after.status] <= _RANK[before[m].status]
+            else:
+                state, _ = ln.close_open_round(state, now + timedelta(minutes=5))
+            for fix_it in state.fix_its:
+                if not fix_it.seen and rng.random() < 0.9:
+                    state, _ = ln.acknowledge_fix_it(state, fix_it.id, now + timedelta(minutes=6))
+            state = state.drained()[0]
+    assert checked > 2500
