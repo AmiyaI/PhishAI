@@ -243,7 +243,8 @@ test('a review earns XP for a right answer and leaves the list', async ({ page }
   expect(fake.reviews).toHaveLength(1)
 })
 
-test('a right review whose answer was lost is repeated, and returns the result recorded', async ({ page }) => {
+test('a right review whose answer was lost is repeated, and returns the result recorded', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-light', 'What the fake records does not depend on the look; one is enough.')
   let lost = true
   const fake = learner({ reviews: 2 })
   await mockApi(page, {
@@ -275,7 +276,8 @@ test('a right review whose answer was lost is repeated, and returns the result r
   expect(fake.reviews).toHaveLength(1)
 })
 
-test('accuracy and the lean refresh after a round, from the server’s own counts', async ({ page }) => {
+test('accuracy and the lean refresh after a round, from the server’s own counts', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-light', 'The counts do not depend on the look, and the pages are checked in every look elsewhere; one is enough.')
   const fake = await mockApi(page, { learner: learner({ start: 'new' }) })
   await page.goto('/app/progress')
   const channels = page.getByRole('region', { name: 'Accuracy by channel' })
@@ -351,6 +353,7 @@ test('a later visit whose read fails offers no start, on Home or the round, only
 })
 
 test('the fake answers a repeated right review with the result it recorded, as the contract says', () => {
+  test.skip(test.info().project.name !== 'desktop-light', 'No page: one project is enough.')
   const fake = learner({ reviews: 1 })
   const item = fake.reviews[0]
   const planned = fake.planned.find((candidate) => candidate.scenario.id === item?.scenario.id)
