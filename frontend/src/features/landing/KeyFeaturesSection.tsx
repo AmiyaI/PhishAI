@@ -44,12 +44,13 @@ export function KeyFeaturesSection() {
           </div>
         </div>
         <Reveal as="dl" className="key-stats mt-12 grid grid-cols-2 gap-px overflow-hidden rounded-2xl lg:grid-cols-4">
+          {/* The figure reads first; the label stays the term it describes. */}
           {keyFeatures.stats.map((stat) => (
-            <div key={stat.id} className="key-stat flex flex-col gap-2 p-6">
+            <div key={stat.id} className="key-stat flex flex-col-reverse justify-end gap-1 p-4 sm:p-6">
               <dt className="title-2">{stat.label}</dt>
-              <dd className="flex flex-col gap-2">
-                <span className="key-stat-value heading-3 tabular-nums">{stat.value}</span>
-                <span className="body-6 text-ink-muted">{stat.detail}</span>
+              <dd className="contents">
+                <span className="body-6 order-first text-ink-muted">{stat.detail}</span>
+                <span className="key-stat-value order-last heading-3 tabular-nums sm:heading-2">{stat.value}</span>
               </dd>
             </div>
           ))}

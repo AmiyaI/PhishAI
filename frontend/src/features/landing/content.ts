@@ -26,11 +26,12 @@ export const demo = {
 export const keyFeatures = {
   heading: 'Key features',
   intro: 'What you get, in six things and the numbers behind them.',
+  /** Typed copy, each figure derived from its source of truth by scripts/key-features.test.ts, which fails when they drift. */
   stats: [
-    { id: 'templates', value: '150+', label: 'Message templates', detail: 'Researched phishing and genuine messages.' },
-    { id: 'companies', value: '52', label: 'Companies', detail: 'Real names that scenarios borrow.' },
-    { id: 'channels', value: '3', label: 'Channels', detail: 'Email, phone calls and sign in pages.' },
-    { id: 'flags', value: '16', label: 'Red flag types', detail: 'Each one marked in place after you answer.' },
+    { id: 'templates', value: '150+', label: 'Message templates', detail: 'Phishing and real messages.' },
+    { id: 'companies', value: '52', label: 'Companies', detail: 'Real names scammers borrow.' },
+    { id: 'channels', value: '3', label: 'Channels', detail: 'Email, calls and sign in pages.' },
+    { id: 'levels', value: '20', label: 'Levels', detail: 'From Trainee to Guardian.' },
   ],
   items: [
     {
@@ -46,12 +47,12 @@ export const keyFeatures = {
     {
       id: 'adaptive',
       title: 'Adapts to what you miss',
-      body: 'Sign in and new scenarios aim at the warning signs you miss most, at a difficulty that follows your accuracy.',
+      body: 'Each round of eight aims about half its messages at the red flags you miss most, at a difficulty that follows how you are doing.',
     },
     {
       id: 'progress',
-      title: 'See your progress',
-      body: 'Your accuracy for each channel and your current streak, on one page.',
+      title: 'XP, levels, streaks and achievements',
+      body: 'Every right call on a new message earns XP toward the next level, from Trainee to Guardian. Keep a daily streak and earn achievements as you go.',
     },
     {
       id: 'analyzer',
@@ -61,7 +62,7 @@ export const keyFeatures = {
     {
       id: 'review',
       title: 'Review what you got wrong',
-      body: 'Recent attempts are marked missed, and the red flags that catch you out are counted so you know what to watch for.',
+      body: 'Messages you miss in a round come back on your Review list. Get one right and it leaves the list.',
     },
   ],
 } as const

@@ -104,7 +104,7 @@ export const heroConduitsArt: Art = {
 export const channelsArt: Art = {
   id: 'channels',
   // Eight of twelve columns on large screens (720px at the widest), the full
-  // content width below that (LandingPage.tsx, Benefits).
+  // content width below that (KeyFeaturesSection.tsx).
   sizes: gridSizes(8),
   renditions: [
     { width: 720, height: 405, avif: channels720Avif, webp: channels720Webp, fallback: channels720Jpg },

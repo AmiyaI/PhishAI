@@ -5,9 +5,9 @@
 //   templates   backend/src/phishai/domain/pretext_library.py (PRETEXTS) and pretext_model.py
 //   companies   backend/tests/fixtures/organizations.json (the frontend's copy of organizations.py)
 //   channels    ScenarioType in api/openapi.yaml, and the channels the backend can serve
-//   red flags   IndicatorCategory in api/openapi.yaml
-// Not shown: XP, levels and achievements. docs/progression.md says the API serves them and the
-// site does not use them yet, so a "20 levels" figure would claim a feature a visitor cannot see.
+//   levels      the level table in docs/progression.md (Levels), which levels.py follows
+// The levels are shown by the screens of the progression pull request (#20), which merges into
+// dev before this section ships; the page's copy describes the site as it is then.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
@@ -20,6 +20,18 @@ const CONTRACT = parse(read('api/openapi.yaml')) as {
   components: { schemas: Record<string, { enum?: string[] }> }
 }
 const ORGANIZATIONS = JSON.parse(read('backend/tests/fixtures/organizations.json')) as { organizations: unknown[] }
+const PROGRESSION = read('docs/progression.md')
+
+/** The top level: the highest level in the table under the Levels heading of docs/progression.md, read row by row. */
+export function topLevel(doc: string): number {
+  const section = /^## Levels\b[^\n]*\n([\s\S]*?)(?=^## )/m.exec(doc)?.[1]
+  if (!section) throw new Error('docs/progression.md has no Levels section')
+  const levels = [...section.matchAll(/^\| (\d+) \|/gm)].map((match) => Number(match[1]))
+  if (levels.length === 0) throw new Error('the Levels section has no level table')
+  // The table counts up from 1 without a gap, so its last row is the top.
+  expect(levels, 'the level table runs 1, 2, 3 and on').toEqual(levels.map((_, index) => index + 1))
+  return Math.max(...levels)
+}
 
 export type Stat = { id: string; value: string; label: string }
 
@@ -66,7 +78,7 @@ export function derived(library = LIBRARY, model = MODEL): Record<string, string
     templates: libraryFigure(liveTemplates(library, model)),
     companies: String(ORGANIZATIONS.organizations.length),
     channels: String(enumOf('ScenarioType').length),
-    'flags': String(enumOf('IndicatorCategory').length),
+    levels: String(topLevel(PROGRESSION)),
   }
 }
 
@@ -95,6 +107,21 @@ describe('key features figures', () => {
   it('lists three channels the backend can serve', () => {
     expect(enumOf('ScenarioType')).toEqual(['email', 'voice', 'web'])
     expect(keyFeatures.stats.find((stat) => stat.id === 'channels')?.value).toBe('3')
+  })
+
+  it('reads the top level from the level table, and fails when the table is gone or has a gap', () => {
+    expect(topLevel(PROGRESSION)).toBe(20)
+    expect(keyFeatures.stats.find((stat) => stat.id === 'levels')?.value).toBe(String(topLevel(PROGRESSION)))
+    const longer = PROGRESSION.replace('| 20 | 4,940 | | Guardian |', '| 20 | 4,940 | 460 | Guardian |\n| 21 | 5,400 | | Guardian |')
+    expect(topLevel(longer)).toBe(21)
+    expect(() => topLevel(PROGRESSION.replace('## Levels', '## Ranks'))).toThrow(/Levels section/)
+    expect(() => topLevel(PROGRESSION.replace('| 7 | 780 | 200 | Analyst |\n', ''))).toThrow()
+  })
+
+  it('names the first and last titles the level table gives', () => {
+    const detail = keyFeatures.stats.find((stat) => stat.id === 'levels')?.detail ?? ''
+    const titles = [...PROGRESSION.matchAll(/^\| \d+ \| [\d,]+ \|\s*[\d,]*\s*\| (\w+) \|/gm)].map((match) => match[1])
+    expect(detail).toBe(`From ${String(titles[0])} to ${String(titles.at(-1))}.`)
   })
 
   it('rounds the library figure down in steps of 10 below 100 and 50 from 100', () => {
