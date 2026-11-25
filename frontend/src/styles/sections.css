@@ -184,7 +184,11 @@
      * row's view, and an AI figure taking its turn. The whole figure fades in
      * at once, so no part of it is ever legible without the rest (a "7" for
      * 73%); only the rise is staggered. The characters always spell the true
-     * figure. A word never breaks across lines.
+     * figure. A word never breaks across lines. A rising character starts
+     * below its place, so the figure is clipped at the top of the gap to its
+     * label (gap-2, the smallest the figures use): a character rises out of
+     * that line and never crosses the label's words, while a settled
+     * descender still has the whole gap.
      */
     .stakes-word {
       display: inline-block;
@@ -196,6 +200,7 @@
     .stakes-beat[data-state='active'] .stakes-glyphs,
     .stakes-ai-figure[data-arrived='true'] .stakes-glyphs {
       display: inline-block;
+      clip-path: inset(-0.5em -0.5em calc(var(--spacing) * -2) -0.5em);
       animation: stakes-arrive-fade 320ms var(--ease-base) var(--arrive-after, 0ms) both;
     }
     .stakes-beat[data-state='active'] .stakes-glyph,

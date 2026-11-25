@@ -47,14 +47,17 @@ function stageBox(page: Page) {
   })
 }
 
-type Frame = { texts: (string | null)[]; lowest: number; glyphLowest: number; rising: boolean }
+type Frame = { texts: (string | null)[]; lowest: number; glyphLowest: number; rising: boolean; intrusion: number; clipped: number }
 /** The page's window, holding the sampling in progress. */
 type Sampled = { stakesSampling?: Promise<Frame[]> }
 
 /**
  * Samples, on every frame for `ms` while `act` runs and after, the text every
  * figure in `selector` shows, how faded the figure and its faintest character are,
- * and whether any character is still rising.
+ * and whether any character is still rising. `intrusion` is how far the visible
+ * part of any character reaches into its label (the lower of the character's
+ * box and the figure's clip, against the label's top; above zero is an
+ * overlap), and `clipped` how far any character's box reaches past the clip.
  */
 async function sampleFigures(page: Page, selector: string, ms: number, act: () => Promise<unknown>): Promise<Frame[]> {
   await page.evaluate(
@@ -70,6 +73,23 @@ async function sampleFigures(page: Page, selector: string, ms: number, act: () =
             lowest: Math.min(1, ...shown.map((node) => Number(getComputedStyle(node).opacity))),
             glyphLowest: Math.min(1, ...shown.flatMap((node) => [...node.querySelectorAll('.stakes-glyph')].map((glyph) => Number(getComputedStyle(glyph).opacity)))),
             rising: shown.some((node) => [...node.querySelectorAll('.stakes-glyph')].some((glyph) => getComputedStyle(glyph).transform !== 'none' && getComputedStyle(glyph).transform !== 'matrix(1, 0, 0, 1, 0, 0)')),
+            ...shown.reduce(
+              (worst, node) => {
+                const label = node.closest('li')?.querySelector(':scope > p:not(.stakes-figure)')
+                if (!label) throw new Error('A figure without its label.')
+                // The clip's bottom edge, from the computed inset() in pixels (one to four values, as in a margin: the bottom is the third, else the first); none clips nothing.
+                const clip = getComputedStyle(node).clipPath
+                const insets = /^inset\(([^)]*)\)$/.exec(clip)?.[1]?.split(' ').map((value) => Number.parseFloat(value))
+                if (clip !== 'none' && (!insets || insets.length > 4 || insets.some(Number.isNaN))) throw new Error(`Cannot read the clip ${clip}.`)
+                const clipBottom = insets ? node.getBoundingClientRect().bottom - (insets[2] ?? insets[0] ?? 0) : Infinity
+                const glyphBottom = Math.max(...[...node.querySelectorAll('.stakes-glyph')].map((glyph) => glyph.getBoundingClientRect().bottom))
+                return {
+                  intrusion: Math.max(worst.intrusion, Math.min(glyphBottom, clipBottom) - label.getBoundingClientRect().top),
+                  clipped: Math.max(worst.clipped, glyphBottom - clipBottom),
+                }
+              },
+              { intrusion: -Infinity, clipped: -Infinity },
+            ),
           })
           await new Promise((resolve) => requestAnimationFrame(resolve))
         }
@@ -185,6 +205,9 @@ test.describe('wide screens', () => {
       expect(frames.some((frame) => frame.rising)).toBe(true)
       for (const frame of frames) expect(frame.glyphLowest).toBe(1)
       expect(frames.at(-1)?.lowest).toBe(1)
+      // A rising character never crosses into the label's box (to within subpixel rounding: the clip sits on its top edge), and the settled figure is never cut off.
+      for (const frame of frames) expect(frame.intrusion, 'into the label').toBeLessThan(0.5)
+      expect(frames.at(-1)?.clipped, 'settled, past the clip').toBeLessThanOrEqual(0)
     }
     // The AI strip's three figures, arriving one after another.
     const strip = section(page).locator('.stakes-ai')
@@ -197,6 +220,8 @@ test.describe('wide screens', () => {
     expect(frames.length, 'frames sampled').toBeGreaterThan(20)
     for (const frame of frames) expect(frame.texts).toEqual(truths)
     expect(Math.min(...frames.map((frame) => frame.lowest))).toBeLessThan(0.5)
+    for (const frame of frames) expect(frame.intrusion, 'into the label').toBeLessThan(0.5)
+    expect(frames.at(-1)?.clipped, 'settled, past the clip').toBeLessThanOrEqual(0)
     await expect(strip.locator('.stakes-ai-figure').nth(2)).toHaveAttribute('data-arrived', 'true')
   })
 
