@@ -361,6 +361,26 @@ run "audio_bucket_is_private_and_tls_only" {
     error_message = "Only objects under audio/ may expire; pooled clips (pool-audio/) are kept."
   }
 
+  # Nor may any other rule transition the clips or expire or transition noncurrent
+  # versions. A rule that does any of these must be scoped under audio/, which never
+  # covers pool-audio/; a rule filtered only by tag or size, or by none, covers every
+  # prefix and fails (an unset prefix is not "audio/", even under the mock provider,
+  # which fills it with a random string). Aborting incomplete multipart uploads is the
+  # one action allowed bucket wide: it never touches a stored object, and clips are
+  # written whole with PutObject.
+  assert {
+    condition = alltrue([
+      for rule in aws_s3_bucket_lifecycle_configuration.audio.rule : (
+        length(rule.expiration) + length(rule.transition) + length(rule.noncurrent_version_expiration) + length(rule.noncurrent_version_transition) == 0
+        || startswith(
+          length(one(rule.filter).and) > 0 ? coalesce(one(one(rule.filter).and).prefix, "-") : coalesce(one(rule.filter).prefix, "-"),
+          "audio/"
+        )
+      )
+    ])
+    error_message = "Only rules scoped under audio/ may expire, transition or remove noncurrent versions; pooled clips (pool-audio/) are kept."
+  }
+
   assert {
     condition = alltrue([
       for rule in aws_s3_bucket_server_side_encryption_configuration.audio.rule :
