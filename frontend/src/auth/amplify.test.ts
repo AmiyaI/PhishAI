@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AuthConfig } from '../config/env.ts'
 import { AuthError } from './errors.ts'
 
 const amplify = vi.hoisted(() => ({
@@ -12,14 +13,32 @@ const amplify = vi.hoisted(() => ({
   signOut: vi.fn(),
   getCurrentUser: vi.fn(),
   fetchAuthSession: vi.fn(),
+  signInWithRedirect: vi.fn(),
 }))
+
+/** Amplify's Hub: the test plays Amplify's announcements to the listeners the adapter adds. */
+const hub = vi.hoisted(() => {
+  type Listener = (capsule: { payload: { event: string; data?: unknown } }) => void
+  const listeners = new Set<Listener>()
+  return {
+    listeners,
+    listen: vi.fn((_channel: string, listener: Listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    }),
+    emit(event: string, data?: unknown) {
+      for (const listener of [...listeners]) listener({ payload: { event, data } })
+    },
+  }
+})
 
 vi.mock('aws-amplify', () => ({ Amplify: { configure: amplify.configure } }))
 vi.mock('aws-amplify/auth', () => amplify)
+vi.mock('aws-amplify/utils', () => ({ Hub: { listen: hub.listen } }))
 
 const { createAmplifyAuth } = await import('./amplify.ts')
 
-const config = { userPoolId: 'us-east-1_AbC123xyz', userPoolClientId: 'client123', region: 'us-east-1' }
+const config: AuthConfig = { userPoolId: 'us-east-1_AbC123xyz', userPoolClientId: 'client123', region: 'us-east-1', social: { status: 'off' } }
 
 function cognitoError(name: string, message = name) {
   return Object.assign(new Error(message), { name })
@@ -27,6 +46,9 @@ function cognitoError(name: string, message = name) {
 
 beforeEach(() => {
   for (const fn of Object.values(amplify)) fn.mockReset()
+  hub.listen.mockClear()
+  hub.listeners.clear()
+  window.history.replaceState(null, '', '/')
 })
 
 describe('createAmplifyAuth', () => {
@@ -185,5 +207,165 @@ describe('createAmplifyAuth', () => {
     amplify.signOut.mockResolvedValueOnce(undefined)
     await auth.signOut()
     expect(amplify.signOut).toHaveBeenCalledOnce()
+  })
+})
+
+describe('social sign-in', () => {
+  const DOMAIN = 'phishai-dev-signin.auth.us-east-1.amazoncognito.com'
+  const social: AuthConfig = { ...config, social: { status: 'on', domain: DOMAIN, providers: ['google', 'apple'] } }
+  const signedIn = { userId: 'sub-1', username: 'Google_1' }
+
+  it('adds the Cognito domain, the scopes the authorizer needs and this origin\'s exact URLs', () => {
+    const auth = createAmplifyAuth(social)
+    expect(amplify.configure).toHaveBeenCalledWith({
+      Auth: {
+        Cognito: {
+          userPoolId: 'us-east-1_AbC123xyz',
+          userPoolClientId: 'client123',
+          loginWith: {
+            email: true,
+            oauth: {
+              domain: DOMAIN,
+              scopes: ['openid', 'email', 'aws.cognito.signin.user.admin'],
+              redirectSignIn: [`${window.location.origin}/auth/callback`],
+              redirectSignOut: [`${window.location.origin}/`],
+              responseType: 'code',
+              providers: ['Google', 'Apple'],
+            },
+          },
+          signUpVerificationMethod: 'code',
+        },
+      },
+    })
+    expect(auth.socialProviders).toEqual(['google', 'apple'])
+  })
+
+  it('listens for the result before configuring, so an in flight sign-in is never missed', () => {
+    window.history.replaceState(null, '', '/auth/callback?code=abc&state=xyz')
+    createAmplifyAuth(social)
+    expect(hub.listen.mock.invocationCallOrder[0]).toBeLessThan(amplify.configure.mock.invocationCallOrder[0] ?? 0)
+  })
+
+  it('without social sign-in configures no OAuth and offers no provider', async () => {
+    const auth = createAmplifyAuth(config)
+    expect(auth.socialProviders).toEqual([])
+    expect(hub.listen).not.toHaveBeenCalled()
+    await expect(auth.signInWithProvider('google', null)).rejects.toMatchObject({ code: 'unsupported-step' })
+    expect(amplify.signInWithRedirect).not.toHaveBeenCalled()
+    await expect(auth.completeSignInRedirect()).resolves.toEqual({ status: 'none' })
+  })
+
+  it('an invalid setting offers nothing and says why, and password sign in still works', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const auth = createAmplifyAuth({ ...config, social: { status: 'invalid', reason: 'VITE_SOCIAL_SIGN_IN may name only google and apple.' } })
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('Social sign-in is off'))
+    expect(auth.socialProviders).toEqual([])
+    amplify.signIn.mockResolvedValueOnce({ isSignedIn: true, nextStep: { signInStep: 'DONE' } })
+    await expect(auth.signIn('dana@example.com', 'Correct horse 1!')).resolves.toBe('signed-in')
+  })
+
+  it('starts the redirect with the provider and a same site return path only', async () => {
+    const auth = createAmplifyAuth(social)
+    amplify.signInWithRedirect.mockResolvedValue(undefined)
+    await auth.signInWithProvider('google', '/app/progress')
+    expect(amplify.signInWithRedirect).toHaveBeenLastCalledWith({ provider: 'Google', customState: '/app/progress' })
+    await auth.signInWithProvider('apple', '//evil.example/x')
+    expect(amplify.signInWithRedirect).toHaveBeenLastCalledWith({ provider: 'Apple' })
+    await auth.signInWithProvider('apple', null)
+    expect(amplify.signInWithRedirect).toHaveBeenLastCalledWith({ provider: 'Apple' })
+  })
+
+  it('refuses a provider this environment does not offer', async () => {
+    const auth = createAmplifyAuth({ ...config, social: { status: 'on', domain: DOMAIN, providers: ['google'] } })
+    await expect(auth.signInWithProvider('apple', null)).rejects.toMatchObject({ code: 'unsupported-step' })
+    expect(amplify.signInWithRedirect).not.toHaveBeenCalled()
+  })
+
+  it('finishes a sign-in Amplify completes, returning where the person was going', async () => {
+    window.history.replaceState(null, '', '/auth/callback?code=abc&state=xyz')
+    let release: () => void = () => undefined
+    amplify.getCurrentUser.mockReturnValue(
+      new Promise((resolve) => {
+        release = () => {
+          resolve(signedIn)
+        }
+      }),
+    )
+    const auth = createAmplifyAuth(social)
+    const result = auth.completeSignInRedirect()
+    hub.emit('customOAuthState', '/app/progress')
+    hub.emit('signInWithRedirect')
+    release()
+    await expect(result).resolves.toEqual({ status: 'signed-in', returnTo: '/app/progress' })
+    // Asked again (React's strict mode runs effects twice): the same answer, decided once.
+    await expect(auth.completeSignInRedirect()).resolves.toEqual({ status: 'signed-in', returnTo: '/app/progress' })
+  })
+
+  it('never returns to another site, whatever the state carried', async () => {
+    window.history.replaceState(null, '', '/auth/callback?code=abc&state=xyz')
+    amplify.getCurrentUser.mockReturnValue(new Promise(() => undefined))
+    const auth = createAmplifyAuth(social)
+    const result = auth.completeSignInRedirect()
+    hub.emit('customOAuthState', 'https://evil.example/')
+    hub.emit('signInWithRedirect')
+    await expect(result).resolves.toEqual({ status: 'signed-in', returnTo: null })
+  })
+
+  it('reports the trigger\'s refusal, the link and a cancellation as Amplify announces them', async () => {
+    for (const [message, reason] of [
+      ['PreSignUp failed with error PHISHAI_PASSWORD_ACCOUNT_EXISTS: This email already has a PhishAI account.', 'password-account'],
+      ['Already found an entry for username Google_1', 'linked'],
+      ['User cancelled OAuth flow.', 'cancelled'],
+    ] as const) {
+      hub.listeners.clear()
+      window.history.replaceState(null, '', '/auth/callback?code=abc&state=xyz')
+      amplify.getCurrentUser.mockRejectedValue(cognitoError('UserUnAuthenticatedException'))
+      const auth = createAmplifyAuth(social)
+      const result = auth.completeSignInRedirect()
+      // Amplify releases the session read first and announces the failure a moment later.
+      await Promise.resolve()
+      hub.emit('signInWithRedirect_failure', { error: new Error(message) })
+      await expect(result).resolves.toEqual({ status: 'failed', reason })
+    }
+  })
+
+  it('reads an error Cognito put in the callback URL without waiting for Amplify', async () => {
+    window.history.replaceState(null, '', '/auth/callback?error=access_denied&error_description=denied')
+    const auth = createAmplifyAuth(social)
+    await expect(auth.completeSignInRedirect()).resolves.toEqual({ status: 'failed', reason: 'cancelled' })
+    expect(amplify.getCurrentUser).not.toHaveBeenCalled()
+  })
+
+  it('has nothing to finish off the callback route or without a code', async () => {
+    window.history.replaceState(null, '', '/auth/callback')
+    await expect(createAmplifyAuth(social).completeSignInRedirect()).resolves.toEqual({ status: 'none' })
+    window.history.replaceState(null, '', '/sign-in?code=abc')
+    await expect(createAmplifyAuth(social).completeSignInRedirect()).resolves.toEqual({ status: 'none' })
+  })
+
+  it('treats a callback opened again as signed in only if a session exists', async () => {
+    vi.useFakeTimers()
+    try {
+      window.history.replaceState(null, '', '/auth/callback?code=used&state=old')
+      amplify.getCurrentUser.mockResolvedValueOnce(signedIn)
+      const kept = createAmplifyAuth(social).completeSignInRedirect()
+      await vi.advanceTimersByTimeAsync(2000)
+      await expect(kept).resolves.toEqual({ status: 'signed-in', returnTo: null })
+
+      hub.listeners.clear()
+      amplify.getCurrentUser.mockRejectedValueOnce(cognitoError('UserUnAuthenticatedException'))
+      const none = createAmplifyAuth(social).completeSignInRedirect()
+      await vi.advanceTimersByTimeAsync(2000)
+      await expect(none).resolves.toEqual({ status: 'failed', reason: 'failed' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads the email of a federated account from its ID token', async () => {
+    const auth = createAmplifyAuth(social)
+    amplify.getCurrentUser.mockResolvedValueOnce({ userId: 'sub-1', username: 'Google_1' })
+    amplify.fetchAuthSession.mockResolvedValueOnce({ tokens: { idToken: { payload: { email: 'dana@gmail.com' } } } })
+    await expect(auth.getCurrentUser()).resolves.toEqual({ userId: 'sub-1', email: 'dana@gmail.com' })
   })
 })
