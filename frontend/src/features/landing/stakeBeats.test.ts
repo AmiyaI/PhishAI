@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { arrivalDelays, beatForProgress, cardForScroll, countProgress, figureAt, formatFigure, parseFigure, pinnedProgress, scrollTargetFor, voiceGroup } from './stakeBeats.ts'
+import { allStats, beats } from './stakes.ts'
+import { ARRIVAL_SPREAD_MS, arrivalDelays, beatForProgress, cardForScroll, figureGlyphs, glyphStep, pinFits, pinnedProgress, railLabel, scrollTargetFor, voiceGroup } from './stakeBeats.ts'
 
 describe('which fact is on stage', () => {
   it('gives each fact an equal share of the pinned distance', () => {
@@ -24,52 +25,61 @@ describe('which fact is on stage', () => {
     expect(pinnedProgress(-10, 900, 1000)).toBe(0)
   })
 
+  it('measures from where the stage holds, when it holds below the top of the screen', () => {
+    // A 400px stage held 250px down pins while the track's top falls from 250 by the track less the stage.
+    expect(pinnedProgress(250, 2000, 400, 250)).toBe(0)
+    expect(pinnedProgress(250 - 800, 2000, 400, 250)).toBe(0.5)
+    expect(pinnedProgress(250 - 1600, 2000, 400, 250)).toBe(1)
+    expect(pinnedProgress(400, 2000, 400, 250)).toBe(0)
+  })
+
   it('scrolls a jump to the middle of the fact, which that position then shows', () => {
-    for (let index = 0; index < 5; index += 1) {
-      const target = scrollTargetFor(index, 5, 4000, 2500, 1000)
-      const top = 4000 - target
-      expect(beatForProgress(pinnedProgress(top, 2500, 1000), 5)).toBe(index)
+    for (const stickyTop of [0, 96, 250]) {
+      for (let index = 0; index < 5; index += 1) {
+        const target = scrollTargetFor(index, 5, 4000, 2500, 1000, stickyTop)
+        const top = 4000 - target
+        expect(beatForProgress(pinnedProgress(top, 2500, 1000, stickyTop), 5)).toBe(index)
+      }
     }
     expect(scrollTargetFor(0, 5, 4000, 2500, 1000)).toBeGreaterThan(4000)
     expect(scrollTargetFor(4, 5, 4000, 2500, 1000)).toBeLessThan(4000 + 1500)
   })
+
+  it('pins only a stage that fits under the header with as much room below it', () => {
+    // Centred on a tall screen it fits; held just under the header on a short one, it may not.
+    expect(pinFits(450, 1024, (1024 - 450) / 2)).toBe(true)
+    expect(pinFits(450, 512, 96)).toBe(false)
+    expect(pinFits(320, 512, 96)).toBe(true)
+    expect(pinFits(322, 512, 96)).toBe(false)
+    expect(pinFits(0, 900, 96)).toBe(false)
+  })
 })
 
-describe('a figure counting up', () => {
-  it.each([
-    ['$20.9 billion', { before: '$', after: ' billion', value: 20.9, decimals: 1, grouped: false }],
-    ['73%', { before: '', after: '%', value: 73, decimals: 0, grouped: false }],
-    ['22,364', { before: '', after: '', value: 22364, decimals: 0, grouped: true }],
-    ['Under 60 seconds', { before: 'Under ', after: ' seconds', value: 60, decimals: 0, grouped: false }],
-    ['3 seconds', { before: '', after: ' seconds', value: 3, decimals: 0, grouped: false }],
-  ])('finds the number in %s', (figure, parts) => {
-    expect(parseFigure(figure)).toEqual(parts)
+describe('a figure arriving', () => {
+  // The owner's rule for a sourced statistic: it is never shown at a value other than its true one. The
+  // figure arrives by moving its characters, so what they spell is the figure itself at every moment.
+  it.each(allStats.map((stat) => [stat.figure] as const))('spells %s exactly, in reading order, whatever moves', (figure) => {
+    const glyphs = figureGlyphs(figure)
+    expect(glyphs.words.map((word) => word.chars.map((glyph) => glyph.char).join('')).join(' ')).toBe(figure)
+    expect(glyphs.words.flatMap((word) => word.chars.map((glyph) => glyph.index))).toEqual(Array.from({ length: glyphs.count }, (_, index) => index))
   })
 
-  it('leaves a figure of only words alone', () => {
-    expect(parseFigure('Every week')).toBeNull()
-    expect(figureAt('Every week', 100, 900)).toBe('Every week')
+  it('lands every figure within the same short spread, whatever its length', () => {
+    for (const stat of allStats) {
+      const { count } = figureGlyphs(stat.figure)
+      expect(glyphStep(count) * (count - 1), stat.figure).toBeLessThanOrEqual(ARRIVAL_SPREAD_MS)
+      expect(glyphStep(count), stat.figure).toBeGreaterThan(0)
+    }
+    expect(glyphStep(1)).toBe(0)
+    expect(glyphStep(0)).toBe(0)
   })
 
-  it('keeps the words, the decimals and the grouping while it counts', () => {
-    const parts = parseFigure('$442 billion')
-    const group = parseFigure('22,364')
-    expect(parts && formatFigure(parts, 221)).toBe('$221 billion')
-    expect(group && formatFigure(group, 5123.4)).toBe('5,123')
-    const money = parseFigure('$20.9 billion')
-    expect(money && formatFigure(money, 4)).toBe('$4.0 billion')
-  })
-
-  it('starts at zero, decelerates, and ends exactly on the figure', () => {
-    expect(figureAt('73%', 0, 900)).toBe('0%')
-    const early = countProgress(225, 900)
-    const late = countProgress(675, 900)
-    expect(early).toBeGreaterThan(0.5)
-    expect(late).toBeGreaterThan(early)
-    expect(late - early).toBeLessThan(early)
-    expect(figureAt('73%', 900, 900)).toBe('73%')
-    expect(figureAt('$20.9 billion', 5000, 900)).toBe('$20.9 billion')
-    expect(figureAt('73%', -50, 900)).toBe('0%')
+  it('labels each dot on the rail with its figure, the unit shortened and the number unchanged', () => {
+    expect(beats.map((beat) => railLabel(beat.figure))).toEqual(['Every week', '$20.9B', 'Under 60 sec', '73%', '$442B'])
+    for (const beat of beats) {
+      const numbers = (text: string) => text.match(/\d[\d,.]*/g) ?? []
+      expect(numbers(railLabel(beat.figure)), beat.id).toEqual(numbers(beat.figure))
+    }
   })
 })
 

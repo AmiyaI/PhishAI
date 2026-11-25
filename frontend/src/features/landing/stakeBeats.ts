@@ -1,5 +1,5 @@
 // The pure rules of the "why this matters" stage: which fact is on stage for a
-// scroll position, where a progress dot scrolls to, and how a figure counts up.
+// scroll position, where a progress dot scrolls to, and how a figure arrives.
 // No DOM here, so every rule is unit tested (stakeBeats.test.ts).
 
 /** The fact on stage for how far the reader is through the pinned distance (0 to 1): equal shares, the last holds to the end. */
@@ -10,66 +10,64 @@ export function beatForProgress(progress: number, count: number): number {
 
 /**
  * How far through the pinned distance the reader is. `top` is the track's top
- * edge in the viewport, `trackHeight` its height and `viewport` the window's
- * height: the stage is pinned from `top` 0 until `top` has fallen by the
- * track's height less one screen.
+ * edge in the viewport, `trackHeight` its height, `stageHeight` the pinned
+ * stage's own height and `stickyTop` where the stage holds (its sticky top):
+ * the stage is pinned from `top` at `stickyTop` until `top` has fallen by the
+ * track's height less the stage's.
  */
-export function pinnedProgress(top: number, trackHeight: number, viewport: number): number {
-  const distance = trackHeight - viewport
+export function pinnedProgress(top: number, trackHeight: number, stageHeight: number, stickyTop = 0): number {
+  const distance = trackHeight - stageHeight
   if (distance <= 0) return 0
-  return Math.min(1, Math.max(0, -top / distance))
+  return Math.min(1, Math.max(0, (stickyTop - top) / distance))
 }
 
 /** The scroll position (from the top of the page) at the middle of a fact's share of the pinned distance, so a jump lands clear of the edge between two facts. */
-export function scrollTargetFor(index: number, count: number, trackTop: number, trackHeight: number, viewport: number): number {
-  const distance = Math.max(0, trackHeight - viewport)
+export function scrollTargetFor(index: number, count: number, trackTop: number, trackHeight: number, stageHeight: number, stickyTop = 0): number {
+  const distance = Math.max(0, trackHeight - stageHeight)
   const share = count <= 1 ? 0 : (index + 0.5) / count
-  return Math.round(trackTop + share * distance)
+  return Math.round(trackTop - stickyTop + share * distance)
 }
 
-/** A figure split around the number in it, so the number can count while the words stay. */
-export type FigureParts = { before: string; after: string; value: number; decimals: number; grouped: boolean }
-
-const NUMBER = /\d[\d,]*(?:\.\d+)?/
-
-/** The first number in a figure ("$20.9 billion", "73%", "22,364", "Under 60 seconds"), or null for one that is only words ("Every week"). */
-export function parseFigure(figure: string): FigureParts | null {
-  const match = NUMBER.exec(figure)
-  if (!match) return null
-  const text = match[0]
-  const [, fraction = ''] = text.split('.')
-  return {
-    before: figure.slice(0, match.index),
-    after: figure.slice(match.index + text.length),
-    value: Number(text.replaceAll(',', '')),
-    decimals: fraction.length,
-    grouped: text.includes(','),
-  }
+/**
+ * Whether a pinned stage `stageHeight` tall fits on a screen `viewport` tall:
+ * held at `stickyTop` (centred, or just under the floating header when the
+ * screen is short; sections.css), with at least as much room left below it.
+ * When it does not, the facts take the static layout.
+ */
+export function pinFits(stageHeight: number, viewport: number, stickyTop: number): boolean {
+  return stageHeight > 0 && stageHeight + 2 * stickyTop <= viewport + 1
 }
 
-/** The figure as it reads at a count of `value`, in the same format as the final number. */
-export function formatFigure(parts: FigureParts, value: number): string {
-  const text = value.toLocaleString('en-US', {
-    minimumFractionDigits: parts.decimals,
-    maximumFractionDigits: parts.decimals,
-    useGrouping: parts.grouped,
-  })
-  return `${parts.before}${text}${parts.after}`
+/**
+ * A figure split for its arrival: its words, each kept whole on a line, made
+ * of characters numbered in reading order. The characters always spell the
+ * figure exactly, so it never reads as anything but its true value; only
+ * their position and opacity move as it arrives (sections.css).
+ */
+export type FigureGlyphs = { words: { key: number; chars: { char: string; index: number }[] }[]; count: number }
+
+export function figureGlyphs(figure: string): FigureGlyphs {
+  let index = 0
+  const words = figure.split(' ').map((word, key) => ({ key, chars: Array.from(word, (char) => char).map((char) => ({ char, index: index++ })) }))
+  return { words, count: index }
 }
 
-/** How far a count has come after `elapsed` of `duration` milliseconds: it decelerates into place, and ends exactly on the figure. */
-export function countProgress(elapsed: number, duration: number): number {
-  if (duration <= 0 || elapsed >= duration) return 1
-  if (elapsed <= 0) return 0
-  return 1 - (1 - elapsed / duration) ** 4
+/** How long the characters of a figure take to arrive one after another, whatever its length. */
+export const ARRIVAL_SPREAD_MS = 240
+
+/** The time between one character's arrival and the next: a short figure steps slower, a long one faster, so every figure lands within ARRIVAL_SPREAD_MS. */
+export function glyphStep(count: number): number {
+  if (count <= 1) return 0
+  return Math.min(30, Math.floor(ARRIVAL_SPREAD_MS / (count - 1)))
 }
 
-/** The figure to show `elapsed` milliseconds into a count; the final figure itself once the count is done. */
-export function figureAt(figure: string, elapsed: number, duration: number): string {
-  const parts = parseFigure(figure)
-  const share = countProgress(elapsed, duration)
-  if (!parts || share >= 1) return figure
-  return formatFigure(parts, parts.value * share)
+/**
+ * A fact's figure, shortened to label its dot on the rail ("$20.9B"): the
+ * same number with its unit abbreviated, never rounded or changed. A figure
+ * with no unit to shorten stays as it is.
+ */
+export function railLabel(figure: string): string {
+  return figure.replace(/ billion$/, 'B').replace(/ seconds$/, ' sec')
 }
 
 /** On a phone, the card in view for a row scrolled `scrollLeft` pixels, with cards `stride` pixels apart (width and gap). */

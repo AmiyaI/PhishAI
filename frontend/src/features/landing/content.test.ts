@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as legal from '../legal/content.ts'
 import * as landing from './content.ts'
+import { stakes } from './stakes.ts'
 import { heroSummary } from './heroSample.ts'
 
 const BANNED = [
@@ -66,6 +67,12 @@ describe('marketing and legal copy', () => {
     expect(joined).not.toMatch(/\d+\s*%/)
     expect(joined).not.toMatch(/\d[\d,]*\+/)
     expect(joined.toLowerCase()).not.toMatch(/sagemaker|stable diffusion|upgrade/)
+  })
+
+  it('promises no streak: the owner is replacing the daily streak (module scores, refresh dates and a weekly goal)', () => {
+    // Every piece of landing copy, the sourced figures included, so no part of the page can promise one.
+    const joined = [...strings(landing), ...strings(stakes)].join(' ').toLowerCase()
+    expect(joined).not.toMatch(/streak|in a row|every day|daily goal/)
   })
 
   it('never brings back the old claims or promises a result', () => {

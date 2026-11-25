@@ -15,7 +15,7 @@ function StoryCard({ story, delay }: { story: Story; delay: number }) {
       <p className="body-6 text-ink">{story.summary}</p>
       <button
         type="button"
-        className="stakes-story-toggle flex items-center gap-2 self-start button-sm"
+        className="stakes-story-toggle mt-auto flex items-center gap-2 self-start button-sm"
         aria-expanded={open}
         aria-controls={panel}
         onClick={() => {
@@ -39,7 +39,7 @@ function StoryCard({ story, delay }: { story: Story; delay: number }) {
   )
 }
 
-/** The three real cases, short until the reader opens one. */
+/** The three real cases, short until the reader opens one. Closed, the cards end level, their buttons on one line; an open card grows on its own. */
 export function StakesStories() {
   return (
     <section aria-labelledby="stakes-stories-heading" className="mt-12 sm:mt-16">
@@ -48,7 +48,7 @@ export function StakesStories() {
           {stakes.stories.heading}
         </h3>
       </Reveal>
-      <ul className="mt-6 grid items-start gap-4 sm:mt-8 md:grid-cols-3">
+      <ul className="stakes-stories mt-6 grid items-start gap-4 sm:mt-8 md:grid-cols-3">
         {stakes.stories.items.map((story, index) => (
           <StoryCard key={story.id} story={story} delay={index * 80} />
         ))}

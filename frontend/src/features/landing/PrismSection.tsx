@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Picture } from '../../components/Artwork.tsx'
 import { Reveal } from '../../components/Reveal.tsx'
+import { observeInView } from '../../motion/inView.ts'
 import { useScriptedMotion } from '../../motion/useScriptedMotion.ts'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
 import { prismFishArt } from './prismArt.ts'
@@ -55,8 +56,8 @@ function Message() {
   )
 }
 
-/** How far ahead of the viewport the panel starts measuring: about a screen, so the rays are drawn before they are seen. */
-const NEAR = '100% 0px'
+/** How far ahead of the window the panel starts measuring, in screens: one, so the rays are drawn before they are seen. */
+const NEAR = { top: 1, bottom: 1 } as const
 
 /**
  * The panel's geometry, measured once it is near the viewport and never
@@ -90,22 +91,19 @@ function usePrismGeometry(panel: RefObject<HTMLDivElement | null>): PrismGeometr
       void fonts?.ready.then(schedule)
       fonts?.addEventListener('loadingdone', schedule)
     }
-    let near: IntersectionObserver | null = null
+    let stopNear: (() => void) | null = null
     if (typeof IntersectionObserver === 'undefined') start()
     else {
-      near = new IntersectionObserver(
-        (entries) => {
-          if (!entries.some((entry) => entry.isIntersecting)) return
-          near?.disconnect()
-          start()
-        },
-        { rootMargin: NEAR },
-      )
-      near.observe(element)
+      stopNear = observeInView(element, NEAR, (entry) => {
+        if (!entry.isIntersecting || !stopNear) return
+        stopNear()
+        stopNear = null
+        start()
+      })
     }
     return () => {
       active = false
-      near?.disconnect()
+      stopNear?.()
       resize?.disconnect()
       fonts?.removeEventListener('loadingdone', schedule)
       if (frame !== 0) window.cancelAnimationFrame(frame)

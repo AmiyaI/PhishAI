@@ -42,7 +42,27 @@ const QUALIFIERS = [
   { id: 'voice', anchor: '85%', words: ['researchers', '85%'] },
   { id: 'ai-complaints', anchor: '$893 million', words: ['reported losses'] },
   { id: 'global', anchor: undefined, words: ['Estimated', 'worldwide'] },
+  // 191,561 is a count of complaints, said apart from the losses (the research: Phishing/Spoofing led by count only).
+  { id: 'reported-losses', anchor: '191,561', words: ['complaints'] },
+  // The study's emails were written entirely by AI (research row 40).
+  { id: 'ai-email', anchor: '54%', words: ['written entirely by AI'] },
 ] as const
+
+/** The longest run of words two texts share, ignoring case and punctuation. */
+function sharedRun(a: string, b: string): number {
+  const words = (text: string) => text.toLowerCase().replace(/[^a-z0-9%$ ]/g, ' ').split(/\s+/).filter(Boolean)
+  const left = words(a)
+  const right = words(b)
+  let best = 0
+  for (let i = 0; i < left.length; i += 1) {
+    for (let j = 0; j < right.length; j += 1) {
+      let run = 0
+      while (left[i + run] !== undefined && left[i + run] === right[j + run]) run += 1
+      best = Math.max(best, run)
+    }
+  }
+  return best
+}
 
 /** Which publisher a link's host belongs to; a source's name may only name its own publisher. */
 const PUBLISHERS: Record<string, RegExp> = {
@@ -85,6 +105,12 @@ function problems(data: Draft | typeof stakes): string[] {
   const aiEmail = sentenceWith(labelOf('ai-email'), '54%')
   const group = aiEmail.search(/\b(?:people|participants)\s+(?:who\s+(?:were\s+)?)?(?:sent|received|given)\b[^,.]*\bAI\b/)
   if (group === -1 || group > aiEmail.indexOf('54%')) found.push('ai-email-all-participants')
+
+  // The first fact sits beside the heading: it adds to it (the figures by channel), never repeats it.
+  if (sharedRun(data.heading, labelOf('weekly')) >= 6) found.push('first-fact-repeats-heading')
+  // Right after a dollar figure, nothing may read as if phishing led the losses.
+  const losses = labelOf('reported-losses')
+  if (/\bled\b|leading/i.test(losses) || /phishing/i.test(sentenceWith(losses))) found.push('phishing-led-losses')
 
   const interpol = every.find((source) => hostOf(source).endsWith('interpol.int'))
   if (!interpol?.name.includes('Global Anti-Scam Alliance estimate')) found.push('gasa-attribution')
@@ -183,6 +209,36 @@ describe('why this matters: figures and their sources', () => {
       'ai-email-all-participants',
       (d: Draft) => {
         stat(d, 'ai-email').label = 'Of all the people in a study, 54% clicked a phishing email sent by AI. Emails written by human experts got the same 54%.'
+      },
+    ],
+    [
+      'the first fact repeats the heading word for word',
+      'first-fact-repeats-heading',
+      (d: Draft) => {
+        d.headingLines = ["Scams aren't rare.", 'Most American adults say they get scam calls every week.'] as unknown as typeof d.headingLines
+        d.heading = d.headingLines.join(' ')
+        stat(d, 'weekly').label = '68% of American adults say they get scam calls at least once a week.'
+      },
+    ],
+    [
+      'the $20.9 billion line says Phishing/Spoofing led, right after the losses',
+      'phishing-led-losses',
+      (d: Draft) => {
+        stat(d, 'reported-losses').label = 'Reported lost to online crime in 2025 FBI complaints. Phishing/Spoofing led, with 191,561 reported complaints.'
+      },
+    ],
+    [
+      '191,561 is not said to be complaints',
+      'qualifier-not-bound:reported-losses',
+      (d: Draft) => {
+        stat(d, 'reported-losses').label = 'Online crime losses reported to the FBI in 2025. Phishing/Spoofing was reported most often: 191,561.'
+      },
+    ],
+    [
+      'the AI email drops "entirely"',
+      'qualifier-not-bound:ai-email',
+      (d: Draft) => {
+        stat(d, 'ai-email').label = 'Of people sent a phishing email written by AI in a study, 54% clicked it, as many as for emails by human experts.'
       },
     ],
     [

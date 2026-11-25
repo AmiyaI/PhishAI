@@ -1,6 +1,7 @@
 import { ArrowClockwiseIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ErrorInfo, type ReactNode, type RefObject } from 'react'
 import { useLocation } from 'react-router'
+import { observeInView } from '../../motion/inView.ts'
 import { Canonical } from '../../site/Canonical.tsx'
 import { HeroStage } from './HeroStage.tsx'
 import { useScrollInput } from './settledScroll.ts'
@@ -21,7 +22,7 @@ function useBelowTheFold(placeholder: RefObject<HTMLDivElement | null>): boolean
   useEffect(() => {
     if (wanted) return
     let cancelled = false
-    let near: IntersectionObserver | null = null
+    let stopNear: (() => void) | null = null
     const want = () => {
       if (!cancelled) setWanted(true)
     }
@@ -32,17 +33,17 @@ function useBelowTheFold(placeholder: RefObject<HTMLDivElement | null>): boolean
         else window.addEventListener('load', want, { once: true })
         const element = placeholder.current
         if (typeof IntersectionObserver === 'undefined' || !element) return
-        near = new IntersectionObserver((entries) => {
-          if (entries.some((entry) => entry.isIntersecting)) want()
-        }, { rootMargin: '100% 0px' })
-        near.observe(element)
+        // Within a screen's height of the window, above or below.
+        stopNear = observeInView(element, { top: 1, bottom: 1 }, (entry) => {
+          if (entry.isIntersecting) want()
+        })
       })
     })
     return () => {
       cancelled = true
       cancelAnimationFrame(frame)
       window.removeEventListener('load', want)
-      near?.disconnect()
+      stopNear?.()
     }
   }, [wanted, placeholder])
   return wanted || hash.length > 1

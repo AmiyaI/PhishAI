@@ -55,7 +55,7 @@ const PEW_2025: Source = {
   url: 'https://www.pewresearch.org/internet/2025/07/31/online-scams-and-attacks-in-america-today/',
 }
 
-const HEADING_LINES = ["Scams aren't rare.", 'Most American adults say they get scam calls every week.'] as const
+const HEADING_LINES = ["Scams aren't rare.", 'Most American adults say they get one every week.'] as const
 
 export const stakes = {
   heading: HEADING_LINES.join(' '),
@@ -69,13 +69,13 @@ export const stakes = {
     {
       id: 'weekly',
       figure: 'Every week',
-      label: '68% of American adults say they get scam calls at least once a week.',
+      label: '68% of American adults say they get scam calls at least weekly. For emails it is 63%, for texts 61%.',
       sources: [PEW_2025],
     },
     {
       id: 'reported-losses',
       figure: '$20.9 billion',
-      label: 'Reported lost to online crime in 2025 FBI complaints. Phishing/Spoofing led, with 191,561 reported.',
+      label: 'Online crime losses reported to the FBI in 2025. Phishing/Spoofing was reported most often: 191,561 complaints.',
       sources: [FBI_2025],
     },
     {
@@ -121,7 +121,7 @@ export const stakes = {
       {
         id: 'ai-email',
         figure: '54%',
-        label: 'Of people sent a phishing email written by AI in a study, 54% clicked it, as many as for emails by human experts.',
+        label: 'Of people sent a phishing email written entirely by AI in a study, 54% clicked, as many as for human experts.',
         sources: [{ name: 'Heiding et al., study of 101 people', short: 'Heiding et al.', year: 2024, url: 'https://arxiv.org/abs/2412.00586' }],
       },
       {

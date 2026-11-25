@@ -15,7 +15,7 @@ async function current(page: Page): Promise<number> {
   return dots(page).evaluateAll((buttons) => buttons.findIndex((button) => button.getAttribute('aria-current') === 'true'))
 }
 
-/** Scrolls to a share (0 to 1) of the pinned distance, or before (negative) or past (over 1) it. */
+/** Scrolls to a share (0 to 1) of the pinned distance, or before (negative) or past (over 1) it. The stage holds at its sticky top. */
 async function scrollPinned(page: Page, share: number): Promise<void> {
   // The section arrives with the page's second chunk.
   await section(page).locator('.stakes-track').waitFor()
@@ -24,18 +24,58 @@ async function scrollPinned(page: Page, share: number): Promise<void> {
     const track = pick('#why-it-matters .stakes-track')
     const stage = pick('#why-it-matters .stakes-pin')
     const top = track.getBoundingClientRect().top + window.scrollY
-    window.scrollTo({ top: top + value * (track.offsetHeight - stage.offsetHeight), behavior: 'instant' })
+    const held = Number.parseFloat(getComputedStyle(stage).top)
+    window.scrollTo({ top: top - held + value * (track.offsetHeight - stage.offsetHeight), behavior: 'instant' })
   }, share)
 }
 
-/** Where the stage sits: its top and bottom against the viewport and the track. */
+/** Where the stage sits: its top and bottom against the viewport and the track, where it holds, and the header's bottom edge. */
 function stageBox(page: Page) {
   return page.evaluate(() => {
     const pick = (selector: string, root: ParentNode = document) => { const node = root.querySelector<HTMLElement>(selector); if (!node) throw new Error(selector); return node }
     const track = pick('#why-it-matters .stakes-track').getBoundingClientRect()
-    const stage = pick('#why-it-matters .stakes-pin').getBoundingClientRect()
-    return { stageTop: stage.top, stageBottom: stage.bottom, trackTop: track.top, trackBottom: track.bottom }
+    const stageElement = pick('#why-it-matters .stakes-pin')
+    const stage = stageElement.getBoundingClientRect()
+    return {
+      stageTop: stage.top,
+      stageBottom: stage.bottom,
+      trackTop: track.top,
+      trackBottom: track.bottom,
+      held: Number.parseFloat(getComputedStyle(stageElement).top),
+      header: pick('header').getBoundingClientRect().bottom,
+    }
   })
+}
+
+type Frame = { texts: (string | null)[]; lowest: number }
+/** The page's window, holding the sampling in progress. */
+type Sampled = { stakesSampling?: Promise<Frame[]> }
+
+/**
+ * Samples, on every frame for `ms` while `act` runs and after, the text every
+ * figure in `selector` shows and the lowest opacity any of its characters has.
+ */
+async function sampleFigures(page: Page, selector: string, ms: number, act: () => Promise<unknown>): Promise<Frame[]> {
+  await page.evaluate(
+    ([figures, duration]) => {
+      ;(window as Sampled).stakesSampling = (async () => {
+        const frames: Frame[] = []
+        const end = performance.now() + duration
+        while (performance.now() < end) {
+          const shown = [...document.querySelectorAll(figures)]
+          frames.push({
+            texts: shown.map((node) => node.textContent),
+            lowest: Math.min(1, ...shown.flatMap((node) => [...node.querySelectorAll('.stakes-glyph')].map((glyph) => Number(getComputedStyle(glyph).opacity)))),
+          })
+          await new Promise((resolve) => requestAnimationFrame(resolve))
+        }
+        return frames
+      })()
+    },
+    [selector, ms] as const,
+  )
+  await act()
+  return page.evaluate(() => (window as Sampled).stakesSampling ?? Promise.resolve([]))
 }
 
 test.beforeEach(async ({ page }) => {
@@ -55,14 +95,15 @@ test.describe('wide screens', () => {
     await scrollPinned(page, -0.3)
     let box = await stageBox(page)
     expect(Math.abs(box.stageTop - box.trackTop)).toBeLessThanOrEqual(1)
-    expect(box.stageTop).toBeGreaterThan(0)
+    expect(box.stageTop).toBeGreaterThan(box.held)
 
-    // Through the track it holds at the top of the screen while each fact takes its turn.
+    // Through the track it holds, clear of the header, while each fact takes its turn.
     for (const [index, share] of [0.1, 0.3, 0.5, 0.7, 0.9].entries()) {
       await scrollPinned(page, share)
       await expect.poll(() => current(page)).toBe(index)
       box = await stageBox(page)
-      expect(Math.abs(box.stageTop)).toBeLessThanOrEqual(1)
+      expect(Math.abs(box.stageTop - box.held)).toBeLessThanOrEqual(1)
+      expect(box.stageTop).toBeGreaterThan(box.header)
       await expect(beats(page).nth(index)).toHaveAttribute('data-state', 'active')
       await expect(beats(page).nth(index)).toHaveCSS('opacity', '1')
       for (const other of [0, 1, 2, 3, 4].filter((value) => value !== index)) {
@@ -76,13 +117,107 @@ test.describe('wide screens', () => {
     expect(Math.abs(box.stageBottom - box.trackBottom)).toBeLessThanOrEqual(1)
     expect(box.stageTop).toBeLessThan(0)
 
-    // The whole pinned distance is modest: under three screens of scroll for five facts.
+    // Each fact has a little over half a screen of scroll: long enough to read, under three screens for all five.
     const distance = await page.evaluate(() => {
       const pick = (selector: string, root: ParentNode = document) => { const node = root.querySelector<HTMLElement>(selector); if (!node) throw new Error(selector); return node }
       const track = pick('#why-it-matters .stakes-track')
-      return (track.offsetHeight - window.innerHeight) / window.innerHeight
+      const stage = pick('#why-it-matters .stakes-pin')
+      return (track.offsetHeight - stage.offsetHeight) / window.innerHeight / 5
     })
-    expect(distance).toBeLessThanOrEqual(2.5)
+    expect(distance).toBeGreaterThanOrEqual(0.55)
+    expect(distance).toBeLessThanOrEqual(0.6)
+  })
+
+  for (const [width, height] of [
+    [1440, 900],
+    [1366, 657],
+    [768, 1024],
+  ] as const) {
+    test(`holds the stage centred and lets the next content follow at once when it lets go, at ${String(width)}x${String(height)}`, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await page.goto('/')
+      await scrollPinned(page, 0.5)
+      const box = await stageBox(page)
+      // Centred on the screen, or as close as the header allows.
+      expect(Math.abs(box.stageTop - Math.max(box.held, (height - (box.stageBottom - box.stageTop)) / 2))).toBeLessThanOrEqual(1)
+      expect(box.stageTop).toBeGreaterThan(box.header)
+      // Just past the track, the AI strip follows the last fact at the page's usual section spacing, not a screen of empty ground.
+      await scrollPinned(page, 1.05)
+      const gap = await page.evaluate(() => {
+        const stage = document.querySelector('#why-it-matters .stakes-pin')?.getBoundingClientRect()
+        const strip = document.querySelector('#why-it-matters .stakes-ai')?.getBoundingClientRect()
+        return stage && strip ? strip.top - stage.bottom : Infinity
+      })
+      expect(gap).toBeGreaterThan(0)
+      expect(gap).toBeLessThanOrEqual(80)
+    })
+  }
+
+  test('pins only a stage that fits under the header, and lays the facts out static on a short window', async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 512 })
+    await page.goto('/')
+    await section(page).scrollIntoViewIfNeeded()
+    await expect(section(page)).toHaveAttribute('data-layout', 'static')
+    for (const index of [0, 1, 2, 3, 4]) await expect(beats(page).nth(index)).toHaveCSS('opacity', '1')
+    // Taller again at the same width, it pins.
+    await page.setViewportSize({ width: 768, height: 1024 })
+    await expect(section(page)).toHaveAttribute('data-layout', 'pinned')
+  })
+
+  test('shows every sourced figure at its true value on every frame while it arrives, facts and AI strip alike', async ({ page }) => {
+    await page.goto('/')
+    await scrollPinned(page, 0.3)
+    await expect.poll(() => current(page)).toBe(1)
+    // Each fact taking the stage, the first one included (back from the second).
+    for (const index of [0, 1, 2, 3, 4]) {
+      const share = (index + 0.5) / 5
+      const figure = `#why-it-matters .stakes-beat:nth-child(${String(index + 1)}) .stakes-figure > [aria-hidden]`
+      const frames = await sampleFigures(page, figure, 1400, () => scrollPinned(page, share))
+      const truth = await beats(page).nth(index).locator('.stakes-figure > .sr-only').textContent()
+      expect(frames.length, 'frames sampled').toBeGreaterThan(10)
+      for (const frame of frames) for (const text of frame.texts) expect(text).toBe(truth)
+      // It did arrive: its characters were moving in at the start.
+      expect(Math.min(...frames.map((frame) => frame.lowest))).toBeLessThan(0.5)
+      expect(frames.at(-1)?.lowest).toBe(1)
+    }
+    // The AI strip's three figures, arriving one after another.
+    const strip = section(page).locator('.stakes-ai')
+    const frames = await sampleFigures(page, '#why-it-matters .stakes-ai-figure .stakes-figure > [aria-hidden]', 3000, () =>
+      strip.evaluate((node) => {
+        node.scrollIntoView({ block: 'center', behavior: 'instant' })
+      }),
+    )
+    const truths = await strip.locator('.stakes-figure > .sr-only').allTextContents()
+    expect(frames.length, 'frames sampled').toBeGreaterThan(20)
+    for (const frame of frames) expect(frame.texts).toEqual(truths)
+    expect(Math.min(...frames.map((frame) => frame.lowest))).toBeLessThan(0.5)
+    await expect(strip.locator('.stakes-ai-figure').nth(2)).toHaveAttribute('data-arrived', 'true')
+  })
+
+  test('clears the fact leaving before the next one shows: never two at once', async ({ page }) => {
+    await page.goto('/')
+    await scrollPinned(page, 0.3)
+    await expect.poll(() => current(page)).toBe(1)
+    await page.waitForTimeout(1000)
+    for (const share of [0.5, 0.7, 0.3]) {
+      const frames = await page.evaluate(async (value) => {
+        const t = document.querySelector<HTMLElement>('#why-it-matters .stakes-track')
+        const s = document.querySelector<HTMLElement>('#why-it-matters .stakes-pin')
+        if (!t || !s) throw new Error('No stage.')
+        window.scrollTo({ top: t.getBoundingClientRect().top + scrollY - Number.parseFloat(getComputedStyle(s).top) + value * (t.offsetHeight - s.offsetHeight), behavior: 'instant' })
+        const seen: number[][] = []
+        const end = performance.now() + 1000
+        while (performance.now() < end) {
+          seen.push([...document.querySelectorAll('#why-it-matters .stakes-beat')].map((beat) => Number(getComputedStyle(beat).opacity)))
+          await new Promise((resolve) => requestAnimationFrame(resolve))
+        }
+        return seen
+      }, share)
+      expect(frames.length).toBeGreaterThan(10)
+      // A fact is legible from about a fifth opacity: at no frame are two that visible.
+      for (const frame of frames) expect(frame.filter((opacity) => opacity > 0.2).length, frame.join(' ')).toBeLessThanOrEqual(1)
+      await page.waitForTimeout(600)
+    }
   })
 
   test('a dot jumps to its fact, by pointer and by keyboard, and tabbing to a source brings its fact on stage', async ({ page }) => {
@@ -92,7 +227,9 @@ test.describe('wide screens', () => {
 
     await dots(page).nth(3).click()
     await expect.poll(() => current(page)).toBe(3)
-    await expect(dots(page).nth(3)).toHaveAccessibleName(/^Fact 4 of 5: /)
+    // The name starts with the figure the dot shows on wide screens (WCAG 2.5.3).
+    await expect(dots(page).nth(3)).toHaveAccessibleName('73%, fact 4 of 5')
+    await expect(dots(page).nth(1)).toHaveAccessibleName('$20.9B, fact 2 of 5')
 
     await dots(page).nth(1).focus()
     await page.keyboard.press('Enter')
@@ -106,13 +243,16 @@ test.describe('wide screens', () => {
     await expect(beats(page).nth(4)).toHaveCSS('opacity', '1')
   })
 
-  test('counts a number up as its fact arrives, and ends exactly on the figure', async ({ page }) => {
+  test('labels each dot with its figure on wide screens, so the rail reads as a table of contents', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/')
-    await scrollPinned(page, 0.3)
-    const figure = beats(page).nth(1).locator('.stakes-figure > [aria-hidden]')
-    await expect(figure).toHaveText('$20.9 billion')
-    // The screen reader text is the figure from the start.
-    await expect(beats(page).nth(1).locator('.stakes-figure > .sr-only')).toHaveText('$20.9 billion')
+    await scrollPinned(page, 0.1)
+    const labels = section(page).locator('.stakes-dot-label')
+    await expect(labels).toHaveText(['Every week', '$20.9B', 'Under 60 sec', '73%', '$442B'])
+    for (const label of await labels.all()) await expect(label).toBeInViewport()
+    // Below xl the figures are only in the dots' names.
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await expect(labels.first()).toHaveCSS('width', '1px')
   })
 
   for (const [width, height] of [
@@ -173,6 +313,43 @@ test.describe('phones', () => {
     await expect(beats(page).nth(4)).toBeInViewport({ ratio: 0.9 })
     await expectNoHorizontalOverflow(page)
   })
+
+  test('tabbing to a source in another card brings that card into view, its link whole', async ({ page }) => {
+    await page.goto('/')
+    const row = section(page).locator('.stakes-beats')
+    await row.scrollIntoViewIfNeeded()
+    await expect.poll(() => current(page)).toBe(0)
+    for (const index of [1, 3]) {
+      const link = beats(page).nth(index).getByRole('link')
+      await link.focus()
+      await expect.poll(() => current(page)).toBe(index)
+      // The card, and the focused link in it, lie inside the row and the screen.
+      await expect.poll(() => link.evaluate((node) => {
+        const box = node.getBoundingClientRect()
+        const card = node.closest('li')?.getBoundingClientRect()
+        return Boolean(card && card.left >= 0 && card.right <= window.innerWidth + 1 && box.left >= 0 && box.right <= window.innerWidth)
+      })).toBe(true)
+    }
+  })
+
+  test('sizes each card to sit its source on the bottom edge, with no card far taller than its words', async ({ page }) => {
+    await page.goto('/')
+    await section(page).locator('.stakes-beats').scrollIntoViewIfNeeded()
+    const spare = await beats(page).evaluateAll((cards) =>
+      cards.map((card) => {
+        const box = card.getBoundingClientRect()
+        const source = card.querySelector('.stakes-sources')?.getBoundingClientRect()
+        const label = card.querySelector('.stakes-label')?.getBoundingClientRect()
+        return { bottomGap: source ? box.bottom - source.bottom : Infinity, empty: source && label ? source.top - label.bottom : Infinity }
+      }),
+    )
+    for (const card of spare) {
+      // The source sits on the card's bottom padding, so the row's cards share one height and one bottom
+      // line; the shortest label leaves at most about two and a half lines (20px each) above its source.
+      expect(card.bottomGap).toBeLessThanOrEqual(25)
+      expect(card.empty).toBeLessThanOrEqual(72)
+    }
+  })
 })
 
 for (const how of ['reduced motion', 'the pause control'] as const) {
@@ -200,6 +377,30 @@ for (const how of ['reduced motion', 'the pause control'] as const) {
     await expectNoHorizontalOverflow(page)
   })
 }
+
+test('on a wide, short window the AI strip arrives once it is in plain view', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name.startsWith('phone'), 'A window wider than it is tall.')
+  await page.setViewportSize({ width: 1920, height: 600 })
+  await page.goto('/')
+  const strip = section(page).locator('.stakes-ai')
+  await strip.waitFor()
+  // The strip's top a little above the middle of the screen: in plain view, though a quarter of the width (480px) up from the bottom is far above it.
+  await strip.evaluate((node) => {
+    window.scrollTo({ top: node.getBoundingClientRect().top + window.scrollY - 260, behavior: 'instant' })
+  })
+  await expect(strip.locator('.stakes-ai-figure').first()).toHaveAttribute('data-arrived', 'true', { timeout: 5000 })
+})
+
+test('tabbing to an AI source brings its figure in at once, so focus never rests on a faded link', async ({ page }) => {
+  await page.goto('/')
+  const strip = section(page).locator('.stakes-ai')
+  await strip.waitFor()
+  const third = strip.locator('.stakes-ai-figure').nth(2)
+  await expect(third).toHaveAttribute('data-arrived', 'false')
+  await third.getByRole('link').focus()
+  await expect(third).toHaveAttribute('data-arrived', 'true')
+  await expect(third).toHaveCSS('opacity', '1')
+})
 
 test('the AI strip brings its three figures in one after another, and the voice line lights a part for each', async ({ page }) => {
   await page.goto('/')

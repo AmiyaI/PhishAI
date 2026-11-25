@@ -30,7 +30,20 @@
       background-color: var(--glass-edge);
     }
     .key-stat {
+      display: grid;
+      grid-row: span 3;
+      grid-template-rows: subgrid;
+      row-gap: calc(var(--spacing) * 1);
       background-color: var(--surface);
+    }
+    .key-stat-value {
+      grid-row: 1;
+    }
+    .key-stat-label {
+      grid-row: 2;
+    }
+    .key-stat-detail {
+      grid-row: 3;
     }
     .benefit-card {
       --tone: var(--glow-violet);
@@ -145,12 +158,10 @@
     .stakes-pin {
       display: grid;
       gap: calc(var(--spacing) * 8);
-      padding-top: calc(var(--spacing) * 16);
     }
     @media (min-width: 40rem) {
       .stakes-pin {
         gap: calc(var(--spacing) * 12);
-        padding-top: calc(var(--spacing) * 24);
       }
     }
     .stakes-intro {
@@ -166,6 +177,25 @@
     .stakes-figure {
       font-variant-numeric: tabular-nums;
       text-wrap: balance;
+    }
+    /*
+     * A figure arrives by its characters rising into place one after another
+     * (StakesFigure.tsx): a fact taking the stage or its card coming into the
+     * row's view, and an AI figure taking its turn. The characters always
+     * spell the true figure; only their position and opacity move. A word
+     * never breaks across lines.
+     */
+    .stakes-word {
+      display: inline-block;
+      white-space: nowrap;
+    }
+    .stakes-glyph {
+      display: inline-block;
+    }
+    .stakes-beat[data-state='active'] .stakes-glyph,
+    .stakes-ai-figure[data-arrived='true'] .stakes-glyph {
+      animation: stakes-arrive 560ms var(--ease-base) both;
+      animation-delay: calc(var(--arrive-after, 0ms) + var(--i) * var(--glyph-step));
     }
     .stakes-label {
       max-width: calc(var(--spacing) * 128);
@@ -229,6 +259,15 @@
     .stakes-dot[aria-current='true'] .stakes-dot-mark {
       background-color: var(--ink);
       transform: scale(1.5);
+    }
+    /* The dot's figure: the start of its name for a screen reader, and shown beside it on wide screens only (below). */
+    .stakes-dot-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      white-space: nowrap;
+      clip-path: inset(50%);
     }
 
     /* How AI changed the scam: three figures that arrive in turn, beside a voice line that lights a third for each. */
@@ -297,7 +336,10 @@
       animation-delay: -3200ms;
     }
 
-    /* The three cases: short cards that open in place. */
+    /* The three cases: short cards that open in place. While all are closed they stretch to one height, each button on its bottom edge. */
+    .stakes-stories:not(:has(.stakes-story[data-open='true'])) {
+      align-items: stretch;
+    }
     .stakes-story {
       border: 1px solid var(--glass-edge);
       background-color: var(--surface);
@@ -360,9 +402,6 @@
       .stakes-beat[data-tone='warm'] {
         grid-column: 1 / -1;
       }
-      .stakes-figure {
-        white-space: nowrap;
-      }
     }
     @media (min-width: 64rem) {
       .stakes-beats {
@@ -384,8 +423,11 @@
     }
   }
 
-  /* Swipe (phones): a row of cards, one fact each, the next one peeking in from the edge. */
+  /* Swipe (phones): a row of cards, one fact each, the next one peeking in from the edge. Every card's source sits on its bottom edge. */
   .stakes-stage[data-layout='swipe'] {
+    .stakes-sources {
+      margin-top: auto;
+    }
     .stakes-show {
       display: grid;
       gap: calc(var(--spacing) * 4);
@@ -405,6 +447,7 @@
       flex: 0 0 84%;
       overflow: hidden;
       scroll-snap-align: start;
+      scroll-margin-inline: calc(var(--spacing) * 4);
       padding: calc(var(--spacing) * 6);
       border: 1px solid var(--glass-edge);
       border-radius: var(--radius-3xl);
@@ -423,25 +466,29 @@
   }
 
   /*
-   * Pinned (tablets and up, with scroll timelines): a short track, about two
-   * screens of scroll for five facts, holds the stage in place. Each fact
-   * takes the stage alone, rising in as the one before it rises away (the
-   * other way when scrolling back), and the rail beside them fills with the
-   * scroll, reaching each dot at the middle of its fact.
+   * Pinned (tablets and up, with scroll timelines, where the stage fits):
+   * the stage is as tall as its content and holds centred on the screen
+   * (never under the floating header) while the reader scrolls a track of
+   * about half a screen per fact; then it lets go and the next content
+   * follows it at once. --pin-h is the stage's measured height
+   * (useStakeBeats.ts). Each fact takes the stage alone: the one leaving
+   * clears in 200ms before the next rises in, so two never overlap. The rail
+   * beside them fills with the scroll, reaching each dot at the middle of
+   * its fact: its timeline is the track seen through a window exactly as
+   * tall as the stage, where the stage holds.
    */
   .stakes-stage[data-layout='pinned'] {
     .stakes-track {
-      height: calc(100svh + var(--beats) * 40svh);
+      --pin-clear: calc(var(--spacing) * 24);
+      --pin-top: max(var(--pin-clear), calc((100svh - var(--pin-h, 100svh)) / 2));
+      height: calc(var(--pin-h, 100svh) + var(--beats) * 56svh);
       view-timeline-name: --stakes;
+      view-timeline-inset: var(--pin-top) calc(100% - var(--pin-top) - var(--pin-h, 100svh));
     }
     .stakes-pin {
       position: sticky;
-      top: 0;
-      height: 100svh;
-      align-content: center;
+      top: var(--pin-top);
       gap: calc(var(--spacing) * 10);
-      padding-top: calc(var(--spacing) * 20);
-      padding-bottom: calc(var(--spacing) * 8);
     }
     .stakes-show {
       display: grid;
@@ -474,12 +521,18 @@
         opacity: 1;
       }
     }
+    /* Leaving: out in 200ms. Arriving: in after it, its characters rising once it starts. */
     .stakes-beat {
       grid-area: 1 / 1;
       align-self: center;
       transition:
-        opacity 500ms var(--ease-base),
-        transform 500ms var(--ease-base);
+        opacity 200ms var(--ease-base),
+        transform 200ms var(--ease-base);
+    }
+    .stakes-beat[data-state='active'] {
+      --arrive-after: 200ms;
+      transition-duration: 480ms;
+      transition-delay: 200ms;
     }
     .stakes-beat[data-state='before'],
     .stakes-beat[data-state='after'] {
@@ -491,9 +544,6 @@
     }
     .stakes-beat[data-state='after'] {
       transform: translateY(calc(var(--spacing) * 6));
-    }
-    .stakes-figure {
-      white-space: nowrap;
     }
     /* The rail: a hairline under the dots, and its fill. */
     .stakes-dots {
@@ -564,6 +614,34 @@
       }
     }
   }
+  /*
+   * Wide screens: each dot shows its fact's figure beside it, so the rail
+   * reads as a table of contents (StakesFacts.tsx). The figures sit in the
+   * margin right of the rail, so the fact keeps its full width.
+   */
+  @media (min-width: 80rem) {
+    .stakes-stage[data-layout='pinned'] {
+      .stakes-dots {
+        height: calc(var(--spacing) * 80);
+      }
+      .stakes-dot-label {
+        top: 50%;
+        left: 100%;
+        width: auto;
+        height: auto;
+        overflow: visible;
+        padding-inline-start: calc(var(--spacing) * 1);
+        color: var(--ink-muted);
+        clip-path: none;
+        transform: translateY(-50%);
+        transition: color 300ms var(--ease-base);
+      }
+      .stakes-dot:hover .stakes-dot-label,
+      .stakes-dot[aria-current='true'] .stakes-dot-label {
+        color: var(--ink);
+      }
+    }
+  }
   @supports (animation-timeline: view()) {
     .stakes-stage[data-layout='pinned'] .stakes-rail-fill {
       animation: stakes-fill-x both var(--ease-sine);
@@ -582,6 +660,7 @@
     .stakes-ai-figure,
     .stakes-bar-slot,
     .stakes-dot-mark,
+    .stakes-dot-label,
     .stakes-story-caret {
       transition: none;
     }
@@ -592,6 +671,12 @@
     }
     to {
       transform: scaleY(1);
+    }
+  }
+  @keyframes stakes-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(0.4em);
     }
   }
   @keyframes stakes-swell {

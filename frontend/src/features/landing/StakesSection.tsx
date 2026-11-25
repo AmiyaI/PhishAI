@@ -2,14 +2,16 @@ import { ArrowDownIcon } from '@phosphor-icons/react'
 import { Fragment, useEffect, useRef, useState, type RefObject } from 'react'
 import { Link } from 'react-router'
 import { Reveal } from '../../components/Reveal.tsx'
+import { useSeenOnce } from '../../motion/inView.ts'
 import { useMotion } from '../../motion/motionStore.ts'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
 import { stakes, type Stat } from './stakes.ts'
 import { arrivalDelays, voiceGroup } from './stakeBeats.ts'
 import { StakesFacts } from './StakesFacts.tsx'
+import { StakesFigure } from './StakesFigure.tsx'
 import { SourceTags } from './StakesSources.tsx'
 import { StakesStories } from './StakesStories.tsx'
-import { useCountUp, useStakesLayout } from './useStakeBeats.ts'
+import { useStakesLayout } from './useStakeBeats.ts'
 
 /** Bar heights of the voice line, as a speaking voice rises and falls. Decoration only. */
 const VOICE = [3, 5, 8, 6, 10, 14, 9, 12, 16, 11, 7, 12, 16, 14, 9, 6, 10, 13, 8, 5, 9, 12, 7, 4, 6, 3] as const
@@ -29,15 +31,11 @@ const BAR_HEIGHT: Record<number, string> = {
   16: 'h-16',
 }
 
-/** One of the AI strip's figures, counting up as it arrives. */
-function AiFigure({ stat, arrived, still }: { stat: Stat; arrived: boolean; still: boolean }) {
-  const shown = useCountUp(stat.figure, arrived && !still)
+/** One of the AI strip's figures: it rises in, its characters stepping into place, when its turn comes. */
+function AiFigure({ stat, arrived }: { stat: Stat; arrived: boolean }) {
   return (
     <li className="stakes-ai-figure flex flex-col gap-2 sm:gap-3" data-arrived={String(arrived)}>
-      <p className="stakes-figure heading-3">
-        <span aria-hidden>{shown}</span>
-        <span className="sr-only">{stat.figure}</span>
-      </p>
+      <StakesFigure figure={stat.figure} className="heading-3" />
       <p className="body-5 text-ink sm:body-3">{stat.label}</p>
       <SourceTags sources={stat.sources} />
     </li>
@@ -45,41 +43,42 @@ function AiFigure({ stat, arrived, still }: { stat: Stat; arrived: boolean; stil
 }
 
 /**
- * How many of the AI strip's figures have arrived: none until the strip
- * comes into view, then one after another; all of them at once when the
- * section is still.
+ * How many of the AI strip's figures have arrived: none until the strip is a
+ * quarter of the screen's height into view, then one after another; all of
+ * them at once when the section is still. A figure whose source link takes
+ * the keyboard focus arrives at once, with every figure before it, so focus
+ * never rests on a link that has not faded in.
  */
 function useArrivals(strip: RefObject<HTMLElement | null>, count: number, still: boolean): number {
-  const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined')
+  const seen = useSeenOnce(strip, { bottom: -0.25 }, still)
   const [arrived, setArrived] = useState(0)
-  useEffect(() => {
-    const element = strip.current
-    if (seen || still || !element) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setSeen(true)
-          observer.disconnect()
-        }
-      },
-      { rootMargin: '0px 0px -25% 0px' },
-    )
-    observer.observe(element)
-    return () => {
-      observer.disconnect()
-    }
-  }, [strip, seen, still])
+  const arrive = (upTo: number) => {
+    setArrived((current) => Math.max(current, upTo))
+  }
   useEffect(() => {
     if (!seen || still) return
     const timers = arrivalDelays(count).map((delay, index) =>
       window.setTimeout(() => {
-        setArrived((current) => Math.max(current, index + 1))
+        arrive(index + 1)
       }, delay),
     )
     return () => {
       for (const timer of timers) window.clearTimeout(timer)
     }
   }, [seen, still, count])
+  useEffect(() => {
+    const element = strip.current
+    if (still || !element) return
+    const onFocus = (event: FocusEvent) => {
+      const figure = (event.target as Element).closest('.stakes-ai-figure')
+      const index = figure ? [...element.querySelectorAll('.stakes-ai-figure')].indexOf(figure) : -1
+      if (index >= 0) arrive(index + 1)
+    }
+    element.addEventListener('focusin', onFocus)
+    return () => {
+      element.removeEventListener('focusin', onFocus)
+    }
+  }, [strip, still])
   return still ? count : arrived
 }
 
@@ -109,7 +108,7 @@ function AiStrip({ still }: { still: boolean }) {
       </div>
       <ul className="mt-6 grid gap-6 md:mt-8 md:grid-cols-3 md:gap-8 lg:mt-12 lg:gap-12">
         {stakes.ai.stats.map((stat, index) => (
-          <AiFigure key={stat.id} stat={stat} arrived={index < arrived} still={still} />
+          <AiFigure key={stat.id} stat={stat} arrived={index < arrived} />
         ))}
       </ul>
     </section>
@@ -130,7 +129,7 @@ export function StakesSection() {
   const root = useRef<HTMLElement>(null)
   const motion = useSectionMotion(root)
   const { still } = useMotion()
-  const layout = useStakesLayout(still)
+  const [layout, reportTooTall] = useStakesLayout(still)
   const intro = (
     <>
       <Reveal>
@@ -151,8 +150,8 @@ export function StakesSection() {
   return (
     <section ref={root} id="why-it-matters" aria-labelledby="stakes-heading" className="stakes-stage" data-motion={motion} data-layout={layout}>
       <div aria-hidden className="stakes-grain" />
-      <div className="relative mx-auto w-full max-w-6xl px-4 sm:px-6">
-        <StakesFacts layout={layout} still={still} intro={intro} />
+      <div className="relative mx-auto w-full max-w-6xl px-4 pt-16 sm:px-6 sm:pt-24">
+        <StakesFacts layout={layout} still={still} intro={intro} onTooTall={reportTooTall} />
       </div>
       <div className="relative mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6 sm:pb-24">
         <AiStrip still={still} />

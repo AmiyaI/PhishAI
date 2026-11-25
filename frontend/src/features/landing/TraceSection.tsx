@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { useSeenOnce } from '../../motion/inView.ts'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
 import { activeWordCount } from './taglineProgress.ts'
 import { hookPath, TRACE } from './traceGeometry.ts'
@@ -176,7 +177,6 @@ export function TraceSection({ lines }: { lines: readonly string[] }) {
   const scene = useRef<HTMLDivElement>(null)
   const motion = useSectionMotion(section)
   const [active, setActive] = useState(0)
-  const [revealed, setRevealed] = useState(() => typeof IntersectionObserver === 'undefined')
 
   const still = motion === 'still'
 
@@ -205,24 +205,8 @@ export function TraceSection({ lines }: { lines: readonly string[] }) {
     }
   }, [total, still])
 
-  // Without scroll timelines the scene plays once as it scrolls into view.
-  useEffect(() => {
-    const element = scene.current
-    if (revealed || !element) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setRevealed(true)
-          observer.disconnect()
-        }
-      },
-      { rootMargin: '0px 0px -20% 0px' },
-    )
-    observer.observe(element)
-    return () => {
-      observer.disconnect()
-    }
-  }, [revealed])
+  // Without scroll timelines the scene plays once as it scrolls a fifth of the screen into view.
+  const revealed = useSeenOnce(scene, { bottom: -0.2 })
 
   const offsets = words.map((_, line) => words.slice(0, line).flat().length)
   return (

@@ -25,11 +25,11 @@ export const demo = {
  */
 export const keyFeatures = {
   heading: 'Key features',
-  intro: 'What you get, in six things and the numbers behind them.',
+  intro: 'Practice on scams built like the real ones, learn the signs that gave each one away, and keep working on the ones you miss.',
   /** Typed copy, each figure derived from its source of truth by scripts/key-features.test.ts, which fails when they drift. */
   stats: [
-    { id: 'templates', value: '150+', label: 'Message templates', detail: 'Phishing and real messages.' },
-    { id: 'companies', value: '52', label: 'Companies', detail: 'Real names scammers borrow.' },
+    { id: 'templates', value: '150+', label: 'Scenarios', detail: 'Phishing and genuine messages.' },
+    { id: 'companies', value: '52', label: 'Companies', detail: 'Shown with their own logos.' },
     { id: 'channels', value: '3', label: 'Channels', detail: 'Email, calls and sign in pages.' },
     { id: 'levels', value: '20', label: 'Levels', detail: 'From Trainee to Guardian.' },
   ],
@@ -41,8 +41,8 @@ export const keyFeatures = {
     },
     {
       id: 'channels',
-      title: 'Email, phone calls and sign in pages',
-      body: 'Scams arrive in more than your inbox. You practice on all three.',
+      title: 'More than your inbox',
+      body: 'Scams also arrive as phone calls you have to listen to and sign in pages you have to inspect. You practice on those too.',
     },
     {
       id: 'adaptive',
@@ -51,8 +51,8 @@ export const keyFeatures = {
     },
     {
       id: 'progress',
-      title: 'XP, levels, streaks and achievements',
-      body: 'Every right call on a new message earns XP toward the next level, from Trainee to Guardian. Keep a daily streak and earn achievements as you go.',
+      title: 'XP, levels and achievements',
+      body: 'Right answers on new messages earn XP that carries you up the levels, and a wrong one never takes any away. Achievements mark the milestones.',
     },
     {
       id: 'analyzer',

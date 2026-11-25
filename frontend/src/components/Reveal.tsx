@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ElementType, type ReactNode } from 'react'
+import { useRef, type ElementType, type ReactNode } from 'react'
+import { useSeenOnce } from '../motion/inView.ts'
 
 type Props = {
   children: ReactNode
@@ -14,25 +15,8 @@ type Props = {
  */
 export function Reveal({ children, as: Tag = 'div', className = '', delay = 0, ...data }: Props) {
   const ref = useRef<HTMLElement>(null)
-  const [revealed, setRevealed] = useState(() => typeof IntersectionObserver === 'undefined')
-
-  useEffect(() => {
-    const element = ref.current
-    if (revealed || !element) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setRevealed(true)
-          observer.disconnect()
-        }
-      },
-      { rootMargin: '0px 0px -10% 0px' },
-    )
-    observer.observe(element)
-    return () => {
-      observer.disconnect()
-    }
-  }, [revealed])
+  // Once a tenth of the screen's height into view (inView.ts measures that in pixels).
+  const revealed = useSeenOnce(ref, { bottom: -0.1 })
 
   return (
     <Tag
