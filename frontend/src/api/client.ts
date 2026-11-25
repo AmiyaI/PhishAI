@@ -5,7 +5,7 @@ import { responseViolation, violation } from './contract.ts'
 import type { paths } from './schema.d.ts'
 import type { AnalysisRequest, GatewayError, Practice, Problem, ProblemCode, ProblemQuota, ScenarioType, Verdict } from './types.ts'
 import { isProblemCode, isQuotaKind, isQuotaScope, problemType } from './types.ts'
-import { isSessionEnded } from '../auth/errors.ts'
+import { AuthError, SESSION_ENDED_MESSAGE, isSessionEnded } from '../auth/errors.ts'
 
 type Method = 'get' | 'post'
 type PathsWith<M extends Method> = { [P in keyof paths]: paths[P][M] extends object ? P : never }[keyof paths]
@@ -115,28 +115,55 @@ export class SessionChangedError extends Error {
   override name = 'SessionChangedError'
 }
 
+/**
+ * A signed in session as the client sees it: compared by identity (a new object for every
+ * sign in, AuthProvider), and carrying the user id an access token must belong to.
+ */
+export type SessionRef = { readonly userId: string }
+
 export type ApiClientOptions = {
   baseUrl: string
   /**
    * Resolves the current Cognito access token. Rejects with an AuthError whose
    * code is 'signed-out' when the session is over, or another code when the
-   * failure is transient.
+   * failure is transient. Every tab shares one token store, so the token may be
+   * another account's (another tab signed in): the client checks whose it is.
    */
   getAccessToken: () => Promise<string>
   /**
    * The signed in session right now, or null. Compared by identity: read when
-   * a signed in request starts and again when it ends, so neither its result
-   * nor its failure (a 401 ending the session) is applied to a later session,
-   * even one of the same account.
+   * a signed in request starts, right before it is sent and again when it ends,
+   * so neither its result nor its failure (a 401 ending the session) is applied
+   * to a later session, even one of the same account.
    */
-  currentSession: () => unknown
+  currentSession: () => SessionRef | null
   /**
    * Called when the session is over: a signed in call got 401, or the token
    * could not be read. Only called when the session that sent the request is
    * still the current one.
    */
   onUnauthorized: () => void
+  /**
+   * Called when the token store holds another account's token than this page's session (another
+   * tab signed in, and this page has not noticed yet): nothing was sent, and the page should
+   * read the session again (AuthProvider), rather than take it for this session expiring.
+   */
+  onAccountMismatch: () => void
   timeoutMs?: number
+}
+
+/** The `sub` claim of a JWT, read without verifying it (the API does that), or null when it cannot be read. Never logged. */
+export function tokenSubject(token: string): string | null {
+  const payload = token.split('.')[1]
+  if (!payload) return null
+  try {
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
+    const bytes = Uint8Array.from(atob(base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')), (char) => char.charCodeAt(0))
+    const claims: unknown = JSON.parse(new TextDecoder().decode(bytes))
+    return isRecord(claims) && typeof claims['sub'] === 'string' && claims['sub'] !== '' ? claims['sub'] : null
+  } catch {
+    return null
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -254,7 +281,7 @@ export function createApiClient(options: ApiClientOptions) {
   }
 
   /** The bearer token. A session that has ended is reported like a 401, so the app signs the visitor out. */
-  async function accessToken(sentUnder: unknown): Promise<string> {
+  async function accessToken(sentUnder: SessionRef): Promise<string> {
     try {
       return await options.getAccessToken()
     } catch (error) {
@@ -263,21 +290,37 @@ export function createApiClient(options: ApiClientOptions) {
     }
   }
 
+  /** Ends the current session, unless the failing request was sent under an earlier one. */
+  function endSession(sentUnder: SessionRef) {
+    if (options.currentSession() === sentUnder) options.onUnauthorized()
+  }
+
   /**
-   * Ends the current session, unless the failing request was sent under an earlier one, or
-   * under none: a signed in call made while signed out has no session to expire, so a sign
-   * out stays an ordinary sign out.
+   * The one rule for sending a signed in request, checked synchronously right before it is
+   * sent (nothing is awaited between this check and `send`): the session it began under is
+   * still the current one, and the token about to be attached belongs to that session's user.
+   * A lookup that began before the session changed can resolve after, and every tab shares one
+   * token store, so the token may be another account's before this page has noticed: then
+   * nothing is sent and the page is told to read the session again, not that it expired.
    */
-  function endSession(sentUnder: unknown) {
-    if (sentUnder !== null && sentUnder !== undefined && options.currentSession() === sentUnder) options.onUnauthorized()
+  function authorize(sentUnder: SessionRef, token: string): string {
+    if (options.currentSession() !== sentUnder) throw new SessionChangedError('The session this request began under ended before it was sent.')
+    const subject = tokenSubject(token)
+    if (subject === null) throw new AuthError('unknown', 'Something went wrong with sign in. Try again in a moment.')
+    if (subject !== sentUnder.userId) {
+      options.onAccountMismatch()
+      throw new SessionChangedError('The access token belongs to another account than this session.')
+    }
+    return `Bearer ${token}`
   }
 
   /**
    * Signed in requests under the session current when each starts (`bound` null), or only under
-   * `bound.session`: a later step of an action that began under it (useSessionMutation) is
-   * never sent once that session has ended, not even to fetch a token.
+   * `bound.session`: a later step of an action that began under it (useSessionMutation), or a
+   * read of the page that rendered for it (useApi), is never sent once that session has ended,
+   * not even to fetch a token. With no session, no signed in request is sent at all.
    */
-  function requester(bound: { session: unknown } | null) {
+  function requester(bound: { session: SessionRef | null } | null) {
     return async function request<M extends Method, P extends PathsWith<M>>(
       method: M,
       template: P,
@@ -287,12 +330,13 @@ export function createApiClient(options: ApiClientOptions) {
       if (!auth) return exchange(method, template, opts, null)
       const sentUnder = bound ? bound.session : options.currentSession()
       const stale = () => options.currentSession() !== sentUnder
-      if (bound && stale()) throw new SessionChangedError('The session this action began under ended before this request was sent.')
+      if (stale()) throw new SessionChangedError('The session this action began under ended before this request was sent.')
+      if (sentUnder === null) throw new AuthError('signed-out', SESSION_ENDED_MESSAGE)
       let result: SuccessBody<Operation<P, M>>
       try {
         result = await exchange(method, template, opts, sentUnder)
       } catch (error) {
-        if (stale()) throw new SessionChangedError('The session changed while the request was on its way.', { cause: error })
+        if (!(error instanceof SessionChangedError) && stale()) throw new SessionChangedError('The session changed while the request was on its way.', { cause: error })
         throw error
       }
       if (stale()) throw new SessionChangedError('The session changed while the request was on its way.')
@@ -300,31 +344,33 @@ export function createApiClient(options: ApiClientOptions) {
     }
   }
 
+  /** One request: signed in when `sentUnder` is a session (`authorize` right before it is sent), public when null. */
   async function exchange<M extends Method, P extends PathsWith<M>>(
     method: M,
     template: P,
     opts: RequestOptions<Operation<P, M>>,
-    sentUnder: unknown,
+    sentUnder: SessionRef | null,
   ): Promise<SuccessBody<Operation<P, M>>> {
-    const { auth, path, query, body } = opts as {
-      auth: boolean
+    const { path, query, body } = opts as {
       path?: Record<string, string>
       query?: Record<string, string>
       body?: unknown
     }
+    const url = buildUrl(template, path, query)
     const headers = new Headers({ Accept: 'application/json' })
-    if (auth) headers.set('Authorization', `Bearer ${await accessToken(sentUnder)}`)
     if (body !== undefined) headers.set('Content-Type', 'application/json')
+    const init: RequestInit = { method: method.toUpperCase(), headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }
 
-    const response = await send(buildUrl(template, path, query), {
-      method: method.toUpperCase(),
-      headers,
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    })
+    if (sentUnder !== null) {
+      const token = await accessToken(sentUnder)
+      // No await from here to the send: what `authorize` checked is what is sent.
+      headers.set('Authorization', authorize(sentUnder, token))
+    }
+    const response = await send(url, init)
 
     if (!response.ok) {
       const error = await toApiError(response)
-      if (response.status === 401 && auth) endSession(sentUnder)
+      if (response.status === 401 && sentUnder !== null) endSession(sentUnder)
       throw error
     }
     if (mediaType(response) !== 'application/json') {
@@ -395,8 +441,11 @@ export function createApiClient(options: ApiClientOptions) {
 
   return {
     ...calls(requester(null)),
-    /** The same calls, sent only while `session` is the current one (SessionChangedError otherwise, with nothing sent). */
-    bindTo: (session: unknown) => calls(requester({ session })),
+    /**
+     * The same calls, sent only while `session` is the current one and with a token of its user
+     * (SessionChangedError otherwise, with nothing sent). Bound to null, only public calls go.
+     */
+    bindTo: (session: SessionRef | null) => calls(requester({ session })),
   }
 }
 

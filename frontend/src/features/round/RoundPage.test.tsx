@@ -233,6 +233,65 @@ describe('a round', () => {
     expect(calls.audio).toEqual([PLANNED[1]?.scenario.id])
   })
 
+  it('an older action does not take focus from a newer one: the recording that arrives after the answer’s feedback leaves focus on the feedback', async () => {
+    roundServer({ open: roundWith({ answered: 1 }) })
+    const audio = deferred()
+    server.use(
+      http.post(`${API_URL}/v1/practice-pool/items/:itemId/audio`, async () => {
+        await audio.promise
+        return HttpResponse.json({ url: 'https://audio.phishai.test/pool.mp3', expiresInSeconds: 300 })
+      }),
+    )
+    renderRound()
+    await heading('Message 2 of 8')
+    // Both pressed without moving focus, as a switch or a screen reader activates a button.
+    screen.getByRole('button', { name: 'Play the call' }).click()
+    await screen.findByRole('button', { name: 'Loading the call' })
+    screen.getByRole('button', { name: 'Phishing' }).click()
+    const feedback = await screen.findByRole('heading', { level: 2, name: /^(Correct|Not quite)$/ })
+    await waitFor(() => {
+      expect(feedback).toHaveFocus()
+    })
+    audio.release()
+    await screen.findByLabelText('Recording of the call')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(feedback).toHaveFocus()
+    // Nothing is lost for assistive technology: the recording is announced instead.
+    expect(screen.getByText('The recording of the call is ready to play, above the transcript.')).toBeInTheDocument()
+  })
+
+  it('the other way round: an answer’s feedback that arrives after a newer request for the recording does not take focus, and is announced', async () => {
+    roundServer({ open: roundWith({ answered: 1 }) })
+    const graded = deferred()
+    const audio = deferred()
+    server.use(
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, async () => {
+        await graded.promise
+        return HttpResponse.json(gradedAnswer(PLANNED[1] ?? FIRST_PLANNED, 'phishing', regularLearner.totalXp))
+      }),
+      http.post(`${API_URL}/v1/practice-pool/items/:itemId/audio`, async () => {
+        await audio.promise
+        return HttpResponse.json({ url: 'https://audio.phishai.test/pool.mp3', expiresInSeconds: 300 })
+      }),
+    )
+    renderRound()
+    await heading('Message 2 of 8')
+    screen.getByRole('button', { name: 'Phishing' }).click()
+    screen.getByRole('button', { name: 'Play the call' }).click()
+    await screen.findByRole('button', { name: 'Loading the call' })
+    graded.release()
+    const feedback = await screen.findByRole('heading', { level: 2, name: /^(Correct|Not quite)$/ })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(feedback).not.toHaveFocus()
+    expect(screen.getAllByRole('status').some((element) => /^(Correct|Not quite)\. /.test(element.textContent))).toBe(true)
+    // The newest action still hands focus on when it answers.
+    audio.release()
+    await screen.findByLabelText('Recording of the call')
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Call recording' })).toHaveFocus()
+    })
+  })
+
   it('keeps the loaded recording through a read that failed mid round, so the retry needs no new link', async () => {
     const calls = roundServer({ open: roundWith({ answered: 1 }) })
     const { queryClient } = renderRound()
@@ -677,6 +736,8 @@ describe('focus never falls to the page', () => {
     await screen.findByRole('heading', { level: 2, name: 'Correct' })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(document.activeElement).toBe(moved)
+    // The outcome the heading would have said is announced instead.
+    expect(screen.getAllByRole('status').some((element) => element.textContent === 'Correct. This was phishing.')).toBe(true)
 
     // Next message, pressed and not moved from: focus goes to the next message's heading.
     await userEvent.click(screen.getByRole('button', { name: 'Next message' }))

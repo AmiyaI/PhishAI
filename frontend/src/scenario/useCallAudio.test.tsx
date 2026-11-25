@@ -14,7 +14,7 @@ import { AuthContext } from '../auth/useAuth.ts'
 import { deferred } from '../test/deferred.ts'
 import { TEST_USER, createFakeAuth } from '../test/fakeAuth.ts'
 import { API_URL, callScenario, scenarioAudio } from '../test/fixtures.ts'
-import { gatewayError, problem, quotaExceeded, server } from '../test/server.ts'
+import { TEST_ACCESS_TOKEN, gatewayError, problem, quotaExceeded, server } from '../test/server.ts'
 import { CallAudioButton } from './CallAudioButton.tsx'
 import { ScenarioView } from './ScenarioView.tsx'
 
@@ -35,7 +35,9 @@ const ownScenarioAudio: Fetch = async (scenarioId) => {
 }
 
 const pooledItemAudio: Fetch = (itemId) =>
-  createApiClient({ baseUrl: API_URL, getAccessToken: () => Promise.resolve('test-access-token'), currentSession: () => TEST_USER.userId, onUnauthorized: () => undefined }).createPoolItemAudio(itemId)
+  createApiClient({ baseUrl: API_URL, getAccessToken: () => Promise.resolve(TEST_ACCESS_TOKEN), currentSession: () => SESSION, onUnauthorized: () => undefined, onAccountMismatch: () => undefined })
+    .bindTo(SESSION)
+    .createPoolItemAudio(itemId)
 
 const SOURCES = [
   { name: 'a learner’s own scenario', fetchAudio: ownScenarioAudio, id: 'gen-voice-41c9e2', route: '/v1/scenarios/:id/audio' },
@@ -55,7 +57,7 @@ function Harness({ scenario, fetchAudio }: { scenario: Scenario; fetchAudio: Fet
 
 function renderCall(scenario: Scenario, fetchAudio: Fetch) {
   const auth = createFakeAuth({ signedIn: true })
-  const value = { state: { status: 'signed-in' as const, user: TEST_USER }, service: auth, refresh: () => Promise.resolve(), signOut: () => Promise.resolve(), expireSession: () => undefined, session: SESSION, currentSession: () => SESSION }
+  const value = { state: { status: 'signed-in' as const, user: TEST_USER }, service: auth, refresh: () => Promise.resolve(), signOut: () => Promise.resolve(), expireSession: () => undefined, session: SESSION, currentSession: () => SESSION, sessionMayHaveChanged: () => undefined }
   const queryClient = createQueryClient({ retry: false })
   const tree = (current: Scenario) => (
     <QueryClientProvider client={queryClient}>
@@ -162,6 +164,46 @@ describe.each(SOURCES)('call audio for $name', ({ fetchAudio, id, route }) => {
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(document.activeElement).toBe(elsewhere)
     away.remove()
+  })
+
+  it.each([
+    ['left the window', false],
+    ['left the window and came back to the same control', true],
+  ])('leaves focus where it is when the learner %s while the recording loaded, and announces the recording instead', async (_, cameBack) => {
+    const gate = deferred()
+    server.use(
+      http.post(`${API_URL}${route}`, async () => {
+        await gate.promise
+        return HttpResponse.json(scenarioAudio)
+      }),
+    )
+    const { container } = renderCall(callScenario(id), fetchAudio)
+    const button = await screen.findByRole('button', { name: 'Play the call' })
+    button.focus()
+    await userEvent.click(button)
+    await screen.findByRole('button', { name: 'Loading the call' })
+    window.dispatchEvent(new FocusEvent('blur'))
+    if (cameBack) button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    gate.release()
+    await waitFor(() => {
+      expect(audioElement(container)).not.toBeNull()
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.getByRole('group', { name: 'Call recording' })).not.toHaveFocus()
+    expect(screen.getByText('The recording of the call is ready to play, above the transcript.')).toBeInTheDocument()
+  })
+
+  it('says nothing extra when the player took focus', async () => {
+    audioUrls()
+    const { container } = renderCall(callScenario(id), fetchAudio)
+    const button = await screen.findByRole('button', { name: 'Play the call' })
+    button.focus()
+    await userEvent.click(button)
+    await waitFor(() => {
+      expect(audioElement(container)).not.toBeNull()
+    })
+    expect(screen.getByRole('group', { name: 'Call recording' })).toHaveFocus()
+    expect(screen.queryByText('The recording of the call is ready to play, above the transcript.')).toBeNull()
   })
 
   it('offers a fresh link once the presigned URL has expired', async () => {

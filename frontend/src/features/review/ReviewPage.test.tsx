@@ -210,9 +210,10 @@ describe('review page', () => {
     await answer('Phishing')
     const result = await screen.findByRole('region', { name: 'Correct' })
     expect(within(result).getByRole('heading', { level: 2, name: 'Correct' })).toHaveFocus()
-    const live = screen.getAllByRole('status').find((element) => element.getAttribute('aria-live') === 'polite' && element.classList.contains('sr-only'))
-    expect(live).toHaveTextContent('+5 XP.')
-    expect(live?.textContent).not.toMatch(/Correct|Not quite/)
+    const live = screen.getAllByRole('status').filter((element) => element.getAttribute('aria-live') === 'polite' && element.classList.contains('sr-only'))
+    expect(live.filter((element) => element.textContent === '+5 XP.')).toHaveLength(1)
+    // The heading took focus, so no live region says the verdict a second time.
+    for (const element of live) expect(element.textContent).not.toMatch(/Correct|Not quite/)
   })
 
   it('refreshes XP even when the list moved on before the answer came back', async () => {

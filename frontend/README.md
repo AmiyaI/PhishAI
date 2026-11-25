@@ -163,7 +163,20 @@ e2e/            Playwright specs and API mocks
   shows the visitor as signed out without deleting stored tokens; sign in,
   sign up and the signed in pages offer a reload, public pages keep working,
   and one automatic reload per tab session is tried (`src/app/chunkReload.ts`). The API
-  client sends the Cognito access token.
+  client sends the Cognito access token, under one rule checked in the shared
+  transport (`src/api/client.ts`, `authorize`) with nothing awaited between the
+  check and the send: a signed in request goes out only if the session it began
+  under is still this page's session, and the token's `sub` is that session's
+  user. Every tab shares one token store, so a lookup can return another
+  account's token before this page has noticed another tab's sign in: then
+  nothing is sent, the session is not taken for expired, and the page reads the
+  session again through the same settled path as a `storage` event
+  (`AuthProvider`, `sessionMayHaveChanged`). Pages get the client bound to the
+  session they rendered under (`useApi`), and actions get it bound to the
+  session they began under (`useSessionMutation`); public calls (the demo) send
+  no token and need no session. `src/api/sessionTransport.test.ts` holds the
+  rule over every signed in operation, every await on the way and every kind of
+  session change.
 - **Scenarios look like the company.** Each scenario's `organization` gives
   its logo and colour (`src/scenario/brand/`); the most impersonated companies
   also get their own page surface, band, badge and button colours from one
@@ -217,10 +230,15 @@ e2e/            Playwright specs and API mocks
   again) is dropped by the API client and runs no mutation callback
   (`src/api/useSessionMutation.ts`). The id of the round completed last is kept
   in session storage, for the signed in account only, to redraw its summary
-  after a reload. Focus that moves after a wait does so only if the learner made
-  no focus change since the action began (`src/components/focusHandoff.ts`:
-  `claimFocus` when a control is pressed; otherwise from the page, or exactly
-  where the app last placed it with `placeFocus`). When the pool is short (`pool_exhausted`) the round is prepared with
+  after a reload. Focus that moves after a wait does so only for the newest
+  action, and only if the page saw no focus change by the learner since it
+  began (`src/components/focusHandoff.ts`: `claimFocus` when a control is
+  pressed, superseded by any newer claim or app placement; otherwise from the
+  page, or exactly where the app last placed it with `placeFocus`). The page
+  sees `focusin` and the window losing focus; it cannot see a screen reader's
+  virtual cursor or touch exploration that moves no DOM focus. When a handoff
+  is declined, the outcome or the ready recording is announced through a polite
+  status instead (`ResultPanel`, `CallAudioButton`). When the pool is short (`pool_exhausted`) the round is prepared with
   one `addPracticePoolItem` at a time, within the fills today's limits allowed,
   waiting out a busy answer for its `Retry-After` and stopping after three, on a
   quota refusal or on `out_of_practice` (`features/round/poolFill.ts`), so it

@@ -1,10 +1,10 @@
 import { ArrowUpIcon, XIcon } from '@phosphor-icons/react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { describeError } from '../../api/errorMessage.ts'
 import type { Round, Verdict } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
-import { handOffFocus } from '../../components/focusHandoff.ts'
+import { handOffFocus, type FocusClaim } from '../../components/focusHandoff.ts'
 import { formatAward, formatXp, levelsGainedLine } from '../../progression/levels.ts'
 import { CallAudioButton } from '../../scenario/CallAudioButton.tsx'
 import { ResultPanel } from '../../scenario/ResultPanel.tsx'
@@ -51,6 +51,8 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
   const headingRef = useRef<HTMLHeadingElement>(null)
   const scenario = item?.scenario
   const audio = useCallAudio(scenario, (id, session) => session.api.createPoolItemAudio(id))
+  /** When this item's answer was pressed, for its feedback's focus (ResultPanel); none for an answer kept from another device. */
+  const [answered, setAnswered] = useState<{ itemId: string; claim: FocusClaim } | null>(null)
 
   // On entering the round and on every move to another message, focus goes to its heading: the
   // control that led here (Start, Next message) is gone, and the heading is what a screen reader
@@ -115,6 +117,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
           nextLabel={last || done === round.items.length ? 'See your results' : 'Next message'}
           nextPending={completing}
           onNext={onNext}
+          focusClaim={answered?.itemId === scenario.id ? answered.claim : undefined}
           award={result.xpAwarded > 0 ? <span className="caption-1 text-accent-ink tabular-nums">{formatAward(result.xpAwarded)}</span> : undefined}
         >
           {gained && (
@@ -128,7 +131,13 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
       ) : (
         <>
           {answerError !== null && <ErrorMessage error={describeError(answerError, ANSWER_ERRORS)} />}
-          <VerdictButtons pending={pending} onAnswer={onAnswer} />
+          <VerdictButtons
+            pending={pending}
+            onAnswer={(verdict, claim) => {
+              setAnswered({ itemId: scenario.id, claim })
+              onAnswer(verdict)
+            }}
+          />
         </>
       )}
     </div>

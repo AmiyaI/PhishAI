@@ -17,7 +17,35 @@ import {
 } from './fixtures.ts'
 import { PLANNED, gradedAnswer, regularLearner, reviewItems, reviewResult, roundWith, summaryOf } from './progression.ts'
 
-export const TEST_ACCESS_TOKEN = 'test-access-token'
+/** The user id (Cognito `sub`) of the account the tests sign in as (fakeAuth.ts TEST_USER). */
+export const TEST_USER_ID = 'sub-test'
+
+function base64Url(value: object): string {
+  return btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+/**
+ * An unsigned access token shaped like Cognito's: the user in `sub`, as the client checks it
+ * before sending (client.ts). `version` tells apart the tokens one user gets over time (a
+ * refresh) without changing whose they are. Nothing verifies the signature: the API is mocked.
+ */
+export function testAccessToken(sub: string, version = 1): string {
+  return `${base64Url({ alg: 'none', typ: 'JWT' })}.${base64Url({ sub, token_use: 'access', v: version })}.signature`
+}
+
+export const TEST_ACCESS_TOKEN = testAccessToken(TEST_USER_ID)
+
+/** Whose access token a request carries (its `sub`), or null without a readable one. */
+export function callerOf(request: Request): string | null {
+  const payload = request.headers.get('Authorization')?.replace(/^Bearer /, '').split('.')[1]
+  if (!payload) return null
+  try {
+    const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: unknown }
+    return typeof claims.sub === 'string' ? claims.sub : null
+  } catch {
+    return null
+  }
+}
 
 /** A problem details response from the application. */
 export function problem(
@@ -52,8 +80,9 @@ function isScenarioType(value: string | null): value is ScenarioType {
   return SCENARIO_TYPES.some((type) => type === value)
 }
 
+/** Signed in as the test account, with any of its tokens (a refreshed one too). */
 function authorized(request: Request): boolean {
-  return request.headers.get('Authorization') === `Bearer ${TEST_ACCESS_TOKEN}`
+  return callerOf(request) === TEST_USER_ID
 }
 
 const unauthorized = () => gatewayError(401, 'Unauthorized')

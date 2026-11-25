@@ -13,16 +13,20 @@ import {
   scenarioAudio,
 } from '../test/fixtures.ts'
 import { FIRST_PLANNED, ROUND_ID, gradedAnswer, preparingPractice, regularLearner, reviewItems, reviewResult, roundWith, summaryOf } from '../test/progression.ts'
-import { TEST_ACCESS_TOKEN, gatewayError, problem, quotaExceeded, server } from '../test/server.ts'
+import { TEST_ACCESS_TOKEN, TEST_USER_ID, gatewayError, problem, quotaExceeded, server } from '../test/server.ts'
 import { AuthError } from '../auth/errors.ts'
 import { ApiError, ContractError, NetworkError, SessionChangedError, createApiClient } from './client.ts'
+
+/** The test account's session; the default token (TEST_ACCESS_TOKEN) is its user's. */
+const DANA = { userId: TEST_USER_ID }
 
 function makeClient(overrides: Partial<Parameters<typeof createApiClient>[0]> = {}) {
   return createApiClient({
     baseUrl: API_URL,
     getAccessToken: () => Promise.resolve(TEST_ACCESS_TOKEN),
     onUnauthorized: vi.fn(),
-    currentSession: () => 'user-a',
+    onAccountMismatch: vi.fn(),
+    currentSession: () => DANA,
     ...overrides,
   })
 }
@@ -188,10 +192,10 @@ describe('signed in calls', () => {
 describe('a response that belongs to a previous session', () => {
   it('does not end the current session when a delayed 401 comes from the session that sent it', async () => {
     const onUnauthorized = vi.fn()
-    let current = 'user-a'
+    let current = DANA
     server.use(
       http.get(`${API_URL}/v1/me/progression`, () => {
-        current = 'user-b' // the account changes while the request is in flight
+        current = { userId: 'user-b' } // the account changes while the request is in flight
         return gatewayError(401, 'Unauthorized')
       }),
     )
@@ -204,9 +208,9 @@ describe('a response that belongs to a previous session', () => {
 
   it('does not end the current session when the old session fails to read its token after the account changed', async () => {
     const onUnauthorized = vi.fn()
-    let current = 'user-a'
+    let current = DANA
     const getAccessToken = () => {
-      current = 'user-b'
+      current = { userId: 'user-b' }
       return Promise.reject(new AuthError('signed-out', 'Your session has ended. Sign in again.'))
     }
     const error = await makeClient({ getAccessToken, onUnauthorized, currentSession: () => current }).getProgression().catch((e: unknown) => e)
@@ -217,11 +221,11 @@ describe('a response that belongs to a previous session', () => {
 
   // Sessions are compared by identity: the same account signed out and back in is another session.
   it.each([
-    ['the same account signed out and back in', (a: object) => [null, { userId: (a as { userId: string }).userId }]],
-    ['another account, then the first one again', (a: object) => [{ userId: 'user-b' }, { userId: (a as { userId: string }).userId }]],
+    ['the same account signed out and back in', (a: { userId: string }) => [null, { userId: a.userId }]],
+    ['another account, then the first one again', (a: { userId: string }) => [{ userId: 'user-b' }, { userId: a.userId }]],
   ])('drops a success that arrives after %s, before anyone can write it', async (_, later) => {
-    const first = { userId: 'user-a' }
-    let current: object | null = first
+    const first = { userId: TEST_USER_ID }
+    let current: { userId: string } | null = first
     server.use(
       http.get(`${API_URL}/v1/me/progression`, () => {
         for (const next of later(first)) current = next
@@ -233,10 +237,10 @@ describe('a response that belongs to a previous session', () => {
 
   it('drops a 401 of a session that ended and came back as the same account, without ending the new one', async () => {
     const onUnauthorized = vi.fn()
-    let current: object = { userId: 'user-a' }
+    let current = { userId: TEST_USER_ID }
     server.use(
       http.get(`${API_URL}/v1/me/progression`, () => {
-        current = { userId: 'user-a' }
+        current = { userId: TEST_USER_ID }
         return gatewayError(401, 'Unauthorized')
       }),
     )
@@ -245,10 +249,10 @@ describe('a response that belongs to a previous session', () => {
   })
 
   it('answers public calls whatever the session does meanwhile', async () => {
-    let current: object = { userId: 'user-a' }
+    let current: { userId: string } | null = DANA
     server.use(
       http.get(`${API_URL}/v1/demo/scenarios`, () => {
-        current = {}
+        current = null
         return HttpResponse.json({ scenarios: [] })
       }),
     )
@@ -258,7 +262,8 @@ describe('a response that belongs to a previous session', () => {
   it('still ends the session when the 401 answers a request sent under the current one', async () => {
     const onUnauthorized = vi.fn()
     server.use(http.get(`${API_URL}/v1/me/progression`, () => gatewayError(401, 'Unauthorized')))
-    await makeClient({ onUnauthorized, currentSession: () => 'user-b' }).getProgression().catch(() => undefined)
+    const session = { userId: TEST_USER_ID }
+    await makeClient({ onUnauthorized, currentSession: () => session }).getProgression().catch(() => undefined)
     expect(onUnauthorized).toHaveBeenCalledOnce()
   })
 })

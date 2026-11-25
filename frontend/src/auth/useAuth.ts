@@ -34,6 +34,11 @@ type AuthContextValue = {
   expireSession: () => void
   /** The session right now, read at call time (not a render snapshot), or null when signed out. */
   currentSession: () => Session | null
+  /**
+   * Reads the session again once the shared storage has settled, applying it only if the
+   * account changed: for a token of another account in the shared store (client.ts).
+   */
+  sessionMayHaveChanged: () => void
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

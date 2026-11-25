@@ -1,7 +1,7 @@
 import { ArrowRightIcon, CheckCircleIcon, XCircleIcon } from '@phosphor-icons/react'
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { GradedAnswer, ScenarioType, Verdict } from '../api/types.ts'
-import { handOffFocus } from '../components/focusHandoff.ts'
+import { handOffFocus, supersedeFocusClaims, type FocusClaim } from '../components/focusHandoff.ts'
 import { FlagList } from './FlagList.tsx'
 import { CHANNEL_NOTES } from './labels.ts'
 
@@ -21,11 +21,17 @@ type Props = {
   nextPending?: boolean
   /** 3 under a section's heading (the demo); 2 on the app's pages, where the page's title is the one h1. */
   headingLevel?: 2 | 3
+  /**
+   * Taken when the answer was pressed (VerdictButtons): the outcome takes focus only while that
+   * answer is still the newest action and the learner made no focus change since. Without one
+   * (an answer kept from another device), it takes focus only from where focus is no one's.
+   */
+  focusClaim?: FocusClaim | undefined
 }
 
 const VERDICT_WORDS: Record<Verdict, string> = { phishing: 'phishing', legitimate: 'legitimate' }
 
-export function ResultPanel({ result, channel, submitted, nextLabel, onNext, award, children, nextPending = false, headingLevel = 3 }: Props) {
+export function ResultPanel({ result, channel, submitted, nextLabel, onNext, award, children, nextPending = false, headingLevel = 3, focusClaim }: Props) {
   const Outcome = headingLevel === 2 ? 'h2' : 'h3'
   const Flags = headingLevel === 2 ? 'h3' : 'h4'
   const note = CHANNEL_NOTES[channel]
@@ -35,13 +41,21 @@ export function ResultPanel({ result, channel, submitted, nextLabel, onNext, awa
   const flagsId = useId()
 
   // Move focus to the outcome so keyboard and screen reader users hear it first: the answer that
-  // was pressed is gone. A learner who moved focus while it was graded keeps it there (focusHandoff.ts).
+  // was pressed is gone. A learner who moved focus while it was graded keeps it there
+  // (focusHandoff.ts), and hears the outcome from the polite status below instead.
+  const outcome = `${result.correct ? 'Correct' : 'Not quite'}. ${result.answer === 'phishing' ? 'This was phishing.' : 'This one was legitimate.'}`
+  const [announced, setAnnounced] = useState('')
   useEffect(() => {
-    handOffFocus(headingRef.current)
-  }, [result])
+    const heading = headingRef.current
+    // Already on the outcome (a refreshed result for the same answer): nothing to move or to say again.
+    setAnnounced(document.activeElement === heading || handOffFocus(heading, focusClaim) ? '' : outcome)
+  }, [result, outcome, focusClaim])
 
   return (
     <section aria-labelledby={`${flagsId}-heading`} className="enter flex flex-col gap-6 rounded-2xl bg-surface-2 p-4 sm:p-6">
+      <p className="sr-only" role="status" aria-live="polite">
+        {announced}
+      </p>
       <div className="flex items-start gap-3">
         {result.correct ? (
           <CheckCircleIcon aria-hidden size={28} weight="fill" className="shrink-0 text-success" />
@@ -85,7 +99,9 @@ export function ResultPanel({ result, channel, submitted, nextLabel, onNext, awa
 
       <div>
         <button type="button" className="btn btn-primary" onClick={() => {
-            if (!nextPending) onNext()
+            if (nextPending) return
+            supersedeFocusClaims()
+            onNext()
           }}
           aria-disabled={nextPending}
           aria-busy={nextPending}

@@ -116,6 +116,26 @@ export function AuthProvider({ service, children }: { service: AuthService | nul
 
   const refresh = useCallback(() => read(false), [read])
 
+  /**
+   * Reads the session once the shared storage has settled, unless nothing changed: what another
+   * tab's `storage` event does, and what the API client asks for when the shared token store
+   * holds another account's token than this page's session (client.ts), so the page takes up
+   * the account that is really signed in through the same path, never as an expiry.
+   */
+  const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const sessionMayHaveChanged = useCallback(() => {
+    clearTimeout(settle.current)
+    settle.current = setTimeout(() => {
+      void read(true)
+    }, STORAGE_SETTLE_MS)
+  }, [read])
+  useEffect(
+    () => () => {
+      clearTimeout(settle.current)
+    },
+    [],
+  )
+
   useEffect(() => {
     void read(false)
     return () => {
@@ -129,13 +149,8 @@ export function AuthProvider({ service, children }: { service: AuthService | nul
   // change of account this tab starts over.
   useEffect(() => {
     if (!service) return
-    let settle: ReturnType<typeof setTimeout> | undefined
     const onStorage = (event: StorageEvent) => {
-      if (!isSessionStorageEvent(event)) return
-      clearTimeout(settle)
-      settle = setTimeout(() => {
-        void read(true)
-      }, STORAGE_SETTLE_MS)
+      if (isSessionStorageEvent(event)) sessionMayHaveChanged()
     }
     const onVisibility = () => {
       if (document.visibilityState === 'visible') void read(true)
@@ -145,9 +160,8 @@ export function AuthProvider({ service, children }: { service: AuthService | nul
     return () => {
       window.removeEventListener('storage', onStorage)
       document.removeEventListener('visibilitychange', onVisibility)
-      clearTimeout(settle)
     }
-  }, [service, read])
+  }, [service, read, sessionMayHaveChanged])
 
   const signOut = useCallback(async () => {
     if (!service) return
@@ -172,8 +186,8 @@ export function AuthProvider({ service, children }: { service: AuthService | nul
   const currentSession = useCallback(() => sessionRef.current, [])
 
   const value = useMemo(
-    () => ({ state, session, service, refresh, signOut, expireSession, currentSession }),
-    [state, session, service, refresh, signOut, expireSession, currentSession],
+    () => ({ state, session, service, refresh, signOut, expireSession, currentSession, sessionMayHaveChanged }),
+    [state, session, service, refresh, signOut, expireSession, currentSession, sessionMayHaveChanged],
   )
   return <AuthContext value={value}>{children}</AuthContext>
 }

@@ -14,7 +14,7 @@ import { createFakeAuth, TEST_USER } from '../../test/fakeAuth.ts'
 import { API_URL, analysisWithXp } from '../../test/fixtures.ts'
 import { FIRST_PLANNED, gradedAnswer, preparingPractice, regularLearner, reviewItems, reviewResult, roundWith, summaryOf } from '../../test/progression.ts'
 import { renderApp } from '../../test/render.tsx'
-import { problem, server } from '../../test/server.ts'
+import { callerOf, problem, server, testAccessToken } from '../../test/server.ts'
 
 const BOB: AuthUser = { userId: 'sub-bob', email: 'bob@example.com' }
 
@@ -101,7 +101,7 @@ describe('a late result after the account changed', () => {
     anyAccount()
     const gate = deferred()
     server.use(
-      http.get(`${API_URL}/v1/rounds/current`, ({ request }) => (request.headers.get('Authorization')?.includes('bob') ? problem(404, 'not_found') : HttpResponse.json(roundWith()))),
+      http.get(`${API_URL}/v1/rounds/current`, ({ request }) => (callerOf(request) === BOB.userId ? problem(404, 'not_found') : HttpResponse.json(roundWith()))),
       http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, async () => {
         await gate.promise
         return HttpResponse.json(gradedAnswer(FIRST_PLANNED, 'phishing', regularLearner.totalXp))
@@ -126,7 +126,7 @@ describe('a late result after the account changed', () => {
     anyAccount()
     const gate = deferred()
     server.use(
-      http.get(`${API_URL}/v1/rounds/current`, ({ request }) => (request.headers.get('Authorization')?.includes('bob') ? problem(404, 'not_found') : HttpResponse.json(roundWith({ answered: 8 })))),
+      http.get(`${API_URL}/v1/rounds/current`, ({ request }) => (callerOf(request) === BOB.userId ? problem(404, 'not_found') : HttpResponse.json(roundWith({ answered: 8 })))),
       http.post(`${API_URL}/v1/rounds/:roundId/completion`, async () => {
         await gate.promise
         return HttpResponse.json(summaryOf({ xpBefore: regularLearner.totalXp }))
@@ -182,7 +182,7 @@ describe('a late result after the account changed', () => {
     anyAccount()
     const gate = deferred()
     server.use(
-      http.get(`${API_URL}/v1/me/reviews`, ({ request }) => HttpResponse.json({ items: request.headers.get('Authorization')?.includes('bob') ? [] : reviewItems })),
+      http.get(`${API_URL}/v1/me/reviews`, ({ request }) => HttpResponse.json({ items: callerOf(request) === BOB.userId ? [] : reviewItems })),
       http.post(`${API_URL}/v1/me/reviews/:itemId/answer`, async () => {
         await gate.promise
         return HttpResponse.json(reviewResult('call', 'phishing'))
@@ -233,7 +233,7 @@ describe('a late result after the account changed', () => {
     const gate = deferred()
     server.use(
       http.get(`${API_URL}/v1/rounds/current`, async ({ request }) => {
-        if (request.headers.get('Authorization')?.includes('bob')) return problem(404, 'not_found')
+        if (callerOf(request) === BOB.userId) return problem(404, 'not_found')
         await gate.promise
         return HttpResponse.json(roundWith({ answered: 2 }))
       }),
@@ -351,7 +351,7 @@ describe('a start whose read before starting is on its way when the session chan
         return problem(404, 'not_found')
       }),
       http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
-        posts.push(request.headers.get('Authorization') ?? '')
+        posts.push(callerOf(request) ?? '')
         const { roundId } = (await request.json()) as { roundId: string }
         return HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 201 })
       }),
@@ -405,11 +405,11 @@ describe('preparing a round when the session changes', () => {
     server.use(
       http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')),
       http.post(`${API_URL}/v1/rounds`, ({ request }) => {
-        sent.push(`start ${request.headers.get('Authorization') ?? ''}`)
+        sent.push(`start ${callerOf(request) ?? ''}`)
         return problem(409, 'pool_exhausted', { practice: { ...preparingPractice, itemsNeeded: 1 } })
       }),
       http.post(`${API_URL}/v1/practice-pool/items`, ({ request }) => {
-        sent.push(`fill ${request.headers.get('Authorization') ?? ''}`)
+        sent.push(`fill ${callerOf(request) ?? ''}`)
         fills += 1
         // Busy at first: the screen waits out the Retry-After, then asks again.
         return fills === 1 ? problem(503, 'service_unavailable', {}, { 'Retry-After': '1' }) : HttpResponse.json({ itemsNeeded: 0 }, { status: 201 })
@@ -425,5 +425,93 @@ describe('preparing a round when the session changes', () => {
     switchTo(auth, BOB)
     await new Promise((resolve) => setTimeout(resolve, 1600))
     expect(sent.filter((line) => line.includes('bob'))).toEqual([])
+  })
+})
+
+describe('the token a request is about to carry', () => {
+  /**
+   * Every request the API sees, with whose token it carries and whose page sent it (the user of
+   * the session this page had applied at that moment, read from what it shows).
+   */
+  function recordCallers(queryClient?: Parameters<typeof dana>[0]) {
+    const seen: { method: string; path: string; caller: string | null; danaPage?: boolean }[] = []
+    server.events.on('request:start', ({ request }) => {
+      seen.push({ method: request.method, path: new URL(request.url).pathname, caller: callerOf(request), ...(queryClient ? { danaPage: dana(queryClient).length > 0 } : {}) })
+    })
+    return seen
+  }
+
+  it('a start whose token lookup resolves after the page switched to another account sends nothing as that account', async () => {
+    anyAccount()
+    server.use(http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')))
+    const auth = createFakeAuth({ signedIn: true })
+    const view = renderApp('/app/round', { auth })
+    await screen.findByRole('heading', { level: 1, name: 'No round in progress' })
+    // The start's read goes through; the token lookup for its POST waits.
+    const lookup = deferred()
+    let lookups = 0
+    const issue = auth.getAccessToken.getMockImplementation()
+    if (!issue) throw new Error('No token lookup.')
+    auth.getAccessToken.mockImplementation(async () => {
+      lookups += 1
+      if (lookups === 2) await lookup.promise
+      return issue()
+    })
+    const seen = recordCallers()
+    await userEvent.click(screen.getByRole('button', { name: 'Start a round' }))
+    await waitFor(() => {
+      expect(lookups).toBe(2)
+    })
+    switchTo(auth, BOB)
+    // Fully applied: Dana's caches are gone and the page is Bob's.
+    await waitFor(() => {
+      expect(dana(view.queryClient)).toHaveLength(0)
+    })
+    lookup.release()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    server.events.removeAllListeners()
+    expect(seen.filter((request) => request.method === 'POST')).toEqual([])
+    expect(auth.getCurrentUser).toHaveBeenCalledTimes(2)
+  })
+
+  it('a token of another account in the shared store, before this page noticed, sends nothing and the page takes up that account', async () => {
+    anyAccount()
+    server.use(http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')))
+    const auth = createFakeAuth({ signedIn: true })
+    const view = renderApp('/app/round', { auth })
+    await screen.findByRole('heading', { level: 1, name: 'No round in progress' })
+    // Another tab signs in as Bob; this page has heard nothing yet.
+    auth.switchUser(BOB)
+    const seen = recordCallers(view.queryClient)
+    await userEvent.click(screen.getByRole('button', { name: 'Start a round' }))
+    // Not taken for an expiry of Dana's session: the page reads the session and becomes Bob's.
+    await waitFor(() => {
+      expect(dana(view.queryClient)).toHaveLength(0)
+    })
+    await waitFor(() => {
+      expect(view.queryClient.getQueryCache().findAll({ queryKey: ['account', BOB.userId] }).length).toBeGreaterThan(0)
+    })
+    server.events.removeAllListeners()
+    // Nothing left Dana's page with Bob's token: the start and its read were never sent. Bob's own page then reads for him.
+    expect(seen.filter((request) => request.danaPage === true)).toEqual([])
+    expect(seen.filter((request) => request.method === 'POST')).toEqual([])
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every((request) => request.caller === BOB.userId)).toBe(true)
+    expect(view.router.state.location.pathname).not.toBe('/sign-in')
+    expect(view.router.state.location.state).not.toMatchObject({ expired: true })
+  })
+
+  it('a refreshed token of the same account goes through', async () => {
+    anyAccount()
+    server.use(http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')))
+    const auth = createFakeAuth({ signedIn: true })
+    renderApp('/app/round', { auth })
+    await screen.findByRole('heading', { level: 1, name: 'No round in progress' })
+    auth.getAccessToken.mockImplementation(() => Promise.resolve(testAccessToken(TEST_USER.userId, 2)))
+    const seen = recordCallers()
+    await userEvent.click(screen.getByRole('button', { name: 'Start a round' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeInTheDocument()
+    server.events.removeAllListeners()
+    expect(seen.filter((request) => request.method === 'POST')).toEqual([{ method: 'POST', path: '/v1/rounds', caller: TEST_USER.userId }])
   })
 })

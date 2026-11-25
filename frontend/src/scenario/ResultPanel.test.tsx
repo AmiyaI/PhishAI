@@ -66,7 +66,11 @@ describe('VerdictButtons', () => {
     render(<VerdictButtons onAnswer={onAnswer} pending={null} />)
     await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
     await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
-    expect(onAnswer.mock.calls).toEqual([['phishing'], ['legitimate']])
+    // Each press also takes a focus claim for its feedback (focusHandoff.ts).
+    expect(onAnswer.mock.calls).toEqual([
+      ['phishing', expect.objectContaining({ at: expect.any(Number) as number })],
+      ['legitimate', expect.objectContaining({ at: expect.any(Number) as number })],
+    ])
   })
 
   it('locks both buttons without taking focus away, and marks the pending one busy while grading', async () => {

@@ -22,7 +22,8 @@ import { VerdictButtons } from '../../scenario/VerdictButtons.tsx'
 const LOAD_ERRORS: ErrorCopy = { fallback: 'Your review list did not load. Try again.' }
 const ANSWER_ERRORS: ErrorCopy = { fallback: 'Your answer was not recorded. Try again.' }
 
-type Answered = { item: ReviewItem; verdict: Verdict; result: ReviewResult }
+/** `claim`: when its answer was pressed, so its feedback takes focus only while that answer is the newest action (ResultPanel). */
+type Answered = { item: ReviewItem; verdict: Verdict; result: ReviewResult; claim: FocusClaim }
 
 function missedOn(missedAt: string, timeZone: string | undefined): string {
   const date = new Date(missedAt)
@@ -74,7 +75,7 @@ export function ReviewPage() {
 
   const answer = useScopedMutation({
     scope: scenario?.id ?? '',
-    mutationFn: async ({ id, verdict }: { id: string; verdict: Verdict }, session) => {
+    mutationFn: async ({ id, verdict }: { id: string; verdict: Verdict; claim: FocusClaim }, session) => {
       try {
         return await session.api.answerReviewItem(id, verdict)
       } catch (error) {
@@ -88,8 +89,8 @@ export function ReviewPage() {
         throw error
       }
     },
-    onSuccess: (result, { verdict }) => {
-      if (current) setAnswered({ item: current, verdict, result })
+    onSuccess: (result, { verdict, claim }) => {
+      if (current) setAnswered({ item: current, verdict, result, claim })
     },
     // The XP was paid and the message left the list, whatever is on screen now.
     onRecorded: () => {
@@ -188,6 +189,7 @@ export function ReviewPage() {
             result={result}
             channel={scenario.type}
             submitted={answered.verdict}
+            focusClaim={answered.claim}
             nextLabel={hasNext ? 'Next message' : 'Done'}
             onNext={next}
             award={result.xpAwarded > 0 ? <span className="caption-1 text-accent-ink tabular-nums">{formatAward(result.xpAwarded)}</span> : undefined}
@@ -204,9 +206,9 @@ export function ReviewPage() {
             {answer.isError && <ErrorMessage error={describeError(answer.error, ANSWER_ERRORS)} />}
             <VerdictButtons
               pending={answer.isPending ? (answer.input?.verdict ?? null) : null}
-              onAnswer={(verdict) => {
-                handoffFrom.current = claimFocus()
-                answer.mutate({ id: scenario.id, verdict })
+              onAnswer={(verdict, claim) => {
+                handoffFrom.current = claim
+                answer.mutate({ id: scenario.id, verdict, claim })
               }}
             />
           </>

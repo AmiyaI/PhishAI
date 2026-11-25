@@ -5,7 +5,7 @@ import { createApiClient } from './client.ts'
 import { ApiContext } from './useApi.ts'
 
 export function ApiProvider({ baseUrl, children }: { baseUrl: string; children: ReactNode }) {
-  const { service, expireSession, currentSession } = useAuth()
+  const { service, expireSession, currentSession, sessionMayHaveChanged } = useAuth()
 
   const client = useMemo(
     () =>
@@ -16,8 +16,9 @@ export function ApiProvider({ baseUrl, children }: { baseUrl: string; children: 
           : () => Promise.reject(new AuthError('signed-out', 'Sign in is not available.')),
         currentSession,
         onUnauthorized: expireSession,
+        onAccountMismatch: sessionMayHaveChanged,
       }),
-    [baseUrl, service, expireSession, currentSession],
+    [baseUrl, service, expireSession, currentSession, sessionMayHaveChanged],
   )
 
   return <ApiContext value={client}>{children}</ApiContext>

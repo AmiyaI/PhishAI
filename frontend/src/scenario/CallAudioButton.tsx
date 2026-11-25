@@ -26,15 +26,23 @@ const STALE: Record<NonNullable<CallAudio['stale']>, string> = {
 
 /** Loads a call's recording on request, and again when its link went stale. */
 export function CallAudioButton({ audio }: { audio: CallAudio }) {
-  if (!audio.needed) return null
+  if (!audio.fetches) return null
   return (
-    <div className="flex flex-col items-start gap-3">
-      {audio.stale && <p className="caption-2 text-ink-muted">{STALE[audio.stale]}</p>}
-      <button type="button" className="btn btn-secondary btn-sm" aria-disabled={audio.pending} aria-busy={audio.pending} onClick={audio.load}>
-        <PlayIcon aria-hidden size={16} weight="fill" />
-        {audio.pending ? 'Loading the call' : audio.stale ? 'Load the call again' : 'Play the call'}
-      </button>
-      {audio.error !== null && <ErrorMessage error={describeError(audio.error, AUDIO_ERRORS)} />}
-    </div>
+    <>
+      {/* Mounted with the button, so it is in place before it speaks: says the recording is ready when its player could not take focus (useCallAudio). */}
+      <p className="sr-only" role="status" aria-live="polite">
+        {audio.announcement}
+      </p>
+      {audio.needed && (
+        <div className="flex flex-col items-start gap-3">
+          {audio.stale && <p className="caption-2 text-ink-muted">{STALE[audio.stale]}</p>}
+          <button type="button" className="btn btn-secondary btn-sm" aria-disabled={audio.pending} aria-busy={audio.pending} onClick={audio.load}>
+            <PlayIcon aria-hidden size={16} weight="fill" />
+            {audio.pending ? 'Loading the call' : audio.stale ? 'Load the call again' : 'Play the call'}
+          </button>
+          {audio.error !== null && <ErrorMessage error={describeError(audio.error, AUDIO_ERRORS)} />}
+        </div>
+      )}
+    </>
   )
 }

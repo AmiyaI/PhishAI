@@ -28,7 +28,14 @@ export type CallAudio = {
   playerRef: RefObject<HTMLDivElement | null>
   /** The player could not load the link. */
   failed: () => void
+  /**
+   * What the polite status beside the button says: that the recording is ready, when its player
+   * did not take focus because the learner may have moved on (focusHandoff.ts). Empty otherwise.
+   */
+  announcement: string
 }
+
+export const RECORDING_READY = 'The recording of the call is ready to play, above the transcript.'
 
 /**
  * The recording of a call scenario, fetched only when the learner asks for it, so no one
@@ -58,11 +65,13 @@ export function useCallAudio(scenario: Scenario | undefined, fetchAudio: (scenar
 
   const live = current?.stale === null ? current : null
   const liveUrl = live?.url
+  /** The link the announcement is about, so it never outlives its recording or its scenario. */
+  const [announcedFor, setAnnouncedFor] = useState<string | null>(null)
   useEffect(() => {
     if (liveUrl && asked.current !== undefined) {
       const claim = asked.current
       asked.current = undefined
-      handOffFocus(playerRef.current, claim)
+      setAnnouncedFor(handOffFocus(playerRef.current, claim) ? null : liveUrl)
     }
   }, [liveUrl])
   useEffect(() => {
@@ -93,6 +102,7 @@ export function useCallAudio(scenario: Scenario | undefined, fetchAudio: (scenar
       }
     },
     playerRef,
+    announcement: liveUrl !== undefined && announcedFor === liveUrl ? RECORDING_READY : '',
     failed: () => {
       setClip((value) => (value?.scenarioId === scenarioId && value.stale === null ? { ...value, stale: 'failed' } : value))
     },
