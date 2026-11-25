@@ -116,6 +116,42 @@ resource "aws_cloudwatch_metric_alarm" "upstream_model_failures" {
   depends_on = [aws_cloudwatch_log_metric_filter.upstream_model_failures]
 }
 
+# Pool items not judged under the content rules in force (published under earlier
+# rules or facts, or before descriptors recorded their company and premise) are never served or
+# replaced until the owner's free revalidation (backend/scripts/seed_practice_pool.py
+# --backfill) judges their stored scenarios. Every pool read that finds any writes one
+# "pool items unverified" record with their count (function-contract.json,
+# logMetrics), so the alarm says the revalidation is due and clears once it has run.
+resource "aws_cloudwatch_log_metric_filter" "pool_items_unverified" {
+  name           = local.names.pool_items_unverified
+  log_group_name = aws_cloudwatch_log_group.lambda.name
+  pattern        = "{ $.message = \"${local.pool_items_unverified.message}\" }"
+
+  metric_transformation {
+    name      = local.pool_items_unverified.metricName
+    namespace = local.metrics_namespace
+    value     = "1"
+    unit      = "Count"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "pool_items_unverified" {
+  alarm_name          = module.names.alarms.pool_items_unverified
+  alarm_description   = "Practice pool items are not judged under the content rules in force, so they are not served. Run backend/scripts/seed_practice_pool.py --backfill (free) for this environment."
+  namespace           = local.metrics_namespace
+  metric_name         = local.pool_items_unverified.metricName
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  ok_actions          = [aws_sns_topic.alerts.arn]
+
+  depends_on = [aws_cloudwatch_log_metric_filter.pool_items_unverified]
+}
+
 # A scheduled run that EventBridge could not deliver to the function (for
 # example a missing permission or a throttled invocation). Errors inside the
 # function are covered by lambda_errors.

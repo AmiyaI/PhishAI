@@ -45,13 +45,27 @@ are different stories: reading the ask out of a new premise is the skill being t
 template_id and template_catalog are the only places that say what a template is and which
 exist; entries belong to one answer, so a template never spans both classes.
 
-Cells. A cell is a class, a channel and a tier. A template belongs to a cell when the
-plan's window (phishai.domain.pretexts.pretexts_for) holds its entry, for some company's
-sector, at a difficulty of that tier (cell_templates), so a fill never writes a premise at
-a difficulty its entry does not reach. Fills plan through phishai.domain.generation
-make_plan restricted to the templates still left, so the library's family and target
-weighting and the plan's validation (the planned ask flagged, one corrective regeneration,
-no calendar dates in a pooled item) apply to pool items as to any other.
+Cells. A cell is a class, a channel and a tier. A template belongs to a cell when
+make_plan can plan its entry, for some company, at a difficulty of that tier
+(cell_templates, from phishai.domain.generation.plannable: the companies
+organization_weights draws and the entries pretext_weights gives each, so what an entry
+requires or forbids, the channel-plays rule and the never-calls lane hold), so a fill never
+writes a premise at a difficulty its entry does not reach or about a company it does not
+fit. Fills plan through make_plan restricted to the templates still left, so the library's
+family and target weighting and the plan's validation (the planned ask flagged, one
+corrective regeneration, the never-calls teaching point quoted, no calendar dates in a
+pooled item) apply to pool items as to any other.
+
+Withdrawn items. Template ids are stored (pool claims, learners' served sets), so an entry
+retired, made an alias or narrowed after its item was published leaves that item in the
+pool; item_state says which items the library no longer stands behind, and readiness, the
+bound, the filler and rounds (servable) ignore them. A template whose every item is
+withdrawn is filled again, for a company the facts admit, under the next claim generation
+(claim_generation); a retired or alias entry never is. Content is judged too: a descriptor
+records the content rules its stored scenario passed (phishai.domain.content_rules), and one
+judged under other rules, or never, is unverified (not served, not replaced) until the
+owner's free revalidation judges its stored scenario as a new one would be judged
+(revalidated), which withdraws it when it fails.
 
 Legitimate items carry no categories: the library says what makes a genuine message
 genuine, not which warning signs it resembles, and inventing them would make the composer's
@@ -62,13 +76,23 @@ from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from copy import copy
 from datetime import date, datetime
+from enum import StrEnum
 from functools import cache
 from random import Random
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple, Self
 
+from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.errors import PhishAIError, ServiceBusyError
-from phishai.domain.generation import TARGET_COUNT, TYPE_INDICATORS, GenerationPlan, make_plan
+from phishai.domain.generation import (
+    TARGET_COUNT,
+    TYPE_INDICATORS,
+    GenerationPlan,
+    GenerationRejectedError,
+    check_stored_scenario,
+    make_plan,
+    plannable,
+)
 from phishai.domain.models import (
     DomainModel,
     IndicatorCategory,
@@ -77,11 +101,12 @@ from phishai.domain.models import (
     Text,
     Verdict,
 )
-from phishai.domain.organizations import ORGANIZATIONS
-from phishai.domain.pretexts import PRETEXTS, Pretext, pretexts_for
+from phishai.domain.pretext_model import MAX_DIFFICULTY, premise_fingerprint
+from phishai.domain.pretexts import PRETEXTS, Pretext
 from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import ItemUse, PoolItem, Tier, tier_for_difficulty
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundRules
+from phishai.domain.progression.seeded import SEEDED_PREMISES, UNKNOWN_PREMISE
 
 if TYPE_CHECKING:
     from phishai.domain.progression.views import PracticeView
@@ -154,19 +179,14 @@ def plan_template(plan: GenerationPlan) -> str:
 
 @cache
 def _window_ids(verdict: Verdict, channel: ScenarioType, difficulty: int) -> frozenset[str]:
-    """Templates some company's window holds at this difficulty."""
-    sectors = {o.sector for o in ORGANIZATIONS}
-    return frozenset(
-        template_id(p)
-        for sector in sectors
-        for p in pretexts_for(sector, channel, verdict, difficulty)
-    )
+    """Templates make_plan can plan at this difficulty, for some company (plannable)."""
+    return frozenset(template_id(p) for p in plannable(channel, verdict, difficulty))
 
 
 @cache
 def cell_templates(verdict: Verdict, channel: ScenarioType, tier: Tier) -> frozenset[str]:
-    """Every template a fill into this cell can write: those some company's window holds
-    at a difficulty of the tier."""
+    """Every template a fill into this cell can write: those make_plan can plan, for some
+    company, at a difficulty of the tier."""
     return frozenset().union(*(_window_ids(verdict, channel, d) for d in TIER_DIFFICULTIES[tier]))
 
 
@@ -174,7 +194,8 @@ def cell_templates(verdict: Verdict, channel: ScenarioType, tier: Tier) -> froze
 def template_catalog(verdict: Verdict, channel: ScenarioType) -> Mapping[str, Pretext]:
     """Every template the generator can write for a class and channel, by id, in library
     order: the entries some cell reaches. Derived from the library and the companies, so
-    adding entries extends practice with no count to update."""
+    adding entries extends practice with no count to update, and an entry that is retired,
+    an alias, or about no company that plays the channel is not in it."""
     reached = frozenset().union(*(cell_templates(verdict, channel, t) for t in TIERS))
     return MappingProxyType(
         {
@@ -185,8 +206,170 @@ def template_catalog(verdict: Verdict, channel: ScenarioType) -> Mapping[str, Pr
     )
 
 
-def pool_item(scenario: Scenario, template: str, use: ItemUse) -> PoolItem:
-    """The descriptor of a generated scenario, as rounds and forms choose by it."""
+@cache
+def template_companies(verdict: Verdict, channel: ScenarioType) -> Mapping[str, frozenset[str]]:
+    """The companies a plan of each catalog template can be about, at any difficulty."""
+    companies: dict[str, set[str]] = {}
+    for d in range(1, MAX_DIFFICULTY + 1):
+        for p, ids in plannable(channel, verdict, d).items():
+            companies.setdefault(template_id(p), set()).update(ids)
+    return MappingProxyType({t: frozenset(ids) for t, ids in companies.items()})
+
+
+# Every library entry by its template, served or not: pool items and learners' served sets
+# store these ids (docs/progression.md, Templates), so an entry's id is never reused.
+_LIBRARY_TEMPLATES: Mapping[str, Pretext] = MappingProxyType({template_id(p): p for p in PRETEXTS})
+_ENTRIES: Mapping[str, Pretext] = MappingProxyType({p.id: p for p in PRETEXTS})
+# Each entry's premise as the library states it now (PoolItem.premise).
+_PREMISES: Mapping[str, str] = MappingProxyType(
+    {t: premise_fingerprint(p) for t, p in _LIBRARY_TEMPLATES.items()}
+)
+
+
+class ItemState(StrEnum):
+    """Whether the library stands behind a pooled item now."""
+
+    LIVE = "live"  # served to learners who have not met it
+    # Never served again to a learner who has not met it, and replaceable when its entry is
+    # in the catalog: its template names no library entry, its entry was retired or made an
+    # alias, no company that plays its channel fits it any more, the entry no longer admits
+    # the item's company, the entry's premise changed since the item was written from it
+    # (PoolItem.premise), or its stored scenario failed the content rules when it was
+    # judged again (PoolItem.rejected).
+    WITHDRAWN = "withdrawn"
+    # Not judged under the content rules in force (PoolItem.checked is not CONTENT_RULES), or
+    # with no premise recorded: published under earlier rules or facts, or before
+    # descriptors recorded their company and premise.
+    # Not served, since nothing shows its content passes today's rules, and not replaced,
+    # since nothing shows it fails them (a replacement would be paid for nothing). The
+    # service logs these so the owner's alarm fires until the revalidation
+    # (seed_practice_pool.py --backfill) judges them (revalidated).
+    UNVERIFIED = "unverified"
+
+
+def item_state(item: PoolItem) -> ItemState:  # noqa: PLR0911 (one return per state reason)
+    """Whether the library stands behind this pooled item: by its template, company and the
+    current facts (template_companies), and by the content rules its stored scenario was
+    judged under (PoolItem.checked, PoolItem.rejected), and by the version of its entry it
+    was written from (PoolItem.premise): an entry whose premise changed since withdraws it,
+    whatever its content, since no rule can tell whether the text follows the correction.
+    A template that names no library entry is withdrawn: nothing in the library stands
+    behind it (an id is never deleted, so the pool should never hold one), and with no
+    entry there is nothing to replace it with (the catalog never lists it).
+    The item's tier is not judged: it is the difficulty the scenario was written at, which
+    stays true when the entry's windows later reach other tiers (cells only say where new
+    fills write)."""
+    if item.template_id not in _LIBRARY_TEMPLATES:
+        return ItemState.WITHDRAWN
+    companies = template_companies(item.answer, item.channel).get(item.template_id)
+    if companies is None:
+        return ItemState.WITHDRAWN
+    if item.organization is not None and item.organization not in companies:
+        return ItemState.WITHDRAWN  # whatever its content: the entry no longer admits it
+    if item.premise is not None and item.premise != _PREMISES[item.template_id]:
+        return ItemState.WITHDRAWN  # written from another version of the entry
+    if item.checked != CONTENT_RULES or item.premise is None:
+        return ItemState.UNVERIFIED
+    if item.rejected is not None or item.organization is None:
+        return ItemState.WITHDRAWN
+    return ItemState.LIVE
+
+
+def revalidated(item: PoolItem, scenario: Scenario | None) -> PoolItem:
+    """The descriptor once its stored scenario is judged under the content rules in force
+    (phishai.domain.generation.check_stored_scenario, for its template's entry): its
+    company from the scenario, CONTENT_RULES as the rules it was checked under, and the
+    rule it broke, if any, which withdraws it (item_state) and frees its template for a
+    replacement. A scenario that is gone, is another item's, or names no company fails
+    too, so no descriptor holds its template for good. A descriptor with no premise
+    (published before it was recorded) gets its entry's premise when dev's pool was seeded
+    (seeded_premise), so item_state withdraws it when the entry changed since. Free: no
+    model is called."""
+    stored = scenario.organization.id if scenario and scenario.organization else None
+    return item.model_copy(
+        update={
+            "organization": stored or item.organization,
+            "checked": CONTENT_RULES,
+            "rejected": _rejection(item, scenario),
+            "premise": item.premise or seeded_premise(item.template_id),
+        }
+    )
+
+
+def seeded_premise(template: str) -> str:
+    """The premise a descriptor published before premises were recorded was written from:
+    its entry's at the commit dev's pool was seeded from (seeded.SEEDED_PREMISES), the only
+    library such items were ever generated from, or UNKNOWN_PREMISE, which matches no entry
+    (withdrawn), for a template that library did not have, or that names no library entry
+    today (item_state withdraws it either way)."""
+    return SEEDED_PREMISES.get(template, UNKNOWN_PREMISE)
+
+
+def current_premise(template: str) -> str | None:
+    """The premise fingerprint of the template's entry as the library states it now (what a
+    fill records, PoolItem.premise); None for a template that names no library entry."""
+    return _PREMISES.get(template)
+
+
+def needs_judgement(item: PoolItem) -> bool:
+    """The owner's revalidation judges it: not judged under the content rules in force, or
+    with no premise recorded (published before premises were)."""
+    return item.checked != CONTENT_RULES or item.premise is None
+
+
+def premise_changed(item: PoolItem) -> bool:
+    """Its recorded premise is not its entry's now (item_state withdraws it)."""
+    current = _PREMISES.get(item.template_id)
+    return item.premise is not None and current is not None and item.premise != current
+
+
+def _rejection(item: PoolItem, scenario: Scenario | None) -> str | None:
+    if scenario is None:
+        return "scenario_missing"
+    if scenario.id != item.id:
+        return "scenario_mismatch"
+    if item.organization is not None and (
+        scenario.organization is None or scenario.organization.id != item.organization
+    ):
+        return "organization_mismatch"
+    entry = _LIBRARY_TEMPLATES.get(item.template_id)
+    if entry is None:
+        return None  # no entry to judge it by: item_state withdraws it by its template
+    try:
+        check_stored_scenario(scenario, entry)
+    except GenerationRejectedError as error:
+        return error.code
+    return None
+
+
+def withdrawn(item: PoolItem) -> bool:
+    """The item is never served to a learner who has not met it (withdrawn or
+    unverified). Served history stays valid: a round that served it, its review and its
+    clip still open, and a learner who met it has met its template."""
+    return item_state(item) is not ItemState.LIVE
+
+
+def servable(pool: Sequence[PoolItem]) -> list[PoolItem]:
+    """The items of the pool a round may serve to a learner who has not met them."""
+    return [i for i in pool if not withdrawn(i)]
+
+
+def canonical_seen(templates: Collection[str]) -> frozenset[str]:
+    """The templates a learner has met, with each alias they met standing for the live
+    entry it duplicates too (the library checks on import that an alias names a live
+    entry): an alias is the same story, so meeting it is meeting its target."""
+    met = set(templates)
+    for t in templates:
+        entry = _LIBRARY_TEMPLATES.get(t)
+        if entry is not None and entry.alias_of is not None:
+            met.add(template_id(_ENTRIES[entry.alias_of]))
+    return frozenset(met)
+
+
+def pool_item(scenario: Scenario, template: str, use: ItemUse, generation: int = 0) -> PoolItem:
+    """The descriptor of a scenario just generated, which build_scenario accepted under the
+    content rules in force, as rounds and forms choose by it. `generation` is
+    claim_generation of its template in the pool it was planned from."""
     categories = (
         tuple(c for c in IndicatorCategory if c in {f.category for f in scenario.red_flags})
         if scenario.answer is Verdict.PHISHING
@@ -200,7 +383,20 @@ def pool_item(scenario: Scenario, template: str, use: ItemUse) -> PoolItem:
         tier=tier_for_difficulty(scenario.difficulty),
         categories=categories,
         use=use,
+        organization=scenario.organization.id if scenario.organization else None,
+        generation=generation,
+        checked=CONTENT_RULES,  # it passed build_scenario under these rules
+        premise=current_premise(template),  # the entry it was planned from, as it is now
     )
+
+
+def claim_generation(pool: Sequence[PoolItem], template: str) -> int:
+    """The generation a new item of this template claims: how many items of it the pool
+    already holds. Items are never removed, so the count only grows, and a template is
+    fillable only when every item it has is withdrawn (unavailable_templates): two fills
+    that plan the same replacement from one pool claim the same generation, so the store
+    admits one of them (and reservations keep the other from paying)."""
+    return sum(i.template_id == template for i in pool)
 
 
 # Fills in progress
@@ -231,8 +427,14 @@ def live_reservations(reserved: Sequence[Reservation], now: datetime) -> list[Re
 
 
 def unavailable_templates(pool: Sequence[PoolItem], reserved: Sequence[Reservation]) -> set[str]:
-    """Templates the pool holds or a fill in progress is generating."""
-    return {i.template_id for i in pool} | {r.template_id for r in reserved}
+    """Templates a fill may not write: those the pool holds an item of that is live or
+    unverified, and those a fill in progress is generating. A template whose every item
+    is withdrawn is available again, so the replacement is planned for a company the
+    current facts admit (make_plan restricted to it) and claims the next generation
+    (claim_generation); a retired or alias entry is never in the catalog, so it is never
+    replaced."""
+    held = {i.template_id for i in pool if item_state(i) is not ItemState.WITHDRAWN}
+    return held | {r.template_id for r in reserved}
 
 
 def generatable(
@@ -292,6 +494,7 @@ def _fresh(
         _Fresh(i.template_id, i.answer, i.channel, i.tier)
         for i in pool
         if i.use is ItemUse.PRACTICE
+        and not withdrawn(i)
         and i.id not in seen_ids
         and i.template_id not in seen_templates
     ]
@@ -471,7 +674,9 @@ def stock_target(
     generating, one of those holding the fewest practice items (fills in progress
     included) comes first. None when every template is published or being generated."""
     counts = Counter(
-        (i.answer, i.channel, i.tier) for i in pool if i.use is ItemUse.PRACTICE
+        (i.answer, i.channel, i.tier)
+        for i in pool
+        if i.use is ItemUse.PRACTICE and not withdrawn(i)
     ) + Counter((r.verdict, r.channel, r.tier) for r in reserved)
     unavailable = unavailable_templates(pool, reserved)
     open_cells = [
@@ -502,7 +707,7 @@ def plan_fill(
     company, family and entry are drawn with the library's weights. `weak_categories` is
     weakest first; for phishing the plan targets those the channel can teach, which weighs
     the entries that show them (and the genuine entries of their families) as any plan
-    does. The difficulty is one of the tier's that some company's window reaches with a
+    does. The difficulty is one of the tier's at which make_plan can plan a
     template left. Pool items pass `today` None, so the message names no calendar date and
     never looks out of date. Raises OutOfPracticeError when no template is left in the
     cell."""

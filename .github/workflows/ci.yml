@@ -163,8 +163,11 @@ jobs:
       run:
         working-directory: backend
     steps:
+      # Full history: tests/unit/progression/test_seeded.py reads the library at the commit
+      # dev's practice pool was seeded from (git archive), to check the pinned premises.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:

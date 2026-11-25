@@ -58,6 +58,33 @@ class PoolItem(DomainModel):
     tier: Tier
     categories: tuple[IndicatorCategory, ...] = ()
     use: ItemUse = ItemUse.PRACTICE
+    # The id of the company the scenario is about (phishai.domain.organizations), so the
+    # pool can tell when its entry no longer admits that company
+    # (phishai.domain.progression.pool.item_state). Descriptors published before it was
+    # recorded lack it until the owner's backfill writes it (seed_practice_pool.py
+    # --backfill); until then such an item is not served and its template not replaced.
+    organization: Text | None = None
+    # Which item of its template this is: 0 for the first, n for the replacement published
+    # after n items of the template were withdrawn. Each generation has its own permanent
+    # claim, so a template is published at most once per generation.
+    generation: Count = 0
+    # The content rules its stored scenario was last judged under
+    # (phishai.domain.content_rules.CONTENT_RULES): a fill's item passed them when it was
+    # generated. An item judged under other rules, or never (published before this was
+    # recorded), is unverified until the owner's revalidation (seed_practice_pool.py
+    # --backfill) judges it again (phishai.domain.progression.pool.item_state).
+    checked: Text | None = None
+    # The fingerprint of the library entry its scenario was written from
+    # (phishai.domain.pretext_model.premise_fingerprint): an item whose entry's premise has
+    # changed since is withdrawn, since no validator can tell whether its text follows the
+    # corrected premise. Descriptors published before it was recorded lack it until the
+    # owner's backfill stamps the entry's premise at the commit dev's pool was seeded from
+    # (phishai.domain.progression.seeded); until then such an item is unverified.
+    premise: Text | None = None
+    # The rule its stored scenario broke when it was judged (a GenerationRejectedError
+    # code), which withdraws it and frees its template for a replacement; None when it
+    # passed.
+    rejected: Text | None = None
 
 
 class AnsweredItem(DomainModel):

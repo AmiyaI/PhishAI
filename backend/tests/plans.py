@@ -13,7 +13,7 @@ from typing import Any
 from phishai.domain.generation import GeneratedScenario, GenerationPlan
 from phishai.domain.lookalikes import Lookalike, Technique
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
-from phishai.domain.organizations import ORGANIZATIONS_BY_ID
+from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID
 from phishai.domain.pretexts import PRETEXTS, Identities, Pretext
 
 TODAY = date(2026, 11, 23)
@@ -34,6 +34,53 @@ DEFAULT_PRETEXTS = {
     (ScenarioType.VOICE, Verdict.LEGITIMATE): "voice-support-case-callback",
     (ScenarioType.WEB, Verdict.PHISHING): "web-streaming-payment-failed",
     (ScenarioType.WEB, Verdict.LEGITIMATE): "web-signin-from-bookmark",
+}
+
+
+# Which companies play which channel, pinned so an unintended loss (a fact removed, an
+# entry retired) fails the tests rather than shrinking the trainer silently. Calls: every company
+# confirmed to place a call (bank fraud alerts) or to take calls at a line it publishes or
+# a call back the customer asks for; Google, Spotify and Coinbase (whose own words say it
+# never calls) only in the never-calls lane.
+EVERY_COMPANY = frozenset(o.id for o in ORGANIZATIONS)
+PLAYS = {
+    # YouTube hires through Google's careers site and its account email is Google's (not
+    # its email domains), and it has no other genuine email premise that shares a kind of
+    # story with its phishing ones.
+    ScenarioType.EMAIL: EVERY_COMPANY - {"youtube"},
+    # A genuine page with a password field needs PASSWORD_SIGNIN, sourced to a page that
+    # says the company signs in with a password. WhatsApp signs in with a code and has no
+    # other genuine page premise; DHL's sign-ins are business portals off dhl.com; McAfee's
+    # support pages render only by script (a fact is added only from a page that was read).
+    ScenarioType.WEB: EVERY_COMPANY - {"dhl", "mcafee", "whatsapp"},
+    ScenarioType.VOICE: frozenset(
+        {
+            "airbnb",
+            "amazon",
+            "americanexpress",
+            "apple",
+            "atandt",
+            "bankofamerica",
+            "cashapp",
+            "chase",
+            "discover",
+            "doordash",
+            "etsy",
+            "fedex",
+            "gusto",
+            "intuit",
+            "microsoft",
+            "netflix",
+            "norton",
+            "paypal",
+            "robinhood",
+            "target",
+            "ups",
+            "usps",
+            "verizon",
+            "wellsfargo",
+        }
+    ),
 }
 
 
