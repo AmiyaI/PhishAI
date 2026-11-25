@@ -111,23 +111,40 @@ def pool_pk(use: ItemUse) -> str:
     return f"POOL#{use.value}"
 
 
+# A learner's progression in storage: the items save_learner writes under USER#<sub>, the
+# state and these prefixed pages and records. The one definition of "progression state":
+# backend/scripts/reset_learner.py deletes exactly these, and never the learner's other
+# items (profile, attempts, generated scenarios, the daily quota counters).
+# tests/adapters/test_reset_learner.py fails when a sort key built here is in neither set.
+PROGRESSION_SK = "PROGRESSION"
+SERVED_PREFIX = "SERVED#"
+ROUND_PREFIX = "ROUND#"
+ANSWERS_PREFIX = "ANSWERS#"
+MODULE_EVENTS_PREFIX = "MODULEEVENTS#"
+PROGRESSION_PREFIXES = (SERVED_PREFIX, ROUND_PREFIX, ANSWERS_PREFIX, MODULE_EVENTS_PREFIX)
+
+
+def is_progression_sort_key(sort_key: str) -> bool:
+    """Whether a USER#<sub> item belongs to the learner's progression."""
+    return sort_key == PROGRESSION_SK or sort_key.startswith(PROGRESSION_PREFIXES)
+
+
 def served_sort_key(page: int) -> str:
-    return f"SERVED#{page}"
+    return f"{SERVED_PREFIX}{page}"
 
 
 def round_sort_key(round_id: str) -> str:
-    return f"ROUND#{round_id}"
+    return f"{ROUND_PREFIX}{round_id}"
 
 
 def answer_log_sort_key(page: int) -> str:
-    return f"ANSWERS#{page}"
+    return f"{ANSWERS_PREFIX}{page}"
 
 
 def module_events_sort_key(page: int) -> str:
-    return f"MODULEEVENTS#{page}"
+    return f"{MODULE_EVENTS_PREFIX}{page}"
 
 
-PROGRESSION_SK = "PROGRESSION"
 POOL_INDEX_SK = "INDEX"
 
 

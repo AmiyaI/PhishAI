@@ -1,11 +1,15 @@
 """Reset one learner's progression in an environment's table (owner only).
 
 Not run in CI. It deletes data, so only the owner runs it, with that environment's
-credentials. A learner's progression is several items under one partition key,
+credentials. A learner's progression is several items under their partition key,
 USER#<sub>: the state (PROGRESSION), the served pages, the closed rounds, and the pages of
-the answer log and the module event log. Resetting means deleting every one of them:
-deleting only PROGRESSION leaves log pages the fresh state does not count, and every later
-answer then fails as "progression log out of step" (docs/progression.md, Records).
+the answer log and the module event log, as phishai.adapters.dynamodb defines it
+(is_progression_sort_key). Resetting means deleting every one of them, and nothing else
+under that key: deleting only PROGRESSION leaves log pages the fresh state does not count,
+and every later answer then fails as "progression log out of step" (docs/progression.md,
+Records), while deleting the learner's profile, analyzer and demo attempts, generated
+scenarios or daily quota counters would lose their history or hand back a day's paid
+allowance.
 
 What it checks first. --environment names one of infra/environments.json; the table is
 the one infra/modules/names gives it (<project>-<env>); the account the credentials
@@ -31,6 +35,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 import boto3
+
+from phishai.adapters.dynamodb import is_progression_sort_key
 
 if TYPE_CHECKING:
     from mypy_boto3_dynamodb import DynamoDBClient
@@ -77,7 +83,8 @@ def check(environment: str, account: str, user: str, *, confirm_not_dev: bool, s
 
 
 def learner_keys(client: DynamoDBClient, table: str, user: str) -> list[dict[str, Any]]:
-    """Every item key under USER#<sub>, read with strongly consistent pages."""
+    """The keys of the learner's progression items under USER#<sub>, read with strongly
+    consistent pages; every other item of the learner is left out."""
     keys: list[dict[str, Any]] = []
     start: dict[str, Any] = {}
     while True:
@@ -89,7 +96,11 @@ def learner_keys(client: DynamoDBClient, table: str, user: str) -> list[dict[str
             ConsistentRead=True,
             **start,
         )
-        keys += [{"pk": k["pk"], "sk": k["sk"]} for k in page.get("Items", [])]
+        keys += [
+            {"pk": k["pk"], "sk": k["sk"]}
+            for k in page.get("Items", [])
+            if is_progression_sort_key(k["sk"]["S"])
+        ]
         last = page.get("LastEvaluatedKey")
         if not last:
             return keys
@@ -97,7 +108,7 @@ def learner_keys(client: DynamoDBClient, table: str, user: str) -> list[dict[str
 
 
 def reset(client: DynamoDBClient, table: str, user: str, *, delete: bool) -> list[str]:
-    """The sort keys of the learner's items, deleted when `delete`."""
+    """The sort keys of the learner's progression items, deleted when `delete`."""
     keys = learner_keys(client, table, user)
     if delete:
         for key in keys:
