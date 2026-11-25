@@ -503,16 +503,17 @@ def _teaching_point(
 
 
 def _pinnable(pretext: Pretext, scenario_type: ScenarioType) -> list[Organization]:
-    """The companies a plan for this entry may be about: those that play its channel, and
-    for a phishing call, the never-calls companies whose statement covers it."""
-    companies = [o for o in channel_organizations(scenario_type) if pretext.fits(o)]
-    if pretext.verdict is Verdict.PHISHING:
-        companies += [
-            o
-            for o in never_calls_organizations(scenario_type)
-            if pretext.fits(o) and statement_for(o.id, pretext) is not None
-        ]
-    return companies
+    """The companies a plan of this entry can be about at a difficulty in its range, as
+    make_plan selects them (plannable): those that play its channel and fit it, and for a
+    phishing call, the never-calls companies whose statement covers it."""
+    low, high = pretext.difficulty
+    ids = frozenset[str]().union(
+        *(
+            plannable(scenario_type, pretext.verdict, d).get(pretext, frozenset())
+            for d in range(low, high + 1)
+        )
+    )
+    return [o for o in ORGANIZATIONS if o.id in ids]
 
 
 def make_pinned_plan(
