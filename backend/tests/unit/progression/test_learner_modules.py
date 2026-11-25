@@ -153,15 +153,19 @@ def test_the_correction_phase_is_a_state_machine() -> None:
         now=T0,
     )
     assert (wrong.correct, wrong.attempt) == (False, 1)
-    with pytest.raises(ln.CorrectionNotOpenError):  # attempt 3 skips 2
+    with pytest.raises(ln.AttemptOutOfStepError):  # attempt 3 skips 2
         ln.correct(
             state, round_id="round-1", item_id=missed.id, verdict=missed.answer, attempt=3, now=T0
         )
     replayed, again = ln.correct(
-        state, round_id="round-1", item_id=missed.id, verdict=missed.answer, attempt=1, now=T0
+        state, round_id="round-1", item_id=missed.id, verdict=wrong.verdict, attempt=1, now=T0
     )
-    assert replayed is state
+    assert replayed is state  # a retry, with the verdict recorded for attempt 1
     assert again == wrong
+    with pytest.raises(ln.AttemptOutOfStepError):  # attempt 1 again, the other verdict
+        ln.correct(
+            state, round_id="round-1", item_id=missed.id, verdict=missed.answer, attempt=1, now=T0
+        )
     end = T0 + timedelta(minutes=2)
     state, right = ln.correct(
         state, round_id="round-1", item_id=missed.id, verdict=missed.answer, attempt=2, now=end
@@ -725,3 +729,76 @@ def test_property_a_milestone_is_stamped_only_on_a_settled_state_that_meets_it()
     assert (
         stamped >= 30
     )  # 40 with this seed: milestones were reached often enough to mean something
+
+
+def test_every_numbered_review_attempt_is_logged_exactly_once() -> None:
+    """Review B: two distinct numbered wrong attempts on one day are two log entries (they
+    were one), a retry of either is none, and the right one is one more."""
+    state, missed = _with_fix_it()
+    wrong = other(missed.answer)
+    for attempt in (1, 2, 2, 1):
+        state, grade = ln.review(state, missed, wrong, LATER, attempt=attempt)
+        assert (grade.attempt, grade.correct) == (attempt, False)
+    state, grade = ln.review(state, missed, missed.answer, LATER, attempt=3)
+    assert (grade.attempt, grade.correct) == (3, True)
+    state, again = ln.review(state, missed, missed.answer, LATER, attempt=3)
+    assert again == grade
+    logged = [(a.attempt, a.correct) for a in state.outbox.answers if a.phase is AnswerPhase.REVIEW]
+    assert logged == [(1, False), (2, False), (3, True)]
+
+
+def test_an_unnumbered_wrong_review_is_logged_at_most_once_a_learner_day() -> None:
+    """The weaker guarantee for a client before 1.7.0, which cannot be told from its own
+    retry: a wrong review without a number is logged at most once per item per learner
+    day, so a retry the same day is not logged twice, and one the next day is logged as
+    another attempt. Every request still counts as an attempt."""
+    state, missed = _with_fix_it()
+    wrong = other(missed.answer)
+    for at in (LATER, LATER + timedelta(minutes=1), LATER + timedelta(days=1)):
+        state, grade = ln.review(state, missed, wrong, at)
+    assert grade.attempt == 3
+    logged = [a.attempt for a in state.outbox.answers if a.phase is AnswerPhase.REVIEW]
+    assert logged == [1, 3]
+
+
+def test_a_second_device_s_answer_is_never_taken_for_a_retry() -> None:
+    """Review C: after three wrong attempts on one device, another device that still
+    believes attempt 1 is next and answers right is refused as out of step (it is told
+    that 3 are recorded), not handed attempt 1's wrong result. The same rule holds for
+    corrections, which are numbered the same way."""
+    state, missed = _with_fix_it()
+    wrong = other(missed.answer)
+    for attempt in (1, 2, 3):
+        state, _ = ln.review(state, missed, wrong, LATER, attempt=attempt)
+    with pytest.raises(ln.AttemptOutOfStepError) as stale:
+        ln.review(state, missed, missed.answer, LATER, attempt=1)
+    assert stale.value.attempts == 3
+    with pytest.raises(ln.AttemptOutOfStepError):
+        ln.review(state, missed, missed.answer, LATER, attempt=5)  # skips a number
+    state, grade = ln.review(state, missed, missed.answer, LATER, attempt=4)
+    assert grade.correct
+    with pytest.raises(ln.AttemptOutOfStepError):
+        ln.review(state, missed, wrong, LATER, attempt=4)  # the right one, the other verdict
+    # Corrections.
+    items = _round_items("y")
+    state = _start(ln.LearnerState(), items, corrections=True)
+    state = _play(state, items, {items[0].id})
+    target = items[0]
+    state, first = ln.correct(
+        state,
+        round_id="round-1",
+        item_id=target.id,
+        verdict=other(target.answer),
+        attempt=1,
+        now=T0,
+    )
+    assert not first.correct
+    with pytest.raises(ln.AttemptOutOfStepError) as stale:
+        ln.correct(
+            state, round_id="round-1", item_id=target.id, verdict=target.answer, attempt=1, now=T0
+        )
+    assert stale.value.attempts == 1
+    state, right = ln.correct(
+        state, round_id="round-1", item_id=target.id, verdict=target.answer, attempt=2, now=T0
+    )
+    assert right.correct

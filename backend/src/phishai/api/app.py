@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from phishai.api.auth import user_id
 from phishai.api.problems import ProblemCode, ProblemError, problem
 from phishai.api.requests import (
+    NO_OPEN_ROUND,
     AnalyzeRequest,
     AttemptRequest,
     CompleteRoundRequest,
@@ -40,11 +41,11 @@ from phishai.domain.errors import (
     UpstreamUnavailableError,
 )
 from phishai.domain.progression.learner import (
+    AttemptOutOfStepError,
     CorrectionNotOpenError,
     CorrectionsPendingError,
     FixItCheckNotReadyError,
     FixItNotFoundError,
-    ReviewAttemptError,
     ReviewItemNotFoundError,
     RoundClosedError,
     RoundExpiredError,
@@ -58,7 +59,12 @@ from phishai.domain.progression.pool import (
 )
 from phishai.domain.quota import QuotaKind, QuotaScope
 from phishai.observability import error_fields, logger
-from phishai.progression_service import ProgressionService, RecordsCursorError
+from phishai.progression_service import (
+    OpenRoundBelief,
+    OpenRoundMismatchError,
+    ProgressionService,
+    RecordsCursorError,
+)
 from phishai.service import TrainingService
 
 
@@ -151,9 +157,15 @@ _PROGRESSION_PROBLEMS: Mapping[type[PhishAIError], tuple[ProblemCode, str]] = Ma
             ProblemCode.VALIDATION_ERROR,
             "cursor is past the end of the records: start again without one.",
         ),
-        ReviewAttemptError: (
-            ProblemCode.CONFLICT,
-            "That attempt skips a number: send the next attempt. Nothing was recorded.",
+        OpenRoundMismatchError: (
+            ProblemCode.OPEN_ROUND_MISMATCH,
+            "The open round is not the one this start expected, so nothing was changed:"
+            " resume the round in `openRound`, or start again saying it is the one open.",
+        ),
+        AttemptOutOfStepError: (
+            ProblemCode.ATTEMPT_OUT_OF_STEP,
+            "That attempt is out of step: another device answered it first, or it skips a"
+            " number. Nothing was recorded; the next attempt is the one after `attempts`.",
         ),
         CorrectionNotOpenError: (
             ProblemCode.CONFLICT,
@@ -199,6 +211,10 @@ def _progression_problem(error: PhishAIError) -> Documented | None:
         if error.practice is None:
             raise RuntimeError("a practice refusal reached the API unexplained")
         return (*found, None, {"practice": _dump(error.practice)})
+    if isinstance(error, AttemptOutOfStepError):
+        return (*found, None, {"attempts": error.attempts})
+    if isinstance(error, OpenRoundMismatchError) and error.open_round is not None:
+        return (*found, None, {"openRound": _dump(error.open_round)})
     return (*found, None, None)
 
 
@@ -225,6 +241,14 @@ def _domain_problem(error: PhishAIError) -> Documented | None:
     return _retry_later_problem(error)
 
 
+def _belief(if_open_round: str | None) -> OpenRoundBelief | None:
+    """startRound's `ifOpenRound`: absent, no precondition; "none", no round is open; else
+    the id of the round the client believes is open."""
+    if if_open_round is None:
+        return None
+    return OpenRoundBelief(None if if_open_round == NO_OPEN_ROUND else if_open_round)
+
+
 class BodyReader(Protocol):
     def __call__[M: RequestBody](self, model: type[M]) -> M: ...
 
@@ -248,6 +272,11 @@ def _progression_routes(
             corrections=body.corrections,
             fix_it_check=body.fix_it_check,
             fix_it_id=body.fix_it_id,
+            if_open_round=None
+            if body.if_open_round is None
+            else OpenRoundBelief(
+                None if body.if_open_round == NO_OPEN_ROUND else body.if_open_round
+            ),
         )
         status = HTTPStatus.CREATED if started.created else HTTPStatus.OK
         return _json(status, _dump(started.view))

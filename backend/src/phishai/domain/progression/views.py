@@ -162,6 +162,7 @@ class RoundStartView(DomainModel):
 class ReviewItemView(DomainModel):
     scenario: ScenarioView
     missed_at: Instant
+    attempts: Count  # numbered attempts recorded so far: the next is attempts + 1
 
 
 class PoolFillView(DomainModel):

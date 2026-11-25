@@ -29,7 +29,12 @@ from phishai.domain.progression.standing import (
 )
 from phishai.domain.progression.views import PracticeStatus
 from phishai.ports import PoolEntry
-from phishai.progression_service import MAX_WRITE_RETRIES, ProgressionService
+from phishai.progression_service import (
+    MAX_WRITE_RETRIES,
+    OpenRoundBelief,
+    OpenRoundMismatchError,
+    ProgressionService,
+)
 from tests.pool_templates import library_templates
 from tests.unit.progression_fakes import FakeProgressionStore
 from tests.unit.test_progression_service import NOW, USER, Clock, _big_pool
@@ -660,3 +665,61 @@ def test_a_refused_start_explains_itself_by_the_state_the_composer_saw(
     assert explained.status is not PracticeStatus.READY
     assert explained.items_needed > 0
     assert store.get_learner(USER).open_round is not None  # nothing was written
+
+
+def test_a_start_that_believes_no_round_is_open_never_abandons_one_another_device_opened(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """Item E: a start with a new id closes whatever round is open, and an abandoned round
+    costs score, so a client states what it believes is open (`if_open_round`). Device B
+    opens a round between device A's read and A's write; A believed none was open, so A's
+    write fails on the version, A's retry reads B's round, and A is refused with B's
+    round to resume instead of abandoning it. The condition is the start's own write."""
+    service = _service(store, clock)
+    store.before_save.append(lambda: service.start_round(USER, "round-from-b", "UTC"))
+    with pytest.raises(OpenRoundMismatchError) as refused:
+        service.start_round(USER, "round-from-a", "UTC", if_open_round=OpenRoundBelief(None))
+    assert refused.value.open_round is not None
+    assert refused.value.open_round.id == "round-from-b"
+    state = store.get_learner(USER)
+    assert state.open_round is not None
+    assert state.open_round.round.id == "round-from-b"
+    assert store.get_closed_round(USER, "round-from-b") is None  # not abandoned
+    # Believing B's round is open, A may replace it on purpose; the retry is replay-safe.
+    started = service.start_round(
+        USER, "round-from-a", "UTC", if_open_round=OpenRoundBelief("round-from-b")
+    )
+    assert started.created
+    assert started.view.closed_round is not None
+    assert started.view.closed_round.round_id == "round-from-b"
+    again = service.start_round(
+        USER, "round-from-a", "UTC", if_open_round=OpenRoundBelief("round-from-b")
+    )
+    assert not again.created  # the same request again: the round it started, not a 409
+    # A belief in a round that is not open, or in none while one is, changes nothing.
+    with pytest.raises(OpenRoundMismatchError):
+        service.start_round(USER, "round-from-c", "UTC", if_open_round=OpenRoundBelief(None))
+    with pytest.raises(OpenRoundMismatchError):
+        service.start_round(
+            USER, "round-from-c", "UTC", if_open_round=OpenRoundBelief("round-from-b")
+        )
+    assert store.get_learner(USER).open_round.round.id == "round-from-a"  # type: ignore[union-attr]
+    # Without a belief (every client before 1.7.0), a start replaces the open round as before.
+    replaced = service.start_round(USER, "round-from-c", "UTC")
+    assert replaced.view.closed_round is not None
+    assert replaced.view.closed_round.round_id == "round-from-a"
+
+
+def test_an_expired_round_is_not_open_for_the_start_s_belief(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """A round past its expiry is settled before the start reads the state, so a client
+    that believes none is open starts at once, and one that names it is told it is gone."""
+    service = _service(store, clock)
+    service.start_round(USER, ROUND, "UTC")
+    clock.now += timedelta(hours=1)
+    with pytest.raises(OpenRoundMismatchError) as refused:
+        service.start_round(USER, "round-0002", "UTC", if_open_round=OpenRoundBelief(ROUND))
+    assert refused.value.open_round is None
+    started = service.start_round(USER, "round-0002", "UTC", if_open_round=OpenRoundBelief(None))
+    assert started.created

@@ -152,7 +152,25 @@ class PoolItemMissingError(RuntimeError):
 
 
 class RecordsCursorError(PhishAIError):
-    """A getLearnerRecords cursor that is not one this service returned for this learner."""
+    """A getLearnerRecords cursor that is not two offsets within the learner's own logs."""
+
+
+@dataclass(frozen=True, slots=True)
+class OpenRoundBelief:
+    """What a client starting a round believes is open (startRound's `ifOpenRound`): the
+    round of this id, or None for no round."""
+
+    round_id: str | None
+
+
+class OpenRoundMismatchError(PhishAIError):
+    """startRound's `ifOpenRound` did not hold: the learner's open round is not the one the
+    client believes. Nothing was changed; `open_round` is the round that is open (None
+    when none is), so the client can resume it."""
+
+    def __init__(self, open_round: OpenRoundView | None) -> None:
+        super().__init__("the open round is not the one the client believes")
+        self.open_round = open_round
 
 
 @dataclass(frozen=True, slots=True)
@@ -423,6 +441,7 @@ class ProgressionService:
         corrections: bool = False,
         fix_it_check: bool = False,
         fix_it_id: str | None = None,
+        if_open_round: OpenRoundBelief | None = None,
     ) -> RoundStartResult:
         """Open a new round. The open round is closed first under its own zone and state,
         then the zone is taken (None keeps the stored one), then the round is composed from
@@ -430,7 +449,17 @@ class ProgressionService:
         round a correction phase (a client that shows one asks for it). An ordinary round
         never serves the items held for fix-it checks; `fix_it_check` opens the check of the
         fix-it named (or of the oldest that is ready) instead: its two held items in random
-        order. FixItCheckNotReadyError when no check can start."""
+        order. FixItCheckNotReadyError when no check can start.
+
+        `if_open_round` makes the start conditional on what the client believes is open
+        (none, or a named round): when it does not hold, nothing changes and
+        OpenRoundMismatchError carries the round that is open, so a start can never
+        abandon a round another device opened a moment earlier. It is checked on the state
+        the start's write is conditioned on (after any expired round is settled), so a
+        round opened between the read and the write fails the write, and the retry reads
+        it and refuses. A repeat of a start that was made (its id already used) returns
+        that round whatever it believes, so a retried start is never refused. None keeps
+        the behaviour of every client before 1.7.0: the open round is closed."""
         now = self._clock()
 
         def change(
@@ -440,6 +469,8 @@ class ProgressionService:
                 return None, (False, state, None)
             if self._store.get_closed_round(user_id, round_id) is not None:
                 return None, (False, state, None)
+            if if_open_round is not None and not ln.open_round_is(state, if_open_round.round_id):
+                raise OpenRoundMismatchError(self._open_round_view(state, now))
             served_from = state.served_count
             state, closed = ln.prepare_start(state, time_zone, now)
             practice = self._practice_snapshot(user_id, state)
@@ -637,7 +668,9 @@ class ProgressionService:
                     now=now,
                 )
             except ln.RoundNotOpenError:
-                return None, self._correction_in_closed(user_id, round_id, item_id, attempt)
+                return None, self._correction_in_closed(
+                    user_id, round_id, item_id, attempt, verdict
+                )
             open_ = new_state.open_round
             assert open_ is not None  # noqa: S101 - correcting keeps the round open
             phase = ln.corrections_of(open_.round, open_.answers, open_.corrections)
@@ -658,7 +691,7 @@ class ProgressionService:
         )
 
     def _correction_in_closed(
-        self, user_id: str, round_id: str, item_id: str, attempt: int
+        self, user_id: str, round_id: str, item_id: str, attempt: int, verdict: Verdict
     ) -> tuple[ln.CorrectionOutcome, ln.RoundCorrections | None]:
         """A correction retried after its round closed returns what was recorded; any other
         is refused, as an answer after the round closed is."""
@@ -669,7 +702,7 @@ class ProgressionService:
         correction = (record.corrections or {}).get(item_id)
         if correction is None:
             raise ln.CorrectionNotOpenError
-        replay = ln.recorded_correction(served.item, correction, attempt)
+        replay = ln.recorded_correction(served.item, correction, attempt, verdict)
         if replay is None:
             raise _late(record)
         return replay, ln.corrections_of(record.round, record.answers, record.corrections)
@@ -922,24 +955,29 @@ class ProgressionService:
         state = self._current(user_id)
         practice = self._practice_snapshot(user_id, state)
         page = ln.progression(state, now, practice.held)
-        open_round = None
-        if state.open_round is not None:
-            open_ = state.open_round
-            round_ = open_.round
-            open_round = OpenRoundView(
-                id=round_.id,
-                status=RoundState.EXPIRED if is_expired(round_, now) else RoundState.OPEN,
-                opened_at=round_.opened_at,
-                expires_at=round_.expires_at,
-                item_count=len(round_.items),
-                answered=len(open_.answers),
-                corrections=ln.corrections_of(round_, open_.answers, open_.corrections),
-                kind=open_.kind,
-            )
         return ProgressionView(
             **{name: getattr(page, name) for name in ln.Progression.model_fields},
             practice=self._practice_view(user_id, state, practice),
-            open_round=open_round,
+            open_round=self._open_round_view(state, now),
+        )
+
+    @staticmethod
+    def _open_round_view(state: ln.LearnerState, now: datetime) -> OpenRoundView | None:
+        """The learner's open round without its items (getProgression's `openRound`, and
+        what a refused conditional start returns), or None when none is open."""
+        open_ = state.open_round
+        if open_ is None:
+            return None
+        round_ = open_.round
+        return OpenRoundView(
+            id=round_.id,
+            status=RoundState.EXPIRED if is_expired(round_, now) else RoundState.OPEN,
+            opened_at=round_.opened_at,
+            expires_at=round_.expires_at,
+            item_count=len(round_.items),
+            answered=len(open_.answers),
+            corrections=ln.corrections_of(round_, open_.answers, open_.corrections),
+            kind=open_.kind,
         )
 
     def practice(self, user_id: str) -> PracticeView:
@@ -1066,15 +1104,20 @@ class ProgressionService:
     def reviews(self, user_id: str) -> list[ReviewItemView]:
         state = self._current(user_id)
         return [
-            ReviewItemView(scenario=self._entry(e.item_id).scenario.view(), missed_at=e.missed_at)
+            ReviewItemView(
+                scenario=self._entry(e.item_id).scenario.view(),
+                missed_at=e.missed_at,
+                attempts=e.attempts,
+            )
             for e in ln.pending_reviews(state)
         ]
 
     def review(
         self, user_id: str, item_id: str, verdict: Verdict, attempt: int | None = None
     ) -> ReviewGradeView:
-        """answerReviewItem: one numbered attempt (None: the next one). A retried attempt
-        returns what was recorded and writes nothing."""
+        """answerReviewItem: one numbered attempt (None: the next one, as a client before
+        1.7.0 sends it). A retried attempt returns what was recorded and writes nothing; one
+        out of step is refused (learner.AttemptOutOfStepError)."""
         now = self._clock()
         ln_state = self._store.get_learner(user_id)
         ln.find_review(ln_state, item_id)  # 404 before reading the pool

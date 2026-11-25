@@ -27,6 +27,8 @@ class ProblemCode(StrEnum):
     POOL_EXHAUSTED = "pool_exhausted"
     OUT_OF_PRACTICE = "out_of_practice"
     CORRECTIONS_PENDING = "corrections_pending"
+    ATTEMPT_OUT_OF_STEP = "attempt_out_of_step"
+    OPEN_ROUND_MISMATCH = "open_round_mismatch"
 
 
 STATUS: Mapping[ProblemCode, HTTPStatus] = MappingProxyType(
@@ -43,6 +45,8 @@ STATUS: Mapping[ProblemCode, HTTPStatus] = MappingProxyType(
         ProblemCode.POOL_EXHAUSTED: HTTPStatus.CONFLICT,
         ProblemCode.OUT_OF_PRACTICE: HTTPStatus.CONFLICT,
         ProblemCode.CORRECTIONS_PENDING: HTTPStatus.CONFLICT,
+        ProblemCode.ATTEMPT_OUT_OF_STEP: HTTPStatus.CONFLICT,
+        ProblemCode.OPEN_ROUND_MISMATCH: HTTPStatus.CONFLICT,
     }
 )
 

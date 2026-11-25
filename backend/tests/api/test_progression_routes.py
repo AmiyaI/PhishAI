@@ -427,6 +427,31 @@ def test_a_new_round_closes_the_open_one_and_unanswered_items_stay_refused(
     assert "closed" in refused.body["detail"]
 
 
+def test_a_start_conditioned_on_the_open_round_is_refused_with_the_round_to_resume(
+    stocked: Api,
+) -> None:
+    """Item E through the API: `ifOpenRound` says what the client believes is open. A
+    wrong belief changes nothing and answers 409 `open_round_mismatch` with the round that
+    is open; a right one starts; a retry of that start replays it."""
+    first = _start(stocked)
+    assert first.status == 201
+
+    def start(round_id: str, belief: str) -> Any:
+        body = {"roundId": round_id, "timeZone": ZONE, "ifOpenRound": belief}
+        return stocked.call("startRound", json_body=body)
+
+    refused = start(ROUND_2, "none")
+    assert (refused.status, refused.body["code"]) == (409, "open_round_mismatch")
+    assert refused.body["openRound"]["id"] == ROUND
+    assert stocked.call("getCurrentRound").body["id"] == ROUND  # nothing changed
+    assert start(ROUND_2, "0d5e1a2b-0000-4000-8000-00000000000f").status == 409
+    assert start(ROUND_2, "BAD").status == 400
+    replaced = start(ROUND_2, ROUND)
+    assert replaced.status == 201
+    assert replaced.body["closedRound"]["roundId"] == ROUND
+    assert start(ROUND_2, ROUND).status == 200  # the same start again: replayed
+
+
 def test_the_pool_runs_out_honestly_after_every_template_was_served(seeded: Api) -> None:
     # Every answer right, so no fix-it holds a pair back: the two rounds serve all 15.
     _play(seeded, _item_ids(_start(seeded)))
@@ -753,8 +778,16 @@ def test_a_round_with_corrections_finishes_only_once_each_mistake_is_answered_ri
     assert (wrong.body["correct"], wrong.body["attempt"], wrong.body["xpAwarded"]) == (False, 1, 0)
     assert wrong.body["explanation"]  # the explanation again
     assert wrong.body["corrections"]["pending"] == [missed]
-    assert _correct(seeded, missed, SCENARIOS[missed].answer.value, 1).body == wrong.body
-    assert _correct(seeded, missed, SCENARIOS[missed].answer.value, 3).status == 409  # skips 2
+    assert _correct(seeded, missed, _wrong(missed), 1).body == wrong.body  # a retry
+    # Attempt 1 again with the other verdict: another device, out of step, never a retry.
+    stale = _correct(seeded, missed, SCENARIOS[missed].answer.value, 1)
+    assert (stale.status, stale.body["code"], stale.body["attempts"]) == (
+        409,
+        "attempt_out_of_step",
+        1,
+    )
+    skipped = _correct(seeded, missed, SCENARIOS[missed].answer.value, 3)
+    assert skipped.body["code"] == "attempt_out_of_step"  # skips 2
     right = _correct(seeded, missed, SCENARIOS[missed].answer.value, 2)
     assert (right.body["correct"], right.body["attempt"]) == (True, 2)
     assert right.body["corrections"] == {"phase": "done", "pending": []}
@@ -766,8 +799,10 @@ def test_a_round_with_corrections_finishes_only_once_each_mistake_is_answered_ri
     summary = seeded.call("completeRound", roundId=ROUND, json_body={"corrections": True})
     assert summary.status == 200
     assert summary.body["status"] == "counts"
-    # Retried after the round closed, a correction returns what was recorded.
-    assert _correct(seeded, missed, _wrong(missed), 2).body == right.body
+    # Retried after the round closed, a correction returns what was recorded; the same
+    # number with the other verdict is out of step; a later one finds the item done.
+    assert _correct(seeded, missed, SCENARIOS[missed].answer.value, 2).body == right.body
+    assert _correct(seeded, missed, _wrong(missed), 2).body["code"] == "attempt_out_of_step"
     assert _correct(seeded, missed, _wrong(missed), 3).body == right.body
     assert _correct(seeded, ids[1], _wrong(ids[1]), 1).status == 409  # was answered right
 
@@ -890,7 +925,8 @@ def test_modules_fix_its_and_records(seeded: Api) -> None:
 
 def _the_fix_it_closes_only_through_its_check(seeded: Api, missed: str, ids: list[str]) -> None:
     # The fix-it closes only through its check: two new items of its module, one of each
-    # kind, in random order; the first answered counts, the fix-it needs both right.
+    # kind, in random order; neither counts in the module's record (review S2), the
+    # fix-it needs both right.
     check_id = "0d5e1a2b-0000-4000-8000-0000000000c1"
     refused = seeded.call(
         "startRound",
@@ -911,10 +947,10 @@ def _the_fix_it_closes_only_through_its_check(seeded: Api, missed: str, ids: lis
     assert not set(pair) & set(ids)
     seeded.clock[0] += timedelta(seconds=10)
     first = _answer(seeded, pair[0], SCENARIOS[pair[0]].answer.value, round_id=check_id)
-    assert first.body["module"]["counted"] is True
+    assert (first.body["module"]["counted"], first.body["xpAwarded"]) == (False, 0)
     assert first.body["module"]["fixItCleared"] is False  # nothing told before both are graded
     second = _answer(seeded, pair[1], SCENARIOS[pair[1]].answer.value, round_id=check_id)
-    assert second.body["module"]["counted"] is False  # its answer followed from the first
+    assert (second.body["module"]["counted"], second.body["xpAwarded"]) == (False, 0)
     assert second.body["module"]["fixItCleared"] is True
     assert seeded.call("getFixIts").body["total"] == 0
     done = seeded.call("completeRound", roundId=check_id)
@@ -948,9 +984,16 @@ def test_records_are_paged_by_a_cursor(seeded: Api, monkeypatch: pytest.MonkeyPa
     assert len(events) >= len(ids)
     assert seeded.call("getLearnerRecords", query={"cursor": "abc"}).status == 400
     assert seeded.call("getLearnerRecords", query={"cursor": "999.0"}).status == 400
+    assert seeded.call("getLearnerRecords", query={"cursor": "0.999"}).status == 400
+    # Review D: a cursor is two offsets, not signed. Offsets the service never returned but
+    # within the learner's own logs are read from there (as documented), not refused.
+    unissued = seeded.call("getLearnerRecords", query={"cursor": "1.0"}).body
+    assert [a["seq"] for a in unissued["answers"]] == [1, 2, 3]
 
 
-def test_review_attempts_are_numbered_and_a_wrong_one_is_logged_once_a_day(seeded: Api) -> None:
+def test_review_attempts_are_numbered_logged_once_each_and_resumable_on_another_device(
+    seeded: Api,
+) -> None:
     ids = _item_ids(_start(seeded))
     _play(seeded, ids, correct=False)
     target = ids[0]
@@ -962,21 +1005,38 @@ def test_review_attempts_are_numbered_and_a_wrong_one_is_logged_once_a_day(seede
             body["attempt"] = attempt
         return seeded.call("answerReviewItem", json_body=body, itemId=target)
 
+    def recorded() -> int:
+        listed = seeded.call("listReviewItems").body["items"]
+        return int(next(i["attempts"] for i in listed if i["scenario"]["id"] == target))
+
+    assert recorded() == 0
     first = review(wrong, 1)
     assert (first.status, first.body["correct"], first.body["attempt"]) == (200, False, 1)
-    assert review(truth, 1).body == first.body  # a retried attempt returns what was recorded
-    assert review(truth, 3).status == 409  # skips a number
-    second = review(wrong)  # no number: the next attempt (a client before 1.7.0)
-    assert second.body["attempt"] == 2
-    right = review(truth, 3)
-    assert (right.body["correct"], right.body["attempt"], right.body["xpAwarded"]) == (True, 3, 5)
-    assert review(wrong, 4).body["correct"] is True  # once right, every later attempt is
+    assert review(wrong, 1).body == first.body  # a retry returns what was recorded
+    # Another device that still believes attempt 1 is next, answering right: not a retry.
+    stale = review(truth, 1)
+    assert (stale.status, stale.body["code"], stale.body["attempts"]) == (
+        409,
+        "attempt_out_of_step",
+        1,
+    )
+    assert review(truth, 3).body["code"] == "attempt_out_of_step"  # skips a number
+    assert review(wrong, 2).body["attempt"] == 2  # numbered: logged although the same day
+    assert recorded() == 2  # what a second device resumes from
+    unnumbered = review(wrong)  # a client before 1.7.0: the next attempt
+    assert unnumbered.body["attempt"] == 3
+    right = review(truth, 4)
+    assert (right.body["correct"], right.body["attempt"], right.body["xpAwarded"]) == (True, 4, 5)
+    assert review(wrong, 5).body["attempt"] == 4  # once right, a later number returns it
+    assert review(truth, 21).status == 400  # 20 bound what one item can log
     logged = [
         a
         for a in seeded.call("getLearnerRecords").body["answers"]
         if a["phase"] == "review" and a["itemId"] == target
     ]
-    assert [(a["correct"], a["attempt"]) for a in logged] == [(False, 1), (True, 3)]
+    # Every numbered attempt once; the unnumbered wrong one, the same day as a logged wrong
+    # one, is not logged (it cannot be told from a retry).
+    assert [(a["correct"], a["attempt"]) for a in logged] == [(False, 1), (False, 2), (True, 4)]
 
 
 @pytest.mark.parametrize("operation", ["answerRoundItemCorrection", "acknowledgeFixIt"])

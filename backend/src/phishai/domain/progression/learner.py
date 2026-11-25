@@ -47,7 +47,7 @@ fix-its whose first step is done (`migrate`). It is deterministic, so a read can
 in memory and the next write stores the same result.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from enum import StrEnum
 from typing import Annotated
@@ -112,6 +112,9 @@ RECENT_CALLS = 40  # the progress page's lean is over the last 40 round answers
 MAX_REVIEWS = 30  # misses kept for review, newest first; older ones drop off
 REVIEW_PAGE = 10  # review items listed at once
 ZONE_CHANGE_WAIT = timedelta(hours=24)
+# Numbered attempts at one correction or one review, each shown the answer: a bound on what
+# one item can log (the API refuses a higher number).
+MAX_ATTEMPTS = 20
 DEFAULT_ZONE = "UTC"  # until the learner first starts a round, which sends their zone
 
 
@@ -137,8 +140,18 @@ class ReviewItemNotFoundError(PhishAIError):
 
 class CorrectionNotOpenError(PhishAIError):
     """The item cannot be corrected now: the round has no correction phase, not every item
-    has its first answer, the item's first answer was right, or the attempt skips a number.
-    Nothing was recorded."""
+    has its first answer, or the item's first answer was right. Nothing was recorded."""
+
+
+class AttemptOutOfStepError(PhishAIError):
+    """A numbered attempt (a correction or a review) that is neither the next one nor a
+    retry of a recorded one: it skips a number, or names a recorded attempt with the other
+    verdict (another device answered first). Nothing was recorded; `attempts` is how many
+    are recorded, so the next is attempts + 1."""
+
+    def __init__(self, attempts: int) -> None:
+        super().__init__("attempt out of step")
+        self.attempts = attempts
 
 
 class CorrectionsPendingError(PhishAIError):
@@ -152,10 +165,6 @@ class FixItNotFoundError(PhishAIError):
 class FixItCheckNotReadyError(PhishAIError):
     """No fix-it check can start now: no open fix-it (or not the one named) has its first
     step done, a later day and its wait behind it, and a pair of new items to serve."""
-
-
-class ReviewAttemptError(PhishAIError):
-    """The review attempt skips a number. Nothing was recorded."""
 
 
 class ChannelTally(DomainModel):
@@ -948,6 +957,12 @@ def _served(open_: OpenRound, item_id: str) -> ServedItem:
     raise RoundItemNotFoundError
 
 
+def open_round_is(state: LearnerState, round_id: str | None) -> bool:
+    """Whether the learner's open round is the one named (None: whether none is open)."""
+    open_ = state.open_round
+    return (open_.round.id if open_ is not None else None) == round_id
+
+
 def open_round_of(state: LearnerState, round_id: str) -> OpenRound:
     open_ = state.open_round
     if open_ is None or open_.round.id != round_id:
@@ -1106,21 +1121,52 @@ class CorrectionOutcome(DomainModel):
     correct: bool
 
 
-def recorded_correction(
-    item: PoolItem, correction: Correction, attempt: int
-) -> CorrectionOutcome | None:
-    """What was recorded for this attempt, or None when it is not recorded yet. Every
-    attempt before the right one was wrong, and with two verdicts a wrong one is the
-    other verdict, so attempts need no more storage than their count. Once corrected, every
-    attempt returns the right one."""
-    if correction.corrected_at is not None and attempt >= correction.attempts:
-        return CorrectionOutcome(
-            item=item, attempt=correction.attempts, verdict=item.answer, correct=True
-        )
-    if attempt <= correction.attempts:
-        wrong = next(v for v in Verdict if v is not item.answer)
-        return CorrectionOutcome(item=item, attempt=attempt, verdict=wrong, correct=False)
+def _recorded_attempt[R](
+    attempt: int,
+    verdict: Verdict,
+    *,
+    recorded: int,
+    right: Verdict,
+    outcome: R | None,
+    wrong: Callable[[int], R],
+) -> R | None:
+    """The one replay rule of numbered attempts (corrections and reviews). Every attempt
+    before the right one was wrong, and with two verdicts a wrong one is the other, so the
+    count of attempts (`recorded`) and the right one's outcome (None while there is none)
+    are all that is stored. A request is a retry exactly when it names a recorded attempt
+    with the verdict recorded for it, and it returns what was recorded (`wrong(n)` for a
+    wrong one). One that names a recorded attempt with the other verdict comes from a
+    client out of step (another device answered first): AttemptOutOfStepError, so it is
+    never answered as a retry of an answer it did not give. Once the right one is
+    recorded, a later number returns it (the item is done). None: a new attempt."""
+    if outcome is not None and attempt >= recorded:
+        if attempt == recorded and verdict is not right:
+            raise AttemptOutOfStepError(recorded)
+        return outcome
+    if attempt <= recorded:
+        if verdict is right:
+            raise AttemptOutOfStepError(recorded)
+        return wrong(attempt)
     return None
+
+
+def recorded_correction(
+    item: PoolItem, correction: Correction, attempt: int, verdict: Verdict
+) -> CorrectionOutcome | None:
+    """What was recorded for this attempt (`_recorded_attempt`), or None when it is new."""
+    right = (
+        CorrectionOutcome(item=item, attempt=correction.attempts, verdict=item.answer, correct=True)
+        if correction.corrected_at is not None
+        else None
+    )
+    return _recorded_attempt(
+        attempt,
+        verdict,
+        recorded=correction.attempts,
+        right=item.answer,
+        outcome=right,
+        wrong=lambda n: CorrectionOutcome(item=item, attempt=n, verdict=verdict, correct=False),
+    )
 
 
 def correct(
@@ -1135,19 +1181,22 @@ def correct(
     """Answer again an item answered wrongly in a round with a correction phase, once every
     item has its first answer. Earns nothing and counts nowhere (no XP, module record,
     tally, skill or achievement): the answer was shown. A right one clears the item and
-    records that its fix-it was seen. A repeat of a recorded attempt returns it. Raises
-    RoundNotOpenError, RoundItemNotFoundError, CorrectionNotOpenError, RoundExpiredError."""
+    records that its fix-it was seen. A retry of a recorded attempt returns it
+    (`_recorded_attempt`). Raises RoundNotOpenError, RoundItemNotFoundError,
+    CorrectionNotOpenError, AttemptOutOfStepError, RoundExpiredError."""
     open_ = open_round_of(state, round_id)
     served = _served(open_, item_id)
     corrections = open_.corrections
     if corrections is None or item_id not in corrections:
         raise CorrectionNotOpenError
     existing = corrections[item_id]
-    replay = recorded_correction(served.item, existing, attempt)
+    replay = recorded_correction(served.item, existing, attempt, verdict)
     if replay is not None:
         return state, replay
-    if attempt != existing.attempts + 1 or len(open_.answers) < len(open_.round.items):
+    if len(open_.answers) < len(open_.round.items):
         raise CorrectionNotOpenError
+    if attempt != existing.attempts + 1:
+        raise AttemptOutOfStepError(existing.attempts)
     if is_expired(open_.round, now):
         raise RoundExpiredError
     at = utc(now)
@@ -1223,22 +1272,26 @@ class ReviewGrade(DomainModel):
     attempt: Annotated[int, Field(ge=1)]
 
 
-def recorded_review(item: PoolItem, entry: ReviewEntry, attempt: int) -> ReviewGrade | None:
-    """What was recorded for this attempt, or None when it is not recorded yet. As for
-    corrections, every attempt before the right one was wrong and a wrong one is the other
-    verdict, so the attempt count is all that is stored; once reviewed right, every later
-    attempt returns the right one."""
-    if entry.outcome is not None and attempt >= entry.attempts:
-        return ReviewGrade(
-            verdict=entry.outcome.verdict,
-            correct=True,
-            xp=entry.outcome.xp,
-            attempt=max(1, entry.attempts),
+def recorded_review(
+    item: PoolItem, entry: ReviewEntry, attempt: int, verdict: Verdict
+) -> ReviewGrade | None:
+    """What was recorded for this attempt (`_recorded_attempt`), or None when it is new."""
+    outcome = entry.outcome
+    right = (
+        ReviewGrade(
+            verdict=outcome.verdict, correct=True, xp=outcome.xp, attempt=max(1, entry.attempts)
         )
-    if attempt <= entry.attempts:
-        wrong = next(v for v in Verdict if v is not item.answer)
-        return ReviewGrade(verdict=wrong, correct=False, xp=0, attempt=attempt)
-    return None
+        if outcome is not None
+        else None
+    )
+    return _recorded_attempt(
+        attempt,
+        verdict,
+        recorded=entry.attempts,
+        right=item.answer,
+        outcome=right,
+        wrong=lambda n: ReviewGrade(verdict=verdict, correct=False, xp=0, attempt=n),
+    )
 
 
 def review(
@@ -1249,27 +1302,41 @@ def review(
     attempt: int | None = None,
 ) -> tuple[LearnerState, ReviewGrade]:
     """Grade a review of a past miss. Each attempt is numbered (1, 2, ...), as corrections
-    are: a retry of a recorded attempt returns what was recorded and changes nothing, and an
-    attempt that skips a number raises ReviewAttemptError. A client that sends no number
-    makes the next attempt (or, once reviewed right, gets the recorded outcome). A correct
-    review is recorded once and pays review XP within the daily limit. A wrong one pays
-    nothing, leaves the item to review again and is logged at most once a learner day per
-    item, so retries cannot grow the log. Reviews move nothing else: a review item is never
-    fresh, and a review never closes a fix-it (its answer was shown)."""
+    are, by the replay rule of `_recorded_attempt`: a retry of a recorded attempt returns
+    what was recorded and changes nothing, and one that skips a number or names a recorded
+    attempt with the other verdict raises AttemptOutOfStepError (the review list shows how
+    many are recorded). Every numbered attempt is logged exactly once. A request without a
+    number (a client before 1.7.0) cannot be told from its own retry, so it is graded as
+    the next attempt (or, once reviewed right, gets the recorded outcome), and a wrong one
+    is logged at most once per item per learner day: a retry the same day is not logged
+    twice, and one on a later day is logged as another attempt. A correct review is
+    recorded and logged once and pays review XP within the daily limit. A wrong one pays
+    nothing and leaves the item to review again. Reviews move nothing else: a review item
+    is never fresh, and a review never closes a fix-it (its answer was shown)."""
     entry = find_review(state, item.id)
-    number = attempt if attempt is not None else entry.attempts + int(entry.outcome is None)
-    replay = recorded_review(item, entry, number)
-    if replay is not None:
-        return state, replay
-    if number != entry.attempts + 1:
-        raise ReviewAttemptError
+    if attempt is None:
+        number = entry.attempts + int(entry.outcome is None)
+        if entry.outcome is not None:
+            replay = recorded_review(item, entry, number, entry.outcome.verdict)
+            assert replay is not None  # noqa: S101 - a recorded right review replays
+            return state, replay
+    else:
+        number = attempt
+        replay = recorded_review(item, entry, number, verdict)
+        if replay is not None:
+            return state, replay
+        if number != entry.attempts + 1:
+            raise AttemptOutOfStepError(entry.attempts)
     at = utc(now)
     zone = state.zone
     answered = AnsweredItem(item=item, fresh=False, verdict=verdict, seconds_taken=0.0)
     payout = review_xp(answered, ledger=state.ledger, at=at, zone=zone)
     updated = entry.model_copy(update={"attempts": number})
-    log = answered.correct or (
-        entry.wrong_logged_on is None or day_step(entry.wrong_logged_on, at, zone).new
+    log = (
+        answered.correct
+        or attempt is not None
+        or entry.wrong_logged_on is None
+        or day_step(entry.wrong_logged_on, at, zone).new
     )
     if answered.correct:
         updated = updated.model_copy(
