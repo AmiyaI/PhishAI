@@ -70,6 +70,7 @@ from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from copy import copy
 from datetime import date, datetime
+from enum import StrEnum
 from functools import cache
 from random import Random
 from types import MappingProxyType
@@ -211,18 +212,43 @@ _LIBRARY_TEMPLATES: Mapping[str, Pretext] = MappingProxyType({template_id(p): p 
 _ENTRIES: Mapping[str, Pretext] = MappingProxyType({p.id: p for p in PRETEXTS})
 
 
-def withdrawn(item: PoolItem) -> bool:
-    """The library no longer stands behind this pooled item, so it is never served to a
-    learner who has not met it (a round already served keeps it, and its review still
-    opens): its entry was retired or made an alias, no company that plays its channel fits
-    it any more, or the entry no longer admits the item's company (an item whose company
-    is unknown is withdrawn). Its template stays claimed (unavailable_templates), so no fill
-    pays for a template the store would refuse as a duplicate. A template that names no
-    library entry is opaque here: only template_id makes them, so the pool never holds one."""
+class ItemState(StrEnum):
+    """Whether the library stands behind a pooled item now."""
+
+    LIVE = "live"  # served to learners who have not met it
+    # Never served again to a learner who has not met it, and replaceable: its entry was
+    # retired or made an alias, no company that plays its channel fits it any more, or the
+    # entry no longer admits the item's company.
+    WITHDRAWN = "withdrawn"
+    # Published before descriptors recorded their company, and not yet backfilled
+    # (seed_practice_pool.py --backfill): not served, since its company is unknown, and
+    # not replaced, since nothing shows it is wrong (a replacement would be paid for
+    # nothing). The service logs these so the owner's alarm fires until the backfill.
+    UNVERIFIED = "unverified"
+
+
+def item_state(item: PoolItem) -> ItemState:
+    """Whether the library stands behind this pooled item, by its template, company and
+    the current facts (template_companies). A template that names no library entry is
+    opaque here (live): only template_id makes them, so the pool never holds one. The
+    item's tier is not judged: it is the difficulty the scenario was written at, which
+    stays true when the entry's windows later reach other tiers (cells only say where new
+    fills write)."""
     if item.template_id not in _LIBRARY_TEMPLATES:
-        return False
+        return ItemState.LIVE
     companies = template_companies(item.answer, item.channel).get(item.template_id)
-    return companies is None or item.organization not in companies
+    if companies is None:
+        return ItemState.WITHDRAWN
+    if item.organization is None:
+        return ItemState.UNVERIFIED
+    return ItemState.LIVE if item.organization in companies else ItemState.WITHDRAWN
+
+
+def withdrawn(item: PoolItem) -> bool:
+    """The item is never served to a learner who has not met it (withdrawn or
+    unverified). Served history stays valid: a round that served it, its review and its
+    clip still open, and a learner who met it has met its template."""
+    return item_state(item) is not ItemState.LIVE
 
 
 def servable(pool: Sequence[PoolItem]) -> list[PoolItem]:
@@ -242,8 +268,9 @@ def canonical_seen(templates: Collection[str]) -> frozenset[str]:
     return frozenset(met)
 
 
-def pool_item(scenario: Scenario, template: str, use: ItemUse) -> PoolItem:
-    """The descriptor of a generated scenario, as rounds and forms choose by it."""
+def pool_item(scenario: Scenario, template: str, use: ItemUse, generation: int = 0) -> PoolItem:
+    """The descriptor of a generated scenario, as rounds and forms choose by it.
+    `generation` is claim_generation of its template in the pool it was planned from."""
     categories = (
         tuple(c for c in IndicatorCategory if c in {f.category for f in scenario.red_flags})
         if scenario.answer is Verdict.PHISHING
@@ -258,7 +285,17 @@ def pool_item(scenario: Scenario, template: str, use: ItemUse) -> PoolItem:
         categories=categories,
         use=use,
         organization=scenario.organization.id if scenario.organization else None,
+        generation=generation,
     )
+
+
+def claim_generation(pool: Sequence[PoolItem], template: str) -> int:
+    """The generation a new item of this template claims: how many items of it the pool
+    already holds. Items are never removed, so the count only grows, and a template is
+    fillable only when every item it has is withdrawn (unavailable_templates): two fills
+    that plan the same replacement from one pool claim the same generation, so the store
+    admits one of them (and reservations keep the other from paying)."""
+    return sum(i.template_id == template for i in pool)
 
 
 # Fills in progress
@@ -289,9 +326,14 @@ def live_reservations(reserved: Sequence[Reservation], now: datetime) -> list[Re
 
 
 def unavailable_templates(pool: Sequence[PoolItem], reserved: Sequence[Reservation]) -> set[str]:
-    """Templates the pool holds (withdrawn items included: the store claims a template for
-    good) or a fill in progress is generating."""
-    return {i.template_id for i in pool} | {r.template_id for r in reserved}
+    """Templates a fill may not write: those the pool holds an item of that is live or
+    unverified, and those a fill in progress is generating. A template whose every item
+    is withdrawn is available again, so the replacement is planned for a company the
+    current facts admit (make_plan restricted to it) and claims the next generation
+    (claim_generation); a retired or alias entry is never in the catalog, so it is never
+    replaced."""
+    held = {i.template_id for i in pool if item_state(i) is not ItemState.WITHDRAWN}
+    return held | {r.template_id for r in reserved}
 
 
 def generatable(

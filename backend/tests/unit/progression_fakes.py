@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from datetime import datetime
 
+from phishai.adapters.dynamodb import OrganizationBackfill
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import Scenario
 from phishai.domain.progression import learner as ln
@@ -30,7 +31,8 @@ class FakeProgressionStore:
         self.conflicts = 0  # saves to refuse as contended, before any other check
         self.reserved: dict[ItemUse, list[Reservation]] = {use: [] for use in ItemUse}
         self.revision: dict[ItemUse, int] = dict.fromkeys(ItemUse, 0)
-        self.templates: dict[tuple[ItemUse, str], str] = {}  # published template -> item id
+        # (pool, template, generation) claimed -> item id
+        self.templates: dict[tuple[ItemUse, str, int], str] = {}
         self.parked: dict[ItemUse, list[PoolEntry]] = {use: [] for use in ItemUse}
         # Run before the next reservation, to simulate a concurrent fill (then removed).
         self.before_reserve: list[Callable[[], object]] = []
@@ -109,7 +111,7 @@ class FakeProgressionStore:
             raise ServiceBusyError  # neither published nor parked
         if self.busy_publishes:
             self.busy_publishes -= 1
-            key = (use, item.template_id)
+            key = (use, item.template_id, item.generation)
             if key in self.templates:
                 return PoolAddOutcome.DUPLICATE
             self.templates[key] = item.id  # parking claims the template too
@@ -118,7 +120,7 @@ class FakeProgressionStore:
         return self._publish(use, PoolEntry(scenario=scenario, item=item), token)
 
     def _publish(self, use: ItemUse, entry: PoolEntry, token: str | None) -> PoolAddOutcome:
-        key = (use, entry.item.template_id)
+        key = (use, entry.item.template_id, entry.item.generation)
         self.reserved[use] = [r for r in self.reserved[use] if r.token != token]
         self.revision[use] += 1
         if key in self.templates and self.templates[key] != entry.item.id:
@@ -149,6 +151,22 @@ class FakeProgressionStore:
         held = self.audio_claims.get((use, item_id))
         if held is not None and held[0] == token:
             del self.audio_claims[(use, item_id)]
+
+    def backfill_organizations(self, use: ItemUse) -> OrganizationBackfill:
+        """As DynamoRepository: each descriptor without a company takes its scenario's."""
+        written = missing = 0
+        for n, entry in enumerate(self.pool[use]):
+            if entry.item.organization is not None:
+                continue
+            if entry.scenario.organization is None:
+                missing += 1
+                continue
+            item = entry.item.model_copy(update={"organization": entry.scenario.organization.id})
+            self.pool[use][n] = PoolEntry(scenario=entry.scenario, item=item)
+            written += 1
+        return OrganizationBackfill(
+            written=written, adopted=0, without_company=missing, still_parked=0
+        )
 
     def add(self, use: ItemUse, scenario: Scenario, item: PoolItem) -> None:
         """Test setup: publish an item directly."""

@@ -60,9 +60,14 @@ class PoolItem(DomainModel):
     use: ItemUse = ItemUse.PRACTICE
     # The id of the company the scenario is about (phishai.domain.organizations), so the
     # pool can tell when its entry no longer admits that company
-    # (phishai.domain.progression.pool.withdrawn). Descriptors written before it was
-    # recorded lack it; the store fills it in from the stored scenario when it reads them.
+    # (phishai.domain.progression.pool.item_state). Descriptors published before it was
+    # recorded lack it until the owner's backfill writes it (seed_practice_pool.py
+    # --backfill); until then such an item is not served and its template not replaced.
     organization: Text | None = None
+    # Which item of its template this is: 0 for the first, n for the replacement published
+    # after n items of the template were withdrawn. Each generation has its own permanent
+    # claim, so a template is published at most once per generation.
+    generation: Count = 0
 
 
 class AnsweredItem(DomainModel):

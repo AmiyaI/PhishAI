@@ -9,6 +9,7 @@ count, so every read is a GetItem.
 import secrets
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid5
@@ -114,8 +115,12 @@ def pool_item_sort_key(item_id: str) -> str:
     return f"ITEM#{item_id}"
 
 
-def pool_template_sort_key(template_id: str) -> str:
-    return f"TEMPLATE#{template_id}"
+def pool_template_sort_key(template_id: str, generation: int = 0) -> str:
+    """The permanent claim of one generation of a template (PoolItem.generation): the
+    first keeps the key it always had, a replacement adds its generation."""
+    if generation == 0:
+        return f"TEMPLATE#{template_id}"
+    return f"TEMPLATE#{template_id}#{generation}"
 
 
 POOL_PARKED_SK = "PARKED"
@@ -157,6 +162,18 @@ def _cancellation_reasons(error: ClientError) -> list[str] | None:
     return [r.get("Code", "") for r in error.response.get("CancellationReasons", [])]
 
 
+@dataclass(frozen=True, slots=True)
+class OrganizationBackfill:
+    """What backfill_organizations did. Descriptors whose stored scenario names no company
+    stay unverified (never served or replaced); parked descriptors the busy index kept
+    from being adopted are finished by a rerun."""
+
+    written: int  # index page entries given their company
+    adopted: int  # parked items indexed with the company their record now carries
+    without_company: int
+    still_parked: int
+
+
 class DynamoRepository:
     def __init__(
         self,
@@ -168,9 +185,6 @@ class DynamoRepository:
         self._table = table_name
         self._sleep = sleep
         self._jitter = secrets.SystemRandom()
-        # The company of each pool item whose descriptor predates recording it, read once
-        # from its stored scenario: pool scenarios never change, so this never goes stale.
-        self._item_organizations: dict[tuple[ItemUse, str], str | None] = {}
 
     def get_scenario(self, user_id: str, scenario_id: str) -> StoredScenario | None:
         # Consistent like every read here: a submit or audio request sent right after
@@ -522,25 +536,8 @@ class DynamoRepository:
         indexed = {i.id for i in items}
         items += [p for p in self._parked(use) if p.id not in indexed]
         return PoolSnapshot(
-            items=tuple(self._with_organization(use, i) for i in items),
-            reserved=index.reserved,
-            revision=index.revision,
-            count=index.count,
+            items=tuple(items), reserved=index.reserved, revision=index.revision, count=index.count
         )
-
-    def _with_organization(self, use: ItemUse, item: PoolItem) -> PoolItem:
-        """The descriptor with its company: descriptors written before the company was
-        recorded take it from the stored scenario (one read per item, then remembered), so
-        the pool can withdraw an item whose entry no longer admits its company. None only
-        when the stored scenario names none, which withdraws the item."""
-        if item.organization is not None:
-            return item
-        key = (use, item.id)
-        if key not in self._item_organizations:
-            entry = self.get_pool_entry(use, item.id)
-            stored = entry.scenario.organization if entry else None
-            self._item_organizations[key] = stored.id if stored else None
-        return item.model_copy(update={"organization": self._item_organizations[key]})
 
     def get_pool_entry(self, use: ItemUse, item_id: str) -> PoolEntry | None:
         values = self._get(pool_pk(use), pool_item_sort_key(item_id))
@@ -658,9 +655,9 @@ class DynamoRepository:
     ) -> PoolAddOutcome | None:
         """The publishing transaction, retried on contention; None when contention
         outlasted the retries (nothing was written)."""
-        template = _key(pool_pk(use), pool_template_sort_key(item.template_id)) | _serialize(
-            {"itemId": item.id, "indexed": True}
-        )
+        template = _key(
+            pool_pk(use), pool_template_sort_key(item.template_id, item.generation)
+        ) | _serialize({"itemId": item.id, "indexed": True})
         for attempt in range(POOL_WRITE_RETRIES):
             if attempt:
                 self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
@@ -714,12 +711,21 @@ class DynamoRepository:
     def _already_published(self, use: ItemUse, item: PoolItem) -> PoolAddOutcome:
         """The template is taken: by this very item (a retry after a lost response), or by
         another one, which makes this item a duplicate that must never be served."""
-        claim = self._get(pool_pk(use), pool_template_sort_key(item.template_id)) or {}
+        claim = (
+            self._get(pool_pk(use), pool_template_sort_key(item.template_id, item.generation)) or {}
+        )
         return PoolAddOutcome.ADDED if claim.get("itemId") == item.id else PoolAddOutcome.DUPLICATE
 
     def _parked(self, use: ItemUse) -> list[PoolItem]:
+        return [item for _, item in self._parked_listed(use)]
+
+    def _parked_listed(self, use: ItemUse) -> list[tuple[str, PoolItem]]:
+        """Each parked descriptor with the exact text it is listed under, which removing
+        it from the set must name (a descriptor parked before a field was added re-dumps
+        differently)."""
         listed = (self._get(pool_pk(use), POOL_PARKED_SK) or {}).get("items", set())
-        return sorted((PoolItem.model_validate_json(d) for d in listed), key=lambda i: i.id)
+        parsed = [(d, PoolItem.model_validate_json(d)) for d in listed]
+        return sorted(parsed, key=lambda pair: pair[1].id)
 
     def _park(self, use: ItemUse, put: TransactWriteItemTypeDef, item: PoolItem) -> PoolAddOutcome:
         """Store the scenario, claim its template and list its descriptor for adoption in
@@ -728,9 +734,9 @@ class DynamoRepository:
         pool as read (get_pool) and its claim keeps every other fill off its template.
         The request token makes the SDK's retry of a lost response a no-op. Contention or
         throttling that outlasts the retries is ServiceBusyError with nothing written."""
-        claim = _key(pool_pk(use), pool_template_sort_key(item.template_id)) | _serialize(
-            {"itemId": item.id}
-        )
+        claim = _key(
+            pool_pk(use), pool_template_sort_key(item.template_id, item.generation)
+        ) | _serialize({"itemId": item.id})
         items: list[TransactWriteItemTypeDef] = [
             put,
             {
@@ -775,7 +781,7 @@ class DynamoRepository:
 
     def adopt_parked(self, use: ItemUse) -> int:
         adopted = 0
-        for item in self._parked(use):
+        for listed, item in self._parked_listed(use):
             entry = self.get_pool_entry(use, item.id)
             outcome = PoolAddOutcome.DUPLICATE
             if entry is not None:
@@ -800,7 +806,68 @@ class DynamoRepository:
                 Key=_key(pool_pk(use), POOL_PARKED_SK),
                 UpdateExpression="DELETE #items :item",
                 ExpressionAttributeNames={"#items": "items"},
-                ExpressionAttributeValues={":item": {"SS": [item.model_dump_json()]}},
+                ExpressionAttributeValues={":item": {"SS": [listed]}},
             )
             adopted += outcome is PoolAddOutcome.ADDED
         return adopted
+
+    def backfill_organizations(self, use: ItemUse) -> OrganizationBackfill:
+        """The owner's one-time, free and idempotent backfill (seed_practice_pool.py
+        --backfill): every descriptor published before descriptors recorded their company
+        gets it from its stored scenario, in its own record and in its index page entry
+        (conditioned on that entry still naming the item; pages are append only). Parked
+        descriptors get it in their record and are then adopted, which indexes the record's
+        descriptor. Rerunning writes nothing new."""
+        written = missing = 0
+        for page in range(-(-self._index(use).count // POOL_PAGE)):
+            values = self._get(pool_pk(use), pool_page_sort_key(page)) or {}
+            for position, raw in enumerate(values.get("items", [])):
+                item = PoolItem.model_validate(raw)
+                if item.organization is not None:
+                    continue
+                organization = self._record_organization(use, item.id)
+                if organization is None:
+                    missing += 1
+                    continue
+                self._client.update_item(
+                    TableName=self._table,
+                    Key=_key(pool_pk(use), pool_page_sort_key(page)),
+                    UpdateExpression=f"SET #items[{position}].#org = :org",
+                    ConditionExpression=f"#items[{position}].#id = :id",
+                    ExpressionAttributeNames={
+                        "#items": "items",
+                        "#org": "organization",
+                        "#id": "id",
+                    },
+                    ExpressionAttributeValues={":org": {"S": organization}, ":id": {"S": item.id}},
+                )
+                written += 1
+        parked = [i for i in self._parked(use) if i.organization is None]
+        for item in parked:
+            if self._record_organization(use, item.id) is None:
+                missing += 1
+        adopted = self.adopt_parked(use) if parked else 0
+        return OrganizationBackfill(
+            written=written,
+            adopted=adopted,
+            without_company=missing,
+            still_parked=sum(i.organization is None for i in self._parked(use)),
+        )
+
+    def _record_organization(self, use: ItemUse, item_id: str) -> str | None:
+        """The company of a pool item's stored scenario, written onto the record's own
+        descriptor; None when the scenario names none (or is gone)."""
+        entry = self.get_pool_entry(use, item_id)
+        stored = entry.scenario.organization if entry else None
+        if stored is None:
+            return None
+        if entry is not None and entry.item.organization is None:
+            self._client.update_item(
+                TableName=self._table,
+                Key=_key(pool_pk(use), pool_item_sort_key(item_id)),
+                UpdateExpression="SET #item.#org = :org",
+                ConditionExpression="attribute_exists(pk)",
+                ExpressionAttributeNames={"#item": "item", "#org": "organization"},
+                ExpressionAttributeValues={":org": {"S": stored.id}},
+            )
+        return stored.id

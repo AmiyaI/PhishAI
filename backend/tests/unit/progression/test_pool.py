@@ -28,14 +28,17 @@ from phishai.domain.progression.pool import (
     TIER_DIFFICULTIES,
     FillInProgressError,
     FillTarget,
+    ItemState,
     OutOfPracticeError,
     PoolAlreadySufficientError,
     Reservation,
     canonical_seen,
     cell_templates,
+    claim_generation,
     fill_target,
     fresh_rounds_left,
     generatable,
+    item_state,
     items_needed,
     live_reservations,
     plan_fill,
@@ -593,47 +596,45 @@ def test_the_catalog_is_what_make_plan_can_plan_and_never_a_retired_or_alias_ent
     assert _RETIRED not in template_catalog(LEGITIMATE, _VOICE)
 
 
+_SIGNIN = "tpl-email-new-signin-alert"  # genuine; Google sends YouTube's, so not YouTube
+_UNVERIFIED = "tpl-email-password-reset-requested"
+
+
 def _withdrawn_pool() -> list[PoolItem]:
-    """A pool seeded before entries were retired or made aliases, and with an item whose
-    company its entry no longer admits (a genuine new sign-in alert about YouTube, which
-    Google sends)."""
+    """A pool seeded before entries were retired or made aliases: an alias's item, a
+    retired entry's, an item whose company its entry no longer admits (a genuine new
+    sign-in alert about YouTube) and one published before descriptors recorded their
+    company (not yet backfilled)."""
     return [
         item("alias", answer=LEGITIMATE, channel=_VOICE, template=_ALIAS, organization="netflix"),
         item("retired", answer=LEGITIMATE, channel=_VOICE, template=_RETIRED, organization="uber"),
-        item(
-            "youtube",
-            answer=LEGITIMATE,
-            channel=EMAIL,
-            tier=2,
-            template="tpl-email-new-signin-alert",
-            organization="youtube",
+        item("youtube", answer=LEGITIMATE, tier=2, template=_SIGNIN, organization="youtube"),
+        item("unknown", answer=LEGITIMATE, template=_UNVERIFIED).model_copy(
+            update={"organization": None}
         ),
-        item("unknown", answer=LEGITIMATE, channel=EMAIL, template="tpl-email-new-signin-alert"),
     ]
 
 
-def test_items_the_library_no_longer_stands_behind_are_withdrawn_and_count_nowhere() -> None:
+def test_items_the_library_no_longer_stands_behind_are_never_served_and_count_nowhere() -> None:
     old = _withdrawn_pool()
-    old[3] = old[3].model_copy(update={"organization": None})
+    assert [item_state(i) for i in old] == [
+        ItemState.WITHDRAWN,
+        ItemState.WITHDRAWN,
+        ItemState.WITHDRAWN,
+        ItemState.UNVERIFIED,
+    ]
     assert all(withdrawn(i) for i in old)
-    fitting = item("fit", answer=LEGITIMATE, channel=EMAIL, template="tpl-email-new-signin-alert")
+    fitting = item("fit", answer=LEGITIMATE, template=_SIGNIN)
     assert fitting.organization is not None
-    assert not withdrawn(fitting)
+    assert item_state(fitting) is ItemState.LIVE
     assert servable([*old, fitting]) == [fitting]
-    # Readiness, the bound and the filler ignore them, as if they were not there...
+    # Readiness and the filler's counts ignore them, as if they were not there.
     assert items_needed(old, set(), set()) == items_needed([], set(), set())
-    assert fresh_rounds_left(old, [], set(), set()) <= fresh_rounds_left([], [], set(), set())
     for seed in range(20):
-        assert stock_target(old, [], rng=Random(seed)) == stock_target([], [], rng=Random(seed))
-    # ...but their templates stay claimed, so no fill pays for one the store would refuse.
-    assert {i.template_id for i in old} <= unavailable_templates(old, [])
-    assert "tpl-email-new-signin-alert" not in generatable(
-        LEGITIMATE, EMAIL, {"tpl-email-new-signin-alert"}
-    )
+        assert stock_target(old, [], rng=Random(seed)) is not None
     # A round composed from what may be served never holds one.
-    ready = _pool(5, 5)
     plan = compose_round(
-        servable([*old, *ready]),
+        servable([*old, *_pool(5, 5)]),
         weak_categories=(),
         tiers=TIERS,
         seen_ids=set(),
@@ -641,6 +642,71 @@ def test_items_the_library_no_longer_stands_behind_are_withdrawn_and_count_nowhe
         rng=Random(1),
     )
     assert not {i.id for i in plan.items} & {i.id for i in old}
+
+
+def test_a_template_whose_items_are_all_withdrawn_is_filled_again_for_a_fitting_company() -> None:
+    """The YouTube sign-in alert is withdrawn, so its template is fillable again: the
+    replacement is planned for a company the facts admit and claims generation 1. An
+    unverified item keeps its template (nothing shows it is wrong), and a retired or
+    alias entry is never in the catalog, so never replaced. Once the replacement is
+    published the template is present again, and a learner who met the withdrawn item
+    has still met its template."""
+    old = _withdrawn_pool()
+    unavailable = unavailable_templates(old, [])
+    assert _SIGNIN not in unavailable
+    assert _UNVERIFIED in unavailable
+    offered = generatable(LEGITIMATE, EMAIL, unavailable)
+    assert _SIGNIN in offered
+    assert _UNVERIFIED not in offered
+    voice = generatable(LEGITIMATE, _VOICE, unavailable)
+    assert _ALIAS not in voice
+    assert _RETIRED not in voice
+    assert claim_generation(old, _SIGNIN) == 1
+    catalog = template_catalog(LEGITIMATE, EMAIL)
+    for seed in range(10):
+        tier = next(t for t in POOL_TIERS if _SIGNIN in cell_templates(LEGITIMATE, EMAIL, t))
+        plan = plan_fill(
+            FillTarget(verdict=LEGITIMATE, channel=EMAIL, tier=tier),
+            weak_categories=(),
+            unavailable=set(catalog) - {_SIGNIN},
+            seen_templates=set(),
+            rng=Random(seed),
+            today=None,
+        )
+        assert plan_template(plan) == _SIGNIN
+        assert plan.organization.id != "youtube"
+        assert plan.organization.id in template_companies(LEGITIMATE, EMAIL)[_SIGNIN]
+    replaced = [
+        *old,
+        item("youtube-2", answer=LEGITIMATE, tier=2, template=_SIGNIN).model_copy(
+            update={"generation": 1}
+        ),
+    ]
+    assert item_state(replaced[-1]) is ItemState.LIVE
+    assert _SIGNIN in unavailable_templates(replaced, [])
+    assert claim_generation(replaced, _SIGNIN) == 2
+    fresh_new = fresh_rounds_left(replaced, [], set(), set())
+    assert fresh_new == fresh_rounds_left([], [], set(), set())  # present, counted once
+    met = {"youtube"}, {_SIGNIN}
+    assert items_needed(replaced, *met) == items_needed(old, *met)
+    assert _SIGNIN not in generatable(LEGITIMATE, EMAIL, set(), met[1])
+
+
+def test_an_item_keeps_its_published_tier_when_its_entry_reaches_other_tiers() -> None:
+    """The tier is the difficulty the scenario was written at, which stays true when new
+    entries narrow the windows; cells only say where new fills write. An item at a tier
+    its template's cell no longer holds is served and counted at that tier."""
+    template, tier = next(
+        (t, tier)
+        for t in sorted(template_catalog(LEGITIMATE, EMAIL))
+        for tier in POOL_TIERS
+        if t not in cell_templates(LEGITIMATE, EMAIL, tier)
+    )
+    outside = item("outside", answer=LEGITIMATE, tier=tier, template=template)
+    assert item_state(outside) is ItemState.LIVE
+    assert servable([outside]) == [outside]
+    alone = items_needed([], set(), set())
+    assert items_needed([outside], set(), set()) == alone - 1
 
 
 def test_an_alias_a_learner_met_counts_as_its_entry() -> None:
@@ -729,3 +795,44 @@ def test_every_stored_template_id_still_names_a_library_entry() -> None:
     assert set(stored) <= set(library)
     withdrawn_ids = sorted(t for t in stored if not library[t].live)
     assert len(withdrawn_ids) == 12  # 11 retired, 1 alias, by this change
+
+
+def test_a_dev_shaped_pool_leaves_new_entries_and_replacements_to_fill() -> None:
+    """The 158 templates dev was seeded with, every third live one about a company the
+    facts reject: what a fill may write is exactly the new entries plus those withdrawn
+    templates, never the 13 out of the catalog, and an unverified descriptor (not yet
+    backfilled) holds its template."""
+    library = {template_id(p): p for p in PRETEXTS}
+    stored = [line for line in STORED_TEMPLATES.read_text().split() if line.startswith("tpl-")]
+    pool, replaced, gone = [], set(), set()
+    for n, t in enumerate(stored):
+        entry = library[t]
+        assert entry.scenario_type is not None
+        admitted = template_companies(entry.verdict, entry.scenario_type).get(t)
+        rejected = sorted({o.id for o in ORGANIZATIONS} - (admitted or set()))
+        if admitted is None:
+            gone.add(t)
+            company = rejected[0]
+        elif n % 3 == 0 and rejected:
+            replaced.add(t)
+            company = rejected[0]
+        else:
+            company = min(admitted)
+        pool.append(
+            item(
+                f"dev{n}",
+                answer=entry.verdict,
+                channel=entry.scenario_type,
+                template=t,
+                organization=company,
+            )
+        )
+    assert len(gone) == 13
+    unavailable = unavailable_templates(pool, [])
+    left = {t for v in Verdict for c in ScenarioType for t in generatable(v, c, unavailable)}
+    catalog = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
+    assert left == (catalog - set(stored)) | replaced
+    assert len(catalog - set(stored)) == 89
+    assert all(claim_generation(pool, t) == 1 for t in replaced)
+    unknown = pool[stored.index(sorted(replaced)[0])].model_copy(update={"organization": None})
+    assert unknown.template_id in unavailable_templates([unknown], [])

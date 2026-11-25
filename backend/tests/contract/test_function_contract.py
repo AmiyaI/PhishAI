@@ -31,6 +31,7 @@ from phishai.adapters.dynamodb import (
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.quota import QuotaKind
 from phishai.ports import pool_audio_owner
+from phishai.progression_service import POOL_ITEMS_WITHOUT_COMPANY
 from phishai.settings import Settings
 from phishai.wiring import S3_CONFIG
 from tests.conftest import REGION
@@ -225,3 +226,8 @@ def test_presigned_audio_urls_have_the_origin_the_site_allows(aws: None, region:
 
 def test_the_upstream_model_failure_record_is_the_one_the_alarm_counts() -> None:
     assert contract()["logMetrics"]["upstreamModelFailure"]["message"] == UPSTREAM_MODEL_FAILURE
+
+
+def test_the_pool_items_without_a_company_record_is_the_one_the_alarm_counts() -> None:
+    metric = contract()["logMetrics"]["poolItemsWithoutCompany"]
+    assert metric["message"] == POOL_ITEMS_WITHOUT_COMPANY

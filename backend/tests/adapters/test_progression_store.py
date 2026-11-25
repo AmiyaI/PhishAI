@@ -16,14 +16,17 @@ from phishai.adapters.dynamodb import (
     SERVED_PAGE,
     TTL_ATTRIBUTE,
     DynamoRepository,
+    OrganizationBackfill,
     _key,
+    pool_item_sort_key,
     pool_page_sort_key,
     pool_pk,
+    pool_template_sort_key,
     round_sort_key,
 )
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.errors import ServiceBusyError
-from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.models import IndicatorCategory, Scenario, ScenarioType, Verdict
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.pool import Reservation, pool_item
@@ -247,30 +250,125 @@ def test_the_pool_starts_empty_and_keeps_items_in_order(repo: DynamoRepository) 
     assert repo.get_pool_entry(ItemUse.ASSESSMENT, SCENARIOS[0].id) is None
 
 
-def test_a_descriptor_written_before_companies_were_recorded_reads_its_scenarios(
-    repo: DynamoRepository, dynamodb: DynamoDBClient
+def _legacy(scenario: Scenario, template: str) -> tuple[PoolItem, str]:
+    """A descriptor as published before descriptors recorded their company or generation:
+    the fields are absent, not null (the text a parked one is listed under)."""
+    item = pool_item(scenario, template, PRACTICE).model_copy(update={"organization": None})
+    listed = item.model_dump_json(exclude={"organization", "generation"})
+    return item, listed
+
+
+def _store_legacy_page(dynamodb: DynamoDBClient, items: list[PoolItem]) -> None:
+    dynamodb.put_item(
+        TableName=TABLE,
+        Item={
+            "pk": {"S": pool_pk(PRACTICE)},
+            "sk": {"S": pool_page_sort_key(0)},
+            "items": {
+                "L": [
+                    {
+                        "M": {
+                            k: _attr(v)
+                            for k, v in i.model_dump(mode="json").items()
+                            if k not in {"organization", "generation"}
+                        }
+                    }
+                    for i in items
+                ]
+            },
+        },
+    )
+
+
+def test_the_backfill_writes_each_old_descriptors_company_once_and_reads_nothing_lazily(
+    repo: DynamoRepository, dynamodb: DynamoDBClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A descriptor published before PoolItem.organization existed (the dev pool seeded
-    from the sector library) gets its company from its stored scenario, read once per
-    adapter and then remembered, so the pool can withdraw an item whose entry no longer
-    admits that company."""
-    scenario = SCENARIOS[0]
-    assert scenario.organization is not None
-    legacy = pool_item(scenario, f"tpl-{scenario.id}", ItemUse.PRACTICE).model_copy(
-        update={"organization": None}
+    """Descriptors published before PoolItem.organization (the dev pool) read back without
+    a company; the pool read never fetches scenarios for them. The owner's backfill writes
+    the company from each stored scenario onto its index page entry and its record, adopts
+    a parked one (removing it by the exact text it is listed under), and a rerun writes
+    nothing."""
+    indexed = [_legacy(s, f"tpl-{s.id}")[0] for s in SCENARIOS[:2]]
+    for scenario in SCENARIOS[:2]:
+        assert (
+            repo.add_pool_item(
+                PRACTICE, scenario, pool_item(scenario, f"tpl-{scenario.id}", PRACTICE)
+            )
+            is PoolAddOutcome.ADDED
+        )
+    _store_legacy_page(dynamodb, indexed)
+    for item in indexed:  # the records too, as they were written then
+        dynamodb.update_item(
+            TableName=TABLE,
+            Key=_key(pool_pk(PRACTICE), pool_item_sort_key(item.id)),
+            UpdateExpression="REMOVE #item.#org, #item.#gen",
+            ExpressionAttributeNames={
+                "#item": "item",
+                "#org": "organization",
+                "#gen": "generation",
+            },
+        )
+    parked_scenario = SCENARIOS[2]
+    parked, listed = _legacy(parked_scenario, f"tpl-{parked_scenario.id}")
+    with monkeypatch.context() as patch:
+        _contended(repo, patch)
+        repo.add_pool_item(PRACTICE, parked_scenario, parked)
+    dynamodb.put_item(
+        TableName=TABLE,
+        Item={
+            "pk": {"S": pool_pk(PRACTICE)},
+            "sk": {"S": POOL_PARKED_SK},
+            "items": {"SS": [listed]},
+        },
     )
-    assert repo.add_pool_item(ItemUse.PRACTICE, scenario, legacy) is PoolAddOutcome.ADDED
-    assert repo.get_pool(ItemUse.PRACTICE).items[0].organization == scenario.organization.id
-    calls: list[str] = []
-    dynamodb.meta.events.register(
-        "before-call.dynamodb.GetItem", lambda **kwargs: calls.append(kwargs["event_name"])
+    reads: list[str] = []
+    dynamodb.meta.events.register("before-call.dynamodb.GetItem", lambda **k: reads.append("get"))
+    assert all(i.organization is None for i in repo.get_pool(PRACTICE).items)
+    assert len(reads) == 3  # the index, one page, the parked list: no scenario read
+
+    done = repo.backfill_organizations(PRACTICE)
+    assert done == OrganizationBackfill(written=2, adopted=1, without_company=0, still_parked=0)
+    pool = repo.get_pool(PRACTICE)
+    expected = {s.id: s.organization.id for s in SCENARIOS[:3] if s.organization}
+    assert {i.id: i.organization for i in pool.items} == expected
+    assert pool.count == 3
+    assert repo._parked(PRACTICE) == []
+    for scenario in SCENARIOS[:3]:
+        entry = repo.get_pool_entry(PRACTICE, scenario.id)
+        assert entry is not None
+        assert entry.item.organization == expected[scenario.id]
+    assert repo.backfill_organizations(PRACTICE) == OrganizationBackfill(
+        written=0, adopted=0, without_company=0, still_parked=0
     )
-    repo.get_pool(ItemUse.PRACTICE)
-    pages_and_index = len(calls)
-    calls.clear()
-    fresh = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
-    assert fresh.get_pool(ItemUse.PRACTICE).items[0].organization == scenario.organization.id
-    assert len(calls) == pages_and_index + 1  # the one scenario read, on a new adapter only
+
+
+def test_a_replacement_claims_its_own_generation_exactly_once(
+    repo: DynamoRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each generation of a template has its own permanent claim: the first item keeps
+    TEMPLATE#<id>, a replacement claims TEMPLATE#<id>#1. Two replacements of one
+    generation (fills racing from the same pool read) publish one; the other is a
+    duplicate. A parked replacement holds its claim as well."""
+    first = pool_item(SCENARIOS[0], "tpl-a", PRACTICE)
+    assert repo.add_pool_item(PRACTICE, SCENARIOS[0], first) is PoolAddOutcome.ADDED
+    replacement = pool_item(SCENARIOS[1], "tpl-a", PRACTICE, generation=1)
+    racing = pool_item(SCENARIOS[2], "tpl-a", PRACTICE, generation=1)
+    assert repo.add_pool_item(PRACTICE, SCENARIOS[1], replacement) is PoolAddOutcome.ADDED
+    assert repo.add_pool_item(PRACTICE, SCENARIOS[2], racing) is PoolAddOutcome.DUPLICATE
+    assert (
+        repo.add_pool_item(PRACTICE, SCENARIOS[1], replacement) is PoolAddOutcome.ADDED
+    )  # a retry
+    assert repo.get_pool(PRACTICE).items == (first, replacement)
+    assert pool_template_sort_key("tpl-a") == "TEMPLATE#tpl-a"
+    assert pool_template_sort_key("tpl-a", 1) == "TEMPLATE#tpl-a#1"
+    parked = pool_item(SCENARIOS[3], "tpl-a", PRACTICE, generation=2)
+    with monkeypatch.context() as patch:
+        _contended(repo, patch)
+        assert repo.add_pool_item(PRACTICE, SCENARIOS[3], parked) is PoolAddOutcome.PARKED
+    late = pool_item(SCENARIOS[4], "tpl-a", PRACTICE, generation=2)
+    assert repo.add_pool_item(PRACTICE, SCENARIOS[4], late) is PoolAddOutcome.DUPLICATE
+    assert repo.adopt_parked(PRACTICE) == 1
+    assert repo.get_pool(PRACTICE).items == (first, replacement, parked)
 
 
 def test_a_descriptor_must_describe_its_own_scenario(repo: DynamoRepository) -> None:
