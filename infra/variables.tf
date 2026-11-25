@@ -358,13 +358,13 @@ variable "signup_mode" {
   nullable    = false
 
   validation {
-    condition     = contains(["open", "waitlist"], var.signup_mode)
+    condition     = contains(jsondecode(file("${path.module}/function-contract.json")).settings.choices.SIGNUP_MODE, var.signup_mode)
     error_message = "signup_mode must be \"open\" or \"waitlist\"."
   }
 }
 
 variable "waitlist_ip_daily_quota" {
-  description = "Waitlist requests allowed per network address (an IPv4 address or an IPv6 /64) per UTC day, through the same counters as the paid quotas (kind waitlist)."
+  description = "Waitlist requests allowed per network (an IPv4 address or an IPv6 /48, the largest block normally delegated to one customer) per UTC day, through the same counters as the paid quotas (kind waitlist). From 1 to 1,000,000 like every quota (function-contract.json, settings)."
   type        = number
   default     = 5
 
@@ -386,13 +386,24 @@ variable "waitlist_global_daily_quota" {
 }
 
 variable "waitlist_max_entries" {
-  description = "The most entries the waitlist may ever add (deletes by the owner's script lower the count; TTL expiry does not until a recount). Once reached, every join is refused with 409 waitlist_full, and from 90 percent the waitlist near capacity alarm fires."
+  description = "The most joins the waitlist admits: a join counts whether its address is new or already listed (so no answer says which), and every stored entry was written by one, so it also bounds the entries stored. Deletes and purges by the owner's script lower the count; TTL expiry does not until a recount. Once reached, every join is refused with 409 waitlist_full, and from 90 percent the waitlist near capacity alarm fires."
   type        = number
   default     = 10000
 
   validation {
     condition     = var.waitlist_max_entries >= 1 && var.waitlist_max_entries <= 1000000 && floor(var.waitlist_max_entries) == var.waitlist_max_entries
     error_message = "waitlist_max_entries must be a whole number from 1 to 1,000,000."
+  }
+}
+
+variable "waitlist_network_key_generation" {
+  description = "Raise by one to rotate the waitlist's network hashing key (random_bytes.waitlist_network_key in lambda.tf). Rotating restarts today's per network waitlist counts; the global count and everything else are unaffected."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.waitlist_network_key_generation >= 1 && floor(var.waitlist_network_key_generation) == var.waitlist_network_key_generation
+    error_message = "waitlist_network_key_generation must be a whole number of at least 1."
   }
 }
 

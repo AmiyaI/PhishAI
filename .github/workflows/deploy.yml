@@ -219,6 +219,24 @@ jobs:
             cat plan-changes.json
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      # The deploy roles may touch only the alarms infra/bootstrap names by exact
+      # ARN, so an alarm added to the stack needs bootstrap re-applied first.
+      # Without this check the apply would stop at PutMetricAlarm with
+      # AccessDenied after other changes were already made, and the site would
+      # not be published. Reading every alarm the plan manages is refused
+      # exactly when bootstrap is behind, so the deploy stops here, before
+      # anything changes. Only the error code is printed (the message names the
+      # role and the account).
+      - name: Require bootstrap to cover every alarm in the plan
+        run: |
+          set -euo pipefail
+          mapfile -t alarms < <(terraform show -json tfplan | jq -r '[.planned_values.root_module | .. | objects | select(.type? == "aws_cloudwatch_metric_alarm" and has("values")) | .values.alarm_name] | unique | .[]')
+          if [ "${#alarms[@]}" -eq 0 ]; then echo "::error::The plan manages no alarms, which this stack always has."; exit 1; fi
+          if ! aws cloudwatch describe-alarms --region "$TF_VAR_region" --alarm-names "${alarms[@]}" --query 'length(MetricAlarms)' --output text > /dev/null 2> "$RUNNER_TEMP/alarms.err"; then
+            code=$(grep -o 'An error occurred ([A-Za-z]*)' "$RUNNER_TEMP/alarms.err" | head -n 1 || true)
+            echo "::error::The deploy role cannot read every alarm this plan manages (${code:-unknown error}). Re-apply infra/bootstrap first (infra/README.md, Bootstrap); nothing was changed."
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plan-changes
@@ -315,6 +333,24 @@ jobs:
           terraform show -json tfplan | jq -S "$PLAN_CHANGES_FILTER" > plan-changes.json
           if ! diff -u "$RUNNER_TEMP/reviewed-plan/plan-changes.json" plan-changes.json; then
             echo "::error::The changes differ from the ones the plan job showed (state or AWS changed in between). Nothing was applied; run the deploy again and review the new plan."
+            exit 1
+          fi
+      # The deploy roles may touch only the alarms infra/bootstrap names by exact
+      # ARN, so an alarm added to the stack needs bootstrap re-applied first.
+      # Without this check the apply would stop at PutMetricAlarm with
+      # AccessDenied after other changes were already made, and the site would
+      # not be published. Reading every alarm the plan manages is refused
+      # exactly when bootstrap is behind, so the deploy stops here, before
+      # anything changes. Only the error code is printed (the message names the
+      # role and the account).
+      - name: Require bootstrap to cover every alarm in the plan
+        run: |
+          set -euo pipefail
+          mapfile -t alarms < <(terraform show -json tfplan | jq -r '[.planned_values.root_module | .. | objects | select(.type? == "aws_cloudwatch_metric_alarm" and has("values")) | .values.alarm_name] | unique | .[]')
+          if [ "${#alarms[@]}" -eq 0 ]; then echo "::error::The plan manages no alarms, which this stack always has."; exit 1; fi
+          if ! aws cloudwatch describe-alarms --region "$TF_VAR_region" --alarm-names "${alarms[@]}" --query 'length(MetricAlarms)' --output text > /dev/null 2> "$RUNNER_TEMP/alarms.err"; then
+            code=$(grep -o 'An error occurred ([A-Za-z]*)' "$RUNNER_TEMP/alarms.err" | head -n 1 || true)
+            echo "::error::The deploy role cannot read every alarm this plan manages (${code:-unknown error}). Re-apply infra/bootstrap first (infra/README.md, Bootstrap); nothing was changed."
             exit 1
           fi
       - name: Apply

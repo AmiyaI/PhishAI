@@ -52,7 +52,9 @@ locals {
   pool_items_unverified = local.function_contract.logMetrics.poolItemsUnverified
   # Every join once the waitlist holds 90 percent of waitlist_max_entries.
   waitlist_near_capacity = local.function_contract.logMetrics.waitlistNearCapacity
-  metrics_namespace      = module.names.metrics_namespace
+  # Every waitlist request refused because the global daily waitlist limit is used up.
+  waitlist_daily_limit_reached = local.function_contract.logMetrics.waitlistDailyLimitReached
+  metrics_namespace            = module.names.metrics_namespace
 
   # The one origin presigned audio URLs have: the bucket's regional virtual
   # hosted origin, the form the backend signs (function-contract.json).

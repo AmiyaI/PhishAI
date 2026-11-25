@@ -111,6 +111,24 @@ def test_both_jobs_refuse_to_deploy_while_bedrock_invocation_logging_is_on(job: 
     assert "get-model-invocation-logging-configuration" in step["run"]
 
 
+@pytest.mark.parametrize("job", ["plan", "apply"])
+def test_both_jobs_stop_before_any_change_while_bootstrap_lacks_an_alarm(job: str) -> None:
+    """A new alarm's ARN reaches the deploy roles only when bootstrap is re-applied. The
+    check reads every alarm in the plan with the job's role before anything is applied."""
+    steps = _steps(_workflow()["jobs"][job])
+    names = [s.get("name") for s in steps]
+    check = "Require bootstrap to cover every alarm in the plan"
+    assert names.index("Plan") < names.index(check)
+    if job == "apply":
+        assert names.index(check) < names.index("Apply")
+    run = _step(_workflow()["jobs"][job], check)["run"]
+    assert "aws_cloudwatch_metric_alarm" in run
+    assert "aws cloudwatch describe-alarms" in run
+    assert "infra/bootstrap" in run
+    plan_run = _step(_workflow()["jobs"]["plan"], check)["run"]
+    assert run == plan_run
+
+
 def test_the_basic_auth_secret_reaches_only_dev_s_jobs() -> None:
     text = DEPLOY.read_text()
     uses = re.findall(r"secrets\.SITE_BASIC_AUTH_PASSWORD_DEV", text)

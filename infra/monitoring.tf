@@ -187,6 +187,42 @@ resource "aws_cloudwatch_metric_alarm" "waitlist_near_capacity" {
   depends_on = [aws_cloudwatch_log_metric_filter.waitlist_near_capacity]
 }
 
+# Every waitlist request is refused with 429 once the global daily waitlist
+# limit (waitlist_global_daily_quota) is used up, until midnight UTC: real
+# visitors are being turned away, perhaps by a flood from many networks. The
+# function logs one "waitlist daily limit reached" record per refusal
+# (function-contract.json, logMetrics), so the owner hears the same day and can
+# raise the limit or look at the traffic (infra/README.md, Waitlist).
+resource "aws_cloudwatch_log_metric_filter" "waitlist_daily_limit_reached" {
+  name           = local.names.waitlist_daily_limit_reached
+  log_group_name = aws_cloudwatch_log_group.lambda.name
+  pattern        = "{ $.message = \"${local.waitlist_daily_limit_reached.message}\" }"
+
+  metric_transformation {
+    name      = local.waitlist_daily_limit_reached.metricName
+    namespace = local.metrics_namespace
+    value     = "1"
+    unit      = "Count"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "waitlist_daily_limit_reached" {
+  alarm_name          = module.names.alarms.waitlist_daily_limit_reached
+  alarm_description   = "The waitlist's global daily limit is used up: every join is refused with 429 until midnight UTC, real visitors included. Check the traffic, then raise waitlist_global_daily_quota or wait for the reset."
+  namespace           = local.metrics_namespace
+  metric_name         = local.waitlist_daily_limit_reached.metricName
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  ok_actions          = [aws_sns_topic.alerts.arn]
+
+  depends_on = [aws_cloudwatch_log_metric_filter.waitlist_daily_limit_reached]
+}
+
 # A scheduled run that EventBridge could not deliver to the function (for
 # example a missing permission or a throttled invocation). Errors inside the
 # function are covered by lambda_errors.
