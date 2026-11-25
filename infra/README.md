@@ -191,7 +191,7 @@ the configured model.
   including a retired or inaccessible model); a log metric filter counts them
   in the `<project>/<environment>` namespace (`function-contract.json`,
   `logMetrics`) and the alarm fires on the first one; likewise one
-  `pool items without a company` record per pool read that finds any. The
+  `pool items unverified` record per pool read that finds any. The
   topic accepts exactly its environment's six alarms, by ARN. A new alarm
   widens the apply role's alarm scope, which bootstrap grants by name, so
   bootstrap is re-applied before the change that adds one deploys.
@@ -507,7 +507,7 @@ alias entry (`docs/progression.md`, Withdrawn pool items).
 
 Backfill (free, idempotent, the same target checks, no `--confirm-cost`):
 descriptors published before they recorded their company are not served or
-replaced, the `<project>-<environment>-pool-items-without-company` alarm
+replaced, the `<project>-<environment>-pool-items-unverified` alarm
 fires, and a paid run refuses until `--backfill` has written their companies
 from the stored scenarios. On dev, seeded with 158 templates before the
 company capability model, run in this order after the deploy:

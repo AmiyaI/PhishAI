@@ -61,9 +61,11 @@ retired, made an alias or narrowed after its item was published leaves that item
 pool; item_state says which items the library no longer stands behind, and readiness, the
 bound, the filler and rounds (servable) ignore them. A template whose every item is
 withdrawn is filled again, for a company the facts admit, under the next claim generation
-(claim_generation); a retired or alias entry never is. A descriptor without its company
-(published before it was recorded) is unverified until the owner's backfill: not served,
-not replaced.
+(claim_generation); a retired or alias entry never is. Content is judged too: a descriptor
+records the content rules its stored scenario passed (phishai.domain.content_rules), and one
+judged under other rules, or never, is unverified (not served, not replaced) until the
+owner's free revalidation judges its stored scenario as a new one would be judged
+(revalidated), which withdraws it when it fails.
 
 Legitimate items carry no categories: the library says what makes a genuine message
 genuine, not which warning signs it resembles, and inventing them would make the composer's
@@ -80,11 +82,14 @@ from random import Random
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple, Self
 
+from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.errors import PhishAIError, ServiceBusyError
 from phishai.domain.generation import (
     TARGET_COUNT,
     TYPE_INDICATORS,
     GenerationPlan,
+    GenerationRejectedError,
+    check_stored_scenario,
     make_plan,
     plannable,
 )
@@ -221,21 +226,25 @@ class ItemState(StrEnum):
 
     LIVE = "live"  # served to learners who have not met it
     # Never served again to a learner who has not met it, and replaceable: its entry was
-    # retired or made an alias, no company that plays its channel fits it any more, or the
-    # entry no longer admits the item's company.
+    # retired or made an alias, no company that plays its channel fits it any more, the
+    # entry no longer admits the item's company, or its stored scenario failed the content
+    # rules when it was judged again (PoolItem.rejected).
     WITHDRAWN = "withdrawn"
-    # Published before descriptors recorded their company, and not yet backfilled
-    # (seed_practice_pool.py --backfill): not served, since its company is unknown, and
-    # not replaced, since nothing shows it is wrong (a replacement would be paid for
-    # nothing). The service logs these so the owner's alarm fires until the backfill.
+    # Not judged under the content rules in force (PoolItem.checked is not CONTENT_RULES):
+    # published under earlier rules or facts, or before descriptors recorded their company.
+    # Not served, since nothing shows its content passes today's rules, and not replaced,
+    # since nothing shows it fails them (a replacement would be paid for nothing). The
+    # service logs these so the owner's alarm fires until the revalidation
+    # (seed_practice_pool.py --backfill) judges them (revalidated).
     UNVERIFIED = "unverified"
 
 
 def item_state(item: PoolItem) -> ItemState:
-    """Whether the library stands behind this pooled item, by its template, company and
-    the current facts (template_companies). A template that names no library entry is
-    opaque here (live): only template_id makes them, so the pool never holds one. The
-    item's tier is not judged: it is the difficulty the scenario was written at, which
+    """Whether the library stands behind this pooled item: by its template, company and the
+    current facts (template_companies), and by the content rules its stored scenario was
+    judged under (PoolItem.checked, PoolItem.rejected). A template that names no library
+    entry is opaque here (live): only template_id makes them, so the pool never holds one.
+    The item's tier is not judged: it is the difficulty the scenario was written at, which
     stays true when the entry's windows later reach other tiers (cells only say where new
     fills write)."""
     if item.template_id not in _LIBRARY_TEMPLATES:
@@ -243,9 +252,49 @@ def item_state(item: PoolItem) -> ItemState:
     companies = template_companies(item.answer, item.channel).get(item.template_id)
     if companies is None:
         return ItemState.WITHDRAWN
-    if item.organization is None:
+    if item.organization is not None and item.organization not in companies:
+        return ItemState.WITHDRAWN  # whatever its content: the entry no longer admits it
+    if item.checked != CONTENT_RULES:
         return ItemState.UNVERIFIED
-    return ItemState.LIVE if item.organization in companies else ItemState.WITHDRAWN
+    if item.rejected is not None or item.organization is None:
+        return ItemState.WITHDRAWN
+    return ItemState.LIVE
+
+
+def revalidated(item: PoolItem, scenario: Scenario | None) -> PoolItem:
+    """The descriptor once its stored scenario is judged under the content rules in force
+    (phishai.domain.generation.check_stored_scenario, for its template's entry): its
+    company from the scenario, CONTENT_RULES as the rules it was checked under, and the
+    rule it broke, if any, which withdraws it (item_state) and frees its template for a
+    replacement. A scenario that is gone, is another item's, or names no company fails
+    too, so no descriptor holds its template for good. Free: no model is called."""
+    stored = scenario.organization.id if scenario and scenario.organization else None
+    return item.model_copy(
+        update={
+            "organization": stored or item.organization,
+            "checked": CONTENT_RULES,
+            "rejected": _rejection(item, scenario),
+        }
+    )
+
+
+def _rejection(item: PoolItem, scenario: Scenario | None) -> str | None:
+    if scenario is None:
+        return "scenario_missing"
+    if scenario.id != item.id:
+        return "scenario_mismatch"
+    if item.organization is not None and (
+        scenario.organization is None or scenario.organization.id != item.organization
+    ):
+        return "organization_mismatch"
+    entry = _LIBRARY_TEMPLATES.get(item.template_id)
+    if entry is None:
+        return None  # opaque (item_state)
+    try:
+        check_stored_scenario(scenario, entry)
+    except GenerationRejectedError as error:
+        return error.code
+    return None
 
 
 def withdrawn(item: PoolItem) -> bool:
@@ -273,8 +322,9 @@ def canonical_seen(templates: Collection[str]) -> frozenset[str]:
 
 
 def pool_item(scenario: Scenario, template: str, use: ItemUse, generation: int = 0) -> PoolItem:
-    """The descriptor of a generated scenario, as rounds and forms choose by it.
-    `generation` is claim_generation of its template in the pool it was planned from."""
+    """The descriptor of a scenario just generated, which build_scenario accepted under the
+    content rules in force, as rounds and forms choose by it. `generation` is
+    claim_generation of its template in the pool it was planned from."""
     categories = (
         tuple(c for c in IndicatorCategory if c in {f.category for f in scenario.red_flags})
         if scenario.answer is Verdict.PHISHING
@@ -290,6 +340,7 @@ def pool_item(scenario: Scenario, template: str, use: ItemUse, generation: int =
         use=use,
         organization=scenario.organization.id if scenario.organization else None,
         generation=generation,
+        checked=CONTENT_RULES,  # it passed build_scenario under these rules
     )
 
 

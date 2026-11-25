@@ -116,29 +116,30 @@ resource "aws_cloudwatch_metric_alarm" "upstream_model_failures" {
   depends_on = [aws_cloudwatch_log_metric_filter.upstream_model_failures]
 }
 
-# Pool descriptors published before they recorded their company are never served
-# or replaced until the owner's free backfill (backend/scripts/seed_practice_pool.py
-# --backfill) writes it. Every pool read that finds any writes one "pool items
-# without a company" record with their count (function-contract.json, logMetrics),
-# so the alarm says the backfill is due and clears once it has run.
-resource "aws_cloudwatch_log_metric_filter" "pool_items_without_company" {
-  name           = local.names.pool_items_without_company
+# Pool items not judged under the content rules in force (published under earlier
+# rules or facts, or before descriptors recorded their company) are never served or
+# replaced until the owner's free revalidation (backend/scripts/seed_practice_pool.py
+# --backfill) judges their stored scenarios. Every pool read that finds any writes one
+# "pool items unverified" record with their count (function-contract.json,
+# logMetrics), so the alarm says the revalidation is due and clears once it has run.
+resource "aws_cloudwatch_log_metric_filter" "pool_items_unverified" {
+  name           = local.names.pool_items_unverified
   log_group_name = aws_cloudwatch_log_group.lambda.name
-  pattern        = "{ $.message = \"${local.pool_items_without_company.message}\" }"
+  pattern        = "{ $.message = \"${local.pool_items_unverified.message}\" }"
 
   metric_transformation {
-    name      = local.pool_items_without_company.metricName
+    name      = local.pool_items_unverified.metricName
     namespace = local.metrics_namespace
     value     = "1"
     unit      = "Count"
   }
 }
 
-resource "aws_cloudwatch_metric_alarm" "pool_items_without_company" {
-  alarm_name          = module.names.alarms.pool_items_without_company
-  alarm_description   = "Practice pool items have no company recorded, so they are not served. Run backend/scripts/seed_practice_pool.py --backfill (free) for this environment."
+resource "aws_cloudwatch_metric_alarm" "pool_items_unverified" {
+  alarm_name          = module.names.alarms.pool_items_unverified
+  alarm_description   = "Practice pool items are not judged under the content rules in force, so they are not served. Run backend/scripts/seed_practice_pool.py --backfill (free) for this environment."
   namespace           = local.metrics_namespace
-  metric_name         = local.pool_items_without_company.metricName
+  metric_name         = local.pool_items_unverified.metricName
   statistic           = "Sum"
   period              = 300
   evaluation_periods  = 1
@@ -148,7 +149,7 @@ resource "aws_cloudwatch_metric_alarm" "pool_items_without_company" {
   alarm_actions       = [aws_sns_topic.alerts.arn]
   ok_actions          = [aws_sns_topic.alerts.arn]
 
-  depends_on = [aws_cloudwatch_log_metric_filter.pool_items_without_company]
+  depends_on = [aws_cloudwatch_log_metric_filter.pool_items_unverified]
 }
 
 # A scheduled run that EventBridge could not deliver to the function (for

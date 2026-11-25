@@ -610,7 +610,7 @@ def _withdrawn_pool() -> list[PoolItem]:
         item("retired", answer=LEGITIMATE, channel=_VOICE, template=_RETIRED, organization="uber"),
         item("youtube", answer=LEGITIMATE, tier=2, template=_SIGNIN, organization="youtube"),
         item("unknown", answer=LEGITIMATE, template=_UNVERIFIED).model_copy(
-            update={"organization": None}
+            update={"organization": None, "checked": None}
         ),
     ]
 
@@ -834,5 +834,7 @@ def test_a_dev_shaped_pool_leaves_new_entries_and_replacements_to_fill() -> None
     assert left == (catalog - set(stored)) | replaced
     assert len(catalog - set(stored)) == 89
     assert all(claim_generation(pool, t) == 1 for t in replaced)
-    unknown = pool[stored.index(sorted(replaced)[0])].model_copy(update={"organization": None})
+    unknown = pool[stored.index(sorted(replaced)[0])].model_copy(
+        update={"organization": None, "checked": None}
+    )
     assert unknown.template_id in unavailable_templates([unknown], [])

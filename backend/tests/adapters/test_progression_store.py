@@ -16,7 +16,7 @@ from phishai.adapters.dynamodb import (
     SERVED_PAGE,
     TTL_ATTRIBUTE,
     DynamoRepository,
-    OrganizationBackfill,
+    PoolRevalidation,
     _key,
     pool_item_sort_key,
     pool_page_sort_key,
@@ -24,12 +24,19 @@ from phishai.adapters.dynamodb import (
     pool_template_sort_key,
     round_sort_key,
 )
+from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import IndicatorCategory, Scenario, ScenarioType, Verdict
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
-from phishai.domain.progression.pool import Reservation, pool_item
+from phishai.domain.progression.pool import (
+    ItemState,
+    Reservation,
+    item_state,
+    pool_item,
+    unavailable_templates,
+)
 from phishai.ports import (
     LearnerWrite,
     PoolAddOutcome,
@@ -39,6 +46,7 @@ from phishai.ports import (
 )
 from tests.adapters.test_dynamodb import _canceled
 from tests.conftest import TABLE
+from tests.unit.test_stored_content import YOUTUBE_CODE, stored
 
 USER = "8d1f6a2e-0000-4000-8000-000000000001"
 OTHER = "8d1f6a2e-0000-4000-8000-000000000002"
@@ -250,11 +258,16 @@ def test_the_pool_starts_empty_and_keeps_items_in_order(repo: DynamoRepository) 
     assert repo.get_pool_entry(ItemUse.ASSESSMENT, SCENARIOS[0].id) is None
 
 
+_LEGACY_ABSENT = frozenset({"organization", "generation", "checked", "rejected"})
+
+
 def _legacy(scenario: Scenario, template: str) -> tuple[PoolItem, str]:
-    """A descriptor as published before descriptors recorded their company or generation:
-    the fields are absent, not null (the text a parked one is listed under)."""
-    item = pool_item(scenario, template, PRACTICE).model_copy(update={"organization": None})
-    listed = item.model_dump_json(exclude={"organization", "generation"})
+    """A descriptor as published before descriptors recorded their company, generation or
+    judgement: the fields are absent, not null (the text a parked one is listed under)."""
+    item = pool_item(scenario, template, PRACTICE).model_copy(
+        update={"organization": None, "checked": None}
+    )
+    listed = item.model_dump_json(exclude=set(_LEGACY_ABSENT))
     return item, listed
 
 
@@ -270,7 +283,7 @@ def _store_legacy_page(dynamodb: DynamoDBClient, items: list[PoolItem]) -> None:
                         "M": {
                             k: _attr(v)
                             for k, v in i.model_dump(mode="json").items()
-                            if k not in {"organization", "generation"}
+                            if k not in _LEGACY_ABSENT
                         }
                     }
                     for i in items
@@ -280,14 +293,14 @@ def _store_legacy_page(dynamodb: DynamoDBClient, items: list[PoolItem]) -> None:
     )
 
 
-def test_the_backfill_writes_each_old_descriptors_company_once_and_reads_nothing_lazily(
+def test_the_revalidation_judges_each_old_descriptor_once_and_reads_nothing_lazily(
     repo: DynamoRepository, dynamodb: DynamoDBClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Descriptors published before PoolItem.organization (the dev pool) read back without
-    a company; the pool read never fetches scenarios for them. The owner's backfill writes
-    the company from each stored scenario onto its index page entry and its record, adopts
-    a parked one (removing it by the exact text it is listed under), and a rerun writes
-    nothing."""
+    a company or a judgement; the pool read never fetches scenarios for them. The owner's
+    revalidation judges each stored scenario and writes its company and the rules onto its
+    index page entry and its record, adopts a parked one (removing it by the exact text it
+    is listed under), and a rerun writes nothing."""
     indexed = [_legacy(s, f"tpl-{s.id}")[0] for s in SCENARIOS[:2]]
     for scenario in SCENARIOS[:2]:
         assert (
@@ -301,11 +314,13 @@ def test_the_backfill_writes_each_old_descriptors_company_once_and_reads_nothing
         dynamodb.update_item(
             TableName=TABLE,
             Key=_key(pool_pk(PRACTICE), pool_item_sort_key(item.id)),
-            UpdateExpression="REMOVE #item.#org, #item.#gen",
+            UpdateExpression="REMOVE #item.#org, #item.#gen, #item.#checked, #item.#rejected",
             ExpressionAttributeNames={
                 "#item": "item",
                 "#org": "organization",
                 "#gen": "generation",
+                "#checked": "checked",
+                "#rejected": "rejected",
             },
         )
     parked_scenario = SCENARIOS[2]
@@ -326,8 +341,8 @@ def test_the_backfill_writes_each_old_descriptors_company_once_and_reads_nothing
     assert all(i.organization is None for i in repo.get_pool(PRACTICE).items)
     assert len(reads) == 3  # the index, one page, the parked list: no scenario read
 
-    done = repo.backfill_organizations(PRACTICE)
-    assert done == OrganizationBackfill(written=2, adopted=1, without_company=0, still_parked=0)
+    done = repo.revalidate_pool(PRACTICE)
+    assert done == PoolRevalidation(checked=3, rejected={}, adopted=1, still_parked=0)
     pool = repo.get_pool(PRACTICE)
     expected = {s.id: s.organization.id for s in SCENARIOS[:3] if s.organization}
     assert {i.id: i.organization for i in pool.items} == expected
@@ -337,9 +352,65 @@ def test_the_backfill_writes_each_old_descriptors_company_once_and_reads_nothing
         entry = repo.get_pool_entry(PRACTICE, scenario.id)
         assert entry is not None
         assert entry.item.organization == expected[scenario.id]
-    assert repo.backfill_organizations(PRACTICE) == OrganizationBackfill(
-        written=0, adopted=0, without_company=0, still_parked=0
+        assert entry.item.checked == CONTENT_RULES
+    assert all(i.checked == CONTENT_RULES for i in pool.items)
+    assert repo.revalidate_pool(PRACTICE) == PoolRevalidation(
+        checked=0, rejected={}, adopted=0, still_parked=0
     )
+
+
+def test_the_revalidation_withdraws_stored_content_todays_rules_refuse(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """Codex's blocker through the store: an old YouTube code page on youtube.com and the
+    same story on accounts.google.com, both without a company or judgement. The
+    revalidation withdraws the first (its template free for a replacement) and serves the
+    second; a judgement recorded under earlier rules is replaced, a stale rejection
+    removed."""
+    entry = "web-authenticator-code-prompt"
+    good = stored(entry, "youtube", YOUTUBE_CODE, scenario_id="dev-good")
+    old_content = {**YOUTUBE_CODE, "url": "https://www.youtube.com/signin", "brandName": "YouTube"}
+    old = stored(entry, "youtube", old_content, scenario_id="dev-old")
+    template = f"tpl-{entry}"
+    legacy = [
+        _legacy(good, template)[0],
+        _legacy(old, template)[0].model_copy(update={"generation": 1}),
+    ]
+    for scenario, item in zip((good, old), legacy, strict=True):
+        assert repo.add_pool_item(PRACTICE, scenario, item) is PoolAddOutcome.ADDED
+    _store_legacy_page(dynamodb, legacy)
+    stale = legacy[0].model_copy(update={"checked": "0000000000000000", "rejected": "x"})
+    dynamodb.update_item(  # the first was judged, and refused, under earlier rules
+        TableName=TABLE,
+        Key=_key(pool_pk(PRACTICE), pool_page_sort_key(0)),
+        UpdateExpression="SET #items[0].#checked = :c, #items[0].#rejected = :r",
+        ExpressionAttributeNames={
+            "#items": "items",
+            "#checked": "checked",
+            "#rejected": "rejected",
+        },
+        ExpressionAttributeValues={":c": {"S": stale.checked}, ":r": {"S": "x"}},
+    )
+    before = repo.get_pool(PRACTICE).items
+    assert [item_state(i) for i in before] == [ItemState.UNVERIFIED, ItemState.UNVERIFIED]
+    assert template in unavailable_templates(before, [])
+
+    done = repo.revalidate_pool(PRACTICE)
+    assert done == PoolRevalidation(
+        checked=2, rejected={"service_host": 1}, adopted=0, still_parked=0
+    )
+    assert done.withdrawn == 1
+    after = {i.id: i for i in repo.get_pool(PRACTICE).items}
+    assert item_state(after["dev-good"]) is ItemState.LIVE
+    assert after["dev-good"].rejected is None
+    assert after["dev-good"].organization == "youtube"
+    assert after["dev-old"].rejected == "service_host"
+    assert item_state(after["dev-old"]) is ItemState.WITHDRAWN
+    record = repo.get_pool_entry(PRACTICE, "dev-old")
+    assert record is not None
+    assert record.item.rejected == "service_host"
+    assert record.item.checked == CONTENT_RULES
+    assert repo.revalidate_pool(PRACTICE).checked == 0
 
 
 def test_a_replacement_claims_its_own_generation_exactly_once(

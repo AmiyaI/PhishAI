@@ -751,7 +751,7 @@ item.
   (`PoolItem.organization`). Those published before it was recorded are
   unverified: not served (the company is unknown) and not replaced (nothing
   shows they are wrong, so a replacement would be paid for nothing), and
-  every pool read that finds any logs `pool items without a company` with
+  every pool read that finds any logs `pool items unverified` with
   their count, which the stack's alarm counts. The owner's free, idempotent
   backfill (`seed_practice_pool.py --backfill`) writes each one's company
   from its stored scenario; a paid seed run refuses until it has. The

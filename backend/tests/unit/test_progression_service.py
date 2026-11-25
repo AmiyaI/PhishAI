@@ -4,6 +4,7 @@ completed twice, writes that keep conflicting."""
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from random import Random
 
 import pytest
@@ -21,6 +22,7 @@ from phishai.domain.errors import (
 from phishai.domain.generation import GenerationPlan
 from phishai.domain.models import Scenario, ScenarioOrganization, ScenarioType, Verdict
 from phishai.domain.organizations import ORGANIZATIONS_BY_ID
+from phishai.domain.pretexts import PRETEXTS
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.levels import level_start
 from phishai.domain.progression.pool import (
@@ -33,6 +35,7 @@ from phishai.domain.progression.pool import (
     template_companies,
     withdrawn,
 )
+from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES
 from phishai.domain.progression.skill import preferred_tiers
 from phishai.domain.progression.views import PracticeStatus, RoundState
 from phishai.domain.quota import QuotaKind, QuotaScope
@@ -41,7 +44,7 @@ from phishai.progression_service import (
     MAX_RESERVE_RETRIES,
     MAX_WRITE_RETRIES,
     POOL_FILLER,
-    POOL_ITEMS_WITHOUT_COMPANY,
+    POOL_ITEMS_UNVERIFIED,
     PoolItemMissingError,
     ProgressionService,
     StockOutcome,
@@ -892,25 +895,122 @@ def test_a_learner_who_met_a_withdrawn_item_is_never_served_its_replacement(
     assert replacement.id not in served
 
 
-def test_a_pool_read_with_descriptors_lacking_their_company_is_logged_for_the_alarm(
+def test_a_pool_read_with_unverified_items_is_logged_for_the_alarm(
     store: FakeProgressionStore, clock: Clock, log_records: list[str]
 ) -> None:
-    """Descriptors published before they recorded their company are never served, and
-    every pool read that finds any logs the one record the stack's alarm counts, with the
-    count only, until the backfill writes them; no stored scenario is read for them."""
+    """Items not judged under the content rules in force (here one published before
+    descriptors recorded their company or judgement) are never served, and every pool read
+    that finds any logs the one record the stack's alarm counts, with the count only, until
+    the revalidation judges them; no stored scenario is read for them."""
     voice = next(
         s
         for s in SCENARIOS.values()
         if s.type is ScenarioType.VOICE and s.answer is Verdict.LEGITIMATE
     )
     old = pool_item(voice, "tpl-voice-support-case-callback", ItemUse.PRACTICE)
-    store.add(ItemUse.PRACTICE, voice, old.model_copy(update={"organization": None}))
+    store.add(
+        ItemUse.PRACTICE, voice, old.model_copy(update={"organization": None, "checked": None})
+    )
     service = _service(store, clock)
     service.practice(USER)
-    [record] = [r for r in log_records if r.startswith(f"{POOL_ITEMS_WITHOUT_COMPANY} ")]
+    [record] = [r for r in log_records if r.startswith(f"{POOL_ITEMS_UNVERIFIED} ")]
     assert "'pool_items': 1" in record
     assert voice.id not in record
-    store.backfill_organizations(ItemUse.PRACTICE)
+    store.revalidate_pool(ItemUse.PRACTICE)
     log_records.clear()
     service.practice(USER)
-    assert not [r for r in log_records if r.startswith(POOL_ITEMS_WITHOUT_COMPANY)]
+    assert not [r for r in log_records if r.startswith(POOL_ITEMS_UNVERIFIED)]
+
+
+_DEV_TEMPLATES = [
+    line
+    for line in (Path(__file__).parent / "progression" / "stored_templates.txt").read_text().split()
+    if line.startswith("tpl-")
+]
+
+
+def _dev_pool_not_servable(store: FakeProgressionStore, audio: FakeAudio) -> set[str]:
+    """Dev's 158 stored templates, each with an item a new learner may not be served:
+    every other one unverified (published before descriptors recorded their company or
+    judgement), the rest withdrawn (refused when judged again, or about a company its entry
+    no longer admits, or of a retired or alias entry). Voice items are half voiced, as on
+    dev. Returns their ids."""
+    by_template = {f"tpl-{p.id}": p for p in PRETEXTS}
+    ids = set()
+    for n, template in enumerate(_DEV_TEMPLATES):
+        entry = by_template[template]
+        assert entry.scenario_type is not None
+        base = next(
+            s
+            for s in SCENARIOS.values()
+            if s.type is entry.scenario_type and s.answer is entry.verdict
+        )
+        admitted = template_companies(entry.verdict, entry.scenario_type).get(template)
+        company = min(admitted) if admitted else "microsoft"
+        scenario = base.model_copy(
+            update={
+                "id": f"dev-{n:03d}",
+                "organization": ScenarioOrganization.of(ORGANIZATIONS_BY_ID[company]),
+            }
+        )
+        item = pool_item(scenario, template, ItemUse.PRACTICE)
+        if n % 2:
+            item = item.model_copy(update={"organization": None, "checked": None})
+        elif admitted:
+            item = item.model_copy(update={"rejected": "service_host"})
+        assert withdrawn(item)
+        store.add(ItemUse.PRACTICE, scenario, item)
+        if entry.scenario_type is ScenarioType.VOICE and n % 4 == 0:
+            audio.synthesize(pool_audio_owner(ItemUse.PRACTICE), scenario.id, "clip")
+        ids.add(scenario.id)
+    return ids
+
+
+def test_on_a_dev_shaped_pool_no_unservable_item_reaches_a_learner_who_has_not_met_it(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """The pool is mostly items the library does not stand behind (dev before its
+    revalidation, or after it withdrew some), with just enough live ones for rounds. A
+    learner who has not met them is never served one (the service composes from servable
+    only), the practice counts are those of the live items alone, the filler pays for none
+    of their clips, and only a learner who was served one can open it."""
+    audio = FakeAudio()
+    blocked = _dev_pool_not_servable(store, audio)
+    alone = FakeProgressionStore()
+    _big_pool(alone, 2)
+    _big_pool(store, 2)
+    live = {e.item.id for e in alone.pool[ItemUse.PRACTICE]}
+    service = _filling(store, clock, Quota(), Generator(), audio)
+    reference = _filling(alone, clock, Quota(), Generator(), FakeAudio())
+    counts = service.practice(USER)
+    assert counts.status is PracticeStatus.READY
+    assert counts.items_needed == reference.practice(USER).items_needed == 0
+    # The bound counts the live items, and the catalog templates no unverified item holds
+    # as practice still to come; an unservable item itself counts nowhere.
+    held = {
+        e.item.template_id
+        for e in store.pool[ItemUse.PRACTICE]
+        if e.item.id in blocked and e.item.checked is None
+    }
+    per_class = {
+        v: sum(e.scenario.answer is v for e in alone.pool[ItemUse.PRACTICE])
+        + sum(len(set(template_catalog(v, c)) - held) for c in ScenarioType)
+        for v in Verdict
+    }
+    rules = DEFAULT_ROUND_RULES
+    assert counts.fresh_rounds_left == min(
+        *(n // rules.min_per_class for n in per_class.values()),
+        sum(per_class.values()) // rules.size,
+    )
+    assert not {i.id for i in service.unvoiced_items()} & blocked
+    for n in range(3):
+        round_id = f"round-{n:04d}"
+        service.start_round(USER, round_id, "UTC")
+        served = set(_ids(service))
+        assert served <= live, served & blocked
+        _finish(service, store, clock, round_id)
+    met = sorted(blocked)[0]
+    store.served["met-before"] = ({met}, set())
+    assert service.served_pool_scenario("met-before", met).id == met
+    with pytest.raises(ScenarioNotFoundError):
+        service.served_pool_scenario(USER, met)

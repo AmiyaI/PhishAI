@@ -1,14 +1,16 @@
 """An in-memory ProgressionStore with the adapter's semantics, for service tests."""
 
+from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
 
-from phishai.adapters.dynamodb import OrganizationBackfill
+from phishai.adapters.dynamodb import PoolRevalidation
+from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import Scenario
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
-from phishai.domain.progression.pool import Reservation, live_reservations
+from phishai.domain.progression.pool import Reservation, live_reservations, revalidated
 from phishai.ports import (
     LearnerWrite,
     PoolAddOutcome,
@@ -152,20 +154,23 @@ class FakeProgressionStore:
         if held is not None and held[0] == token:
             del self.audio_claims[(use, item_id)]
 
-    def backfill_organizations(self, use: ItemUse) -> OrganizationBackfill:
-        """As DynamoRepository: each descriptor without a company takes its scenario's."""
-        written = missing = 0
-        for n, entry in enumerate(self.pool[use]):
-            if entry.item.organization is not None:
-                continue
-            if entry.scenario.organization is None:
-                missing += 1
-                continue
-            item = entry.item.model_copy(update={"organization": entry.scenario.organization.id})
-            self.pool[use][n] = PoolEntry(scenario=entry.scenario, item=item)
-            written += 1
-        return OrganizationBackfill(
-            written=written, adopted=0, without_company=missing, still_parked=0
+    def revalidate_pool(self, use: ItemUse) -> PoolRevalidation:
+        """As DynamoRepository: each descriptor not judged under the content rules in force
+        is judged again from its stored scenario; parked ones are then adopted."""
+        reasons: Counter[str] = Counter()
+        checked = 0
+        for entries in (self.pool[use], self.parked[use]):
+            for n, entry in enumerate(entries):
+                if entry.item.checked == CONTENT_RULES:
+                    continue
+                item = revalidated(entry.item, entry.scenario)
+                entries[n] = PoolEntry(scenario=entry.scenario, item=item)
+                checked += 1
+                if item.rejected is not None:
+                    reasons[item.rejected] += 1
+        adopted = self.adopt_parked(use)
+        return PoolRevalidation(
+            checked=checked, rejected=dict(reasons), adopted=adopted, still_parked=0
         )
 
     def add(self, use: ItemUse, scenario: Scenario, item: PoolItem) -> None:

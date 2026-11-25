@@ -31,11 +31,16 @@ alias entries are never published again. --dry-run prints what is left, the esti
 the hard ceiling, for free. Run it again after library entries are added (dev keeps the
 scheduled filler off).
 
---backfill (free, idempotent, no paid call; the same target checks) writes the company of
-every pool descriptor published before descriptors recorded it, from its stored scenario.
-Until it has run, such items are not served or replaced, the function logs "pool items
-without a company" (the stack's alarm counts it), and a paid run refuses, since what is
-left is not known.
+--backfill (free, idempotent, no paid call; the same target checks) judges again every
+pool descriptor not judged under the content rules in force
+(phishai.domain.content_rules.CONTENT_RULES): its stored scenario goes through the checks a
+newly generated one of its entry and company passes (planned and service hosts, link and
+sign-in rules, the planned ask, the teaching point, no calendar dates), its company is
+written from the scenario, and one that fails is withdrawn, its template free for a
+replacement (the next paid run). It prints how many failed, by rule. Until it has run after
+a deploy that changes the rules, such items are not served or replaced, the function logs
+them as "pool items unverified" (the stack's alarm counts it), and a paid run refuses, since
+what is left is not known.
 
 Logs and output carry counts only, never scenario text.
 
@@ -251,7 +256,7 @@ class Left:
     fills: int  # catalog templates a fill may write: new ones and replacements
     clips: int  # voice clips still to render: unvoiced pooled items and voice fills left
     replacements: int = 0  # of the fills, templates whose every pooled item is withdrawn
-    unverified: int = 0  # descriptors without their company: --backfill first
+    unverified: int = 0  # descriptors not judged under the rules in force: --backfill first
 
 
 def work_left(service: ProgressionService, repository: PoolReader) -> Left:
@@ -396,8 +401,8 @@ def paid_run_refusal(args: argparse.Namespace, left: Left) -> str | None:
         return "pass --max-calls, the most paid calls to make."
     if left.unverified:
         return (
-            "some pool descriptors have no company, so what is left is not known yet."
-            " Run --backfill first (free)."
+            "some pool descriptors were not judged under the content rules in force, so"
+            " what is left is not known yet. Run --backfill first (free)."
         )
     return None
 
@@ -421,7 +426,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--backfill",
         action="store_true",
-        help="write each old pool descriptor's company from its stored scenario (free, idempotent)",
+        help="judge every pool item not checked under the rules in force again, from its stored"
+        " scenario, withdrawing those that fail (free, idempotent)",
     )
     args = parser.parse_args(argv)
     try:
@@ -434,10 +440,11 @@ def main(argv: list[str]) -> int:
     )
     service, repository = build_service(target)
     if args.backfill:
-        done = repository.backfill_organizations(ItemUse.PRACTICE)
+        done = repository.revalidate_pool(ItemUse.PRACTICE)
+        failed = ", ".join(f"{rule} {n}" for rule, n in done.rejected.items()) or "none"
         sys.stdout.write(
-            f"Backfill: {done.written} descriptors given their company, {done.adopted} parked"
-            f" adopted, {done.without_company} whose scenario names none,"
+            f"Revalidation: {done.checked} pool items judged under the content rules in force,"
+            f" {done.withdrawn} withdrawn (by rule: {failed}), {done.adopted} parked adopted,"
             f" {done.still_parked} still parked (rerun to finish).\n"
         )
     clip_usd = usd_per_clip(target.engine)
@@ -448,8 +455,9 @@ def main(argv: list[str]) -> int:
     )
     if left.unverified:
         sys.stdout.write(
-            f"{left.unverified} pool descriptors have no company yet: they are not served or"
-            " replaced, so the figures above leave them out. Run --backfill first.\n"
+            f"{left.unverified} pool items are not judged under the content rules in force: they"
+            " are not served or replaced, so the figures above leave them out. Run --backfill"
+            " first.\n"
         )
     if args.backfill:
         return 0

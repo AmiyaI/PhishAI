@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
+from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.progression.days import utc
 from phishai.domain.progression.items import AnsweredItem, ItemUse, PoolItem
@@ -31,8 +32,9 @@ def item(
     use: ItemUse = ItemUse.PRACTICE,
     organization: str | None = None,
 ) -> PoolItem:
-    """A descriptor; for a library template with no company given, about the first company
-    its entry admits, as a fill would write it (pool.withdrawn)."""
+    """A descriptor as a fill writes it: judged under the content rules in force, and for a
+    library template with no company given, about the first company its entry admits
+    (pool.item_state)."""
     template_id = template or f"t-{item_id}"
     if organization is None:
         admitted = template_companies(answer, channel).get(template_id)
@@ -46,6 +48,7 @@ def item(
         categories=categories,
         use=use,
         organization=organization,
+        checked=CONTENT_RULES,
     )
 
 

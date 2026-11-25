@@ -38,7 +38,9 @@ from phishai.domain.lookalikes import (
     CHANNEL_TECHNIQUES,
     Lookalike,
     Technique,
+    check_attacker_host,
     draw_lookalike,
+    drawable_registrables,
     imitation,
     organization_of,
 )
@@ -62,7 +64,12 @@ from phishai.domain.models import (
     WebContent,
     evidence_in_content,
 )
-from phishai.domain.organizations import ORGANIZATIONS, Organization, ServiceHost
+from phishai.domain.organizations import (
+    ORGANIZATIONS,
+    ORGANIZATIONS_BY_ID,
+    Organization,
+    ServiceHost,
+)
 from phishai.domain.output_schema import text
 from phishai.domain.pretext_model import ASK_CATEGORY, ASK_TEXT, Ask
 from phishai.domain.pretexts import (
@@ -1594,6 +1601,94 @@ def build_scenario(
     except ValidationError as error:
         problems = "; ".join(e["msg"].removeprefix("Value error, ") for e in error.errors())
         raise GenerationRejectedError("scenario_invalid", problems) from None
+
+
+# Stored scenarios, judged again (a pool item is served for months, and the rules and facts
+# it was generated under change: phishai.domain.content_rules)
+
+# The attacker hosts of a stored phishing scenario that names no host at all: nothing of it
+# is judged as a host, so any valid planned host stands in.
+_NO_HOST = "192.0.2.1"
+
+
+def check_stored_scenario(scenario: Scenario, pretext: Pretext) -> None:
+    """Hold a stored pool scenario of this entry to the rules a new one passes today.
+
+    The plan it was generated from is rebuilt from what validation reads of it: the entry,
+    the company the scenario names, its channel, answer and difficulty, no calendar date (a
+    pool item names none), today's teaching point for the company and entry, and for
+    phishing the attacker hosts and mailbox it names, which must be ones draw_lookalike can
+    give that company and that the registered-domain check still allows. Then the scenario
+    goes through build_scenario as model output would, so planned and service hosts, the
+    link rules, the planned ask, the teaching point, sign-in rules and dates all apply.
+    Raises GenerationRejectedError (its code says which rule) when it fails."""
+    reference = scenario.organization
+    organization = ORGANIZATIONS_BY_ID.get(reference.id) if reference is not None else None
+    if organization is None:
+        raise GenerationRejectedError(
+            "organization_missing", "the stored scenario names no company of organizations.py"
+        )
+    if pretext.scenario_type is not scenario.type or pretext.verdict is not scenario.answer:
+        raise GenerationRejectedError(
+            "template_mismatch", f"the stored scenario is not a {pretext.id} scenario"
+        )
+    content = scenario.content
+    if isinstance(content, VoiceContent):
+        content = content.model_copy(update={"audio_url": None})  # its recording, made later
+    local = ""
+    if isinstance(content, EmailContent):
+        local = content.from_address.strip().rpartition("@")[0].casefold()
+    phishing = scenario.answer is Verdict.PHISHING
+    plan = GenerationPlan(
+        scenario_type=scenario.type,
+        difficulty=scenario.difficulty,
+        verdict=scenario.answer,
+        targets=(),
+        organization=organization,
+        pretext=pretext,
+        identities=Identities(
+            learner_name="", agent_name="", sender_local_part=local, caller_id=""
+        ),
+        lookalike=_stored_attacker(content, organization) if phishing else None,
+        today=None,
+        teaching_point=_teaching_point(organization, pretext, scenario.answer),
+    )
+    generated = GeneratedScenario(
+        content=content, red_flags=scenario.red_flags, explanation=scenario.explanation
+    )
+    build_scenario(generated, plan, scenario.id)
+
+
+def _stored_attacker(content: Content, organization: Organization) -> Lookalike:
+    """The attacker hosts a stored phishing scenario names, as the plan that wrote it had
+    them: the sender's domain and the host of its links or page. Each must be one
+    draw_lookalike can give this company (a host that is not is refused here, since no plan
+    could have named it), and build_scenario then refuses any further host."""
+    hosts = check_safe_content(content)
+    links = [h for h in hosts if not h.in_address]
+    match content:
+        case EmailContent():
+            sender = parse_url(_fold(content.from_address.rpartition("@")[2])).host or _NO_HOST
+            link = links[0].name if links else sender
+        case _:
+            link = links[0].name if links else _NO_HOST
+            sender = link
+    drawable = drawable_registrables(organization)
+    for name in {sender, link} - {_NO_HOST}:
+        registrable = registrable_domain(name)
+        try:
+            check_attacker_host(organization, name)
+        except ValueError:
+            raise GenerationRejectedError(
+                "phishing_unplanned_host", f"{name} is not a host an attacker plan may use"
+            ) from None
+        if registrable is not None and registrable not in drawable:
+            raise GenerationRejectedError(
+                "phishing_unplanned_host",
+                f"{name} is not a host draw_lookalike gives an attacker of {organization.name}",
+            )
+    technique = Technique.HOMOGLYPH if any(h.idn for h in hosts) else Technique.GENERIC
+    return Lookalike(technique, sender, link, "the attacker hosts the stored scenario names")
 
 
 def scenario_expiry(created_at: datetime) -> datetime:

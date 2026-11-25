@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.errors import UpstreamUnavailableError
 from phishai.domain.generation import (
     GENERATION_MAX_TOKENS,
@@ -144,7 +145,7 @@ def _dev_shaped(store: FakeProgressionStore, *, legacy: bool) -> tuple[set[str],
         )
         item = pool_item(scenario, template, ItemUse.PRACTICE)
         if legacy:
-            item = item.model_copy(update={"organization": None})
+            item = item.model_copy(update={"organization": None, "checked": None})
         store.add(ItemUse.PRACTICE, scenario, item)
     return withdrawn_for_company, gone
 
@@ -188,12 +189,15 @@ def test_a_top_up_of_a_dev_shaped_pool_publishes_new_entries_and_replacements_on
     assert script.work_left(service, store) == script.Left(fills=0, clips=0)
 
 
-def test_old_descriptors_are_backfilled_for_free_before_a_paid_run(
+def test_old_descriptors_are_judged_again_for_free_before_a_paid_run(
     script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Before the backfill the dev pool's descriptors have no company: nothing of theirs
-    is served or replaced, and a paid run refuses. --backfill (free, the same target
-    checks) writes them, and a rerun writes nothing."""
+    """Before the revalidation the dev pool's descriptors have no company and no judgement:
+    nothing of theirs is served or replaced, and a paid run refuses. --backfill (free, the
+    same target checks) judges every stored scenario under today's rules; one that fails
+    (these stand-in scenarios mostly name another company than the entry's text expects)
+    is withdrawn and its template, if still in the catalog, counted as a replacement. A
+    rerun judges nothing."""
     store, generator = FakeProgressionStore(), Generator()
     service = _service(store, generator, FakeAudio())
     replaced, _ = _dev_shaped(store, legacy=True)
@@ -207,11 +211,19 @@ def test_old_descriptors_are_backfilled_for_free_before_a_paid_run(
     assert generator.calls == 0
     assert script.main([*base, "--backfill"]) == 0
     out = capsys.readouterr().out
-    assert f"Backfill: {len(STORED)} descriptors given their company" in out
-    assert f"({len(replaced)} of them replacements of withdrawn items)" in out
+    assert f"Revalidation: {len(STORED)} pool items judged" in out
+    items = [e.item for e in store.pool[ItemUse.PRACTICE]]
+    assert all(i.checked == CONTENT_RULES for i in items)
+    failed = sum(i.rejected is not None for i in items)
+    assert f"{failed} withdrawn (by rule: " in out
+    catalog = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
+    freed = {i.template_id for i in items if withdrawn(i)} & catalog
+    assert replaced <= freed
+    assert f"({len(freed)} of them replacements of withdrawn items)" in out
+    assert script.work_left(service, store).unverified == 0
     assert generator.calls == 0
     assert script.main([*base, "--backfill"]) == 0
-    assert "Backfill: 0 descriptors given their company" in capsys.readouterr().out
+    assert "Revalidation: 0 pool items judged" in capsys.readouterr().out
 
 
 def test_the_estimate_counts_fills_and_clips(script: Any) -> None:

@@ -785,7 +785,7 @@ run "alerts_reach_the_owner" {
         aws_cloudwatch_metric_alarm.api_5xx,
         aws_cloudwatch_metric_alarm.upstream_model_failures,
         aws_cloudwatch_metric_alarm.pool_filler_failures,
-        aws_cloudwatch_metric_alarm.pool_items_without_company,
+        aws_cloudwatch_metric_alarm.pool_items_unverified,
       ] : alarm.alarm_actions == toset([aws_sns_topic.alerts.arn]) && startswith(alarm.alarm_name, "phishai-prod-")
     ])
     error_message = "Every alarm must notify the alerts topic and carry the environment's name."
@@ -800,7 +800,7 @@ run "alerts_reach_the_owner" {
         aws_cloudwatch_metric_alarm.api_5xx,
         aws_cloudwatch_metric_alarm.upstream_model_failures,
         aws_cloudwatch_metric_alarm.pool_filler_failures,
-        aws_cloudwatch_metric_alarm.pool_items_without_company,
+        aws_cloudwatch_metric_alarm.pool_items_unverified,
       ] : "arn:aws:cloudwatch:us-east-1:111122223333:alarm:${alarm.alarm_name}"
     ])
     error_message = "The alerts topic must admit exactly this environment's alarms."
@@ -847,35 +847,35 @@ run "failed_model_calls_raise_an_alarm" {
   }
 }
 
-# Pool descriptors without their company (published before descriptors recorded it)
-# are never served until the owner's backfill; the backend writes one "pool items
-# without a company" record per pool read that finds any (function-contract.json,
-# logMetrics), and the alarm says the backfill is due.
-run "pool_items_without_a_company_raise_an_alarm" {
+# Pool items not judged under the content rules in force are never served until the
+# owner's revalidation (--backfill); the backend writes one "pool items unverified"
+# record per pool read that finds any (function-contract.json, logMetrics), and the
+# alarm says the revalidation is due.
+run "unverified_pool_items_raise_an_alarm" {
   command = apply
 
   assert {
     condition = alltrue([
-      aws_cloudwatch_log_metric_filter.pool_items_without_company.log_group_name == aws_cloudwatch_log_group.lambda.name,
-      aws_cloudwatch_log_metric_filter.pool_items_without_company.pattern == "{ $.message = \"${jsondecode(file("function-contract.json")).logMetrics.poolItemsWithoutCompany.message}\" }",
-      one(aws_cloudwatch_log_metric_filter.pool_items_without_company.metric_transformation).name == jsondecode(file("function-contract.json")).logMetrics.poolItemsWithoutCompany.metricName,
-      one(aws_cloudwatch_log_metric_filter.pool_items_without_company.metric_transformation).namespace == "phishai/prod",
-      one(aws_cloudwatch_log_metric_filter.pool_items_without_company.metric_transformation).value == "1",
+      aws_cloudwatch_log_metric_filter.pool_items_unverified.log_group_name == aws_cloudwatch_log_group.lambda.name,
+      aws_cloudwatch_log_metric_filter.pool_items_unverified.pattern == "{ $.message = \"${jsondecode(file("function-contract.json")).logMetrics.poolItemsUnverified.message}\" }",
+      one(aws_cloudwatch_log_metric_filter.pool_items_unverified.metric_transformation).name == jsondecode(file("function-contract.json")).logMetrics.poolItemsUnverified.metricName,
+      one(aws_cloudwatch_log_metric_filter.pool_items_unverified.metric_transformation).namespace == "phishai/prod",
+      one(aws_cloudwatch_log_metric_filter.pool_items_unverified.metric_transformation).value == "1",
     ])
-    error_message = "The filter must count the backend's pool items without a company record exactly (infra/function-contract.json)."
+    error_message = "The filter must count the backend's pool items unverified record exactly (infra/function-contract.json)."
   }
 
   assert {
     condition = alltrue([
-      aws_cloudwatch_metric_alarm.pool_items_without_company.alarm_name == "phishai-prod-pool-items-without-company",
-      aws_cloudwatch_metric_alarm.pool_items_without_company.namespace == one(aws_cloudwatch_log_metric_filter.pool_items_without_company.metric_transformation).namespace,
-      aws_cloudwatch_metric_alarm.pool_items_without_company.metric_name == one(aws_cloudwatch_log_metric_filter.pool_items_without_company.metric_transformation).name,
-      aws_cloudwatch_metric_alarm.pool_items_without_company.statistic == "Sum",
-      aws_cloudwatch_metric_alarm.pool_items_without_company.threshold == 1,
-      aws_cloudwatch_metric_alarm.pool_items_without_company.comparison_operator == "GreaterThanOrEqualToThreshold",
-      aws_cloudwatch_metric_alarm.pool_items_without_company.treat_missing_data == "notBreaching",
+      aws_cloudwatch_metric_alarm.pool_items_unverified.alarm_name == "phishai-prod-pool-items-unverified",
+      aws_cloudwatch_metric_alarm.pool_items_unverified.namespace == one(aws_cloudwatch_log_metric_filter.pool_items_unverified.metric_transformation).namespace,
+      aws_cloudwatch_metric_alarm.pool_items_unverified.metric_name == one(aws_cloudwatch_log_metric_filter.pool_items_unverified.metric_transformation).name,
+      aws_cloudwatch_metric_alarm.pool_items_unverified.statistic == "Sum",
+      aws_cloudwatch_metric_alarm.pool_items_unverified.threshold == 1,
+      aws_cloudwatch_metric_alarm.pool_items_unverified.comparison_operator == "GreaterThanOrEqualToThreshold",
+      aws_cloudwatch_metric_alarm.pool_items_unverified.treat_missing_data == "notBreaching",
     ])
-    error_message = "The alarm must fire on the first pool read that finds descriptors without a company."
+    error_message = "The alarm must fire on the first pool read that finds unverified pool items."
   }
 }
 

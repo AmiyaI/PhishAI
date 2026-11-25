@@ -64,9 +64,9 @@
       "message": "upstream model failure",
       "metricName": "UpstreamModelFailures"
     },
-    "poolItemsWithoutCompany": {
-      "message": "pool items without a company",
-      "metricName": "PoolItemsWithoutCompany"
+    "poolItemsUnverified": {
+      "message": "pool items unverified",
+      "metricName": "PoolItemsUnverified"
     }
   }
 }

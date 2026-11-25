@@ -33,7 +33,7 @@ locals {
     guardrail                    = local.name
     alerts_topic                 = "${local.name}-alerts"
     upstream_model_failures      = "${local.name}-upstream-model-failures"
-    pool_items_without_company   = "${local.name}-pool-items-without-company"
+    pool_items_unverified        = "${local.name}-pool-items-unverified"
     pool_filler_rule             = "${local.name}-pool-filler"
     lambda_boundary_policy       = "${local.name}-lambda-boundary"
     plan_role                    = "github-${local.name}-plan"
@@ -43,12 +43,12 @@ locals {
   }
 
   alarms = {
-    lambda_errors              = "${local.name}-api-errors"
-    lambda_throttles           = "${local.name}-api-throttles"
-    api_5xx                    = "${local.name}-api-5xx"
-    upstream_model_failures    = "${local.name}-upstream-model-failures"
-    pool_filler_failures       = "${local.name}-pool-filler-failures"
-    pool_items_without_company = "${local.name}-pool-items-without-company"
+    lambda_errors           = "${local.name}-api-errors"
+    lambda_throttles        = "${local.name}-api-throttles"
+    api_5xx                 = "${local.name}-api-5xx"
+    upstream_model_failures = "${local.name}-upstream-model-failures"
+    pool_filler_failures    = "${local.name}-pool-filler-failures"
+    pool_items_unverified   = "${local.name}-pool-items-unverified"
   }
 
   api_domain_name = "${local.environment.apiHost}.${var.domain_name}"

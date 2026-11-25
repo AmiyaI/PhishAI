@@ -89,9 +89,10 @@ from phishai.ports import (
 )
 from phishai.quota_gate import QuotaGate
 
-# Logged (with the count only) on every pool read that finds descriptors without their
-# company; infra/function-contract.json (logMetrics) names it for the alarm.
-POOL_ITEMS_WITHOUT_COMPANY = "pool items without a company"
+# Logged (with the count only) on every pool read that finds items not judged under the
+# content rules in force (pool.ItemState.UNVERIFIED); infra/function-contract.json
+# (logMetrics) names it for the alarm.
+POOL_ITEMS_UNVERIFIED = "pool items unverified"
 MAX_WRITE_RETRIES = 4
 WRITE_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
 # A closed round is kept this long so a retried completion or answer returns what was
@@ -218,15 +219,15 @@ class ProgressionService:
         raise ServiceBusyError
 
     def _pool(self) -> PoolSnapshot:
-        """The practice pool as read. Descriptors published before they recorded their
-        company are never served or replaced (pool.ItemState.UNVERIFIED); each read that
-        finds any logs POOL_ITEMS_WITHOUT_COMPANY with their count, which the stack's alarm
-        counts (infra/function-contract.json, logMetrics), until the owner's backfill
-        (seed_practice_pool.py --backfill) writes their companies."""
+        """The practice pool as read. Items not judged under the content rules in force are
+        never served or replaced (pool.ItemState.UNVERIFIED); each read that finds any logs
+        POOL_ITEMS_UNVERIFIED with their count, which the stack's alarm counts
+        (infra/function-contract.json, logMetrics), until the owner's revalidation
+        (seed_practice_pool.py --backfill) has judged them."""
         snapshot = self._store.get_pool(PRACTICE)
         unverified = sum(item_state(i) is ItemState.UNVERIFIED for i in snapshot.items)
         if unverified:
-            logger.warning(POOL_ITEMS_WITHOUT_COMPANY, extra={"pool_items": unverified})
+            logger.warning(POOL_ITEMS_UNVERIFIED, extra={"pool_items": unverified})
         return snapshot
 
     def _seen(self, user_id: str, served_from: int) -> ServedSets:

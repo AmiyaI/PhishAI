@@ -36,7 +36,7 @@ Lambda "api" (Python, arm64, reserved concurrency)
    |-- Bedrock Converse: Claude Haiku 4.5 via global inference profile
    |     + Guardrail (Standard tier, cross-Region guardrail profile)
    |-- Polly generative voice -> S3 audio cache -> presigned URL
-   '-- CloudWatch: alarms on errors, throttles, 5xx, failed model calls, pool items without a company
+   '-- CloudWatch: alarms on errors, throttles, 5xx, failed model calls, pool items unverified
 EventBridge schedule -> the same Lambda with a fixed internal event: the
    practice pool filler (no HTTP route; disabled until the owner enables it)
 ```
@@ -906,7 +906,7 @@ CloudWatch alarms notify the owner by email (SNS) on function errors, function
 throttles, API 5xx responses, failed model calls, failed pool filler
 invocations and practice pool descriptors without a company (published
 before descriptors recorded it: not served until the owner's free backfill,
-`seed_practice_pool.py --backfill`; one `pool items without a company`
+`seed_practice_pool.py --backfill`; one `pool items unverified`
 record per pool read that finds any). The backend writes one
 structured `upstream model failure` record for every failed Converse call,
 whether it surfaced as a 502 (throttling, timeout, unusable output) or a 500

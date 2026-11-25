@@ -8,6 +8,7 @@ count, so every read is a GetItem.
 
 import secrets
 import time
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,13 +20,14 @@ from botocore.exceptions import ClientError
 from pydantic import TypeAdapter
 
 from phishai.backoff import full_jitter
+from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.learner import ClosedRecord, LearnerState
-from phishai.domain.progression.pool import Reservation, live_reservations
+from phishai.domain.progression.pool import Reservation, live_reservations, revalidated
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
 from phishai.ports import (
     AttemptAlreadyRecordedError,
@@ -163,15 +165,20 @@ def _cancellation_reasons(error: ClientError) -> list[str] | None:
 
 
 @dataclass(frozen=True, slots=True)
-class OrganizationBackfill:
-    """What backfill_organizations did. Descriptors whose stored scenario names no company
-    stay unverified (never served or replaced); parked descriptors the busy index kept
-    from being adopted are finished by a rerun."""
+class PoolRevalidation:
+    """What revalidate_pool did: how many descriptors it judged under the content rules in
+    force, and how many of those failed, by the rule they broke (those are withdrawn, their
+    templates free for a replacement); parked descriptors adopted, and any the busy index
+    kept from adoption, which a rerun finishes."""
 
-    written: int  # index page entries given their company
-    adopted: int  # parked items indexed with the company their record now carries
-    without_company: int
+    checked: int
+    rejected: Mapping[str, int]
+    adopted: int
     still_parked: int
+
+    @property
+    def withdrawn(self) -> int:
+        return sum(self.rejected.values())
 
 
 class DynamoRepository:
@@ -811,63 +818,89 @@ class DynamoRepository:
             adopted += outcome is PoolAddOutcome.ADDED
         return adopted
 
-    def backfill_organizations(self, use: ItemUse) -> OrganizationBackfill:
-        """The owner's one-time, free and idempotent backfill (seed_practice_pool.py
-        --backfill): every descriptor published before descriptors recorded their company
-        gets it from its stored scenario, in its own record and in its index page entry
-        (conditioned on that entry still naming the item; pages are append only). Parked
-        descriptors get it in their record and are then adopted, which indexes the record's
-        descriptor. Rerunning writes nothing new."""
-        written = missing = 0
+    def revalidate_pool(self, use: ItemUse) -> PoolRevalidation:
+        """The owner's free, idempotent revalidation (seed_practice_pool.py --backfill):
+        every descriptor not judged under the content rules in force has its stored
+        scenario judged again (phishai.domain.progression.pool.revalidated: its company,
+        CONTENT_RULES, and the rule it broke, if any), written to its own record and to its
+        index page entry (conditioned on that entry still naming the item; pages are append
+        only). Parked descriptors are judged in their record and then adopted, which indexes
+        the record's descriptor. No model is called; rerunning writes nothing new."""
+        reasons: Counter[str] = Counter()
+        checked = 0
         for page in range(-(-self._index(use).count // POOL_PAGE)):
             values = self._get(pool_pk(use), pool_page_sort_key(page)) or {}
             for position, raw in enumerate(values.get("items", [])):
                 item = PoolItem.model_validate(raw)
-                if item.organization is not None:
+                if item.checked == CONTENT_RULES:
                     continue
-                organization = self._record_organization(use, item.id)
-                if organization is None:
-                    missing += 1
-                    continue
+                judged = self._judge_record(use, item)
                 self._client.update_item(
                     TableName=self._table,
                     Key=_key(pool_pk(use), pool_page_sort_key(page)),
-                    UpdateExpression=f"SET #items[{position}].#org = :org",
                     ConditionExpression=f"#items[{position}].#id = :id",
-                    ExpressionAttributeNames={
-                        "#items": "items",
-                        "#org": "organization",
-                        "#id": "id",
-                    },
-                    ExpressionAttributeValues={":org": {"S": organization}, ":id": {"S": item.id}},
+                    **_judgement_update(
+                        judged, f"#items[{position}].", {"#items": "items", "#id": "id"}
+                    ),
+                    ExpressionAttributeValues=_judgement_values(judged) | {":id": {"S": item.id}},
                 )
-                written += 1
-        parked = [i for i in self._parked(use) if i.organization is None]
+                checked += 1
+                if judged.rejected is not None:
+                    reasons[judged.rejected] += 1
+        parked = [i for i in self._parked(use) if i.checked != CONTENT_RULES]
         for item in parked:
-            if self._record_organization(use, item.id) is None:
-                missing += 1
+            judged = self._judge_record(use, item)
+            checked += 1
+            if judged.rejected is not None:
+                reasons[judged.rejected] += 1
         adopted = self.adopt_parked(use) if parked else 0
-        return OrganizationBackfill(
-            written=written,
+        return PoolRevalidation(
+            checked=checked,
+            rejected=dict(sorted(reasons.items())),
             adopted=adopted,
-            without_company=missing,
-            still_parked=sum(i.organization is None for i in self._parked(use)),
+            still_parked=sum(i.checked != CONTENT_RULES for i in self._parked(use)),
         )
 
-    def _record_organization(self, use: ItemUse, item_id: str) -> str | None:
-        """The company of a pool item's stored scenario, written onto the record's own
-        descriptor; None when the scenario names none (or is gone)."""
-        entry = self.get_pool_entry(use, item_id)
-        stored = entry.scenario.organization if entry else None
-        if stored is None:
-            return None
-        if entry is not None and entry.item.organization is None:
+    def _judge_record(self, use: ItemUse, item: PoolItem) -> PoolItem:
+        """The descriptor judged against its stored scenario, written onto the record's own
+        descriptor (when the record is there)."""
+        entry = self.get_pool_entry(use, item.id)
+        judged = revalidated(item, entry.scenario if entry else None)
+        if entry is not None:
             self._client.update_item(
                 TableName=self._table,
-                Key=_key(pool_pk(use), pool_item_sort_key(item_id)),
-                UpdateExpression="SET #item.#org = :org",
+                Key=_key(pool_pk(use), pool_item_sort_key(item.id)),
                 ConditionExpression="attribute_exists(pk)",
-                ExpressionAttributeNames={"#item": "item", "#org": "organization"},
-                ExpressionAttributeValues={":org": {"S": stored.id}},
+                **_judgement_update(judged, "#item.", {"#item": "item"}),
+                ExpressionAttributeValues=_judgement_values(judged),
             )
-        return stored.id
+        return judged
+
+
+def _judgement_update(judged: PoolItem, path: str, names: dict[str, str]) -> dict[str, Any]:
+    """The update expression that records a judgement at `path` (a descriptor in a page's
+    list, or a record's own): its company, the rules, and the rule broken, removed when it
+    passed (a rerun under newer rules may pass what older ones refused)."""
+    sets = [f"{path}#checked = :checked"]
+    if judged.organization is not None:
+        sets.append(f"{path}#org = :org")
+    expression = "SET " + ", ".join(sets)
+    if judged.rejected is not None:
+        expression += f", {path}#rejected = :rejected"
+    else:
+        expression += f" REMOVE {path}#rejected"
+    return {
+        "UpdateExpression": expression,
+        "ExpressionAttributeNames": names
+        | {"#checked": "checked", "#rejected": "rejected"}
+        | ({"#org": "organization"} if judged.organization is not None else {}),
+    }
+
+
+def _judgement_values(judged: PoolItem) -> Item:
+    values: Item = {":checked": {"S": CONTENT_RULES}}
+    if judged.organization is not None:
+        values[":org"] = {"S": judged.organization}
+    if judged.rejected is not None:
+        values[":rejected"] = {"S": judged.rejected}
+    return values

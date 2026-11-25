@@ -444,6 +444,21 @@ def attacker_registrables() -> dict[str, str]:
     return found
 
 
+@cache
+def drawable_registrables(org: Organization) -> frozenset[str]:
+    """Every registrable domain draw_lookalike can give an attacker of this company, as a
+    browser resolves it (ASCII): what a stored scenario's attacker hosts are checked
+    against when it is judged again (phishai.domain.generation.check_stored_scenario)."""
+    return frozenset(
+        (
+            *brand_free_pool(),
+            *combo_pool(org),
+            *(_host(h) for h in homoglyph_pool(org)),
+            *HOSTING_PLATFORMS,
+        )
+    )
+
+
 def brand_free_domain(rng: Random) -> str:
     """A registrable domain with no brand in it, from the brand-free pool, such as
     account-notice-verify42.com (module docstring)."""

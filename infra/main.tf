@@ -49,8 +49,8 @@ locals {
   upstream_model_failure = local.function_contract.logMetrics.upstreamModelFailure
   # Pool reads that find descriptors without their company (published before they
   # recorded it and not yet backfilled): their items are not served until then.
-  pool_items_without_company = local.function_contract.logMetrics.poolItemsWithoutCompany
-  metrics_namespace          = module.names.metrics_namespace
+  pool_items_unverified = local.function_contract.logMetrics.poolItemsUnverified
+  metrics_namespace     = module.names.metrics_namespace
 
   # The one origin presigned audio URLs have: the bucket's regional virtual
   # hosted origin, the form the backend signs (function-contract.json).

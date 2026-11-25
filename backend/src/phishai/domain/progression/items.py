@@ -68,6 +68,16 @@ class PoolItem(DomainModel):
     # after n items of the template were withdrawn. Each generation has its own permanent
     # claim, so a template is published at most once per generation.
     generation: Count = 0
+    # The content rules its stored scenario was last judged under
+    # (phishai.domain.content_rules.CONTENT_RULES): a fill's item passed them when it was
+    # generated. An item judged under other rules, or never (published before this was
+    # recorded), is unverified until the owner's revalidation (seed_practice_pool.py
+    # --backfill) judges it again (phishai.domain.progression.pool.item_state).
+    checked: Text | None = None
+    # The rule its stored scenario broke when it was judged (a GenerationRejectedError
+    # code), which withdraws it and frees its template for a replacement; None when it
+    # passed.
+    rejected: Text | None = None
 
 
 class AnsweredItem(DomainModel):
