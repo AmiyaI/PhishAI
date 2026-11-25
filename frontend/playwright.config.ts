@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { E2E_API_URL, E2E_AUDIO_ORIGIN, E2E_COGNITO } from './e2e/env.ts'
+import { E2E_API_URL, E2E_AUDIO_ORIGIN, E2E_COGNITO, E2E_OAUTH_DOMAIN } from './e2e/env.ts'
 
 const AUTH_PORT = 4173
 const PUBLIC_PORT = 4174
@@ -69,6 +69,9 @@ export default defineConfig({
       VITE_COGNITO_USER_POOL_ID: E2E_COGNITO.userPoolId,
       VITE_COGNITO_CLIENT_ID: E2E_COGNITO.clientId,
       VITE_AWS_REGION: E2E_COGNITO.region,
+      // Social sign-in on, so every page check (axe, both themes, phone) covers its buttons.
+      VITE_COGNITO_OAUTH_DOMAIN: E2E_OAUTH_DOMAIN,
+      VITE_SOCIAL_SIGN_IN: 'google apple',
     }),
     server(PUBLIC_PORT, '.e2e/public', {}),
   ],
