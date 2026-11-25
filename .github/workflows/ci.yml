@@ -409,9 +409,32 @@ jobs:
       - name: Scan the full history of the commit under test
         run: '"$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --no-banner --exit-code 1 --log-opts="--full-history --diff-filter=tuxdb HEAD" .'
 
+  # Contract versions held back from a branch until a precondition is met
+  # (api/release-gates.json, .github/scripts/release_gates.py): contract 1.7.0
+  # reaches main only after the compatibility release it needs is recorded
+  # there, and a recorded release is checked against the branch's history.
+  # Every pull request and push, whatever changed, so no change headed to main
+  # skips it (infra/README.md, Release gates).
+  release-gates:
+    name: Release gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the release gates of the target branch
+        env:
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+          TARGET_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: python3 .github/scripts/release_gates.py --branch "$TARGET_BRANCH" --base "$TARGET_SHA"
+
   ci-ok:
     name: ci-ok
-    needs: [changes, api, backend, frontend, infra, workflows, docs, secrets]
+    needs: [changes, api, backend, frontend, infra, workflows, docs, secrets, release-gates]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2

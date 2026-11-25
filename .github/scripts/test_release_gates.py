@@ -1,0 +1,139 @@
+"""The release gates: contract 1.7.0 cannot reach main until the compatibility release it
+needs is recorded, and a recorded release is checked against main's history.
+
+Run against throwaway repositories, and against this repository's own gate file and
+workflows: CI's ci-ok gate needs the job that runs it, and the deploy runs it first.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = Path(__file__).resolve().parent / "release_gates.py"
+GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+
+
+def _gates() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("release_gates", SCRIPT)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _openapi(version: str) -> str:
+    return f"openapi: 3.1.0\ninfo:\n  title: T\n  description: >\n    text\n  version: {version}\npaths: {{}}\n"
+
+
+def _gate_file(met_by: dict[str, str] | None) -> str:
+    gate = {"id": "g", "branch": "main", "fromContract": "1.7.0", "requires": "the compatibility release.", "metBy": met_by}
+    return json.dumps({"gates": [gate]})
+
+
+def _commit(repo: Path, version: str, met_by: dict[str, str] | None = None) -> str:
+    (repo / "api").mkdir(exist_ok=True)
+    (repo / "api" / "openapi.yaml").write_text(_openapi(version))
+    (repo / "api" / "release-gates.json").write_text(_gate_file(met_by))
+    subprocess.run([*GIT, "-C", str(repo), "add", "."], check=True)
+    subprocess.run([*GIT, "-C", str(repo), "commit", "-q", "-m", version], check=True)
+    return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    subprocess.run([*GIT, "init", "-q", "-b", "main", str(tmp_path)], check=True)
+    return tmp_path
+
+
+def test_1_7_0_is_held_back_from_main_until_the_compatibility_release_is_recorded(repo: Path) -> None:
+    gates = _gates()
+    base = _commit(repo, "1.6.0")
+    _commit(repo, "1.7.0")
+    found = gates.problems(repo, "main", base)
+    assert len(found) == 1
+    assert "1.7.0 or later may reach main only after" in found[0]
+    assert "the compatibility release." in found[0]
+    assert "record it in api/release-gates.json" in found[0]
+    assert gates.main(["--repo", str(repo), "--branch", "main", "--base", base]) == 1
+
+
+def test_dev_and_contracts_below_the_gate_pass(repo: Path) -> None:
+    gates = _gates()
+    base = _commit(repo, "1.6.0")
+    assert gates.problems(repo, "main", base) == []  # 1.6.0 is not held back
+    head = _commit(repo, "1.7.0")
+    assert gates.problems(repo, "dev", head) == []  # the gate is for main only
+
+
+def test_a_recorded_compatibility_release_on_main_opens_the_gate(repo: Path) -> None:
+    gates = _gates()
+    compatible = _commit(repo, "1.6.1")
+    _commit(repo, "1.7.0", {"contract": "1.6.1", "commit": compatible})
+    assert gates.problems(repo, "main", compatible) == []
+    assert gates.main(["--repo", str(repo), "--branch", "main", "--base", compatible]) == 0
+
+
+def test_a_recorded_release_that_is_not_on_main_or_not_below_the_gate_is_refused(repo: Path) -> None:
+    gates = _gates()
+    base = _commit(repo, "1.6.0")
+    subprocess.run([*GIT, "-C", str(repo), "checkout", "-q", "-b", "elsewhere"], check=True)
+    off_main = _commit(repo, "1.6.1")
+    subprocess.run([*GIT, "-C", str(repo), "checkout", "-q", "main"], check=True)
+    _commit(repo, "1.7.0", {"contract": "1.6.1", "commit": off_main})
+    assert "is not on main" in gates.problems(repo, "main", base)[0]
+    # On main, but at 1.7.0 itself: it is not the release the gate waits for.
+    too_new = _commit(repo, "1.7.0", {"contract": "1.6.1", "commit": "0" * 40})
+    _commit(repo, "1.7.0", {"contract": "1.7.0", "commit": too_new})
+    assert "carries contract 1.7.0" in gates.problems(repo, "main", too_new)[0]
+    _commit(repo, "1.7.0", {"contract": "1.6.1", "commit": "abc"})
+    assert "full commit id" in gates.problems(repo, "main", too_new)[0]
+
+
+def test_this_repository_holds_1_7_0_back_from_main_until_the_gate_is_met() -> None:
+    """The gate is live: while api/release-gates.json records no compatibility release, a
+    change headed to main at contract 1.7.0 or later fails, and dev never does."""
+    gates = _gates()
+    recorded = json.loads((REPO_ROOT / "api" / "release-gates.json").read_text())
+    (gate,) = [g for g in recorded["gates"] if g["fromContract"] == "1.7.0"]
+    assert gate["branch"] == "main"
+    assert gates.problems(REPO_ROOT, "dev", "HEAD") == []
+    if gate["metBy"] is None:
+        assert gates.problems(REPO_ROOT, "main", "HEAD")
+
+
+def _jobs(workflow: str) -> dict:
+    return yaml.safe_load((REPO_ROOT / ".github" / "workflows" / workflow).read_text())["jobs"]
+
+
+def test_ci_runs_the_gate_on_every_change_and_ci_ok_needs_it() -> None:
+    jobs = _jobs("ci.yml")
+    job = jobs["release-gates"]
+    assert "needs" not in job and "if" not in job  # every pull request and push
+    assert "release-gates" in jobs["ci-ok"]["needs"]
+    (checkout,) = [s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
+    assert checkout["with"]["fetch-depth"] == 0  # the recorded commit is looked up in history
+    (step,) = [s for s in job["steps"] if "release_gates.py" in str(s.get("run", ""))]
+    assert step["run"] == 'python3 .github/scripts/release_gates.py --branch "$TARGET_BRANCH" --base "$TARGET_SHA"'
+    assert step["env"]["TARGET_BRANCH"] == "${{ github.base_ref || github.ref_name }}"
+    assert step["env"]["TARGET_SHA"] == "${{ github.event.pull_request.base.sha || github.sha }}"
+
+
+def test_the_deploy_runs_the_gate_before_it_selects_an_environment() -> None:
+    config = _jobs("deploy.yml")["config"]
+    names = [s.get("name") for s in config["steps"]]
+    assert names.index("Release gates") < names.index("Select the environment of this branch")
+    (checkout,) = [s for s in config["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
+    assert checkout["with"]["fetch-depth"] == 0
+    (step,) = [s for s in config["steps"] if s.get("name") == "Release gates"]
+    assert step["run"] == 'python3 .github/scripts/release_gates.py --branch "$GITHUB_REF_NAME" --base "$GITHUB_SHA"'

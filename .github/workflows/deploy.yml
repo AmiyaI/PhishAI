@@ -63,7 +63,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The release gates look up a recorded release in the branch's history.
+          fetch-depth: 0
           persist-credentials: false
+      # Before anything deploys: a contract version held back from this branch
+      # (api/release-gates.json) fails here, as it fails CI's ci-ok gate, so a
+      # push that bypassed a pull request deploys nothing either.
+      - name: Release gates
+        run: python3 .github/scripts/release_gates.py --branch "$GITHUB_REF_NAME" --base "$GITHUB_SHA"
       - name: Select the environment of this branch
         id: select
         env:

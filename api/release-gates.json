@@ -1,0 +1,12 @@
+{
+  "description": "Contract versions held back from a branch until a precondition is met. .github/scripts/release_gates.py fails every change headed to the branch at fromContract or later until metBy records the release that meets it: {\"contract\": its version, \"commit\": its full commit id on that branch}. infra/README.md, Release gates.",
+  "gates": [
+    {
+      "id": "compatibility-release-before-1.7.0",
+      "branch": "main",
+      "fromContract": "1.7.0",
+      "requires": "a 1.6.x compatibility release is on main whose stored progression models (LearnerState, OpenRound, RecordedAnswer, ClosedRecord) accept and write back fields they do not know, so rolling 1.7.0 back keeps every learner's module state and log counts (docs/architecture.md, Deploys and versions).",
+      "metBy": null
+    }
+  ]
+}
