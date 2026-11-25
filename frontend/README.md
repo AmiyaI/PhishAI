@@ -64,9 +64,21 @@ running app shows a configuration error page instead of a half working site.
 | `VITE_COGNITO_USER_POOL_ID` | No | Cognito user pool id, for example `us-east-1_AbC123`. |
 | `VITE_COGNITO_CLIENT_ID` | No | App client id. The client must have no secret and allow `USER_SRP_AUTH` and refresh tokens. |
 | `VITE_AWS_REGION` | No | Region of the user pool. Must match the region in the pool id. |
+| `VITE_COGNITO_OAUTH_DOMAIN` | No | Social sign-in: the Cognito prefix domain, host only, for example `phishai-dev-signin.auth.us-east-1.amazoncognito.com`. Set with `VITE_SOCIAL_SIGN_IN`. |
+| `VITE_SOCIAL_SIGN_IN` | No | Social sign-in: the providers to offer, `google`, `apple` or both, separated by spaces. |
 
 Set all three Cognito values or none. With none, the public demo works fully
 and every sign in entry point says sign in is not available.
+
+Social sign-in ("Continue with Google", "Continue with Apple") needs both of
+its values, and Terraform sets them only on an environment that enables a
+provider (`infra/README.md`, Social sign-in). It fails closed without taking
+password sign in down: a production build refuses an invalid pair, and a
+running app given one shows no provider button, logs why, and keeps email and
+password sign in working. The redirect comes back to `/auth/callback`
+(`src/auth/redirect.ts`), where Amplify exchanges the code with PKCE as it
+loads; `scripts/social-sign-in.test.ts` keeps that path, the sign-out path and
+the scopes equal to the app client's in `infra/cognito.tf`.
 
 ## Hosting
 

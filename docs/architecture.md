@@ -58,7 +58,7 @@ own; splitting into several functions later is a packaging change.
 | Structured output | Converse `outputConfig.textFormat` with a JSON schema, then Pydantic validation | Current Claude models on Bedrock accept `tool_choice` auto and none only, so forcing a tool to get JSON is not available. |
 | Guardrails | Bedrock Guardrail on Converse, content filters on the Standard tier through the US cross-Region guardrail profile (`us.guardrail.v1:0`); pasted user content wrapped in `guardContent` | Blocks misuse of the generator and prompt injection through pasted messages. The Classic tier supports English, French and Spanish only, while pasted phishing arrives in any language, and Standard detects prompt attacks more reliably. Standard evaluates through a guardrail profile, so prompts may be evaluated in us-east-1, us-east-2 or us-west-2; the guardrail itself stays in us-east-1. No extra cost. |
 | API front door | HTTP API | A third of the price of REST APIs with a built in JWT authorizer. It cannot attach AWS WAF, which is accepted because of the cost controls below. |
-| Auth | Cognito Lite tier, email and password. The SPA sends the access token; every signed in route requires its scope `aws.cognito.signin.user.admin` | 10,000 monthly users free. Passkeys need the Essentials tier and can be added later. API Gateway cannot tell an access token from an ID token and both carry the app client id; only access tokens have a scope claim, so requiring the scope rejects ID tokens, as AWS recommends. |
+| Auth | Cognito Lite tier, email and password, and optionally Continue with Google and Continue with Apple per environment (Social sign-in, below). The SPA sends the access token; every signed in route requires its scope `aws.cognito.signin.user.admin` | 10,000 monthly users free, social sign-in users included. Passkeys need the Essentials tier and can be added later. API Gateway cannot tell an access token from an ID token and both carry the app client id; only access tokens have a scope claim, so requiring the scope rejects ID tokens, as AWS recommends. |
 | Voice | Polly generative voice, synchronous `SynthesizeSpeech`, cached in S3 | The old asynchronous task returned a URL before the file existed. Transcripts are capped below Polly's 3,000 billed character limit. |
 | SageMaker, Stable Diffusion | Removed | Never implemented, and a SageMaker endpoint bills while idle. |
 | Hosting | Amplify Hosting (existing app and domain): one app, one branch per environment (`main` for prod, `dev` for dev). Each environment sets its build values on its own branch; only prod adopts the app's settings (rewrite rule). `amplify.yml` and `customHttp.yml` at the repository root in the monorepo format, the headers rendered per branch at build time. Amplify does not build on push: the deploy builds the applied commit after the apply, and the build fails unless it is that commit (`PHISHAI_RELEASE_COMMIT` on the branch) | Already serving phishai.co. Branch level values reach only that branch, so dev can never change what `main` builds. Building after the apply means the site never goes live before the API, the function and the build values it depends on. A `RELEASE` job builds the branch's latest commit, not a chosen one, so the commit check keeps a newer, unapplied or unapproved commit from being published. |
@@ -229,6 +229,9 @@ HeadObject per pooled voice item).
   presigns on.
 - Signed in routes accept only Cognito access tokens: each requires the scope
   `aws.cognito.signin.user.admin`, which ID tokens lack.
+- A Google or Apple sign-in is linked to an existing password account only
+  when the provider hosts the mailbox; otherwise it is refused or kept
+  separate, never merged on an email alone (Social sign-in, below).
 - The analyzer never fetches a submitted URL. Its tools only parse and compare
   strings, so pasted content cannot cause outbound requests.
 - Submitted analyzer content is not written to DynamoDB, S3 or application
@@ -332,6 +335,66 @@ HeadObject per pooled voice item).
   curated demo alike (Demo pool, below). The product has no ability to send
   email, place calls or host pages, and shows every link as text that cannot
   be clicked.
+
+## Social sign-in
+
+"Continue with Google" and "Continue with Apple" are off by default and turn
+on per environment and per provider (`google_sign_in_enabled`,
+`apple_sign_in_enabled` in `infra/environments/<env>.tfvars`) once the owner
+has created that provider's credentials (`infra/README.md`, Social sign-in).
+With every provider off the stack is exactly as before.
+
+- **Tier and cost.** Social identity providers are on every Cognito feature
+  plan, Lite included, and their users are billed as ordinary monthly users
+  (10,000 free on Lite), not at the SAML/OIDC rate. The classic hosted UI is
+  Lite's only domain experience; the site never shows it, because it asks for
+  the provider directly (`identity_provider`).
+- **Flow.** The site calls Amplify's `signInWithRedirect`, which goes through
+  the Cognito prefix domain (`<project>-<environment>-signin.auth.<region>.amazoncognito.com`:
+  free, no certificate or DNS) to the provider and back to `/auth/callback`
+  with an authorization code. Amplify exchanges it with PKCE (S256) and checks
+  the state it stored. The only page origin the policy gains is that domain,
+  in `connect-src`, for the token request; the redirects are navigations.
+  Sign out of such a session also ends the domain's session, through its
+  logout endpoint, and returns home.
+- **Tokens.** The app client allows the code flow, the scopes `openid`,
+  `email` and `aws.cognito.signin.user.admin`, the providers (never
+  `COGNITO`, so the domain never offers a password form) and exact callback
+  and sign-out URLs on the environment's origins (the local dev server in
+  dev only). A token from Cognito's token endpoint "can contain any scopes
+  that your app client supports", and the site asks for
+  `aws.cognito.signin.user.admin`, so a federated access token passes the same
+  authorizer as an SRP one, with no change to it.
+- **Attributes.** Only `email` and `email_verified` are mapped (and the
+  provider's subject as the user name). No name or picture is stored.
+- **Linking.** A first Google or Apple sign-in runs the pre sign-up trigger
+  (`backend/src/phishai/signin_link.py`, its own function and role, which may
+  only list users and link identities in its pool). If a password account
+  with the same email exists, it is CONFIRMED with a verified email, the
+  provider says the email is verified and the provider hosts that mailbox
+  (gmail.com and googlemail.com for Google; icloud.com, me.com and mac.com
+  for Apple), the provider identity is linked to that account with
+  `AdminLinkProviderForUser`: the person keeps one account, one `sub` and
+  their progress. AWS warns that linking lets the external identity "sign in
+  as an existing user in the user pool" and must only trust provider
+  attributes the owner trusts; a provider's `email_verified` only says the
+  address was verified once (a Google or Apple account can be made on any
+  address its creator could read at the time), which is why only mailboxes
+  the provider itself hosts qualify. Any other match is refused with a
+  message that sends the person to their password; with no match the
+  provider identity becomes its own account. Apple's Hide My Email addresses
+  never match, so they are always their own account. An unconfirmed password
+  account is never a target, so nobody can stage an account on someone else's
+  address to capture or block their sign-in. Cognito answers the first
+  sign-in that links with an error ("Already found an entry for username");
+  the site says the accounts are now connected and asks the person to
+  continue once more, which signs in to the linked account. The trigger
+  fails closed (any error refuses the sign-in) and logs only its decision and
+  the provider, never an email or identifier.
+- **Not handled.** Google Workspace addresses (not gmail.com) never link:
+  trusting them needs the ID token's `hd` claim in a custom attribute, an
+  owner decision. A password sign-up with an email a Google or Apple account
+  already uses creates a separate password account.
 
 ## Generated scenarios
 

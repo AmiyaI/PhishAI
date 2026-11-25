@@ -451,6 +451,11 @@ prod's values; `environments/dev.tfvars` lowers them for dev.
 | `site_basic_auth_username` | `preview` | |
 | `site_basic_auth_password` | `null` | Sensitive. Required, 16 characters or more, while basic auth is on. |
 | `import_existing_hosting` | `true` | Adopt the live app (prod) and an existing branch with import blocks. Only the tests set `false` (a mocked provider cannot import). |
+| `google_sign_in_enabled`, `apple_sign_in_enabled` | `false` (dev `false`, prod `false`) | Offer Continue with Google or Apple in the environment ([Social sign-in](#social-sign-in)). Each needs its credentials below, or the plan fails. |
+| `google_client_id`, `google_client_secret` | `""` | From `TF_VAR_*`: the deploy reads the `GOOGLE_CLIENT_ID_<ENV>` repository variable and the `GOOGLE_CLIENT_SECRET_<ENV>` secret. The secret is sensitive and kept in the environment's state. |
+| `apple_services_id`, `apple_team_id`, `apple_key_id`, `apple_private_key` | `""` | From `TF_VAR_*`: the `APPLE_SERVICES_ID_<ENV>`, `APPLE_TEAM_ID` and `APPLE_KEY_ID_<ENV>` variables and the `APPLE_PRIVATE_KEY_<ENV>` secret (the whole `.p8` file). The key is sensitive and kept in the environment's state. |
+| `social_sign_in_domain_prefix` | `null` | The Cognito domain prefix; `null` means `<project>-<environment>-signin`. Set only if that prefix is taken. |
+| `social_sign_in_local_callback` | `false` (dev `true`) | Lets `http://localhost:5173` finish a sign-in and sign out. dev only. |
 
 Bootstrap takes `github_repository` (`owner/name`), `github_repository_id`
 (its numeric id), `amplify_app_id` and `alert_email` (the budget's), all
@@ -531,6 +536,181 @@ Bootstrap must be re-applied by the owner once, before the first deploy that
 includes the filler: the deploy roles gain `events:*` actions scoped to the
 rule's ARN (read for the plan role; write for the apply role), and the plan
 fails with AccessDenied until they do.
+
+## Social sign-in
+
+"Continue with Google" and "Continue with Apple" ship off. An environment
+offers a provider once the owner has created that provider's credentials,
+stored them for the deploy and turned the provider on in the environment's
+tfvars. The design and its safety reasoning are in
+`docs/architecture.md`, Social sign-in. With every provider off nothing below
+exists and the app client has no OAuth settings.
+
+What turning a provider on creates, all from `infra/cognito.tf` and
+`infra/signin_link.tf`: the Cognito prefix domain
+`<project>-<environment>-signin.auth.<region>.amazoncognito.com` (classic
+hosted UI, the Lite plan's only option; the site never shows its pages), the
+Google and/or Apple identity provider (email and `email_verified` mapped,
+nothing else), the app client's code flow with the scopes `openid`, `email`
+and `aws.cognito.signin.user.admin` and exact callback and sign-out URLs on
+the environment's origins, and the pre sign-up trigger (function, role, log
+group, Cognito's permission to invoke it) that links a sign-in to an existing
+password account when it is safe to (`backend/src/phishai/signin_link.py`).
+The site's build gets `VITE_COGNITO_OAUTH_DOMAIN` and `VITE_SOCIAL_SIGN_IN`,
+and its `connect-src` gains the Cognito domain.
+
+**Costs.** Cognito: social identity providers are included in every feature
+plan, Lite too, and their users count as ordinary monthly active users (the
+first 10,000 a month free on Lite, then USD 0.0055 each), not at the SAML and
+OIDC federation rate; the prefix domain is free. The trigger runs once per
+first federated sign-in: within Lambda's free tier at this scale. Google: no
+charge for Sign in with Google with the `openid` and `email` scopes. Apple:
+the Apple Developer Program, USD 99 a year, is required for Sign in with
+Apple. Nothing else is paid.
+
+**Where the credentials live, and why.** The plan job and the apply job must
+see the same values (the apply re-plans and stops on any difference), and the
+plan job runs in no GitHub environment, so the credentials are repository
+variables and secrets, one set per environment, which the deploy passes to
+that environment's jobs only (`.github/workflows/deploy.yml`). SSM and
+Secrets Manager are not an option: the deploy roles are denied
+`ssm:GetParameter*`, `secretsmanager:GetSecretValue` and `kms:Decrypt` by
+design. The trade-off is the one the dev preview password already has: any
+workflow a repository writer runs can read a repository secret. The secrets
+also end up in the environment's Terraform state, because Cognito returns
+them when the provider is read; only the owner and that environment's deploy
+roles can read the state, and the plan logs show them as sensitive.
+
+| Name | Kind | Value |
+|---|---|---|
+| `GOOGLE_CLIENT_ID_DEV`, `GOOGLE_CLIENT_ID_PROD` | variable | The OAuth client's Client ID (`<number>-<id>.apps.googleusercontent.com`) |
+| `GOOGLE_CLIENT_SECRET_DEV`, `GOOGLE_CLIENT_SECRET_PROD` | secret | The OAuth client's Client secret |
+| `APPLE_TEAM_ID` | variable | The Apple Developer Team ID (10 characters, both environments) |
+| `APPLE_SERVICES_ID_DEV`, `APPLE_SERVICES_ID_PROD` | variable | The Services ID identifier, such as `co.phishai.signin.dev` |
+| `APPLE_KEY_ID_DEV`, `APPLE_KEY_ID_PROD` | variable | The Sign in with Apple key's Key ID (10 characters) |
+| `APPLE_PRIVATE_KEY_DEV`, `APPLE_PRIVATE_KEY_PROD` | secret | The whole `.p8` key file, BEGIN and END lines included |
+
+### Turning it on for an environment
+
+In order, for one environment at a time (dev first). `<prefix>` below is
+`phishai-dev-signin` for dev and `phishai-prod-signin` for prod, and the
+redirect URI is
+`https://<prefix>.auth.us-east-1.amazoncognito.com/oauth2/idpresponse`
+(after any deploy, also the stack output `social_sign_in_redirect_uri`).
+
+1. **Check the prefix is free.** Domain prefixes are unique per Region
+   across all of AWS. An empty answer (`{"DomainDescription": {}}`) means
+   free; otherwise pick another and set `social_sign_in_domain_prefix` in the
+   environment's tfvars.
+
+   ```sh
+   aws cognito-idp describe-user-pool-domain --domain phishai-dev-signin --region us-east-1
+   ```
+
+2. **Google** (skip if only Apple), in the Google Cloud Console, in a project
+   for PhishAI:
+   1. Google Auth Platform, Branding: app name `PhishAI`, a support email,
+      home page `https://phishai.co`, privacy policy `https://phishai.co/privacy`,
+      terms `https://phishai.co/terms`, and authorized domains `phishai.co`
+      and `amazoncognito.com`.
+   2. Audience: External. Data access: only `openid` and
+      `.../auth/userinfo.email` (both non-sensitive). Publish the app (In
+      production): with only these scopes users see no unverified app
+      warning and need not be listed as test users. Brand verification (free)
+      makes the consent screen show the PhishAI name and logo.
+   3. Clients, Create client, Web application, named for the environment
+      (`PhishAI dev (Cognito)`). Authorized JavaScript origins:
+      `https://<prefix>.auth.us-east-1.amazoncognito.com`. Authorized
+      redirect URIs: the redirect URI above, exactly. Create, then copy the
+      Client ID and the Client secret. Use one client per environment.
+3. **Apple** (skip if only Google), in the Apple Developer account
+   (Certificates, Identifiers and Profiles):
+   1. Enrol in the Apple Developer Program if not yet (USD 99 a year).
+      Note the Team ID (Membership details).
+   2. Identifiers, App IDs: register a primary App ID for PhishAI (for
+      example `co.phishai.app`) with the Sign in with Apple capability. A
+      website's Services ID must be associated with one.
+   3. Identifiers, Services IDs: register one per environment (for example
+      `co.phishai.signin.dev`, description `PhishAI dev sign in`), enable
+      Sign in with Apple, Configure: primary App ID from the step before;
+      Domains and Subdomains `<prefix>.auth.us-east-1.amazoncognito.com`;
+      Return URLs the redirect URI above. Save, Continue, Register.
+   4. Keys: create a key per environment (`PhishAI dev Sign in with Apple`),
+      enable Sign in with Apple, configure it with the primary App ID,
+      register, download the `.p8` file (Apple offers it once) and note the
+      Key ID. Apple allows two Sign in with Apple keys per primary App ID, so
+      dev and prod use both; to rotate one, revoke it first. Cognito signs
+      Apple's client secret with this key itself, so there is no six month
+      secret to renew.
+   5. Hide My Email: people may share a private relay address. PhishAI never
+      emails a federated account (Cognito's codes go only to password
+      accounts), so no relay sender needs registering. If the app ever sends
+      mail to users, register the sending domain under Sign in with Apple for
+      Email Communication first.
+4. **Store the credentials** for the deploy, from the repository root, with
+   the names in the table above (`_DEV` or `_PROD`). The secrets are read from
+   a prompt or a file, never typed on the command line. Delete the
+   downloaded `.p8` afterwards, or keep it only in a password manager.
+
+   ```sh
+   gh variable set GOOGLE_CLIENT_ID_DEV
+   gh secret set GOOGLE_CLIENT_SECRET_DEV
+   gh variable set APPLE_TEAM_ID
+   gh variable set APPLE_SERVICES_ID_DEV
+   gh variable set APPLE_KEY_ID_DEV
+   gh secret set APPLE_PRIVATE_KEY_DEV < AuthKey_KEYID.p8
+   ```
+
+5. **Re-apply bootstrap** (once, before the first environment's switch):
+   this change adds the deploy roles' permissions for the identity
+   providers, the domain and the trigger (the read policy, the apply policy,
+   the pinned pool policy and the function boundary,
+   `infra/bootstrap/iam.tf`). With the environment pinned, as in
+   `bootstrap-pin-dev` of [First deploy of dev](#first-deploy-of-dev):
+   `terraform -chdir=infra/bootstrap plan`, check that only policies change,
+   then `terraform -chdir=infra/bootstrap apply`.
+6. **Turn the provider on** in a pull request into `dev` that sets
+   `google_sign_in_enabled = true` and/or `apple_sign_in_enabled = true` in
+   `infra/environments/<env>.tfvars`. After the merge, the deploy's plan
+   lists the domain, the provider(s), the trigger's function, role, policy,
+   log group and permission as created, and the user pool (its trigger), the
+   app client and the site branch as updated. The site build then ships the
+   buttons. For prod, the same change reaches `main` through the usual
+   promotion.
+7. **Verify**, on the environment's site:
+   1. `aws cognito-idp describe-user-pool-domain --domain <prefix> --region us-east-1`
+      reports `"Status": "ACTIVE"`.
+   2. The sign in and create account pages show the buttons. Continue with
+      Google with a Gmail account that has no PhishAI account: the site
+      lands on Train, and generating a scenario works (the API accepted the
+      federated access token). In the Cognito console the new user is
+      `Google_<number>`, status `EXTERNAL_PROVIDER`, `email_verified` true.
+   3. Linking: create a password account with another Gmail address you
+      own and confirm it, sign out, then Continue with Google with that
+      Gmail. The site says the sign-in is now connected and asks to continue
+      once more; after that you are signed in to the password account, with
+      its progress. The console still shows one user for that address, with
+      the Google identity in its `identities` attribute, and signing in with
+      the password still works.
+   4. Refusal: Continue with Google with a Google account whose address is
+      not Gmail (a Google account on a company or Yahoo address) and that
+      also has a PhishAI password account: the site says to sign in with the
+      password, and no new user appears.
+   5. Apple (if on): Continue with Apple choosing Hide My Email: a separate
+      account with a `privaterelay.appleid.com` address.
+   6. Sign out of a Google session: the site returns home, and the next
+      Continue with Google goes through Google again.
+   7. The trigger's log group, `/aws/lambda/<project>-<environment>-signin-link`,
+      shows one decision per first sign-in (`linked`, `separate`,
+      `refused`) with the provider, and no email or identifier.
+   8. Record what Cognito does when someone creates a password account with
+      an email a Google-only account already uses (expected: a separate
+      password account, as `docs/architecture.md` states).
+
+**Turning it off.** Set the flags back to `false`: the deploy removes the
+providers, the domain and the trigger and clears the client's OAuth
+settings. Federated users stay in the pool (unable to sign in until it is
+turned on again); linked people keep signing in with their password.
 
 ## Bootstrap (once, by the owner)
 
