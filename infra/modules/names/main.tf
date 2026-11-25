@@ -19,26 +19,26 @@ locals {
   r    = var.region
   a    = var.account_id
 
+  # user_pool_domain_prefix is the prefix of the Cognito domain the Google and
+  # Apple redirects use (<prefix>.auth.<region>.amazoncognito.com), created
+  # only while a social sign-in provider is enabled (infra/cognito.tf).
+  # Prefixes are unique per Region across all of AWS; variable
+  # social_sign_in_domain_prefix overrides it if this one is taken.
   resources = {
-    table                 = local.name
-    audio_bucket          = "${local.name}-audio-${var.account_id}"
-    function              = "${local.name}-api"
-    function_role         = "${local.name}-api"
-    function_policy       = "${local.name}-api"
-    signin_link_function  = "${local.name}-signin-link"
-    signin_link_role      = "${local.name}-signin-link"
-    signin_link_policy    = "${local.name}-signin-link"
-    signin_link_log_group = "/aws/lambda/${local.name}-signin-link"
-    lambda_log_group      = "/aws/lambda/${local.name}-api"
-    api_access_log_group  = "/aws/apigateway/${local.name}-access"
-    http_api              = local.name
-    user_pool             = local.name
-    user_pool_client      = "${local.name}-web"
-    # Prefix of the Cognito domain the Google and Apple redirects use
-    # (<prefix>.auth.<region>.amazoncognito.com), created only while a social
-    # sign-in provider is enabled (infra/cognito.tf). Prefixes are unique per
-    # Region across all of AWS; variable social_sign_in_domain_prefix
-    # overrides it if this one is taken.
+    table                        = local.name
+    audio_bucket                 = "${local.name}-audio-${var.account_id}"
+    function                     = "${local.name}-api"
+    function_role                = "${local.name}-api"
+    function_policy              = "${local.name}-api"
+    signin_link_function         = "${local.name}-signin-link"
+    signin_link_role             = "${local.name}-signin-link"
+    signin_link_policy           = "${local.name}-signin-link"
+    signin_link_log_group        = "/aws/lambda/${local.name}-signin-link"
+    lambda_log_group             = "/aws/lambda/${local.name}-api"
+    api_access_log_group         = "/aws/apigateway/${local.name}-access"
+    http_api                     = local.name
+    user_pool                    = local.name
+    user_pool_client             = "${local.name}-web"
     user_pool_domain_prefix      = "${local.name}-signin"
     guardrail                    = local.name
     alerts_topic                 = "${local.name}-alerts"
