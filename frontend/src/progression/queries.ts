@@ -53,7 +53,8 @@ async function currentRoundOrNone(load: () => Promise<Round>): Promise<Round | n
  * answered, or started a round). A result that was written while the read was in flight, by
  * starting a round or recording an answer, is newer than what the read saw, so the read
  * never replaces it. Callers that act on the answer (start a round only if none is open)
- * wait for `isFetchedAfterMount`, so a cached value is never taken for the server's view.
+ * decide on the round entry (roundEntry.ts) of this visit's read (useVisitRead), so neither a
+ * cached value nor a failed read is taken for the server's view.
  */
 export function useCurrentRound() {
   const api = useApi()

@@ -129,7 +129,6 @@ export function RoundPage() {
     onError: (error) => {
       if (!startIdOutlives(error)) startId.current = null
       if (error instanceof ApiError && error.code === 'pool_exhausted') setPrepares((count) => count + 1)
-      if (error instanceof ApiError && error.code === 'out_of_practice') setOutOfPractice(true)
     },
   })
 
@@ -243,11 +242,13 @@ export function RoundPage() {
   const startError = start.isError ? start.error : null
   const practice: Practice | null = startError instanceof ApiError && startError.code === 'pool_exhausted' ? startError.practice : null
   const roundOpen = view.kind === 'item' || view.kind === 'finish'
+  // From the start's own error (one state with it, so no render shows anything in between), or from preparing.
+  const noPracticeLeft = outOfPractice || (startError instanceof ApiError && startError.code === 'out_of_practice')
   const retryRead = () => void current.refetch()
 
   if (start.isPending) return <RoundSkeleton label="Starting your round" />
 
-  if (!roundOpen && outOfPractice) {
+  if (!roundOpen && noPracticeLeft) {
     return (
       <Panel title="You have seen every message we have for now">
         <p className="body-3 max-w-[680px] text-ink-muted">
@@ -275,7 +276,11 @@ export function RoundPage() {
     }
     return (
       <PreparingRound
-        key={prepares}
+        // One preparing screen per start that found the pool short. Keyed by that start (its
+        // submission, which comes with its error in one state), never by a counter set in
+        // onError: that lands in a render of its own, and the screen would mount twice and
+        // send a second fill.
+        key={start.submittedAt}
         practice={practice}
         onReady={() => {
           beginStart()

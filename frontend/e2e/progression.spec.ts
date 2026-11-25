@@ -303,6 +303,41 @@ test('accuracy and the lean refresh after a round, from the server’s own count
   await expectAccessible(page)
 })
 
+test('a later visit whose read fails offers no start, on Home or the round, only a retry', async ({ page }) => {
+  let failing = false
+  const fake = learner()
+  await mockApi(page, {
+    learner: fake,
+    progression: (route) => (failing ? respond(route, { status: 503, body: { code: 'service_unavailable' } }) : respond(route, { status: 200, body: fake.progression() })),
+    currentRound: (route) =>
+      failing ? respond(route, { status: 503, body: { code: 'service_unavailable' } }) : respond(route, fake.round ? { status: 200, body: fake.round } : { status: 404, body: { code: 'not_found' } }),
+  })
+  await page.goto('/app/round')
+  await expect(page.getByRole('heading', { level: 1, name: 'No round in progress' })).toBeVisible()
+  await page.getByRole('link', { name: 'Home', exact: true }).last().click()
+  await expect(page.getByRole('link', { name: 'Start a round' })).toBeVisible()
+
+  // Both reads now fail, while the cache still says nothing is open.
+  failing = true
+  await page.getByRole('link', { name: 'Progress', exact: true }).first().click()
+  await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+  const next = page.getByRole('region', { name: 'Your next round' })
+  await expect(next.getByRole('alert')).toBeVisible()
+  await expect(page.getByRole('link', { name: /Start/ })).toHaveCount(0)
+  await expectAccessible(page)
+  await expectNoHorizontalOverflow(page)
+
+  await page.goto('/app/round')
+  await expect(page.getByRole('heading', { level: 1, name: 'Your round did not load' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Start/ })).toHaveCount(0)
+  await expectAccessible(page)
+  expect(fake.calls.filter((call) => call.method === 'POST' && call.path === '/v1/rounds')).toEqual([])
+
+  failing = false
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'No round in progress' })).toBeVisible()
+})
+
 test('the fake answers a repeated right review with the result it recorded, as the contract says', () => {
   const fake = learner({ reviews: 1 })
   const item = fake.reviews[0]

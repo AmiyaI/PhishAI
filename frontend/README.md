@@ -194,9 +194,22 @@ e2e/            Playwright specs and API mocks
   the open round, start one, prepare one, or what to do when practice is used up.
   The round (`/app/round`) always asks the server for the open round first
   (`getCurrentRound`), so it survives a reload and another device and resumes at
-  the first unanswered item (`features/round/roundState.ts`). A start sends a
-  client chosen round id, reused when the start is retried, and the browser's
-  time zone. When the pool is short (`pool_exhausted`) the round is prepared with
+  the first unanswered item (`features/round/roundState.ts`). Home and the round
+  decide on one round entry (`src/progression/roundEntry.ts`: unknown, loading,
+  failed, none, open, finished, expired) that only a read which succeeded during
+  this visit settles (`src/api/useVisitRead.ts`): cached data or a failed read
+  never offers a start, only loading or an error with a retry. A start sends a
+  client chosen round id and the browser's time zone; the id is kept until the
+  outcome is definite (`src/api/outcome.ts`, `provesNothingRecorded`: only a
+  refusal the contract says leaves nothing recorded), so a retry after the
+  network, a timeout, a 5xx, a throttle or a response that broke the contract
+  returns the round it may have started. A signed in response that arrives after
+  the session changed (a sign out, another account, or the same one signed in
+  again) is dropped by the API client and runs no mutation callback
+  (`src/api/useSessionMutation.ts`). The id of the round completed last is kept
+  in session storage, for the signed in account only, to redraw its summary
+  after a reload. Focus that moves after a wait does so only if the learner left
+  it where it was (`src/components/focusHandoff.ts`). When the pool is short (`pool_exhausted`) the round is prepared with
   one `addPracticePoolItem` at a time, within the fills today's limits allowed,
   waiting out a busy answer for its `Retry-After` and stopping after three, on a
   quota refusal or on `out_of_practice` (`features/round/poolFill.ts`), so it
