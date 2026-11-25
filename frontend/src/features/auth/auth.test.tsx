@@ -202,3 +202,54 @@ describe('sign out', () => {
     expect(await screen.findAllByRole('link', { name: 'Sign in' })).not.toHaveLength(0)
   })
 })
+
+// An account created before signup_mode switched to waitlist may still be unconfirmed.
+// Waitlist mode closes only SignUp (AllowAdminCreateUserOnly); the site must leave every
+// other step of such an account working. Against real Cognito this is unverified here
+// (the pages are tested against the fake, the pool only by its Terraform attribute).
+describe('in waitlist mode, an account created before the switch', () => {
+  it('signs in to the confirmation step, resends the code and confirms', async () => {
+    const auth = createFakeAuth()
+    auth.signIn.mockResolvedValueOnce('confirm-sign-up')
+    const { router } = renderApp('/sign-in', { auth, signupMode: 'waitlist' })
+    await userEvent.type(await screen.findByLabelText('Email'), 'dana@example.com')
+    await userEvent.type(screen.getByLabelText('Password'), 'Correct horse 1!')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Check your email' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/confirm')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Send a new code' }))
+    expect(await screen.findByText('We sent a new code to dana@example.com.')).toBeInTheDocument()
+    expect(auth.resendSignUpCode).toHaveBeenCalledWith('dana@example.com')
+
+    await userEvent.type(screen.getByLabelText('Confirmation code'), '123456')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm account' }))
+    expect(await screen.findByText('Account confirmed. Sign in to start training.')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/sign-in')
+    expect(auth.confirmSignUp).toHaveBeenCalledWith('dana@example.com', '123456')
+    expect(auth.signUp).not.toHaveBeenCalled()
+  })
+
+  it('opens the confirmation page directly', async () => {
+    const auth = createFakeAuth()
+    renderApp('/confirm', { auth, signupMode: 'waitlist', state: { email: 'dana@example.com' } })
+    await userEvent.type(await screen.findByLabelText('Confirmation code'), '123456')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm account' }))
+    expect(await screen.findByText('Account confirmed. Sign in to start training.')).toBeInTheDocument()
+  })
+
+  it('resets its password', async () => {
+    const auth = createFakeAuth()
+    const { router } = renderApp('/forgot-password', { auth, signupMode: 'waitlist' })
+    await userEvent.type(await screen.findByLabelText('Email'), 'dana@example.com')
+    await userEvent.click(screen.getByRole('button', { name: 'Send reset code' }))
+    expect(await screen.findByText(/We sent a code to dana@example.com/)).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Reset code'), '654321')
+    await userEvent.type(screen.getByLabelText('New password'), 'New horse 2!')
+    await userEvent.click(screen.getByRole('button', { name: 'Set new password' }))
+    expect(await screen.findByText('Password changed. Sign in with your new password.')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/sign-in')
+    expect(auth.resetPassword).toHaveBeenCalledWith('dana@example.com')
+    expect(auth.confirmResetPassword).toHaveBeenCalledWith('dana@example.com', '654321', 'New horse 2!')
+  })
+})
