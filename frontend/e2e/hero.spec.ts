@@ -683,7 +683,7 @@ test('the text on the light keeps WCAG AA contrast against what is painted under
   expect(await worstContrast(page, flag, [await colourOf(flag)])).toBeGreaterThanOrEqual(4.5)
 
   // The lit cards and the steps on the conic sweep.
-  const card = page.getByRole('region', { name: 'Key features' }).getByText('Scams arrive in more than your inbox', { exact: false })
+  const card = page.getByRole('region', { name: 'Key features' }).getByText('Scams also arrive as phone calls', { exact: false })
   await card.evaluate((element) => {
     element.scrollIntoView({ block: 'center', behavior: 'instant' })
   })

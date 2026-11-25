@@ -1306,8 +1306,9 @@
    * on the black art panel in dark, and clear, iridescent glass on a light
    * panel with a soft violet light in light. The beam and rays are drawn
    * behind it (PrismSection.tsx), so they show through the glass, each ray
-   * ending at its label, with light travelling along them. The fish drifts
-   * slowly while the section is on screen.
+   * ending at its label, with light travelling along them. Inside the glass
+   * the light fades to a soft glow. The glass holds still (it carries the
+   * measured ports); its halo breathes.
    */
   .prism-stage {
     position: relative;
@@ -1355,10 +1356,6 @@
         width: 400px;
       }
     }
-    /* A slow idle drift: the glass rises and turns a hair, and settles. */
-    .prism-drift {
-      animation: prism-drift 7000ms var(--ease-sine) infinite alternate both;
-    }
     .prism-halo {
       position: absolute;
       inset: -20%;
@@ -1381,8 +1378,15 @@
       opacity: 0.9;
     }
     .prism-beam-inner {
-      stroke: var(--beam);
-      opacity: 0.5;
+      opacity: 0.9;
+    }
+    .prism-fade-edge {
+      stop-color: var(--beam);
+      stop-opacity: 0.9;
+    }
+    .prism-fade-core {
+      stop-color: var(--beam);
+      stop-opacity: 0.12;
     }
     .prism-ray {
       opacity: 0.95;
@@ -1477,8 +1481,9 @@
       background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) 30%, transparent), transparent);
     }
   }
+  /* In light the beam is violet light, not a grey bar. */
   :root[data-theme='light'] .prism-stage {
-    --beam: var(--ink-muted);
+    --beam: var(--glow-violet);
 
     .prism-panel {
       border: 1px solid var(--glass-edge);
@@ -1490,14 +1495,6 @@
     }
     .prism-object::after {
       background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) 28%, transparent), transparent);
-    }
-  }
-  @keyframes prism-drift {
-    from {
-      transform: translateY(calc(var(--spacing) * 1)) rotate(0.4deg);
-    }
-    to {
-      transform: translateY(calc(var(--spacing) * -1.5)) rotate(-0.6deg);
     }
   }
   @keyframes prism-breathe {

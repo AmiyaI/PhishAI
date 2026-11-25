@@ -119,19 +119,26 @@ describe('landing pictures', () => {
     }
   })
 
-  it('keeps transparency in the hero pictures, the prism fish and their fallbacks, which sit on both themes', () => {
+  it('keeps transparency in the hero pictures, the prism fish and the hero\'s PNG fallbacks, which sit on both themes', () => {
     for (const art of [heroFishArt, heroConduitsArt, prismFishArt]) {
       for (const url of art.renditions.flatMap(urls)) expect(hasAlpha(bytesOf(url), formatOf(url)), url).toBe(true)
-      expect(formatOf(art.renditions[0].fallback)).toBe('png')
     }
-    for (const art of [channelsArt]) expect(formatOf(art.renditions[0].fallback)).toBe('jpg')
+    for (const art of [heroFishArt, heroConduitsArt]) expect(formatOf(art.renditions[0].fallback ?? '')).toBe('png')
   })
 
-  it('leaves out a WebP only where its full quality alpha would weigh more than the AVIF browsers save', () => {
+  it('ships no JPEG or PNG beyond the hero\'s: every browser the build supports decodes WebP', () => {
+    // Vite's default build target (Chrome and Edge 111, Firefox 114, Safari 16.4) all decode WebP, so a
+    // JPEG or PNG fallback is a file no supported browser fetches. The hero keeps its two PNGs as they are.
+    const fallbacks = ART.flatMap((art) => art.renditions.flatMap((rendition) => (rendition.fallback ? [`${art.id}-${String(rendition.width)}`] : [])))
+    expect(fallbacks).toEqual(['hero-fish-480', 'hero-conduits-836'])
+  })
+
+  it('gives every picture a WebP at its widest width, so a browser without AVIF gets every density', () => {
     for (const art of ART) {
-      expect(art.renditions[0].webp, art.id).toBeTruthy()
+      expect(art.renditions.at(-1)?.webp, art.id).toBeTruthy()
+      // A narrower WebP is left out only where the widest serves every screen for those few browsers.
       const missing = art.renditions.filter((rendition) => !rendition.webp).map((rendition) => `${art.id}-${String(rendition.width)}`)
-      expect(missing).toEqual(art.id === 'prism-fish' ? ['prism-fish-860'] : [])
+      expect(missing).toEqual(art.id === 'prism-fish' ? ['prism-fish-430'] : [])
     }
   })
 
@@ -208,17 +215,16 @@ describe('landing pictures', () => {
 
     const [base, sharp] = channelsArt.renditions
     if (!sharp) throw new Error('No sharp rendition.')
+    // AVIF first; the WebP, which every supported browser decodes, is the image's own.
     const sources = [...panel.querySelectorAll('picture > source')]
-    expect(sources.map((source) => source.getAttribute('type'))).toEqual(['image/avif', 'image/webp'])
-    for (const [index, format] of (['avif', 'webp'] as const).entries()) {
-      expect(sources[index]).toHaveAttribute('srcset', `${base[format]} ${String(base.width)}w, ${sharp[format]} ${String(sharp.width)}w`)
-      expect(sources[index]).toHaveAttribute('sizes', channelsArt.sizes)
-    }
+    expect(sources.map((source) => source.getAttribute('type'))).toEqual(['image/avif'])
+    expect(sources[0]).toHaveAttribute('srcset', `${base.avif} ${String(base.width)}w, ${sharp.avif} ${String(sharp.width)}w`)
+    expect(sources[0]).toHaveAttribute('sizes', channelsArt.sizes)
 
     const image = panel.querySelector('picture > img')
     expect(image).toHaveAttribute('alt', '')
-    expect(image).toHaveAttribute('src', base.fallback)
-    expect(image).toHaveAttribute('srcset', `${base.fallback} ${String(base.width)}w, ${String(sharp.fallback)} ${String(sharp.width)}w`)
+    expect(image).toHaveAttribute('src', sharp.webp)
+    expect(image).toHaveAttribute('srcset', `${String(base.webp)} ${String(base.width)}w, ${String(sharp.webp)} ${String(sharp.width)}w`)
     expect(image).toHaveAttribute('sizes', channelsArt.sizes)
     // Explicit dimensions reserve the space, so nothing shifts when it loads.
     expect(image).toHaveAttribute('width', String(base.width))

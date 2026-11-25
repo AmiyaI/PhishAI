@@ -19,7 +19,8 @@ deterministic for the same masters and encoder versions.
   with a soft glow, so one file serves both themes.
 * channels-v2/channels-3d.png: the three channels, full frame, shipped at 720
   and 1440. No alpha: it sits on its own black panel in both themes, so it
-  ships as AVIF, WebP and JPEG.
+  ships as AVIF and WebP. No JPEG: every browser the site's build supports
+  (Vite's default target) decodes WebP, so a JPEG was a file none fetched.
 
 * prism-fish/fish-prism.png: the PhishAI fish as a thick glass crystal, on
   black (1448x1086, the largest the image model gives). Its black becomes
@@ -27,10 +28,13 @@ deterministic for the same masters and encoder versions.
   so over black it is the render pixel for pixel and over the light panel it
   reads as clear, iridescent glass; one file serves both themes. Cropped to
   the fish with an even 4% margin (x 118..1330, y 72..995 of the master,
-  1212x923), shipped at 430 and 860 wide as AVIF with alpha, at 430 as WebP
-  with full quality alpha (its alpha carries the light, so lossy alpha bands,
-  and a WebP at 860 would weigh 160 KB), plus an 8 bit PNG fallback at 430. The fish shows at most 400 CSS pixels wide (280
-  on phones), so 860 covers desktops at 2x and phones at 3x. Never upscaled.
+  1212x923), shipped at 430 and 860 wide as AVIF with alpha, and at 860 as
+  WebP for the browsers without AVIF. The fish shows at most 400 CSS pixels
+  wide (280 on phones), so 860 covers desktops at 2x and phones at 3x in
+  either format. Its alpha carries the glass's light, and lossy alpha bands,
+  so the WebP's alpha is lossless, stepped to 128 levels first (a step of 2
+  in 255 no eye can see on the glass, and it brings the file from 166 KB to
+  137 KB). No PNG: every supported browser decodes WebP. Never upscaled.
 
 The tagline's envelope scene is not a render: the page draws it
 (TraceSection.tsx), so it is sharp at any pixel density. Its old master, and
@@ -54,7 +58,15 @@ def masters() -> Path:
     return first.resolve() if first.joinpath('fish-hero.png').exists() else HERE
 
 
-def encode(img: Image.Image, out: Path, stem: str, width: int, fallback: str | None, q_avif: int, q_webp: int | None, alpha_q_webp: int = 90) -> None:
+def step_alpha(img: Image.Image, step: int) -> Image.Image:
+    # Alpha in steps of `step` (kept 0 where it was 0), so lossless alpha codes smaller without visible bands.
+    rgba = np.asarray(img).copy()
+    alpha = rgba[..., 3].astype(np.int32)
+    rgba[..., 3] = np.where(alpha > 0, np.minimum(255, (alpha // step) * step + step // 2), 0).astype(np.uint8)
+    return Image.fromarray(rgba, 'RGBA')
+
+
+def encode(img: Image.Image, out: Path, stem: str, width: int, fallback: str | None, q_avif: int, q_webp: int | None, alpha_q_webp: int = 90, alpha_step: int = 1) -> None:
     height = round(img.height * width / img.width)
     sized = img.resize((width, height), Image.LANCZOS)
     with tempfile.TemporaryDirectory() as tmp:
@@ -66,12 +78,16 @@ def encode(img: Image.Image, out: Path, stem: str, width: int, fallback: str | N
         if sized.mode == 'RGBA':
             args += ['--qalpha', str(min(100, q_avif + 15))]
         subprocess.run(args + [str(png), str(avif)], check=True, capture_output=True)
-        # q_webp None: no WebP at this width (the prism fish's 860, see prism_fish()).
+        # q_webp None: no WebP at this width (the prism fish's 430, see main()).
         if q_webp is not None:
+            webp_in = png
+            if alpha_step > 1:
+                webp_in = Path(tmp) / 'stepped.png'
+                step_alpha(sized, alpha_step).save(webp_in)
             webp_args = ['cwebp', '-q', str(q_webp), '-m', '6', '-sharp_yuv']
             if sized.mode == 'RGBA':
                 webp_args += ['-alpha_q', str(alpha_q_webp), '-alpha_filter', 'best', '-exact']
-            subprocess.run(webp_args + [str(png), '-o', str(webp)], check=True, capture_output=True)
+            subprocess.run(webp_args + [str(webp_in), '-o', str(webp)], check=True, capture_output=True)
     if fallback == 'jpg':
         sized.convert('RGB').save(out / f'{stem}-{width}.jpg', quality=70, optimize=True, progressive=True)
     elif fallback == 'png':
@@ -135,12 +151,12 @@ def main() -> None:
         encode(c, out, 'hero-conduits', width, 'png' if width == 836 else None, 34, 40, 30)
     c = channels()
     for width in (720, 1440):
-        encode(c, out, 'channels', width, 'jpg', 56, 78)
+        encode(c, out, 'channels', width, None, 56, 78)
     p = prism_fish()
-    # Its alpha carries the glass's light, so lossy alpha bands: WebP keeps alpha at full quality, and at
-    # 430 only (51 KB; 860 would be 160 KB). Browsers with WebP but no AVIF take the 430 on any screen.
-    encode(p, out, 'prism-fish', 430, 'png', 46, 60, 100)
-    encode(p, out, 'prism-fish', 860, None, 46, None)
+    # Its alpha carries the glass's light, so lossy alpha bands: the WebP's alpha is lossless, in steps of 2.
+    # One WebP, at 860, covers every screen for the browsers without AVIF; AVIF browsers take 430 or 860.
+    encode(p, out, 'prism-fish', 430, None, 46, None)
+    encode(p, out, 'prism-fish', 860, None, 46, 60, 100, alpha_step=2)
     # The nav and footer mark, same size as the old logo-mark.webp (shown at 43x32).
     if len(args) > 1:
         mark = f.resize((192, 144), Image.LANCZOS)

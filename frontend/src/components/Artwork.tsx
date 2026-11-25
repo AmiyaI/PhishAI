@@ -1,11 +1,12 @@
 import { Reveal } from './Reveal.tsx'
 
 /**
- * One width of a picture: AVIF and WebP, and the universally supported
- * fallback (JPEG, or PNG where the picture has transparency) where one ships
- * at that width. The first rendition always has a WebP and a fallback; a
- * wider one may leave out its WebP when that file would cost far more than
- * the few browsers that need it justify (the prism fish, prismArt.ts).
+ * One width of a picture: AVIF always; WebP, for the browsers without AVIF,
+ * where one ships at that width; and a PNG fallback only where the hero still
+ * keeps one. Every browser the site's build supports (Vite's default target)
+ * decodes WebP, so a JPEG or PNG is a file none of them fetches; new art ships
+ * none. A picture always has a WebP at its widest width, so a browser without
+ * AVIF gets every density (art.test.tsx and e2e/landing-art.spec.ts check).
  */
 export type Rendition = { width: number; height: number; avif: string; webp?: string; fallback?: string }
 
@@ -14,8 +15,8 @@ export type Art = {
   id: string
   /** The rendered width at each breakpoint, so the browser picks the right file before layout. */
   sizes: string
-  /** Narrowest first. Each is the next density step for the same slot. */
-  renditions: readonly [Rendition & { webp: string; fallback: string }, ...Rendition[]]
+  /** Narrowest first. Each is the next density step for the same slot; the widest has a WebP. */
+  renditions: readonly [Rendition, ...Rendition[]]
 }
 
 function srcSet(art: Art, pick: (rendition: Rendition) => string | undefined): string {
@@ -38,21 +39,29 @@ type PictureProps = {
   priority?: 'high' | 'eager' | 'lazy'
 }
 
+/** The file an `<img>` falls back to: the first PNG where one ships, else the widest WebP. */
+function fallbackOf(art: Art): string | undefined {
+  return art.renditions.find((rendition) => rendition.fallback)?.fallback ?? art.renditions.findLast((rendition) => rendition.webp)?.webp
+}
+
 /**
- * A responsive, decorative picture: AVIF, then WebP, then the fallback, each
- * at every width it ships in, with the first rendition's pixel size as the
- * element's dimensions so the space is reserved before it loads.
+ * A responsive, decorative picture: AVIF, then WebP, each at every width it
+ * ships in, with the first rendition's pixel size as the element's
+ * dimensions so the space is reserved before it loads. Where a PNG fallback
+ * ships (the hero), the WebP is its own source and the PNG the image's;
+ * elsewhere the WebP is the image's own srcset.
  */
 export function Picture({ art, className = '', priority = 'lazy' }: PictureProps) {
   const [base] = art.renditions
-  const fallbacks = srcSet(art, (rendition) => rendition.fallback)
+  const webp = srcSet(art, (rendition) => rendition.webp)
+  const png = srcSet(art, (rendition) => rendition.fallback)
   return (
     <picture>
       <source type="image/avif" srcSet={srcSet(art, (rendition) => rendition.avif)} sizes={art.sizes} />
-      <source type="image/webp" srcSet={srcSet(art, (rendition) => rendition.webp)} sizes={art.sizes} />
+      {png ? <source type="image/webp" srcSet={webp} sizes={art.sizes} /> : null}
       <img
-        src={base.fallback}
-        srcSet={fallbacks}
+        src={fallbackOf(art)}
+        srcSet={png || webp}
         sizes={art.sizes}
         width={base.width}
         height={base.height}

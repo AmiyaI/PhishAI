@@ -160,6 +160,38 @@ for (const [width, height] of [
   })
 }
 
+test('the glass holds still, so the light always meets it where it was measured', async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('desktop-dark'), 'Motion does not depend on the theme.')
+  await page.goto('/')
+  const panel = page.getByRole('region', { name: PRISM }).locator('.prism-panel')
+  await panel.evaluate((element) => {
+    element.scrollIntoView({ block: 'center', behavior: 'instant' })
+  })
+  await expect(panel.locator('.prism-ray')).toHaveCount(4)
+  const glass = panel.locator('.prism-object')
+  // Nothing moves the fish or anything round it: no animation of a transform anywhere in the glass.
+  const moving = await glass.evaluate((element) =>
+    element
+      .getAnimations({ subtree: true })
+      .filter((animation) => animation.playState === 'running')
+      .filter((animation) => {
+        const effect = animation.effect
+        return effect instanceof KeyframeEffect && effect.getKeyframes().some((frame) => 'transform' in frame || 'translate' in frame || 'rotate' in frame)
+      }).length,
+  )
+  expect(moving).toBe(0)
+  // And the picture sits in the same place against the panel over two seconds.
+  const place = () => panel.evaluate((element) => {
+    const img = element.querySelector('.prism-object img')?.getBoundingClientRect()
+    const origin = element.getBoundingClientRect()
+    return img ? [img.left - origin.left, img.top - origin.top] : [Number.NaN, Number.NaN]
+  })
+  const before = await place()
+  await page.waitForTimeout(2000)
+  const after = await place()
+  expect(Math.hypot((after[0] ?? 0) - (before[0] ?? 0), (after[1] ?? 0) - (before[1] ?? 0))).toBeLessThan(0.5)
+})
+
 /**
  * The devices the landing page is sized for: phones at 2x and 3x, a tablet,
  * and laptops and a wide desktop at 2x (no desktop display runs at 3x).
@@ -189,31 +221,44 @@ for (const { width, height, scale } of DENSITIES) {
         await new Promise((resolve) => setTimeout(resolve, 40))
       }
     })
-    const pictures = await page.locator('[data-art] img').evaluateAll(
-      async (images: HTMLImageElement[], dpr) =>
-        Promise.all(
-          images
-            .filter((image) => image.getBoundingClientRect().width > 0)
-            .map(async (image) => {
-              await image.decode().catch(() => undefined)
-              // The file's own pixels: the chosen source loaded on its own, without the density srcset implies.
-              const probe = new Image()
-              probe.src = image.currentSrc
-              await probe.decode()
-              return {
-                art: image.closest('[data-art]')?.getAttribute('data-art') ?? '',
-                file: probe.naturalWidth,
-                needed: Math.round(image.getBoundingClientRect().width * dpr),
-              }
-            }),
-        ),
-      scale,
-    )
-    expect(pictures.length).toBeGreaterThan(0)
-    for (const picture of pictures) {
-      if (SOFT_FOCUS_ART.has(picture.art)) continue
-      expect(picture.file, `${picture.art} at ${String(width)}px and ${String(scale)}x`).toBeGreaterThanOrEqual(picture.needed * 0.98)
+    /** Every picture on the page: the file the browser chose, its own pixel width, and the pixels it covers. */
+    const measure = () =>
+      page.locator('[data-art] img').evaluateAll(
+        async (images: HTMLImageElement[], dpr) =>
+          Promise.all(
+            images
+              .filter((image) => image.getBoundingClientRect().width > 0)
+              .map(async (image) => {
+                await image.decode().catch(() => undefined)
+                // The file's own pixels: the chosen source loaded on its own, without the density srcset implies.
+                const probe = new Image()
+                probe.src = image.currentSrc
+                await probe.decode()
+                return {
+                  art: image.closest('[data-art]')?.getAttribute('data-art') ?? '',
+                  source: image.currentSrc,
+                  file: probe.naturalWidth,
+                  needed: Math.round(image.getBoundingClientRect().width * dpr),
+                }
+              }),
+          ),
+        scale,
+      )
+    const check = (pictures: Awaited<ReturnType<typeof measure>>, format: string) => {
+      expect(pictures.length).toBeGreaterThan(0)
+      for (const picture of pictures) {
+        if (SOFT_FOCUS_ART.has(picture.art)) continue
+        expect(picture.file, `${picture.art} at ${String(width)}px and ${String(scale)}x, ${format}`).toBeGreaterThanOrEqual(picture.needed * 0.98)
+      }
     }
+    check(await measure(), 'AVIF')
+    // A browser without AVIF: take the AVIF sources away, and every picture falls back to its WebP (or the hero's
+    // PNG), which must be as sharp.
+    await page.locator('[data-art] picture source[type="image/avif"]').evaluateAll((sources) => {
+      for (const source of sources) source.remove()
+    })
+    await expect.poll(() => page.locator('[data-art] img').evaluateAll((images: HTMLImageElement[]) => images.filter((image) => image.getBoundingClientRect().width > 0).every((image) => image.currentSrc !== '' && !image.currentSrc.endsWith('.avif') && image.complete))).toBe(true)
+    check(await measure(), 'without AVIF')
     await context.close()
   })
 }

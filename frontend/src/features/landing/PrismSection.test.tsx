@@ -5,7 +5,7 @@ import { MOTION_STORAGE_KEY } from '../../motion/motionStore.ts'
 import { mockMatchMedia } from '../../test/media.ts'
 import { mockWebAnimations } from '../../test/motion.ts'
 import { prism } from './content.ts'
-import { PRISM_ASPECT, PRISM_PORTS, measurePrism, stackedRays, windowedGlow, windowedTravel } from './prismGeometry.ts'
+import { PRISM_ASPECT, PRISM_EXTENT, PRISM_EYE, PRISM_PORTS, measurePrism, stackedBeam, stackedRays, windowedGlow, windowedTravel } from './prismGeometry.ts'
 import { PrismSection } from './PrismSection.tsx'
 import { prismFlags, prismMessage } from './prismSample.ts'
 
@@ -62,16 +62,17 @@ describe('prism section', () => {
     expect(glass?.querySelector('source[type="image/avif"]')?.getAttribute('srcset')).toMatch(/prism-fish-430\.avif 430w, .*prism-fish-860\.avif 860w$/)
   })
 
-  it('lets the light in and out on the fish\'s own edges: the nose, the tail notch, the top and bottom fins', () => {
-    const { across, down } = PRISM_PORTS
-    // In at the nose on the left edge, out at the tail notch on the right, both about half way down.
-    expect(across.entry[0]).toBeLessThan(0.06)
-    expect(across.exit[0]).toBeGreaterThan(0.8)
-    for (const port of [across.entry, across.exit]) expect(Math.abs(port[1] - 0.5)).toBeLessThan(0.05)
-    // Stacked: straight down through it, from the top edge to the bottom edge.
-    expect(down.entry[0]).toBe(down.exit[0])
-    expect(down.entry[1]).toBeLessThan(0.08)
-    expect(down.exit[1]).toBeGreaterThan(0.92)
+  it('lets the light in at the nose, under the eye, and out at the tail notch', () => {
+    const { entry, exit } = PRISM_PORTS
+    // In on the nose's lower edge, just right of its tip; out at the tail notch on the right, both about half way down.
+    expect(entry[0]).toBeGreaterThan(PRISM_EXTENT.left)
+    expect(entry[0]).toBeLessThan(0.08)
+    expect(exit[0]).toBeGreaterThan(0.8)
+    for (const port of [entry, exit]) expect(Math.abs(port[1] - 0.5)).toBeLessThan(0.08)
+    // The line through the glass passes under the eye's ring, with room to spare (it crossed the eye before).
+    const [eyeX, eyeY] = PRISM_EYE.centre
+    const atEye = entry[1] + ((eyeX - entry[0]) / (exit[0] - entry[0])) * (exit[1] - entry[1])
+    expect(atEye - (eyeY + PRISM_EYE.reach)).toBeGreaterThan(0.02)
     expect(PRISM_ASPECT).toBeCloseTo(1212 / 923, 5)
   })
 
@@ -90,7 +91,7 @@ describe('prism section', () => {
     const across = measurePrism(panel)
     if (!across) throw new Error('No geometry.')
     expect(across.beam[0]).toEqual([328, 300])
-    expect(across.beam[1]).toEqual([380 + 360 * PRISM_PORTS.across.entry[0], 120 + 360 * PRISM_PORTS.across.entry[1]])
+    expect(across.beam[1]).toEqual([380 + 360 * PRISM_PORTS.entry[0], 120 + 360 * PRISM_PORTS.entry[1]])
     expect(across.rays).toHaveLength(prismFlags.length)
     // Each ray ends just before its label's mark.
     expect(across.rays[0]?.[1]).toEqual([816, 306])
@@ -104,25 +105,47 @@ describe('prism section', () => {
     })
     const down = measurePrism(panel)
     if (!down) throw new Error('No geometry.')
-    expect(down.beam[0]).toEqual([179, 324])
-    expect(down.inner[0]?.[0]).toBeCloseTo(down.inner[1]?.[0] ?? 0)
-    // Stacked, every ray leaves the base and ends at its own label's mark.
+    // Stacked, the light leaves the message's bottom edge in a lane left of the nose, and ends at the entry.
+    const lane = 49 + 260 * PRISM_EXTENT.left - 6
+    expect(down.beam[0]).toEqual([lane, 324])
+    expect(down.beam.at(-1)).toEqual(down.inner[0])
+    for (const [x] of down.beam) expect(x).toBeLessThanOrEqual(down.inner[0]?.[0] ?? 0)
+    // Every ray leaves the tail notch and ends at its own label's mark.
     for (const ray of down.rays) {
       expect(ray[0]).toEqual(down.inner[1])
       expect(ray[ray.length - 1]).toEqual([20, 696])
     }
   })
 
+  it('stacked, brings the light down beside the nose and turns it into the glass, never across it', () => {
+    const beam = stackedBeam([40, 300], 40, [60, 500])
+    expect(beam[0]).toEqual([40, 300])
+    expect(beam.at(-1)).toEqual([60, 500])
+    // Down the lane until the turn, then into the entry: x only grows, y only grows, and nothing passes right of the entry.
+    for (let index = 1; index < beam.length; index += 1) {
+      const [x, y] = beam[index] ?? [0, 0]
+      const [px, py] = beam[index - 1] ?? [0, 0]
+      expect(x).toBeGreaterThanOrEqual(px)
+      expect(y).toBeGreaterThanOrEqual(py)
+      expect(x).toBeLessThanOrEqual(60)
+    }
+  })
+
   it('stacked, runs the rays down a gutter beside the list without ever crossing', () => {
     const marks = [0, 1, 2, 3].map((index): [number, number] => [64, 700 + index * 90])
-    const rays = stackedRays([180, 620], 640, marks)
+    // Out of a notch at (300, 540), down past the tail from x 330, under the fish from y 640.
+    const rays = stackedRays([300, 540], 330, 640, marks)
     rays.forEach((ray, index) => {
+      expect(ray[0]).toEqual([300, 540])
       expect(ray[ray.length - 1]).toEqual(marks[index])
-      // Every point stays within the spread below the base, or left of it, and above its own mark.
+      // Every point stays within the lanes right of the tail, never above the notch, and above its own mark.
       for (const [x, y] of ray) {
-        expect(x).toBeLessThanOrEqual(196)
+        expect(x).toBeLessThanOrEqual(330 + 3 * 8)
+        expect(y).toBeGreaterThanOrEqual(540)
         expect(y).toBeLessThanOrEqual(marks[index]?.[1] ?? 0)
       }
+      // Past its first turn (6px) below the notch, it runs only right of the tail (x 330 and on) until it turns under the fish.
+      for (const [x, y] of ray) if (y > 546 && y < 634) expect(x).toBeGreaterThanOrEqual(330 - 0.5)
     })
     type P = readonly [number, number]
     const crosses = (a: P, b: P, c: P, d: P) => {
