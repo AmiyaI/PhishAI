@@ -76,7 +76,7 @@ def check(environment: str, account: str, user: str, *, confirm_not_dev: bool, s
     return table_name(environment)
 
 
-def learner_keys(client: "DynamoDBClient", table: str, user: str) -> list[dict[str, Any]]:
+def learner_keys(client: DynamoDBClient, table: str, user: str) -> list[dict[str, Any]]:
     """Every item key under USER#<sub>, read with strongly consistent pages."""
     keys: list[dict[str, Any]] = []
     start: dict[str, Any] = {}
@@ -96,7 +96,7 @@ def learner_keys(client: "DynamoDBClient", table: str, user: str) -> list[dict[s
         start = {"ExclusiveStartKey": last}
 
 
-def reset(client: "DynamoDBClient", table: str, user: str, *, delete: bool) -> list[str]:
+def reset(client: DynamoDBClient, table: str, user: str, *, delete: bool) -> list[str]:
     """The sort keys of the learner's items, deleted when `delete`."""
     keys = learner_keys(client, table, user)
     if delete:

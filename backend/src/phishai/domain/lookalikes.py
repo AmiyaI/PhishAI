@@ -179,6 +179,12 @@ DOCUMENTATION_IPV4 = tuple(
     ipaddress.IPv4Network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
 )
 _BY_DOMAIN: dict[str, Organization] = {d: org for org in ORGANIZATIONS for d in org.domains}
+# The domains of the hosts companies keep a purpose on (Organization.services): never an
+# attacker's either, though they are not listed as the company's own (icloud.com mailboxes
+# are anyone's, so a sender there proves nothing; www.icloud.com is still Apple's).
+_SERVICE_DOMAINS = frozenset(
+    d for org in ORGANIZATIONS for s in org.services if (d := registrable_domain(s.host))
+)
 _LATIN_FOR = {cyrillic: latin for latin, cyrillic in HOMOGLYPHS.items()}
 # Digits written for the letters they resemble (paypa1, g00gle, 4mazon).
 _DIGIT_FOR: dict[str, frozenset[str]] = {
@@ -320,7 +326,11 @@ def check_attacker_host(org: Organization, host: str) -> None:
             raise ValueError(f"{host} is not a documentation address")
         return
     label = registrable.split(".")[0]
-    if organization_of(registrable) is not None or "-" not in label:
+    if (
+        organization_of(registrable) is not None
+        or registrable in _SERVICE_DOMAINS
+        or "-" not in label
+    ):
         raise ValueError(f"{host} could belong to {org.name} or another real company")
     if registrable in registered_domains():
         raise ValueError(f"{registrable} is registered to someone (registered_attacker_domains)")
@@ -432,6 +442,21 @@ def attacker_registrables() -> dict[str, str]:
         found.update(dict.fromkeys((_host(h) for h in homoglyph_pool(org)), "homoglyph"))
     found.update(dict.fromkeys(HOSTING_PLATFORMS, "hosting service"))
     return found
+
+
+@cache
+def drawable_registrables(org: Organization) -> frozenset[str]:
+    """Every registrable domain draw_lookalike can give an attacker of this company, as a
+    browser resolves it (ASCII): what a stored scenario's attacker hosts are checked
+    against when it is judged again (phishai.domain.generation.check_stored_scenario)."""
+    return frozenset(
+        (
+            *brand_free_pool(),
+            *combo_pool(org),
+            *(_host(h) for h in homoglyph_pool(org)),
+            *HOSTING_PLATFORMS,
+        )
+    )
 
 
 def brand_free_domain(rng: Random) -> str:

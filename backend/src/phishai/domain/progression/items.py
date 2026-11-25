@@ -14,7 +14,6 @@ measured. Speed is never judged (a quick expert is not penalised); the time is k
 feedback and validated here, so a negative, infinite or NaN time is refused.
 """
 
-from collections.abc import Collection, Sequence
 from enum import StrEnum
 from typing import Annotated, Self
 
@@ -59,6 +58,33 @@ class PoolItem(DomainModel):
     tier: Tier
     categories: tuple[IndicatorCategory, ...] = ()
     use: ItemUse = ItemUse.PRACTICE
+    # The id of the company the scenario is about (phishai.domain.organizations), so the
+    # pool can tell when its entry no longer admits that company
+    # (phishai.domain.progression.pool.item_state). Descriptors published before it was
+    # recorded lack it until the owner's backfill writes it (seed_practice_pool.py
+    # --backfill); until then such an item is not served and its template not replaced.
+    organization: Text | None = None
+    # Which item of its template this is: 0 for the first, n for the replacement published
+    # after n items of the template were withdrawn. Each generation has its own permanent
+    # claim, so a template is published at most once per generation.
+    generation: Count = 0
+    # The content rules its stored scenario was last judged under
+    # (phishai.domain.content_rules.CONTENT_RULES): a fill's item passed them when it was
+    # generated. An item judged under other rules, or never (published before this was
+    # recorded), is unverified until the owner's revalidation (seed_practice_pool.py
+    # --backfill) judges it again (phishai.domain.progression.pool.item_state).
+    checked: Text | None = None
+    # The fingerprint of the library entry its scenario was written from
+    # (phishai.domain.pretext_model.premise_fingerprint): an item whose entry's premise has
+    # changed since is withdrawn, since no validator can tell whether its text follows the
+    # corrected premise. Descriptors published before it was recorded lack it until the
+    # owner's backfill stamps the entry's premise at the commit dev's pool was seeded from
+    # (phishai.domain.progression.seeded); until then such an item is unverified.
+    premise: Text | None = None
+    # The rule its stored scenario broke when it was judged (a GenerationRejectedError
+    # code), which withdraws it and frees its template for a replacement; None when it
+    # passed.
+    rejected: Text | None = None
 
 
 class AnsweredItem(DomainModel):
@@ -86,19 +112,3 @@ class AnsweredItem(DomainModel):
     @property
     def false_alarm(self) -> bool:
         return self.item.answer is Verdict.LEGITIMATE and self.verdict is Verdict.PHISHING
-
-
-def new_to_learner(
-    pool: Sequence[PoolItem], seen_ids: Collection[str], seen_templates: Collection[str]
-) -> tuple[PoolItem, ...]:
-    """The practice items this learner may be served as new: never served to them by
-    scenario or by template. Every path that picks an item for a learner (rounds, fix-it
-    checks and the items held for them, practice status, fills) reads new items through
-    this one function, so a rule about what may be served changes in one place."""
-    return tuple(
-        i
-        for i in pool
-        if i.use is ItemUse.PRACTICE
-        and i.id not in seen_ids
-        and i.template_id not in seen_templates
-    )

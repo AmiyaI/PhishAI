@@ -23,20 +23,41 @@ What it does (--all-templates, the default and only mode). It runs exactly what 
 scheduled filler runs (ProgressionService.stock_pool: the same planning, reservations,
 template uniqueness, relative dates and validation, and a missing clip before the next
 fill), with this script's own call cap in place of the daily `pool` quota, so seeding is
-not spread over days. It stops when every template of the library is published and every
-pooled voice item has its clip. --dry-run prints what is left, the estimate and the hard
-ceiling, for free. Run it again after library entries are added (dev keeps the scheduled
-filler off).
+not spread over days. It stops when every template of the library has a live item and every
+servable pooled voice item has its clip: new entries are published, and a template whose
+every pooled item the library has withdrawn (its company no longer admitted) gets a
+replacement for a company the facts admit, under the next claim generation; retired and
+alias entries are never published again. --dry-run prints what is left, the estimate and
+the hard ceiling, for free. Run it again after library entries are added (dev keeps the
+scheduled filler off).
+
+--backfill (free, idempotent, no paid call; the same target checks) judges again every
+pool descriptor not judged under the content rules in force
+(phishai.domain.content_rules.CONTENT_RULES), or with no premise recorded: its stored
+scenario goes through the checks a newly generated one of its entry and company passes
+(planned and service hosts, link and sign-in rules, the planned ask, the teaching point, no
+calendar dates), its company is written from the scenario, and one that fails is withdrawn,
+its template free for a replacement (the next paid run). A descriptor published before
+premises were recorded is stamped with its entry's premise at the commit dev's pool was
+seeded from (phishai.domain.progression.seeded), so one whose entry changed since is
+withdrawn too, whatever its content: no check can tell whether its text follows the
+corrected premise. It prints how many were withdrawn, how many of them for a changed
+premise, and the rules that failed. Until it has run after
+a deploy that changes the rules, such items are not served or replaced, the function logs
+them as "pool items unverified" (the stack's alarm counts it), and a paid run refuses, since
+what is left is not known.
 
 Logs and output carry counts only, never scenario text.
 
 Usage:
     uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> \
+        --backfill
+    uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> \
         --dry-run
     uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> \
-        --all-templates --max-calls 207 --confirm-cost
+        --all-templates --max-calls <FILLS + CLIPS FROM THE DRY RUN> --confirm-cost
     uv run python scripts/seed_practice_pool.py --environment prod --account <ACCOUNT_ID> \
-        --confirm-production --all-templates --max-calls 207 --confirm-cost
+        --confirm-production --all-templates --max-calls 300 --confirm-cost
 """
 
 import argparse
@@ -61,7 +82,9 @@ from phishai.adapters.bedrock import BedrockModel
 from phishai.adapters.dynamodb import DynamoRepository
 from phishai.domain.models import MAX_TRANSCRIPT_CHARS, ScenarioType, Verdict
 from phishai.domain.progression.items import ItemUse
-from phishai.domain.progression.pool import template_catalog
+from phishai.domain.progression.pool import template_catalog, unavailable_templates
+from phishai.domain.progression.standing import ItemState, item_state
+from phishai.ports import PoolSnapshot
 from phishai.progression_service import ProgressionService, StockOutcome
 from phishai.quota_gate import QuotaGate
 from phishai.wiring import (
@@ -81,7 +104,7 @@ PROJECT = "phishai"
 
 # Estimated most one fill costs at list prices: two Converse calls (a rejected or
 # schema-invalid reply is sent back once). The first sends the system prompt, the
-# channel's output schema and the prompt, at most about 6,800 characters in the requests
+# channel's output schema and the prompt, at most about 6,900 characters in the requests
 # tests/unit/test_seed_practice_pool.py samples from the library; the second adds the
 # first reply (at most GENERATION_MAX_TOKENS) and the corrective message, whose reason may
 # quote at most all of that reply. Counting CHARS_PER_TOKEN characters a token (an upper
@@ -225,22 +248,39 @@ def usd_per_clip(engine: str) -> float:
     return MAX_TRANSCRIPT_CHARS * SPEECH_USD_PER_MILLION_CHARS[engine] / 1e6
 
 
+class PoolReader(Protocol):
+    def get_pool(self, use: ItemUse) -> PoolSnapshot: ...
+
+
 @dataclass(frozen=True, slots=True)
 class Left:
-    fills: int  # templates of the library the pool does not hold yet
+    fills: int  # catalog templates a fill may write: new ones and replacements
     clips: int  # voice clips still to render: unvoiced pooled items and voice fills left
+    replacements: int = 0  # of the fills, templates whose every pooled item is withdrawn
+    unverified: int = 0  # descriptors not judged under the rules in force: --backfill first
 
 
-def work_left(service: ProgressionService, repository: DynamoRepository) -> Left:
-    """Free reads: the pool, and whether each pooled voice item has its clip."""
-    held = {i.template_id for i in repository.get_pool(ItemUse.PRACTICE).items}
-    fills = voice = 0
+def work_left(service: ProgressionService, repository: PoolReader) -> Left:
+    """Free reads: the pool, and whether each pooled voice item has its clip. A template
+    is left when no live or unverified item holds it (pool.unavailable_templates), so a
+    template whose items are all withdrawn counts as a replacement; retired and alias
+    entries are never in the catalog."""
+    items = repository.get_pool(ItemUse.PRACTICE).items
+    unavailable = unavailable_templates(items, [])
+    pooled = {i.template_id for i in items}
+    fills = voice = replacements = 0
     for verdict in Verdict:
         for channel in ScenarioType:
-            missing = len(set(template_catalog(verdict, channel)) - held)
-            fills += missing
-            voice += missing if channel is ScenarioType.VOICE else 0
-    return Left(fills=fills, clips=voice + len(service.unvoiced_items()))
+            left = set(template_catalog(verdict, channel)) - unavailable
+            fills += len(left)
+            replacements += len(left & pooled)
+            voice += len(left) if channel is ScenarioType.VOICE else 0
+    return Left(
+        fills=fills,
+        clips=voice + len(service.unvoiced_items()),
+        replacements=replacements,
+        unverified=sum(item_state(i) is ItemState.UNVERIFIED for i in items),
+    )
 
 
 def estimate(left: Left, max_calls: int, clip_usd: float) -> str:
@@ -354,6 +394,20 @@ def verify(args: argparse.Namespace, region: str) -> Target:
     )
 
 
+def paid_run_refusal(args: argparse.Namespace, left: Left) -> str | None:
+    """Why a paid run may not start, or None."""
+    if not args.confirm_cost:
+        return "this makes paid Bedrock and Polly calls. Pass --confirm-cost."
+    if args.max_calls < 1:
+        return "pass --max-calls, the most paid calls to make."
+    if left.unverified:
+        return (
+            "some pool descriptors were not judged under the content rules in force, so"
+            " what is left is not known yet. Run --backfill first (free)."
+        )
+    return None
+
+
 def main(argv: list[str]) -> int:
     region, defined = environments()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
@@ -370,6 +424,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--max-calls", type=int, default=0, help="cap on paid calls this run")
     parser.add_argument("--confirm-cost", action="store_true", help="acknowledge paid calls")
     parser.add_argument("--dry-run", action="store_true", help="print what is left, free")
+    parser.add_argument(
+        "--backfill",
+        action="store_true",
+        help="judge every pool item not checked under the rules in force again, from its stored"
+        " scenario, and record the premise it was written from, withdrawing those that fail or"
+        " whose entry changed (free, idempotent)",
+    )
     args = parser.parse_args(argv)
     try:
         target = verify(args, region)
@@ -380,20 +441,36 @@ def main(argv: list[str]) -> int:
         f"Target: {target.environment}, table {target.names.table}, account and region verified.\n"
     )
     service, repository = build_service(target)
+    if args.backfill:
+        done = repository.revalidate_pool(ItemUse.PRACTICE)
+        failed = ", ".join(f"{rule} {n}" for rule, n in done.rejected.items()) or "none"
+        sys.stdout.write(
+            f"Revalidation: {done.checked} pool items judged under the content rules in force,"
+            f" {done.withdrawn} withdrawn ({done.premise_changed} written from an earlier"
+            f" version of their entry; failed rules: {failed}), {done.adopted} parked adopted,"
+            f" {done.still_parked} still parked (rerun to finish).\n"
+        )
     clip_usd = usd_per_clip(target.engine)
     left = work_left(service, repository)
-    sys.stdout.write(f"Left: {left.fills} templates to publish, {left.clips} voice clips.\n")
+    sys.stdout.write(
+        f"Left: {left.fills} templates to publish ({left.replacements} of them replacements"
+        f" of withdrawn items), {left.clips} voice clips.\n"
+    )
+    if left.unverified:
+        sys.stdout.write(
+            f"{left.unverified} pool items are not judged under the content rules in force: they"
+            " are not served or replaced, so the figures above leave them out. Run --backfill"
+            " first.\n"
+        )
+    if args.backfill:
+        return 0
     if args.dry_run:
         calls = left.fills + left.clips
         sys.stdout.write(f"{estimate(left, calls, clip_usd)}\n{hard_ceiling(calls, clip_usd)}\n")
         return 0
-    if not args.confirm_cost:
-        sys.stderr.write(
-            "Refusing to run: this makes paid Bedrock and Polly calls. Pass --confirm-cost.\n"
-        )
-        return 2
-    if args.max_calls < 1:
-        sys.stderr.write("Refusing to run: pass --max-calls, the most paid calls to make.\n")
+    refusal = paid_run_refusal(args, left)
+    if refusal is not None:
+        sys.stderr.write(f"Refusing to run: {refusal}\n")
         return 2
     sys.stdout.write(
         f"{estimate(left, args.max_calls, clip_usd)}\n{hard_ceiling(args.max_calls, clip_usd)}\n"

@@ -25,9 +25,18 @@ and the adapter always sends one, so a botocore hook removes guardrailConfig fro
 request just before it is signed, and turns guardContent blocks (which only a guardrail
 reads) into plain text. Everything else in each request is exactly what the adapter built.
 
+"generate" plans random scenarios over every channel and answer, or with --template (by
+id, repeatable) or --template-file (one id per line) --per-cell plans of each named library
+entry, each about a company the entry fits (make_pinned_plan), for a targeted evaluation
+of new or changed entries. An id no plan can use, or a selection that names no entry (a
+file of comments only), stops the run before any call: an explicit selection never falls
+back to random plans.
+
 Usage:
     uv run python scripts/evaluate_live.py --confirm-cost --ledger /path/ledger.json \
         --max-calls 44 generate --per-cell 6
+    uv run python scripts/evaluate_live.py --confirm-cost --ledger /path/ledger.json \
+        --max-calls 120 generate --per-cell 1 --template-file /path/templates.txt
     uv run python scripts/evaluate_live.py --confirm-cost --ledger /path/ledger.json \
         --max-calls 36 analyze [--set tuning|heldout] [--sample ID ...] \
         [--group genuine ...]
@@ -44,7 +53,7 @@ import tempfile
 import time
 import tomllib
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -60,7 +69,12 @@ from phishai.domain.analysis import AnalysisVerdict, Level, MessageKind, apply_v
 from phishai.domain.analyzer.checks import run_checks
 from phishai.domain.analyzer.urls import parse_url
 from phishai.domain.errors import ModelOutputError, UpstreamError
-from phishai.domain.generation import GenerationPlan, check_safe_content, make_plan
+from phishai.domain.generation import (
+    GenerationPlan,
+    check_safe_content,
+    make_pinned_plan,
+    make_plan,
+)
 from phishai.domain.models import (
     EmailContent,
     IndicatorCategory,
@@ -70,6 +84,7 @@ from phishai.domain.models import (
     VoiceContent,
     WebContent,
 )
+from phishai.domain.pretexts import PRETEXTS
 from phishai.observability import logger
 from phishai.wiring import REGENERATION_CONFIG, UPSTREAM_CONFIG, scenario_generator
 
@@ -254,7 +269,9 @@ def _domain_audit(scenario: Scenario, plan: GenerationPlan) -> tuple[bool, bool,
     None for a phishing scenario that names no host because its premise has no link or
     website; one that names none although its premise has one is a miss (False)."""
     hosts = check_safe_content(scenario.content)
-    true = [h.registrable in plan.organization.domains for h in hosts]
+    # A company's true hosts include where its purposes live (Organization.services).
+    related = {s.host for s in plan.organization.services}
+    true = [h.registrable in plan.organization.domains or h.name in related for h in hosts]
     if plan.verdict is Verdict.PHISHING and plan.lookalike is not None:
         names = {h.name for h in hosts}
         if not names and not plan.pretext.has_link:
@@ -292,13 +309,57 @@ def generation_plans(per_cell: int, rng: Random) -> Iterator[GenerationPlan]:
                 )
 
 
-def run_generation(meter: Meter, per_cell: int, seed: int, dump: Path | None) -> str:
+def pinned_plans(
+    template_ids: Sequence[str], per_template: int, rng: Random
+) -> list[GenerationPlan]:
+    """per_template plans for each named library entry, round robin over the entries so a
+    run cut short by the call cap still reaches every one. Validates every id first, so a
+    typo, or a selection that names nothing (a file of comments only), stops the run before
+    any call: an explicit selection never falls back to random plans."""
+    if not template_ids:
+        raise SampleError("the template selection names no entry")
+    by_id = {p.id: p for p in PRETEXTS}
+    unknown = [t for t in template_ids if t not in by_id]
+    if unknown:
+        raise SampleError(f"unknown template ids: {', '.join(unknown)}")
+    today = datetime.now(UTC).date()
+    try:
+        plans = [
+            [make_pinned_plan(by_id[t], rng, today=today) for _ in range(per_template)]
+            for t in dict.fromkeys(template_ids)
+        ]
+    except ValueError as error:
+        raise SampleError(str(error)) from error
+    return [per_entry[n] for n in range(per_template) for per_entry in plans]
+
+
+def read_template_ids(path: Path) -> list[str]:
+    """One library entry id per line; blank lines and lines starting with # are skipped."""
+    lines = (line.strip() for line in path.read_text().splitlines())
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+def run_generation(
+    meter: Meter,
+    per_cell: int,
+    seed: int,
+    dump: Path | None,
+    templates: Sequence[str] | None = None,
+) -> str:
+    rng = Random(seed)  # noqa: S311 (a printed seed makes a run reproducible)
+    # Named templates (None: none were asked for) are planned first, so an id no plan can
+    # use, or an empty selection, stops the run before a client exists or any call is made.
+    plans: Iterable[GenerationPlan] = (
+        generation_plans(per_cell, rng)
+        if templates is None
+        else pinned_plans(templates, per_cell, rng)
+    )
     generator = scenario_generator(
         live_model(meter, UPSTREAM_CONFIG), live_model(meter, REGENERATION_CONFIG)
     )
     cells: dict[tuple[str, str], Cell] = defaultdict(Cell)
     records: list[dict[str, Any]] = []
-    for index, plan in enumerate(generation_plans(per_cell, Random(seed))):  # noqa: S311 (a printed seed makes a run reproducible)
+    for index, plan in enumerate(plans):
         cell = cells[(plan.scenario_type.value, plan.verdict.value)]
         calls_before, outputs_before = meter.calls, len(meter.outputs)
         outcome: str
@@ -340,6 +401,7 @@ def run_generation(meter: Meter, per_cell: int, seed: int, dump: Path | None) ->
                     "pretext": plan.pretext.id,
                     "lookalike": asdict(plan.lookalike) if plan.lookalike else None,
                     "identities": asdict(plan.identities),
+                    "teaching_point": plan.teaching_point.quote if plan.teaching_point else None,
                 },
                 "outcome": outcome,
                 "rejections": reasons,
@@ -678,6 +740,15 @@ def main(argv: list[str]) -> int:
     gen = sub.add_parser("generate")
     gen.add_argument("--per-cell", type=int, default=6, help="scenarios per channel and verdict")
     gen.add_argument("--seed", type=int, default=None, help="plan seed (default: random)")
+    gen.add_argument(
+        "--template",
+        action="append",
+        default=[],
+        help="plan only this library entry, by id, --per-cell times (repeatable)",
+    )
+    gen.add_argument(
+        "--template-file", type=Path, help="plan only the entries listed here, one id per line"
+    )
     analyze = sub.add_parser("analyze")
     analyze.add_argument("--set", choices=sorted(SETS), default="tuning", help="which set")
     analyze.add_argument("--sample", action="append", help="run only these samples, by id")
@@ -698,7 +769,12 @@ def main(argv: list[str]) -> int:
         if args.command == "generate":
             seed = args.seed if args.seed is not None else secrets.randbits(32)
             sys.stdout.write(f"Plan seed: {seed}\n\n")
-            table = run_generation(meter, args.per_cell, seed, args.dump)
+            templates: list[str] | None = None
+            if args.template or args.template_file is not None:
+                templates = list(args.template)
+                if args.template_file is not None:
+                    templates += read_template_ids(args.template_file)
+            table = run_generation(meter, args.per_cell, seed, args.dump, templates)
         else:
             table = run_analyzer(meter, args.dump, args.sample, args.group, SETS[args.set])
     except (LedgerError, SampleError) as error:

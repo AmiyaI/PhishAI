@@ -8,8 +8,11 @@ import pytest
 
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.pretext_model import ASK_CATEGORY
+from phishai.domain.pretexts import PRETEXTS
 from phishai.domain.progression import fixits as fx
+from phishai.domain.progression import standing
 from phishai.domain.progression.pool import template_catalog
+from phishai.domain.progression.standing import NewItems
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, item
 
 UTC_ZONE = ZoneInfo("UTC")
@@ -140,7 +143,7 @@ def test_similar_prefers_the_same_ask_then_the_same_family_never_the_same_templa
     assert fx.similarity(fix_it, item("g", answer=LEGITIMATE)) is None
     assert fx.similarity(fix_it, item("v", channel=ScenarioType.VOICE)) is None
     genuine = item("g2", answer=LEGITIMATE)
-    held = fx.holds([fix_it], [other, same_family, genuine, same_ask], TIERS)
+    held = fx.holds([fix_it], NewItems((other, same_family, genuine, same_ask)), TIERS)
     assert held == {fix_it.id: fx.CheckPair(similar=same_ask, contrast=genuine)}
     assert fx.category(fix_it) is ASK_CATEGORY[EMAIL_PHISHING[mine].ask]
 
@@ -157,6 +160,28 @@ def test_a_template_the_library_no_longer_lists_is_similar_by_module_and_kind() 
     assert fx.similarity(fix_it, item("x")) == fx.SAME_MODULE
     assert fx.category(fix_it) is None
     assert fx.template_facts("tpl-withdrawn-entry") is None
+
+
+def test_a_retired_or_alias_entry_is_still_similar_by_what_it_asked() -> None:
+    """An entry retired, or made an alias, after the learner missed its item still says
+    what that item asked and which family it was, so its fix-it is proved by the same
+    rule as any other (and its check pair comes from items that can be served)."""
+    retired = next(p for p in PRETEXTS if p.retired is not None and p.scenario_type)
+    alias = next(p for p in PRETEXTS if p.alias_of is not None and p.scenario_type)
+    for entry in (retired, alias):
+        assert entry.scenario_type is not None
+        tpl = standing.template_id(entry)
+        assert tpl not in template_catalog(entry.verdict, entry.scenario_type)
+        facts = fx.template_facts(tpl)
+        assert facts == fx.TemplateFacts(ask=entry.ask, family=entry.family)
+        fix_it = _fix_it(template=tpl, answer=entry.verdict, channel=entry.scenario_type)
+        kin = next(
+            t
+            for t, p in template_catalog(entry.verdict, entry.scenario_type).items()
+            if p.ask is entry.ask and t != tpl
+        )
+        candidate = item("k", answer=entry.verdict, channel=entry.scenario_type, template=kin)
+        assert fx.similarity(fix_it, candidate) == fx.SAME_ASK
 
 
 def test_a_contrast_is_of_the_same_module_and_the_other_kind_preferring_the_family() -> None:
@@ -185,7 +210,7 @@ def test_holds_give_each_seen_fix_it_its_own_pair_oldest_first() -> None:
     phishing = [item(f"p{n}") for n in range(2)]
     shared = item("p-shared", template="tpl-shared")
     genuine = [item(f"g{n}", answer=LEGITIMATE) for n in range(3)]
-    candidates = [*phishing, shared, item("p-shared-2", template="tpl-shared"), *genuine]
+    candidates = NewItems((*phishing, shared, item("p-shared-2", template="tpl-shared"), *genuine))
     held = fx.holds(fix_its, candidates, TIERS)
     # Oldest first; the unseen one holds nothing; no template is held twice.
     assert list(held) == ["m2", "m1", "m0"]
@@ -196,10 +221,10 @@ def test_holds_give_each_seen_fix_it_its_own_pair_oldest_first() -> None:
         assert pair.contrast.answer is LEGITIMATE
         assert pair.similar.channel is pair.contrast.channel is ScenarioType.EMAIL
     # With one contrast fewer, the youngest fix-it has no pair and holds nothing.
-    fewer = fx.holds(fix_its, candidates[:-1], TIERS)
+    fewer = fx.holds(fix_its, NewItems(candidates[:-1]), TIERS)
     assert list(fewer) == ["m2", "m1"]
     # The same state and pool always hold the same items, in any order of candidates.
-    assert fx.holds(fix_its, candidates[::-1], TIERS) == held
+    assert fx.holds(fix_its, NewItems(candidates[::-1]), TIERS) == held
 
 
 def test_the_state_says_what_a_fix_it_waits_for() -> None:

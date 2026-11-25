@@ -39,10 +39,14 @@ phishing the ask is the request red flag the scenario must flag, its "red flag f
 for genuine, what it asks: nothing, use the official app, call the number on the card),
 then the same story family (`Family`), then any. The contrast is a new item of the same
 module and the other kind, of the same story family when there is one. What an entry asks
-and its family are read from the library through `pool.template_catalog`; a template the
-catalog no longer lists (an entry withdrawn from the library) is similar only by module and
-kind. Among the most similar, the nearest to the preferred tier, then by id, so the same
-state holds the same items.
+and its family are read from its library entry (`standing.library_entry`), retired and
+alias entries included: they still say what the learner's item asked, so a fix-it whose
+item was later withdrawn, or whose entry was retired, is proved by the same rule. A
+template that names no library entry is similar only by module and kind. The pair is
+always drawn from the items the learner may be served as new (`standing.new_to_learner`:
+never a withdrawn or unverified item, nor an alias of an entry they met), so a fix-it never
+points at an item that cannot be served. Among the most similar, the nearest to the
+preferred tier, then by id, so the same state holds the same items.
 
 A module cannot show 100 while one of its fix-its is open (`modules.assess`). Fix-its are
 never dropped to save room: dropping one would lift that cap without the proof. Each is
@@ -61,7 +65,7 @@ from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, 
 from phishai.domain.pretext_model import ASK_CATEGORY, Ask, Family
 from phishai.domain.progression.days import DayMark, Instant, day_step, mark_day, utc
 from phishai.domain.progression.items import Count, PoolItem
-from phishai.domain.progression.pool import template_catalog
+from phishai.domain.progression.standing import NewItems, library_entry
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,14 +191,11 @@ class TemplateFacts:
 
 @cache
 def template_facts(template_id: str) -> TemplateFacts | None:
-    """What the library says a template asks and which story family it is; None for a
-    template the library does not list (withdrawn, or not a library template)."""
-    for verdict in Verdict:
-        for channel in ScenarioType:
-            pretext = template_catalog(verdict, channel).get(template_id)
-            if pretext is not None:
-                return TemplateFacts(ask=pretext.ask, family=pretext.family)
-    return None
+    """What the library says a template asks and which story family it is, retired and
+    alias entries included (what a learner met stays what it was); None for a template that
+    names no library entry."""
+    pretext = library_entry(template_id)
+    return TemplateFacts(ask=pretext.ask, family=pretext.family) if pretext else None
 
 
 def category(fix_it: FixIt) -> IndicatorCategory | None:
@@ -268,12 +269,13 @@ def _nearest(
 
 
 def holds(
-    fix_its: Sequence[FixIt], candidates: Sequence[PoolItem], tiers: Mapping[ScenarioType, int]
+    fix_its: Sequence[FixIt], candidates: NewItems, tiers: Mapping[ScenarioType, int]
 ) -> dict[str, CheckPair]:
     """The pair held for each open fix-it whose first step is done (fix-it id to pair),
-    oldest first, every item of its own template; a fix-it with no pair left has none. `candidates` are the practice
-    items new to the learner (`pool.new_to_learner`). Deterministic: the same state and pool
-    hold the same items, so a hold never moves between two reads."""
+    oldest first, every item of its own template; a fix-it with no pair left has none.
+    `candidates` are the items the learner may be served as new
+    (`standing.new_to_learner`), so a held item is always servable. Deterministic: the same
+    state and pool hold the same items, so a hold never moves between two reads."""
     held: dict[str, CheckPair] = {}
     taken: set[str] = set()
     for fix_it in sorted((f for f in fix_its if f.seen), key=lambda f: (f.opened_at, f.id)):

@@ -7,7 +7,9 @@ pair the Lambda is documented to produce was exercised here.
 
 import io
 import json
+from collections.abc import Collection
 from datetime import timedelta
+from random import Random
 from typing import Any
 
 import pytest
@@ -18,6 +20,7 @@ from mypy_boto3_dynamodb import DynamoDBClient
 from phishai.adapters.dynamodb import GLOBAL_PK, QUOTA_CONFLICT_RETRIES, TTL_ATTRIBUTE
 from phishai.api.problems import ProblemCode, problem
 from phishai.clips import AUDIO_RETRY_AFTER_SECONDS
+from phishai.domain import generation
 from phishai.domain.analysis import (
     CHECKS_FAILED_ACTIONS,
     CHECKS_FAILED_NOTE,
@@ -27,8 +30,9 @@ from phishai.domain.analysis import (
 from phishai.domain.analyzer import checks as analyzer_checks
 from phishai.domain.errors import BUSY_RETRY_AFTER_SECONDS
 from phishai.domain.generation import SCENARIO_RETENTION, make_plan
-from phishai.domain.models import REQUEST_CATEGORIES, ScenarioType, Verdict
-from phishai.domain.organizations import ORGANIZATIONS_BY_ID
+from phishai.domain.models import REQUEST_CATEGORIES, IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.organizations import ORGANIZATIONS_BY_ID, Organization
+from phishai.domain.pretexts import Pretext, pretext_weights
 from phishai.service import MAX_SAVE_RETRIES
 from tests.api.harness import (
     GLOBAL_MODEL_QUOTA,
@@ -49,6 +53,7 @@ from tests.bedrock_stubs import converse_response, text_response
 from tests.conftest import TABLE
 from tests.contract.openapi import operations, validate_problem
 from tests.contract.test_contract import LAMBDA_STATUSES
+from tests.plans import pretext
 
 THIRD_USER = "6f1c2d3e-4b5a-4c7d-8e9f-111111111111"
 VOICE_OUTPUT = {
@@ -330,24 +335,52 @@ def _missed_line(api: Api) -> str:
     return str(prompt.split("the learner often misses: ")[1].split(".")[0])
 
 
-def test_generate_targets_the_learners_weakest_indicator(api: Api) -> None:
-    # A new learner's email targets are the first two asks; of those the planned email
-    # shows code_request only.
+def test_generate_targets_the_learners_weakest_indicator(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The plan's story is pinned to one named entry, so growing the library does not move
+    # it: a bank sign-in alert, whose signs are credential_request, impersonation and
+    # urgency. A new learner's email targets are the first two asks; of those it shows
+    # credential_request only. The company is pinned to a bank and the entry is taken only
+    # from what the real selection offers that company (pretext_weights, through
+    # Pretext.fits), so the pairing is one production can make.
+    pinned = pretext("email-bank-alert-signin-link")
+    chase = ORGANIZATIONS_BY_ID["chase"]
+    monkeypatch.setattr(generation, "_draw_organization", lambda *_: chase)
+
+    def choose(
+        organization: Organization,
+        channel: ScenarioType,
+        verdict: Verdict,
+        difficulty: int,
+        *,
+        targets: tuple[IndicatorCategory, ...],
+        rng: Random,
+        among: Collection[str] | None = None,
+    ) -> Pretext:
+        assert among is None  # a learner's own scenario chooses from the whole window
+        offered = pretext_weights(organization, channel, verdict, difficulty, targets)
+        assert pinned.fits(organization)
+        assert verdict is Verdict.PHISHING
+        assert pinned in offered
+        return pinned
+
+    monkeypatch.setattr(generation, "choose_pretext", choose)
     _generate(api, EMAIL_OUTPUT, "email", user=THIRD_USER)
-    assert _missed_line(api) == "code_request"
+    assert _missed_line(api) == "credential_request"
     # This learner misses an email that flags impersonation, which no new learner targets:
     # the submitted attempt, saved and loaded again, must put it in the next plan.
     missed = {
         **EMAIL_OUTPUT,
         "redFlags": [
-            {"category": "code_request", "evidence": "Confirm your bank login"},
+            {"category": "credential_request", "evidence": "Confirm your bank login"},
             {"category": "impersonation", "evidence": "Chase Online"},
         ],
     }
     scenario_id = _generate(api, missed, "email")
     api.call("submitAttempt", scenarioId=scenario_id, json_body={"verdict": "legitimate"})
     _generate(api, EMAIL_OUTPUT, "email")
-    assert _missed_line(api) == "code_request, impersonation"
+    assert _missed_line(api) == "credential_request, impersonation"
 
 
 def test_generate_requires_sign_in(api: Api) -> None:

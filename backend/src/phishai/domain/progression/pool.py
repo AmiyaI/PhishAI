@@ -45,13 +45,27 @@ are different stories: reading the ask out of a new premise is the skill being t
 template_id and template_catalog are the only places that say what a template is and which
 exist; entries belong to one answer, so a template never spans both classes.
 
-Cells. A cell is a class, a channel and a tier. A template belongs to a cell when the
-plan's window (phishai.domain.pretexts.pretexts_for) holds its entry, for some company's
-sector, at a difficulty of that tier (cell_templates), so a fill never writes a premise at
-a difficulty its entry does not reach. Fills plan through phishai.domain.generation
-make_plan restricted to the templates still left, so the library's family and target
-weighting and the plan's validation (the planned ask flagged, one corrective regeneration,
-no calendar dates in a pooled item) apply to pool items as to any other.
+Cells. A cell is a class, a channel and a tier. A template belongs to a cell when
+make_plan can plan its entry, for some company, at a difficulty of that tier
+(cell_templates, from phishai.domain.generation.plannable: the companies
+organization_weights draws and the entries pretext_weights gives each, so what an entry
+requires or forbids, the channel-plays rule and the never-calls lane hold), so a fill never
+writes a premise at a difficulty its entry does not reach or about a company it does not
+fit. Fills plan through make_plan restricted to the templates still left, so the library's
+family and target weighting and the plan's validation (the planned ask flagged, one
+corrective regeneration, the never-calls teaching point quoted, no calendar dates in a
+pooled item) apply to pool items as to any other.
+
+Withdrawn items. Template ids are stored (pool claims, learners' served sets), so an entry
+retired, made an alias or narrowed after its item was published leaves that item in the
+pool; item_state says which items the library no longer stands behind, and readiness, the
+bound, the filler and rounds (servable) ignore them. A template whose every item is
+withdrawn is filled again, for a company the facts admit, under the next claim generation
+(claim_generation); a retired or alias entry never is. Content is judged too: a descriptor
+records the content rules its stored scenario passed (phishai.domain.content_rules), and one
+judged under other rules, or never, is unverified (not served, not replaced) until the
+owner's free revalidation judges its stored scenario as a new one would be judged
+(revalidated), which withdraws it when it fails.
 
 Legitimate items carry no categories: the library says what makes a genuine message
 genuine, not which warning signs it resembles, and inventing them would make the composer's
@@ -67,8 +81,15 @@ from random import Random
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple, Self
 
+from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.errors import PhishAIError, ServiceBusyError
-from phishai.domain.generation import TARGET_COUNT, TYPE_INDICATORS, GenerationPlan, make_plan
+from phishai.domain.generation import (
+    TARGET_COUNT,
+    TYPE_INDICATORS,
+    GenerationPlan,
+    make_plan,
+    plannable,
+)
 from phishai.domain.models import (
     DomainModel,
     IndicatorCategory,
@@ -77,17 +98,18 @@ from phishai.domain.models import (
     Text,
     Verdict,
 )
-from phishai.domain.organizations import ORGANIZATIONS
-from phishai.domain.pretexts import PRETEXTS, Pretext, pretexts_for
+from phishai.domain.pretexts import PRETEXTS, Pretext
 from phishai.domain.progression.days import Instant, utc
-from phishai.domain.progression.items import (
-    ItemUse,
-    PoolItem,
-    Tier,
-    new_to_learner,
-    tier_for_difficulty,
-)
+from phishai.domain.progression.items import ItemUse, PoolItem, Tier, tier_for_difficulty
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundRules
+from phishai.domain.progression.standing import (
+    ItemState,
+    current_premise,
+    item_state,
+    new_to_learner,
+    template_id,
+    withdrawn,
+)
 
 if TYPE_CHECKING:
     from phishai.domain.progression.views import PracticeView
@@ -149,30 +171,20 @@ class FillInProgressError(ServiceBusyError):
 # Templates
 
 
-def template_id(pretext: Pretext) -> str:
-    """The template of a library entry: stable as long as the entry's id is."""
-    return f"tpl-{pretext.id}"
-
-
 def plan_template(plan: GenerationPlan) -> str:
     return template_id(plan.pretext)
 
 
 @cache
 def _window_ids(verdict: Verdict, channel: ScenarioType, difficulty: int) -> frozenset[str]:
-    """Templates some company's window holds at this difficulty."""
-    sectors = {o.sector for o in ORGANIZATIONS}
-    return frozenset(
-        template_id(p)
-        for sector in sectors
-        for p in pretexts_for(sector, channel, verdict, difficulty)
-    )
+    """Templates make_plan can plan at this difficulty, for some company (plannable)."""
+    return frozenset(template_id(p) for p in plannable(channel, verdict, difficulty))
 
 
 @cache
 def cell_templates(verdict: Verdict, channel: ScenarioType, tier: Tier) -> frozenset[str]:
-    """Every template a fill into this cell can write: those some company's window holds
-    at a difficulty of the tier."""
+    """Every template a fill into this cell can write: those make_plan can plan, for some
+    company, at a difficulty of the tier."""
     return frozenset().union(*(_window_ids(verdict, channel, d) for d in TIER_DIFFICULTIES[tier]))
 
 
@@ -180,7 +192,8 @@ def cell_templates(verdict: Verdict, channel: ScenarioType, tier: Tier) -> froze
 def template_catalog(verdict: Verdict, channel: ScenarioType) -> Mapping[str, Pretext]:
     """Every template the generator can write for a class and channel, by id, in library
     order: the entries some cell reaches. Derived from the library and the companies, so
-    adding entries extends practice with no count to update."""
+    adding entries extends practice with no count to update, and an entry that is retired,
+    an alias, or about no company that plays the channel is not in it."""
     reached = frozenset().union(*(cell_templates(verdict, channel, t) for t in TIERS))
     return MappingProxyType(
         {
@@ -191,8 +204,10 @@ def template_catalog(verdict: Verdict, channel: ScenarioType) -> Mapping[str, Pr
     )
 
 
-def pool_item(scenario: Scenario, template: str, use: ItemUse) -> PoolItem:
-    """The descriptor of a generated scenario, as rounds and forms choose by it."""
+def pool_item(scenario: Scenario, template: str, use: ItemUse, generation: int = 0) -> PoolItem:
+    """The descriptor of a scenario just generated, which build_scenario accepted under the
+    content rules in force, as rounds and forms choose by it. `generation` is
+    claim_generation of its template in the pool it was planned from."""
     categories = (
         tuple(c for c in IndicatorCategory if c in {f.category for f in scenario.red_flags})
         if scenario.answer is Verdict.PHISHING
@@ -206,7 +221,20 @@ def pool_item(scenario: Scenario, template: str, use: ItemUse) -> PoolItem:
         tier=tier_for_difficulty(scenario.difficulty),
         categories=categories,
         use=use,
+        organization=scenario.organization.id if scenario.organization else None,
+        generation=generation,
+        checked=CONTENT_RULES,  # it passed build_scenario under these rules
+        premise=current_premise(template),  # the entry it was planned from, as it is now
     )
+
+
+def claim_generation(pool: Sequence[PoolItem], template: str) -> int:
+    """The generation a new item of this template claims: how many items of it the pool
+    already holds. Items are never removed, so the count only grows, and a template is
+    fillable only when every item it has is withdrawn (unavailable_templates): two fills
+    that plan the same replacement from one pool claim the same generation, so the store
+    admits one of them (and reservations keep the other from paying)."""
+    return sum(i.template_id == template for i in pool)
 
 
 # Fills in progress
@@ -237,8 +265,14 @@ def live_reservations(reserved: Sequence[Reservation], now: datetime) -> list[Re
 
 
 def unavailable_templates(pool: Sequence[PoolItem], reserved: Sequence[Reservation]) -> set[str]:
-    """Templates the pool holds or a fill in progress is generating."""
-    return {i.template_id for i in pool} | {r.template_id for r in reserved}
+    """Templates a fill may not write: those the pool holds an item of that is live or
+    unverified, and those a fill in progress is generating. A template whose every item
+    is withdrawn is available again, so the replacement is planned for a company the
+    current facts admit (make_plan restricted to it) and claims the next generation
+    (claim_generation); a retired or alias entry is never in the catalog, so it is never
+    replaced."""
+    held = {i.template_id for i in pool if item_state(i) is not ItemState.WITHDRAWN}
+    return held | {r.template_id for r in reserved}
 
 
 def generatable(
@@ -474,7 +508,9 @@ def stock_target(
     generating, one of those holding the fewest practice items (fills in progress
     included) comes first. None when every template is published or being generated."""
     counts = Counter(
-        (i.answer, i.channel, i.tier) for i in pool if i.use is ItemUse.PRACTICE
+        (i.answer, i.channel, i.tier)
+        for i in pool
+        if i.use is ItemUse.PRACTICE and not withdrawn(i)
     ) + Counter((r.verdict, r.channel, r.tier) for r in reserved)
     unavailable = unavailable_templates(pool, reserved)
     open_cells = [
@@ -505,7 +541,7 @@ def plan_fill(
     company, family and entry are drawn with the library's weights. `weak_categories` is
     weakest first; for phishing the plan targets those the channel can teach, which weighs
     the entries that show them (and the genuine entries of their families) as any plan
-    does. The difficulty is one of the tier's that some company's window reaches with a
+    does. The difficulty is one of the tier's at which make_plan can plan a
     template left. Pool items pass `today` None, so the message names no calendar date and
     never looks out of date. Raises OutOfPracticeError when no template is left in the
     cell."""

@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.errors import UpstreamUnavailableError
 from phishai.domain.generation import (
     GENERATION_MAX_TOKENS,
@@ -23,17 +24,32 @@ from phishai.domain.generation import (
     correction_prompt,
     generation_schema,
 )
-from phishai.domain.models import ScenarioType, Verdict
+from phishai.domain.models import ScenarioOrganization, ScenarioType, Verdict
+from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID
+from phishai.domain.pretexts import PRETEXTS
+from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.pool import (
     TIERS,
     FillTarget,
     cell_templates,
     plan_fill,
+    pool_item,
     template_catalog,
 )
+from phishai.domain.progression.seeded import SEEDED_PREMISES
+from phishai.domain.progression.standing import (
+    ItemState,
+    current_premise,
+    item_state,
+    premise_changed,
+    template_companies,
+    template_id,
+    withdrawn,
+)
 from phishai.progression_service import ProgressionService
+from tests.unit.progression.test_seeded import CHANGED_SINCE_SEED
 from tests.unit.progression_fakes import FakeAudio, FakeProgressionStore
-from tests.unit.test_progression_service import Generator
+from tests.unit.test_progression_service import SCENARIOS, Generator
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "seed_practice_pool.py"
 
@@ -91,6 +107,137 @@ def test_the_seed_publishes_every_template_and_voices_every_clip(script: Any) ->
     assert outcomes["filled"] == generator.calls == TEMPLATES
     assert outcomes["voiced"] == len(audio.objects) == VOICE_TEMPLATES
     assert script.work_left(service, store) == script.Left(fills=0, clips=0)
+
+
+STORED = [
+    line
+    for line in (Path(__file__).parent / "progression" / "stored_templates.txt").read_text().split()
+    if line.startswith("tpl-")
+]
+
+
+def _dev_shaped(store: FakeProgressionStore, *, legacy: bool) -> tuple[set[str], set[str]]:
+    """The dev pool as seeded from dev's sector library: one item for each of the 158
+    stored templates. Retired and alias entries' items are about any company; every third
+    live template's item is about a company the current facts reject (when one exists),
+    the rest about one they admit. Each records the premise its entry had when dev was
+    seeded (seeded.SEEDED_PREMISES), as the backfill stamps it. With `legacy` no descriptor
+    records its company or premise (as published before PoolItem.organization). Returns the
+    catalog templates withdrawn (for their company or a premise changed since the seed) and
+    the retired or alias ones."""
+    by_template = {template_id(p): p for p in PRETEXTS}
+    withdrawn_now, gone = set(), set()
+    for n, template in enumerate(STORED):
+        entry = by_template[template]
+        assert entry.scenario_type is not None
+        base = next(
+            s
+            for s in SCENARIOS.values()
+            if s.type is entry.scenario_type and s.answer is entry.verdict
+        )
+        admitted = template_companies(entry.verdict, entry.scenario_type).get(template)
+        rejected = sorted({o.id for o in ORGANIZATIONS} - (admitted or set()))
+        if admitted is None:
+            company = rejected[0]
+            gone.add(template)
+        elif n % 3 == 0 and rejected:
+            company = rejected[0]
+            withdrawn_now.add(template)
+        else:
+            company = min(admitted)
+        if admitted is not None and current_premise(template) != SEEDED_PREMISES[template]:
+            withdrawn_now.add(template)
+        scenario = base.model_copy(
+            update={
+                "id": f"dev-{n:03d}",
+                "organization": ScenarioOrganization.of(ORGANIZATIONS_BY_ID[company]),
+            }
+        )
+        item = pool_item(scenario, template, ItemUse.PRACTICE).model_copy(
+            update={"premise": SEEDED_PREMISES[template]}
+        )
+        if legacy:
+            item = item.model_copy(update={"organization": None, "checked": None, "premise": None})
+        store.add(ItemUse.PRACTICE, scenario, item)
+    return withdrawn_now, gone
+
+
+def test_a_top_up_of_a_dev_shaped_pool_publishes_new_entries_and_replacements_once(
+    script: Any,
+) -> None:
+    """On dev's 158 seeded templates: the 13 no longer in the catalog (11 retired, 1 alias,
+    1 live entry no company that plays voice fits) are never published
+    again; each template withdrawn for its company gets one replacement (generation 1,
+    for a company the facts admit); every new entry is published; each voice item that is
+    served gets its clip, withdrawn ones none. Afterwards every catalog template has
+    exactly one live item and nothing is left."""
+    store, generator, audio = FakeProgressionStore(), Generator(), FakeAudio()
+    service = _service(store, generator, audio)
+    replaced, gone = _dev_shaped(store, legacy=False)
+    assert len(gone) == 13  # 11 retired, 1 alias, 1 live that no company playing voice fits
+    assert replaced
+    catalog = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
+    new = catalog - set(STORED)
+    voice = {t for v in Verdict for t in template_catalog(v, ScenarioType.VOICE)}
+    left = script.work_left(service, store)
+    assert left == script.Left(
+        fills=len(new) + len(replaced),
+        clips=len(voice),
+        replacements=len(replaced),
+        unverified=0,
+    )
+    outcomes = script.seed(service, 10_000)
+    assert outcomes["filled"] == generator.calls == len(new) + len(replaced)
+    items = [e.item for e in store.pool[ItemUse.PRACTICE]]
+    live = [i for i in items if item_state(i) is ItemState.LIVE]
+    assert sorted(i.template_id for i in live) == sorted(catalog)
+    assert {
+        i.template_id: i.generation for i in live if i.template_id in replaced
+    } == dict.fromkeys(replaced, 1)
+    assert not {i.template_id for i in items if i.generation} & gone
+    voiced = {key.rsplit("/", 1)[1] for key in audio.objects}
+    assert {i.id for i in live if i.channel is ScenarioType.VOICE} <= voiced
+    assert not voiced & {i.id for i in items if withdrawn(i)}
+    assert script.work_left(service, store) == script.Left(fills=0, clips=0)
+
+
+def test_old_descriptors_are_judged_again_for_free_before_a_paid_run(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Before the revalidation the dev pool's descriptors have no company and no judgement:
+    nothing of theirs is served or replaced, and a paid run refuses. --backfill (free, the
+    same target checks) judges every stored scenario under today's rules; one that fails
+    (these stand-in scenarios mostly name another company than the entry's text expects)
+    is withdrawn and its template, if still in the catalog, counted as a replacement. A
+    rerun judges nothing."""
+    store, generator = FakeProgressionStore(), Generator()
+    service = _service(store, generator, FakeAudio())
+    replaced, _ = _dev_shaped(store, legacy=True)
+    monkeypatch.setattr(script, "verify", lambda args, region: _resolve(script, args.environment))
+    monkeypatch.setattr(script, "build_service", lambda _: (service, store))
+    base = ["--environment", "dev", "--account", ACCOUNT]
+    assert script.work_left(service, store).unverified == len(STORED) - 13
+    paid = [*base, "--all-templates", "--max-calls", "500", "--confirm-cost"]
+    assert script.main(paid) == 2
+    assert "Run --backfill first" in capsys.readouterr().err
+    assert generator.calls == 0
+    assert script.main([*base, "--backfill"]) == 0
+    out = capsys.readouterr().out
+    assert f"Revalidation: {len(STORED)} pool items judged" in out
+    items = [e.item for e in store.pool[ItemUse.PRACTICE]]
+    assert all(i.checked == CONTENT_RULES for i in items)
+    catalog = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
+    gone = sum(withdrawn(i) for i in items)
+    changed = sum(premise_changed(i) for i in items)
+    assert {i.template_id for i in items if premise_changed(i)} & catalog == CHANGED_SINCE_SEED
+    assert f"{gone} withdrawn ({changed} written from an earlier version of their entry;" in out
+    freed = {i.template_id for i in items if withdrawn(i)} & catalog
+    assert replaced <= freed
+    assert f"({len(freed)} of them replacements of withdrawn items)" in out
+    assert script.work_left(service, store).unverified == 0
+    assert generator.calls == 0
+    assert script.main([*base, "--backfill"]) == 0
+    assert "Revalidation: 0 pool items judged" in capsys.readouterr().out
 
 
 def test_the_estimate_counts_fills_and_clips(script: Any) -> None:
@@ -326,7 +473,10 @@ def test_paid_runs_need_consent_and_a_cap(
     assert message in capsys.readouterr().err
     assert script.main([*args, "--dry-run"]) == 0
     out = capsys.readouterr().out
-    assert f"Left: {TEMPLATES} templates to publish, {VOICE_TEMPLATES} voice clips." in out
+    assert (
+        f"Left: {TEMPLATES} templates to publish (0 of them replacements of withdrawn items),"
+        f" {VOICE_TEMPLATES} voice clips." in out
+    )
     assert "Estimate: " in out
     assert "Hard ceiling: " in out
 

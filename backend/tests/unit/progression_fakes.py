@@ -3,12 +3,14 @@
 from collections.abc import Callable
 from datetime import datetime
 
+from phishai.adapters.dynamodb import PoolRevalidation
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import Scenario
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.pool import Reservation, live_reservations
 from phishai.domain.progression.records import AnswerEntry, ModuleEvent
+from phishai.domain.progression.standing import needs_judgement, revalidated
 from phishai.ports import (
     LearnerWrite,
     PoolAddOutcome,
@@ -33,7 +35,8 @@ class FakeProgressionStore:
         self.conflicts = 0  # saves to refuse as contended, before any other check
         self.reserved: dict[ItemUse, list[Reservation]] = {use: [] for use in ItemUse}
         self.revision: dict[ItemUse, int] = dict.fromkeys(ItemUse, 0)
-        self.templates: dict[tuple[ItemUse, str], str] = {}  # published template -> item id
+        # (pool, template, generation) claimed -> item id
+        self.templates: dict[tuple[ItemUse, str, int], str] = {}
         self.parked: dict[ItemUse, list[PoolEntry]] = {use: [] for use in ItemUse}
         # Run before the next reservation, to simulate a concurrent fill (then removed).
         self.before_reserve: list[Callable[[], object]] = []
@@ -124,7 +127,7 @@ class FakeProgressionStore:
             raise ServiceBusyError  # neither published nor parked
         if self.busy_publishes:
             self.busy_publishes -= 1
-            key = (use, item.template_id)
+            key = (use, item.template_id, item.generation)
             if key in self.templates:
                 return PoolAddOutcome.DUPLICATE
             self.templates[key] = item.id  # parking claims the template too
@@ -133,7 +136,7 @@ class FakeProgressionStore:
         return self._publish(use, PoolEntry(scenario=scenario, item=item), token)
 
     def _publish(self, use: ItemUse, entry: PoolEntry, token: str | None) -> PoolAddOutcome:
-        key = (use, entry.item.template_id)
+        key = (use, entry.item.template_id, entry.item.generation)
         self.reserved[use] = [r for r in self.reserved[use] if r.token != token]
         self.revision[use] += 1
         if key in self.templates and self.templates[key] != entry.item.id:
@@ -164,6 +167,19 @@ class FakeProgressionStore:
         held = self.audio_claims.get((use, item_id))
         if held is not None and held[0] == token:
             del self.audio_claims[(use, item_id)]
+
+    def revalidate_pool(self, use: ItemUse) -> PoolRevalidation:
+        """As DynamoRepository: each descriptor the revalidation judges (pool.needs_judgement)
+        is judged again from its stored scenario; parked ones are then adopted."""
+        judged: list[PoolItem] = []
+        for entries in (self.pool[use], self.parked[use]):
+            for n, entry in enumerate(entries):
+                if not needs_judgement(entry.item):
+                    continue
+                item = revalidated(entry.item, entry.scenario)
+                entries[n] = PoolEntry(scenario=entry.scenario, item=item)
+                judged.append(item)
+        return PoolRevalidation.of(judged, adopted=self.adopt_parked(use), still_parked=0)
 
     def add(self, use: ItemUse, scenario: Scenario, item: PoolItem) -> None:
         """Test setup: publish an item directly."""

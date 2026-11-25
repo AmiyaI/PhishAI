@@ -1064,6 +1064,7 @@ run "deploy_roles_read_only_the_stack" {
         "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-api-5xx",
         "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-upstream-model-failures",
         "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-pool-filler-failures",
+        "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-pool-items-unverified",
       ])
       ReadPoolFillerRule = ["arn:aws:events:us-east-1:111122223333:rule/phishai-prod-pool-filler"]
       ReadAlertsTopic = sort([

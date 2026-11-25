@@ -50,13 +50,8 @@ from pydantic import Field, model_validator
 
 from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant, utc
-from phishai.domain.progression.items import (
-    AnsweredItem,
-    Count,
-    PoolItem,
-    Seconds,
-    new_to_learner,
-)
+from phishai.domain.progression.items import AnsweredItem, Count, PoolItem, Seconds
+from phishai.domain.progression.standing import NewItems
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,24 +156,22 @@ def _choose(
 
 
 def compose_round(
-    pool: Sequence[PoolItem],
+    fresh: NewItems,
     *,
     weak_categories: Sequence[IndicatorCategory],
     tiers: Mapping[ScenarioType, int],
-    seen_ids: Collection[str],
-    seen_templates: Collection[str],
     rng: Random,
     rules: RoundRules = DEFAULT_ROUND_RULES,
 ) -> RoundPlan:
-    """Choose a round. `weak_categories` is weakest first; `tiers` is the preferred tier per
-    channel (phishai.domain.progression.skill.preferred_tiers); `seen_ids` and
-    `seen_templates` are every scenario and template the learner has been served, and the
-    items held for fix-it checks (phishai.domain.progression.fixits.holds), which a round
-    never serves."""
+    """Choose a round from `fresh`, the items this learner may be served as new
+    (phishai.domain.progression.standing.new_to_learner, read with the items held for
+    fix-it checks counted as seen, phishai.domain.progression.fixits.holds, since a round
+    never serves those). `weak_categories` is weakest first; `tiers` is the preferred tier
+    per channel (phishai.domain.progression.skill.preferred_tiers)."""
     # Drawn first, so the split never depends on the pool.
     legitimate = rng.randint(rules.min_per_class, rules.size - rules.min_per_class)
     wanted = {Verdict.LEGITIMATE: legitimate, Verdict.PHISHING: rules.size - legitimate}
-    shuffled = list(new_to_learner(pool, seen_ids, seen_templates))
+    shuffled = list(fresh)
     rng.shuffle(shuffled)
     eligible = {verdict: [i for i in shuffled if i.answer is verdict] for verdict in Verdict}
     templates = {verdict: {i.template_id for i in eligible[verdict]} for verdict in Verdict}

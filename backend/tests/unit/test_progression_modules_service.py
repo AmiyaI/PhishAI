@@ -11,11 +11,13 @@ from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression import modules as md
-from phishai.domain.progression.items import ItemUse, new_to_learner
+from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.pool import pool_item, template_catalog
 from phishai.domain.progression.records import AnswerPhase, ModuleEventKind
 from phishai.domain.progression.skill import preferred_tiers
+from phishai.domain.progression.standing import new_to_learner, template_companies
 from phishai.progression_service import MAX_WRITE_RETRIES, ProgressionService
+from tests.pool_templates import library_templates
 from tests.unit.progression_fakes import FakeProgressionStore
 from tests.unit.test_progression_service import NOW, USER, Clock
 from tests.unit.test_progression_service import SCENARIOS as DEMO
@@ -31,13 +33,29 @@ SCENARIOS = {
 }
 
 
+def _live_items() -> dict[str, PoolItem]:
+    """Each copy's descriptor, as a fill writes it: a library template of its own, of its
+    class and channel, about a company the template admits (standing.item_state), so every
+    copy is servable."""
+    left = {(v, c): iter(library_templates(v, c)) for v in Verdict for c in ScenarioType}
+    items = {}
+    for item_id, scenario in SCENARIOS.items():
+        template = next(left[scenario.answer, scenario.type])
+        company = min(template_companies(scenario.answer, scenario.type)[template])
+        items[item_id] = pool_item(scenario, template, ItemUse.PRACTICE).model_copy(
+            update={"organization": company}
+        )
+    return items
+
+
+LIVE = _live_items()
+
+
 def _service(store: FakeProgressionStore, clock: Clock) -> ProgressionService:
     service = _demo_service(store, clock)
     store.pool[ItemUse.PRACTICE] = []
-    for scenario in SCENARIOS.values():
-        store.add(
-            ItemUse.PRACTICE, scenario, pool_item(scenario, f"tpl-{scenario.id}", ItemUse.PRACTICE)
-        )
+    for item_id, scenario in SCENARIOS.items():
+        store.add(ItemUse.PRACTICE, scenario, LIVE[item_id])
     return service
 
 

@@ -23,12 +23,43 @@ def _load() -> ModuleType:
     return module
 
 
-def test_a_perfect_learner_reaches_proficient_in_every_module() -> None:
+def test_a_perfect_learner_masters_every_module_however_they_play() -> None:
+    """Never wrong, so only a round left halfway opens fix-its (for its unanswered items),
+    and their checks clear them: every way of playing reaches 100 everywhere."""
     sim = _load()
-    rng = Random(1)
-    reach = sim.play(sim.library_pool(rng), 1.0, rng)
-    assert set(reach.proficient) == set(md.MODULES)
-    assert reach.rounds >= 15
+    for way in sim.Way:
+        rng = Random(1)
+        reach = sim.play(sim.library_pool(rng), 1.0, rng, way)
+        assert set(reach.mastered) == set(md.MODULES), way
+        assert reach.rounds >= 15
+        assert reach.checks_cleared == reach.checks
+        if way is not sim.Way.ABANDONED:
+            assert reach.checks == 0
+
+
+def test_a_careful_learner_clears_fix_its_through_checks_on_later_days() -> None:
+    """Mistakes open fix-its, and checks on later days clear most of them: the learner is
+    never stranded with a fix-it that has a pair held but no way to start its check."""
+    sim = _load()
+    rng = Random(3)
+    reach = sim.play(sim.library_pool(rng), 0.9, rng, sim.Way.DAILY)
+    assert reach.checks > 0
+    assert reach.checks_cleared > reach.checks / 2
+    assert reach.mastered
+
+
+def test_a_round_left_halfway_is_settled_and_play_goes_on() -> None:
+    sim = _load()
+    rng = Random(4)
+    pool = sim.library_pool(rng)
+    learner = sim._Learner(pool=pool, accuracy=1.0, rng=rng)
+    items = learner.round_items()
+    assert items is not None
+    learner.play_round(items, sim.START, abandon=True)
+    assert learner.state.open_round is None  # settled at its expiry
+    unanswered = len(items) - len(items) // 2
+    assert len(learner.state.fix_its) == unanswered  # each unanswered item opened one
+    assert learner.round_items() is not None
 
 
 def test_a_guesser_is_not_proficient_and_the_table_prints(

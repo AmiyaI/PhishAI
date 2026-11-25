@@ -52,13 +52,14 @@ from phishai.domain.models import Scenario, ScenarioType, Verdict
 from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.fixits import FixIt, FixItState, state_of
-from phishai.domain.progression.items import ItemUse, PoolItem, new_to_learner
+from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.modules import MODULES
 from phishai.domain.progression.pool import (
     FillTarget,
     OutOfPracticeError,
     PoolExhaustedError,
     Reservation,
+    claim_generation,
     fill_target,
     fresh_rounds_left,
     items_needed,
@@ -72,6 +73,13 @@ from phishai.domain.progression.pool import (
 )
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, Round, compose_round, is_expired
 from phishai.domain.progression.skill import preferred_tiers
+from phishai.domain.progression.standing import (
+    ItemState,
+    canonical_seen,
+    item_state,
+    new_to_learner,
+    withdrawn,
+)
 from phishai.domain.progression.views import (
     CorrectionView,
     FixItListView,
@@ -99,6 +107,7 @@ from phishai.ports import (
     LearnerWrite,
     PoolAddOutcome,
     PoolEntry,
+    PoolSnapshot,
     ProfileVersionConflictError,
     ProgressionStore,
     ScenarioGenerator,
@@ -107,6 +116,10 @@ from phishai.ports import (
 )
 from phishai.quota_gate import QuotaGate
 
+# Logged (with the count only) on every pool read that finds items not judged under the
+# content rules in force (pool.ItemState.UNVERIFIED); infra/function-contract.json
+# (logMetrics) names it for the alarm.
+POOL_ITEMS_UNVERIFIED = "pool items unverified"
 MAX_WRITE_RETRIES = 4
 WRITE_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
 # A closed round is kept this long so a retried completion or answer returns what was
@@ -326,8 +339,8 @@ class ProgressionService:
     def _practice_snapshot(self, user_id: str, state: ln.LearnerState) -> _Practice:
         """What this learner may be served next, read once: every path that picks an item
         (rounds, fix-it checks, practice status, fix-it states) reads it from here."""
-        seen = self._store.get_served(user_id, state.served_count)
-        snapshot = self._store.get_pool(PRACTICE)
+        seen = self._seen(user_id, state.served_count)
+        snapshot = self._pool()
         held = fx.holds(
             state.fix_its,
             new_to_learner(snapshot.items, seen.ids, seen.templates),
@@ -340,6 +353,24 @@ class ProgressionService:
             reserved=tuple(live_reservations(snapshot.reserved, self._clock())),
             held=held,
         )
+
+    def _pool(self) -> PoolSnapshot:
+        """The practice pool as read. Items not judged under the content rules in force are
+        never served or replaced (pool.ItemState.UNVERIFIED); each read that finds any logs
+        POOL_ITEMS_UNVERIFIED with their count, which the stack's alarm counts
+        (infra/function-contract.json, logMetrics), until the owner's revalidation
+        (seed_practice_pool.py --backfill) has judged them."""
+        snapshot = self._store.get_pool(PRACTICE)
+        unverified = sum(item_state(i) is ItemState.UNVERIFIED for i in snapshot.items)
+        if unverified:
+            logger.warning(POOL_ITEMS_UNVERIFIED, extra={"pool_items": unverified})
+        return snapshot
+
+    def _seen(self, user_id: str, served_from: int) -> ServedSets:
+        """What the learner has been served, each alias met standing for its entry too
+        (canonical_seen), as every readiness, fill and round rule reads it."""
+        served = self._store.get_served(user_id, served_from)
+        return ServedSets(ids=served.ids, templates=canonical_seen(served.templates))
 
     def _entry(self, item_id: str) -> PoolEntry:
         entry = self._store.get_pool_entry(PRACTICE, item_id)
@@ -455,11 +486,9 @@ class ProgressionService:
     def _round_items(self, state: ln.LearnerState, practice: _Practice) -> tuple[PoolItem, ...]:
         """An ordinary round's items, never one held for a fix-it check."""
         plan = compose_round(
-            practice.pool,
+            new_to_learner(practice.pool, practice.round_seen_ids, practice.round_seen_templates),
             weak_categories=ln.weakest_categories(state),
             tiers=preferred_tiers(state.skill),
-            seen_ids=practice.round_seen_ids,
-            seen_templates=practice.round_seen_templates,
             rng=self._rng,
         )
         least = DEFAULT_ROUND_RULES.min_per_class
@@ -684,7 +713,7 @@ class ProgressionService:
             if retry:
                 self._sleep(full_jitter(retry, WRITE_CONFLICT_BACKOFF_SECONDS, self._rng))
             now = self._clock()
-            snapshot = self._store.get_pool(PRACTICE)
+            snapshot = self._pool()
             target, plan = choose(snapshot.items, live_reservations(snapshot.reserved, now))
             token = self._new_id()
             reservation = Reservation(
@@ -705,7 +734,10 @@ class ProgressionService:
         except BaseException:
             self._release(token)
             raise
-        item = pool_item(scenario, reservation.template_id, PRACTICE)
+        # The reservation was made against this read's revision, so no other item of the
+        # template was published since: the generation is the one this read implies.
+        generation = claim_generation(snapshot.items, reservation.template_id)
+        item = pool_item(scenario, reservation.template_id, PRACTICE, generation)
         try:
             outcome = self._store.add_pool_item(PRACTICE, scenario, item, token)
         except ServiceBusyError as error:
@@ -829,12 +861,16 @@ class ProgressionService:
         return StockOutcome.FILLED
 
     def unvoiced_items(self) -> list[PoolItem]:
-        """Pooled voice items whose clip has not been rendered yet, in pool order."""
+        """Pooled voice items whose clip has not been rendered yet, in pool order; withdrawn
+        items are never newly served, so their clips are not paid for (one already served
+        is rendered on request, pool_clip)."""
         owner = pool_audio_owner(PRACTICE)
         return [
             i
-            for i in self._store.get_pool(PRACTICE).items
-            if i.channel is ScenarioType.VOICE and not self._audio.exists(owner, i.id)
+            for i in self._pool().items
+            if i.channel is ScenarioType.VOICE
+            and not withdrawn(i)
+            and not self._audio.exists(owner, i.id)
         ]
 
     def _render_pool_clip(self, item: PoolItem, charge: Callable[[], None]) -> None:
