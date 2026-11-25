@@ -364,4 +364,6 @@ def test_property_xp_never_decreases_and_equals_what_was_paid() -> None:
                 state = ln.with_time_zone(state, rng.choice(zones), now)
             assert state.total_xp >= before
             assert state.total_xp == paid
+            # What the service stores after each event: the outbox written and emptied.
+            state, _ = state.drained()
             assert ln.LearnerState.model_validate_json(state.model_dump_json()) == state
