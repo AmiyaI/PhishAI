@@ -35,7 +35,7 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>) {
     // learner who moved on keeps it, also one who went back to main with Skip to content.
     placeFocus(region)
     const watch = new MutationObserver(() => {
-      if (!focusIsUnclaimed()) {
+      if (!focusIsUnclaimed(null)) {
         watch.disconnect()
         return
       }

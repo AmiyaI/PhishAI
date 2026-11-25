@@ -12,6 +12,7 @@ import { Reveal } from '../../components/Reveal.tsx'
 import { panelId, tabId } from '../../scenario/channelIds.ts'
 import { ChannelTabs } from '../../scenario/ChannelTabs.tsx'
 import { CHANNEL_PLURALS } from '../../scenario/labels.ts'
+import type { FocusClaim } from '../../components/focusHandoff.ts'
 import { ResultPanel } from '../../scenario/ResultPanel.tsx'
 import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
@@ -141,6 +142,8 @@ function ChannelPanel({
   })
   // The call whose recording failed to load, so it shows a plain message instead of a dead player.
   const [failedAudio, setFailedAudio] = useState<string | null>(null)
+  /** When the answer on screen was pressed, so its outcome takes focus only while that answer is the newest action (ResultPanel). */
+  const [answered, setAnswered] = useState<{ scenarioId: string; round: number; claim: FocusClaim } | null>(null)
 
   if (scenarios.isPending) return <ScenarioSkeleton label="Loading scenarios" />
   if (scenarios.isError) {
@@ -203,6 +206,7 @@ function ChannelPanel({
           result={result}
           channel={scenario.type}
           nextLabel={progress.index >= total - 1 ? 'See your score' : 'Next scenario'}
+          focusClaim={answered?.scenarioId === scenario.id && answered.round === progress.round ? answered.claim : null}
           onNext={() => {
             grade.reset()
             dispatch({ type: 'next', channel, total })
@@ -213,7 +217,8 @@ function ChannelPanel({
           {grade.isError && <ErrorMessage error={describeError(grade.error, GRADE_ERRORS)} />}
           <VerdictButtons
             pending={pending}
-            onAnswer={(verdict) => {
+            onAnswer={(verdict, claim) => {
+              setAnswered({ scenarioId: scenario.id, round: progress.round, claim })
               grade.mutate({ scenario, verdict, round: progress.round })
             }}
           />

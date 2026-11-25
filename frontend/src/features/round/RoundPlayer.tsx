@@ -59,7 +59,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
   // reads out. A round that arrives late finds the learner where they were: if they moved focus
   // meanwhile, it stays there (focusHandoff.ts). The same heading is not focused again for its own feedback.
   useEffect(() => {
-    handOffFocus(headingRef.current)
+    handOffFocus(headingRef.current, null)
   }, [round.id, index])
 
   if (!item || !scenario) return null
@@ -117,7 +117,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
           nextLabel={last || done === round.items.length ? 'See your results' : 'Next message'}
           nextPending={completing}
           onNext={onNext}
-          focusClaim={answered?.itemId === scenario.id ? answered.claim : undefined}
+          focusClaim={answered?.itemId === scenario.id ? answered.claim : null}
           award={result.xpAwarded > 0 ? <span className="caption-1 text-accent-ink tabular-nums">{formatAward(result.xpAwarded)}</span> : undefined}
         >
           {gained && (

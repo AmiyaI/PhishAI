@@ -42,7 +42,7 @@ export function PreparingRound({ practice, onReady, onOutOfPractice }: Props) {
 
   // Whatever led here is gone: focus the screen's heading, unless the learner moved focus while the start was on its way.
   useEffect(() => {
-    handOffFocus(heading.current)
+    handOffFocus(heading.current, null)
   }, [])
 
   useEffect(() => {

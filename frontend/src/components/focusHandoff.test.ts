@@ -85,12 +85,39 @@ describe('focus handoff', () => {
     expect(pressed).toHaveFocus()
   })
 
-  it('without a claim, moves only from the page, a gone element, or where the app placed it with no change since', () => {
+  it('without a claim, moves only from the page, a gone element, or where the app placed it, and never after a learner change since the newest action', () => {
     placeFocus(target)
-    expect(focusIsUnclaimed()).toBe(true)
-    leaveWindow()
-    expect(focusIsUnclaimed()).toBe(false)
+    expect(focusIsUnclaimed(null)).toBe(true)
+    // The pressed control replaced by what it led to: focus falls to the page, nobody's.
     target.remove()
-    expect(focusIsUnclaimed()).toBe(true)
+    expect(focusIsUnclaimed(null)).toBe(true)
+    // But not once the learner left the window meanwhile, nor after they came back.
+    leaveWindow()
+    expect(focusIsUnclaimed(null)).toBe(false)
+    returnToWindow(document.body)
+    expect(focusIsUnclaimed(null)).toBe(false)
+  })
+
+  it('a press of a control starts the newest action: an older claim is void, and a handoff with none is measured from the press', () => {
+    const older = claimFocus()
+    pressed.click()
+    expect(focusIsUnclaimed(older)).toBe(false)
+    pressed.remove()
+    expect(handOffFocus(target, null)).toBe(true)
+  })
+
+  it('a press of a locked control starts nothing', () => {
+    const claim = claimFocus()
+    pressed.setAttribute('aria-disabled', 'true')
+    pressed.click()
+    expect(handOffFocus(target, claim)).toBe(true)
+  })
+
+  it('a pointer press counts as a learner change, even one that moves focus to the page with no focusin', () => {
+    const claim = claimFocus()
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    pressed.blur()
+    expect(handOffFocus(target, claim)).toBe(false)
+    expect(handOffFocus(target, null)).toBe(false)
   })
 })

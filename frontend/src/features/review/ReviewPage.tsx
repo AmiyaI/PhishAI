@@ -60,7 +60,7 @@ export function ReviewPage() {
   const handoffFrom = useRef<FocusClaim | undefined>(undefined)
   useEffect(() => {
     // Also after a refused answer came back: only if focus is still where the learner left it (focusHandoff.ts).
-    if (handoffs > 0) handOffFocus(heading.current, handoffFrom.current)
+    if (handoffs > 0) handOffFocus(heading.current, handoffFrom.current ?? null)
   }, [handoffs])
 
   const queue = useMemo(

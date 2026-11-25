@@ -71,7 +71,7 @@ export function RoundSummary({ summary, itemCount, onNextRound, next, startError
 
   // The results arrive after the completion: focus moves to them unless the learner moved it meanwhile.
   useEffect(() => {
-    handOffFocus(heading.current)
+    handOffFocus(heading.current, null)
   }, [])
 
   const breakdown = [

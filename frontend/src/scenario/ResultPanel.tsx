@@ -1,7 +1,7 @@
 import { ArrowRightIcon, CheckCircleIcon, XCircleIcon } from '@phosphor-icons/react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { GradedAnswer, ScenarioType, Verdict } from '../api/types.ts'
-import { handOffFocus, supersedeFocusClaims, type FocusClaim } from '../components/focusHandoff.ts'
+import { handOffFocus, type FocusClaim } from '../components/focusHandoff.ts'
 import { FlagList } from './FlagList.tsx'
 import { CHANNEL_NOTES } from './labels.ts'
 
@@ -24,9 +24,10 @@ type Props = {
   /**
    * Taken when the answer was pressed (VerdictButtons): the outcome takes focus only while that
    * answer is still the newest action and the learner made no focus change since. Without one
-   * (an answer kept from another device), it takes focus only from where focus is no one's.
+   * (`null`: an answer kept from another device, shown with no press), it is measured against
+   * the newest action (focusHandoff.ts). Required, so no caller can drop the answer's claim.
    */
-  focusClaim?: FocusClaim | undefined
+  focusClaim: FocusClaim | null
 }
 
 const VERDICT_WORDS: Record<Verdict, string> = { phishing: 'phishing', legitimate: 'legitimate' }
@@ -99,9 +100,8 @@ export function ResultPanel({ result, channel, submitted, nextLabel, onNext, awa
 
       <div>
         <button type="button" className="btn btn-primary" onClick={() => {
-            if (nextPending) return
-            supersedeFocusClaims()
-            onNext()
+            // A press is the newest action (focusHandoff.ts records every control's click), so an older request no longer takes focus.
+            if (!nextPending) onNext()
           }}
           aria-disabled={nextPending}
           aria-busy={nextPending}

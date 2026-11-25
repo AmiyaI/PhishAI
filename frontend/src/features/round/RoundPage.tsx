@@ -42,7 +42,7 @@ function Panel({ title, children, icon }: { title: string; children: ReactNode; 
   const heading = useRef<HTMLHeadingElement>(null)
   // The button that led here is gone: take focus to what this screen is, once per screen, unless the learner moved it while it loaded.
   useEffect(() => {
-    handOffFocus(heading.current)
+    handOffFocus(heading.current, null)
   }, [title])
   return (
     <section aria-labelledby="round-panel-heading" className="enter flex flex-col items-start gap-4 rounded-2xl border border-line bg-surface p-6 sm:p-8">
@@ -60,7 +60,7 @@ function RoundSkeleton({ label }: { label: string }) {
   const stage = useRef<HTMLDivElement>(null)
   // Whatever was pressed to get here (Next round, Start) is gone: keep focus on the page, not the body. Focus placed here is the app's, so what loads next may take it (focusHandoff.ts).
   useEffect(() => {
-    handOffFocus(stage.current)
+    handOffFocus(stage.current, null)
   }, [])
   return (
     <div ref={stage} tabIndex={-1} className="flex flex-col gap-4 focus:outline-none">
@@ -93,7 +93,7 @@ function RoundStage({ failure, children }: { failure: ReactNode; children: React
       const heading = notice.current?.querySelector<HTMLElement>('h1')
       if (heading && region.contains(document.activeElement)) placeFocus(heading)
     } else {
-      handOffFocus(region.querySelector<HTMLElement>('h1'))
+      handOffFocus(region.querySelector<HTMLElement>('h1'), null)
     }
   }, [failed])
   return (

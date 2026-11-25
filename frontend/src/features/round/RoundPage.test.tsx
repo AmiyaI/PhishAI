@@ -653,6 +653,57 @@ describe('focus never falls to the page', () => {
     return link
   }
 
+  describe.each([
+    ['left the window', false],
+    ['left the window and came back', true],
+  ])('when the learner %s while waiting', (_, cameBack) => {
+    function leaveWindow() {
+      window.dispatchEvent(new FocusEvent('blur'))
+      if (cameBack) {
+        window.dispatchEvent(new FocusEvent('focus'))
+        document.body.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+      }
+    }
+
+    it('a start does not move focus to the round', async () => {
+      roundServer()
+      const gate = deferred()
+      server.use(
+        http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+          await gate.promise
+          const { roundId } = (await request.json()) as { roundId: string }
+          return HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 201 })
+        }),
+      )
+      renderRound()
+      await userEvent.click(await screen.findByRole('button', { name: 'Start a round' }))
+      await screen.findByRole('status', { name: 'Starting your round' })
+      leaveWindow()
+      gate.release()
+      const first = await heading('Message 1 of 8')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(first).not.toHaveFocus()
+    })
+
+    it('the completion does not move focus to the summary', async () => {
+      roundServer({ open: roundWith({ answered: 8 }) })
+      const gate = deferred()
+      server.use(
+        http.post(`${API_URL}/v1/rounds/:roundId/completion`, async ({ params }) => {
+          await gate.promise
+          return HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: String(params['roundId']) })
+        }),
+      )
+      renderRound()
+      await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+      leaveWindow()
+      gate.release()
+      const summary = await heading('Round complete')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(summary).not.toHaveFocus()
+    })
+  })
+
   it('is not taken back when the learner moved on while the next round started', async () => {
     roundServer({ open: roundWith({ answered: 8 }) })
     renderRound()

@@ -232,11 +232,16 @@ e2e/            Playwright specs and API mocks
   in session storage, for the signed in account only, to redraw its summary
   after a reload. Focus that moves after a wait does so only for the newest
   action, and only if the page saw no focus change by the learner since it
-  began (`src/components/focusHandoff.ts`: `claimFocus` when a control is
-  pressed, superseded by any newer claim or app placement; otherwise from the
-  page, or exactly where the app last placed it with `placeFocus`). The page
-  sees `focusin` and the window losing focus; it cannot see a screen reader's
-  virtual cursor or touch exploration that moves no DOM focus. When a handoff
+  began (`src/components/focusHandoff.ts`). Every press of a control starts the
+  newest action. A handler that hands focus on later takes `claimFocus`, which
+  any newer press, claim or app placement supersedes. `handOffFocus` requires the
+  claim, and so does `ResultPanel` (`focusClaim`), so no caller can drop it. A
+  caller with no claim (`null`: the round after Start, the summary after See your
+  results) is measured against the newest press. It moves focus only if the page
+  saw no learner change since, and only from the page, a gone element or where
+  the app placed it. The page sees `focusin`, pointer presses and the window
+  losing focus. It cannot see a screen reader's virtual cursor or touch
+  exploration that moves no DOM focus. When a handoff
   is declined, the outcome or the ready recording is announced through a polite
   status instead (`ResultPanel`, `CallAudioButton`). When the pool is short (`pool_exhausted`) the round is prepared with
   one `addPracticePoolItem` at a time, within the fills today's limits allowed,
