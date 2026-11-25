@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ConfigError, parseEnv } from './env.ts'
+import { ConfigError, parseEnv, socialProviders, type RawEnv } from './env.ts'
 
 const AUDIO_ORIGINS = 'https://phishai-prod-audio-1.s3.amazonaws.com https://phishai-prod-audio-1.s3.us-east-1.amazonaws.com'
 const site = { VITE_SITE_URL: 'https://phishai.example', VITE_AUDIO_MEDIA_ORIGINS: AUDIO_ORIGINS }
@@ -24,6 +24,7 @@ describe('parseEnv', () => {
         userPoolId: 'us-east-1_AbC123xyz',
         userPoolClientId: '1example23456789abcdefghij',
         region: 'us-east-1',
+        social: { status: 'off' },
       },
     })
   })
@@ -134,5 +135,46 @@ describe('parseEnv', () => {
         new ConfigError(`VITE_AUDIO_MEDIA_ORIGINS entry ${value} ${problem}`),
       )
     })
+  })
+})
+
+describe('social sign-in', () => {
+  const base = { ...site, VITE_API_URL: 'https://api.example.test', ...cognito }
+  const DOMAIN = 'phishai-dev-signin.auth.us-east-1.amazoncognito.com'
+  const social = (env: RawEnv) => parseEnv({ ...base, ...env }).auth?.social
+
+  it('is off when neither value is set, or both are blank', () => {
+    expect(social({})).toEqual({ status: 'off' })
+    expect(social({ VITE_COGNITO_OAUTH_DOMAIN: ' ', VITE_SOCIAL_SIGN_IN: '' })).toEqual({ status: 'off' })
+  })
+
+  it('offers the named providers through the Cognito domain, Google first', () => {
+    expect(social({ VITE_COGNITO_OAUTH_DOMAIN: DOMAIN, VITE_SOCIAL_SIGN_IN: 'apple google' })).toEqual({
+      status: 'on',
+      domain: DOMAIN,
+      providers: ['google', 'apple'],
+    })
+    expect(social({ VITE_COGNITO_OAUTH_DOMAIN: DOMAIN, VITE_SOCIAL_SIGN_IN: 'apple' })).toEqual({ status: 'on', domain: DOMAIN, providers: ['apple'] })
+    expect(social({ VITE_COGNITO_OAUTH_DOMAIN: DOMAIN, VITE_SOCIAL_SIGN_IN: 'google,google' })).toEqual({ status: 'on', domain: DOMAIN, providers: ['google'] })
+  })
+
+  it.each([
+    [{ VITE_SOCIAL_SIGN_IN: 'google' }, 'VITE_COGNITO_OAUTH_DOMAIN is not'],
+    [{ VITE_COGNITO_OAUTH_DOMAIN: DOMAIN }, 'names no provider'],
+    [{ VITE_COGNITO_OAUTH_DOMAIN: DOMAIN, VITE_SOCIAL_SIGN_IN: 'google facebook' }, 'got facebook'],
+    [{ VITE_COGNITO_OAUTH_DOMAIN: `https://${DOMAIN}`, VITE_SOCIAL_SIGN_IN: 'google' }, 'must be a Cognito domain'],
+    [{ VITE_COGNITO_OAUTH_DOMAIN: 'phishai.auth.us-west-2.amazoncognito.com', VITE_SOCIAL_SIGN_IN: 'google' }, 'must be a Cognito domain'],
+    [{ VITE_COGNITO_OAUTH_DOMAIN: 'evil.example/.auth.us-east-1.amazoncognito.com', VITE_SOCIAL_SIGN_IN: 'google' }, 'must be a Cognito domain'],
+    [{ VITE_COGNITO_OAUTH_DOMAIN: 'auth.example.com', VITE_SOCIAL_SIGN_IN: 'google' }, 'must be a Cognito domain'],
+  ])('turns itself off, saying why, instead of breaking password sign in: %o', (env, reason) => {
+    const config = parseEnv({ ...base, ...env })
+    expect(config.auth?.social).toEqual({ status: 'invalid', reason: expect.stringContaining(reason) as string })
+    // Password sign in is still configured, and no button is offered.
+    expect(config.auth?.userPoolId).toBe('us-east-1_AbC123xyz')
+    expect(socialProviders(config.auth)).toEqual([])
+  })
+
+  it('offers nothing without Cognito', () => {
+    expect(socialProviders(null)).toEqual([])
   })
 })

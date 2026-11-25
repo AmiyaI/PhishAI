@@ -99,6 +99,18 @@
   --danger: #f87171;
   --success: #4ade80;
   --warning: #fbbf24;
+  /*
+   * Sign-in provider buttons, in the colours each provider's guidelines set (not theme
+   * colours): Google's dark button (fill #131314, 1px #8e918f stroke, #e3e3e3 text) and
+   * Apple's white button, the style Apple names for dark backgrounds.
+   * https://developers.google.com/identity/branding-guidelines
+   * https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple
+   */
+  --google-fill: #131314;
+  --google-stroke: #8e918f;
+  --google-ink: #e3e3e3;
+  --apple-fill: #ffffff;
+  --apple-ink: #000000;
   --mark: #313131;
   --scrim: rgb(0 0 0 / 0.72);
   --hero-from: #ffffff;
@@ -153,6 +165,12 @@
   --danger: #b91c1c;
   --success: #166534;
   --warning: #854d0e;
+  /* Google's light button (fill #ffffff, 1px #747775 stroke, #1f1f1f text); Apple's black button. */
+  --google-fill: #ffffff;
+  --google-stroke: #747775;
+  --google-ink: #1f1f1f;
+  --apple-fill: #000000;
+  --apple-ink: #ffffff;
   --mark: #f3e8ff;
   --scrim: rgb(255 255 255 / 0.8);
   --hero-from: #000000;
@@ -430,12 +448,29 @@
     background-color: transparent;
     color: var(--ink);
   }
+  /* Continue with Google / Apple (features/auth/SocialSignIn.tsx), the providers' own colours. */
+  .btn-google {
+    background-color: var(--google-fill);
+    border-color: var(--google-stroke);
+    color: var(--google-ink);
+  }
+  .btn-apple {
+    background-color: var(--apple-fill);
+    border-color: var(--apple-fill);
+    color: var(--apple-ink);
+  }
   @media (hover: hover) and (pointer: fine) {
     .btn-primary:hover:not(:disabled, [aria-disabled='true']) {
       background-color: var(--accent-hover);
     }
     .btn-secondary:hover:not(:disabled, [aria-disabled='true']) {
       background-color: var(--surface-3);
+    }
+    .btn-google:hover:not(:disabled, [aria-disabled='true']) {
+      background-color: color-mix(in oklab, var(--google-fill) 92%, var(--google-ink));
+    }
+    .btn-apple:hover:not(:disabled, [aria-disabled='true']) {
+      background-color: color-mix(in oklab, var(--apple-fill) 88%, var(--apple-ink));
     }
     .btn-ghost:hover:not(:disabled, [aria-disabled='true']) {
       background-color: var(--surface-2);

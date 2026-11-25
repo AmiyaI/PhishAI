@@ -10,3 +10,10 @@ export const E2E_COGNITO = {
 
 /** Host of the presigned audio URLs the e2e API mock returns (src/test/fixtures.ts). */
 export const E2E_AUDIO_ORIGIN = 'https://audio.phishai.test'
+
+/**
+ * The Cognito domain the accounts build signs in with Google and Apple through. Every
+ * request to it (the authorize redirect, the token exchange, the logout) is intercepted
+ * (e2e/social-sign-in.spec.ts); nothing reaches AWS, Google or Apple.
+ */
+export const E2E_OAUTH_DOMAIN = 'phishai-e2e-signin.auth.us-east-1.amazoncognito.com'

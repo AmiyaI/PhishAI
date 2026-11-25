@@ -1,7 +1,21 @@
+import { SOCIAL_PROVIDERS, type SocialProvider } from '../auth/redirect.ts'
+
+/**
+ * "Continue with Google" and "Continue with Apple" (VITE_COGNITO_OAUTH_DOMAIN and
+ * VITE_SOCIAL_SIGN_IN). It fails closed without taking password sign in down: a value the
+ * app cannot trust turns social sign-in off and says why ('invalid'), and the email and
+ * password pages keep working. A production build refuses an invalid value (vite.config.ts).
+ */
+export type SocialSignInConfig =
+  | { status: 'off' }
+  | { status: 'on'; domain: string; providers: readonly SocialProvider[] }
+  | { status: 'invalid'; reason: string }
+
 export type AuthConfig = {
   userPoolId: string
   userPoolClientId: string
   region: string
+  social: SocialSignInConfig
 }
 
 export type AppConfig = {
@@ -24,6 +38,8 @@ export type RawEnv = {
   VITE_COGNITO_USER_POOL_ID?: string | undefined
   VITE_COGNITO_CLIENT_ID?: string | undefined
   VITE_AWS_REGION?: string | undefined
+  VITE_COGNITO_OAUTH_DOMAIN?: string | undefined
+  VITE_SOCIAL_SIGN_IN?: string | undefined
 }
 
 export class ConfigError extends Error {
@@ -110,10 +126,41 @@ function parseAuth(env: RawEnv): AuthConfig | null {
   if (poolRegion !== region) {
     throw new ConfigError(`VITE_COGNITO_USER_POOL_ID belongs to ${poolRegion} but VITE_AWS_REGION is ${region}.`)
   }
-  return { userPoolId, userPoolClientId, region }
+  return { userPoolId, userPoolClientId, region, social: parseSocialSignIn(env, region) }
 }
 
-/** Validates the build time environment. Throws ConfigError rather than guessing. */
+/** The Cognito prefix domain of the pool's Region, the only kind infra/cognito.tf creates. */
+function isCognitoPrefixDomain(domain: string, region: string): boolean {
+  const suffix = `.auth.${region}.amazoncognito.com`
+  if (!domain.endsWith(suffix)) return false
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(domain.slice(0, -suffix.length))
+}
+
+function parseSocialSignIn(env: RawEnv, region: string): SocialSignInConfig {
+  const domain = clean(env.VITE_COGNITO_OAUTH_DOMAIN)
+  const names = (env.VITE_SOCIAL_SIGN_IN ?? '').split(/[\s,]+/).filter(Boolean)
+  if (!domain && names.length === 0) return { status: 'off' }
+  if (!domain) return { status: 'invalid', reason: 'VITE_SOCIAL_SIGN_IN is set but VITE_COGNITO_OAUTH_DOMAIN is not.' }
+  if (names.length === 0) return { status: 'invalid', reason: 'VITE_COGNITO_OAUTH_DOMAIN is set but VITE_SOCIAL_SIGN_IN names no provider.' }
+  if (!isCognitoPrefixDomain(domain, region)) {
+    return { status: 'invalid', reason: `VITE_COGNITO_OAUTH_DOMAIN must be a Cognito domain such as example.auth.${region}.amazoncognito.com, with no scheme or path.` }
+  }
+  const unknown = names.filter((name) => !(SOCIAL_PROVIDERS as readonly string[]).includes(name))
+  if (unknown.length > 0) {
+    return { status: 'invalid', reason: `VITE_SOCIAL_SIGN_IN may name only ${SOCIAL_PROVIDERS.join(' and ')}, got ${unknown.join(', ')}.` }
+  }
+  return { status: 'on', domain, providers: SOCIAL_PROVIDERS.filter((provider) => names.includes(provider)) }
+}
+
+/** The providers to offer: none unless social sign-in is configured and valid. */
+export function socialProviders(auth: AuthConfig | null): readonly SocialProvider[] {
+  return auth?.social.status === 'on' ? auth.social.providers : []
+}
+
+/**
+ * Validates the build time environment. Throws ConfigError rather than guessing, except for
+ * social sign-in, which is reported in auth.social so that it can never stop password sign in.
+ */
 export function parseEnv(env: RawEnv): AppConfig {
   return {
     apiUrl: parseApiUrl(env.VITE_API_URL),

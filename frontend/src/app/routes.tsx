@@ -1,4 +1,5 @@
 import { Navigate, type RouteObject } from 'react-router'
+import { AuthCallbackPage } from '../features/auth/AuthCallbackPage.tsx'
 import { ConfirmPage } from '../features/auth/ConfirmPage.tsx'
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage.tsx'
 import { SignInPage } from '../features/auth/SignInPage.tsx'
@@ -37,6 +38,8 @@ export const routes: RouteObject[] = [
           { path: 'sign-up', element: <SignUpPage /> },
           { path: 'confirm', element: <ConfirmPage /> },
           { path: 'forgot-password', element: <ForgotPasswordPage /> },
+          // Google and Apple sign-in come back here (CALLBACK_PATH in src/auth/redirect.ts).
+          { path: 'auth/callback', element: <AuthCallbackPage /> },
           { path: 'privacy', element: <LegalPage document={privacy} /> },
           { path: 'terms', element: <LegalPage document={terms} /> },
           { path: '*', element: <NotFoundPage /> },

@@ -5,7 +5,12 @@
 #
 # Content-Security-Policy sources:
 #   connect-src  the API (Terraform output api_url) and the Cognito user pool
-#                endpoint in the stack's region (output region).
+#                endpoint in the stack's region (output region); where social
+#                sign-in is on, also the Cognito domain the sign-in code is
+#                exchanged at (VITE_COGNITO_OAUTH_DOMAIN, added by the renderer
+#                below). The redirects to Google, Apple and Cognito are page
+#                navigations, which no directive here governs, and no form
+#                posts anywhere, so form-action stays 'self'.
 #   media-src    S3 in the stack's region. The API returns audio URLs presigned
 #                on the bucket's regional virtual hosted origin
 #                (https://<bucket>.s3.<region>.amazonaws.com, the only form the
@@ -25,7 +30,8 @@
 # The committed values are production's. The build's second command,
 # infra/hosting/render-custom-http.sh, rewrites three lines from the branch's
 # build environment (infra/hosting.tf) before anything is built: connect-src
-# (VITE_API_URL and Cognito in VITE_AWS_REGION), media-src (S3 in
+# (VITE_API_URL, Cognito in VITE_AWS_REGION and VITE_COGNITO_OAUTH_DOMAIN when
+# set), media-src (S3 in
 # VITE_AWS_REGION) and X-Robots-Tag (PHISHAI_ROBOTS_TAG: all for prod,
 # noindex for a preview). With production's values it leaves this file
 # byte for byte unchanged (.github/scripts/test_custom_http.py). Keep those

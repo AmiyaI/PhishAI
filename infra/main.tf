@@ -64,7 +64,12 @@ locals {
   # only. PHISHAI_ROBOTS_TAG becomes the X-Robots-Tag response header
   # (infra/hosting/render-custom-http.sh) and VITE_ENVIRONMENT lets the site
   # label a preview.
-  site_build_environment = {
+  #
+  # Social sign-in adds two values, only while a provider is enabled (absent
+  # otherwise, so the branch is unchanged): the Cognito domain the redirect
+  # runs through, which render-custom-http.sh adds to connect-src for the
+  # token request, and the providers the sign-in pages offer.
+  site_build_environment = merge({
     AMPLIFY_MONOREPO_APP_ROOT = var.frontend_app_root
     VITE_API_URL              = local.api_url
     VITE_SITE_URL             = local.site_url
@@ -74,7 +79,10 @@ locals {
     VITE_AWS_REGION           = var.region
     VITE_ENVIRONMENT          = var.environment
     PHISHAI_ROBOTS_TAG        = local.env.robotsTag
-  }
+    }, local.social_sign_in_enabled ? {
+    VITE_COGNITO_OAUTH_DOMAIN = "${aws_cognito_user_pool_domain.main[0].domain}.auth.${var.region}.amazoncognito.com"
+    VITE_SOCIAL_SIGN_IN       = join(" ", sort(keys(local.social_providers)))
+  } : {})
 
   # Every signed-in route requires this access token scope. A token from
   # Cognito API sign-in (SRP, what the site uses) carries exactly it, and an ID

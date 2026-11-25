@@ -7,6 +7,15 @@ It implements every operation in [`api/openapi.yaml`](../api/openapi.yaml)
 
 Handler: `phishai.handler.lambda_handler`
 
+The same package also holds the Cognito pre sign-up trigger,
+`phishai.signin_link.lambda_handler`, deployed as its own small function with
+its own role only while social sign-in is on (`infra/signin_link.tf`). It
+decides whether a first Google or Apple sign-in is linked to the password
+account with the same email, refused, or kept as its own account
+(`docs/architecture.md`, Social sign-in). It is outside `adapters/` and the
+API's function contract on purpose: the API function is never granted its two
+Cognito calls, and `tests/unit/test_signin_link.py` pins exactly those calls.
+
 ## Layout
 
 ```
@@ -27,6 +36,7 @@ src/phishai/
   wiring.py        composition root: AWS clients, timeouts and adapters from settings
   settings.py      environment variables, validated once at cold start
   handler.py       Lambda entry point
+  signin_link.py   Cognito pre sign-up trigger (its own function, social sign-in only)
 tests/
   unit/            domain, service (with fakes), settings, timeouts, layering rules
   adapters/        moto for DynamoDB and S3, botocore Stubber for Bedrock and Polly

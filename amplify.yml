@@ -8,7 +8,8 @@
 # frontend/.env.example: VITE_API_URL, VITE_SITE_URL, VITE_AUDIO_MEDIA_ORIGINS,
 # VITE_COGNITO_USER_POOL_ID, VITE_COGNITO_CLIENT_ID, VITE_AWS_REGION, and
 # VITE_ENVIRONMENT), PHISHAI_ROBOTS_TAG and PHISHAI_RELEASE_COMMIT. The build
-# fails if any is missing or invalid.
+# fails if any is missing or invalid. VITE_COGNITO_OAUTH_DOMAIN and
+# VITE_SOCIAL_SIGN_IN are set only where social sign-in is enabled.
 # Response headers, including the Content-Security-Policy, are in customHttp.yml,
 # rendered for the branch by the second command below.
 version: 1

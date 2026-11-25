@@ -6,6 +6,7 @@ import { Message } from '../../components/Message.tsx'
 import { AuthCard } from './AuthCard.tsx'
 import { AuthLoadFailed } from './AuthLoadFailed.tsx'
 import { AuthUnavailable } from './AuthUnavailable.tsx'
+import { SocialSignIn } from './SocialSignIn.tsx'
 import { readAuthRouteState } from './routeState.ts'
 import { useAuthAction } from './useAuthAction.ts'
 import { emailError, requiredError } from './validation.ts'
@@ -60,41 +61,44 @@ export function SignInPage() {
         </>
       }
     >
-      <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4">
-        {routeState.expired && <Message tone="error">Your session ended. Sign in again to continue.</Message>}
-        {routeState.notice && <Message tone="success">{routeState.notice}</Message>}
-        {action.error && <Message tone="error">{action.error}</Message>}
-        <Field
-          ref={emailRef}
-          label="Email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          value={email}
-          error={errors.email ?? null}
-          onChange={(event) => {
-            setEmail(event.target.value)
-          }}
-        />
-        <Field
-          ref={passwordRef}
-          label="Password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          error={errors.password ?? null}
-          onChange={(event) => {
-            setPassword(event.target.value)
-          }}
-        />
-        <Link to="/forgot-password" state={{ email }} className="text-link self-start body-6">
-          Forgot your password?
-        </Link>
-        <button type="submit" className="btn btn-primary mt-2" disabled={action.pending} aria-busy={action.pending}>
-          {action.pending ? 'Signing in' : 'Sign in'}
-        </button>
-      </form>
+      <div className="flex flex-col gap-4">
+        <SocialSignIn returnTo={routeState.from ?? null} />
+        <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4">
+          {routeState.expired && <Message tone="error">Your session ended. Sign in again to continue.</Message>}
+          {routeState.notice && <Message tone="success">{routeState.notice}</Message>}
+          {action.error && <Message tone="error">{action.error}</Message>}
+          <Field
+            ref={emailRef}
+            label="Email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            error={errors.email ?? null}
+            onChange={(event) => {
+              setEmail(event.target.value)
+            }}
+          />
+          <Field
+            ref={passwordRef}
+            label="Password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            error={errors.password ?? null}
+            onChange={(event) => {
+              setPassword(event.target.value)
+            }}
+          />
+          <Link to="/forgot-password" state={{ email }} className="text-link self-start body-6">
+            Forgot your password?
+          </Link>
+          <button type="submit" className="btn btn-primary mt-2" disabled={action.pending} aria-busy={action.pending}>
+            {action.pending ? 'Signing in' : 'Sign in'}
+          </button>
+        </form>
+      </div>
     </AuthCard>
   )
 }

@@ -121,6 +121,40 @@ def test_the_basic_auth_secret_reaches_only_dev_s_jobs() -> None:
         )
 
 
+# Each social sign-in credential and its source: a repository variable or
+# secret per environment (APPLE_TEAM_ID is the Apple Developer account's, the
+# same for both). infra/README.md, Social sign-in, names them for the owner.
+SOCIAL_SIGN_IN_INPUTS = {
+    "TF_VAR_google_client_id": ("vars", "GOOGLE_CLIENT_ID"),
+    "TF_VAR_google_client_secret": ("secrets", "GOOGLE_CLIENT_SECRET"),
+    "TF_VAR_apple_services_id": ("vars", "APPLE_SERVICES_ID"),
+    "TF_VAR_apple_key_id": ("vars", "APPLE_KEY_ID"),
+    "TF_VAR_apple_private_key": ("secrets", "APPLE_PRIVATE_KEY"),
+}
+
+
+@pytest.mark.parametrize("job", ["plan", "apply"])
+def test_social_sign_in_credentials_reach_only_their_environment_s_jobs(job: str) -> None:
+    env = _workflow()["jobs"][job]["env"]
+    for name, (kind, base) in SOCIAL_SIGN_IN_INPUTS.items():
+        assert env[name] == (
+            f"${{{{ needs.config.outputs.environment == 'dev' && {kind}.{base}_DEV"
+            f" || needs.config.outputs.environment == 'prod' && {kind}.{base}_PROD || '' }}}}"
+        )
+    assert env["TF_VAR_apple_team_id"] == "${{ vars.APPLE_TEAM_ID }}"
+
+
+def test_social_sign_in_secrets_are_used_only_in_the_plan_and_apply_jobs() -> None:
+    text = DEPLOY.read_text()
+    for kind, base in SOCIAL_SIGN_IN_INPUTS.values():
+        for suffix in ("DEV", "PROD"):
+            assert len(re.findall(rf"\b{kind}\.{base}_{suffix}\b", text)) == 2
+    jobs = _workflow()["jobs"]
+    assert {
+        name for name, job in jobs.items() if "TF_VAR_google_client_secret" in job.get("env", {})
+    } == {"plan", "apply"}
+
+
 def test_the_config_job_reads_every_environment_s_role_variables() -> None:
     step = _step(_workflow()["jobs"]["config"], "Select the environment of this branch")
     expected = {
