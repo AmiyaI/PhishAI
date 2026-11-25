@@ -8,6 +8,7 @@ from phishai.domain.models import Scenario
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.pool import Reservation, live_reservations
+from phishai.domain.progression.records import AnswerEntry, ModuleEvent
 from phishai.ports import (
     LearnerWrite,
     PoolAddOutcome,
@@ -23,6 +24,8 @@ class FakeProgressionStore:
         self.learners: dict[str, ln.LearnerState] = {}
         self.served: dict[str, tuple[set[str], set[str]]] = {}
         self.closed: dict[tuple[str, str], ln.ClosedRecord] = {}
+        self.answer_logs: dict[str, list[AnswerEntry]] = {}
+        self.event_logs: dict[str, list[ModuleEvent]] = {}
         self.pool: dict[ItemUse, list[PoolEntry]] = {use: [] for use in ItemUse}
         self.writes: list[LearnerWrite] = []
         # Run before the next save, to simulate a concurrent writer (then removed).
@@ -53,6 +56,10 @@ class FakeProgressionStore:
             raise ProfileVersionConflictError
         if self.get_learner(user_id).version != write.expected_version:
             raise ProfileVersionConflictError
+        answers = self.answer_logs.setdefault(user_id, [])
+        events = self.event_logs.setdefault(user_id, [])
+        if len(answers) != write.answers_from or len(events) != write.events_from:
+            raise ProfileVersionConflictError  # as the adapter's page conditions
         if write.closed is not None:
             key = (user_id, write.closed.round.id)
             if key in self.closed:
@@ -61,8 +68,16 @@ class FakeProgressionStore:
         ids, templates = self.served.setdefault(user_id, (set(), set()))
         ids |= {i.id for i in write.served}
         templates |= {i.template_id for i in write.served}
+        answers += write.answers
+        events += write.events
         self.learners[user_id] = write.state
         self.writes.append(write)
+
+    def get_answer_log(self, user_id: str, count: int) -> tuple[AnswerEntry, ...]:
+        return tuple(self.answer_logs.get(user_id, [])[:count])
+
+    def get_module_events(self, user_id: str, count: int) -> tuple[ModuleEvent, ...]:
+        return tuple(self.event_logs.get(user_id, [])[:count])
 
     def get_closed_round(self, user_id: str, round_id: str) -> ln.ClosedRecord | None:
         return self.closed.get((user_id, round_id))

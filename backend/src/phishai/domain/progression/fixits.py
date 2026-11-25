@@ -209,15 +209,18 @@ def choose_items(
     (fix-it id to item), at most one item of a template. `candidates` are the practice
     items new to the learner. Among the most similar, the nearest to the preferred tier;
     ties are broken by `rng`, so the same inputs and seed give the same choice."""
+    ready = sorted(
+        (f for f in fix_its if is_ready(f, now, zone)), key=lambda f: (f.opened_at, f.id)
+    )
+    if not ready or not rules.slots_per_round:
+        return {}  # draws nothing, so a learner with none composes as before
     order = list(candidates)
     rng.shuffle(order)
     chosen: dict[str, PoolItem] = {}
     taken: set[str] = set()
-    for fix_it in sorted(fix_its, key=lambda f: (f.opened_at, f.id)):
+    for fix_it in ready:
         if len(chosen) >= rules.slots_per_round:
             break
-        if not is_ready(fix_it, now, zone):
-            continue
         ranked = [
             (rank, abs(item.tier - tiers[item.channel]), index, item)
             for index, item in enumerate(order)

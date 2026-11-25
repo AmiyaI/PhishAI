@@ -503,7 +503,8 @@ def _score(
     )
 
 
-def _unscored(state: LearnerState, item: PoolItem) -> ModuleChange:
+def unscored_change(state: LearnerState, item: PoolItem) -> ModuleChange:
+    """An answer that did not enter its module's record: the module as it stands."""
     record = state.module(item.channel)
     score = md.assess(record, state.open_fix_its(item.channel)).score
     return ModuleChange(
@@ -832,7 +833,7 @@ def answer(
             state, served.item, verdict=verdict, at=at, round_id=round_id, slot=slot
         )
     else:
-        change = _unscored(state, served.item)
+        change = unscored_change(state, served.item)
     state = _log(
         state,
         _entry(

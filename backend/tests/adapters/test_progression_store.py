@@ -25,6 +25,7 @@ from phishai.domain.demo import load_demo_pool
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.progression import learner as ln
+from phishai.domain.progression.records import Outbox
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.pool import Reservation, pool_item
 from phishai.ports import (
@@ -72,7 +73,8 @@ def _saved_round(repo: DynamoRepository) -> tuple[ln.LearnerState, ln.ClosedReco
     )
     closed_state, record = ln.close_open_round(state, NOW + timedelta(minutes=1))
     assert record is not None
-    return closed_state.model_copy(update={"version": 2}), record
+    # The state and the round record only: what closing logged is tested with the logs.
+    return closed_state.model_copy(update={"version": 2, "outbox": Outbox()}), record
 
 
 def test_a_missing_learner_is_a_new_learner(repo: DynamoRepository) -> None:

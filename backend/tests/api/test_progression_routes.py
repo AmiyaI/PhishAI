@@ -85,6 +85,17 @@ def test_every_new_route_requires_sign_in(api: Api) -> None:
         ("getProgression", {}),
         ("listReviewItems", {}),
         ("answerReviewItem", {"json_body": {"verdict": "phishing"}, "itemId": "demo-web-01"}),
+        (
+            "answerRoundItemCorrection",
+            {
+                "json_body": {"verdict": "phishing", "attempt": 1},
+                "roundId": ROUND,
+                "itemId": "demo-web-01",
+            },
+        ),
+        ("getFixIts", {}),
+        ("acknowledgeFixIt", {"itemId": "demo-web-01"}),
+        ("getLearnerRecords", {}),
     ]
     for operation, kwargs in calls:
         response = api.call(operation, user=None, **kwargs)
@@ -314,8 +325,10 @@ def test_answering_pays_once_and_never_changes_the_recorded_verdict(seeded: Api)
     assert progression["openRound"]["answered"] == 1
     assert progression["openRound"]["status"] == "open"
     current = seeded.call("getCurrentRound").body
-    graded = {k: v for k, v in answered.body.items() if k not in {"level", "levelsGained"}}
-    assert current["items"][0]["result"] == graded  # a round's items carry no level
+    # A round's items carry no level, and no module change: those answer the request.
+    answer_only = {"level", "levelsGained", "module"}
+    graded = {k: v for k, v in answered.body.items() if k not in answer_only}
+    assert current["items"][0]["result"] == graded
 
 
 def test_answer_refusals(seeded: Api) -> None:
@@ -651,3 +664,188 @@ def test_pool_audio_being_rendered_by_another_request_is_retried_later(api: Api)
     assert response.status == 503
     assert response.headers["Retry-After"] == "5"
     assert _counter(api, f"USER#{USER}", "audio") == 0
+
+
+# Modules, fix-its, the correction phase and records (contract 1.7.0)
+
+
+def _start_correcting(api: Api, round_id: str = ROUND) -> Any:
+    return api.call(
+        "startRound", json_body={"roundId": round_id, "timeZone": ZONE, "corrections": True}
+    )
+
+
+def _correct(api: Api, item_id: str, verdict: str, attempt: int, round_id: str = ROUND) -> Any:
+    return api.call(
+        "answerRoundItemCorrection",
+        json_body={"verdict": verdict, "attempt": attempt},
+        roundId=round_id,
+        itemId=item_id,
+    )
+
+
+def _wrong(item_id: str) -> str:
+    return "legitimate" if SCENARIOS[item_id].answer.value == "phishing" else "phishing"
+
+
+def test_a_round_with_corrections_finishes_only_once_each_mistake_is_answered_right(
+    seeded: Api,
+) -> None:
+    started = _start_correcting(seeded)
+    assert started.status == 201
+    assert started.body["round"]["corrections"] == {"phase": "answering", "pending": []}
+    ids = _item_ids(started)
+    missed = ids[0]
+    seeded.clock[0] += timedelta(seconds=15)
+    first = _answer(seeded, missed, _wrong(missed))
+    assert first.body["correct"] is False
+    assert first.body["corrections"] == {"phase": "answering", "pending": [missed]}
+    assert first.body["module"]["counted"] is True
+    assert first.body["module"]["fixItOpened"] is True
+    # Not before every item has its first answer.
+    early = _correct(seeded, missed, SCENARIOS[missed].answer.value, 1)
+    assert early.status == 409
+    assert early.body["code"] == "conflict"
+    _play(seeded, ids[1:])
+    current = seeded.call("getCurrentRound").body
+    assert current["corrections"] == {"phase": "correcting", "pending": [missed]}
+    assert current["items"][0]["correction"] == {"status": "pending", "attempts": 0}
+    refused = seeded.call("completeRound", roundId=ROUND)
+    assert refused.status == 409
+    assert refused.body["code"] == "corrections_pending"
+    xp = seeded.call("getProgression").body["totalXp"]
+
+    wrong = _correct(seeded, missed, _wrong(missed), 1)
+    assert wrong.status == 200
+    assert (wrong.body["correct"], wrong.body["attempt"], wrong.body["xpAwarded"]) == (False, 1, 0)
+    assert wrong.body["explanation"]  # the explanation again
+    assert wrong.body["corrections"]["pending"] == [missed]
+    assert _correct(seeded, missed, SCENARIOS[missed].answer.value, 1).body == wrong.body
+    assert _correct(seeded, missed, SCENARIOS[missed].answer.value, 3).status == 409  # skips 2
+    right = _correct(seeded, missed, SCENARIOS[missed].answer.value, 2)
+    assert (right.body["correct"], right.body["attempt"]) == (True, 2)
+    assert right.body["corrections"] == {"phase": "done", "pending": []}
+    # A correction earns nothing and counts nowhere.
+    progression = seeded.call("getProgression").body
+    assert progression["totalXp"] == xp
+    assert progression["byChannel"][SCENARIOS[missed].type.value]["answered"] >= 1
+    seeded.clock[0] += timedelta(seconds=5)
+    summary = seeded.call("completeRound", roundId=ROUND)
+    assert summary.status == 200
+    assert summary.body["status"] == "counts"
+    # Retried after the round closed, a correction returns what was recorded.
+    assert _correct(seeded, missed, _wrong(missed), 2).body == right.body
+    assert _correct(seeded, missed, _wrong(missed), 3).body == right.body
+    assert _correct(seeded, ids[1], _wrong(ids[1]), 1).status == 409  # was answered right
+
+
+def test_a_client_that_does_not_ask_for_corrections_completes_as_before(seeded: Api) -> None:
+    ids = _item_ids(_start(seeded))
+    assert "corrections" not in seeded.call("getCurrentRound").body
+    _play(seeded, ids[:1], correct=False)
+    _play(seeded, ids[1:])
+    answered = seeded.call("getCurrentRound").body
+    assert all("correction" not in i for i in answered["items"])
+    summary = seeded.call("completeRound", roundId=ROUND)
+    assert summary.status == 200
+    assert summary.body["status"] == "counts"
+    refused = _correct(seeded, ids[0], SCENARIOS[ids[0]].answer.value, 1)
+    assert refused.status == 409
+
+
+def test_correction_refusals(seeded: Api) -> None:
+    assert _correct(seeded, "demo-web-01", "phishing", 1).status == 404  # no round
+    ids = _item_ids(_start_correcting(seeded))
+    _play(seeded, ids)
+    item = ids[0]
+    assert _correct(seeded, item, "phishing", 1).status == 409  # answered right
+    assert _correct(seeded, "demo-not-in-round", "phishing", 1).status == 404
+    for body in ({"verdict": "phishing", "attempt": 0}, {"verdict": "phishing"}, {}):
+        bad = seeded.call("answerRoundItemCorrection", json_body=body, roundId=ROUND, itemId=item)
+        assert bad.status == 400
+        assert bad.body["code"] == "validation_error"
+    bad_flag = seeded.call(
+        "startRound", json_body={"roundId": ROUND_2, "timeZone": ZONE, "corrections": "yes"}
+    )
+    assert bad_flag.status == 400
+
+
+def test_an_expired_round_with_corrections_left_closes_abandoned(seeded: Api) -> None:
+    ids = _item_ids(_start_correcting(seeded))
+    _play(seeded, ids[:1], correct=False)
+    _play(seeded, ids[1:])
+    seeded.clock[0] += timedelta(minutes=31)
+    late = _correct(seeded, ids[0], SCENARIOS[ids[0]].answer.value, 1)
+    assert late.status == 409
+    summary = seeded.call("completeRound", roundId=ROUND)
+    assert summary.status == 200
+    assert summary.body["status"] == "abandoned"
+
+
+def test_modules_fix_its_and_records(seeded: Api) -> None:
+    progression = seeded.call("getProgression").body
+    assert [m["module"] for m in progression["modules"]] == ["email", "voice", "web"]
+    assert progression["modules"][0]["status"] == "not_shown"
+    assert progression["fixIts"] == {"open": 0, "seeWhy": 0, "ready": 0}
+    ids = _item_ids(_start(seeded))
+    missed = ids[0]
+    seeded.clock[0] += timedelta(seconds=15)
+    _answer(seeded, missed, _wrong(missed))
+    _play(seeded, ids[1:])
+    seeded.call("completeRound", roundId=ROUND)
+
+    listed = seeded.call("getFixIts")
+    assert listed.status == 200
+    assert listed.body["total"] == 1
+    fix_it = listed.body["items"][0]
+    assert fix_it["id"] == missed
+    assert fix_it["state"] == "see_why"
+    assert fix_it["cause"] == "wrong"
+    assert fix_it["answer"] == SCENARIOS[missed].answer.value
+    assert seeded.call("getProgression").body["fixIts"] == {"open": 1, "seeWhy": 1, "ready": 0}
+
+    seen = seeded.call("acknowledgeFixIt", itemId=missed)
+    assert seen.status == 200
+    assert seen.body["state"] == "waiting"  # a similar item comes on a later day
+    assert "seenAt" in seen.body
+    assert seeded.call("acknowledgeFixIt", itemId=missed).body == seen.body
+    assert seeded.call("acknowledgeFixIt", itemId="demo-web-99").status == 404
+    assert seeded.call("acknowledgeFixIt", itemId="Not An Id").status == 400
+    seeded.clock[0] += timedelta(days=1)
+    assert seeded.call("getProgression").body["fixIts"]["ready"] == 1
+
+    records = seeded.call("getLearnerRecords")
+    assert records.status == 200
+    body = records.body
+    assert [a["seq"] for a in body["answers"]] == list(range(len(ids)))
+    assert all(a["phase"] == "first" and a["counted"] for a in body["answers"])
+    assert body["answers"][0]["itemId"] == missed
+    assert body["answers"][0]["correct"] is False
+    kinds = [e["kind"] for e in body["moduleEvents"]]
+    assert kinds[:1] == ["fix_it_opened"]
+    assert kinds[-1] == "fix_it_seen"
+    assert all(e["passMark"] == 80 for e in body["moduleEvents"])
+    assert {m["lms"]["scaledPassingScore"] for m in body["modules"]} == {0.8}
+    assert "not a measure of how anyone handles real messages" in body["statement"]
+    # Nothing but ids and verdicts: no scenario text in the export.
+    text = str(body)
+    assert SCENARIOS[missed].explanation not in text
+
+
+@pytest.mark.parametrize("operation", ["answerRoundItemCorrection", "acknowledgeFixIt"])
+def test_contention_on_corrections_and_fix_its_is_a_503(
+    seeded: Api, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    ids = _item_ids(_start_correcting(seeded))
+    _play(seeded, ids[:1], correct=False)
+    _play(seeded, ids[1:])
+
+    def contended(*_: object) -> None:
+        raise ProfileVersionConflictError
+
+    monkeypatch.setattr(DynamoRepository, "save_learner", contended)
+    if operation == "acknowledgeFixIt":
+        response = seeded.call(operation, itemId=ids[0])
+    else:
+        response = _correct(seeded, ids[0], SCENARIOS[ids[0]].answer.value, 1)
+    assert response.status == 503

@@ -25,6 +25,7 @@ from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.learner import ClosedRecord, LearnerState
 from phishai.domain.progression.pool import Reservation, live_reservations
+from phishai.domain.progression.records import AnswerEntry, ModuleEvent
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
 from phishai.ports import (
     AttemptAlreadyRecordedError,
@@ -62,6 +63,9 @@ QUOTA_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
 # reader computes every key from the count it holds.
 POOL_PAGE = 500
 SERVED_PAGE = 2000
+# A log page holds LOG_PAGE entries of a learner's answer log or module event log, each a
+# few hundred bytes of ids, times and flags (tests/adapters pins the worst case).
+LOG_PAGE = 100
 POOL_WRITE_RETRIES = 4
 
 _serializer = TypeSerializer()
@@ -100,6 +104,14 @@ def served_sort_key(page: int) -> str:
 
 def round_sort_key(round_id: str) -> str:
     return f"ROUND#{round_id}"
+
+
+def answer_log_sort_key(page: int) -> str:
+    return f"ANSWERS#{page}"
+
+
+def module_events_sort_key(page: int) -> str:
+    return f"MODULEEVENTS#{page}"
 
 
 PROGRESSION_SK = "PROGRESSION"
@@ -465,6 +477,8 @@ class DynamoRepository:
                     }
                 }
             )
+        items += self._log_appends(user_id, answer_log_sort_key, write.answers, write.answers_from)
+        items += self._log_appends(user_id, module_events_sort_key, write.events, write.events_from)
         if write.closed is not None:
             if write.closed_expires_at is None:
                 raise ValueError("a closed round is stored with its expiry")
@@ -492,6 +506,65 @@ class DynamoRepository:
             if _CONDITION_FAILED in reasons or _CONTENTION.intersection(reasons):
                 raise ProfileVersionConflictError from error
             raise
+
+    def _log_appends(
+        self,
+        user_id: str,
+        sort_key: Callable[[int], str],
+        entries: tuple[AnswerEntry, ...] | tuple[ModuleEvent, ...],
+        first: int,
+    ) -> list[TransactWriteItemTypeDef]:
+        """Appends to the log pages that entries `first` onwards land in. Each is
+        conditioned on the page holding exactly the entries before them, so an entry can be
+        neither written twice nor over another, whatever the state's version check
+        already guarantees. Entries are JSON text; nothing ever edits one."""
+        pages: dict[int, list[str]] = {}
+        for offset, entry in enumerate(entries):
+            pages.setdefault((first + offset) // LOG_PAGE, []).append(entry.model_dump_json())
+        appends: list[TransactWriteItemTypeDef] = []
+        for page, texts in pages.items():
+            before = max(0, first - page * LOG_PAGE)
+            condition = (
+                "attribute_not_exists(entries)" if before == 0 else "size(entries) = :before"
+            )
+            values: dict[str, AttributeValueTypeDef] = {
+                ":new": {"L": [{"S": t} for t in texts]},
+                ":empty": {"L": []},
+            }
+            if before:
+                values[":before"] = {"N": str(before)}
+            appends.append(
+                {
+                    "Update": {
+                        "TableName": self._table,
+                        "Key": _key(_user(user_id), sort_key(page)),
+                        "UpdateExpression": "SET entries = list_append("
+                        "if_not_exists(entries, :empty), :new)",
+                        "ConditionExpression": condition,
+                        "ExpressionAttributeValues": values,
+                    }
+                }
+            )
+        return appends
+
+    def _log(self, user_id: str, sort_key: Callable[[int], str], count: int) -> list[str]:
+        texts: list[str] = []
+        for page in range(-(-count // LOG_PAGE)):
+            values = self._get(_user(user_id), sort_key(page)) or {}
+            texts += values.get("entries", [])
+        return texts[:count]
+
+    def get_answer_log(self, user_id: str, count: int) -> tuple[AnswerEntry, ...]:
+        return tuple(
+            AnswerEntry.model_validate_json(t)
+            for t in self._log(user_id, answer_log_sort_key, count)
+        )
+
+    def get_module_events(self, user_id: str, count: int) -> tuple[ModuleEvent, ...]:
+        return tuple(
+            ModuleEvent.model_validate_json(t)
+            for t in self._log(user_id, module_events_sort_key, count)
+        )
 
     def get_closed_round(self, user_id: str, round_id: str) -> ClosedRecord | None:
         values = self._get(_user(user_id), round_sort_key(round_id))

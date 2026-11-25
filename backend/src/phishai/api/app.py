@@ -15,6 +15,7 @@ from phishai.api.problems import ProblemCode, ProblemError, problem
 from phishai.api.requests import (
     AnalyzeRequest,
     AttemptRequest,
+    CorrectionRequest,
     GenerateRequest,
     RequestBody,
     StartRoundRequest,
@@ -36,6 +37,9 @@ from phishai.domain.errors import (
     UpstreamUnavailableError,
 )
 from phishai.domain.progression.learner import (
+    CorrectionNotOpenError,
+    CorrectionsPendingError,
+    FixItNotFoundError,
     ReviewItemNotFoundError,
     RoundClosedError,
     RoundExpiredError,
@@ -132,6 +136,16 @@ _PROGRESSION_PROBLEMS: Mapping[type[PhishAIError], tuple[ProblemCode, str]] = Ma
         RoundNotOpenError: (ProblemCode.NOT_FOUND, "Round not found."),
         RoundItemNotFoundError: (ProblemCode.NOT_FOUND, "That item is not in this round."),
         ReviewItemNotFoundError: (ProblemCode.NOT_FOUND, "That item is not waiting for review."),
+        FixItNotFoundError: (ProblemCode.NOT_FOUND, "No fix-it of that item is open."),
+        CorrectionNotOpenError: (
+            ProblemCode.CONFLICT,
+            "That item cannot be answered again now: answer every item of the round first,"
+            " and only items answered wrongly are answered again. Nothing was recorded.",
+        ),
+        CorrectionsPendingError: (
+            ProblemCode.CORRECTIONS_PENDING,
+            "Answer the items you got wrong again to finish this round. Nothing was changed.",
+        ),
         RoundExpiredError: (
             ProblemCode.CONFLICT,
             "This round has expired. Nothing was recorded; start a new round.",
@@ -209,7 +223,9 @@ def _progression_routes(
     def start_round() -> Response[str]:
         user = caller()
         body = request_body(StartRoundRequest)
-        started = progression.start_round(user, body.round_id, body.time_zone)
+        started = progression.start_round(
+            user, body.round_id, body.time_zone, corrections=body.corrections
+        )
         status = HTTPStatus.CREATED if started.created else HTTPStatus.OK
         return _json(status, _dump(started.view))
 
@@ -225,6 +241,14 @@ def _progression_routes(
         return _json(
             HTTPStatus.OK, _dump(progression.answer(user, round_id, item_id, body.verdict))
         )
+
+    @app.post("/v1/rounds/<round_id>/items/<item_id>/correction")
+    def answer_round_item_correction(round_id: str, item_id: str) -> Response[str]:
+        user = caller()
+        round_id, item_id = parse_round_id(round_id), parse_item_id(item_id)
+        body = request_body(CorrectionRequest)
+        corrected = progression.correct(user, round_id, item_id, body.verdict, body.attempt)
+        return _json(HTTPStatus.OK, _dump(corrected))
 
     @app.post("/v1/rounds/<round_id>/completion")
     def complete_round(round_id: str) -> Response[str]:
@@ -243,6 +267,21 @@ def _progression_routes(
     def list_review_items() -> Response[str]:
         items = progression.reviews(caller())
         return _json(HTTPStatus.OK, {"items": [_dump(i) for i in items]})
+
+    @app.get("/v1/me/fix-its")
+    def get_fix_its() -> Response[str]:
+        return _json(HTTPStatus.OK, _dump(progression.fix_its(caller())))
+
+    @app.post("/v1/me/fix-its/<item_id>/acknowledgement")
+    def acknowledge_fix_it(item_id: str) -> Response[str]:
+        user = caller()
+        return _json(
+            HTTPStatus.OK, _dump(progression.acknowledge_fix_it(user, parse_item_id(item_id)))
+        )
+
+    @app.get("/v1/me/records")
+    def get_learner_records() -> Response[str]:
+        return _json(HTTPStatus.OK, _dump(progression.records(caller())))
 
     @app.post("/v1/me/reviews/<item_id>/answer")
     def answer_review_item(item_id: str) -> Response[str]:

@@ -11,6 +11,8 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
+    StrictInt,
     StringConstraints,
     ValidationError,
 )
@@ -77,6 +79,16 @@ class StartRoundRequest(RequestBody):
     round_id: Annotated[str, StringConstraints(pattern=ROUND_ID_PATTERN)] = Field(alias="roundId")
     # None when the zone is unknown: the stored zone is kept.
     time_zone: TimeZoneName | None = Field(alias="timeZone")
+    # A client that shows the correction phase asks for it (contract 1.7.0).
+    corrections: StrictBool = False
+
+
+MAX_CORRECTION_ATTEMPT = 1000
+
+
+class CorrectionRequest(RequestBody):
+    verdict: Verdict
+    attempt: Annotated[StrictInt, Field(ge=1, le=MAX_CORRECTION_ATTEMPT)]
 
 
 def _describe(error: ErrorDetails) -> str:

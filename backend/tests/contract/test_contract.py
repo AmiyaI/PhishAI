@@ -65,12 +65,16 @@ LAMBDA_STATUSES = {
     "startRound": {200, 201, 400, 401, 409, 503},
     "getCurrentRound": {200, 401, 404},
     "answerRoundItem": {200, 400, 401, 404, 409, 503},
-    "completeRound": {200, 400, 401, 404, 503},
+    "answerRoundItemCorrection": {200, 400, 401, 404, 409, 503},
+    "completeRound": {200, 400, 401, 404, 409, 503},
     "addPracticePoolItem": {201, 401, 409, 422, 429, 502, 503},
     "createPoolItemAudio": {200, 400, 401, 404, 409, 429, 502, 503},
     "getProgression": {200, 401},
     "listReviewItems": {200, 401},
     "answerReviewItem": {200, 400, 401, 404, 503},
+    "getFixIts": {200, 401},
+    "acknowledgeFixIt": {200, 400, 401, 404, 503},
+    "getLearnerRecords": {200, 401},
 }
 # The operations that write to the table. Contention that outlasts the retries is a 503
 # service_unavailable with Retry-After on each of them.
@@ -81,10 +85,12 @@ WRITING_OPERATIONS = {
     "analyzeMessage",
     "startRound",
     "answerRoundItem",
+    "answerRoundItemCorrection",
     "completeRound",
     "addPracticePoolItem",
     "createPoolItemAudio",
     "answerReviewItem",
+    "acknowledgeFixIt",
 }
 # Answered by API Gateway before the Lambda runs: stage throttling on every route, and
 # the JWT authorizer on every route except the public demo.
