@@ -5,7 +5,7 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { CONTACT_EMAIL } from '../src/site/contact.ts'
-import { DANA, expectAccessible, expectNoHorizontalOverflow, json, mockApi, problem, quotaExceeded, signIn } from './support.ts'
+import { CODE_SENT, DANA, expectAccessible, expectNoHorizontalOverflow, json, mockApi, mockCognito, problem, quotaExceeded, signIn } from './support.ts'
 
 const SHOTS = process.env.WAITLIST_SHOTS
 
@@ -170,4 +170,86 @@ test('the landing page says accounts are not open yet and links the waitlist', a
   await expect(cta.getByText('Accounts are not open yet.')).toBeVisible()
   await cta.getByRole('link', { name: 'Join the waitlist' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Join the waitlist' })).toBeVisible()
+})
+
+// A tab on this waitlist build outlives it when signup_mode switches back to open: the API
+// answers signup_open first, and the page follows the server (src/site/signupMode.ts).
+test('when the API says accounts are open, "Create an account" reaches the sign up form', async ({ page }) => {
+  await mockApi(page, { waitlist: (route: Route) => problem(route, 409, 'signup_open') })
+  const calls = await mockCognito(page, {
+    SignUp: { body: { UserConfirmed: false, UserSub: 'new-sub', CodeDeliveryDetails: CODE_SENT.CodeDeliveryDetails } },
+  })
+  await page.goto('/waitlist')
+  await fill(page)
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('Accounts are open now, so there is no waitlist.')
+  await alert.getByRole('link', { name: 'Create an account' }).click()
+  await expect(page).toHaveURL(/\/sign-up$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Create your account' })).toBeVisible()
+  await expectAccessible(page)
+  await page.getByLabel('Email').fill('dana@example.com')
+  await page.getByLabel('Password').fill('Correct horse 1!')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Check your email' })).toBeVisible()
+  expect(calls).toEqual(['SignUp'])
+})
+
+test('while the API says open and the pool still refuses, the page says a switch is under way', async ({ page }) => {
+  await mockApi(page, { waitlist: (route: Route) => problem(route, 409, 'signup_open') })
+  await mockCognito(page, { SignUp: { error: 'NotAuthorizedException', message: 'SignUp is not permitted for this user pool' } })
+  await page.goto('/waitlist')
+  await fill(page)
+  await page.getByRole('alert').getByRole('link', { name: 'Create an account' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Create your account' })).toBeVisible()
+  await page.getByLabel('Email').fill('dana@example.com')
+  await page.getByLabel('Password').fill('Correct horse 1!')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('alert')).toHaveText('Accounts are being switched over right now. Try again in a few minutes.')
+  await expect(page).toHaveURL(/\/sign-up$/)
+  await expect(page.getByRole('button', { name: 'Create account' })).toHaveCount(0)
+  await expectAccessible(page)
+  await expectNoHorizontalOverflow(page)
+  await shot(page, 'switching')
+  // The last resort: a full reload serves the build the host has now.
+  await page.getByRole('button', { name: 'Reload the page' }).click()
+  await expect(page).toHaveURL(/\/waitlist$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Join the waitlist' })).toBeVisible()
+})
+
+// An account created before the switch to waitlist mode may still be unconfirmed. Waitlist
+// mode closes only Cognito's SignUp; these steps must keep working. The pool is mocked
+// here: whether real Cognito allows them with AllowAdminCreateUserOnly is not verified.
+test('an unconfirmed account from before the switch signs in, resends its code and confirms', async ({ page }) => {
+  await mockApi(page)
+  const calls = await mockCognito(page, {
+    InitiateAuth: { error: 'UserNotConfirmedException', message: 'User is not confirmed.' },
+    ResendConfirmationCode: { body: CODE_SENT },
+    ConfirmSignUp: { body: {} },
+  })
+  await page.goto('/sign-in')
+  await page.getByLabel('Email').fill('dana@example.com')
+  await page.getByLabel('Password').fill('Correct horse 1!')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Check your email' })).toBeVisible()
+  await page.getByRole('button', { name: 'Send a new code' }).click()
+  await expect(page.getByText('We sent a new code to dana@example.com.')).toBeVisible()
+  await page.getByLabel('Confirmation code').fill('123456')
+  await page.getByRole('button', { name: 'Confirm account' }).click()
+  await expect(page.getByText('Account confirmed. Sign in to start training.')).toBeVisible()
+  await expect(page).toHaveURL(/\/sign-in$/)
+  expect(calls).toEqual(['InitiateAuth', 'ResendConfirmationCode', 'ConfirmSignUp'])
+})
+
+test('an existing account resets its password in waitlist mode', async ({ page }) => {
+  await mockApi(page)
+  const calls = await mockCognito(page, { ForgotPassword: { body: CODE_SENT }, ConfirmForgotPassword: { body: {} } })
+  await page.goto('/forgot-password')
+  await page.getByLabel('Email').fill('dana@example.com')
+  await page.getByRole('button', { name: 'Send reset code' }).click()
+  await expect(page.getByText(/We sent a code to dana@example.com/)).toBeVisible()
+  await page.getByLabel('Reset code').fill('654321')
+  await page.getByLabel('New password').fill('New horse 2!')
+  await page.getByRole('button', { name: 'Set new password' }).click()
+  await expect(page.getByText('Password changed. Sign in with your new password.')).toBeVisible()
+  expect(calls).toEqual(['ForgotPassword', 'ConfirmForgotPassword'])
 })

@@ -28,11 +28,13 @@ API contract is `../api/openapi.yaml`.
 
 Run `pnpm exec playwright install chromium firefox` once before the end to end tests (Firefox runs one project: the landing page without scroll driven animations).
 
-`SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts` refreshes the
+`SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts e2e/waitlist-screenshots.spec.ts` refreshes the
 review screenshots in `docs/screenshots/` for every page in both themes at
 390px and 1280px, and in `docs/screenshots/<look>/brands/` one shot of every
 shipped demo scenario plus the stress cases in `e2e/brands.ts` (very light and
-black brand colours, wordmark companies).
+black brand colours, wordmark companies). The second spec runs on the waitlist
+mode build and adds `waitlist.png`, `waitlist-success.png` and
+`sign-in-waitlist.png`.
 
 ## Toolchain notes
 
@@ -148,9 +150,21 @@ e2e/            Playwright specs and API mocks
   PhishAI is busy, that nothing was saved, and how many seconds to wait, from
   `Retry-After`. `src/api/errorMessage.ts` holds the
   shared copy and each screen adds its own.
-- **Sign up or the waitlist.** `src/site/signupMode.ts` holds the build's sign
+- **Sign up or the waitlist.** `src/site/signupMode.ts` holds the live sign
   up mode and the one path every "create an account" entry point uses, so
   no entry point can lead to a sign up form the user pool would refuse. The
+  live mode starts as the build's and follows the servers' answers, because a
+  page outlives its build while `signup_mode` is switched (the pool and the
+  function change minutes before the new site is published): Cognito refusing
+  SignUp (`NotAuthorizedException`, mapped by operation to the AuthError
+  `signup-closed`) switches the page to the waitlist with "Sign up is closed
+  right now. Join the waitlist instead." and the typed address kept, and the
+  API's `signup_open` switches it to open, so "Create an account" reaches the
+  sign up form. While the two disagree, both pages say "Accounts are being
+  switched over right now. Try again in a few minutes." with a reload, the
+  last resort, which loads the newly published build
+  (`e2e/signup-mode.spec.ts` on the open build, `e2e/waitlist.spec.ts` on the
+  waitlist build). The
   waitlist form (`src/features/waitlist/`) sends the address, the consent
   text version (`consent.ts`), a coarse source read once from the arrival
   address's `utm_medium` (`source.ts`, nothing stored in the browser) and a

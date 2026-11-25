@@ -1,20 +1,23 @@
 import { ArrowRightIcon } from '@phosphor-icons/react'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react'
-import { Link, Navigate } from 'react-router'
+import { Link, Navigate, useLocation } from 'react-router'
 import { ApiError } from '../../api/client.ts'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import { useApi } from '../../api/useApi.ts'
 import type { WaitlistRequest } from '../../api/types.ts'
+import { SIGNUP_CLOSED_MESSAGE } from '../../auth/errors.ts'
 import { useAuth } from '../../auth/useAuth.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { Field } from '../../components/Field.tsx'
 import { Message } from '../../components/Message.tsx'
-import { SIGN_UP_PATH, useSignupMode } from '../../site/signupMode.ts'
+import { SIGN_UP_PATH, useLiveSignup } from '../../site/signupMode.ts'
 import { AuthCard } from '../auth/AuthCard.tsx'
+import { readAuthRouteState } from '../auth/routeState.ts'
 import { emailError } from '../auth/validation.ts'
 import { CONSENT, CONSENT_VERSION } from './consent.ts'
 import { waitlistErrors, waitlistPage } from './content.ts'
+import { SignupSwitching } from './SignupSwitching.tsx'
 import { arrivalSource } from './source.ts'
 
 const ERRORS: ErrorCopy = {
@@ -35,10 +38,12 @@ const ERRORS: ErrorCopy = {
  * state says only that the address is on the list.
  */
 export function WaitlistPage() {
-  const mode = useSignupMode()
+  const live = useLiveSignup()
   const { state } = useAuth()
   const api = useApi()
-  const [email, setEmail] = useState('')
+  const location = useLocation()
+  // Sign up refused because the pool has closed hands the typed address over.
+  const [email, setEmail] = useState(() => readAuthRouteState(location.state).email ?? '')
   // The hidden field. People never see or reach it; a program filling every input does,
   // and the API then answers as usual and stores nothing.
   const [website, setWebsite] = useState('')
@@ -47,13 +52,33 @@ export function WaitlistPage() {
   const doneRef = useRef<HTMLHeadingElement>(null)
   const consentId = useId()
   const honeypotId = useId()
-  const join = useMutation({ mutationFn: (body: WaitlistRequest) => api.joinWaitlist(body) })
+  const join = useMutation({
+    mutationFn: (body: WaitlistRequest) => api.joinWaitlist(body),
+    // The API's answer says which mode the environment is really in (src/site/signupMode.ts).
+    onSuccess: () => {
+      live.observe('api', 'waitlist')
+    },
+    onError: (error) => {
+      if (!(error instanceof ApiError)) return
+      if (error.code === 'signup_open') live.observe('api', 'open')
+      if (error.code === 'waitlist_full') live.observe('api', 'waitlist')
+    },
+  })
   // The form is replaced by the confirmation, so focus moves there instead of being lost.
   useEffect(() => {
     if (join.isSuccess) doneRef.current?.focus()
   }, [join.isSuccess])
 
-  if (mode !== 'waitlist') return <Navigate to={SIGN_UP_PATH} replace />
+  const signupOpen = join.error instanceof ApiError && join.error.code === 'signup_open'
+  if (live.switching) {
+    return (
+      <AuthCard title={waitlistPage.title} description={waitlistPage.description}>
+        <SignupSwitching />
+      </AuthCard>
+    )
+  }
+  // In open mode there is no waitlist, except to say so when this very page was told.
+  if (live.mode !== 'waitlist' && !signupOpen) return <Navigate to={SIGN_UP_PATH} replace />
   if (state.status === 'signed-in') return <Navigate to="/app/train" replace />
 
   function onSubmit(event: SubmitEvent<HTMLFormElement>) {
@@ -73,8 +98,6 @@ export function WaitlistPage() {
       ...(website ? { website } : {}),
     })
   }
-
-  const signupOpen = join.error instanceof ApiError && join.error.code === 'signup_open'
 
   return (
     <AuthCard
@@ -104,6 +127,7 @@ export function WaitlistPage() {
         </div>
       ) : (
         <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4" aria-busy={join.isPending}>
+          {live.closedByServer && !join.isError && <Message tone="error">{SIGNUP_CLOSED_MESSAGE}</Message>}
           {join.isError && (
             <ErrorMessage
               error={describeError(join.error, ERRORS)}

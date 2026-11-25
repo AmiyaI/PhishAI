@@ -3,16 +3,20 @@ import { Link, Navigate, useNavigate } from 'react-router'
 import { useAuth } from '../../auth/useAuth.ts'
 import { Field } from '../../components/Field.tsx'
 import { Message } from '../../components/Message.tsx'
-import { WAITLIST_PATH, useSignupMode } from '../../site/signupMode.ts'
+import { toAuthError } from '../../auth/errors.ts'
+import { WAITLIST_PATH, useLiveSignup } from '../../site/signupMode.ts'
+import { SignupSwitching } from '../waitlist/SignupSwitching.tsx'
 import { AuthCard } from './AuthCard.tsx'
 import { AuthLoadFailed } from './AuthLoadFailed.tsx'
 import { AuthUnavailable } from './AuthUnavailable.tsx'
 import { useAuthAction } from './useAuthAction.ts'
 import { PASSWORD_HINT, emailError, newPasswordError } from './validation.ts'
 
+const DESCRIPTION = 'Get scenarios aimed at the warning signs you miss, the message analyzer and a record of your progress.'
+
 export function SignUpPage() {
   const { state, service } = useAuth()
-  const mode = useSignupMode()
+  const live = useLiveSignup()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -21,8 +25,19 @@ export function SignUpPage() {
   const emailRef = useRef<HTMLInputElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
 
-  // The user pool refuses sign up in waitlist mode (infra/cognito.tf), so the form is not shown.
-  if (mode === 'waitlist') return <Navigate to={WAITLIST_PATH} replace />
+  if (live.switching) {
+    return (
+      <AuthCard title="Create your account" description={DESCRIPTION}>
+        <SignupSwitching />
+      </AuthCard>
+    )
+  }
+  // The user pool refuses sign up in waitlist mode (infra/cognito.tf), so the form is not
+  // shown: the waitlist is, with the address already typed here.
+  if (live.mode === 'waitlist') {
+    const address = email.trim()
+    return <Navigate to={WAITLIST_PATH} replace state={address ? { email: address } : undefined} />
+  }
   if (!service || state.status === 'unavailable') return <AuthUnavailable />
   if (state.status === 'load-failed') return <AuthLoadFailed />
   if (state.status === 'signed-in') return <Navigate to="/app/train" replace />
@@ -40,7 +55,19 @@ export function SignUpPage() {
 
     await action.run(async () => {
       const address = email.trim()
-      const outcome = await auth.signUp(address, password)
+      let outcome
+      try {
+        outcome = await auth.signUp(address, password)
+      } catch (caught) {
+        // The pool takes no new accounts: this build is older than the environment's mode
+        // (src/site/signupMode.ts). Follow it to the waitlist instead of showing an error.
+        if (toAuthError(caught).code === 'signup-closed') {
+          live.observe('cognito', 'waitlist')
+          return
+        }
+        throw caught
+      }
+      live.observe('cognito', 'open')
       if (outcome === 'confirm-sign-up') {
         await navigate('/confirm', { state: { email: address } })
       } else {
@@ -52,7 +79,7 @@ export function SignUpPage() {
   return (
     <AuthCard
       title="Create your account"
-      description="Get scenarios aimed at the warning signs you miss, the message analyzer and a record of your progress."
+      description={DESCRIPTION}
       footer={
         <>
           Already have an account?{' '}

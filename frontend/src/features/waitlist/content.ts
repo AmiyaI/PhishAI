@@ -44,3 +44,13 @@ export const waitlistErrors = {
   networkLimit: 'Too many sign ups came from your network today, so your address was not saved.',
   everyoneLimit: 'The waitlist has taken all it can for today, so your address was not saved.',
 }
+
+/**
+ * While a switch of signup_mode is being deployed, the user pool and the API can answer
+ * differently for a few minutes (src/site/signupMode.ts). Both pages say so instead of
+ * sending the visitor back and forth, and offer a reload, which loads the new build.
+ */
+export const signupSwitching = {
+  message: 'Accounts are being switched over right now. Try again in a few minutes.',
+  reload: 'Reload the page',
+}

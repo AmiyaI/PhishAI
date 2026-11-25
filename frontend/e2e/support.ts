@@ -147,6 +147,39 @@ export async function mockApi(page: Page, overrides: ApiOverrides = {}) {
   )
 }
 
+/** A Cognito answer: a success body, or an error by its exception name. */
+export type CognitoAnswer = { body: object } | { error: string; message?: string }
+
+/**
+ * Answers the user pool's API by operation (the X-Amz-Target of each call, such as
+ * SignUp or ConfirmSignUp), the way Cognito does, for tests about sign up and the steps
+ * of an existing account. Registered after mockApi, so it takes over from mockApi's
+ * refusal; an operation it does not name still fails the call. Returns the operations
+ * the page called, in order.
+ */
+export async function mockCognito(page: Page, answers: Partial<Record<string, CognitoAnswer>>): Promise<string[]> {
+  const calls: string[] = []
+  await page.route(/cognito-idp\..*\.amazonaws\.com/, async (route) => {
+    const operation = (route.request().headers()['x-amz-target'] ?? '').replace('AWSCognitoIdentityProviderService.', '')
+    calls.push(operation)
+    const answer = answers[operation] ?? { error: 'UnexpectedCall' }
+    if ('body' in answer) {
+      await route.fulfill({ status: 200, contentType: 'application/x-amz-json-1.1', body: JSON.stringify(answer.body) })
+      return
+    }
+    await route.fulfill({
+      status: 400,
+      contentType: 'application/x-amz-json-1.1',
+      headers: { 'x-amzn-errortype': `${answer.error}:` },
+      body: JSON.stringify({ __type: answer.error, message: answer.message ?? answer.error }),
+    })
+  })
+  return calls
+}
+
+/** Where Cognito says it sent a code. */
+export const CODE_SENT = { CodeDeliveryDetails: { AttributeName: 'email', DeliveryMedium: 'EMAIL', Destination: 'd***@example.com' } }
+
 function base64Url(value: object): string {
   return Buffer.from(JSON.stringify(value)).toString('base64url')
 }
