@@ -47,6 +47,14 @@ class CountedNotSavedError(ServiceBusyError):
     saved (nothing else was written). The count is not refunded; retry later."""
 
 
+class SignupOpenError(PhishAIError):
+    """The waitlist was asked for while sign up is open in this environment."""
+
+
+class WaitlistFullError(PhishAIError):
+    """The waitlist holds its maximum number of entries. Nothing was stored."""
+
+
 class ContentBlockedError(PhishAIError):
     """A guardrail or content filter stopped the request or the answer."""
 

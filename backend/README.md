@@ -2,7 +2,7 @@
 
 One AWS Lambda function (Python 3.14, arm64) behind an API Gateway HTTP API.
 It implements every operation in [`api/openapi.yaml`](../api/openapi.yaml)
-(contract version 1.6.0); the design is in
+(contract version 1.7.0); the design is in
 [`docs/architecture.md`](../docs/architecture.md).
 
 Handler: `phishai.handler.lambda_handler`
@@ -23,7 +23,10 @@ src/phishai/
   progression_service.py
                    one use case per operation for rounds, the shared practice pool,
                    progression and reviews
-  quota_gate.py    the daily quota check every paid call passes first
+  quota_gate.py    the daily quota check every paid call (and the waitlist) passes first
+  waitlist_service.py
+                   the public waitlist (joinWaitlist): mode gate, hidden field,
+                   per network and global quota, the capped list
   wiring.py        composition root: AWS clients, timeouts and adapters from settings
   settings.py      environment variables, validated once at cold start
   handler.py       Lambda entry point
@@ -32,7 +35,8 @@ tests/
   adapters/        moto for DynamoDB and S3, botocore Stubber for Bedrock and Polly
   api/             HTTP API v2 events through the real app, every route and status
   contract/        responses, headers, enums and limits checked against api/openapi.yaml
-scripts/           Lambda package build
+scripts/           Lambda package build, the owner's seed, evaluation and
+                   waitlist export and delete scripts
 ```
 
 ## Commands
@@ -101,6 +105,10 @@ request.
 | `USER_DAILY_POOL_QUOTA` | Practice pool fills per learner per UTC day (`addPracticePoolItem`); at least 6, what a first round needs | `6` |
 | `GLOBAL_DAILY_POOL_QUOTA` | Practice pool paid calls across all learners and the scheduled filler per UTC day | `12` |
 | `POOL_FILLER_DAILY_QUOTA` | The scheduled filler's own cap per UTC day (fills and voice clips) within the global pool limit; with `USER_DAILY_POOL_QUOTA` it must fit `GLOBAL_DAILY_POOL_QUOTA`; 0 refuses every filler call | `6` |
+| `SIGNUP_MODE` | `open` (Cognito self sign up; `joinWaitlist` answers 409 `signup_open`) or `waitlist` (self sign up is closed at the user pool; the waitlist is open) | none: each environment's tfvars states it |
+| `WAITLIST_IP_DAILY_QUOTA` | Waitlist requests per network address (IPv4, or IPv6 /64) per UTC day; at most `WAITLIST_GLOBAL_DAILY_QUOTA` | `5` |
+| `WAITLIST_GLOBAL_DAILY_QUOTA` | Waitlist requests across everyone per UTC day | `500` |
+| `WAITLIST_MAX_ENTRIES` | The most entries the waitlist may add (1 to 1,000,000) | `10000` |
 | `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` | `INFO` |
 
 Quotas are whole numbers from 1 to 1,000,000 (the filler's cap from 0). `AWS_REGION` is set by Lambda.
@@ -129,7 +137,7 @@ presigned URL lifetime (`AUDIO_URL_TTL_SECONDS`, 300) and the client timeouts.
 - **Lambda**: runtime `python3.14`, architecture `arm64`, timeout 29 seconds.
 - **API Gateway**: JWT authorizer (audience: the app client id; the SPA sends
   the Cognito access token) on every route except the two `/v1/demo/...`
-  routes, each of those routes requiring the scope
+  routes and `POST /v1/waitlist`, each of those routes requiring the scope
   `aws.cognito.signin.user.admin` so ID tokens are rejected, CORS, and per
   route stage throttling. The documented 401 and 429 `GatewayError` bodies come
   from the gateway, not from the function.
@@ -139,8 +147,9 @@ presigned URL lifetime (`AUDIO_URL_TTL_SECONDS`, 300) and the client timeouts.
 - **Site**: the Content-Security-Policy `media-src` allows the audio bucket's
   regional virtual hosted origin, `https://<bucket>.s3.<region>.amazonaws.com`.
   The function presigns on exactly that origin (`S3_CONFIG` in `wiring.py`).
-- **Monitoring**: a log metric filter counts the `upstream model failure`
-  records and an alarm notifies on them.
+- **Monitoring**: log metric filters count the `upstream model failure`,
+  `pool items unverified` and `waitlist near capacity` records and alarms
+  notify on them.
 
 `../infra/function-contract.json` records all of this, and
 `tests/contract/test_function_contract.py` checks the settings, table keys and
@@ -170,6 +179,24 @@ it; the Terraform tests check the stack against the same file.
 - **Auth**: the user is the JWT `sub` claim from the authorizer context. A
   missing or malformed claim on a protected route is 401. Every read is keyed
   by that user, so one learner cannot read another's scenarios or audio.
+- **Waitlist** (`POST /v1/waitlist`, public): refused with 409 `signup_open`
+  unless `SIGNUP_MODE` is `waitlist`, before the body is read. The address is
+  validated and normalised (`domain/waitlist.py`: ASCII dot-atom local part,
+  two or more domain labels, at most 254 characters, lower case) without ever
+  repeating it in an error. A filled hidden field (`website`) is answered 202
+  and stores nothing, before anything is counted. Then the `waitlist` quota
+  kind counts the request against the caller's network (a truncated SHA-256
+  of the API Gateway `sourceIp`, an IPv6 address by its /64) and everyone
+  (429 with `Retry-After`). One transaction puts the entry
+  (`WAITLIST` / `ENTRY#<email>`: `joinedAt`, `consentVersion`, optional
+  `source`, `expiresAt` 365 days on) only if it is absent or expired, and adds
+  one to `WAITLIST` / `COUNT` only while it is below `WAITLIST_MAX_ENTRIES`.
+  A listed address is a no-op with the same 202; a full list is 409
+  `waitlist_full` for every address. From 90 percent of the maximum every
+  join logs `waitlist near capacity` with counts, which the stack alarms on.
+  Logs never carry the address or the network. `scripts/waitlist.py` is the
+  owner's export, count, delete, recount and purge, with the owner's own
+  credentials (it queries; the function cannot).
 - **Rounds** (`POST /v1/rounds`, `GET /v1/rounds/current`,
   `POST /v1/rounds/{roundId}/items/{itemId}/answer`,
   `POST /v1/rounds/{roundId}/completion`) serve up to 8 items from the shared

@@ -37,6 +37,7 @@ from phishai.domain.progression.pool import (
     revalidated,
 )
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
+from phishai.domain.waitlist import JoinOutcome, WaitlistEntry
 from phishai.ports import (
     AttemptAlreadyRecordedError,
     LearnerWrite,
@@ -47,6 +48,7 @@ from phishai.ports import (
     QuotaCounts,
     ServedSets,
     StoredScenario,
+    WaitlistAddResult,
 )
 
 if TYPE_CHECKING:
@@ -131,6 +133,22 @@ def pool_template_sort_key(template_id: str, generation: int = 0) -> str:
     if generation == 0:
         return f"TEMPLATE#{template_id}"
     return f"TEMPLATE#{template_id}#{generation}"
+
+
+# The waitlist (docs/architecture.md, Data model): one item per address, keyed by the
+# normalised address, and one count of the entries added, which caps the list. The
+# operator's export and delete script (scripts/waitlist.py) queries this partition with
+# the operator's own credentials; the function never queries.
+WAITLIST_PK = "WAITLIST"
+WAITLIST_COUNT_SK = "COUNT"
+
+
+def waitlist_entry_sort_key(email: str) -> str:
+    return f"ENTRY#{email}"
+
+
+def _utc_text(moment: datetime) -> str:
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 POOL_PARKED_SK = "PARKED"
@@ -436,6 +454,78 @@ class DynamoRepository:
                 raise
             return None
         raise ServiceBusyError
+
+    # Waitlist
+
+    def add_waitlist_entry(
+        self, entry: WaitlistEntry, max_entries: int, now: datetime
+    ) -> WaitlistAddResult:
+        """Put the entry if its address is not listed (or only by an entry past its expiry
+        that TTL has not deleted yet) and add one to the count if it is below max_entries,
+        in one transaction: both or neither. Which condition refused decides the outcome,
+        and a full list is FULL for a listed address too, so no outcome tells whether an
+        address is listed. Contention is retried as for the quota counters."""
+        values: dict[str, Any] = {
+            "joinedAt": _utc_text(entry.joined_at),
+            "consentVersion": entry.consent_version,
+            TTL_ATTRIBUTE: entry.expires_at,
+        }
+        if entry.source is not None:
+            values["source"] = entry.source
+        items: list[TransactWriteItemTypeDef] = [
+            {
+                "Put": {
+                    "TableName": self._table,
+                    "Item": {
+                        **_key(WAITLIST_PK, waitlist_entry_sort_key(entry.email)),
+                        **_serialize(values),
+                    },
+                    "ConditionExpression": "attribute_not_exists(#pk) OR #ttl <= :now",
+                    "ExpressionAttributeNames": {"#pk": PARTITION_KEY, "#ttl": TTL_ATTRIBUTE},
+                    "ExpressionAttributeValues": {":now": {"N": str(int(now.timestamp()))}},
+                }
+            },
+            {
+                "Update": {
+                    "TableName": self._table,
+                    "Key": _key(WAITLIST_PK, WAITLIST_COUNT_SK),
+                    "UpdateExpression": "ADD #count :one",
+                    "ConditionExpression": "attribute_not_exists(#count) OR #count < :cap",
+                    "ExpressionAttributeNames": {"#count": "count"},
+                    "ExpressionAttributeValues": {
+                        ":one": {"N": "1"},
+                        ":cap": {"N": str(max_entries)},
+                    },
+                }
+            },
+        ]
+        for attempt in range(QUOTA_CONFLICT_RETRIES):
+            if attempt:
+                self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
+            try:
+                self._client.transact_write_items(TransactItems=items)
+            except ClientError as error:
+                reasons = _cancellation_reasons(error)
+                if reasons is None or len(reasons) != len(items):
+                    raise
+                if reasons[1] == _CONDITION_FAILED:
+                    return WaitlistAddResult(JoinOutcome.FULL, self._waitlist_count())
+                if reasons[0] == _CONDITION_FAILED:
+                    # DynamoDB may stop at the first failed condition, so the count is
+                    # read: a full list is full for a listed address too.
+                    count = self._waitlist_count()
+                    full = count >= max_entries
+                    return WaitlistAddResult(
+                        JoinOutcome.FULL if full else JoinOutcome.ALREADY_LISTED, count
+                    )
+                if _CONTENTION.intersection(reasons):
+                    continue
+                raise
+            return WaitlistAddResult(JoinOutcome.ADDED, self._waitlist_count())
+        raise ServiceBusyError
+
+    def _waitlist_count(self) -> int:
+        return int((self._get(WAITLIST_PK, WAITLIST_COUNT_SK) or {}).get("count", 0))
 
     # Progression
 

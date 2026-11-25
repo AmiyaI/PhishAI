@@ -4,7 +4,7 @@ import secrets
 import time
 import uuid
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 import boto3
 from aws_lambda_powertools.event_handler import APIGatewayHttpResolver
@@ -25,6 +25,7 @@ from phishai.progression_service import ProgressionService
 from phishai.quota_gate import QuotaGate
 from phishai.service import TrainingService
 from phishai.settings import ConfigurationError, Settings
+from phishai.waitlist_service import WaitlistService
 
 if TYPE_CHECKING:
     from mypy_boto3_polly import PollyClient
@@ -112,7 +113,13 @@ def scenario_generator(
     )
 
 
-def build_services(settings: Settings) -> tuple[TrainingService, ProgressionService]:
+class Services(NamedTuple):
+    training: TrainingService
+    progression: ProgressionService
+    waitlist: WaitlistService
+
+
+def build_services(settings: Settings) -> Services:
     model = _model(settings, UPSTREAM_CONFIG)
     polly = boto3.client("polly", config=UPSTREAM_CONFIG)
     audio = PollyAudioStore(
@@ -125,7 +132,7 @@ def build_services(settings: Settings) -> tuple[TrainingService, ProgressionServ
     )
     repository = DynamoRepository(boto3.client("dynamodb", config=AWS_CONFIG), settings.table_name)
     generator = scenario_generator(model, _model(settings, REGENERATION_CONFIG))
-    clock = lambda: datetime.now(UTC)  # noqa: E731 - one clock shared by both services
+    clock = lambda: datetime.now(UTC)  # noqa: E731 - one clock shared by every service
     rng = secrets.SystemRandom()
     progression = ProgressionService(
         store=repository,
@@ -151,7 +158,14 @@ def build_services(settings: Settings) -> tuple[TrainingService, ProgressionServ
         new_id=lambda: str(uuid.uuid4()),
         sleep=time.sleep,
     )
-    return training, progression
+    waitlist = WaitlistService(
+        store=repository,
+        quota=QuotaGate(repository, settings.quota_policy(), clock),
+        clock=clock,
+        mode=settings.signup_mode,
+        max_entries=settings.waitlist_max_entries,
+    )
+    return Services(training, progression, waitlist)
 
 
 def build_app(settings: Settings) -> APIGatewayHttpResolver:

@@ -17,6 +17,7 @@ from pydantic import (
 
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
+from phishai.domain.waitlist import SignupMode
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 DailyLimit = Annotated[int, Field(ge=1, le=1_000_000)]
@@ -51,6 +52,16 @@ class Settings(BaseModel):
     pool_filler_daily_quota: Annotated[int, Field(ge=0, le=1_000_000)] = Field(
         alias="POOL_FILLER_DAILY_QUOTA"
     )
+    # How the environment takes new accounts (Terraform's signup_mode, which also sets
+    # Cognito self sign up and the site build). Required, never defaulted: a function that
+    # cannot tell whether sign up is closed refuses to start.
+    signup_mode: SignupMode = Field(alias="SIGNUP_MODE")
+    waitlist_ip_daily_quota: DailyLimit = Field(alias="WAITLIST_IP_DAILY_QUOTA")
+    waitlist_global_daily_quota: DailyLimit = Field(alias="WAITLIST_GLOBAL_DAILY_QUOTA")
+    # The most entries the list may ever hold, so a flood cannot grow it without bound.
+    waitlist_max_entries: Annotated[int, Field(ge=1, le=1_000_000)] = Field(
+        alias="WAITLIST_MAX_ENTRIES"
+    )
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(alias="LOG_LEVEL")
 
     @model_validator(mode="after")
@@ -66,6 +77,12 @@ class Settings(BaseModel):
                 "POOL_FILLER_DAILY_QUOTA plus USER_DAILY_POOL_QUOTA must not exceed"
                 " GLOBAL_DAILY_POOL_QUOTA"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _waitlist_room(self) -> Self:
+        if self.waitlist_ip_daily_quota > self.waitlist_global_daily_quota:
+            raise ValueError("WAITLIST_IP_DAILY_QUOTA must not exceed WAITLIST_GLOBAL_DAILY_QUOTA")
         return self
 
     @classmethod
@@ -98,6 +115,10 @@ class Settings(BaseModel):
                 ),
                 QuotaKind.POOL: QuotaLimits(
                     per_user=self.user_daily_pool_quota, global_=self.global_daily_pool_quota
+                ),
+                QuotaKind.WAITLIST: QuotaLimits(
+                    per_user=self.waitlist_ip_daily_quota,
+                    global_=self.waitlist_global_daily_quota,
                 ),
             }
         )

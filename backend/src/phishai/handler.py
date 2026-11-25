@@ -28,8 +28,8 @@ from phishai.wiring import build_services
 
 settings = Settings.from_env(os.environ)
 logger.setLevel(settings.log_level)
-training, progression = build_services(settings)
-app = create_app(training, progression)
+training, progression, waitlist = build_services(settings)
+app = create_app(training, progression, waitlist)
 
 # The scheduled filler's event: {"phishai": {"task": "stock-practice-pool"}}.
 INTERNAL_EVENT_KEY = "phishai"

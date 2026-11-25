@@ -37,6 +37,13 @@ from phishai.domain.progression.levels import MAX_LEVEL
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, Bias, RoundStatus
 from phishai.domain.progression.streak import MILESTONES, StreakChange, StreakStatus
 from phishai.domain.quota import QuotaKind, QuotaScope
+from phishai.domain.waitlist import (
+    MAX_EMAIL_CHARS,
+    MAX_HONEYPOT_CHARS,
+    MIN_EMAIL_CHARS,
+    ConsentVersion,
+    WaitlistSource,
+)
 from tests.api.harness import NOW, AlwaysPhishing, build_api, http_event, invoke
 from tests.bedrock_stubs import text_response
 from tests.contract.openapi import (
@@ -71,6 +78,7 @@ LAMBDA_STATUSES = {
     "getProgression": {200, 401},
     "listReviewItems": {200, 401},
     "answerReviewItem": {200, 400, 401, 404, 503},
+    "joinWaitlist": {202, 400, 409, 429, 503},
 }
 # The operations that write to the table. Contention that outlasts the retries is a 503
 # service_unavailable with Retry-After on each of them.
@@ -85,10 +93,11 @@ WRITING_OPERATIONS = {
     "addPracticePoolItem",
     "createPoolItemAudio",
     "answerReviewItem",
+    "joinWaitlist",
 }
 # Answered by API Gateway before the Lambda runs: stage throttling on every route, and
-# the JWT authorizer on every route except the public demo.
-PUBLIC = {"listDemoScenarios", "submitDemoAttempt"}
+# the JWT authorizer on every route except the public demo and the waitlist.
+PUBLIC = {"listDemoScenarios", "submitDemoAttempt", "joinWaitlist"}
 GATEWAY_STATUSES = {op: {429} if op in PUBLIC else {401, 429} for op in LAMBDA_STATUSES}
 
 
@@ -123,6 +132,8 @@ def test_every_operation_has_a_route(dynamodb: DynamoDBClient, operation_id: str
         ("IndicatorCategory", [c.value for c in IndicatorCategory]),
         ("RoundStatus", [s.value for s in RoundStatus]),
         ("AchievementId", [a.id.value for a in ACHIEVEMENTS]),
+        ("WaitlistSource", [s.value for s in WaitlistSource]),
+        ("WaitlistConsentVersion", [v.value for v in ConsentVersion]),
     ],
 )
 def test_domain_enums_match_the_contract(schema: str, values: list[str]) -> None:
@@ -198,6 +209,20 @@ def test_writing_operations_document_service_unavailable_with_retry_after() -> N
     unavailable = spec()["components"]["responses"]["ServiceUnavailable"]
     assert unavailable["headers"]["Retry-After"]["schema"] == {"type": "integer", "minimum": 1}
     assert STATUS[ProblemCode.SERVICE_UNAVAILABLE] == 503
+
+
+def test_waitlist_request_limits_match_the_contract() -> None:
+    request = SCHEMAS["WaitlistRequest"]
+    assert request["required"] == ["email", "consentVersion"]
+    assert request["additionalProperties"] is False
+    email = request["properties"]["email"]
+    assert (email["minLength"], email["maxLength"]) == (MIN_EMAIL_CHARS, MAX_EMAIL_CHARS)
+    assert request["properties"]["website"]["maxLength"] == MAX_HONEYPOT_CHARS
+    assert SCHEMAS["WaitlistReceipt"]["properties"]["status"]["enum"] == ["received"]
+    method, path = operations()["joinWaitlist"]
+    operation = spec()["paths"][path][method.lower()]
+    assert operation["security"] == []
+    assert STATUS[ProblemCode.SIGNUP_OPEN] == STATUS[ProblemCode.WAITLIST_FULL] == 409
 
 
 def test_limits_match_the_contract() -> None:

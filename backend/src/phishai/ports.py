@@ -15,6 +15,7 @@ from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.learner import ClosedRecord, LearnerState
 from phishai.domain.progression.pool import Reservation
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
+from phishai.domain.waitlist import JoinOutcome, WaitlistEntry
 
 
 class AttemptAlreadyRecordedError(Exception):
@@ -41,7 +42,49 @@ class QuotaCounts:
     global_: int
 
 
-class Repository(Protocol):
+class QuotaCounters(Protocol):
+    """The daily counters every quota check reads and increments (quota_gate.py). The
+    caller is a learner, the scheduled filler, or for the waitlist a network."""
+
+    def quota_counts(self, user_id: str, kind: QuotaKind, day: str) -> QuotaCounts:
+        """The caller's and the global counter for the day, read strongly consistently
+        (0 for a counter not written yet)."""
+        ...
+
+    def consume_quota(
+        self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
+    ) -> QuotaScope | None:
+        """Count one call against the caller's and the global counter, atomically.
+
+        Returns None when both were incremented, or the scope whose limit is reached, in
+        which case neither was. Contention that outlasts the retries raises
+        ServiceBusyError and other storage errors raise too, so callers fail closed.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class WaitlistAddResult:
+    """What adding an entry did (ADDED, ALREADY_LISTED or FULL) and the list's size after."""
+
+    outcome: JoinOutcome
+    count: int
+
+
+class WaitlistStore(Protocol):
+    def add_waitlist_entry(
+        self, entry: WaitlistEntry, max_entries: int, now: datetime
+    ) -> WaitlistAddResult:
+        """Add the entry unless its address is listed, and count it against max_entries,
+        both or neither. A listed address changes nothing (ALREADY_LISTED). A list at its
+        maximum adds nothing and is FULL for every address, listed or not, so the outcome
+        never tells a caller whether an address is listed. An entry past its expiry that
+        TTL has not deleted yet is not listed. Persistent contention raises
+        ServiceBusyError; any other storage error raises."""
+        ...
+
+
+class Repository(QuotaCounters, Protocol):
     def get_scenario(self, user_id: str, scenario_id: str) -> StoredScenario | None: ...
 
     def put_scenario(self, user_id: str, scenario: Scenario, expires_at: datetime) -> None: ...
@@ -82,22 +125,6 @@ class Repository(Protocol):
         self, use: ItemUse, item_id: str, token: str, now: datetime
     ) -> None:
         """release_audio_claim for a pool item."""
-        ...
-
-    def quota_counts(self, user_id: str, kind: QuotaKind, day: str) -> QuotaCounts:
-        """The learner's and the global counter for the day, read strongly consistently
-        (0 for a counter not written yet)."""
-        ...
-
-    def consume_quota(
-        self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
-    ) -> QuotaScope | None:
-        """Count one call against the learner's and the global counter, atomically.
-
-        Returns None when both were incremented, or the scope whose limit is reached, in
-        which case neither was. Contention that outlasts the retries raises
-        ServiceBusyError and other storage errors raise too, so callers fail closed.
-        """
         ...
 
 

@@ -19,6 +19,14 @@ from pydantic_core import ErrorDetails
 from phishai.api.problems import ProblemCode, ProblemError
 from phishai.domain.analysis import MessageKind
 from phishai.domain.models import ScenarioType, Verdict
+from phishai.domain.waitlist import (
+    MAX_EMAIL_CHARS,
+    MAX_HONEYPOT_CHARS,
+    MIN_EMAIL_CHARS,
+    ConsentVersion,
+    WaitlistSource,
+    normalise_email,
+)
 
 SCENARIO_ID = re.compile(r"^[a-z0-9-]{8,64}$")
 ROUND_ID_PATTERN = r"^[a-z0-9-]{8,64}$"
@@ -77,6 +85,25 @@ class StartRoundRequest(RequestBody):
     round_id: Annotated[str, StringConstraints(pattern=ROUND_ID_PATTERN)] = Field(alias="roundId")
     # None when the zone is unknown: the stored zone is kept.
     time_zone: TimeZoneName | None = Field(alias="timeZone")
+
+
+def _email(raw: str) -> str:
+    # InvalidEmailError's message is fixed, so the error detail never repeats the address.
+    return normalise_email(raw)
+
+
+class WaitlistJoinRequest(RequestBody):
+    """The contract's WaitlistRequest. The address arrives normalised (domain.waitlist)."""
+
+    email: Annotated[
+        str,
+        StringConstraints(min_length=MIN_EMAIL_CHARS, max_length=MAX_EMAIL_CHARS),
+        AfterValidator(_email),
+    ]
+    consent_version: ConsentVersion = Field(alias="consentVersion")
+    source: WaitlistSource | None = None
+    # The hidden field: people never see it, so anything in it was filled by a program.
+    website: Annotated[str, StringConstraints(max_length=MAX_HONEYPOT_CHARS)] = ""
 
 
 def _describe(error: ErrorDetails) -> str:

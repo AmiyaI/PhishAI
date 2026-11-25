@@ -25,14 +25,18 @@ from phishai.adapters.dynamodb import (
     PARTITION_KEY,
     SORT_KEY,
     TTL_ATTRIBUTE,
+    WAITLIST_COUNT_SK,
+    WAITLIST_PK,
     audio_claim_sort_key,
     quota_sort_key,
+    waitlist_entry_sort_key,
 )
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.quota import QuotaKind
 from phishai.ports import pool_audio_owner
 from phishai.progression_service import POOL_ITEMS_UNVERIFIED
 from phishai.settings import Settings
+from phishai.waitlist_service import WAITLIST_NEAR_CAPACITY
 from phishai.wiring import S3_CONFIG
 from tests.conftest import REGION
 
@@ -226,6 +230,20 @@ def test_presigned_audio_urls_have_the_origin_the_site_allows(aws: None, region:
 
 def test_the_upstream_model_failure_record_is_the_one_the_alarm_counts() -> None:
     assert contract()["logMetrics"]["upstreamModelFailure"]["message"] == UPSTREAM_MODEL_FAILURE
+
+
+def test_the_waitlist_near_capacity_record_is_the_one_the_alarm_counts() -> None:
+    assert contract()["logMetrics"]["waitlistNearCapacity"]["message"] == WAITLIST_NEAR_CAPACITY
+
+
+def test_waitlist_keys_are_the_ones_the_operator_script_reads() -> None:
+    table = contract()["table"]
+    assert table["waitlistPartitionKey"] == WAITLIST_PK
+    assert table["waitlistCountSortKey"] == WAITLIST_COUNT_SK
+    template = table["waitlistEntrySortKey"]
+    assert waitlist_entry_sort_key("ada@example.com") == template.replace(
+        "<email>", "ada@example.com"
+    )
 
 
 def test_the_pool_items_without_a_company_record_is_the_one_the_alarm_counts() -> None:

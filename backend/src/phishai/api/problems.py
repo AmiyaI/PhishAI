@@ -26,6 +26,8 @@ class ProblemCode(StrEnum):
     SERVICE_UNAVAILABLE = "service_unavailable"
     POOL_EXHAUSTED = "pool_exhausted"
     OUT_OF_PRACTICE = "out_of_practice"
+    SIGNUP_OPEN = "signup_open"
+    WAITLIST_FULL = "waitlist_full"
 
 
 STATUS: Mapping[ProblemCode, HTTPStatus] = MappingProxyType(
@@ -41,6 +43,8 @@ STATUS: Mapping[ProblemCode, HTTPStatus] = MappingProxyType(
         ProblemCode.SERVICE_UNAVAILABLE: HTTPStatus.SERVICE_UNAVAILABLE,
         ProblemCode.POOL_EXHAUSTED: HTTPStatus.CONFLICT,
         ProblemCode.OUT_OF_PRACTICE: HTTPStatus.CONFLICT,
+        ProblemCode.SIGNUP_OPEN: HTTPStatus.CONFLICT,
+        ProblemCode.WAITLIST_FULL: HTTPStatus.CONFLICT,
     }
 )
 

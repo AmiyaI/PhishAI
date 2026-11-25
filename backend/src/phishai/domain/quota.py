@@ -1,9 +1,11 @@
-"""Daily quotas on paid calls: what is counted, the limits, and the UTC day arithmetic.
+"""Daily quotas: what is counted, the limits, and the UTC day arithmetic.
 
 Every paid call increments two counters for its kind before it runs, one for the
 learner and one shared by everyone, in a single atomic write. Either counter at its
 limit refuses the call and neither is incremented, so a refused call never uses up
-allowance and repeating it cannot push a counter past its limit.
+allowance and repeating it cannot push a counter past its limit. The public waitlist
+counts the same way, with the caller's network (domain/waitlist.py) in place of the
+learner.
 """
 
 import math
@@ -22,6 +24,7 @@ class QuotaKind(StrEnum):
     MODEL = "model"  # Bedrock calls for one learner: generateScenario and analyzeMessage
     AUDIO = "audio"  # Polly synthesis that actually runs (cached audio is free)
     POOL = "pool"  # Bedrock calls that generate shared practice pool items
+    WAITLIST = "waitlist"  # joinWaitlist requests, per network address (not a paid call)
 
 
 class QuotaScope(StrEnum):
@@ -33,7 +36,8 @@ class QuotaScope(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class QuotaLimits:
-    """Calls allowed per UTC day: for one learner, and for all learners together."""
+    """Calls allowed per UTC day: for one caller (a learner, or for the waitlist a network
+    address), and for everyone together."""
 
     per_user: int
     global_: int
