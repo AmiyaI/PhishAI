@@ -60,7 +60,7 @@ test('a whole round from Home by keyboard, to a summary with a level reached', a
   // 262 XP before; level 4 starts at 300.
   await expect(summary.getByRole('note', { name: 'Level reached' })).toContainText('Level 4 reached')
   await expect(summary.getByRole('region', { name: 'XP' })).toContainText('First round today')
-  await expect(summary.getByRole('region', { name: 'Achievements earned' })).toContainText('Clean round')
+  await expect(summary.getByRole('region', { name: 'Achievement earned' })).toContainText('Clean round')
   await expectAccessible(page)
   await expectNoHorizontalOverflow(page)
   expect(fake.calls.filter((call) => call.path.endsWith('/answer'))).toHaveLength(8)

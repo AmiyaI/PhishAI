@@ -89,9 +89,17 @@ export function PreparingRound({ practice, onReady, onOutOfPractice }: Props) {
     }
   }, [state.status, state.retryAt])
 
+  // Each outcome is reported once, however often the parent re-renders with new callbacks.
+  const reported = useRef(false)
   useEffect(() => {
-    if (state.status === 'ready') onReady()
-    if (state.stop === 'out-of-practice') onOutOfPractice()
+    if (reported.current) return
+    if (state.status === 'ready') {
+      reported.current = true
+      onReady()
+    } else if (state.stop === 'out-of-practice') {
+      reported.current = true
+      onOutOfPractice()
+    }
   }, [state.status, state.stop, onReady, onOutOfPractice])
 
   const { done, total } = fillProgress(state)
@@ -113,7 +121,8 @@ export function PreparingRound({ practice, onReady, onOutOfPractice }: Props) {
       </div>
 
       <div className="flex w-full max-w-md flex-col gap-2">
-        <div aria-hidden className="h-2 w-full overflow-hidden rounded-full bg-surface-3">
+        {/* While a message is being written the track breathes like a loading placeholder (and holds still with motion off), so a 30 second wait never looks stalled. */}
+        <div aria-hidden className={`h-2 w-full overflow-hidden rounded-full bg-surface-3 ${state.status === 'filling' ? 'skeleton' : ''}`}>
           <div
             className="h-full w-full origin-left rounded-full bg-accent transition-transform duration-500 ease-base"
             style={{ transform: `scaleX(${String(total === 0 ? 1 : done / total)})` }}

@@ -11,7 +11,8 @@ The rules are pure functions in `backend/src/phishai/domain/progression/`
 next to the reason for it. They do no I/O and take the clock, the time zone
 and the random number generator as arguments, so the same inputs always give
 the same answer. The API serves rounds, the shared pool, progression and
-reviews (the last sections); the site does not use them yet, and certificate
+reviews (the last sections), and the signed in site is built on them
+(`frontend/README.md`, Practice is rounds on the progression API); certificate
 assessments have no API yet.
 
 ## Principles

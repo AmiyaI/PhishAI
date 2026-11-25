@@ -1,7 +1,7 @@
 # PhishAI frontend
 
 The website and web app: the landing page with the public demo, sign up and
-sign in, adaptive training, the message analyzer and progress. React 19,
+sign in, practice rounds with XP and levels, review, the message analyzer and progress. React 19,
 TypeScript 6, Vite 8, Tailwind CSS 4, React Router 8, TanStack Query 5 and
 Amplify Auth (Cognito). Design decisions follow `../docs/design-rules.md`; the
 API contract is `../api/openapi.yaml`.
@@ -117,7 +117,8 @@ src/
   auth/         Amplify adapter behind a small AuthService interface
   app/          providers, routes, query client
   config/       environment validation
-  features/     landing, demo, auth, train, analyze, progress, legal, not found
+  features/     landing, demo, auth, home, round, review, analyze, progress, legal, not found
+  progression/  level ladder, progression copy, next step, queries and marks shared by the app screens
   layout/       header, mobile menu, footer
   scenario/     email, call and web scenario views, red flags, answer buttons
   site/         site URL and canonical links
@@ -186,6 +187,27 @@ e2e/            Playwright specs and API mocks
   time, and a missing or unusable entry shows the company's name instead.
   After a simple-icons upgrade, run
   `UPDATE_LOGO_BOXES=1 pnpm exec playwright test e2e/logo-boxes.spec.ts --project=desktop-light`.
+- **Practice is rounds on the progression API.** The signed in app follows
+  `../docs/progression.md` and never computes a reward itself: the server grades
+  every answer and pays every XP point, and the screens show what it returned.
+  Home (`/app`) shows the level and one next step from `getProgression`: resume
+  the open round, start one, prepare one, or what to do when practice is used up.
+  The round (`/app/round`) always asks the server for the open round first
+  (`getCurrentRound`), so it survives a reload and another device and resumes at
+  the first unanswered item (`features/round/roundState.ts`). A start sends a
+  client chosen round id, reused when the start is retried, and the browser's
+  time zone. When the pool is short (`pool_exhausted`) the round is prepared with
+  one `addPracticePoolItem` at a time, within the fills today's limits allowed,
+  waiting out a busy answer for its `Retry-After` and stopping after three, on a
+  quota refusal or on `out_of_practice` (`features/round/poolFill.ts`), so it
+  never spins. Answers show a pending state, never a guessed result, and one
+  answer per item is sent however often it is pressed. The round summary is the
+  app's one luminous moment (`styles/moments.css`, design rules B4). Review
+  (`/app/review`), Progress (`/app/progress`) and the analyzer's XP line read the
+  same API. `src/progression/levels.ts` draws the level ladder, and
+  `scripts/progression-rules.test.ts` holds it, and the daily limits the screens
+  state, to `../docs/progression.md`. The retired single scenario trainer is
+  gone; `/app/train` sends old links to Home.
 - **Design rules are tested.** `scripts/design-rules.test.ts` fails on off
   scale spacing, loose font sizes, gradients, one sided borders, color
   literals, other icon sets and default motion curves.
