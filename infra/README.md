@@ -691,7 +691,12 @@ redirect URI is
       once more; after that you are signed in to the password account, with
       its progress. The console still shows one user for that address, with
       the Google identity in its `identities` attribute, and signing in with
-      the password still works.
+      the password still works. If instead the site says to sign in with the
+      password and the trigger logged `refused`, Cognito did not pass Google's
+      `email_verified` to the trigger: the docs disagree on whether a mapped
+      attribute must be in the client's `write_attributes`, and the client
+      lists only `email`. Raise it before changing that list (letting users
+      write `email_verified` is a security decision).
    4. Refusal: Continue with Google with a Google account whose address is
       not Gmail (a Google account on a company or Yahoo address) and that
       also has a PhishAI password account: the site says to sign in with the
