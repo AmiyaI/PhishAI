@@ -82,6 +82,11 @@ locals {
   # label a preview. VITE_SIGNUP_MODE is the same signup_mode the user pool
   # and the function get, so the site shows sign up or the waitlist to match.
   # VITE_TEAM_MODE is there only while team_mode_enabled.
+  #
+  # Social sign-in adds two values, only while a provider is enabled (absent
+  # otherwise, so the branch is unchanged): the Cognito domain the redirect
+  # runs through, which render-custom-http.sh adds to connect-src for the
+  # token request, and the providers the sign-in pages offer.
   site_build_environment = merge({
     AMPLIFY_MONOREPO_APP_ROOT = var.frontend_app_root
     VITE_API_URL              = local.api_url
@@ -93,7 +98,10 @@ locals {
     VITE_ENVIRONMENT          = var.environment
     VITE_SIGNUP_MODE          = var.signup_mode
     PHISHAI_ROBOTS_TAG        = local.env.robotsTag
-  }, var.team_mode_enabled ? { VITE_TEAM_MODE = "on" } : {})
+    }, var.team_mode_enabled ? { VITE_TEAM_MODE = "on" } : {}, local.social_sign_in_enabled ? {
+    VITE_COGNITO_OAUTH_DOMAIN = "${aws_cognito_user_pool_domain.main[0].domain}.auth.${var.region}.amazoncognito.com"
+    VITE_SOCIAL_SIGN_IN       = join(" ", sort(keys(local.social_providers)))
+  } : {})
 
   # Every signed-in route requires this access token scope. A token from
   # Cognito API sign-in (SRP, what the site uses) carries exactly it, and an ID
