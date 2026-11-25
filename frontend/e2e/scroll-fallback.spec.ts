@@ -53,3 +53,18 @@ test('without scroll timelines and paused, the envelope scene shows its composed
   expect((await layers(page)).map((layer) => layer.state)).toEqual([null, null, null])
   await expect(scene(page).locator('.trace-hook')).toHaveCSS('transform', AT_REST)
 })
+
+test('without scroll timelines why this matters shows every fact at once, in its compact grid, nothing pinned', async ({ page }) => {
+  await page.goto('/')
+  const section = page.locator('#why-it-matters')
+  await section.scrollIntoViewIfNeeded()
+  await expect(section).toHaveAttribute('data-layout', 'static')
+  const beats = section.locator('.stakes-beat')
+  await expect(beats).toHaveCount(5)
+  for (const beat of await beats.all()) {
+    await beat.scrollIntoViewIfNeeded()
+    await expect(beat).toBeVisible()
+    await expect(beat).toHaveCSS('opacity', '1')
+  }
+  expect(await section.locator('.stakes-pin').evaluate((node) => getComputedStyle(node).position)).not.toBe('sticky')
+})

@@ -104,15 +104,18 @@
   }
 
   /*
-   * Why this matters: quiet light around flat surfaces. One violet light
-   * behind the heading, a warm orange accent on the worldwide total, and the
-   * voice line in the hero's violet, blue and cyan. The figures sit on the
-   * page's own surfaces, and text over light uses the full ink colour (B4).
+   * Why this matters: quiet light around flat surfaces, one fact at a time.
+   * One violet light behind the heading and another behind the stage, a warm
+   * orange accent on the worldwide total, and the voice line in the hero's
+   * violet, blue and cyan. Text over light uses the full ink colour (B4).
+   * The section takes one of three layouts (data-layout, StakesFacts.tsx):
+   * pinned, swipe or static.
    */
   .stakes-stage {
     position: relative;
     isolation: isolate;
-    overflow: hidden;
+    /* Clip, not hidden: a hidden overflow would stop the pinned stage from sticking. */
+    overflow: clip;
 
     &::before {
       content: '';
@@ -137,43 +140,43 @@
       mask-image: radial-gradient(70% calc(var(--spacing) * 160) at 50% 0%, black, transparent 75%);
     }
 
-    /* The four figures and the worldwide total as one ledger: cells on the surface, hairlines between them. */
-    .stakes-ledger {
-      gap: 1px;
-      border: 1px solid var(--line);
-      background-color: var(--line);
+    /* The heading and the intro, then the facts. */
+    .stakes-pin {
+      display: grid;
+      gap: calc(var(--spacing) * 8);
+      padding-top: calc(var(--spacing) * 16);
     }
-    .stakes-cell {
-      background-color: var(--surface);
-    }
-    .stakes-global {
-      position: relative;
-      isolation: isolate;
-      overflow: hidden;
-
-      &::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        z-index: -1;
-        pointer-events: none;
-        background:
-          radial-gradient(60% 140% at 100% 100%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 70%),
-          radial-gradient(36% 110% at 100% 100%, color-mix(in srgb, var(--glow-orange) var(--cta-glow-b), transparent), transparent 70%);
+    @media (min-width: 40rem) {
+      .stakes-pin {
+        gap: calc(var(--spacing) * 12);
+        padding-top: calc(var(--spacing) * 24);
       }
+    }
+    .stakes-intro {
+      display: grid;
+      align-content: start;
+      gap: calc(var(--spacing) * 6);
+    }
+    .stakes-beat {
+      display: flex;
+      flex-direction: column;
+      gap: calc(var(--spacing) * 2);
     }
     .stakes-figure {
       font-variant-numeric: tabular-nums;
       text-wrap: balance;
     }
-    /* From the two column ledger up a figure is short enough to stay on one line, so no word is left alone and the labels line up across a row (B1). */
-    @media (min-width: 48rem) {
-      .stakes-figure {
-        white-space: nowrap;
-      }
+    .stakes-label {
+      max-width: calc(var(--spacing) * 128);
+      text-wrap: pretty;
+    }
+    /* The worldwide total's warm light, in a corner where no text sits. */
+    .stakes-beat[data-tone='warm'] {
+      position: relative;
+      isolation: isolate;
     }
 
-    /* A source beside every figure: an underlined link that names who published it and when. */
+    /* A source beside every figure: an underlined tag that names who published it and when. */
     .stakes-source {
       text-decoration-line: underline;
       text-decoration-color: var(--ink-muted);
@@ -190,7 +193,44 @@
       vertical-align: baseline;
     }
 
-    /* How AI changed the scam, beside a voice line that breathes while the section is on screen. */
+    /* Where the reader is among the five facts: a dot per fact, the current one larger and brighter. */
+    .stakes-nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: calc(var(--spacing) * 3);
+    }
+    .stakes-dots {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .stakes-dot {
+      display: grid;
+      place-items: center;
+      width: calc(var(--spacing) * 6);
+      height: calc(var(--spacing) * 6);
+      border-radius: calc(infinity * 1px);
+    }
+    .stakes-dot-mark {
+      width: calc(var(--spacing) * 2);
+      height: calc(var(--spacing) * 2);
+      border-radius: calc(infinity * 1px);
+      background-color: var(--ink-muted);
+      transition:
+        transform 300ms var(--ease-base),
+        background-color 300ms var(--ease-base);
+    }
+    .stakes-dot:hover .stakes-dot-mark {
+      background-color: var(--ink);
+    }
+    .stakes-dot[aria-current='true'] .stakes-dot-mark {
+      background-color: var(--ink);
+      transform: scale(1.5);
+    }
+
+    /* How AI changed the scam: three figures that arrive in turn, beside a voice line that lights a third for each. */
     .stakes-ai {
       position: relative;
       isolation: isolate;
@@ -209,6 +249,15 @@
           radial-gradient(30% 50% at 96% 0%, color-mix(in srgb, var(--glow-cyan) var(--tone-glow), transparent), transparent 70%);
       }
     }
+    .stakes-ai-figure {
+      transition:
+        opacity 600ms var(--ease-base),
+        transform 600ms var(--ease-base);
+    }
+    .stakes-ai-figure[data-arrived='false'] {
+      opacity: 0;
+      transform: translateY(calc(var(--spacing) * 6));
+    }
     .stakes-voice {
       display: flex;
       align-items: center;
@@ -216,67 +265,387 @@
       gap: calc(var(--spacing) * 1);
       height: calc(var(--spacing) * 16);
     }
+    .stakes-bar-slot {
+      display: flex;
+      align-items: center;
+      opacity: 0.3;
+      transition: opacity 500ms var(--ease-base);
+    }
+    /* A third of the line lights, with a swell, as its figure arrives. */
+    .stakes-bar-slot[data-lit='true'] {
+      opacity: 1;
+      animation: stakes-swell 800ms var(--ease-base) both;
+    }
+    .stakes-bar-slot:nth-child(3n + 2) {
+      animation-delay: 60ms;
+    }
+    .stakes-bar-slot:nth-child(3n) {
+      animation-delay: 120ms;
+    }
     .stakes-bar {
       flex: 0 0 auto;
       width: calc(var(--spacing) * 1);
-      border-radius: var(--radius-full);
+      border-radius: calc(infinity * 1px);
       background: linear-gradient(to top, var(--glow-violet), var(--glow-violet) 45%, var(--glow-blue) 80%, var(--glow-cyan));
       animation: stakes-speak 4800ms var(--ease-sine) infinite alternate both;
     }
-    .stakes-bar:nth-child(3n + 2) {
+    .stakes-bar-slot:nth-child(3n + 2) .stakes-bar {
       animation-delay: -1600ms;
     }
-    .stakes-bar:nth-child(3n) {
+    .stakes-bar-slot:nth-child(3n) .stakes-bar {
       animation-delay: -3200ms;
     }
 
+    /* The three cases: short cards that open in place. */
     .stakes-story {
       border: 1px solid var(--glass-edge);
       background-color: var(--surface);
     }
-    /* The three cases: a row that scrolls sideways below lg, three columns from lg. */
-    .stakes-stories-scroll {
-      margin-inline: calc(var(--spacing) * -4);
-      padding-inline: calc(var(--spacing) * 4);
-      overflow-x: auto;
-      scroll-snap-type: x mandatory;
-      scroll-padding-inline: calc(var(--spacing) * 4);
-      /* A visible, thin scrollbar so a mouse user can see and drag the row; touch and keyboard users scroll it as before. */
-      scrollbar-width: thin;
-      scrollbar-color: var(--ink-muted) transparent;
-      padding-bottom: calc(var(--spacing) * 3);
-      border-radius: var(--radius-2xl);
+    .stakes-story-toggle {
+      min-height: calc(var(--spacing) * 6);
+      border-radius: var(--radius-md);
+      color: var(--ink);
+      text-decoration-line: underline;
+      text-decoration-color: var(--ink-muted);
+      text-underline-offset: 3px;
+      transition: text-decoration-color 300ms var(--ease-base);
+
+      &:hover {
+        text-decoration-color: currentColor;
+      }
     }
-    .stakes-stories {
+    .stakes-story-caret {
+      transition: transform 300ms var(--ease-base);
+    }
+    .stakes-story[data-open='true'] .stakes-story-caret {
+      transform: rotate(180deg);
+    }
+    .stakes-story-panel:not([hidden]) {
+      animation: stakes-open 500ms var(--ease-base) both;
+    }
+  }
+
+  /* Static: every fact at once, as one ledger of cells on the surface with hairlines between them. */
+  .stakes-stage[data-layout='static'] {
+    @media (min-width: 64rem) {
+      .stakes-intro {
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+        align-items: end;
+        gap: calc(var(--spacing) * 12);
+      }
+    }
+    .stakes-beats {
       display: grid;
-      grid-auto-flow: column;
-      grid-auto-columns: min(85%, calc(var(--spacing) * 96));
+      gap: 1px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-3xl);
+      background-color: var(--line);
     }
-    .stakes-stories > li {
-      scroll-snap-align: start;
+    .stakes-beat {
+      overflow: hidden;
+      padding: calc(var(--spacing) * 4);
+      background-color: var(--surface);
     }
     @media (min-width: 40rem) {
-      .stakes-stories-scroll {
-        margin-inline: calc(var(--spacing) * -6);
-        padding-inline: calc(var(--spacing) * 6);
-        scroll-padding-inline: calc(var(--spacing) * 6);
+      .stakes-beat {
+        padding: calc(var(--spacing) * 8);
+      }
+    }
+    @media (min-width: 48rem) {
+      .stakes-beats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .stakes-beat[data-tone='warm'] {
+        grid-column: 1 / -1;
+      }
+      .stakes-figure {
+        white-space: nowrap;
       }
     }
     @media (min-width: 64rem) {
-      .stakes-stories-scroll {
-        margin-inline: 0;
-        padding-inline: 0;
-        overflow: visible;
-      }
-      .stakes-stories {
-        grid-auto-flow: row;
+      .stakes-beats {
         grid-template-columns: repeat(3, minmax(0, 1fr));
       }
+      .stakes-beat[data-tone='warm'] {
+        grid-column: span 2;
+      }
+    }
+    .stakes-beat[data-tone='warm']::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(60% 140% at 100% 100%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 70%),
+        radial-gradient(36% 110% at 100% 100%, color-mix(in srgb, var(--glow-orange) var(--cta-glow-b), transparent), transparent 70%);
+    }
+  }
+
+  /* Swipe (phones): a row of cards, one fact each, the next one peeking in from the edge. */
+  .stakes-stage[data-layout='swipe'] {
+    .stakes-show {
+      display: grid;
+      gap: calc(var(--spacing) * 4);
+    }
+    .stakes-beats {
+      display: flex;
+      gap: calc(var(--spacing) * 3);
+      margin-inline: calc(var(--spacing) * -4);
+      padding-inline: calc(var(--spacing) * 4);
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scroll-snap-type: x mandatory;
+      scroll-padding-inline: calc(var(--spacing) * 4);
+      scrollbar-width: none;
+    }
+    .stakes-beat {
+      flex: 0 0 84%;
+      overflow: hidden;
+      scroll-snap-align: start;
+      padding: calc(var(--spacing) * 6);
+      border: 1px solid var(--glass-edge);
+      border-radius: var(--radius-3xl);
+      background-color: var(--surface);
+    }
+    .stakes-beat[data-tone='warm']::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(70% 90% at 100% 100%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 70%),
+        radial-gradient(45% 70% at 100% 100%, color-mix(in srgb, var(--glow-orange) var(--cta-glow-b), transparent), transparent 70%);
+    }
+  }
+
+  /*
+   * Pinned (tablets and up, with scroll timelines): a short track, about two
+   * screens of scroll for five facts, holds the stage in place. Each fact
+   * takes the stage alone, rising in as the one before it rises away (the
+   * other way when scrolling back), and the rail beside them fills with the
+   * scroll, reaching each dot at the middle of its fact.
+   */
+  .stakes-stage[data-layout='pinned'] {
+    .stakes-track {
+      height: calc(100svh + var(--beats) * 40svh);
+      view-timeline-name: --stakes;
+    }
+    .stakes-pin {
+      position: sticky;
+      top: 0;
+      height: 100svh;
+      align-content: center;
+      gap: calc(var(--spacing) * 10);
+      padding-top: calc(var(--spacing) * 20);
+      padding-bottom: calc(var(--spacing) * 8);
+    }
+    .stakes-show {
+      display: grid;
+      gap: calc(var(--spacing) * 8);
+    }
+    .stakes-beats {
+      position: relative;
+      isolation: isolate;
+      display: grid;
+
+      /* The stage's own light, violet always and warm under the worldwide total. */
+      &::before,
+      &::after {
+        content: '';
+        position: absolute;
+        inset: -40% -25% -40% -15%;
+        z-index: -1;
+        pointer-events: none;
+        transition: opacity 500ms var(--ease-base);
+      }
+      /* Closest side: each light fades to nothing at its own edge, so it never shows a seam. */
+      &::before {
+        background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) var(--cta-glow-b), transparent), transparent);
+      }
+      &::after {
+        opacity: 0;
+        background: radial-gradient(closest-side at 70% 60%, color-mix(in srgb, var(--glow-orange) var(--cta-glow-b), transparent), transparent);
+      }
+      &[data-tone='warm']::after {
+        opacity: 1;
+      }
+    }
+    .stakes-beat {
+      grid-area: 1 / 1;
+      align-self: center;
+      transition:
+        opacity 500ms var(--ease-base),
+        transform 500ms var(--ease-base);
+    }
+    .stakes-beat[data-state='before'],
+    .stakes-beat[data-state='after'] {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .stakes-beat[data-state='before'] {
+      transform: translateY(calc(var(--spacing) * -6));
+    }
+    .stakes-beat[data-state='after'] {
+      transform: translateY(calc(var(--spacing) * 6));
+    }
+    .stakes-figure {
+      white-space: nowrap;
+    }
+    /* The rail: a hairline under the dots, and its fill. */
+    .stakes-dots {
+      justify-content: space-around;
+      width: min(100%, calc(var(--spacing) * 80));
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset-inline: 0;
+        top: 50%;
+        height: 2px;
+        margin-top: -1px;
+        border-radius: calc(infinity * 1px);
+        background-color: var(--line);
+      }
+    }
+    .stakes-dot {
+      position: relative;
+    }
+    .stakes-rail-fill {
+      position: absolute;
+      inset-inline: 0;
+      top: 50%;
+      height: 2px;
+      margin-top: -1px;
+      border-radius: calc(infinity * 1px);
+      background-color: var(--ink-muted);
+      transform-origin: left;
+    }
+    @media (min-width: 64rem) {
+      .stakes-pin {
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        align-items: center;
+        gap: calc(var(--spacing) * 12);
+      }
+      .stakes-show {
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: calc(var(--spacing) * 12);
+      }
+      .stakes-dots {
+        flex-direction: column;
+        width: auto;
+        height: calc(var(--spacing) * 64);
+
+        &::before {
+          inset-inline: auto;
+          inset-block: 0;
+          top: 0;
+          left: 50%;
+          width: 2px;
+          height: auto;
+          margin-top: 0;
+          margin-left: -1px;
+        }
+      }
+      .stakes-rail-fill {
+        inset-inline: auto;
+        inset-block: 0;
+        top: 0;
+        left: 50%;
+        width: 2px;
+        height: auto;
+        margin-top: 0;
+        margin-left: -1px;
+        transform-origin: top;
+      }
+    }
+  }
+  @supports (animation-timeline: view()) {
+    .stakes-stage[data-layout='pinned'] .stakes-rail-fill {
+      animation: stakes-fill-x both var(--ease-sine);
+      animation-timeline: --stakes;
+      animation-range: contain 0% contain 100%;
+    }
+    @media (min-width: 64rem) {
+      .stakes-stage[data-layout='pinned'] .stakes-rail-fill {
+        animation-name: stakes-fill-y;
+      }
+    }
+  }
+  /* Paused or reduced motion: nothing transitions into place either. */
+  :root[data-motion='still'] .stakes-stage {
+    .stakes-beat,
+    .stakes-ai-figure,
+    .stakes-bar-slot,
+    .stakes-dot-mark,
+    .stakes-story-caret {
+      transition: none;
     }
   }
   @keyframes stakes-speak {
     from {
       transform: scaleY(0.5);
+    }
+    to {
+      transform: scaleY(1);
+    }
+  }
+  @keyframes stakes-swell {
+    40% {
+      transform: scaleY(1.6);
+    }
+  }
+  @keyframes stakes-open {
+    from {
+      opacity: 0;
+      transform: translateY(calc(var(--spacing) * -2));
+    }
+  }
+  /* The fill meets each dot (at a tenth, three tenths, and so on of the rail) at the middle of its fact's share of the scroll. */
+  @keyframes stakes-fill-x {
+    from {
+      transform: scaleX(0);
+    }
+    10% {
+      transform: scaleX(0.1);
+    }
+    30% {
+      transform: scaleX(0.3);
+    }
+    50% {
+      transform: scaleX(0.5);
+    }
+    70% {
+      transform: scaleX(0.7);
+    }
+    90% {
+      transform: scaleX(0.9);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+  @keyframes stakes-fill-y {
+    from {
+      transform: scaleY(0);
+    }
+    10% {
+      transform: scaleY(0.1);
+    }
+    30% {
+      transform: scaleY(0.3);
+    }
+    50% {
+      transform: scaleY(0.5);
+    }
+    70% {
+      transform: scaleY(0.7);
+    }
+    90% {
+      transform: scaleY(0.9);
     }
     to {
       transform: scaleY(1);

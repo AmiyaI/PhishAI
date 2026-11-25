@@ -1,0 +1,138 @@
+import { HandSwipeLeftIcon } from '@phosphor-icons/react'
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { beats, stakes, type Stat } from './stakes.ts'
+import { scrollTargetFor } from './stakeBeats.ts'
+import { SourceTags } from './StakesSources.tsx'
+import { useCountUp, usePinnedBeat, useSwipeCard, type StakesLayout } from './useStakeBeats.ts'
+
+type BeatState = 'before' | 'active' | 'after'
+
+/** The figure's size: large alone on the pinned stage, smaller in a grid cell or a phone card. */
+const FIGURE: Record<StakesLayout, string> = {
+  pinned: 'heading-2 lg:heading-1',
+  swipe: 'heading-3',
+  static: 'heading-3 md:heading-4 xl:heading-3',
+}
+
+/** One fact: its number large (counting up as it arrives, where it is a number), one line that says what it counts, and its source. */
+function Beat({ stat, state, count, layout }: { stat: Stat; state: BeatState; count: boolean; layout: StakesLayout }) {
+  const shown = useCountUp(stat.figure, count)
+  const global = stat.id === stakes.global.id
+  return (
+    <li className="stakes-beat" data-state={layout === 'static' ? undefined : state} data-tone={global ? 'warm' : undefined}>
+      <p className={`stakes-figure ${FIGURE[layout]}`}>
+        {/* The count is for the eye; a screen reader reads the figure once, whole. */}
+        <span aria-hidden>{shown}</span>
+        <span className="sr-only">{stat.figure}</span>
+      </p>
+      <p className="stakes-label body-5 text-ink sm:title-2 lg:title-1">{stat.label}</p>
+      <SourceTags sources={stat.sources} />
+    </li>
+  )
+}
+
+/** The progress dots: where the reader is among the five facts, and a way to jump to any of them. */
+function Dots({ active, onPick, layout }: { active: number; onPick: (index: number) => void; layout: 'pinned' | 'swipe' }) {
+  return (
+    <div className="stakes-dots" role="group" aria-label="Facts">
+      {layout === 'pinned' ? <span aria-hidden className="stakes-rail-fill" /> : null}
+      {beats.map((stat, index) => (
+        <button
+          key={stat.id}
+          type="button"
+          className="stakes-dot"
+          aria-label={`Fact ${String(index + 1)} of ${String(beats.length)}: ${stat.figure}`}
+          aria-current={index === active ? 'true' : undefined}
+          onClick={() => {
+            onPick(index)
+          }}
+        >
+          <span aria-hidden className="stakes-dot-mark" />
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * The five facts, one at a time. Pinned (tablets and up), the stage holds
+ * while the reader scrolls through a short track: each fact takes the stage
+ * alone and gives way to the next, the dots beside it show where the reader
+ * is and jump to any fact, and the stage lets go at both ends. A keyboard
+ * user who tabs into a fact's source is taken to that fact. On a phone the
+ * facts are a row of cards to swipe, with the same dots. Static (paused,
+ * reduced motion, no scroll timelines), all five sit in a compact grid.
+ * Nothing is ever hidden from a screen reader: the facts are one list.
+ */
+export function StakesFacts({ layout, still, intro }: { layout: StakesLayout; still: boolean; intro: ReactNode }) {
+  const track = useRef<HTMLDivElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLOListElement>(null)
+  const pinnedBeat = usePinnedBeat(track, stage, beats.length, layout === 'pinned')
+  const swipeCard = useSwipeCard(list, beats.length, layout === 'swipe')
+  const active = layout === 'pinned' ? pinnedBeat : layout === 'swipe' ? swipeCard : -1
+
+  /** Scrolls the page (pinned) or the row (swipe) so fact `index` is the one on show. */
+  const show = (index: number, instant = false) => {
+    const behavior: ScrollBehavior = still || instant ? 'instant' : 'smooth'
+    if (layout === 'pinned' && track.current && stage.current) {
+      const top = track.current.getBoundingClientRect().top + window.scrollY
+      window.scrollTo({ top: scrollTargetFor(index, beats.length, top, track.current.offsetHeight, stage.current.offsetHeight), behavior })
+    } else if (layout === 'swipe' && list.current) {
+      const [first, card] = [list.current.children[0], list.current.children[index]] as (HTMLElement | undefined)[]
+      if (first && card) list.current.scrollTo({ left: card.offsetLeft - first.offsetLeft, behavior })
+    }
+  }
+
+  // Tabbing into a fact that is not on stage brings it on stage, so focus never rests on something unseen.
+  const showRef = useRef(show)
+  useEffect(() => {
+    showRef.current = show
+  })
+  useEffect(() => {
+    const element = list.current
+    if (layout !== 'pinned' || !element) return
+    const onFocus = (event: FocusEvent) => {
+      const beat = (event.target as Element).closest('.stakes-beat')
+      const index = beat ? [...element.children].indexOf(beat) : -1
+      if (index >= 0 && beat?.getAttribute('data-state') !== 'active') showRef.current(index, true)
+    }
+    element.addEventListener('focusin', onFocus)
+    return () => {
+      element.removeEventListener('focusin', onFocus)
+    }
+  }, [layout])
+
+  const trackStyle = { '--beats': beats.length } as CSSProperties
+  return (
+    <div ref={track} className="stakes-track" style={layout === 'pinned' ? trackStyle : undefined}>
+      <div ref={stage} className="stakes-pin">
+        <div className="stakes-intro">{intro}</div>
+        <div className="stakes-show">
+          <ol ref={list} aria-label="Five facts" className="stakes-beats" data-tone={beats[active]?.id === stakes.global.id ? 'warm' : undefined}>
+            {beats.map((stat, index) => (
+              <Beat
+                key={stat.id}
+                stat={stat}
+                layout={layout}
+                state={index < active ? 'before' : index === active ? 'active' : 'after'}
+                count={!still && layout !== 'static' && index === active}
+              />
+            ))}
+          </ol>
+          {layout === 'static' ? null : (
+            <div className="stakes-nav">
+              <Dots active={active} onPick={show} layout={layout} />
+              {layout === 'swipe' ? (
+                <p className="flex items-center gap-2 caption-5 text-ink-muted">
+                  <HandSwipeLeftIcon aria-hidden size={16} />
+                  Swipe for all five
+                </p>
+              ) : null}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
