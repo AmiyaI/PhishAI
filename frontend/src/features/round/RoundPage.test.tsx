@@ -513,21 +513,46 @@ describe('the next round after a start that may have gone through', () => {
     expect(calls.starts).toEqual([])
   })
 
-  it('chooses a new id once a refusal has settled the outcome', async () => {
+  it.each([
+    ['a refusal that says nothing about an earlier try (400)', () => problem(400, 'validation_error')],
+    ['a throttle (429)', () => gatewayError(429, 'Too Many Requests')],
+    ['a success whose body breaks the contract', () => HttpResponse.json({ round: { id: 'not a round' } }, { status: 201 })],
+    ['a success that is not JSON', () => new HttpResponse('ok', { status: 201, headers: { 'Content-Type': 'text/plain' } })],
+  ])('keeps the id after %s: the round may have started', async (_, fail) => {
     await toSummary()
     const ids: string[] = []
     server.use(
       http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
         const { roundId } = (await request.json()) as { roundId: string }
         ids.push(roundId)
-        return ids.length === 1 ? problem(400, 'validation_error') : HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 201 })
+        return ids.length === 1 ? fail() : HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 200 })
       }),
     )
     await userEvent.click(screen.getByRole('button', { name: 'Next round' }))
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Next round' }))
     expect(await heading('Message 1 of 8')).toBeInTheDocument()
-    expect(ids[1]).not.toBe(ids[0])
+    expect(ids).toHaveLength(2)
+    expect(ids[1]).toBe(ids[0])
+  })
+
+  it('chooses a new id for the round after one that started', async () => {
+    const calls = roundServer({ open: roundWith({ answered: 8 }) })
+    renderRound({ start: true })
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Next round' }))
+    await heading('Message 1 of 8')
+    expect(calls.starts).toHaveLength(1)
+    const first = calls.starts[0]?.roundId
+    // Play it through and start another: a new id, or the API would return the round just finished.
+    for (let index = 0; index < 8; index++) {
+      await userEvent.click(await screen.findByRole('button', { name: 'Phishing' }))
+      await userEvent.click(await screen.findByRole('button', { name: index === 7 ? 'See your results' : 'Next message' }))
+    }
+    await userEvent.click(await screen.findByRole('button', { name: 'Next round' }))
+    await heading('Message 1 of 8')
+    expect(calls.starts).toHaveLength(2)
+    expect(calls.starts[1]?.roundId).not.toBe(first)
   })
 })
 
@@ -561,10 +586,19 @@ describe('focus never falls to the page', () => {
 
   it('moves to the heading of a screen that replaces the button that was pressed', async () => {
     roundServer({ open: roundWith({ answered: 2, status: 'expired' }) })
-    server.use(http.post(`${API_URL}/v1/rounds`, () => problem(400, 'validation_error')))
+    const gate = deferred()
+    server.use(
+      http.post(`${API_URL}/v1/rounds`, async () => {
+        await gate.promise
+        return problem(400, 'validation_error')
+      }),
+    )
     renderRound()
     expect(await heading('This round timed out')).toHaveFocus()
     await userEvent.click(screen.getByRole('button', { name: 'Start a new round' }))
+    // The start replaces the panel while it is on its way, so the button that was pressed is gone.
+    await screen.findByRole('status', { name: 'Starting your round' })
+    gate.release()
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'This round timed out' })).toHaveFocus()
   })
@@ -666,5 +700,143 @@ describe('the summary after a reload', () => {
     await waitFor(() => {
       expect(window.sessionStorage.getItem(`phishai-last-round:${TEST_USER.userId}`)).toBeNull()
     })
+  })
+})
+
+describe('a read of the round that failed', () => {
+  /** A first visit read "no round"; the next visit's read fails until `recover` says what the server has now. */
+  async function cachedNoneThenFailing() {
+    const calls = roundServer()
+    const view = renderRound()
+    await heading('No round in progress')
+    let answer: () => Response = () => problem(503, 'service_unavailable')
+    let reads = 0
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, () => {
+        reads += 1
+        return answer()
+      }),
+    )
+    return {
+      calls,
+      view,
+      reads: () => reads,
+      recover: (next: () => Response) => {
+        answer = next
+      },
+    }
+  }
+
+  it('shows the error with a retry and offers no start, though the cache still says none is open', async () => {
+    const { calls, view } = await cachedNoneThenFailing()
+    await act(() => view.router.navigate('/app'))
+    await act(() => view.router.navigate('/app/round'))
+    expect(await heading('Your round did not load', { timeout: 3000 })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Start/ })).toBeNull()
+    expect(screen.queryByRole('heading', { level: 1, name: 'No round in progress' })).toBeNull()
+    expect(calls.starts).toEqual([])
+  })
+
+  it('does not start what Home asked for on a failed read, and starts once a retry finds nothing open', async () => {
+    const { calls, view, recover } = await cachedNoneThenFailing()
+    await act(() => view.router.navigate('/app'))
+    await act(() => view.router.navigate('/app/round', { state: { start: true } }))
+    expect(await heading('Your round did not load', { timeout: 3000 })).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(calls.starts).toEqual([])
+
+    recover(() => problem(404, 'not_found'))
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await heading('Message 1 of 8')).toBeInTheDocument()
+    expect(calls.starts).toHaveLength(1)
+  })
+
+  it('resumes, never abandons, a round another device opened when the retry finds it', async () => {
+    const { calls, view, recover } = await cachedNoneThenFailing()
+    await act(() => view.router.navigate('/app'))
+    await act(() => view.router.navigate('/app/round', { state: { start: true } }))
+    expect(await heading('Your round did not load', { timeout: 3000 })).toBeInTheDocument()
+
+    const gate = deferred()
+    recover(() => HttpResponse.json(roundWith({ answered: 5 })))
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, async () => {
+        await gate.promise
+        return HttpResponse.json(roundWith({ answered: 5 }))
+      }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    // While the retry is on its way: loading, and still nothing to start.
+    expect(await screen.findByRole('status', { name: 'Loading your round' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Start/ })).toBeNull()
+    gate.release()
+    expect(await heading('Message 6 of 8')).toBeInTheDocument()
+    expect(calls.starts).toEqual([])
+  })
+})
+
+describe('the summary after a reload, when reading it back fails', () => {
+  const KEY = `phishai-last-round:${TEST_USER.userId}`
+
+  function remembered(completion: () => Response) {
+    window.sessionStorage.setItem(KEY, ROUND_ID)
+    let completions = 0
+    let answer = completion
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')),
+      http.post(`${API_URL}/v1/rounds/:roundId/completion`, () => {
+        completions += 1
+        return answer()
+      }),
+    )
+    return {
+      completions: () => completions,
+      recover: (next: () => Response) => {
+        answer = next
+      },
+    }
+  }
+
+  it.each([
+    ['the service is busy', () => problem(503, 'service_unavailable')],
+    ['the network fails', () => HttpResponse.error()],
+    ['it is throttled', () => gatewayError(429, 'Too Many Requests')],
+    ['the server fails', () => problem(500, 'internal_error')],
+  ])('keeps the round and offers a retry when %s, never a start', async (_, failure) => {
+    const { recover } = remembered(failure)
+    renderRound()
+    expect(await heading('Your results did not load', { timeout: 3000 })).toBeInTheDocument()
+    expect(window.sessionStorage.getItem(KEY)).toBe(ROUND_ID)
+    expect(screen.queryByRole('button', { name: /Start/ })).toBeNull()
+
+    recover(() => HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: ROUND_ID }))
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await heading('Round complete')).toBeInTheDocument()
+    expect(window.sessionStorage.getItem(KEY)).toBe(ROUND_ID)
+  })
+
+  it('shows that it is loading, not a start, while the completion is read back', async () => {
+    const gate = deferred()
+    window.sessionStorage.setItem(KEY, ROUND_ID)
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')),
+      http.post(`${API_URL}/v1/rounds/:roundId/completion`, async () => {
+        await gate.promise
+        return HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: ROUND_ID })
+      }),
+    )
+    renderRound()
+    expect(await screen.findByRole('status', { name: 'Loading your results' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Start/ })).toBeNull()
+    gate.release()
+    expect(await heading('Round complete')).toBeInTheDocument()
+  })
+
+  it('forgets the round only when the API says no such completion exists', async () => {
+    const { completions } = remembered(() => problem(404, 'not_found'))
+    renderRound()
+    expect(await heading('No round in progress')).toBeInTheDocument()
+    expect(window.sessionStorage.getItem(KEY)).toBeNull()
+    expect(completions()).toBe(1)
   })
 })

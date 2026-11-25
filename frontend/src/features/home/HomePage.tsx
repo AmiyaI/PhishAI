@@ -2,7 +2,10 @@ import { ArrowRightIcon, ArrowCounterClockwiseIcon, MagnifyingGlassIcon, PlayIco
 import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
+import { queryKeys } from '../../api/queryKeys.ts'
 import { describeDailyReset } from '../../api/resetTime.ts'
+import { useVisitRead, type VisitRead } from '../../api/useVisitRead.ts'
+import { useSignedInUser } from '../../auth/useAuth.ts'
 import type { Achievement, OpenRound, Progression, ReviewItem } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { shownAchievements } from '../../progression/achievements.ts'
@@ -10,12 +13,14 @@ import { AchievementMark } from '../../progression/AchievementMark.tsx'
 import { BIAS_LABELS, calibrationLine, calibrationRatesLine, freezeLine, otherXpLine, reviewXpLine, roundClosesLine, roundLengthLine, streakStatusLine } from '../../progression/copy.ts'
 import { LevelBar } from '../../progression/LevelMeter.tsx'
 import { levelName } from '../../progression/levels.ts'
-import { nextStep, roundAvailability, type NextStep, type RoundAvailability } from '../../progression/practice.ts'
+import { nextStep, openRoundFacts, roundAvailability, type NextStep, type RoundAvailability } from '../../progression/practice.ts'
+import { roundEntry } from '../../progression/roundEntry.ts'
 import { ROUND_ABOUT_MINUTES, ROUND_ITEMS } from '../../progression/rules.ts'
 import { useProgression, useReviews } from '../../progression/queries.ts'
 import { readNoteSeen, storeNoteSeen } from './migrationNote.ts'
 
 const ERRORS: ErrorCopy = { fallback: 'Your progress did not load. Try again in a moment.' }
+const NEXT_ERRORS: ErrorCopy = { fallback: 'Your next round did not load. Try again in a moment.' }
 const TIME = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
 
 function Card({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
@@ -144,10 +149,45 @@ function stepCopy(step: NextStep, progression: Progression, reviews: number): St
   }
 }
 
-function NextStepCard({ progression, reviews }: { progression: Progression; reviews: number }) {
-  const step = nextStep(progression)
-  const { title, body, action, extra } = stepCopy(step, progression, reviews)
+/**
+ * The one thing to do next. Its action (start, resume, see results) is offered only once this
+ * visit read the learner's progression: what the cache held from an earlier visit may be from
+ * before another device opened or finished a round (roundEntry.ts).
+ */
+function NextStepCard({ progression, reviews, onRetry }: { progression: VisitRead<Progression>; reviews: number; onRetry: () => void }) {
   const id = useId()
+  const [now] = useState(() => Date.now())
+  const entry = roundEntry(
+    progression.kind === 'read' ? { kind: 'read', data: progression.data.openRound ?? null } : progression,
+    openRoundFacts,
+    now,
+  )
+  if (progression.kind !== 'read' || entry.kind === 'unknown' || entry.kind === 'loading' || entry.kind === 'failed') {
+    return (
+      <section aria-labelledby={id} className="flex flex-col items-start gap-4 rounded-2xl border border-line bg-surface p-6 sm:p-8">
+        <h2 id={id} className="heading-5 text-balance">
+          Your next round
+        </h2>
+        {entry.kind === 'failed' ? (
+          <ErrorMessage
+            error={describeError(entry.error, NEXT_ERRORS)}
+            action={
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
+                Try again
+              </button>
+            }
+          />
+        ) : (
+          <div role="status" aria-label="Checking your next round" className="flex w-full flex-col gap-3">
+            <div aria-hidden className="skeleton h-4 w-full max-w-md" />
+            <div aria-hidden className="skeleton h-11 w-48 rounded-full" />
+          </div>
+        )}
+      </section>
+    )
+  }
+  const step = nextStep(progression.data, now)
+  const { title, body, action, extra } = stepCopy(step, progression.data, reviews)
   return (
     <section aria-labelledby={id} className="flex flex-col items-start gap-4 rounded-2xl border border-line bg-surface p-6 sm:p-8">
       <h2 id={id} className="heading-5 text-balance">
@@ -300,7 +340,9 @@ function HomeSkeleton() {
 
 /** The signed in start page: where the learner stands, and the one thing to do next. */
 export function HomePage() {
+  const { userId } = useSignedInUser()
   const progression = useProgression()
+  const read = useVisitRead(progression, queryKeys.progression(userId))
   const reviews = useReviews()
 
   return (
@@ -313,7 +355,13 @@ export function HomePage() {
             <LevelBar level={progression.data.level} label="Level progress" />
           </header>
           <MigrationNote />
-          <NextStepCard progression={progression.data} reviews={reviews.data?.length ?? 0} />
+          <NextStepCard
+            progression={read}
+            reviews={reviews.data?.length ?? 0}
+            onRetry={() => {
+              void progression.refetch()
+            }}
+          />
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <StreakCard streak={progression.data.streak} availability={roundAvailability(progression.data)} />
             <ReviewCard items={reviews.data} xpLeft={progression.data.today.reviewXpLeft} failed={reviews.isError} />

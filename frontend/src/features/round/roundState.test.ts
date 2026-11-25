@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
+import type { Round } from '../../api/types.ts'
+import type { VisitRead } from '../../api/useVisitRead.ts'
+import { roundEntry } from '../../progression/roundEntry.ts'
 import { EXPIRES_AT, FIRST_PLANNED, gradedAnswer, roundWith, summaryOf } from '../../test/progression.ts'
-import { answeredCount, answersXp, browserTimeZone, firstUnanswered, isExpired, newRoundId, nextPosition, roundView, withResult } from './roundState.ts'
+import { answeredCount, answersXp, browserTimeZone, firstUnanswered, isExpired, newRoundId, nextPosition, roundFacts, roundView, withResult, type RoundViewInput } from './roundState.ts'
 
 const BEFORE_EXPIRY = Date.parse(EXPIRES_AT) - 60_000
-const view = (over: Partial<Parameters<typeof roundView>[0]>) => roundView({ round: undefined, error: null, summary: null, position: null, now: BEFORE_EXPIRY, ...over })
+/** The screen for this visit's read (`read`), or for a read that found `round`. */
+function view({ read, round, ...over }: Partial<Omit<RoundViewInput, 'entry'>> & { read?: VisitRead<Round | null>; round?: Round | null }) {
+  const now = over.now ?? BEFORE_EXPIRY
+  const visit: VisitRead<Round | null> = read ?? (round === undefined ? { kind: 'loading' } : { kind: 'read', data: round })
+  return roundView({ entry: roundEntry(visit, roundFacts, now), summary: null, position: null, now, ...over })
+}
 
 describe('the round state', () => {
   it('counts answers and the XP the server paid for them', () => {
@@ -31,10 +39,10 @@ describe('the round state', () => {
 })
 
 describe('what the round screen shows', () => {
-  it('waits while loading, and shows a failure only when nothing loaded', () => {
-    expect(view({}).kind).toBe('loading')
-    expect(view({ error: new Error('x') }).kind).toBe('failed')
-    expect(view({ round: roundWith(), error: new Error('stale refetch') }).kind).toBe('item')
+  it('waits until this visit read the round, and shows a failed read as a failure, never as no round', () => {
+    expect(view({ read: { kind: 'unknown' } }).kind).toBe('loading')
+    expect(view({ read: { kind: 'loading' } }).kind).toBe('loading')
+    expect(view({ read: { kind: 'failed', error: new Error('503') } }).kind).toBe('failed')
   })
 
   it('shows nothing open when there is no round, or only a closed one', () => {

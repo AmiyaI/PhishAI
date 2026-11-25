@@ -1,5 +1,7 @@
 import { ApiError } from '../../api/client.ts'
+import { provesNothingRecorded, type Refusal } from '../../api/outcome.ts'
 import type { Round, RoundAnswerResult, RoundSummary } from '../../api/types.ts'
+import type { RoundEntry, RoundFacts } from '../../progression/roundEntry.ts'
 
 /** The index of the first item without an answer, or -1 when every item has one. */
 export function firstUnanswered(round: Round): number {
@@ -25,15 +27,21 @@ export function withResult(round: Round, itemId: string, result: RoundAnswerResu
   return { ...round, items: round.items.map((item) => (item.scenario.id === itemId ? { ...item, result } : item)) }
 }
 
+/** The facts the round entry is decided on (roundEntry.ts). */
+export function roundFacts(round: Round): RoundFacts {
+  return { status: round.status, answered: answeredCount(round), itemCount: round.items.length, expiresAt: round.expiresAt }
+}
+
 /** Past its expiry, by the server's status or the clock: answers would be refused. */
 export function isExpired(round: Round, now: number): boolean {
   return round.status === 'expired' || now >= Date.parse(round.expiresAt)
 }
 
 /**
- * What the round screen shows. Built only from what the server said (the open round and
- * its graded answers, a summary) and the item the learner is looking at, so a reload or a
- * second device lands on the same screen: the first unanswered item, or the finish.
+ * What the round screen shows. Built only from what the server said during this visit (the
+ * round entry, roundEntry.ts: the open round and its graded answers, a summary) and the item
+ * the learner is looking at, so a reload or a second device lands on the same screen: the
+ * first unanswered item, or the finish. Nothing is offered before the entry is settled.
  */
 export type RoundView =
   | { kind: 'loading' }
@@ -48,19 +56,29 @@ export type RoundView =
   | { kind: 'finish'; round: Round }
 
 export type RoundViewInput = {
-  /** undefined while loading; null when no round is open. */
-  round: Round | null | undefined
-  error: unknown
+  entry: RoundEntry<Round>
   summary: { summary: RoundSummary; itemCount: number } | null
   /** The item the learner moved to, or null to follow the round (its first unanswered item). */
   position: number | null
   now: number
 }
 
-export function roundView({ round, error, summary, position, now }: RoundViewInput): RoundView {
+export function roundView({ entry, summary, position, now }: RoundViewInput): RoundView {
   if (summary) return { kind: 'summary', ...summary }
-  if (round === undefined) return error ? { kind: 'failed', error } : { kind: 'loading' }
-  if (round === null || round.status === 'closed') return { kind: 'none' }
+  switch (entry.kind) {
+    case 'unknown':
+    case 'loading':
+      return { kind: 'loading' }
+    case 'failed':
+      return { kind: 'failed', error: entry.error }
+    case 'none':
+      return { kind: 'none' }
+    case 'open':
+    case 'finished':
+    case 'expired':
+      break
+  }
+  const { round } = entry
   const next = firstUnanswered(round)
   // An answered item stays on screen (its feedback) until the learner moves on.
   const index = position !== null && position < round.items.length ? position : next
@@ -93,14 +111,21 @@ export function newRoundId(): string {
 }
 
 /**
- * Whether the id of a start that failed is kept for the next try. A refusal (a 4xx) is a
- * definite outcome: nothing was started, so the next start is a new one. `pool_exhausted` is
- * the exception, the same start resumes after preparing. Anything else (the network, a
- * timeout, a 5xx, a response that could not be read) leaves it unknown whether the server
- * started the round, so the retry must send the same id: the API then returns that round
- * instead of abandoning an unseen one for another.
+ * startRound's refusals that settle whether a round has the id: the API looks the id up
+ * before anything else and answers a known one with 200, so these say no round has it
+ * (api/openapi.yaml, startRound: "Nothing was changed").
+ */
+export const START_REFUSALS: Refusal = { status: 409, codes: ['pool_exhausted', 'out_of_practice'] }
+
+/**
+ * Whether the id of a start that failed is kept for the next try. It is kept until the outcome
+ * is definite (provesNothingRecorded): anything that may have started the round (the network,
+ * a timeout, a 5xx, a throttle, a response that could not be read or broke the contract, a
+ * session that changed) keeps it, so the retry sends the same id and the API returns that
+ * round instead of abandoning an unseen one for another. Of the refusals that settle it,
+ * `pool_exhausted` still keeps it: the same start goes on once preparing made the round.
  */
 export function startIdOutlives(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return true
-  return error.status >= 500 || error.code === 'pool_exhausted'
+  if (!provesNothingRecorded(error, START_REFUSALS)) return true
+  return error instanceof ApiError && error.code === 'pool_exhausted'
 }

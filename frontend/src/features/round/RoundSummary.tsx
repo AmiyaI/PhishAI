@@ -38,7 +38,12 @@ type Props = {
   /** Items the round served, for the score's "of". */
   itemCount: number
   onNextRound: () => void
-  starting: boolean
+  /**
+   * Whether Next round can be pressed: only once this visit read whether a round is open
+   * (roundEntry.ts). While that read or a start is on its way it shows so and takes no press;
+   * when the read failed its error and a retry take the button's place.
+   */
+  next: { kind: 'ready' } | { kind: 'busy'; label: string } | { kind: 'failed'; error: ErrorDescription; onRetry: () => void }
   /** The last try at the next round failed. */
   startError: ErrorDescription | null
   /** The learner is going elsewhere: the summary need not be drawn again after a reload. */
@@ -52,7 +57,7 @@ type Props = {
  * gone when the visitor pauses animations or prefers reduced motion. Focus lands on the
  * heading, and the next round is one press away from the first moment.
  */
-export function RoundSummary({ summary, itemCount, onNextRound, starting, startError, onLeave }: Props) {
+export function RoundSummary({ summary, itemCount, onNextRound, next, startError, onLeave }: Props) {
   const stage = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const motion = useSectionMotion(stage)
@@ -110,16 +115,31 @@ export function RoundSummary({ summary, itemCount, onNextRound, starting, startE
           </div>
         )}
         {startError && <ErrorMessage error={startError} />}
+        {next.kind === 'failed' && (
+          <ErrorMessage
+            error={next.error}
+            action={
+              <button type="button" className="btn btn-secondary btn-sm" onClick={next.onRetry}>
+                Try again
+              </button>
+            }
+          />
+        )}
         <Rise order={2} className="flex flex-wrap gap-3">
-          <button type="button" className="btn btn-primary btn-lg" onClick={() => {
-              if (!starting) onNextRound()
-            }}
-            aria-disabled={starting}
-            aria-busy={starting}
-          >
-            {starting ? 'Starting' : 'Next round'}
-            <ArrowRightIcon aria-hidden size={18} weight="bold" />
-          </button>
+          {next.kind !== 'failed' && (
+            <button
+              type="button"
+              className="btn btn-primary btn-lg"
+              onClick={() => {
+                if (next.kind === 'ready') onNextRound()
+              }}
+              aria-disabled={next.kind === 'busy'}
+              aria-busy={next.kind === 'busy'}
+            >
+              {next.kind === 'busy' ? next.label : 'Next round'}
+              <ArrowRightIcon aria-hidden size={18} weight="bold" />
+            </button>
+          )}
           {missed > 0 && (
             <Link to="/app/review" className="btn btn-secondary btn-lg" onClick={onLeave}>
               <ArrowCounterClockwiseIcon aria-hidden size={18} weight="bold" />

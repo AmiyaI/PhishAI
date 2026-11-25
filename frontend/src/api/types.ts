@@ -93,6 +93,9 @@ export function isQuotaScope(value: unknown): value is QuotaScope {
   return typeof value === 'string' && Object.hasOwn(QUOTA_SCOPE_SET, value)
 }
 
+/** Every problem code the contract defines. */
+export const PROBLEM_CODES = Object.keys(PROBLEM_CODE_SET) as readonly ProblemCode[]
+
 export function isProblemCode(value: unknown): value is ProblemCode {
   return typeof value === 'string' && Object.hasOwn(PROBLEM_CODE_SET, value)
 }

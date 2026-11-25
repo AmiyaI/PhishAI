@@ -1,8 +1,9 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it } from 'vitest'
 import type { Progression } from '../../api/types.ts'
+import { deferred } from '../../test/deferred.ts'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { API_URL } from '../../test/fixtures.ts'
 import {
@@ -239,3 +240,46 @@ describe('Home', () => {
     server.events.removeAllListeners()
   })
 })
+
+describe('Home’s next step on a later visit', () => {
+  /** A first visit read "no round, practice ready"; then the learner comes back to Home. */
+  async function backToHome(answer: () => Response | Promise<Response>) {
+    const view = renderHome()
+    await screen.findByRole('region', { name: 'Your next round is ready' })
+    await act(() => view.router.navigate('/app/progress'))
+    server.use(http.get(`${API_URL}/v1/me/progression`, answer))
+    await act(() => view.router.navigate('/app'))
+    return view
+  }
+
+  it('offers no start from the cached progression while this visit’s read is on its way', async () => {
+    const gate = deferred()
+    await backToHome(async () => {
+      await gate.promise
+      return HttpResponse.json({ ...regularLearner, openRound })
+    })
+    expect(await screen.findByRole('status', { name: 'Checking your next round' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Start a round' })).toBeNull()
+    // The rest of the page shows what is known meanwhile.
+    expect(screen.getByRole('heading', { level: 1, name: 'Level 3 · Observer' })).toBeInTheDocument()
+
+    gate.release()
+    // Another device opened a round since: it is resumed, not replaced.
+    const card = await screen.findByRole('region', { name: 'Your round is waiting' })
+    expect(within(card).getByRole('link', { name: 'Resume round' })).toBeInTheDocument()
+  })
+
+  it('shows the error with a retry, and no start, when this visit’s read fails', async () => {
+    let fail = true
+    await backToHome(() => (fail ? problem(503, 'service_unavailable') : HttpResponse.json({ ...regularLearner, openRound })))
+    const card = await screen.findByRole('region', { name: 'Your next round' })
+    const alert = await within(card).findByRole('alert', {}, { timeout: 3000 })
+    expect(alert).toHaveTextContent('PhishAI is busy right now')
+    expect(screen.queryByRole('link', { name: /Start/ })).toBeNull()
+
+    fail = false
+    await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('region', { name: 'Your round is waiting' })).toBeInTheDocument()
+  })
+})
+

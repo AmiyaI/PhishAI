@@ -1,4 +1,15 @@
 import type { OpenRound, Practice, Progression } from '../api/types.ts'
+import { settleRound, type RoundFacts, type SettledRoundEntry } from './roundEntry.ts'
+
+/** The facts of progression's outline of the open round. */
+export function openRoundFacts(round: OpenRound): RoundFacts {
+  return { status: round.status, answered: round.answered, itemCount: round.itemCount, expiresAt: round.expiresAt }
+}
+
+/** Where progression's open round stands now (roundEntry.ts): the one classification Home and the round page share. */
+export function openRoundEntry(progression: Pick<Progression, 'openRound'>, now: number = Date.now()): SettledRoundEntry<OpenRound> {
+  return settleRound(progression.openRound, openRoundFacts, now)
+}
 
 /**
  * The one thing the home screen offers next, always from what the API reports right now:
@@ -19,13 +30,17 @@ export type NextStep =
   | { kind: 'wait'; itemsNeeded: number }
   | { kind: 'out-of-practice' }
 
-export function nextStep(progression: Pick<Progression, 'openRound' | 'practice'>): NextStep {
-  const { openRound, practice } = progression
-  if (openRound) {
-    if (openRound.answered >= openRound.itemCount) return { kind: 'finished', round: openRound }
-    return openRound.status === 'open' ? { kind: 'resume', round: openRound } : { kind: 'expired', round: openRound }
+export function nextStep(progression: Pick<Progression, 'openRound' | 'practice'>, now: number = Date.now()): NextStep {
+  const entry = openRoundEntry(progression, now)
+  switch (entry.kind) {
+    case 'open':
+      return { kind: 'resume', round: entry.round }
+    case 'finished':
+    case 'expired':
+      return { kind: entry.kind, round: entry.round }
+    case 'none':
+      return practiceStep(progression.practice)
   }
-  return practiceStep(practice)
 }
 
 export function practiceStep(practice: Practice): Exclude<NextStep, { kind: 'resume' | 'expired' | 'finished' }> {
@@ -49,8 +64,8 @@ export function practiceStep(practice: Practice): Exclude<NextStep, { kind: 'res
  */
 export type RoundAvailability = 'available' | 'limit' | 'none'
 
-export function roundAvailability(progression: Pick<Progression, 'openRound' | 'practice'>): RoundAvailability {
-  let step = nextStep(progression)
+export function roundAvailability(progression: Pick<Progression, 'openRound' | 'practice'>, now: number = Date.now()): RoundAvailability {
+  let step = nextStep(progression, now)
   if (step.kind === 'resume' || step.kind === 'finished') return 'available'
   // An expired round is closed by the next start: what matters is whether one can be started.
   if (step.kind === 'expired') step = practiceStep(progression.practice)
