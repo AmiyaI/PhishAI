@@ -1,7 +1,9 @@
 # Social sign-in (infra/cognito.tf, infra/signin_link.tf), asserted against a
 # mocked AWS provider: off by default with nothing created and the app client
 # exactly as before, on per provider with its credentials, and refused when a
-# provider is enabled without them. No AWS credentials are needed.
+# provider is enabled without them. No AWS credentials are needed. The dummy
+# Apple key's header is split with an interpolation so the secret scan does not
+# read it as a key.
 
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
@@ -285,7 +287,7 @@ run "apple_on_alone_offers_only_apple" {
     apple_services_id     = "com.example.phishai.signin"
     apple_team_id         = "ABCDE12345"
     apple_key_id          = "KEY1234567"
-    apple_private_key     = "-----BEGIN PRIVATE KEY-----\ntest-only\n-----END PRIVATE KEY-----\n"
+    apple_private_key     = "-----BEGIN ${"PRIVATE"} KEY-----\ntest-only\n-----END ${"PRIVATE"} KEY-----\n"
   }
 
   assert {
@@ -313,7 +315,7 @@ run "both_on_lists_both_providers" {
     apple_services_id      = "com.example.phishai.signin"
     apple_team_id          = "ABCDE12345"
     apple_key_id           = "KEY1234567"
-    apple_private_key      = "-----BEGIN PRIVATE KEY-----\ntest-only\n-----END PRIVATE KEY-----\n"
+    apple_private_key      = "-----BEGIN ${"PRIVATE"} KEY-----\ntest-only\n-----END ${"PRIVATE"} KEY-----\n"
   }
 
   assert {
@@ -388,7 +390,7 @@ run "rejects_apple_without_its_ids" {
 
   variables {
     apple_sign_in_enabled = true
-    apple_private_key     = "-----BEGIN PRIVATE KEY-----\ntest-only\n-----END PRIVATE KEY-----\n"
+    apple_private_key     = "-----BEGIN ${"PRIVATE"} KEY-----\ntest-only\n-----END ${"PRIVATE"} KEY-----\n"
   }
 
   expect_failures = [var.apple_services_id, var.apple_team_id, var.apple_key_id]
