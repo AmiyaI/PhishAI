@@ -40,8 +40,8 @@ committed `.terraform.lock.hcl`, with hashes for `darwin_arm64` and
 | Site | `https://dev.<app id>.amplifyapp.com` (canonical), `https://dev.<domain>` once [associated](#the-dev-subdomain) | `https://<domain>`, `https://www.<domain>` |
 | Amplify branch | `dev`, created by dev's first apply | `main`, adopted |
 | Site access | Amplify branch basic auth, `noindex` | public, indexable |
-| Paid call quotas per day (learner / all) | model 10 / 15, audio 2 / 3 | model 20 / 30, audio 3 / 5 |
-| Reserved concurrency, route throttles | 40; burst 5, 2 per second | 80; burst 10, 5 per second |
+| Paid call quotas per day (learner / all) | model 10 / 15, audio 2 / 3, pool 3 / 6 | model 20 / 30, audio 3 / 5, pool 6 / 12 |
+| Reserved concurrency, route throttles | 50; burst 5, 2 per second | 100; burst 10, 5 per second |
 | Log retention | 14 days | 30 days |
 | User pool, guardrail, alarms, topic | its own, same settings | its own |
 
@@ -121,8 +121,8 @@ route needs an access token of dev's user pool (the JWT authorizer with the
 `aws.cognito.signin.user.admin` scope, so ID tokens are refused); the public
 demo routes never call a model; every route has its own throttle (burst 5, 2
 per second); paid calls are capped by dev's global daily quotas (15 model
-calls, 3 syntheses), which are the ceiling on dev's spend; the function has
-40 reserved slots; the guardrail and the four alarms are the same. CORS
+calls, 3 syntheses, 6 pool items), which are the ceiling on dev's spend; the
+function has 50 reserved slots; the guardrail and the five alarms are the same. CORS
 allows only dev's site origins and `http://localhost:5173`.
 
 ### Who can deploy dev
@@ -184,12 +184,13 @@ the configured model.
   prompts may be evaluated in any of `guardrail_profile_destination_regions`
   (us-east-1, us-east-2, us-west-2); the guardrail stays in the stack's Region.
 - **Alarms.** Email (SNS, one topic per environment) on function errors,
-  function throttles, API 5xx and failed model calls. The backend writes one
+  function throttles, API 5xx, failed model calls and failed invocations of
+  the practice pool filler rule. The backend writes one
   `upstream model failure` record per failed Converse call (502 or 500,
   including a retired or inaccessible model); a log metric filter counts them
   in the `<project>/<environment>` namespace (`function-contract.json`,
   `logMetrics`) and the alarm fires on the first one. The topic accepts
-  exactly its environment's four alarms, by ARN.
+  exactly its environment's five alarms, by ARN.
 - **Rate and spend limits.** Each route has its own throttling bucket (demo
   and signed-in limits are separate variables), the function has reserved
   concurrency above twice the global paid call quotas (two UTC days overlap
@@ -197,7 +198,9 @@ the configured model.
   per-learner and a global counter: `model` (scenario generation and message
   analysis; `USER_DAILY_QUOTA`, `GLOBAL_DAILY_QUOTA`) and `audio` (speech
   synthesis that actually runs; `USER_DAILY_AUDIO_QUOTA`,
-  `GLOBAL_DAILY_AUDIO_QUOTA`). The account's monthly AWS Budget (bootstrap)
+  `GLOBAL_DAILY_AUDIO_QUOTA`) and `pool` (Bedrock generation of shared
+  practice pool items; `USER_DAILY_POOL_QUOTA`, `GLOBAL_DAILY_POOL_QUOTA`).
+  The account's monthly AWS Budget (bootstrap)
   emails at 50, 80 and 100 percent actual and 100 percent forecast.
 - **Least privilege.** The function role may touch only this table, the
   `audio/` prefix of this bucket (plus listing this one bucket, so a cache
@@ -364,12 +367,14 @@ The function receives exactly these variables:
 | Variable | Value |
 |---|---|
 | `TABLE_NAME` | DynamoDB table name |
-| `AUDIO_BUCKET` | Audio cache bucket; objects go under `audio/` |
+| `AUDIO_BUCKET` | Audio bucket: learners' cached clips under `audio/` (expire after 30 days), pooled clips under `pool-audio/` (kept) |
 | `MODEL_ID` | Global inference profile id (`model_id`) |
 | `GUARDRAIL_ID`, `GUARDRAIL_VERSION` | Guardrail and its published version |
 | `POLLY_VOICE_ID`, `POLLY_ENGINE` | Polly voice and engine |
 | `USER_DAILY_QUOTA`, `GLOBAL_DAILY_QUOTA` | `model` calls per learner and in total per UTC day |
 | `USER_DAILY_AUDIO_QUOTA`, `GLOBAL_DAILY_AUDIO_QUOTA` | `audio` syntheses per learner and in total per UTC day |
+| `USER_DAILY_POOL_QUOTA`, `GLOBAL_DAILY_POOL_QUOTA` | `pool` paid calls per learner and in total per UTC day |
+| `POOL_FILLER_DAILY_QUOTA` | The scheduled filler's own daily cap within the global pool limit; `0` while the filler is disabled |
 | `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 
 Table: keys `pk` and `sk` (strings), TTL on `expiresAt` (epoch seconds).
@@ -427,7 +432,13 @@ prod's values; `environments/dev.tfvars` lowers them for dev.
 | `global_daily_quota` | `30` (dev `15`) | `model` calls across all learners per day; the ceiling on Bedrock spend. At least `user_daily_quota`. |
 | `user_daily_audio_quota` | `3` (dev `2`) | `audio` syntheses per learner per day (a cached clip is free). |
 | `global_daily_audio_quota` | `5` (dev `3`) | `audio` syntheses across all learners per day; the ceiling on Polly spend. At least `user_daily_audio_quota`. |
-| `lambda_reserved_concurrency` | `80` (dev `40`) | Shared by every route. Must exceed twice `global_daily_quota` plus `global_daily_audio_quota` (calls started before UTC midnight overlap the next day's), so slow paid calls can never hold every slot. Reserving costs nothing; the account needs both environments' reservations plus 100 unreserved (the account limit is 400). |
+| `user_daily_pool_quota` | `6` (dev `6`) | `pool` fills (shared practice pool items) per learner per day. At least 6, the items a first round needs. |
+| `global_daily_pool_quota` | `12` (dev `6`) | `pool` paid calls across all learners and the scheduled filler per day; the ceiling on the pool's Bedrock and Polly spend. At least `user_daily_pool_quota`. |
+| `pool_filler_daily_quota` | `6` (dev `0`) | The filler's own cap per day (fills and voice clips, one per run). `pool_filler_daily_quota + user_daily_pool_quota` must not exceed `global_daily_pool_quota`, so the filler never starves a learner's fill. The function gets `0` while the filler is disabled. |
+| `practice_pool_seeded` | `false` (dev `false`, prod `false`) | Set to `true` in an environment's tfvars once the full seed has run there. |
+| `pool_filler_enabled` | `false` (dev `false`, prod `false`) | Whether the scheduled practice pool filler fires. Needs `practice_pool_seeded = true` and a filler cap of at least 1 ([Practice pool](#practice-pool)). |
+| `pool_filler_schedule` | `rate(4 hours)` | EventBridge `rate(...)` or `cron(...)` expression of the filler: 6 runs a day, one paid call at most each. |
+| `lambda_reserved_concurrency` | `100` (dev `50`) | Shared by every route. Must exceed twice `global_daily_quota` plus `global_daily_audio_quota` plus `global_daily_pool_quota` (94 in prod, 48 in dev; calls started before UTC midnight overlap the next day's), so slow paid calls can never hold every slot. Reserving costs nothing; the account needs both environments' reservations plus 100 unreserved (the account limit is 400; 100 + 50 reserved leaves 250). |
 | `api_throttling_burst_limit`, `api_throttling_rate_limit` | `10`, `5` (dev `5`, `2`) | Each signed-in route, and the stage default. |
 | `demo_throttling_burst_limit`, `demo_throttling_rate_limit` | `10`, `5` (dev `5`, `2`) | Each public demo route. |
 | `log_level`, `log_retention_days` | `INFO`, `30` (dev `14`) | |
@@ -452,6 +463,74 @@ model the function boundary admits; must equal the stack's `model_id`),
 `github_deploy_workflow` (`.github/workflows/deploy.yml`), `project`,
 `region` and `domain_name`. Each environment's branches and GitHub
 environment come from `environments.json`.
+
+### Practice pool
+
+The pool's target is every template of the scenario library published once
+(158 today, 49 of them voice). The owner stocks an environment with the seed,
+and the scheduled filler then publishes templates added to the library later.
+
+Seed (`backend/scripts/seed_practice_pool.py`, owner only, paid). It takes
+`--environment` and `--account`, and before any write or paid call checks
+that the credentials resolve to that account (STS), that the function
+`<project>-<environment>-api` exists there and that its own configuration
+names `<project>-<environment>` as its table and
+`<project>-<environment>-audio-<account>` as its bucket; the model,
+guardrail and voice are read from that configuration. prod also needs
+`--confirm-production`. It publishes every template the pool does not hold
+and renders each pooled voice item's clip, under its own `--max-calls` (fills
+and clips together), never the daily quota. From `backend/`:
+
+```sh
+uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --dry-run
+uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --all-templates --max-calls 207 --confirm-cost
+```
+
+The dry run prints what is left, the estimate and the hard ceiling, for
+free. The estimate is the work left within the cap, each item paid for
+once: on an empty pool, 158 fills and 49 clips, at most about 8.07 US
+dollars at list prices (`docs/architecture.md`, Cost controls). The hard
+ceiling is what the cap alone allows, every one of `--max-calls` calls
+billed at the dearer kind's most (a clip, 8.4 cents), failed calls included
+since a call that timed out may still be billed: 17.39 US dollars for 207. A
+paid call that fails stops the run, so no item is paid for twice in one run;
+run it again to retry. Run it again after library entries are added (dev's
+filler stays off).
+
+Filler. `scheduler.tf` creates an EventBridge rule
+(`<project>-<environment>-pool-filler`) that invokes the API function every
+`pool_filler_schedule` with the fixed input
+`{"phishai":{"task":"stock-practice-pool"}}`. Each run makes at most one paid
+call: the clip of a pooled voice item that has none, else one fill for a
+template the pool does not hold yet; with neither it pays nothing. It counts
+against the `pool` quota under its own cap (`pool_filler_daily_quota`)
+within `global_daily_pool_quota`. The target has no retries and a 60 second
+event age, because a paid call is never retried automatically; the next
+scheduled run tries again. Function errors raise the existing function error
+alarm, and the `<project>-<environment>-pool-filler-failures` alarm covers
+invocations EventBridge could not deliver. The function also has an event
+invoke config with no retries (Lambda would otherwise retry a failed
+asynchronous invocation twice, repeating a paid call). The rule needs no IAM
+role: the function's resource policy admits this rule (the trust assumption
+for other same-account principals is in `backend/src/phishai/handler.py`).
+
+The filler is off unless the owner enables it per environment, and enabling
+needs the documented preconditions, which Terraform enforces: each
+environment's tfvars states `practice_pool_seeded` and `pool_filler_enabled`;
+`pool_filler_enabled = true` is refused unless `practice_pool_seeded = true`
+and `pool_filler_daily_quota` is at least 1. To enable it in prod: run the
+seed there, set `practice_pool_seeded = true` and `pool_filler_enabled = true`
+in `environments/prod.tfvars` in a reviewed pull request, and deploy. dev
+keeps it off (`pool_filler_daily_quota = 0`) and is seeded instead.
+
+Cost: the filler spends at most `pool_filler_daily_quota` paid calls a day (6:
+at worst 6 clips at 8.4 cents, about 50 cents), and nothing once every
+template is published and voiced (`docs/architecture.md`, Cost controls).
+
+Bootstrap must be re-applied by the owner once, before the first deploy that
+includes the filler: the deploy roles gain `events:*` actions scoped to the
+rule's ARN (read for the plan role; write for the apply role), and the plan
+fails with AccessDenied until they do.
 
 ## Bootstrap (once, by the owner)
 

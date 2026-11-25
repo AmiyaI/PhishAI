@@ -115,6 +115,7 @@ locals {
             "lambda:GetFunctionCodeSigningConfig",
             "lambda:GetFunctionConcurrency",
             "lambda:GetPolicy",
+            "lambda:GetFunctionEventInvokeConfig",
             "lambda:ListVersionsByFunction",
             "lambda:ListTags",
           ]
@@ -144,6 +145,12 @@ locals {
           Effect   = "Allow"
           Action   = ["cloudwatch:DescribeAlarms", "cloudwatch:ListTagsForResource"]
           Resource = v.arns.alarms
+        },
+        {
+          Sid      = "ReadPoolFillerRule"
+          Effect   = "Allow"
+          Action   = ["events:DescribeRule", "events:ListTargetsByRule", "events:ListTagsForResource"]
+          Resource = v.arns.pool_filler_rule
         },
         {
           Sid      = "ReadAlertsTopic"
@@ -340,10 +347,14 @@ resource "aws_iam_policy" "lambda_boundary" {
         Resource = each.value.arns.table
       },
       {
-        Sid      = "AudioCache"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
-        Resource = "${each.value.arns.audio_bucket}/audio/*"
+        Sid    = "AudioCache"
+        Effect = "Allow"
+        Action = ["s3:GetObject", "s3:PutObject"]
+        # Learners' cached clips, and the pooled clips kept as long as their item.
+        Resource = [
+          "${each.value.arns.audio_bucket}/audio/*",
+          "${each.value.arns.audio_bucket}/pool-audio/*",
+        ]
       },
       # Lets HeadObject on a missing cached clip return 404 instead of 403.
       # No s3:prefix condition: HeadObject's context has no prefix, so such a
@@ -613,6 +624,9 @@ resource "aws_iam_role_policy" "apply" {
           "lambda:DeleteFunctionConcurrency",
           "lambda:AddPermission",
           "lambda:RemovePermission",
+          "lambda:PutFunctionEventInvokeConfig",
+          "lambda:UpdateFunctionEventInvokeConfig",
+          "lambda:DeleteFunctionEventInvokeConfig",
           "lambda:TagResource",
           "lambda:UntagResource",
         ]
@@ -727,6 +741,21 @@ resource "aws_iam_role_policy" "apply" {
           "sns:UntagResource",
         ]
         Resource = each.value.topic_arns
+      },
+      {
+        Sid    = "PoolFillerRule"
+        Effect = "Allow"
+        Action = [
+          "events:PutRule",
+          "events:DeleteRule",
+          "events:PutTargets",
+          "events:RemoveTargets",
+          "events:TagResource",
+          "events:UntagResource",
+          "events:EnableRule",
+          "events:DisableRule",
+        ]
+        Resource = each.value.arns.pool_filler_rule
       },
       {
         Sid      = "Alarms"

@@ -128,6 +128,12 @@ mock_provider "aws" {
     }
   }
 
+  mock_resource "aws_cloudwatch_event_rule" {
+    defaults = {
+      arn = "arn:aws:events:us-east-1:111122223333:rule/phishai-prod-pool-filler"
+    }
+  }
+
   mock_resource "aws_sns_topic" {
     defaults = {
       arn = "arn:aws:sns:us-east-1:111122223333:phishai-prod-alerts"
@@ -162,6 +168,15 @@ run "every_non_demo_route_requires_the_jwt_authorizer" {
       "POST /v1/scenarios/{scenarioId}/audio",
       "GET /v1/me/progress",
       "POST /v1/analyses",
+      "POST /v1/rounds",
+      "GET /v1/rounds/current",
+      "POST /v1/rounds/{roundId}/items/{itemId}/answer",
+      "POST /v1/rounds/{roundId}/completion",
+      "POST /v1/practice-pool/items",
+      "POST /v1/practice-pool/items/{itemId}/audio",
+      "GET /v1/me/progression",
+      "GET /v1/me/reviews",
+      "POST /v1/me/reviews/{itemId}/answer",
     ])
     error_message = "Routes must be exactly one per operation in api/openapi.yaml."
   }
@@ -336,6 +351,36 @@ run "audio_bucket_is_private_and_tls_only" {
     error_message = "Objects under audio/ must expire after 30 days."
   }
 
+  # A pool item's clip is rendered once and serves every learner for as long as the item
+  # exists, so no rule may expire, transition or delete it.
+  assert {
+    condition = alltrue([
+      for rule in aws_s3_bucket_lifecycle_configuration.audio.rule :
+      length(rule.expiration) == 0 || startswith(one(rule.filter).prefix, "audio/")
+    ])
+    error_message = "Only objects under audio/ may expire; pooled clips (pool-audio/) are kept."
+  }
+
+  # Nor may any other rule transition the clips or expire or transition noncurrent
+  # versions. A rule that does any of these must be scoped under audio/, which never
+  # covers pool-audio/; a rule filtered only by tag or size, or by none, covers every
+  # prefix and fails (an unset prefix is not "audio/", even under the mock provider,
+  # which fills it with a random string). Aborting incomplete multipart uploads is the
+  # one action allowed bucket wide: it never touches a stored object, and clips are
+  # written whole with PutObject.
+  assert {
+    condition = alltrue([
+      for rule in aws_s3_bucket_lifecycle_configuration.audio.rule : (
+        length(rule.expiration) + length(rule.transition) + length(rule.noncurrent_version_expiration) + length(rule.noncurrent_version_transition) == 0
+        || startswith(
+          length(one(rule.filter).and) > 0 ? coalesce(one(one(rule.filter).and).prefix, "-") : coalesce(one(rule.filter).prefix, "-"),
+          "audio/"
+        )
+      )
+    ])
+    error_message = "Only rules scoped under audio/ may expire, transition or remove noncurrent versions; pooled clips (pool-audio/) are kept."
+  }
+
   assert {
     condition = alltrue([
       for rule in aws_s3_bucket_server_side_encryption_configuration.audio.rule :
@@ -388,11 +433,14 @@ run "lambda_policy_is_least_privilege" {
   }
 
   assert {
-    condition = one([
-      for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : s
+    condition = toset([
+      for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : s.Resource
       if contains(flatten([s.Action]), "s3:PutObject")
-    ]).Resource == "arn:aws:s3:::phishai-prod-audio-111122223333/audio/*"
-    error_message = "S3 access must be limited to the audio/ prefix of this bucket."
+      ]) == toset([
+      "arn:aws:s3:::phishai-prod-audio-111122223333/audio/*",
+      "arn:aws:s3:::phishai-prod-audio-111122223333/pool-audio/*",
+    ])
+    error_message = "S3 object access must be limited to the audio/ and pool-audio/ prefixes of this bucket."
   }
 
   assert {
@@ -538,6 +586,9 @@ run "lambda_is_bounded_and_configured" {
       GLOBAL_DAILY_QUOTA       = "30"
       USER_DAILY_AUDIO_QUOTA   = "3"
       GLOBAL_DAILY_AUDIO_QUOTA = "5"
+      USER_DAILY_POOL_QUOTA    = "6"
+      GLOBAL_DAILY_POOL_QUOTA  = "12"
+      POOL_FILLER_DAILY_QUOTA  = "0"
       LOG_LEVEL                = "INFO"
     })
     error_message = "Function environment variables do not match the backend contract."
@@ -600,6 +651,14 @@ run "function_matches_the_shared_backend_contract" {
   assert {
     condition = toset(flatten([
       for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : flatten([s.Action])
+      if s.Resource == "${aws_s3_bucket.audio.arn}/${jsondecode(file("function-contract.json")).permissions.poolAudioObjectPrefix}*"
+    ])) == toset(jsondecode(file("function-contract.json")).permissions.audioObjects)
+    error_message = "The function's object actions must be exactly those in infra/function-contract.json, on the pooled clips' prefix."
+  }
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : flatten([s.Action])
       if s.Resource == aws_s3_bucket.audio.arn
     ])) == toset(jsondecode(file("function-contract.json")).permissions.audioBucket)
     error_message = "The function's bucket actions must be exactly those in infra/function-contract.json."
@@ -608,7 +667,7 @@ run "function_matches_the_shared_backend_contract" {
   assert {
     condition = toset(flatten([
       for s in jsondecode(aws_iam_role_policy.lambda.policy).Statement : flatten([s.Action])
-    ])) == toset(concat(["logs:CreateLogStream", "logs:PutLogEvents"], flatten(values({ for k, v in jsondecode(file("function-contract.json")).permissions : k => v if k != "audioObjectPrefix" }))))
+    ])) == toset(concat(["logs:CreateLogStream", "logs:PutLogEvents"], flatten(values({ for k, v in jsondecode(file("function-contract.json")).permissions : k => v if !endswith(k, "ObjectPrefix") }))))
     error_message = "The function may be granted only the actions in infra/function-contract.json (plus writing its own logs)."
   }
 }
@@ -725,6 +784,7 @@ run "alerts_reach_the_owner" {
         aws_cloudwatch_metric_alarm.lambda_throttles,
         aws_cloudwatch_metric_alarm.api_5xx,
         aws_cloudwatch_metric_alarm.upstream_model_failures,
+        aws_cloudwatch_metric_alarm.pool_filler_failures,
       ] : alarm.alarm_actions == toset([aws_sns_topic.alerts.arn]) && startswith(alarm.alarm_name, "phishai-prod-")
     ])
     error_message = "Every alarm must notify the alerts topic and carry the environment's name."
@@ -738,6 +798,7 @@ run "alerts_reach_the_owner" {
         aws_cloudwatch_metric_alarm.lambda_throttles,
         aws_cloudwatch_metric_alarm.api_5xx,
         aws_cloudwatch_metric_alarm.upstream_model_failures,
+        aws_cloudwatch_metric_alarm.pool_filler_failures,
       ] : "arn:aws:cloudwatch:us-east-1:111122223333:alarm:${alarm.alarm_name}"
     ])
     error_message = "The alerts topic must admit exactly this environment's alarms."
@@ -985,6 +1046,11 @@ run "quotas_default_to_the_agreed_limits" {
   }
 
   assert {
+    condition     = var.user_daily_pool_quota == 6 && var.global_daily_pool_quota == 12 && var.pool_filler_daily_quota == 6
+    error_message = "Pool defaults must be 6 per learner, 12 in all and 6 for the filler per day."
+  }
+
+  assert {
     condition     = var.model_id == "global.anthropic.claude-haiku-4-5-20251001-v1:0"
     error_message = "The default model must be the Claude Haiku 4.5 global inference profile."
   }
@@ -1031,13 +1097,13 @@ run "paid_calls_can_never_hold_every_function_slot" {
   command = plan
 
   assert {
-    condition     = var.lambda_reserved_concurrency > 2 * (var.global_daily_quota + var.global_daily_audio_quota)
-    error_message = "The default reserved concurrency must exceed twice the global paid call quotas (two UTC days overlap at midnight)."
+    condition     = var.lambda_reserved_concurrency > 2 * (var.global_daily_quota + var.global_daily_audio_quota + var.global_daily_pool_quota)
+    error_message = "The default reserved concurrency must exceed twice the global paid call quotas (model, audio and pool) (two UTC days overlap at midnight)."
   }
 
   assert {
-    condition     = var.lambda_reserved_concurrency == 80
-    error_message = "The default reserved concurrency must be 80 (docs/architecture.md, infra/README.md)."
+    condition     = var.lambda_reserved_concurrency == 100
+    error_message = "The default reserved concurrency must be 100 (docs/architecture.md, infra/README.md)."
   }
 }
 
@@ -1061,10 +1127,98 @@ run "rejects_concurrency_that_two_days_of_paid_calls_could_fill" {
   variables {
     global_daily_quota          = 30
     global_daily_audio_quota    = 5
-    lambda_reserved_concurrency = 70
+    global_daily_pool_quota     = 12
+    lambda_reserved_concurrency = 94
   }
 
   expect_failures = [var.lambda_reserved_concurrency]
+}
+
+# The pool quota counts: 2 * (30 + 5 + 12) = 94 is rejected, 95 is accepted.
+run "pool_quota_counts_toward_the_concurrency_bound" {
+  command = plan
+
+  variables {
+    lambda_reserved_concurrency = 94
+  }
+
+  expect_failures = [var.lambda_reserved_concurrency]
+}
+
+run "concurrency_just_above_twice_all_global_quotas_is_accepted" {
+  command = plan
+
+  variables {
+    lambda_reserved_concurrency = 95
+  }
+
+  assert {
+    condition     = var.lambda_reserved_concurrency == 95
+    error_message = "95 exceeds 2 * (30 + 5 + 12) and must be accepted."
+  }
+}
+
+run "rejects_global_pool_quota_below_user_pool_quota" {
+  command = plan
+
+  variables {
+    user_daily_pool_quota   = 8
+    global_daily_pool_quota = 7
+  }
+
+  expect_failures = [var.global_daily_pool_quota]
+}
+
+run "rejects_fractional_or_zero_pool_quota" {
+  command = plan
+
+  variables {
+    user_daily_pool_quota = 0
+  }
+
+  expect_failures = [var.user_daily_pool_quota]
+}
+
+run "rejects_fractional_global_pool_quota" {
+  command = plan
+
+  variables {
+    global_daily_pool_quota = 12.5
+  }
+
+  expect_failures = [var.global_daily_pool_quota]
+}
+
+run "rejects_a_learner_pool_quota_below_a_first_round" {
+  command = plan
+
+  variables {
+    user_daily_pool_quota = 5
+  }
+
+  expect_failures = [var.user_daily_pool_quota]
+}
+
+# The filler's cap plus one learner's must fit the global pool quota, so the
+# filler can never starve a learner's on-demand fill (prod: 6 + 6 <= 12).
+run "rejects_a_filler_cap_that_could_starve_a_learner" {
+  command = plan
+
+  variables {
+    pool_filler_daily_quota = 7
+  }
+
+  expect_failures = [var.pool_filler_daily_quota]
+}
+
+run "rejects_a_fractional_filler_cap" {
+  command = plan
+
+  variables {
+    pool_filler_daily_quota = 2.5
+  }
+
+  expect_failures = [var.pool_filler_daily_quota]
 }
 
 run "rejects_missing_lambda_package" {

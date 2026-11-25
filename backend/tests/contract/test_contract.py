@@ -9,7 +9,14 @@ from jsonschema import ValidationError
 from mypy_boto3_dynamodb import DynamoDBClient
 
 from phishai.api.problems import PROBLEM_TYPE_PREFIX, STATUS, ProblemCode
-from phishai.api.requests import ANALYSIS_CONTENT_PATTERN, MAX_ANALYSIS_CHARS, SCENARIO_ID
+from phishai.api.requests import (
+    ANALYSIS_CONTENT_PATTERN,
+    MAX_ANALYSIS_CHARS,
+    MAX_TIME_ZONE_CHARS,
+    ROUND_ID_PATTERN,
+    SCENARIO_ID,
+    TIME_ZONE_PATTERN,
+)
 from phishai.domain.analysis import AnalysisVerdict, Level, MessageKind
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.generation import plan_generation
@@ -24,6 +31,11 @@ from phishai.domain.models import (
 )
 from phishai.domain.pretext_model import ASK_CATEGORY
 from phishai.domain.profile import MAX_RECENT, LearnerProfile
+from phishai.domain.progression.achievements import ACHIEVEMENTS, AchievementId
+from phishai.domain.progression.learner import RECENT_CALLS, REVIEW_PAGE
+from phishai.domain.progression.levels import MAX_LEVEL
+from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, Bias, RoundStatus
+from phishai.domain.progression.streak import MILESTONES, StreakChange, StreakStatus
 from phishai.domain.quota import QuotaKind, QuotaScope
 from tests.api.harness import NOW, AlwaysPhishing, build_api, http_event, invoke
 from tests.bedrock_stubs import text_response
@@ -50,10 +62,30 @@ LAMBDA_STATUSES = {
     "createScenarioAudio": {200, 401, 404, 409, 429, 502, 503},
     "getProgress": {200, 401},
     "analyzeMessage": {200, 400, 401, 422, 429, 502, 503},
+    "startRound": {200, 201, 400, 401, 409, 503},
+    "getCurrentRound": {200, 401, 404},
+    "answerRoundItem": {200, 400, 401, 404, 409, 503},
+    "completeRound": {200, 400, 401, 404, 503},
+    "addPracticePoolItem": {201, 401, 409, 422, 429, 502, 503},
+    "createPoolItemAudio": {200, 400, 401, 404, 409, 429, 502, 503},
+    "getProgression": {200, 401},
+    "listReviewItems": {200, 401},
+    "answerReviewItem": {200, 400, 401, 404, 503},
 }
 # The operations that write to the table. Contention that outlasts the retries is a 503
 # service_unavailable with Retry-After on each of them.
-WRITING_OPERATIONS = {"generateScenario", "submitAttempt", "createScenarioAudio", "analyzeMessage"}
+WRITING_OPERATIONS = {
+    "generateScenario",
+    "submitAttempt",
+    "createScenarioAudio",
+    "analyzeMessage",
+    "startRound",
+    "answerRoundItem",
+    "completeRound",
+    "addPracticePoolItem",
+    "createPoolItemAudio",
+    "answerReviewItem",
+}
 # Answered by API Gateway before the Lambda runs: stage throttling on every route, and
 # the JWT authorizer on every route except the public demo.
 PUBLIC = {"listDemoScenarios", "submitDemoAttempt"}
@@ -76,7 +108,9 @@ def test_every_documented_status_is_produced_by_the_lambda_or_the_gateway() -> N
 def test_every_operation_has_a_route(dynamodb: DynamoDBClient, operation_id: str) -> None:
     api = build_api(dynamodb)
     method, template = operations()[operation_id]
-    path = template.format(scenarioId="contract-probe")
+    path = template.format(
+        scenarioId="contract-probe", roundId="contract-probe", itemId="contract-probe"
+    )
     response = invoke(api.app, http_event(method, path, body="{}"))
     assert response.body.get("detail") != "No such route."
 
@@ -87,6 +121,8 @@ def test_every_operation_has_a_route(dynamodb: DynamoDBClient, operation_id: str
         ("ScenarioType", [t.value for t in ScenarioType]),
         ("Verdict", [v.value for v in Verdict]),
         ("IndicatorCategory", [c.value for c in IndicatorCategory]),
+        ("RoundStatus", [s.value for s in RoundStatus]),
+        ("AchievementId", [a.id.value for a in ACHIEVEMENTS]),
     ],
 )
 def test_domain_enums_match_the_contract(schema: str, values: list[str]) -> None:
@@ -335,3 +371,39 @@ def test_the_validator_rejects_responses_that_break_the_contract() -> None:
     validate_response("submitAttempt", 503, "application/problem+json", busy, {"Retry-After": "2"})
     with pytest.raises(AssertionError, match="not documented"):
         validate_response("getProgress", 200, "text/plain", {})
+
+
+def test_progression_enums_and_limits_match_the_contract() -> None:
+    assert [a.value for a in AchievementId] == [a.id.value for a in ACHIEVEMENTS]
+    assert SCHEMAS["Calibration"]["properties"]["bias"]["enum"] == [b.value for b in Bias]
+    streak = SCHEMAS["RoundSummary"]["properties"]["streak"]["properties"]
+    assert streak["change"]["enum"] == [c.value for c in StreakChange]
+    assert streak["milestone"]["enum"] == list(MILESTONES)
+    status = SCHEMAS["Progression"]["properties"]["streak"]["properties"]["status"]
+    assert status["enum"] == [s.value for s in StreakStatus]
+    assert SCHEMAS["Round"]["properties"]["items"]["maxItems"] == DEFAULT_ROUND_RULES.size
+    assert SCHEMAS["LevelProgress"]["properties"]["level"]["maximum"] == MAX_LEVEL
+    reviews = spec()["paths"]["/v1/me/reviews"]["get"]["responses"]["200"]["content"]
+    assert reviews["application/json"]["schema"]["properties"]["items"]["maxItems"] == REVIEW_PAGE
+    assert str(RECENT_CALLS) in SCHEMAS["Progression"]["properties"]["calibration"]["description"]
+
+
+def test_round_and_time_zone_limits_match_the_contract() -> None:
+    assert SCHEMAS["RoundId"]["pattern"] == ROUND_ID_PATTERN
+    assert SCHEMAS["TimeZone"]["pattern"] == TIME_ZONE_PATTERN
+    assert SCHEMAS["TimeZone"]["maxLength"] == MAX_TIME_ZONE_CHARS
+    request = SCHEMAS["StartRoundRequest"]
+    assert request["required"] == ["roundId", "timeZone"]
+
+
+def test_practice_member_is_documented_for_the_practice_refusals() -> None:
+    practice = SCHEMAS["Problem"]["properties"]["practice"]
+    assert practice["$ref"] == "#/components/schemas/Practice"
+    assert SCHEMAS["Practice"]["required"] == [
+        "status",
+        "itemsNeeded",
+        "fillsAvailable",
+        "freshRoundsLeft",
+    ]
+    assert STATUS[ProblemCode.POOL_EXHAUSTED] == 409
+    assert STATUS[ProblemCode.OUT_OF_PRACTICE] == 409

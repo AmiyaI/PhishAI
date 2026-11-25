@@ -1,7 +1,10 @@
 """HTTP routes for API Gateway HTTP API (payload v2). CORS is configured on the API, not here."""
 
 import json
+from collections.abc import Callable, Mapping
 from http import HTTPStatus
+from types import MappingProxyType
+from typing import Protocol
 
 from aws_lambda_powertools.event_handler import APIGatewayHttpResolver, Response
 from aws_lambda_powertools.event_handler.exceptions import NotFoundError
@@ -14,12 +17,16 @@ from phishai.api.requests import (
     AttemptRequest,
     GenerateRequest,
     RequestBody,
+    StartRoundRequest,
     parse_body,
+    parse_item_id,
+    parse_round_id,
     parse_scenario_id,
     parse_scenario_type,
 )
 from phishai.domain.errors import (
     ContentBlockedError,
+    CountedNotSavedError,
     NotAVoiceScenarioError,
     PhishAIError,
     QuotaExceededError,
@@ -28,8 +35,21 @@ from phishai.domain.errors import (
     UpstreamError,
     UpstreamUnavailableError,
 )
+from phishai.domain.progression.learner import (
+    ReviewItemNotFoundError,
+    RoundClosedError,
+    RoundExpiredError,
+    RoundItemNotFoundError,
+    RoundNotOpenError,
+)
+from phishai.domain.progression.pool import (
+    OutOfPracticeError,
+    PoolAlreadySufficientError,
+    PoolExhaustedError,
+)
 from phishai.domain.quota import QuotaKind, QuotaScope
 from phishai.observability import error_fields, logger
+from phishai.progression_service import ProgressionService
 from phishai.service import TrainingService
 
 
@@ -45,7 +65,11 @@ def _dump(model: BaseModel) -> object:
     return model.model_dump(mode="json", exclude_none=True)
 
 
-_QUOTA_SUBJECT = {QuotaKind.MODEL: "scenario and analysis", QuotaKind.AUDIO: "audio"}
+_QUOTA_SUBJECT = {
+    QuotaKind.MODEL: "scenario and analysis",
+    QuotaKind.AUDIO: "audio",
+    QuotaKind.POOL: "practice scenario",
+}
 
 
 def _quota_detail(error: QuotaExceededError) -> str:
@@ -82,6 +106,15 @@ def _retry_later_problem(error: PhishAIError) -> Documented | None:
                 # Which limit refused the call, so clients need not parse detail.
                 {"quota": {"kind": error.kind.value, "scope": error.scope.value}},
             )
+        case CountedNotSavedError():
+            logger.warning("storage busy", extra={"retry_after": error.retry_after_seconds})
+            return (
+                ProblemCode.SERVICE_UNAVAILABLE,
+                "PhishAI is busy right now and could not save the new scenario. It counted"
+                " toward today's limit; try again shortly.",
+                _retry_after(error.retry_after_seconds),
+                None,
+            )
         case ServiceBusyError():
             logger.warning("storage busy", extra={"retry_after": error.retry_after_seconds})
             return (
@@ -93,8 +126,54 @@ def _retry_later_problem(error: PhishAIError) -> Documented | None:
     return None
 
 
+# Refusals of the round, pool and review operations: a fixed code and detail per error.
+_PROGRESSION_PROBLEMS: Mapping[type[PhishAIError], tuple[ProblemCode, str]] = MappingProxyType(
+    {
+        RoundNotOpenError: (ProblemCode.NOT_FOUND, "Round not found."),
+        RoundItemNotFoundError: (ProblemCode.NOT_FOUND, "That item is not in this round."),
+        ReviewItemNotFoundError: (ProblemCode.NOT_FOUND, "That item is not waiting for review."),
+        RoundExpiredError: (
+            ProblemCode.CONFLICT,
+            "This round has expired. Nothing was recorded; start a new round.",
+        ),
+        RoundClosedError: (
+            ProblemCode.CONFLICT,
+            "This round has closed. Nothing was recorded; start a new round.",
+        ),
+        PoolAlreadySufficientError: (
+            ProblemCode.CONFLICT,
+            "There are already enough new scenarios for a full round. Nothing was counted.",
+        ),
+        OutOfPracticeError: (
+            ProblemCode.OUT_OF_PRACTICE,
+            "You have practised every scenario PhishAI can make for now; new ones come as"
+            " the scenario library grows. Reviewing your misses and checking a real message"
+            " with the analyzer still earn XP. Nothing was counted.",
+        ),
+        PoolExhaustedError: (
+            ProblemCode.POOL_EXHAUSTED,
+            "There are not enough new scenarios for a round yet. Each new scenario you ask"
+            " for takes a few seconds to make. Nothing was counted.",
+        ),
+    }
+)
+
+
+def _progression_problem(error: PhishAIError) -> Documented | None:
+    found = _PROGRESSION_PROBLEMS.get(type(error))
+    if found is None:
+        return None
+    if isinstance(error, (PoolExhaustedError, OutOfPracticeError)):
+        if error.practice is None:
+            raise RuntimeError("a practice refusal reached the API unexplained")
+        return (*found, None, {"practice": _dump(error.practice)})
+    return (*found, None, None)
+
+
 def _domain_problem(error: PhishAIError) -> Documented | None:
     """The documented problem for an expected failure, or None if it is not one."""
+    if (progression := _progression_problem(error)) is not None:
+        return progression
     match error:
         case ScenarioNotFoundError():
             return ProblemCode.NOT_FOUND, "Scenario not found.", None, None
@@ -114,7 +193,66 @@ def _domain_problem(error: PhishAIError) -> Documented | None:
     return _retry_later_problem(error)
 
 
-def create_app(service: TrainingService) -> APIGatewayHttpResolver:
+class BodyReader(Protocol):
+    def __call__[M: RequestBody](self, model: type[M]) -> M: ...
+
+
+def _progression_routes(
+    app: APIGatewayHttpResolver,
+    progression: ProgressionService,
+    caller: Callable[[], str],
+    request_body: BodyReader,
+) -> None:
+    """Rounds, the practice pool, the progress page and reviews."""
+
+    @app.post("/v1/rounds")
+    def start_round() -> Response[str]:
+        user = caller()
+        body = request_body(StartRoundRequest)
+        started = progression.start_round(user, body.round_id, body.time_zone)
+        status = HTTPStatus.CREATED if started.created else HTTPStatus.OK
+        return _json(status, _dump(started.view))
+
+    @app.get("/v1/rounds/current")
+    def get_current_round() -> Response[str]:
+        return _json(HTTPStatus.OK, _dump(progression.current_round(caller())))
+
+    @app.post("/v1/rounds/<round_id>/items/<item_id>/answer")
+    def answer_round_item(round_id: str, item_id: str) -> Response[str]:
+        user = caller()
+        round_id, item_id = parse_round_id(round_id), parse_item_id(item_id)
+        body = request_body(AttemptRequest)
+        return _json(
+            HTTPStatus.OK, _dump(progression.answer(user, round_id, item_id, body.verdict))
+        )
+
+    @app.post("/v1/rounds/<round_id>/completion")
+    def complete_round(round_id: str) -> Response[str]:
+        user = caller()
+        return _json(HTTPStatus.OK, _dump(progression.complete(user, parse_round_id(round_id))))
+
+    @app.post("/v1/practice-pool/items")
+    def add_practice_pool_item() -> Response[str]:
+        return _json(HTTPStatus.CREATED, _dump(progression.add_pool_item(caller())))
+
+    @app.get("/v1/me/progression")
+    def get_progression() -> Response[str]:
+        return _json(HTTPStatus.OK, _dump(progression.progression(caller())))
+
+    @app.get("/v1/me/reviews")
+    def list_review_items() -> Response[str]:
+        items = progression.reviews(caller())
+        return _json(HTTPStatus.OK, {"items": [_dump(i) for i in items]})
+
+    @app.post("/v1/me/reviews/<item_id>/answer")
+    def answer_review_item(item_id: str) -> Response[str]:
+        user = caller()
+        item_id = parse_item_id(item_id)
+        body = request_body(AttemptRequest)
+        return _json(HTTPStatus.OK, _dump(progression.review(user, item_id, body.verdict)))
+
+
+def create_app(service: TrainingService, progression: ProgressionService) -> APIGatewayHttpResolver:
     app = APIGatewayHttpResolver()
 
     def request_id() -> str | None:
@@ -160,6 +298,12 @@ def create_app(service: TrainingService) -> APIGatewayHttpResolver:
         link = service.audio(user, parse_scenario_id(scenario_id))
         return _json(HTTPStatus.OK, {"url": link.url, "expiresInSeconds": link.expires_in_seconds})
 
+    @app.post("/v1/practice-pool/items/<item_id>/audio")
+    def create_pool_item_audio(item_id: str) -> Response[str]:
+        user = caller()
+        link = service.pool_audio(user, parse_item_id(item_id))
+        return _json(HTTPStatus.OK, {"url": link.url, "expiresInSeconds": link.expires_in_seconds})
+
     @app.get("/v1/me/progress")
     def get_progress() -> Response[str]:
         return _json(HTTPStatus.OK, _dump(service.progress(caller())))
@@ -169,6 +313,8 @@ def create_app(service: TrainingService) -> APIGatewayHttpResolver:
         user = caller()
         body = request_body(AnalyzeRequest)
         return _json(HTTPStatus.OK, _dump(service.analyze(user, body.kind, body.content)))
+
+    _progression_routes(app, progression, caller, request_body)
 
     def handle_problem(error: ProblemError) -> Response[str]:
         return problem(error.code, error.detail, request_id())

@@ -50,11 +50,108 @@ export const RESPONSES: Readonly<Record<string, Schema>> = {
   },
   "post /v1/analyses 200": {
     "$ref": "Analysis"
+  },
+  "post /v1/rounds 200": {
+    "$ref": "RoundStart"
+  },
+  "post /v1/rounds 201": {
+    "$ref": "RoundStart"
+  },
+  "get /v1/rounds/current 200": {
+    "$ref": "Round"
+  },
+  "post /v1/rounds/{roundId}/items/{itemId}/answer 200": {
+    "$ref": "RoundAnswerResult"
+  },
+  "post /v1/rounds/{roundId}/completion 200": {
+    "$ref": "RoundSummary"
+  },
+  "post /v1/practice-pool/items 201": {
+    "$ref": "PoolFillResult"
+  },
+  "post /v1/practice-pool/items/{itemId}/audio 200": {
+    "type": "object",
+    "required": [
+      "url",
+      "expiresInSeconds"
+    ],
+    "properties": {
+      "url": {
+        "type": "string"
+      },
+      "expiresInSeconds": {
+        "type": "integer"
+      }
+    }
+  },
+  "get /v1/me/progression 200": {
+    "$ref": "Progression"
+  },
+  "get /v1/me/reviews 200": {
+    "type": "object",
+    "required": [
+      "items"
+    ],
+    "properties": {
+      "items": {
+        "type": "array",
+        "maxItems": 10,
+        "items": {
+          "$ref": "ReviewItem"
+        }
+      }
+    }
+  },
+  "post /v1/me/reviews/{itemId}/answer 200": {
+    "$ref": "ReviewResult"
   }
 }
 
 /** The component schemas those responses refer to, by name. */
 export const SCHEMAS: Readonly<Record<string, Schema>> = {
+  "Achievement": {
+    "type": "object",
+    "required": [
+      "id",
+      "name",
+      "criterion",
+      "earned"
+    ],
+    "properties": {
+      "id": {
+        "$ref": "AchievementId"
+      },
+      "name": {
+        "type": "string"
+      },
+      "criterion": {
+        "type": "string"
+      },
+      "earned": {
+        "type": "boolean"
+      }
+    }
+  },
+  "AchievementId": {
+    "type": "string",
+    "enum": [
+      "first_catch",
+      "clean_round",
+      "steady",
+      "week",
+      "month",
+      "level_head",
+      "no_overreach",
+      "triple_channel",
+      "domain_eye",
+      "cool_under_pressure",
+      "credential_guard",
+      "sender_check",
+      "comeback",
+      "reporter",
+      "certificate_earned"
+    ]
+  },
   "Analysis": {
     "type": "object",
     "required": [
@@ -116,6 +213,33 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "items": {
           "type": "string"
         }
+      },
+      "progression": {
+        "type": "object",
+        "required": [
+          "xpAwarded",
+          "achievementsEarned",
+          "level",
+          "levelsGained"
+        ],
+        "properties": {
+          "xpAwarded": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "achievementsEarned": {
+            "type": "array",
+            "items": {
+              "$ref": "Achievement"
+            }
+          },
+          "level": {
+            "$ref": "LevelProgress"
+          },
+          "levelsGained": {
+            "$ref": "LevelsGained"
+          }
+        }
       }
     }
   },
@@ -146,6 +270,68 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "explanation": {
         "type": "string"
+      }
+    }
+  },
+  "Calibration": {
+    "type": "object",
+    "required": [
+      "hits",
+      "misses",
+      "falseAlarms",
+      "correctRejections"
+    ],
+    "properties": {
+      "hits": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "misses": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "falseAlarms": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "correctRejections": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "hitRate": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "falseAlarmRate": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "bias": {
+        "type": "string",
+        "enum": [
+          "cautious",
+          "balanced",
+          "trusting"
+        ]
+      }
+    }
+  },
+  "ChannelAccuracy": {
+    "type": "object",
+    "required": [
+      "answered",
+      "correct"
+    ],
+    "properties": {
+      "answered": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "correct": {
+        "type": "integer",
+        "minimum": 0
       }
     }
   },
@@ -233,6 +419,94 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "secrecy_request"
     ]
   },
+  "LevelProgress": {
+    "type": "object",
+    "required": [
+      "level",
+      "title",
+      "totalXp",
+      "xpIntoLevel",
+      "fraction"
+    ],
+    "properties": {
+      "level": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "title": {
+        "type": "string"
+      },
+      "totalXp": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "xpIntoLevel": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "xpForNextLevel": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "xpToNextLevel": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "fraction": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      }
+    }
+  },
+  "LevelsGained": {
+    "type": "array",
+    "items": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 20
+    }
+  },
+  "OpenRound": {
+    "type": "object",
+    "required": [
+      "id",
+      "status",
+      "openedAt",
+      "expiresAt",
+      "itemCount",
+      "answered"
+    ],
+    "properties": {
+      "id": {
+        "$ref": "RoundId"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "open",
+          "expired"
+        ]
+      },
+      "openedAt": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "itemCount": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 8
+      },
+      "answered": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 8
+      }
+    }
+  },
   "Organization": {
     "type": "object",
     "required": [
@@ -260,6 +534,49 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "color": {
         "type": "string",
         "pattern": "^#[0-9A-F]{6}$"
+      }
+    }
+  },
+  "PoolFillResult": {
+    "type": "object",
+    "required": [
+      "itemsNeeded"
+    ],
+    "properties": {
+      "itemsNeeded": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "Practice": {
+    "type": "object",
+    "required": [
+      "status",
+      "itemsNeeded",
+      "fillsAvailable",
+      "freshRoundsLeft"
+    ],
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "preparing",
+          "out_of_practice"
+        ]
+      },
+      "itemsNeeded": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "fillsAvailable": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "freshRoundsLeft": {
+        "type": "integer",
+        "minimum": 0
       }
     }
   },
@@ -358,6 +675,140 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       }
     }
   },
+  "Progression": {
+    "type": "object",
+    "required": [
+      "totalXp",
+      "level",
+      "streak",
+      "achievements",
+      "byChannel",
+      "byCategory",
+      "calibration",
+      "today",
+      "timeZone",
+      "practice"
+    ],
+    "properties": {
+      "totalXp": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "level": {
+        "$ref": "LevelProgress"
+      },
+      "practice": {
+        "$ref": "Practice"
+      },
+      "openRound": {
+        "$ref": "OpenRound"
+      },
+      "streak": {
+        "type": "object",
+        "required": [
+          "days",
+          "longest",
+          "status",
+          "freezeAvailableThisWeek"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "longest": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "done_today",
+              "due_today",
+              "freeze_pending",
+              "paused"
+            ]
+          },
+          "freezeAvailableThisWeek": {
+            "type": "boolean"
+          }
+        }
+      },
+      "achievements": {
+        "type": "array",
+        "items": {
+          "$ref": "Achievement"
+        }
+      },
+      "byChannel": {
+        "type": "object",
+        "required": [
+          "email",
+          "voice",
+          "web"
+        ],
+        "properties": {
+          "email": {
+            "$ref": "ChannelAccuracy"
+          },
+          "voice": {
+            "$ref": "ChannelAccuracy"
+          },
+          "web": {
+            "$ref": "ChannelAccuracy"
+          }
+        }
+      },
+      "byCategory": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "category",
+            "seen",
+            "caught"
+          ],
+          "properties": {
+            "category": {
+              "$ref": "IndicatorCategory"
+            },
+            "seen": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "caught": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "calibration": {
+        "$ref": "Calibration"
+      },
+      "today": {
+        "type": "object",
+        "required": [
+          "reviewXpLeft",
+          "analysisXpLeft"
+        ],
+        "properties": {
+          "reviewXpLeft": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "analysisXpLeft": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeZone": {
+        "$ref": "TimeZone"
+      }
+    }
+  },
   "RedFlag": {
     "type": "object",
     "required": [
@@ -370,6 +821,303 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "evidence": {
         "type": "string"
+      }
+    }
+  },
+  "ReviewItem": {
+    "type": "object",
+    "required": [
+      "scenario",
+      "missedAt"
+    ],
+    "properties": {
+      "scenario": {
+        "$ref": "Scenario"
+      },
+      "missedAt": {
+        "type": "string"
+      }
+    }
+  },
+  "ReviewResult": {
+    "type": "object",
+    "required": [
+      "verdict",
+      "correct",
+      "answer",
+      "redFlags",
+      "explanation",
+      "xpAwarded",
+      "level",
+      "levelsGained"
+    ],
+    "properties": {
+      "verdict": {
+        "$ref": "Verdict"
+      },
+      "correct": {
+        "type": "boolean"
+      },
+      "answer": {
+        "$ref": "Verdict"
+      },
+      "redFlags": {
+        "type": "array",
+        "items": {
+          "$ref": "RedFlag"
+        }
+      },
+      "explanation": {
+        "type": "string"
+      },
+      "xpAwarded": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "level": {
+        "$ref": "LevelProgress"
+      },
+      "levelsGained": {
+        "$ref": "LevelsGained"
+      }
+    }
+  },
+  "Round": {
+    "type": "object",
+    "required": [
+      "id",
+      "status",
+      "openedAt",
+      "expiresAt",
+      "timeZone",
+      "items"
+    ],
+    "properties": {
+      "id": {
+        "$ref": "RoundId"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "open",
+          "expired",
+          "closed"
+        ]
+      },
+      "openedAt": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "timeZone": {
+        "$ref": "TimeZone"
+      },
+      "items": {
+        "type": "array",
+        "maxItems": 8,
+        "items": {
+          "$ref": "RoundItem"
+        }
+      }
+    }
+  },
+  "RoundAnswerResult": {
+    "type": "object",
+    "required": [
+      "verdict",
+      "correct",
+      "answer",
+      "redFlags",
+      "explanation",
+      "xpAwarded"
+    ],
+    "properties": {
+      "verdict": {
+        "$ref": "Verdict"
+      },
+      "correct": {
+        "type": "boolean"
+      },
+      "answer": {
+        "$ref": "Verdict"
+      },
+      "redFlags": {
+        "type": "array",
+        "items": {
+          "$ref": "RedFlag"
+        }
+      },
+      "explanation": {
+        "type": "string"
+      },
+      "xpAwarded": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "level": {
+        "$ref": "LevelProgress"
+      },
+      "levelsGained": {
+        "$ref": "LevelsGained"
+      }
+    }
+  },
+  "RoundId": {
+    "type": "string",
+    "pattern": "^[a-z0-9-]{8,64}$"
+  },
+  "RoundItem": {
+    "type": "object",
+    "required": [
+      "scenario"
+    ],
+    "properties": {
+      "scenario": {
+        "$ref": "Scenario"
+      },
+      "result": {
+        "$ref": "RoundAnswerResult"
+      }
+    }
+  },
+  "RoundStart": {
+    "type": "object",
+    "required": [
+      "round"
+    ],
+    "properties": {
+      "round": {
+        "$ref": "Round"
+      },
+      "closedRound": {
+        "$ref": "RoundSummary"
+      }
+    }
+  },
+  "RoundStatus": {
+    "type": "string",
+    "enum": [
+      "counts",
+      "too_few_fresh",
+      "too_small",
+      "abandoned"
+    ]
+  },
+  "RoundSummary": {
+    "type": "object",
+    "required": [
+      "roundId",
+      "status",
+      "closedAt",
+      "xp",
+      "totalXp",
+      "level",
+      "levelsGained",
+      "calibration",
+      "streak",
+      "achievementsEarned"
+    ],
+    "properties": {
+      "roundId": {
+        "$ref": "RoundId"
+      },
+      "status": {
+        "$ref": "RoundStatus"
+      },
+      "closedAt": {
+        "type": "string"
+      },
+      "xp": {
+        "type": "object",
+        "required": [
+          "answers",
+          "completionBonus",
+          "firstRoundBonus",
+          "total"
+        ],
+        "properties": {
+          "answers": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "completionBonus": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "firstRoundBonus": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "totalXp": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "level": {
+        "$ref": "LevelProgress"
+      },
+      "levelsGained": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 20
+        }
+      },
+      "calibration": {
+        "$ref": "Calibration"
+      },
+      "streak": {
+        "type": "object",
+        "required": [
+          "change",
+          "days",
+          "longest"
+        ],
+        "properties": {
+          "change": {
+            "type": "string",
+            "enum": [
+              "extended",
+              "freeze_used",
+              "reset",
+              "already_counted",
+              "not_counted"
+            ]
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "longest": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "frozenDay": {
+            "type": "string"
+          },
+          "milestone": {
+            "type": "integer",
+            "enum": [
+              3,
+              7,
+              30,
+              100
+            ]
+          }
+        }
+      },
+      "achievementsEarned": {
+        "type": "array",
+        "items": {
+          "$ref": "Achievement"
+        }
       }
     }
   },
@@ -405,6 +1153,12 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "voice",
       "web"
     ]
+  },
+  "TimeZone": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$"
   },
   "TypeStats": {
     "type": "object",

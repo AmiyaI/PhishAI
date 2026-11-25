@@ -55,3 +55,11 @@ def test_package_metadata_names_the_repository_licence() -> None:
     declared = tomllib.loads((backend / "pyproject.toml").read_text())["project"]["license"]
     assert licence_title == "PhishAI Source-Available License"
     assert declared == "LicenseRef-" + licence_title.removesuffix(" License").replace(" ", "-")
+
+
+def test_the_lambda_package_ships_the_time_zone_database() -> None:
+    """zoneinfo reads the system database, which Lambda runtime images lack, then the
+    tzdata package: it must be a runtime dependency, not only a development one."""
+    backend = SRC.parents[1]
+    declared = tomllib.loads((backend / "pyproject.toml").read_text())["project"]["dependencies"]
+    assert any(d.split("==")[0] == "tzdata" for d in declared)

@@ -14,7 +14,7 @@ import ipaddress
 import re
 import string
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
@@ -70,6 +70,7 @@ from phishai.domain.pretexts import (
     carries,
     choose_pretext,
     draw_identities,
+    pretext_weights,
 )
 from phishai.domain.profile import IndicatorStats, LearnerProfile
 
@@ -237,7 +238,8 @@ a geographic area code, written like (312) 555-0142, so no learner can reach a r
 line: no toll-free, short or international numbers. Order, case, account and \
 tracking numbers contain letters (such as A7Q-4471) so they never look like phone \
 numbers.
-- Dates fit the date given in the request.
+- Dates fit the request: the date it gives, or, for a message it says is reused, \
+relative dates only.
 - No malware, working exploit, real payment details or instructions for \
 committing fraud. Write the message a learner would receive, nothing more.
 - Content is plain text. Do not use HTML or Markdown.
@@ -268,7 +270,10 @@ class GenerationPlan:
     pretext: Pretext
     identities: Identities
     lookalike: Lookalike | None  # the attacker's exact hosts; phishing only
-    today: date  # the learner's today, so the message's dates are current
+    # The learner's today, so the message's dates are current. None for a shared pool
+    # item, which is served for months: the message then names no calendar date at all
+    # (RELATIVE_DATES_RULE, checked by build_scenario).
+    today: date | None
 
 
 def target_indicators(
@@ -296,16 +301,19 @@ TARGET_SECTOR_WEIGHT = 3
 
 
 def _draw_organization(
-    scenario_type: ScenarioType, targets: tuple[IndicatorCategory, ...], rng: Random
+    scenario_type: ScenarioType,
+    targets: tuple[IndicatorCategory, ...],
+    rng: Random,
+    organizations: Sequence[Organization] = ORGANIZATIONS,
 ) -> Organization:
     """The company, drawn alike for both answers (TARGET_SECTOR_WEIGHT)."""
     if not targets:
-        return rng.choice(ORGANIZATIONS)
+        return rng.choice(organizations)
     weights = [
         TARGET_SECTOR_WEIGHT if _sector_teaches(o.sector, scenario_type, targets) else 1
-        for o in ORGANIZATIONS
+        for o in organizations
     ]
-    return rng.choices(ORGANIZATIONS, weights=weights)[0]
+    return rng.choices(organizations, weights=weights)[0]
 
 
 @cache
@@ -329,13 +337,65 @@ def make_plan(
     targets: tuple[IndicatorCategory, ...],
     rng: Random,
     *,
-    today: date,
+    today: date | None,
+    among: Collection[str] | None = None,
 ) -> GenerationPlan:
-    """Pick the company, story, attacker hosts and identities with the given RNG."""
-    organization = _draw_organization(scenario_type, targets, rng)
+    """Pick the company, story, attacker hosts and identities with the given RNG.
+
+    `among`, when given, holds the pretext ids the plan may use: a shared pool fill passes
+    the templates still left (phishai.domain.progression.pool). The company is then drawn,
+    with the same weights, among those whose window at this difficulty holds one of them,
+    and the pretext as choose_pretext draws it, restricted to them. Raises ValueError when
+    no company has one."""
+    organizations: Sequence[Organization] = ORGANIZATIONS
+    if among is not None:
+        organizations = [
+            o
+            for o in ORGANIZATIONS
+            if any(
+                p.id in among
+                for p in pretext_weights(o.sector, scenario_type, verdict, difficulty, targets)
+            )
+        ]
+        if not organizations:
+            raise ValueError("no company has a pretext of `among` at this difficulty")
+    organization = _draw_organization(scenario_type, targets, rng, organizations)
     pretext = choose_pretext(
-        organization.sector, scenario_type, verdict, difficulty, targets=targets, rng=rng
+        organization.sector,
+        scenario_type,
+        verdict,
+        difficulty,
+        targets=targets,
+        rng=rng,
+        among=among,
     )
+    return plan_for(
+        organization,
+        pretext,
+        scenario_type=scenario_type,
+        difficulty=difficulty,
+        verdict=verdict,
+        targets=targets,
+        rng=rng,
+        today=today,
+    )
+
+
+def plan_for(
+    organization: Organization,
+    pretext: Pretext,
+    *,
+    scenario_type: ScenarioType,
+    difficulty: int,
+    verdict: Verdict,
+    targets: tuple[IndicatorCategory, ...],
+    rng: Random,
+    today: date | None,
+) -> GenerationPlan:
+    """A plan for a company and pretext already chosen (make_plan, or a pool fill that
+    chose among the templates still left): draws the attacker hosts and the fictional
+    identities with the given RNG, in the order make_plan always has. `today` None asks
+    for a message without calendar dates (a shared pool item is served for months)."""
     lookalike = (
         draw_lookalike(
             organization,
@@ -493,6 +553,38 @@ def _channel_lines(plan: GenerationPlan) -> list[str]:
             ]
 
 
+# A shared pool item is generated once and served for months, so a calendar date in it
+# would soon look out of date, which is itself a cue learners are taught to distrust.
+RELATIVE_DATES_RULE = (
+    "Dates: this message is reused for months, so write no calendar date, weekday, month "
+    "name or year anywhere. Say when things happen relatively, such as today, yesterday, "
+    "within 24 hours, in 3 days, this month or your latest statement. This holds for the "
+    "premise too: where it mentions dates, a deadline or an appointment, give them "
+    "relatively, such as in 12 days, next week or tomorrow at 3 pm."
+)
+_MONTHS = "January|February|March|April|June|July|August|September|October|November|December"
+_WEEKDAYS = "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday"
+# What RELATIVE_DATES_RULE forbids: a capitalized month or weekday name ("May" only next
+# to a day number, since "may" is also a verb), a year from 2000 to 2099 standing alone,
+# or a numeric date with its year such as 11/24/2026, 24.11.26 or 2026-11-24. Times of
+# day, "24/7" and documentation IP addresses (203.0.113.5) are not dates, and neither is
+# a number that is part of a reference or an amount (A7Q-2031, #2031, $2045.00, 2031.50).
+_CALENDAR_DATE = re.compile(
+    rf"\b(?:{_MONTHS}|{_WEEKDAYS})\b"
+    r"|\bMay\s+\d{1,2}\b|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?May\b"
+    r"|(?<![\w$#£€.,/-])20\d\d(?![\w-]|[.,]\d)"
+    r"|\b\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})\b|\b\d{4}-\d{2}-\d{2}\b"
+)
+
+
+def _check_no_calendar_dates(generated: GeneratedScenario) -> None:
+    text = "\n".join([_checked_text(generated.content), generated.explanation])
+    if _CALENDAR_DATE.search(text):
+        raise GenerationRejectedError(
+            "calendar_date", "write no calendar dates, weekdays, month names or years"
+        )
+
+
 def build_generation_prompt(plan: GenerationPlan) -> str:
     org, pretext = plan.organization, plan.pretext
     true_domains = ", ".join(org.domains)
@@ -500,7 +592,7 @@ def build_generation_prompt(plan: GenerationPlan) -> str:
     phishing = plan.verdict is Verdict.PHISHING
     guide = DIFFICULTY_GUIDE if phishing else GENUINE_DIFFICULTY_GUIDE
     lines = [
-        f"Today is {today:%A} {today.day} {today:%B %Y}.",
+        RELATIVE_DATES_RULE if today is None else f"Today is {today:%A} {today.day} {today:%B %Y}.",
         f"Channel: {plan.scenario_type.value}.",
         f"Difficulty: {plan.difficulty} of 5, {guide[plan.difficulty]}.",
         f"Company: {org.name}. Its true domains: {true_domains}.",
@@ -1178,6 +1270,8 @@ def build_scenario(
     check_red_flags(generated.red_flags, plan.organization, plan.verdict, hosts)
     if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
         _check_planned_ask(generated, plan)
+    if plan.today is None:
+        _check_no_calendar_dates(generated)
     try:
         return Scenario.model_validate(
             {

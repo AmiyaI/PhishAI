@@ -1,7 +1,9 @@
 """DynamoDB single table repository. Key layout is documented in docs/architecture.md.
 
-The function's role may only GetItem, PutItem and UpdateItem on the table; the two
-transactions below are authorized through those per item actions.
+The function's role may only GetItem, PutItem and UpdateItem on the table; the
+transactions below are authorized through those per item actions. Nothing here queries
+or scans: the pool and the served sets are kept in pages whose keys are computed from a
+count, so every read is a GetItem.
 """
 
 import secrets
@@ -9,17 +11,32 @@ import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
+from uuid import UUID, uuid5
 
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 from botocore.exceptions import ClientError
+from pydantic import TypeAdapter
 
 from phishai.backoff import full_jitter
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario
 from phishai.domain.profile import LearnerProfile
+from phishai.domain.progression.items import ItemUse, PoolItem
+from phishai.domain.progression.learner import ClosedRecord, LearnerState
+from phishai.domain.progression.pool import Reservation, live_reservations
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
-from phishai.ports import AttemptAlreadyRecordedError, ProfileVersionConflictError, StoredScenario
+from phishai.ports import (
+    AttemptAlreadyRecordedError,
+    LearnerWrite,
+    PoolAddOutcome,
+    PoolEntry,
+    PoolSnapshot,
+    ProfileVersionConflictError,
+    QuotaCounts,
+    ServedSets,
+    StoredScenario,
+)
 
 if TYPE_CHECKING:
     from mypy_boto3_dynamodb import DynamoDBClient
@@ -39,12 +56,21 @@ GLOBAL_PK = "GLOBAL"
 QUOTA_CONFLICT_RETRIES = 4
 QUOTA_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
 
+# Pages. A pool index page holds POOL_PAGE descriptors (a few hundred bytes each at most,
+# well inside the 400 KB item limit; tests/adapters pins the worst case) and a served page
+# the ids and templates of SERVED_PAGE served items. Page n of either is keyed by n, so a
+# reader computes every key from the count it holds.
+POOL_PAGE = 500
+SERVED_PAGE = 2000
+POOL_WRITE_RETRIES = 4
+
 _serializer = TypeSerializer()
 _deserializer = TypeDeserializer()
 _CONDITION_FAILED = "ConditionalCheckFailed"
 # The error code of a single conditional write (a transaction reports the shorter form).
 _CONDITION_FAILED_EXCEPTION = "ConditionalCheckFailedException"
 _CANCELED = "TransactionCanceledException"
+_TRANSACTION_CONFLICT = "TransactionConflictException"
 # Cancellation reasons of a transaction that changed nothing and may succeed when retried:
 # another transaction was in flight on an item, or the table was scaling.
 _CONTENTION = frozenset({"TransactionConflict", "ThrottlingError", "ProvisionedThroughputExceeded"})
@@ -62,6 +88,40 @@ def quota_sort_key(kind: QuotaKind, day: str) -> str:
 
 def audio_claim_sort_key(scenario_id: str) -> str:
     return f"AUDIOCLAIM#{scenario_id}"
+
+
+def pool_pk(use: ItemUse) -> str:
+    return f"POOL#{use.value}"
+
+
+def served_sort_key(page: int) -> str:
+    return f"SERVED#{page}"
+
+
+def round_sort_key(round_id: str) -> str:
+    return f"ROUND#{round_id}"
+
+
+PROGRESSION_SK = "PROGRESSION"
+POOL_INDEX_SK = "INDEX"
+
+
+def pool_page_sort_key(page: int) -> str:
+    return f"INDEX#{page}"
+
+
+def pool_item_sort_key(item_id: str) -> str:
+    return f"ITEM#{item_id}"
+
+
+def pool_template_sort_key(template_id: str) -> str:
+    return f"TEMPLATE#{template_id}"
+
+
+POOL_PARKED_SK = "PARKED"
+# Namespace of the idempotency tokens of parking transactions (any fixed UUID).
+_PARK_TOKENS = UUID("4f1d1c52-6b1e-4f7a-9a52-0c9e8d6a1b37")
+_RESERVATIONS = TypeAdapter(list[Reservation])
 
 
 def _key(pk: str, sk: str) -> Item:
@@ -210,15 +270,35 @@ class DynamoRepository:
     def claim_audio(
         self, user_id: str, scenario_id: str, token: str, now: datetime, expires_at: datetime
     ) -> bool:
-        """Take the right to synthesize this scenario's audio, once, for a limited time.
+        """Take the right to synthesize this scenario's audio, once, for a limited time."""
+        return self._claim(_user(user_id), scenario_id, token, now, expires_at)
 
-        One conditional PutItem: it succeeds when no claim exists or the existing one has
+    def release_audio_claim(
+        self, user_id: str, scenario_id: str, token: str, now: datetime
+    ) -> None:
+        self._release_claim(_user(user_id), scenario_id, token, now)
+
+    def claim_pool_audio(
+        self, use: ItemUse, item_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        """The same claim for a pool item, one per item whoever asks (POOL#<use>)."""
+        return self._claim(pool_pk(use), item_id, token, now, expires_at)
+
+    def release_pool_audio_claim(
+        self, use: ItemUse, item_id: str, token: str, now: datetime
+    ) -> None:
+        self._release_claim(pool_pk(use), item_id, token, now)
+
+    def _claim(
+        self, pk: str, scenario_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        """One conditional PutItem: it succeeds when no claim exists or the existing one has
         expired. DynamoDB deletes expired items lazily, so expiry is checked in the condition
         and not left to TTL; the TTL attribute only cleans the item up afterwards. Returns
         False when another request holds a live claim. Throttling past the SDK's retries is
         ServiceBusyError; any other error propagates (fail closed).
         """
-        item = _key(_user(user_id), audio_claim_sort_key(scenario_id))
+        item = _key(pk, audio_claim_sort_key(scenario_id))
         item |= _serialize({"claimedBy": token, TTL_ATTRIBUTE: int(expires_at.timestamp())})
         try:
             self._client.put_item(
@@ -237,16 +317,14 @@ class DynamoRepository:
             raise
         return True
 
-    def release_audio_claim(
-        self, user_id: str, scenario_id: str, token: str, now: datetime
-    ) -> None:
+    def _release_claim(self, pk: str, scenario_id: str, token: str, now: datetime) -> None:
         """Expire the claim now, if this token still owns it. A claim another request took
         over, or one that is gone, is left alone. (The function may not DeleteItem; an
         expiry in the past frees the claim and TTL removes the item.)"""
         try:
             self._client.update_item(
                 TableName=self._table,
-                Key=_key(_user(user_id), audio_claim_sort_key(scenario_id)),
+                Key=_key(pk, audio_claim_sort_key(scenario_id)),
                 UpdateExpression="SET #ttl = :now",
                 ConditionExpression="claimedBy = :token",
                 ExpressionAttributeNames={"#ttl": TTL_ATTRIBUTE},
@@ -274,6 +352,12 @@ class DynamoRepository:
                 },
             }
         }
+
+    def quota_counts(self, user_id: str, kind: QuotaKind, day: str) -> QuotaCounts:
+        sk = quota_sort_key(kind, day)
+        user = self._get(_user(user_id), sk) or {}
+        everyone = self._get(GLOBAL_PK, sk) or {}
+        return QuotaCounts(user=int(user.get("count", 0)), global_=int(everyone.get("count", 0)))
 
     def consume_quota(
         self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
@@ -308,3 +392,395 @@ class DynamoRepository:
                 raise
             return None
         raise ServiceBusyError
+
+    # Progression
+
+    def _get(self, pk: str, sk: str) -> dict[str, Any] | None:
+        response = self._client.get_item(
+            TableName=self._table, Key=_key(pk, sk), ConsistentRead=True
+        )
+        item = response.get("Item")
+        return _deserialize(item) if item else None
+
+    def get_learner(self, user_id: str) -> LearnerState:
+        values = self._get(_user(user_id), PROGRESSION_SK)
+        if values is None:
+            return LearnerState()
+        # Stored as JSON text: the skill ratings are floats, which DynamoDB numbers reject.
+        return LearnerState.model_validate_json(values["state"])
+
+    def get_served(self, user_id: str, served_count: int) -> ServedSets:
+        ids: set[str] = set()
+        templates: set[str] = set()
+        pages = -(-served_count // SERVED_PAGE)
+        for page in range(pages):
+            values = self._get(_user(user_id), served_sort_key(page)) or {}
+            ids |= values.get("ids", set())
+            templates |= values.get("templates", set())
+        return ServedSets(ids=frozenset(ids), templates=frozenset(templates))
+
+    def save_learner(self, user_id: str, write: LearnerWrite) -> None:
+        state_item = _key(_user(user_id), PROGRESSION_SK) | _serialize(
+            {"version": write.state.version, "state": write.state.model_dump_json()}
+        )
+        state_put: TransactWriteItemTypeDef = (
+            {
+                "Put": {
+                    "TableName": self._table,
+                    "Item": state_item,
+                    "ConditionExpression": "attribute_not_exists(pk)",
+                }
+            }
+            if write.expected_version == 0
+            else {
+                "Put": {
+                    "TableName": self._table,
+                    "Item": state_item,
+                    "ConditionExpression": "version = :expected",
+                    "ExpressionAttributeValues": {":expected": {"N": str(write.expected_version)}},
+                }
+            }
+        )
+        items: list[TransactWriteItemTypeDef] = [state_put]
+        pages: dict[int, list[PoolItem]] = {}
+        for offset, served in enumerate(write.served):
+            pages.setdefault((write.served_from + offset) // SERVED_PAGE, []).append(served)
+        for page, served_items in pages.items():
+            templates = sorted({i.template_id for i in served_items})
+            day = write.served_on.isoformat() if write.served_on else ""
+            items.append(
+                {
+                    "Update": {
+                        "TableName": self._table,
+                        "Key": _key(_user(user_id), served_sort_key(page)),
+                        # ADD to a string set is idempotent, so a served id is kept once.
+                        # templateDays (<template>@<UTC date>) is kept for spaced revisits.
+                        "UpdateExpression": "ADD ids :ids, templates :templates,"
+                        " templateDays :days",
+                        "ExpressionAttributeValues": {
+                            ":ids": {"SS": sorted({i.id for i in served_items})},
+                            ":templates": {"SS": templates},
+                            ":days": {"SS": [f"{t}@{day}" for t in templates]},
+                        },
+                    }
+                }
+            )
+        if write.closed is not None:
+            if write.closed_expires_at is None:
+                raise ValueError("a closed round is stored with its expiry")
+            record = _key(_user(user_id), round_sort_key(write.closed.round.id)) | _serialize(
+                {
+                    "record": write.closed.model_dump_json(),
+                    TTL_ATTRIBUTE: int(write.closed_expires_at.timestamp()),
+                }
+            )
+            items.append(
+                {
+                    "Put": {
+                        "TableName": self._table,
+                        "Item": record,
+                        "ConditionExpression": "attribute_not_exists(pk)",
+                    }
+                }
+            )
+        try:
+            self._client.transact_write_items(TransactItems=items)
+        except ClientError as error:
+            reasons = _cancellation_reasons(error)
+            if reasons is None:
+                raise
+            if _CONDITION_FAILED in reasons or _CONTENTION.intersection(reasons):
+                raise ProfileVersionConflictError from error
+            raise
+
+    def get_closed_round(self, user_id: str, round_id: str) -> ClosedRecord | None:
+        values = self._get(_user(user_id), round_sort_key(round_id))
+        return ClosedRecord.model_validate_json(values["record"]) if values else None
+
+    # The shared pool
+
+    def _index(self, use: ItemUse) -> PoolSnapshot:
+        """The index item alone: the reservations and revision, items left empty."""
+        meta = self._get(pool_pk(use), POOL_INDEX_SK) or {}
+        return PoolSnapshot(
+            reserved=tuple(_RESERVATIONS.validate_json(meta.get("pending", "[]"))),
+            revision=int(meta.get("rev", 0)),
+            count=int(meta.get("count", 0)),
+        )
+
+    def get_pool(self, use: ItemUse) -> PoolSnapshot:
+        index = self._index(use)
+        items: list[PoolItem] = []
+        for page in range(-(-index.count // POOL_PAGE)):
+            values = self._get(pool_pk(use), pool_page_sort_key(page)) or {}
+            items += [PoolItem.model_validate(d) for d in values.get("items", [])]
+        # Read after the index: an item adopted in between is in the pages or still listed
+        # here, and a reservation planned from this read fails on the revision it moved.
+        indexed = {i.id for i in items}
+        items += [p for p in self._parked(use) if p.id not in indexed]
+        return PoolSnapshot(
+            items=tuple(items), reserved=index.reserved, revision=index.revision, count=index.count
+        )
+
+    def get_pool_entry(self, use: ItemUse, item_id: str) -> PoolEntry | None:
+        values = self._get(pool_pk(use), pool_item_sort_key(item_id))
+        if values is None:
+            return None
+        return PoolEntry(
+            scenario=Scenario.model_validate(values["scenario"]),
+            item=PoolItem.model_validate(values["item"]),
+        )
+
+    def _index_update(
+        self,
+        use: ItemUse,
+        index: PoolSnapshot,
+        reserved: list[Reservation],
+        *,
+        count: int | None = None,
+    ) -> TransactWriteItemTypeDef:
+        """Set the index's reservations (and count) if its revision is still the one read.
+        Every pool write advances the revision, so two writers never both succeed on one
+        read: the loser re-reads and plans again."""
+        revision = index.revision
+        condition = "attribute_not_exists(#rev)" if revision == 0 else "#rev = :rev"
+        expression = "SET #rev = :next, #pending = :pending"
+        names = {"#rev": "rev", "#pending": "pending"}
+        values: Item = {
+            ":next": {"N": str(revision + 1)},
+            ":pending": {"S": _RESERVATIONS.dump_json(reserved).decode()},
+        }
+        if revision:
+            values[":rev"] = {"N": str(revision)}
+        if count is not None:
+            expression += ", #count = :count"
+            names["#count"] = "count"
+            values[":count"] = {"N": str(count)}
+        return {
+            "Update": {
+                "TableName": self._table,
+                "Key": _key(pool_pk(use), POOL_INDEX_SK),
+                "UpdateExpression": expression,
+                "ConditionExpression": condition,
+                "ExpressionAttributeNames": names,
+                "ExpressionAttributeValues": values,
+            }
+        }
+
+    def _write_index(self, update: TransactWriteItemTypeDef) -> bool:
+        """One conditional index update; False when the revision moved on or the write met
+        contention, ServiceBusyError when throttled past the SDK's retries."""
+        try:
+            self._client.update_item(**update["Update"])
+        except ClientError as error:
+            code = _error_code(error)
+            if code in _THROTTLED:
+                raise ServiceBusyError from error
+            if code in {_CONDITION_FAILED_EXCEPTION, _TRANSACTION_CONFLICT}:
+                return False
+            raise
+        return True
+
+    def reserve_fill(
+        self, use: ItemUse, reservation: Reservation, expected_revision: int, now: datetime
+    ) -> bool:
+        index = self._index(use)
+        if index.revision != expected_revision:
+            return False
+        live = live_reservations(index.reserved, now)
+        if any(r.template_id == reservation.template_id for r in live):
+            return False
+        return self._write_index(self._index_update(use, index, [*live, reservation]))
+
+    def release_fill(self, use: ItemUse, token: str, now: datetime) -> None:
+        for attempt in range(POOL_WRITE_RETRIES):
+            if attempt:
+                self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
+            index = self._index(use)
+            if not any(r.token == token for r in index.reserved):
+                return
+            kept = [r for r in live_reservations(index.reserved, now) if r.token != token]
+            if self._write_index(self._index_update(use, index, kept)):
+                return
+        # Left to lapse at its expiry; nothing is lost but a short wait for that template.
+
+    def add_pool_item(
+        self, use: ItemUse, scenario: Scenario, item: PoolItem, token: str | None = None
+    ) -> PoolAddOutcome:
+        """Put the scenario, claim its template for good (TEMPLATE#<id>, which only ever
+        names one item), advance the index's count and revision from the values read and
+        append the descriptor to the page that count selects, all in one transaction. A
+        concurrent pool write fails the revision condition; it is re-read and retried with
+        jittered backoff. When that persists the item is parked instead of lost."""
+        if item.id != scenario.id or item.use is not use:
+            raise ValueError("a pool descriptor describes its own scenario and pool")
+        stored = _key(pool_pk(use), pool_item_sort_key(item.id)) | _serialize(
+            {"scenario": _json(scenario), "item": item.model_dump(mode="json")}
+        )
+        put: TransactWriteItemTypeDef = {
+            "Put": {
+                "TableName": self._table,
+                "Item": stored,
+                "ConditionExpression": "attribute_not_exists(pk)",
+            }
+        }
+        outcome = self._publish(use, item, put, token)
+        if outcome is not None:
+            return outcome
+        return self._park(use, put, item)
+
+    def _publish(
+        self,
+        use: ItemUse,
+        item: PoolItem,
+        first: TransactWriteItemTypeDef,
+        token: str | None,
+    ) -> PoolAddOutcome | None:
+        """The publishing transaction, retried on contention; None when contention
+        outlasted the retries (nothing was written)."""
+        template = _key(pool_pk(use), pool_template_sort_key(item.template_id)) | _serialize(
+            {"itemId": item.id, "indexed": True}
+        )
+        for attempt in range(POOL_WRITE_RETRIES):
+            if attempt:
+                self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
+            index = self._index(use)
+            count = index.count
+            kept = [r for r in index.reserved if r.token != token]
+            items: list[TransactWriteItemTypeDef] = [
+                first,
+                {
+                    "Put": {
+                        "TableName": self._table,
+                        "Item": template,
+                        # Unclaimed, or claimed by this very item while it was parked.
+                        "ConditionExpression": "attribute_not_exists(pk)"
+                        " OR (#item = :item AND attribute_not_exists(#indexed))",
+                        "ExpressionAttributeNames": {"#item": "itemId", "#indexed": "indexed"},
+                        "ExpressionAttributeValues": {":item": {"S": item.id}},
+                    }
+                },
+                self._index_update(use, index, kept, count=count + 1),
+                {
+                    "Update": {
+                        "TableName": self._table,
+                        "Key": _key(pool_pk(use), pool_page_sort_key(count // POOL_PAGE)),
+                        "UpdateExpression": "SET #items = list_append("
+                        "if_not_exists(#items, :empty), :new)",
+                        "ExpressionAttributeNames": {"#items": "items"},
+                        "ExpressionAttributeValues": {
+                            ":empty": {"L": []},
+                            ":new": {"L": [_serializer.serialize(item.model_dump(mode="json"))]},
+                        },
+                    }
+                },
+            ]
+            try:
+                self._client.transact_write_items(TransactItems=items)
+            except ClientError as error:
+                reasons = _cancellation_reasons(error)
+                if reasons is None or len(reasons) != len(items):
+                    raise
+                if reasons[1] == _CONDITION_FAILED:
+                    return self._already_published(use, item)
+                if reasons[0] == _CONDITION_FAILED:
+                    raise  # the scenario id is already stored: a defect, never a retry
+                if reasons[2] == _CONDITION_FAILED or _CONTENTION.intersection(reasons):
+                    continue
+                raise
+            return PoolAddOutcome.ADDED
+        return None
+
+    def _already_published(self, use: ItemUse, item: PoolItem) -> PoolAddOutcome:
+        """The template is taken: by this very item (a retry after a lost response), or by
+        another one, which makes this item a duplicate that must never be served."""
+        claim = self._get(pool_pk(use), pool_template_sort_key(item.template_id)) or {}
+        return PoolAddOutcome.ADDED if claim.get("itemId") == item.id else PoolAddOutcome.DUPLICATE
+
+    def _parked(self, use: ItemUse) -> list[PoolItem]:
+        listed = (self._get(pool_pk(use), POOL_PARKED_SK) or {}).get("items", set())
+        return sorted((PoolItem.model_validate_json(d) for d in listed), key=lambda i: i.id)
+
+    def _park(self, use: ItemUse, put: TransactWriteItemTypeDef, item: PoolItem) -> PoolAddOutcome:
+        """Store the scenario, claim its template and list its descriptor for adoption in
+        one transaction that does not touch the contended index: all of it or nothing, so a
+        paid item is never stored where no one finds it. From then on it is part of the
+        pool as read (get_pool) and its claim keeps every other fill off its template.
+        The request token makes the SDK's retry of a lost response a no-op. Contention or
+        throttling that outlasts the retries is ServiceBusyError with nothing written."""
+        claim = _key(pool_pk(use), pool_template_sort_key(item.template_id)) | _serialize(
+            {"itemId": item.id}
+        )
+        items: list[TransactWriteItemTypeDef] = [
+            put,
+            {
+                "Put": {
+                    "TableName": self._table,
+                    "Item": claim,
+                    "ConditionExpression": "attribute_not_exists(pk)",
+                }
+            },
+            {
+                "Update": {
+                    "TableName": self._table,
+                    "Key": _key(pool_pk(use), POOL_PARKED_SK),
+                    "UpdateExpression": "ADD #items :item",
+                    "ExpressionAttributeNames": {"#items": "items"},
+                    "ExpressionAttributeValues": {":item": {"SS": [item.model_dump_json()]}},
+                }
+            },
+        ]
+        for attempt in range(POOL_WRITE_RETRIES):
+            if attempt:
+                self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
+            try:
+                self._client.transact_write_items(
+                    TransactItems=items,
+                    ClientRequestToken=str(uuid5(_PARK_TOKENS, f"{item.id}/{attempt}")),
+                )
+            except ClientError as error:
+                code = _error_code(error)
+                if code in _THROTTLED:
+                    raise ServiceBusyError from error
+                reasons = _cancellation_reasons(error)
+                if reasons is None or len(reasons) != len(items):
+                    raise
+                if reasons[1] == _CONDITION_FAILED:
+                    return self._already_published(use, item)
+                if _CONTENTION.intersection(reasons):
+                    continue
+                raise
+            return PoolAddOutcome.PARKED
+        raise ServiceBusyError
+
+    def adopt_parked(self, use: ItemUse) -> int:
+        adopted = 0
+        for item in self._parked(use):
+            entry = self.get_pool_entry(use, item.id)
+            outcome = PoolAddOutcome.DUPLICATE
+            if entry is not None:
+                # A Put of the same content that requires the item to exist: no new IAM
+                # action (ConditionCheck would need one) and nothing changes if it does.
+                stored = _key(pool_pk(use), pool_item_sort_key(item.id)) | _serialize(
+                    {"scenario": _json(entry.scenario), "item": entry.item.model_dump(mode="json")}
+                )
+                exists: TransactWriteItemTypeDef = {
+                    "Put": {
+                        "TableName": self._table,
+                        "Item": stored,
+                        "ConditionExpression": "attribute_exists(pk)",
+                    }
+                }
+                found = self._publish(use, entry.item, exists, None)
+                if found is None:
+                    break  # still busy: the next run adopts it
+                outcome = found
+            self._client.update_item(
+                TableName=self._table,
+                Key=_key(pool_pk(use), POOL_PARKED_SK),
+                UpdateExpression="DELETE #items :item",
+                ExpressionAttributeNames={"#items": "items"},
+                ExpressionAttributeValues={":item": {"SS": [item.model_dump_json()]}},
+            )
+            adopted += outcome is PoolAddOutcome.ADDED
+        return adopted

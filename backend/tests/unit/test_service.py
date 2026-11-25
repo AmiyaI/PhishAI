@@ -4,6 +4,7 @@ from random import Random
 
 import pytest
 
+from phishai.clips import AUDIO_CLAIM_SECONDS, AUDIO_RETRY_AFTER_SECONDS
 from phishai.domain.analysis import (
     CHECKS_FAILED_ACTIONS,
     CHECKS_FAILED_NOTE,
@@ -28,15 +29,23 @@ from phishai.domain.generation import SCENARIO_RETENTION, GenerationPlan
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario, ScenarioType, Verdict, VoiceContent
 from phishai.domain.profile import LearnerProfile
+from phishai.domain.progression.items import ItemUse
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy, QuotaScope
-from phishai.ports import AttemptAlreadyRecordedError, ProfileVersionConflictError, StoredScenario
+from phishai.ports import (
+    AttemptAlreadyRecordedError,
+    ProfileVersionConflictError,
+    QuotaCounts,
+    StoredScenario,
+    pool_audio_owner,
+)
+from phishai.progression_service import ProgressionService
+from phishai.quota_gate import QuotaGate
 from phishai.service import (
-    AUDIO_CLAIM_SECONDS,
-    AUDIO_RETRY_AFTER_SECONDS,
     MAX_SAVE_RETRIES,
     SAVE_CONFLICT_BACKOFF_SECONDS,
     TrainingService,
 )
+from tests.unit.progression_fakes import FakeAudio, FakeProgressionStore
 
 POOL = {s.id: s for s in load_demo_pool()}
 NOW = datetime(2026, 11, 23, 23, 0, tzinfo=UTC)
@@ -100,6 +109,16 @@ class FakeRepo:
         if held is not None and held[0] == token:
             self.claims[(user_id, scenario_id)] = (token, now)
 
+    def claim_pool_audio(
+        self, use: ItemUse, item_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        return self.claim_audio(pool_audio_owner(use), item_id, token, now, expires_at)
+
+    def release_pool_audio_claim(
+        self, use: ItemUse, item_id: str, token: str, now: datetime
+    ) -> None:
+        self.release_audio_claim(pool_audio_owner(use), item_id, token, now)
+
     def consume_quota(
         self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
     ) -> QuotaScope | None:
@@ -113,6 +132,12 @@ class FakeRepo:
         self.quota[user] = self.quota.get(user, 0) + 1
         self.quota[everyone] = self.quota.get(everyone, 0) + 1
         return None
+
+    def quota_counts(self, user_id: str, kind: QuotaKind, day: str) -> QuotaCounts:
+        return QuotaCounts(
+            user=self.quota.get((user_id, kind, day), 0),
+            global_=self.quota.get(("GLOBAL", kind, day), 0),
+        )
 
 
 class FakeGenerator:
@@ -150,22 +175,6 @@ class FakeAnalyzer:
         )
 
 
-class FakeAudio:
-    url_ttl_seconds = 300
-
-    def __init__(self) -> None:
-        self.objects: dict[str, str] = {}
-
-    def exists(self, user_id: str, scenario_id: str) -> bool:
-        return f"{user_id}/{scenario_id}" in self.objects
-
-    def synthesize(self, user_id: str, scenario_id: str, text: str) -> None:
-        self.objects[f"{user_id}/{scenario_id}"] = text
-
-    def presign(self, user_id: str, scenario_id: str) -> str:
-        return f"https://bucket.example/{user_id}/{scenario_id}?sig=1"
-
-
 class AlwaysPhishing(Random):
     def random(self) -> float:
         return 0.0  # below PHISHING_SHARE, so every plan asks for a phishing scenario
@@ -188,18 +197,33 @@ class Harness:
         self.ids = iter(f"1b0c6f0e-0000-4000-8000-{n:012d}" for n in range(1, 100))
         self.sleeps: list[float] = []
         self.on_sleep: list[Callable[[], None]] = []  # run, in order, on each wait
+        self.progression_store = FakeProgressionStore()
+        quotas = QuotaPolicy(
+            {
+                QuotaKind.MODEL: QuotaLimits(per_user=quota, global_=global_quota),
+                QuotaKind.AUDIO: QuotaLimits(per_user=audio_quota, global_=global_quota),
+                QuotaKind.POOL: QuotaLimits(per_user=quota, global_=global_quota),
+            }
+        )
+        self.progression = ProgressionService(
+            store=self.progression_store,
+            generator=self.generator,
+            quota=QuotaGate(self.repo, quotas, lambda: self.now),
+            clock=lambda: self.now,
+            rng=AlwaysPhishing(),
+            new_id=lambda: next(self.ids),
+            sleep=self._sleep,
+            audio=self.audio,
+            filler_daily_quota=6,
+        )
         self.service = TrainingService(
             demo=DemoPool(POOL.values()),
             repository=self.repo,
             generator=self.generator,
             analyzer=self.analyzer,
             audio=self.audio,
-            quotas=QuotaPolicy(
-                {
-                    QuotaKind.MODEL: QuotaLimits(per_user=quota, global_=global_quota),
-                    QuotaKind.AUDIO: QuotaLimits(per_user=audio_quota, global_=global_quota),
-                }
-            ),
+            quotas=quotas,
+            progression=self.progression,
             clock=lambda: self.now,
             rng=AlwaysPhishing(),
             new_id=lambda: next(self.ids),
@@ -432,12 +456,12 @@ def test_a_request_during_synthesis_does_not_synthesize_or_get_charged_twice() -
     inner: list[BaseException] = []
     synthesize = h.audio.synthesize
 
-    def synthesize_with_a_concurrent_request(user_id: str, scenario_id: str, text: str) -> None:
+    def synthesize_with_a_concurrent_request(owner: str, scenario_id: str, text: str) -> None:
         try:
             h.service.audio(USER, scenario.id)  # arrives while the winner is in Polly
         except ServiceBusyError as error:
             inner.append(error)
-        synthesize(user_id, scenario_id, text)
+        synthesize(owner, scenario_id, text)
 
     h.audio.synthesize = synthesize_with_a_concurrent_request  # type: ignore[method-assign]
     h.service.audio(USER, scenario.id)
@@ -453,11 +477,11 @@ def test_audio_loser_returns_the_url_if_the_clip_landed_after_it_lost_the_claim(
     exists = h.audio.exists
     checks = []
 
-    def landed_meanwhile(user_id: str, scenario_id: str) -> bool:
+    def landed_meanwhile(owner: str, scenario_id: str) -> bool:
         checks.append(1)
         if len(checks) == 2:  # the recheck after losing the claim
-            h.audio.objects[f"{user_id}/{scenario_id}"] = "x"
-        return exists(user_id, scenario_id)
+            h.audio.objects[f"{owner}/{scenario_id}"] = "x"
+        return exists(owner, scenario_id)
 
     h.audio.exists = landed_meanwhile  # type: ignore[method-assign]
     link = h.service.audio(USER, scenario.id)
@@ -487,6 +511,37 @@ def test_an_expired_claim_is_taken_over() -> None:
     assert h.repo.claims[(USER, scenario.id)][0] != "crashed"
     assert len(h.audio.objects) == 1
     assert _audio_quota(h) == 1
+
+
+def test_taking_over_an_expired_claim_after_the_clip_landed_pays_nothing() -> None:
+    """A first request claims at second 0; a second finds no clip at second 28; the first
+    saves the clip and finishes; at second 30 the second takes over the expired claim. It
+    must find the clip, synthesize nothing, count nothing and free the claim."""
+    h = Harness()
+    scenario = _with_generated(h)
+    h.repo.claims[(USER, scenario.id)] = ("first", NOW + timedelta(seconds=AUDIO_CLAIM_SECONDS))
+    h.now = NOW + timedelta(seconds=28)
+    claim, synthesize = h.repo.claim_audio, h.audio.synthesize
+    syntheses: list[str] = []
+
+    def first_finishes_then_claim(
+        user_id: str, scenario_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        synthesize(user_id, scenario_id, "the first request's clip")
+        h.now = NOW + timedelta(seconds=AUDIO_CLAIM_SECONDS)
+        return claim(user_id, scenario_id, token, h.now, h.now + (expires_at - now))
+
+    def counted(owner: str, scenario_id: str, text: str) -> None:
+        syntheses.append(scenario_id)
+        synthesize(owner, scenario_id, text)
+
+    h.repo.claim_audio = first_finishes_then_claim  # type: ignore[method-assign]
+    h.audio.synthesize = counted  # type: ignore[method-assign]
+    link = h.service.audio(USER, scenario.id)
+    assert link.url == f"https://bucket.example/{USER}/{scenario.id}?sig=1"
+    assert syntheses == []
+    assert _audio_quota(h) == 0
+    assert h.repo.claims[(USER, scenario.id)][1] <= h.now  # freed, not held for 30 s
 
 
 def test_quota_refusal_releases_the_claim() -> None:

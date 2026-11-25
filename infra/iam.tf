@@ -46,12 +46,20 @@ resource "aws_iam_role_policy" "lambda" {
         Action   = ["s3:GetObject", "s3:PutObject"]
         Resource = "${aws_s3_bucket.audio.arn}/audio/*"
       },
+      # Pooled clips: one per shared practice item, kept as long as the item.
+      {
+        Sid      = "PoolAudio"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject"]
+        Resource = "${aws_s3_bucket.audio.arn}/pool-audio/*"
+      },
       # The backend checks the cache with HeadObject and treats only 404 as
       # "not cached". S3 answers 404 for a missing key only when the caller
       # may list the bucket (403 otherwise). That check is evaluated with the
       # HeadObject request's context, which has no s3:prefix key, so an
       # s3:prefix condition here would never match and every miss would read
-      # as 403. The grant is on this one bucket, which holds only audio/.
+      # as 403. The grant is on this one bucket, which holds only audio/ and
+      # pool-audio/.
       # https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html
       {
         Sid      = "AudioCacheLookup"

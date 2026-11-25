@@ -1,7 +1,8 @@
 """Interfaces the service depends on. Adapters implement them; tests can substitute them."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
+from enum import StrEnum
 from typing import Protocol
 
 from phishai.domain.analysis import Analysis, MessageKind
@@ -10,6 +11,9 @@ from phishai.domain.generation import GenerationPlan
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario
 from phishai.domain.profile import LearnerProfile
+from phishai.domain.progression.items import ItemUse, PoolItem
+from phishai.domain.progression.learner import ClosedRecord, LearnerState
+from phishai.domain.progression.pool import Reservation
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
 
 
@@ -27,6 +31,14 @@ class StoredScenario:
 
     scenario: Scenario
     expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class QuotaCounts:
+    """How many calls a day's counters have counted: the learner's and everyone's."""
+
+    user: int
+    global_: int
 
 
 class Repository(Protocol):
@@ -59,6 +71,24 @@ class Repository(Protocol):
         """Free the claim at once if token still owns it; otherwise do nothing."""
         ...
 
+    def claim_pool_audio(
+        self, use: ItemUse, item_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        """claim_audio for a pool item: one claim per item, whoever asks, so one synthesis
+        serves every learner."""
+        ...
+
+    def release_pool_audio_claim(
+        self, use: ItemUse, item_id: str, token: str, now: datetime
+    ) -> None:
+        """release_audio_claim for a pool item."""
+        ...
+
+    def quota_counts(self, user_id: str, kind: QuotaKind, day: str) -> QuotaCounts:
+        """The learner's and the global counter for the day, read strongly consistently
+        (0 for a counter not written yet)."""
+        ...
+
     def consume_quota(
         self, user_id: str, kind: QuotaKind, day: str, limits: QuotaLimits, expires_at: int
     ) -> QuotaScope | None:
@@ -69,6 +99,124 @@ class Repository(Protocol):
         ServiceBusyError and other storage errors raise too, so callers fail closed.
         """
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class ServedSets:
+    """Every scenario and template a learner has been served, in practice, ever."""
+
+    ids: frozenset[str]
+    templates: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class PoolEntry:
+    """A pool scenario, with its answer, and the descriptor rounds choose it by."""
+
+    scenario: Scenario
+    item: PoolItem
+
+
+@dataclass(frozen=True, slots=True)
+class PoolSnapshot:
+    """The pool as one read saw it: its descriptors, the fills in progress (lapsed ones
+    included; phishai.domain.progression.pool.live_reservations filters them) and the
+    revision every pool write advances, so a reservation is made against what was read."""
+
+    items: tuple[PoolItem, ...] = ()
+    reserved: tuple[Reservation, ...] = ()
+    revision: int = 0
+    count: int = 0  # descriptors in the index; equals len(items) when they were read
+
+
+class PoolAddOutcome(StrEnum):
+    ADDED = "added"  # indexed: rounds can serve it now
+    PARKED = "parked"  # stored but not indexed, because the index stayed busy; the
+    # scheduled filler indexes it (adopt_parked), so the paid item is not lost
+    DUPLICATE = "duplicate"  # its template was already published: discarded, never served
+
+
+@dataclass(frozen=True, slots=True)
+class LearnerWrite:
+    """What one progression event writes, all in one transaction with the learner state.
+
+    `served` are the items a new round serves, numbered from `served_from` (the state's
+    served count before the round), so each lands in its page of the served sets. `closed`
+    is the round the event closed, kept until `closed_expires_at` so a retried completion
+    returns what it earned.
+    """
+
+    state: LearnerState
+    expected_version: int
+    served: tuple[PoolItem, ...] = ()
+    served_from: int = 0
+    # The UTC date the round served them, recorded per template (templateDays) for spaced
+    # revisits, which are not built yet: nothing reads it today.
+    served_on: date | None = None
+    closed: ClosedRecord | None = None
+    closed_expires_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if self.served and self.served_on is None:
+            raise ValueError("served items are recorded with the day they were served")
+
+
+class ProgressionStore(Protocol):
+    """Per learner progression and the shared scenario pool. Every read is strongly
+    consistent: exactly-once payment and fresh serving depend on reading what the
+    previous event wrote."""
+
+    def get_learner(self, user_id: str) -> LearnerState: ...
+
+    def get_served(self, user_id: str, served_count: int) -> ServedSets: ...
+
+    def save_learner(self, user_id: str, write: LearnerWrite) -> None:
+        """Write the state if its stored version is still `expected_version`, with the
+        served sets and the closed round, all or nothing. Raises
+        ProfileVersionConflictError when the state changed or the write met contention
+        (re-read and retry); ServiceBusyError when throttled past the SDK's retries."""
+        ...
+
+    def get_closed_round(self, user_id: str, round_id: str) -> ClosedRecord | None: ...
+
+    def get_pool(self, use: ItemUse) -> PoolSnapshot: ...
+
+    def get_pool_entry(self, use: ItemUse, item_id: str) -> PoolEntry | None: ...
+
+    def reserve_fill(
+        self, use: ItemUse, reservation: Reservation, expected_revision: int, now: datetime
+    ) -> bool:
+        """Record a fill in progress if the pool is still at `expected_revision`, dropping
+        lapsed reservations in the same write. False when the pool changed or the write met
+        contention: re-read and plan again."""
+        ...
+
+    def release_fill(self, use: ItemUse, token: str, now: datetime) -> None:
+        """Drop the reservation this token holds, best effort (it lapses anyway)."""
+        ...
+
+    def add_pool_item(
+        self, use: ItemUse, scenario: Scenario, item: PoolItem, token: str | None = None
+    ) -> PoolAddOutcome:
+        """Publish a scenario and its descriptor, claim its template for good and drop the
+        reservation `token` holds, all or nothing; retried on contention. A template that
+        is already published is DUPLICATE (nothing added). When contention outlasts the
+        retries the item is PARKED, never lost."""
+        ...
+
+    def adopt_parked(self, use: ItemUse) -> int:
+        """Publish the parked items (no model call); returns how many were indexed."""
+        ...
+
+    def claim_pool_audio(
+        self, use: ItemUse, item_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        """Repository.claim_pool_audio: one claim per pool item, whoever renders it."""
+        ...
+
+    def release_pool_audio_claim(
+        self, use: ItemUse, item_id: str, token: str, now: datetime
+    ) -> None: ...
 
 
 class ScenarioGenerator(Protocol):
@@ -85,14 +233,22 @@ class MessageAnalyzer(Protocol):
     def analyze(self, kind: MessageKind, content: str, checks: CheckReport) -> Analysis: ...
 
 
+def pool_audio_owner(use: ItemUse) -> str:
+    """The AudioStore owner of a pool's audio: shared by every learner, and never a learner
+    id (those never contain a slash)."""
+    return f"pool/{use.value}"
+
+
 class AudioStore(Protocol):
-    """Audio per learner and scenario. The storage layout is the adapter's concern."""
+    """Audio per owner and scenario. The owner is a learner id for their own generated
+    scenarios, or pool_audio_owner for the shared pool. The storage layout is the
+    adapter's concern."""
 
     @property
     def url_ttl_seconds(self) -> int: ...
 
-    def exists(self, user_id: str, scenario_id: str) -> bool: ...
+    def exists(self, owner: str, scenario_id: str) -> bool: ...
 
-    def synthesize(self, user_id: str, scenario_id: str, text: str) -> None: ...
+    def synthesize(self, owner: str, scenario_id: str, text: str) -> None: ...
 
-    def presign(self, user_id: str, scenario_id: str) -> str: ...
+    def presign(self, owner: str, scenario_id: str) -> str: ...

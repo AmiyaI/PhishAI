@@ -7,7 +7,7 @@ resource "aws_cloudwatch_log_group" "lambda" {
 
 resource "aws_lambda_function" "api" {
   #checkov:skip=CKV_AWS_50:X-Ray tracing is not used; structured JSON logs with request ids are the chosen observability for one function.
-  #checkov:skip=CKV_AWS_116:Invoked synchronously by API Gateway only, where a dead letter queue never receives events.
+  #checkov:skip=CKV_AWS_116:Invoked synchronously by API Gateway, and by the pool filler rule with no retries (a paid call is never retried); a dead letter queue would never receive synchronous events and failures are alarmed instead.
   #checkov:skip=CKV_AWS_117:The function reaches only AWS public endpoints over TLS with IAM auth and has no private resources to reach; a VPC would add NAT cost.
   #checkov:skip=CKV_AWS_173:Environment variables hold resource names and settings only, never secrets, so the default service key is sufficient.
   #checkov:skip=CKV_AWS_272:Code signing needs a signing profile and a separate build trust chain; the package is built and deployed only by the OIDC-restricted deploy workflow.
@@ -48,7 +48,11 @@ resource "aws_lambda_function" "api" {
       GLOBAL_DAILY_QUOTA       = tostring(var.global_daily_quota)
       USER_DAILY_AUDIO_QUOTA   = tostring(var.user_daily_audio_quota)
       GLOBAL_DAILY_AUDIO_QUOTA = tostring(var.global_daily_audio_quota)
-      LOG_LEVEL                = var.log_level
+      USER_DAILY_POOL_QUOTA    = tostring(var.user_daily_pool_quota)
+      GLOBAL_DAILY_POOL_QUOTA  = tostring(var.global_daily_pool_quota)
+      # 0 while the filler is disabled, so even a direct invocation pays nothing.
+      POOL_FILLER_DAILY_QUOTA = tostring(var.pool_filler_enabled ? var.pool_filler_daily_quota : 0)
+      LOG_LEVEL               = var.log_level
     }
   }
 
@@ -62,4 +66,14 @@ resource "aws_lambda_permission" "api_gateway" {
   function_name = aws_lambda_function.api.function_name
   principal     = "apigateway.amazonaws.com"
   source_arn    = "${aws_apigatewayv2_api.main.execution_arn}/*/*"
+}
+
+# The only asynchronous invoker of the function is the pool filler schedule
+# (scheduler.tf); API Gateway invokes it synchronously. Lambda would retry a
+# failed asynchronous invocation twice by default, which would repeat a paid
+# model call, so there are no retries: the next scheduled run retries.
+resource "aws_lambda_function_event_invoke_config" "api" {
+  function_name                = aws_lambda_function.api.function_name
+  maximum_retry_attempts       = 0
+  maximum_event_age_in_seconds = 60
 }

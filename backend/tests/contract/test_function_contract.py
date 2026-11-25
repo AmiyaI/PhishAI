@@ -28,7 +28,9 @@ from phishai.adapters.dynamodb import (
     audio_claim_sort_key,
     quota_sort_key,
 )
+from phishai.domain.progression.items import ItemUse
 from phishai.domain.quota import QuotaKind
+from phishai.ports import pool_audio_owner
 from phishai.settings import Settings
 from phishai.wiring import S3_CONFIG
 from tests.conftest import REGION
@@ -191,15 +193,17 @@ def test_the_aws_calls_need_exactly_the_granted_actions() -> None:
     granted = {
         action
         for name, actions in permissions.items()
-        if name != "audioObjectPrefix"
+        if not name.endswith("ObjectPrefix")
         for action in actions
     }
     assert _required_actions() == granted
 
 
-def test_audio_objects_live_under_the_granted_prefix() -> None:
-    prefix = contract()["permissions"]["audioObjectPrefix"]
-    assert audio_key("user-1", "scenario-1").startswith(prefix)
+def test_audio_objects_live_under_the_granted_prefixes() -> None:
+    permissions = contract()["permissions"]
+    assert audio_key("user-1", "scenario-1").startswith(permissions["audioObjectPrefix"])
+    pool = audio_key(pool_audio_owner(ItemUse.PRACTICE), "item-1")
+    assert pool.startswith(permissions["poolAudioObjectPrefix"])
 
 
 @pytest.mark.parametrize("region", [REGION, "eu-west-1"])

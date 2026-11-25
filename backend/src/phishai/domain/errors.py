@@ -42,6 +42,11 @@ class ServiceBusyError(PhishAIError):
         self.retry_after_seconds = retry_after_seconds
 
 
+class CountedNotSavedError(ServiceBusyError):
+    """A paid call ran and was counted, but storage stayed busy so its result was not
+    saved (nothing else was written). The count is not refunded; retry later."""
+
+
 class ContentBlockedError(PhishAIError):
     """A guardrail or content filter stopped the request or the answer."""
 

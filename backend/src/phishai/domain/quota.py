@@ -19,8 +19,9 @@ _RETENTION = timedelta(days=1)
 class QuotaKind(StrEnum):
     """What a counter counts. Each kind has its own per learner and global limits."""
 
-    MODEL = "model"  # Bedrock calls: generateScenario and analyzeMessage
+    MODEL = "model"  # Bedrock calls for one learner: generateScenario and analyzeMessage
     AUDIO = "audio"  # Polly synthesis that actually runs (cached audio is free)
+    POOL = "pool"  # Bedrock calls that generate shared practice pool items
 
 
 class QuotaScope(StrEnum):

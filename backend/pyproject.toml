@@ -10,6 +10,8 @@ dependencies = [
     "boto3==1.44.9",
     "publicsuffixlist==1.1.2.20261122",
     "pydantic==2.14.4",
+    # The IANA zone database for zoneinfo: Lambda runtime images do not ship one.
+    "tzdata==2026.6",
 ]
 
 [dependency-groups]

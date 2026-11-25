@@ -790,6 +790,7 @@ dependencies = [
     { name = "boto3" },
     { name = "publicsuffixlist" },
     { name = "pydantic" },
+    { name = "tzdata" },
 ]
 
 [package.dev-dependencies]
@@ -814,6 +815,7 @@ requires-dist = [
     { name = "boto3", specifier = "==1.44.9" },
     { name = "publicsuffixlist", specifier = "==1.1.2.20261122" },
     { name = "pydantic", specifier = "==2.14.4" },
+    { name = "tzdata", specifier = "==2026.6" },
 ]
 
 [package.metadata.requires-dev]

@@ -7,3 +7,10 @@ environment = "prod"
 
 # The public site has no password.
 site_basic_auth_enabled = false
+
+# The practice pool: set practice_pool_seeded = true once the full seed has
+# run here (backend/scripts/seed_practice_pool.py), then the owner may enable
+# the scheduled filler, which publishes templates added to the library later
+# (infra/README.md, Practice pool).
+practice_pool_seeded = false
+pool_filler_enabled  = false

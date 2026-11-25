@@ -10,8 +10,9 @@ The rules are pure functions in `backend/src/phishai/domain/progression/`
 (one module per section below), with every number in a frozen rules object
 next to the reason for it. They do no I/O and take the clock, the time zone
 and the random number generator as arguments, so the same inputs always give
-the same answer. Nothing here is wired into storage, the API or the site yet;
-the last section lists what that needs.
+the same answer. The API serves rounds, the shared pool, progression and
+reviews (the last sections); the site does not use them yet, and certificate
+assessments have no API yet.
 
 ## Principles
 
@@ -231,6 +232,11 @@ up a tier):
 |---|---|---|---|---|---|
 | Right 85 percent of the time | 88 | day 1 | day 5 | day 17 | day 57 |
 | Right 60 percent | 68 | day 2 | day 7 | day 22 | day 73 |
+
+These paces assume a fresh round every day. With today's library a learner
+has at most 19 fresh rounds (Known limits, below), so the level 20 column is
+not reachable from fresh rounds alone until spaced revisits or more library
+entries land.
 
 ## Daily streak (`streak.py`)
 
@@ -524,87 +530,237 @@ We may not say:
   that skill lasts.
 - Anything about other learners' results (there are no leaderboards).
 
-## What the wiring needs
+## The shared pool (`pool.py`)
 
-The follow-up pull request connects these functions to storage, the API and
-the site. Contract first (`api/openapi.yaml`).
+Rounds draw from one pool of generated scenarios served to every learner
+(approved: generated once, served to many). Each pool item is stored with its
+descriptor: id, template, channel, answer, tier (from the scenario's
+difficulty) and categories (a phishing item's red flag categories), and its
+use. Practice and assessment items live under separate keys from the start
+(`POOL#practice`, `POOL#assessment`), so a form can never draw a practice
+item.
 
-**The time zone.** The site sends the learner's IANA zone; validate it with
-`zoneinfo` (unknown zone: 400) and store it on the profile. Rate limit
-changes: accept a different zone at most once in any 24 elapsed hours and
-otherwise keep using the stored one (a traveler changes zone a few times a
-trip; anything more often is a client trying zones). The pure rules already
-bound what a changing zone can gain (above); the rate limit keeps that from
-being probed at all. Pass the stored zone, as a `ZoneInfo`, to every function
-that takes one.
+- **Templates.** A template is one entry of the pretext library
+  (`pretext_library.py`): its premise, sender and ask, in its channel. Two
+  items are "the same story" when they share an entry, whatever the company:
+  the entry fixes the answer, so having seen one gives the other away. The
+  company does not (it is drawn alike for both answers), and neither does the
+  family (the library shares families between the answers so the kind of
+  story does not tell the answer). Two entries of one family with the same
+  ask stay different templates: reading the ask out of a new premise is the
+  skill being trained. Entries belong to one answer, so a template never spans
+  both classes. `pool.template_id` and `pool.template_catalog` are the only
+  places that say what a template is and which exist, so new entries extend
+  practice with no count to update. An entry's id is therefore permanent:
+  served sets keep template ids forever, and a renamed entry would be a new
+  template that learners who met it could be served again. With the library today that is 158
+  templates: 92 phishing (37 email, 28 voice, 27 web) and 66 legitimate (27,
+  21, 18); text message entries are data only.
+- **What that means for one learner.** A learner meets each template at most
+  once in rounds that count, so the legitimate class (66) is the limit: at
+  most 19 full rounds of 8 (152 items), about 15 to 18 with the drawn 3 to 5
+  splits (simulated), after which starting answers `out_of_practice` until
+  entries are added. This is the price of never serving a story whose answer
+  the learner already knows; a wider identity (entry and company) would allow
+  hundreds of rounds by repeating stories.
+- **Legitimate items carry no categories.** The library says what makes a
+  genuine message genuine, not which warning signs it resembles; inventing
+  categories would make the weak category focus and per category accuracy
+  claim more than they do. The focus applies to phishing items. A genuine
+  entry of a family the learner's weak categories show still weighs more when
+  the plan targets them (the library's own weighting, below).
+- **Categories.** A phishing item carries the categories its red flags name,
+  any of the 15 the generator emits (`EMITTED_CATEGORIES`, the six request
+  categories of contract 1.5.0 included). Weak categories, which aim rounds
+  and fills, rank only those; a stored category that is no longer emitted
+  still counts in per category accuracy. The mastery achievements (Domain eye,
+  Cool under pressure, Credential guard, Sender check) name emitted
+  categories that at least 20 phishing templates can show
+  (`test_pool.py` holds both). Credential guard counts `credential_request`
+  (a password or sign-in), not `code_request`, which is its own category.
+  Clients show a category they do not know as "Other warning sign" (the
+  contract's open enum).
+- **Cells.** A cell is a class, a channel and a tier. A template belongs to a
+  cell when some company's window (`pretexts.pretexts_for`, which widens
+  until it holds four families and shares two with the other answer) holds
+  its entry at a difficulty of that tier (`pool.cell_templates`). Windows
+  overlap, so most templates belong to two or three cells: phishing email 33,
+  33 and 34 templates for tiers 1 to 3, voice 21, 20 and 24, web 22, 27 and
+  27; legitimate email 25, 23 and 23, voice 17, 21 and 21, web 17, 18 and 18.
+  An item is published once, in one cell. The pool is stocked, read and
+  filled by cell.
+- **Can start.** A start whose plan has at least 3 items of each class is
+  served (fewer than 8 counts too). `pool.items_needed` counts the new items
+  missing before that is true, and is what `pool_exhausted` and a fill's
+  response report (`itemsNeeded`, 0 means start now), never per class.
+- **Ready at the learner's level.** The pool holds a full round for a learner
+  when each class has at least 5 fresh templates (the largest share of a class
+  a round can draw) at the tier the skill estimate prefers in each item's
+  channel, so every 3 to 5 split is served in full and difficulty keeps
+  adapting as the learner improves: a learner the estimate puts at tier 3 is
+  not "ready" on a pool of tier 1 items.
+- **Out of new practice.** When, for a class, the learner's fresh templates
+  plus every template that could still be generated (catalog minus pool minus
+  what the learner has met) are fewer than 3, no round that counts can be
+  made for them until entries are added to the library. Starting a round then
+  answers `out_of_practice`, its own 409 code, which the screens show as a
+  state of its own, not an error.
+- **What the screens read** (`getProgression`'s `practice`, also the
+  `practice` member of the `pool_exhausted` and `out_of_practice` problems).
+  `status` is `ready` (a start serves a round now), `preparing`
+  (`itemsNeeded` more items first; `fillsAvailable` is what the learner's and
+  the global `pool` counters still allow today, read now) or
+  `out_of_practice`. `freshRoundsLeft` is an upper bound on the rounds of new
+  templates left for the learner: per class the templates they have not met
+  (in the pool or still to generate), each round needing 8 with at least 3 of
+  each class. Counts only, never per class. `openRound` (id, open or expired,
+  items and answers so far) saves the dashboard a request.
+- **Target and seed.** The pool's target is the catalog: every template
+  published once (items are never used up, since each learner meets a
+  template once). The seed (`backend/scripts/seed_practice_pool.py`, the
+  owner's paid run, checked against the environment before any write or
+  paid call) publishes all of it and renders every voice item's clip.
+- **Scheduled filler** (`pool.stock_target`, `ProgressionService.stock_pool`).
+  An EventBridge schedule invokes the function with a fixed internal event
+  (not an HTTP route; `infra/scheduler.tf`, every 4 hours, off until the
+  owner enables it per environment after the seed). Each run first indexes
+  any parked item (below), then makes at most one paid call: the clip of a
+  pooled voice item that has none, else one item for a template the pool does
+  not hold yet, in a cell holding fewest items, so entries added to the
+  library are picked up; with neither it pays nothing. It counts against the
+  `pool` quota under its own principal and daily cap (`POOL_FILLER_DAILY_QUOTA`,
+  6 in prod, 0 while the filler is off), within the global `pool` limit (12),
+  never the analyzer's `model` quota. The cap plus one learner's limit fits
+  the global limit, so the filler never starves a learner's fill.
+- **Fill on demand** (`addPracticePoolItem`, `pool.fill_target`). A fallback
+  for a learner who is ahead of the pool: one item per request, counted
+  against the `pool` quota (per learner and global), refused before counting
+  when the pool is ready for the learner (`conflict`), when they are out of
+  new practice (`out_of_practice`), or while another request is generating
+  what they need (503 with Retry-After). What to generate is decided in code:
+  a class short of starting first, then a class short of ready; of its
+  channels, one whose cell at the learner's tier still has a template nobody
+  generated and the learner has not met (falling back across channels before
+  refusing, and, for a class short of starting, which any tier helps, to the
+  nearest tier with one left), the one with the fewest fresh templates at the
+  learner's tier; for phishing, the learner's weakest categories the channel
+  can teach as the plan's targets. The plan is made by the generator's own
+  `make_plan`, restricted to the cell's templates still available: the
+  company, the family and the entry are drawn with the library's weights
+  (shared families, targets, sectors), and the reply passes the same
+  validation as any generated scenario (the planned ask flagged with its
+  category, one corrective regeneration, also for a reply that breaks the
+  schema). A refusal always means none is left.
+- **Reservations.** Every fill, scheduled or on demand, first reserves its
+  template and cell on the pool index, conditioned on the index revision it
+  planned from, before the quota counts and the model is paid. A concurrent
+  fill's reservation then fails, and it plans again from the newer pool,
+  where the first fill counts toward readiness and stock and its template is
+  taken: two fills never generate the same template and a stampede never
+  overfills. A reservation lapses after 2 minutes if its fill dies, and is
+  released at once when the quota refuses or the model call fails.
+- **Publishing.** The item, a permanent claim on its template
+  (`TEMPLATE#<id>`, naming the one item that may have it), the index count
+  and revision and the index page are written in one transaction, so a
+  template is published at most once whatever any planner saw. A duplicate is
+  discarded and logged. When the index stays contended through the retries,
+  the paid item is parked: the scenario, its template claim and its
+  descriptor under `PARKED` in one transaction (all or nothing, idempotent),
+  so it is part of the pool as read, its template stays claimed and no fill
+  pays for it again; the next fill, scheduled or on demand, indexes it. If
+  even that cannot be written the request is a 503 that says the call was
+  counted. A scheduled run whose paid call fails ends normally (counted,
+  logged), so the asynchronous invocation is never retried into another paid
+  call.
+- **Dates.** A pool item is served for months, so it is generated without a
+  calendar date: the prompt asks for relative dates (today, within 24 hours,
+  this month), also where the premise mentions dates, a deadline or an
+  appointment (a booking confirmation, a price change), and validation
+  rejects a month or weekday name, a year or a numeric date, which sends the
+  scenario back to the model once like any rejected output. The rule is a
+  content rule, not a schema one, so the field descriptions and their parity
+  test are unchanged. A learner's own generated scenario still uses their
+  today.
+- **Audio.** A voice item's clip is rendered once per item, not per learner,
+  and kept as long as the item (`pool-audio/`, which no lifecycle rule
+  expires). The seed and the filler render it under the pool's budget; a
+  learner served the item before that renders it once, for everyone, through
+  `createPoolItemAudio`, counting one `audio` unit; later requests by anyone
+  are free.
+- **Served days.** Each served page also records `<template>@<UTC date>` for
+  every template a round served (`templateDays`), so spaced revisits can be
+  built without a migration. Nothing reads it yet.
 
-**Stored per learner** (in the versioned profile item or beside it, written
-in the same transaction as the event so retries pay nothing twice):
-- `totalXp`; level and title are derived from it, never stored.
-- `DayLedger` (`day`, `firstRoundPaid`, `reviews`, `analyses`): pass it to
-  `round_bonus`, `review_xp` and `analysis_xp` and store what they return.
-  Never key the day on the UTC quota day or on a local date computed
-  elsewhere.
-- `StreakState` (`current`, `longest`, `day`, `lastFreezeDay`). The existing
-  `currentStreak` in the profile is a run of correct answers, not this
-  streak; show it as a run or retire it.
-- `SkillEstimate`: ratings are floats, which the DynamoDB serializer rejects;
-  store them as `Decimal` (or rounded to two places).
-- `AchievementStats`, including `earned`.
-- Every scenario id and template id the learner has been served, in practice
-  and in assessments, forever: an item is fresh exactly when neither is in
-  them. Mark items as served when they are served, not when answered. This
-  grows by about 8 ids a round, so keep it in its own item or table per
-  learner, not in the profile item.
-- The open round: id, served items with `fresh`, opened and expiry times,
-  when each item was served (the server measures the answer time), answers
-  so far. At most one per learner.
-- Per assessment attempt: form id, tier, items, issued and expiry times,
-  responses, submitted time, score. Per certificate: the `Certificate` as
-  issued (`issuedAt`, `issuedOn`, `refreshAt`, `expiresAt`; never recompute
-  them), a random credential id, status (active or revoked), opt-in display
-  name, scores, form id, version. Pass it to `attempt_eligibility` inside the
-  latest `AttemptSummary`.
+### Known limits today
 
-**Pool.** Rounds and forms draw from a shared pre-generated pool (approved:
-generated once, served to many), since eight model calls a round would
-exceed the per learner quota. Each pool item needs its id, template id,
-tier, channel, answer, categories and use (practice or assessment);
-legitimate items need the categories of the warning signs they resemble,
-which the generation plan does not produce yet. Keep the assessment pool
-separate from the start. When `compose_round` reports a shortfall that
-leaves fewer than 3 of a class, or `build_form` raises
-`FormUnavailableError`, generate the items it names (`missing`) instead of
-serving a round that does not count or failing the learner.
+- **Fresh rounds per learner.** A template is served to a learner once, ever.
+  With the current library (158 templates: 92 phishing, 66 genuine) that is
+  at most 19 full rounds, and about 15 to 19 with the drawn 3 to 5 splits,
+  after which the learner is `out_of_practice` until entries are added.
+  `freshRoundsLeft` shows the bound as it shrinks.
+- **The level ladder.** Fresh rounds alone do not reach the later levels:
+  152 items at about 85 percent, mostly tiers 1 and 2, earn roughly 1,400 to
+  1,900 XP (levels 10 to 12 of 20), and even every item right at tier 3 with
+  every round bonus stops short of level 20. Reviews and analyses add a
+  little. The ladder becomes reachable as spaced revisits or more library
+  entries land; neither is in this release.
+- **The streak** extends only on a round that counts, so it stops at
+  `out_of_practice` too.
 
-**API shapes** (to be designed in the contract):
-- Start a round: `start_round` with the open round, if any; record the round
-  it closed (below) first, then return the new round's id and item views.
-- Answer a round item (refused once the round has expired): store the
-  `Answer` (verdict and server measured time), add `answer_xp` to `totalXp`
-  in the same write, and return the grade result with that XP.
-- Finish a round (all items answered), or find it expired on the next
-  request: `close_round`, then record it (below) and return the
-  `RoundBonus`, the `calibration` summary, the `StreakUpdate`, new
-  achievements and levels.
-- Progress: `LevelProgress`, `StreakView` (`streak_status`), the achievement
-  catalog with earned ones marked and hidden unearned ones left out.
-- Review a past miss, and the analyzer response: their XP.
-- Assessments: start (refused with the `Eligibility` reason and
-  `availableAt` when not allowed), submit (returns `AssessmentScore`), and a
-  public verification page per credential id.
+## How it is wired (`learner.py`)
 
-**Events, in this order, each in one transaction:**
-1. A closed round (finished, abandoned or superseded): `round_bonus` (stores
-   the new `DayLedger`), `skill.record_round`,
-   `achievements.record_round`, `streak.record_completion`,
-   `achievements.record_streak` with the new current streak, `award`,
-   `levels_gained`.
-2. Review: `review_xp`. Analysis: `analysis_xp`, `record_analysis`, `award`.
-3. Assessment passed: `issue_certificate(tier, submitted_at, zone)` with the
-   stored zone, store it as issued, `record_certificate`, `award`.
+**One item per learner** (`USER#<sub>` / `PROGRESSION`, versioned), written
+in one transaction per event, so retries and second devices pay nothing
+twice (`docs/architecture.md`, Data model): total XP (level and title
+derived), the `DayLedger`, the `StreakState`, the `SkillEstimate` (stored as
+JSON text, so float ratings survive), the `AchievementStats`, per channel and
+per category tallies of fresh round answers, the last 40 (answer, verdict)
+pairs for the lean shown on the progress page, the time zone and when it last
+changed, the served count, the open round and up to 30 misses to review. The
+served scenario and template ids are kept forever beside it, in pages
+(`SERVED#<n>`), marked when served, not when answered.
 
-**Check before relying on it:** that the Lambda Python 3.14 runtime ships the
-IANA time zone database that `zoneinfo` reads; if not, add the `tzdata`
-package. The tests fail, rather than pass on nothing, when the database is
-missing.
+**The time zone.** Starting a round sends the learner's IANA zone. A malformed
+name is a 400; a well formed one the zone database does not know (Chromium
+sends `Etc/Unknown` when it cannot tell) never blocks practice: the round
+starts and the stored zone is kept, which is UTC until a known zone arrives.
+The first zone is taken; after that a different one at most
+once in 24 elapsed hours, and otherwise the stored one stays in effect (the
+round says which). Until a first round, analyses and reviews use UTC. The
+Lambda package ships `tzdata`, since Lambda runtime images carry no zone
+database (`test_architecture.py` pins it as a runtime dependency).
+
+**Events.**
+- **Start** (`startRound`): retry safe by a client chosen round id. Closes
+  the open round first, under the zone and state it was played in (recorded
+  as below and returned as `closedRound`), then takes the new zone, then
+  composes from the pool with the weakest categories and preferred tiers of
+  the resulting state, marks the items served and opens the round, all in the
+  event's one write (`learner.prepare_start`, `learner.start`). So a
+  replacing start and a completion followed by a start credit the same
+  streak day and choose the same difficulty.
+- **Answer** (`answerRoundItem`): the first verdict per item is recorded with
+  its server measured time (from the later of the opening and the previous
+  answer) and `answer_xp` is added to total XP in the same write. Repeats,
+  also after the round closed, return the recorded result; answers after
+  expiry or after the round closed are refused with nothing recorded. Fresh
+  answers update the tallies, and a wrong one is queued for review.
+- **Close** (`completeRound`, or a start that supersedes the round):
+  `round_bonus`, `skill.record_round`, `achievements.record_round`,
+  `streak.record_completion`, `achievements.record_streak`, `award`,
+  `levels_gained` (since the round opened), in that order. A round whose
+  items were all answered before it expired closes at the instant of its last
+  answer, however late the completion arrives, so a slow network never turns
+  a finished round into an abandoned one and its streak day is the day it was
+  played. The record is kept 30 days for retries.
+- **Review** (`answerReviewItem`): `review_xp`; a correct review is recorded
+  once and leaves the list, a wrong one stays to review again.
+- **Analysis**: `analysis_xp`, `record_analysis`, `award`, returned as the
+  analysis response's `progression`. When storage stays busy the paid
+  analysis is still returned, without `progression`, and the award is not
+  recorded.
+
+**Not yet built.** Certificate assessments (start, submit, issue, the public
+verification page) are rules in `certificates.py` with no API; they need the
+assessment pool filled, a public route outside `/v1/demo/` (an
+infrastructure rule the owner must approve) and the holder's opt-in name.

@@ -115,3 +115,22 @@ resource "aws_cloudwatch_metric_alarm" "upstream_model_failures" {
 
   depends_on = [aws_cloudwatch_log_metric_filter.upstream_model_failures]
 }
+
+# A scheduled run that EventBridge could not deliver to the function (for
+# example a missing permission or a throttled invocation). Errors inside the
+# function are covered by lambda_errors.
+resource "aws_cloudwatch_metric_alarm" "pool_filler_failures" {
+  alarm_name          = module.names.alarms.pool_filler_failures
+  alarm_description   = "The practice pool filler rule failed to invoke the API function."
+  namespace           = "AWS/Events"
+  metric_name         = "FailedInvocations"
+  dimensions          = { RuleName = aws_cloudwatch_event_rule.pool_filler.name }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  ok_actions          = [aws_sns_topic.alerts.arn]
+}

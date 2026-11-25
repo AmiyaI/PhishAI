@@ -2,7 +2,7 @@
 
 One AWS Lambda function (Python 3.14, arm64) behind an API Gateway HTTP API.
 It implements every operation in [`api/openapi.yaml`](../api/openapi.yaml)
-(contract version 1.5.0); the design is in
+(contract version 1.6.0); the design is in
 [`docs/architecture.md`](../docs/architecture.md).
 
 Handler: `phishai.handler.lambda_handler`
@@ -19,7 +19,11 @@ src/phishai/
   adapters/        DynamoDB repository, Bedrock Converse, Polly + S3 audio,
                    upstream error translation
   api/             routes, request validation, auth claim, problem+json errors
-  service.py       one use case per operation
+  service.py       one use case per operation (scenarios, audio, analyses)
+  progression_service.py
+                   one use case per operation for rounds, the shared practice pool,
+                   progression and reviews
+  quota_gate.py    the daily quota check every paid call passes first
   wiring.py        composition root: AWS clients, timeouts and adapters from settings
   settings.py      environment variables, validated once at cold start
   handler.py       Lambda entry point
@@ -94,9 +98,12 @@ request.
 | `GLOBAL_DAILY_QUOTA` | Model calls across all learners per UTC day | `30` |
 | `USER_DAILY_AUDIO_QUOTA` | Speech syntheses per learner per UTC day | `3` |
 | `GLOBAL_DAILY_AUDIO_QUOTA` | Speech syntheses across all learners per UTC day | `5` |
+| `USER_DAILY_POOL_QUOTA` | Practice pool fills per learner per UTC day (`addPracticePoolItem`); at least 6, what a first round needs | `6` |
+| `GLOBAL_DAILY_POOL_QUOTA` | Practice pool paid calls across all learners and the scheduled filler per UTC day | `12` |
+| `POOL_FILLER_DAILY_QUOTA` | The scheduled filler's own cap per UTC day (fills and voice clips) within the global pool limit; with `USER_DAILY_POOL_QUOTA` it must fit `GLOBAL_DAILY_POOL_QUOTA`; 0 refuses every filler call | `6` |
 | `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` | `INFO` |
 
-Quotas are whole numbers from 1 to 1,000,000. `AWS_REGION` is set by Lambda.
+Quotas are whole numbers from 1 to 1,000,000 (the filler's cap from 0). `AWS_REGION` is set by Lambda.
 Values that are not configuration live in code next to what they bound:
 `maxTokens` per call (`GENERATION_MAX_TOKENS`, `ANALYSIS_MAX_TOKENS`), the
 presigned URL lifetime (`AUDIO_URL_TTL_SECONDS`, 300) and the client timeouts.
@@ -148,7 +155,11 @@ it; the Terraform tests check the stack against the same file.
   request id. Each code has one status: `validation_error` 400,
   `unauthenticated` 401, `not_found` 404, `conflict` 409, `content_blocked`
   422, `quota_exceeded` 429, `upstream_error` 502, `internal_error` 500,
-  `service_unavailable` 503 (with `Retry-After`).
+  `service_unavailable` 503 (with `Retry-After`), `pool_exhausted` 409 and
+  `out_of_practice` 409 (the learner has met every scenario that can be made
+  for now), both with a `practice` member: getProgression's practice state
+  (how many new scenarios are needed, how many fills today's limits allow, an
+  upper bound on fresh rounds left).
   Unexpected exceptions are returned as a generic 500, so no internal text
   reaches the client, and logged with their type, AWS error code and stack
   frames for the whole cause chain but never their message, which may hold
@@ -159,6 +170,45 @@ it; the Terraform tests check the stack against the same file.
 - **Auth**: the user is the JWT `sub` claim from the authorizer context. A
   missing or malformed claim on a protected route is 401. Every read is keyed
   by that user, so one learner cannot read another's scenarios or audio.
+- **Rounds** (`POST /v1/rounds`, `GET /v1/rounds/current`,
+  `POST /v1/rounds/{roundId}/items/{itemId}/answer`,
+  `POST /v1/rounds/{roundId}/completion`) serve up to 8 items from the shared
+  practice pool, never one the learner was served before, and never call a
+  model. The client picks the round id, so a retried start returns the same
+  round; a repeated answer returns the first verdict and pays nothing more; a
+  completed round returns the summary it recorded. Every event is one
+  versioned write of the learner state, retried on conflict, 503 when the
+  conflict persists. A pool that cannot give the learner a round that counts
+  is a 409 `pool_exhausted`, or `out_of_practice` when no fill can help, never
+  a padded or repeated round.
+- **The shared pool**'s target is every template of the library published
+  once. The seed (`scripts/seed_practice_pool.py`, paid, the owner's run,
+  checked against its `--environment` before any write) publishes all of it
+  with the voice clips; then the scheduled filler (EventBridge invokes the
+  function with exactly `{"phishai": {"task": "stock-practice-pool"}}`,
+  `phishai.handler`) indexes parked items and makes at most one paid call a
+  run, a missing voice clip first, else a template the pool does not hold,
+  counted against the `pool` quota under its own cap. A learner ahead of the
+  pool can also fill through
+  `POST /v1/practice-pool/items`: one generated scenario per request, counted
+  against the `pool` quota (never `model`), chosen in code for what this
+  learner's next round lacks, and refused (not counted) when the pool already
+  holds a full round at their level, when they are out of new practice, or
+  while another fill generates what they need (503). Every fill reserves its
+  template before it is paid and publishes it once. Voice items get audio
+  through `POST /v1/practice-pool/items/{itemId}/audio`: the clip is rendered
+  once per item and kept as long as the item (`pool-audio/`), by the seed or
+  the filler, or by the first learner served it before them (one `audio`
+  unit). Rules in `docs/progression.md`.
+- **Progression** (`GET /v1/me/progression`) is XP, level, streak,
+  achievements, accuracy per channel and red flag category, and the lean of
+  the last 40 answers, in the learner's stored time zone, with `practice`
+  (whether a round can start, what is needed, fills left today, an upper
+  bound on fresh rounds left) and the open round, if any. Answers, reviews
+  and analysis awards return the level after them and the levels gained. Reviews of past
+  misses (`GET /v1/me/reviews`, `POST /v1/me/reviews/{itemId}/answer`) and
+  analyses (`progression` on the analysis response) pay XP within their daily
+  limits.
 - **Demo** scenarios ship in the package and are listed and graded in memory.
   The public routes touch no other service and never call a model. Each names
   its real company by `domain/organizations.py` id, which owns the company's
@@ -168,8 +218,10 @@ it; the Terraform tests check the stack against the same file.
   lookalikes differ, written by hand rather than built, so each must pass the
   built ones' structural check and spell the brand exactly. Calls carry their
   recording (`audioUrl`).
-- **Quotas** are counted per kind: `model` (generateScenario, analyzeMessage)
-  and `audio` (speech synthesis that actually runs; cached audio is free). Each
+- **Quotas** are counted per kind: `model` (generateScenario, analyzeMessage),
+  `audio` (speech synthesis that actually runs; cached audio is free) and
+  `pool` (shared pool fills, and the filler's fills and clips under
+  `system:pool-filler` with its own cap). Each
   paid call increments two counters in one DynamoDB transaction before it
   runs: `USER#<sub>` / `QUOTA#<kind>#<yyyy-mm-dd>` and `GLOBAL` /
   `QUOTA#<kind>#<yyyy-mm-dd>`, each conditioned on being below its limit.

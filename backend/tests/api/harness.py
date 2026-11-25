@@ -23,6 +23,8 @@ from phishai.adapters.dynamodb import DynamoRepository
 from phishai.api.app import create_app
 from phishai.domain.demo import DemoPool, load_demo_pool
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
+from phishai.progression_service import ProgressionService
+from phishai.quota_gate import QuotaGate
 from phishai.service import TrainingService
 from phishai.wiring import REGENERATION_LATEST_START_SECONDS, S3_CONFIG
 from tests.bedrock_stubs import GUARDRAIL_ID, GUARDRAIL_VERSION, MODEL_ID, bedrock_client
@@ -39,10 +41,15 @@ USER_MODEL_QUOTA = 3
 GLOBAL_MODEL_QUOTA = 5
 USER_AUDIO_QUOTA = 2
 GLOBAL_AUDIO_QUOTA = 3
+USER_POOL_QUOTA = 3
+GLOBAL_POOL_QUOTA = 4
+# The filler's own cap: with a learner's 3 it fits the global 4.
+FILLER_DAILY_QUOTA = 1
 QUOTAS = QuotaPolicy(
     {
         QuotaKind.MODEL: QuotaLimits(per_user=USER_MODEL_QUOTA, global_=GLOBAL_MODEL_QUOTA),
         QuotaKind.AUDIO: QuotaLimits(per_user=USER_AUDIO_QUOTA, global_=GLOBAL_AUDIO_QUOTA),
+        QuotaKind.POOL: QuotaLimits(per_user=USER_POOL_QUOTA, global_=GLOBAL_POOL_QUOTA),
     }
 )
 URL_TTL = 300
@@ -139,6 +146,7 @@ class Api:
     dynamodb: DynamoDBClient
     bedrock_calls: list[dict[str, Any]]
     clock: list[datetime]
+    progression: ProgressionService  # for the scheduled filler, which is not an HTTP route
 
     def call(
         self,
@@ -198,25 +206,47 @@ def build_api(dynamodb: DynamoDBClient) -> Api:
     model = BedrockModel(bedrock, MODEL_ID, GUARDRAIL_ID, GUARDRAIL_VERSION)
     ids = iter(f"5c0ffee0-0000-4000-8000-{n:012d}" for n in range(1, 1000))
     clock = [NOW]
+    generator = BedrockScenarioGenerator(
+        model, Regeneration(model, REGENERATION_LATEST_START_SECONDS, monotonic=lambda: 0.0)
+    )
+    audio = PollyAudioStore(
+        polly,
+        s3,
+        bucket=BUCKET,
+        voice_id="Ruth",
+        engine="generative",
+        url_ttl_seconds=URL_TTL,
+    )
+    progression = ProgressionService(
+        store=repo,
+        generator=generator,
+        quota=QuotaGate(repo, QUOTAS, lambda: clock[0]),
+        clock=lambda: clock[0],
+        rng=AlwaysPhishing(),
+        new_id=lambda: next(ids),
+        sleep=lambda _: None,
+        audio=audio,
+        filler_daily_quota=FILLER_DAILY_QUOTA,
+    )
     service = TrainingService(
         demo=DemoPool(load_demo_pool()),
         repository=repo,
-        generator=BedrockScenarioGenerator(
-            model, Regeneration(model, REGENERATION_LATEST_START_SECONDS, monotonic=lambda: 0.0)
-        ),
+        generator=generator,
         analyzer=BedrockMessageAnalyzer(model, nonce_factory=lambda: "n0nce"),
-        audio=PollyAudioStore(
-            polly,
-            s3,
-            bucket=BUCKET,
-            voice_id="Ruth",
-            engine="generative",
-            url_ttl_seconds=URL_TTL,
-        ),
+        audio=audio,
         quotas=QUOTAS,
+        progression=progression,
         clock=lambda: clock[0],
         rng=AlwaysPhishing(),
         new_id=lambda: next(ids),
         sleep=lambda _: None,
     )
-    return Api(create_app(service), bedrock_stub, polly_stub, dynamodb, calls, clock)
+    return Api(
+        create_app(service, progression),
+        bedrock_stub,
+        polly_stub,
+        dynamodb,
+        calls,
+        clock,
+        progression,
+    )
