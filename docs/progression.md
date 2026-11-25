@@ -921,6 +921,28 @@ item.
   entries land; neither is in this release.
 - **The streak** extends only on a round that counts, so it stops at
   `out_of_practice` too.
+- **Reaching 100 in a module.** `backend/scripts/simulate_module_reach.py`
+  (free and local) plays simulated learners through the real rules on a pool
+  of every template of today's library, one round a day, every explanation
+  acknowledged and every correction made, until no round that counts can be
+  made (16 rounds, median). Each first answer is right with a fixed chance;
+  400 learners each, seed 1:
+
+  | Right | Email 80 / 100 | Phone calls 80 / 100 | Sign-in pages 80 / 100 | All three 80 | All three 100 | Any module 100 |
+  |---|---|---|---|---|---|---|
+  | 75 percent | 28 / 6% | 24 / 5% | 24 / 6% | 2% | 0% | 15% |
+  | 85 percent | 80 / 36% | 69 / 35% | 64 / 28% | 36% | 2% | 71% |
+  | 90 percent | 94 / 65% | 90 / 60% | 82 / 53% | 70% | 21% | 93% |
+  | 95 percent | 100 / 89% | 99 / 85% | 98 / 78% | 97% | 58% | 100% |
+
+  100 is reachable in every module, but the library limits it: when practice
+  runs out, every module short of Mastered still holds a mistake in its
+  record (8 newer answers of that kind are needed to push it out, and none
+  are left), and for a third to a half of them a fix-it is open too, waiting
+  for a similar new item that is not there. Sign-in pages (18 genuine
+  templates) and Phone calls (21) run out first. More genuine web and phone
+  entries are what raises these figures; the next release's proving zone
+  (items aimed at 90 percent right once a module is proficient) helps too.
 
 ## How it is wired (`learner.py`)
 
