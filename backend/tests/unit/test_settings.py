@@ -1,8 +1,11 @@
+import base64
+
 import pytest
 
 from phishai.domain.quota import QuotaKind, QuotaLimits
 from phishai.domain.waitlist import SignupMode
 from phishai.settings import ConfigurationError, Settings
+from tests.conftest import NETWORK_KEY
 
 # The exact variable names the infrastructure sets on the function.
 VALID = {
@@ -24,6 +27,7 @@ VALID = {
     "WAITLIST_IP_DAILY_QUOTA": "5",
     "WAITLIST_GLOBAL_DAILY_QUOTA": "500",
     "WAITLIST_MAX_ENTRIES": "10000",
+    "WAITLIST_NETWORK_KEY": base64.b64encode(NETWORK_KEY).decode(),
     "LOG_LEVEL": "INFO",
 }
 
@@ -92,7 +96,7 @@ def test_invalid_values_are_rejected_with_the_variable_name(name: str, value: st
     ("changes", "message"),
     [
         # A learner could not fill the 6 items a first round needs in one day.
-        ({"USER_DAILY_POOL_QUOTA": "5"}, "USER_DAILY_POOL_QUOTA must be at least 6"),
+        ({"USER_DAILY_POOL_QUOTA": "5"}, "invalid environment variables: USER_DAILY_POOL_QUOTA"),
         # The filler could use room a learner's fills need.
         ({"POOL_FILLER_DAILY_QUOTA": "7"}, "POOL_FILLER_DAILY_QUOTA plus USER_DAILY_POOL_QUOTA"),
     ],
@@ -132,3 +136,24 @@ def test_one_network_cannot_be_allowed_more_than_everyone() -> None:
         Settings.from_env(
             {**VALID, "WAITLIST_IP_DAILY_QUOTA": "20", "WAITLIST_GLOBAL_DAILY_QUOTA": "10"}
         )
+
+
+def test_the_network_key_is_read_as_bytes_and_never_shown() -> None:
+    settings = Settings.from_env(VALID)
+    assert settings.network_key() == NETWORK_KEY
+    assert VALID["WAITLIST_NETWORK_KEY"] not in repr(settings)
+    assert VALID["WAITLIST_NETWORK_KEY"] not in str(settings.model_dump())
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "not base64!",
+        base64.b64encode(NETWORK_KEY[:31]).decode(),  # too short
+        base64.urlsafe_b64encode(b"\xff" * 32).decode(),  # not the standard alphabet
+    ],
+)
+def test_a_bad_network_key_refuses_to_start_without_showing_it(value: str) -> None:
+    with pytest.raises(ConfigurationError, match="WAITLIST_NETWORK_KEY") as refused:
+        Settings.from_env({**VALID, "WAITLIST_NETWORK_KEY": value})
+    assert value not in str(refused.value)

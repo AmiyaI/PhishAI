@@ -1,5 +1,6 @@
 """The owner's waitlist script (scripts/waitlist.py) against moto: target checks, export,
-delete, recount and purge, over entries the function itself wrote."""
+delete, recount and purge, over entries the function itself wrote, and their races with
+joins that land while they run."""
 
 import argparse
 import csv
@@ -8,6 +9,7 @@ import io
 import stat
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from random import Random
 from types import ModuleType
 from typing import Any
 
@@ -40,10 +42,10 @@ def listed(dynamodb: DynamoDBClient) -> DynamoDBClient:
         entry = WaitlistEntry(
             email=email, joined_at=NOW, consent_version="2026-11-25", source=source
         )
-        repo.add_waitlist_entry(entry, 100, NOW)
+        repo.admit_waitlist_join(entry, 100, store=True)
     expired_at = NOW - RETENTION - timedelta(days=2)
     old = WaitlistEntry(email="old@example.com", joined_at=expired_at, consent_version="2026-11-25")
-    repo.add_waitlist_entry(old, 100, expired_at)
+    repo.admit_waitlist_join(old, 100, store=True)
     return dynamodb
 
 
@@ -115,7 +117,7 @@ def test_count_prints_numbers_only(
 ) -> None:
     script.run(argparse.Namespace(command="count"), listed, _target(script), NOW, io.StringIO())
     out = capsys.readouterr().out
-    assert out == "dev: 2 entries kept, capping count 3.\n"
+    assert out == "dev: 2 entries kept, 3 stored, capping count 3.\n"
 
 
 def test_delete_reads_the_address_from_standard_input(
@@ -134,45 +136,264 @@ def test_delete_reads_the_address_from_standard_input(
         script.delete(listed, TABLE, "nope")
 
 
-def test_delete_works_when_the_count_is_already_zero(
-    script: ModuleType, listed: DynamoDBClient
-) -> None:
-    script.set_count(listed, TABLE, 0)
-    assert script.delete(listed, TABLE, "a@example.com") is True
-    assert [e.email for e in script.entries(listed, TABLE, NOW)] == ["b@example.com"]
-
-
-def test_recount_and_purge_need_their_confirmation(
+def test_an_entry_with_a_zero_count_is_refused_loudly_not_patched(
     script: ModuleType, listed: DynamoDBClient, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """No join or delete leaves an entry with a count of 0; if one is found, delete says
+    so instead of deleting the entry alone and hiding the fault."""
+    listed.update_item(
+        TableName=TABLE,
+        Key={"pk": {"S": WAITLIST_PK}, "sk": {"S": WAITLIST_COUNT_SK}},
+        UpdateExpression="SET #count = :zero",
+        ExpressionAttributeNames={"#count": "count"},
+        ExpressionAttributeValues={":zero": {"N": "0"}},
+    )
+    args = argparse.Namespace(command="delete")
+    assert script.run(args, listed, _target(script), NOW, io.StringIO("a@example.com")) == 2
+    assert "Run recount" in capsys.readouterr().err
+    assert len(_stored(listed)) == 3
+
+
+def _stored(client: DynamoDBClient) -> list[str]:
+    items = client.query(
+        TableName=TABLE,
+        KeyConditionExpression="pk = :pk AND begins_with(sk, :entry)",
+        ExpressionAttributeValues={":pk": {"S": WAITLIST_PK}, ":entry": {"S": "ENTRY#"}},
+    )["Items"]
+    return sorted(i["sk"]["S"].removeprefix("ENTRY#") for i in items)
+
+
+def test_recount_counts_every_stored_entry_so_a_later_delete_cannot_undercount(
+    script: ModuleType, listed: DynamoDBClient
+) -> None:
+    """Codex's first reproduction: recount left out an expired entry TTL had not deleted,
+    deleting that entry took one off anyway, and with a cap of 3 the list held 4 live
+    entries under a count of 3. One definition now: an entry counts while it is stored."""
+    assert script.recount(listed, TABLE) == 3
+    assert script.delete(listed, TABLE, "old@example.com") is True
+    assert _count(listed) == 2
+    repo = DynamoRepository(listed, TABLE, sleep=lambda _: None)
+    for n in range(3):
+        repo.admit_waitlist_join(_join(f"new{n}@example.com"), 3, store=True)
+    assert len(_stored(listed)) <= _count(listed) <= 3
+    assert len(_stored(listed)) == 3
+
+
+def _join(email: str, at: datetime = NOW) -> WaitlistEntry:
+    return WaitlistEntry(email=email, joined_at=at, consent_version="2026-11-25")
+
+
+class _JoinsDuring:
+    """A DynamoDB client that lets the function's joins land in the middle of the
+    script's reads, the race a strongly consistent read cannot prevent."""
+
+    def __init__(self, client: DynamoDBClient, joins: list[str], cap: int = 100) -> None:
+        self._client = client
+        self._joins = joins
+        self._cap = cap
+        self._repo = DynamoRepository(client, TABLE, sleep=lambda _: None)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._client, name)
+
+    def query(self, **params: Any) -> Any:
+        page = self._client.query(**params)
+        if self._joins:
+            email = self._joins.pop(0)
+            self._repo.admit_waitlist_join(_join(email), self._cap, store=True)
+        return page
+
+
+def test_a_join_during_recount_is_never_overwritten(
+    script: ModuleType, listed: DynamoDBClient
+) -> None:
+    """Codex's second reproduction: a join between recount's read and its unconditional
+    SET was lost (2 live entries, count 1). The write is conditional on the version, so
+    recount reads again and counts the join."""
+    racing = _JoinsDuring(listed, ["late@example.com"])
+    assert script.recount(racing, TABLE) == 4
+    assert _stored(listed) == [
+        "a@example.com",
+        "b@example.com",
+        "late@example.com",
+        "old@example.com",
+    ]
+    assert _count(listed) == 4
+
+
+def test_recount_gives_up_loudly_when_joins_keep_coming(
+    script: ModuleType, listed: DynamoDBClient, capsys: pytest.CaptureFixture[str]
+) -> None:
+    joins = [f"j{n}@example.com" for n in range(script.RECOUNT_ATTEMPTS)]
+    racing = _JoinsDuring(listed, joins)
+    args = argparse.Namespace(command="recount", confirm=True)
+    assert script.run(args, racing, _target(script), NOW, io.StringIO()) == 2
+    assert "joins kept changing the count" in capsys.readouterr().err
+    assert len(_stored(listed)) <= _count(listed)
+
+
+def _export_rows(script: ModuleType, client: DynamoDBClient) -> list[tuple[str, str]]:
+    out = io.StringIO()
+    script.export_csv(list(script.entries(client, TABLE, NOW)), out)
+    out.seek(0)
+    rows: list[tuple[str, str]] = script.read_export(out)
+    return rows
+
+
+def test_purge_deletes_exactly_the_exported_entries_and_no_later_join(
+    script: ModuleType, listed: DynamoDBClient
+) -> None:
+    """The first purge deleted everyone, including a visitor who joined after the export
+    and was never emailed, and then set the count to 0 under a surviving entry."""
+    exported = _export_rows(script, listed)
+    assert [e for e, _ in exported] == ["a@example.com", "b@example.com"]
+    repo = DynamoRepository(listed, TABLE, sleep=lambda _: None)
+    repo.admit_waitlist_join(_join("after@example.com"), 100, store=True)
+    # b joins again after the export: a new consent, kept.
+    later = NOW + timedelta(minutes=5)
+    repo.admit_waitlist_join(_join("b@example.com", later), 100, store=True)
+    result = script.purge(listed, TABLE, exported)
+    assert (result.deleted, result.rewritten_or_gone) == (1, 1)
+    assert _stored(listed) == ["after@example.com", "b@example.com", "old@example.com"]
+    assert len(_stored(listed)) <= _count(listed)
+
+
+def test_purge_needs_its_confirmation_and_a_real_export(
+    script: ModuleType, listed: DynamoDBClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "export.csv"
     target = _target(script)
     assert (
         script.run(
-            argparse.Namespace(command="recount", confirm=False), listed, target, NOW, io.StringIO()
+            argparse.Namespace(command="export", out=str(out)), listed, target, NOW, io.StringIO()
         )
-        == 2
+        == 0
     )
-    assert _count(listed) == 3
+    refused = argparse.Namespace(command="purge", export=str(out), confirm_delete_exported=False)
+    assert script.run(refused, listed, target, NOW, io.StringIO()) == 2
+    assert len(_stored(listed)) == 3
+    bogus = tmp_path / "other.csv"
+    bogus.write_text("name,phone\nx,y\n")
+    wrong = argparse.Namespace(command="purge", export=str(bogus), confirm_delete_exported=True)
+    assert script.run(wrong, listed, target, NOW, io.StringIO()) == 2
+    capsys.readouterr()
+    purge = argparse.Namespace(command="purge", export=str(out), confirm_delete_exported=True)
+    assert script.run(purge, listed, target, NOW, io.StringIO()) == 0
+    assert capsys.readouterr().out == (
+        "Deleted 2 of the export's 2 entries; 0 were joined again since or already gone"
+        " and were kept.\n"
+    )
+    assert _stored(listed) == ["old@example.com"]
+    assert _count(listed) == 1
+
+
+def test_recount_needs_its_confirmation(script: ModuleType, listed: DynamoDBClient) -> None:
+    target = _target(script)
+    refused = argparse.Namespace(command="recount", confirm=False)
+    assert script.run(refused, listed, target, NOW, io.StringIO()) == 2
     assert (
         script.run(
             argparse.Namespace(command="recount", confirm=True), listed, target, NOW, io.StringIO()
         )
         == 0
     )
-    assert _count(listed) == 2
-    purge = argparse.Namespace(command="purge", confirm_delete_all=False)
-    assert script.run(purge, listed, target, NOW, io.StringIO()) == 2
-    purge = argparse.Namespace(command="purge", confirm_delete_all=True)
-    capsys.readouterr()
-    assert script.run(purge, listed, target, NOW, io.StringIO()) == 0
-    assert capsys.readouterr().out == "Deleted 2 entries; the count is 0.\n"
-    remaining = listed.query(
-        TableName=TABLE,
-        KeyConditionExpression="pk = :pk",
-        ExpressionAttributeValues={":pk": {"S": WAITLIST_PK}},
-    )["Items"]
-    assert [i["sk"]["S"] for i in remaining] == [WAITLIST_COUNT_SK]
-    assert _count(listed) == 0
+    assert _count(listed) == 3
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "=1+1@example.com",
+        "+cmd@example.com",
+        "-2+3@example.com",
+        "'quoted@example.com",
+        "''twice@example.com",
+        "plain@example.com",
+    ],
+)
+def test_export_neutralises_formulas_and_purge_reads_the_address_back(
+    script: ModuleType, dynamodb: DynamoDBClient, address: str
+) -> None:
+    repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
+    repo.admit_waitlist_join(_join(address), 100, store=True)
+    out = io.StringIO()
+    script.export_csv(list(script.entries(dynamodb, TABLE, NOW)), out)
+    cell = list(csv.reader(io.StringIO(out.getvalue())))[1][0]
+    assert not cell.startswith(("=", "+", "-", "@", "\t", "\r"))
+    assert cell == (f"'{address}" if address[0] in "=+-'" else address)
+    # The stored address is unchanged, and purge finds it again from the file.
+    assert _stored(dynamodb) == [address]
+    out.seek(0)
+    assert script.purge(dynamodb, TABLE, script.read_export(out)).deleted == 1
+    assert _stored(dynamodb) == []
+
+
+def test_every_cell_round_trips_through_the_neutralised_form(script: ModuleType) -> None:
+    rng = Random(20261125)
+    alphabet = "=+-@\t\r'\"a0., "
+    for _ in range(2000):
+        value = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 6)))
+        safe = script.safe_cell(value)
+        assert not safe.startswith(("=", "+", "-", "@", "\t", "\r"))
+        assert script.unsafe_cell(safe) == value
+
+
+def test_maintenance_and_joins_never_let_the_entries_outnumber_the_count_or_the_cap(
+    script: ModuleType, dynamodb: DynamoDBClient
+) -> None:
+    """Seeded sequences of joins (new, repeated, caught by the hidden field), deletes,
+    recounts and purges with joins landing in the middle, and TTL deleting expired
+    entries on its own: after every step the entries stored never exceed the count, and
+    the count never exceeds the cap."""
+    cap = 6
+    rng = Random(4242)
+    repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
+    pool = [f"p{n}@example.com" for n in range(8)]
+    for _ in range(25):
+        for item in dynamodb.scan(TableName=TABLE)["Items"]:
+            dynamodb.delete_item(TableName=TABLE, Key={"pk": item["pk"], "sk": item["sk"]})
+        exports: list[list[tuple[str, str]]] = []
+        for _ in range(20):
+            step = rng.choice(
+                ["join", "join", "join", "delete", "recount", "export", "purge", "ttl"]
+            )
+            if step == "join":
+                at = NOW - (RETENTION + timedelta(days=1) if rng.random() < 0.2 else timedelta(0))
+                repo.admit_waitlist_join(_join(rng.choice(pool), at), cap, store=rng.random() < 0.8)
+            elif step == "delete":
+                script.delete(dynamodb, TABLE, rng.choice(pool))
+            elif step == "recount":
+                joins = [rng.choice(pool)] if rng.random() < 0.5 else []
+                script.recount(_JoinsDuring(dynamodb, joins, cap), TABLE)
+            elif step == "export":
+                exports.append(_export_rows(script, dynamodb))
+            elif step == "purge" and exports:
+                before = set(_stored(dynamodb))
+                exported = exports.pop()
+                script.purge(dynamodb, TABLE, exported)
+                removed = before - set(_stored(dynamodb))
+                assert removed <= {e for e, _ in exported}
+            elif step == "ttl":
+                # TTL deletes expired entries and never touches the count.
+                for email in script_expired(script, dynamodb):
+                    dynamodb.delete_item(
+                        TableName=TABLE,
+                        Key={"pk": {"S": WAITLIST_PK}, "sk": {"S": f"ENTRY#{email}"}},
+                    )
+            count = _count_or_zero(dynamodb)
+            assert len(_stored(dynamodb)) <= count <= cap, step
+
+
+def script_expired(script: ModuleType, client: DynamoDBClient) -> list[str]:
+    kept = {e.email for e in script.entries(client, TABLE, NOW)}
+    return [e for e in _stored(client) if e not in kept]
+
+
+def _count_or_zero(client: DynamoDBClient) -> int:
+    item = client.get_item(
+        TableName=TABLE, Key={"pk": {"S": WAITLIST_PK}, "sk": {"S": WAITLIST_COUNT_SK}}
+    ).get("Item")
+    return int(item["count"]["N"]) if item else 0
 
 
 def test_main_refuses_a_mismatched_target_before_reading(

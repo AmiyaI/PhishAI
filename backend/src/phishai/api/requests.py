@@ -2,8 +2,9 @@
 
 import base64
 import binascii
+import math
 import re
-from typing import Annotated
+from typing import Annotated, ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
@@ -38,10 +39,27 @@ MAX_ANALYSIS_CHARS = 20_000
 # The contract's pattern for analyzer content: at least one non whitespace character.
 ANALYSIS_CONTENT_PATTERN = r"\S"
 _MAX_REPORTED_ERRORS = 5
+# The most bytes one character of a JSON string can take: a character outside the Basic
+# Multilingual Plane written as an escaped surrogate pair (\ud83d\ude00).
+_MAX_JSON_BYTES_PER_CHAR = 12
+# Room for field names, punctuation, enum values and some whitespace.
+_BODY_OVERHEAD_BYTES = 1024
+
+
+def body_limit(*string_chars: int) -> int:
+    """The largest body a model whose free text fields hold at most these many characters
+    accepts: each character in its longest JSON form, plus the overhead."""
+    return _BODY_OVERHEAD_BYTES + _MAX_JSON_BYTES_PER_CHAR * sum(string_chars)
 
 
 class RequestBody(BaseModel):
+    """A request body. `max_body_bytes` bounds the body before it is parsed (parse_body):
+    field limits apply only to a parsed body, so without it a valid body behind megabytes
+    of whitespace is read whole. tests/api/test_body_limits.py checks that the largest
+    valid body of every model fits."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
+    max_body_bytes: ClassVar[int] = body_limit()
 
 
 class GenerateRequest(RequestBody):
@@ -53,6 +71,7 @@ class AttemptRequest(RequestBody):
 
 
 class AnalyzeRequest(RequestBody):
+    max_body_bytes: ClassVar[int] = body_limit(MAX_ANALYSIS_CHARS)
     kind: MessageKind
     content: Annotated[
         str,
@@ -82,6 +101,7 @@ TimeZoneName = Annotated[
 
 
 class StartRoundRequest(RequestBody):
+    max_body_bytes: ClassVar[int] = body_limit(64, MAX_TIME_ZONE_CHARS)  # roundId, timeZone
     round_id: Annotated[str, StringConstraints(pattern=ROUND_ID_PATTERN)] = Field(alias="roundId")
     # None when the zone is unknown: the stored zone is kept.
     time_zone: TimeZoneName | None = Field(alias="timeZone")
@@ -94,6 +114,8 @@ def _email(raw: str) -> str:
 
 class WaitlistJoinRequest(RequestBody):
     """The contract's WaitlistRequest. The address arrives normalised (domain.waitlist)."""
+
+    max_body_bytes: ClassVar[int] = body_limit(MAX_EMAIL_CHARS, MAX_HONEYPOT_CHARS)
 
     email: Annotated[
         str,
@@ -115,6 +137,10 @@ def _describe(error: ErrorDetails) -> str:
     return f"{'.'.join(str(p) for p in error['loc']) or 'body'}: {error['msg']}"
 
 
+def _too_large() -> ProblemError:
+    return ProblemError(ProblemCode.VALIDATION_ERROR, "The request body is too large.")
+
+
 def parse_body[M: RequestBody](model: type[M], body: str | None, *, base64_encoded: bool) -> M:
     """Validate a JSON body as API Gateway delivers it, plain or base64 encoded.
 
@@ -124,6 +150,11 @@ def parse_body[M: RequestBody](model: type[M], body: str | None, *, base64_encod
     """
     if not body:
         raise ProblemError(ProblemCode.VALIDATION_ERROR, "A JSON request body is required.")
+    # Bounded before anything is decoded or parsed: base64 is 4 characters per 3 bytes,
+    # and a character of a plain body is at least one byte.
+    limit = model.max_body_bytes
+    if len(body) > (4 * math.ceil(limit / 3) if base64_encoded else limit):
+        raise _too_large()
     try:
         # Bytes go to pydantic undecoded: it rejects invalid UTF-8 as invalid JSON.
         raw: str | bytes = base64.b64decode(body, validate=True) if base64_encoded else body
@@ -133,6 +164,9 @@ def parse_body[M: RequestBody](model: type[M], body: str | None, *, base64_encod
         ) from None
     if not raw:
         raise ProblemError(ProblemCode.VALIDATION_ERROR, "A JSON request body is required.")
+    size = len(raw) if isinstance(raw, bytes) else len(raw.encode("utf-8", "surrogatepass"))
+    if size > limit:
+        raise _too_large()
     try:
         return model.model_validate_json(raw)
     except ValidationError as error:

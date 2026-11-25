@@ -164,6 +164,7 @@ def build_services(settings: Settings) -> Services:
         clock=clock,
         mode=settings.signup_mode,
         max_entries=settings.waitlist_max_entries,
+        network_key=settings.network_key(),
     )
     return Services(training, progression, waitlist)
 

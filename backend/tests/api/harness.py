@@ -30,7 +30,7 @@ from phishai.service import TrainingService
 from phishai.waitlist_service import WaitlistService
 from phishai.wiring import REGENERATION_LATEST_START_SECONDS, S3_CONFIG
 from tests.bedrock_stubs import GUARDRAIL_ID, GUARDRAIL_VERSION, MODEL_ID, bedrock_client
-from tests.conftest import BUCKET, REGION, TABLE
+from tests.conftest import BUCKET, NETWORK_KEY, REGION, TABLE
 from tests.contract.openapi import operations, validate_response
 
 if TYPE_CHECKING:
@@ -259,6 +259,7 @@ def build_api(dynamodb: DynamoDBClient, signup_mode: SignupMode = SignupMode.WAI
         clock=lambda: clock[0],
         mode=signup_mode,
         max_entries=WAITLIST_MAX_ENTRIES,
+        network_key=NETWORK_KEY,
     )
     return Api(
         create_app(service, progression, waitlist),

@@ -1,5 +1,6 @@
-"""The waitlist use case with fakes: the mode gate, the hidden field, the quota, the cap,
-and what is logged (never the address)."""
+"""The waitlist use case with fakes: the mode gate, the quota, the cap of admitted joins,
+the hidden field (counted like any join, stored nowhere), the alarms' records, and what is
+logged (never the address)."""
 
 from datetime import UTC, datetime
 
@@ -15,9 +16,10 @@ from phishai.domain.waitlist import (
     WaitlistSource,
     network_principal,
 )
-from phishai.ports import QuotaCounts, WaitlistAddResult
+from phishai.ports import QuotaCounts, WaitlistAdmission
 from phishai.quota_gate import QuotaGate
 from phishai.waitlist_service import JoinRequest, WaitlistService
+from tests.conftest import NETWORK_KEY
 
 NOW = datetime(2026, 11, 25, 15, 30, tzinfo=UTC)
 ADDRESS = "secret-address-7314@example.com"
@@ -37,21 +39,21 @@ class FakeStore:
 
     def __init__(self) -> None:
         self.entries: dict[str, WaitlistEntry] = {}
+        self.admitted = 0
         self.counted: list[tuple[str, QuotaKind]] = []
         self.usage: dict[tuple[str, QuotaKind], int] = {}
         self.global_usage: dict[QuotaKind, int] = {}
 
-    def add_waitlist_entry(
-        self, entry: WaitlistEntry, max_entries: int, now: datetime
-    ) -> WaitlistAddResult:
-        assert now == NOW
-        count = len(self.entries)
-        if count >= max_entries:
-            return WaitlistAddResult(JoinOutcome.FULL, count)
-        if entry.email in self.entries:
-            return WaitlistAddResult(JoinOutcome.ALREADY_LISTED, count)
-        self.entries[entry.email] = entry
-        return WaitlistAddResult(JoinOutcome.ADDED, count + 1)
+    def admit_waitlist_join(
+        self, entry: WaitlistEntry, max_entries: int, *, store: bool
+    ) -> WaitlistAdmission:
+        assert entry.joined_at == NOW
+        if self.admitted >= max_entries:
+            return WaitlistAdmission(admitted=False, count=self.admitted)
+        self.admitted += 1
+        if store:
+            self.entries[entry.email] = entry
+        return WaitlistAdmission(admitted=True, count=self.admitted)
 
     def quota_counts(self, user_id: str, kind: QuotaKind, day: str) -> QuotaCounts:
         return QuotaCounts(self.usage.get((user_id, kind), 0), self.global_usage.get(kind, 0))
@@ -84,6 +86,7 @@ def _service(
         clock=lambda: NOW,
         mode=mode,
         max_entries=max_entries,
+        network_key=NETWORK_KEY,
     )
 
 
@@ -100,22 +103,23 @@ def _request(email: str = ADDRESS, **changes: object) -> JoinRequest:
 
 def test_a_join_stores_the_minimum_and_counts_the_network() -> None:
     store = FakeStore()
-    assert _service(store).join(_request(), IP) is JoinOutcome.ADDED
+    assert _service(store).join(_request(), IP) is JoinOutcome.ADMITTED
     assert store.entries == {
         ADDRESS: WaitlistEntry(
             email=ADDRESS, joined_at=NOW, consent_version="2026-11-25", source="ads"
         )
     }
-    assert store.counted == [(network_principal(IP), QuotaKind.WAITLIST)]
+    assert store.counted == [(network_principal(IP, NETWORK_KEY), QuotaKind.WAITLIST)]
+    assert store.admitted == 1
 
 
-def test_joining_twice_changes_nothing_but_the_count_of_requests() -> None:
+def test_joining_again_rewrites_the_entry_and_counts_like_a_new_address() -> None:
     store = FakeStore()
-    service = _service(store)
+    service = _service(store, policy=ROOMY)
     service.join(_request(), IP)
-    first = dict(store.entries)
-    assert service.join(_request(source=None), IP) is JoinOutcome.ALREADY_LISTED
-    assert store.entries == first
+    assert service.join(_request(source=None), IP) is JoinOutcome.ADMITTED
+    assert store.entries[ADDRESS].source is None
+    assert store.admitted == 2
 
 
 def test_in_open_mode_nothing_is_counted_or_stored() -> None:
@@ -129,13 +133,27 @@ def test_in_open_mode_nothing_is_counted_or_stored() -> None:
     assert store.counted == []
 
 
-def test_a_filled_hidden_field_is_discarded_before_anything_is_counted() -> None:
+def test_a_filled_hidden_field_is_counted_like_any_join_and_stored_nowhere() -> None:
     store = FakeStore()
     assert _service(store).join(_request(honeypot="https://spam.example"), IP) is (
         JoinOutcome.DISCARDED
     )
     assert store.entries == {}
-    assert store.counted == []
+    assert store.counted == [(network_principal(IP, NETWORK_KEY), QuotaKind.WAITLIST)]
+    assert store.admitted == 1
+
+
+def test_a_filled_hidden_field_meets_the_limits_and_the_cap_like_any_join() -> None:
+    store = FakeStore()
+    service = _service(store)
+    service.join(_request(honeypot="x"), IP)
+    service.join(_request(honeypot="x"), IP)
+    with pytest.raises(QuotaExceededError):
+        service.join(_request(honeypot="x"), IP)
+    full = _service(FakeStore(), max_entries=1, policy=ROOMY)
+    full.join(_request(), IP)
+    with pytest.raises(WaitlistFullError):
+        full.join(_request(honeypot="x"), IP)
 
 
 def test_the_network_limit_refuses_before_anything_is_stored() -> None:
@@ -158,6 +176,36 @@ def test_the_global_limit_refuses_every_network() -> None:
     with pytest.raises(QuotaExceededError) as refused:
         service.join(_request("d@example.com"), "198.51.100.4")
     assert refused.value.scope is QuotaScope.GLOBAL
+
+
+def test_the_global_limit_is_logged_for_the_alarm(log_records: list[str]) -> None:
+    store = FakeStore()
+    service = _service(store)
+    for n in range(3):
+        service.join(_request(f"{n}@example.com"), f"198.51.100.{n + 1}")
+    assert not any(r.startswith("waitlist daily limit reached") for r in log_records)
+    with pytest.raises(QuotaExceededError):
+        service.join(_request("d@example.com"), "198.51.100.9")
+    assert len([r for r in log_records if r.startswith("waitlist daily limit reached")]) == 1
+    # A network's own limit is not everyone's: no alarm record.
+    store.global_usage.clear()
+    service.join(_request("e@example.com"), IP)
+    service.join(_request("f@example.com"), IP)
+    with pytest.raises(QuotaExceededError):
+        service.join(_request("g@example.com"), IP)
+    assert len([r for r in log_records if r.startswith("waitlist daily limit reached")]) == 1
+
+
+def test_a_short_network_key_refuses_to_build() -> None:
+    with pytest.raises(ValueError, match="network key"):
+        WaitlistService(
+            store=FakeStore(),
+            quota=QuotaGate(FakeStore(), POLICY, lambda: NOW),
+            clock=lambda: NOW,
+            mode=SignupMode.WAITLIST,
+            max_entries=1,
+            network_key=b"short",
+        )
 
 
 def test_a_full_list_refuses_new_and_listed_addresses_alike() -> None:
@@ -192,7 +240,7 @@ def test_no_log_record_ever_carries_the_address_or_the_network(
     log_records: list[str],
 ) -> None:
     store = FakeStore()
-    service = _service(store, max_entries=2, policy=ROOMY)
+    service = _service(store, max_entries=4, policy=ROOMY)
     service.join(_request(), IP)
     service.join(_request(), IP)
     service.join(_request(honeypot="x"), IP)
@@ -204,4 +252,4 @@ def test_no_log_record_ever_carries_the_address_or_the_network(
     assert "secret-address-7314" not in joined
     assert "example.com" not in joined
     assert IP not in joined
-    assert network_principal(IP) not in joined
+    assert network_principal(IP, NETWORK_KEY) not in joined

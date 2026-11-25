@@ -32,7 +32,7 @@ from tests.api.harness import (
     ApiResponse,
     build_api,
 )
-from tests.conftest import TABLE
+from tests.conftest import NETWORK_KEY, TABLE
 
 MARKER = "SECRET-ADDRESS-6602"
 ADDRESS = f"{MARKER.lower()}@example.com"
@@ -83,17 +83,22 @@ def test_a_listed_address_gets_exactly_the_same_answer(api: Api) -> None:
     assert (other.status, other.body) == (first.status, first.body)
     assert sorted(other.headers) == sorted(first.headers)
     assert _entries(api) == [ADDRESS, "someone-else@example.org"]
+    # The cap counts admitted joins, the repeat included (test_join_waitlist_privacy.py).
     count = _item(api, WAITLIST_PK, WAITLIST_COUNT_SK)
     assert count is not None
-    assert count["count"] == {"N": "2"}
+    assert count["count"] == {"N": "3"}
 
 
-def test_a_filled_hidden_field_is_answered_alike_and_stored_nowhere(api: Api) -> None:
+def test_a_filled_hidden_field_is_answered_alike_counted_alike_and_stored_nowhere(
+    api: Api,
+) -> None:
     response = _join(api, website="https://spam.example")
     assert (response.status, response.body) == (202, {"status": "received"})
     assert _entries(api) == []
-    principal = network_principal(SOURCE_IP)
-    assert _item(api, f"USER#{principal}", quota_sort_key(QuotaKind.WAITLIST, "2026-11-23")) is None
+    principal = network_principal(SOURCE_IP, NETWORK_KEY)
+    counter = _item(api, f"USER#{principal}", quota_sort_key(QuotaKind.WAITLIST, "2026-11-23"))
+    assert counter is not None
+    assert counter["count"] == {"N": "1"}
 
 
 @pytest.mark.parametrize(
@@ -137,12 +142,13 @@ def test_the_network_limit_is_a_429_with_retry_after(api: Api) -> None:
     assert _join(api, email="late@example.com", ip="198.51.100.9").status == 202
 
 
-def test_one_ipv6_subscriber_network_shares_one_limit(api: Api) -> None:
+def test_one_ipv6_customer_block_shares_one_limit(api: Api) -> None:
+    """A /48 is one network: rotating through its /64s or /56s gets no more requests."""
     for n in range(WAITLIST_IP_QUOTA):
-        assert _join(api, email=f"v6-{n}@example.com", ip=f"2001:db8:5:6::{n + 1}").status == 202
-    refused = _join(api, email="v6-late@example.com", ip="2001:db8:5:6:abcd::1")
+        assert _join(api, email=f"v6-{n}@example.com", ip=f"2001:db8:5:{n:x}00::1").status == 202
+    refused = _join(api, email="v6-late@example.com", ip="2001:db8:5:ffff:abcd::1")
     assert refused.status == 429
-    assert _join(api, email="v6-late@example.com", ip="2001:db8:5:7::1").status == 202
+    assert _join(api, email="v6-late@example.com", ip="2001:db8:6::1").status == 202
 
 
 def test_the_global_limit_refuses_every_network(api: Api) -> None:

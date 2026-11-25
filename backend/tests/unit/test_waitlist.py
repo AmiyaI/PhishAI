@@ -1,6 +1,8 @@
 """The waitlist's pure rules: which addresses are accepted, how they are compared, how a
 caller's network is counted, and how long an entry is kept."""
 
+import hashlib
+import hmac
 import string
 from datetime import UTC, datetime, timedelta
 from random import Random
@@ -8,16 +10,20 @@ from random import Random
 import pytest
 
 from phishai.domain.waitlist import (
+    IPV6_NETWORK_BITS,
     MAX_EMAIL_CHARS,
     MAX_LOCAL_PART_CHARS,
+    MIN_NETWORK_KEY_BYTES,
     NEAR_CAPACITY_SHARE,
     RETENTION,
     InvalidEmailError,
     WaitlistEntry,
     near_capacity,
+    network_of,
     network_principal,
     normalise_email,
 )
+from tests.conftest import NETWORK_KEY as KEY
 
 
 @pytest.mark.parametrize(
@@ -122,40 +128,75 @@ def test_normalising_is_idempotent_and_case_insensitive_on_random_addresses() ->
     ("first", "second"),
     [
         ("203.0.113.7", "203.0.113.7"),
-        # One IPv6 subscriber usually holds a whole /64, so it counts as one network.
+        # One customer is commonly given a /56 or a /48 (RIPE-690; tunnel brokers hand
+        # out a /48 free), so the whole /48 counts as one network.
         ("2001:db8:1:2::1", "2001:db8:1:2:ffff:ffff:ffff:ffff"),
         ("2001:db8:1:2::1", "2001:DB8:1:2:0:0:0:1"),
+        ("2001:db8:1:2::1", "2001:db8:1:ff00::1"),  # another /56 of the same /48
+        ("2001:db8:1::1", "2001:db8:1:ffff:ffff:ffff:ffff:ffff"),
         # An IPv4 address mapped into IPv6 is that IPv4 address.
         ("::ffff:203.0.113.7", "203.0.113.7"),
     ],
 )
 def test_the_same_network_is_one_principal(first: str, second: str) -> None:
-    assert network_principal(first) == network_principal(second)
+    assert network_principal(first, KEY) == network_principal(second, KEY)
+    assert network_of(first) == network_of(second)
 
 
 @pytest.mark.parametrize(
     ("first", "second"),
     [
         ("203.0.113.7", "203.0.113.8"),
-        ("2001:db8:1:2::1", "2001:db8:1:3::1"),
+        ("2001:db8:1:2::1", "2001:db8:2:2::1"),
     ],
 )
 def test_different_networks_are_different_principals(first: str, second: str) -> None:
-    assert network_principal(first) != network_principal(second)
+    assert network_principal(first, KEY) != network_principal(second, KEY)
+
+
+def test_the_ipv6_network_is_the_48() -> None:
+    assert IPV6_NETWORK_BITS == 48
+    assert network_of("2001:db8:abcd:1234:5678::1") == "2001:db8:abcd::/48"
+    assert network_of("203.0.113.7") == "203.0.113.7"
 
 
 def test_the_principal_names_no_address_and_cannot_be_a_cognito_user() -> None:
-    principal = network_principal("203.0.113.7")
+    principal = network_principal("203.0.113.7", KEY)
     assert "203.0.113" not in principal
     # Cognito subjects are UUIDs; quota principals of the system use a "name:" prefix.
     assert principal.startswith("waitlist:")
     assert len(principal.removeprefix("waitlist:")) == 32
 
 
+def test_the_principal_is_keyed_so_trying_every_address_finds_nothing() -> None:
+    """The reviewer recovered 203.0.113.77 from its unkeyed hash by searching a /16 in
+    0.04 s. Keyed, the same search without the key finds nothing: neither the old unkeyed
+    form nor a guessed key reproduces the principal."""
+    target = network_principal("203.0.113.77", KEY)
+    digest = target.removeprefix("waitlist:")
+    other_key = bytes(reversed(KEY))
+    for host in range(256):
+        candidate = f"203.0.113.{host}"
+        unkeyed = hashlib.sha256(f"phishai-waitlist:{candidate}".encode()).hexdigest()[:32]
+        assert unkeyed != digest
+        assert network_principal(candidate, other_key) != target
+    expected = hmac.new(KEY, b"203.0.113.77", hashlib.sha256).hexdigest()[:32]
+    assert digest == expected
+
+
+def test_a_new_key_gives_every_network_a_new_principal() -> None:
+    assert network_principal("203.0.113.7", KEY) != network_principal("203.0.113.7", bytes(32))
+
+
+def test_a_short_key_is_refused() -> None:
+    with pytest.raises(ValueError, match="network key"):
+        network_principal("203.0.113.7", KEY[: MIN_NETWORK_KEY_BYTES - 1])
+
+
 @pytest.mark.parametrize("raw", ["", "not-an-ip", "203.0.113", "203.0.113.7:443", None])
 def test_an_unreadable_source_address_is_an_error(raw: str | None) -> None:
     with pytest.raises(ValueError, match="source address"):
-        network_principal(raw)  # type: ignore[arg-type]
+        network_principal(raw, KEY)  # type: ignore[arg-type]
 
 
 def test_an_entry_is_kept_for_the_retention_period_only() -> None:

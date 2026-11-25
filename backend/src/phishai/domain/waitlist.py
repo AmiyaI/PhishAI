@@ -2,11 +2,13 @@
 
 While an environment's sign up mode is `waitlist`, account sign up is closed at the user
 pool and visitors can leave an address instead (docs/architecture.md, Waitlist). An entry
-keeps the minimum: the address, when it was added, the consent text version the visitor
-agreed to and an optional coarse source. Pure: no AWS SDK, no clock.
+keeps the minimum: the address, when it was last written, the consent text version the
+visitor agreed to and an optional coarse source. Pure: no AWS SDK, no clock, no secrets of
+its own (the network key is passed in).
 """
 
 import hashlib
+import hmac
 import ipaddress
 import math
 import re
@@ -47,8 +49,11 @@ MIN_EMAIL_CHARS = 3
 MAX_LOCAL_PART_CHARS = 64
 MAX_HONEYPOT_CHARS = 200
 
-# An entry is deleted by DynamoDB TTL this long after it was added (the owner may delete
-# sooner, infra/README.md, Waitlist).
+# An entry expires this long after it was last written: nothing reads it after that (the
+# owner's export skips it), and DynamoDB TTL deletes it some time later, usually within a
+# few days. Joining again rewrites the entry, so the period starts again. The site states
+# it word for word (backend/tests/fixtures/waitlist_retention.json). The owner may delete
+# sooner (infra/README.md, Waitlist).
 RETENTION = timedelta(days=365)
 
 # The share of the maximum size at which every join logs "waitlist near capacity", the
@@ -58,9 +63,16 @@ NEAR_CAPACITY_SHARE = 0.9
 # Quota principals of a network start with this; Cognito subjects are UUIDs, so no
 # learner's counter can share a key with one.
 NETWORK_PRINCIPAL_PREFIX = "waitlist:"
-# IPv6 subscribers are usually given a whole /64, so a /64 counts as one network.
-_IPV6_NETWORK_BITS = 64
+# How much of an IPv6 address names one network. A /64 is one link, but one customer is
+# commonly given a /56 (RIPE-690's recommendation for homes) or a /48 (businesses, and
+# free tunnel brokers), so counting per /64 let one person hold 256 or 65,536 networks
+# and use up everyone's daily limit in minutes. A /48 is the largest block normally
+# delegated to one customer. The cost is the same as for IPv4 carrier NAT: people who share
+# a /48 (a carrier's customers, an office) share its daily allowance.
+IPV6_NETWORK_BITS = 48
 _PRINCIPAL_HEX_CHARS = 32
+# The network key (WAITLIST_NETWORK_KEY) is at least this many random bytes.
+MIN_NETWORK_KEY_BYTES = 32
 
 # RFC 5322 dot-atom local part, ASCII only: no quoted strings, no comments.
 _ATOM = r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+"
@@ -99,12 +111,10 @@ def normalise_email(raw: str) -> str:
     return f"{local.lower()}@{'.'.join(labels)}"
 
 
-def network_principal(source_ip: str) -> str:
-    """The quota principal of the network a request came from: a hash of the IPv4 address
-    or of the IPv6 /64, never the address itself. The hash is not keyed, so it is
-    pseudonymous rather than anonymous; it lives only in a daily counter that DynamoDB TTL
-    removes a day after its UTC day (domain/quota.py). Raises ValueError for anything that
-    is not an IP address."""
+def network_of(source_ip: str) -> str:
+    """The network a request came from: the IPv4 address (an IPv4 address mapped into IPv6
+    is that address) or the IPv6 /48. Raises ValueError for anything that is not an IP
+    address."""
     try:
         address = ipaddress.ip_address(source_ip)
     except TypeError, ValueError:
@@ -112,10 +122,22 @@ def network_principal(source_ip: str) -> str:
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
         address = address.ipv4_mapped
     if isinstance(address, ipaddress.IPv6Address):
-        network = str(ipaddress.IPv6Network((address, _IPV6_NETWORK_BITS), strict=False))
-    else:
-        network = str(address)
-    digest = hashlib.sha256(f"phishai-waitlist:{network}".encode()).hexdigest()
+        return str(ipaddress.IPv6Network((address, IPV6_NETWORK_BITS), strict=False))
+    return str(address)
+
+
+def network_principal(source_ip: str, key: bytes) -> str:
+    """The quota principal of the network a request came from: an HMAC-SHA256 of the
+    network under the environment's secret key, never the address. Unkeyed, a hash of an
+    IPv4 address is reversed by trying all 2**32 of them; keyed, the stored counter says
+    nothing about the address without the key, which lives in the function's
+    configuration and the environment's Terraform state, apart from the table. A new key
+    gives every network a new principal, so rotating it restarts today's per network
+    counts (the global count is unaffected) and nothing else; each counter lives for its
+    UTC day (domain/quota.py)."""
+    if len(key) < MIN_NETWORK_KEY_BYTES:
+        raise ValueError(f"the network key must be at least {MIN_NETWORK_KEY_BYTES} bytes")
+    digest = hmac.new(key, network_of(source_ip).encode(), hashlib.sha256).hexdigest()
     return f"{NETWORK_PRINCIPAL_PREFIX}{digest[:_PRINCIPAL_HEX_CHARS]}"
 
 
@@ -144,9 +166,10 @@ class WaitlistEntry:
 
 
 class JoinOutcome(StrEnum):
-    """What a join did. Only logs and tests see it: every outcome but FULL answers alike."""
+    """What a join did. Only logs and tests see it: the answer depends only on whether the
+    join was admitted, never on whether the address was listed or the hidden field filled."""
 
-    ADDED = "added"
-    ALREADY_LISTED = "already_listed"
-    DISCARDED = "discarded"  # the hidden field was filled: stored nowhere
-    FULL = "full"
+    ADMITTED = "admitted"  # counted against the cap and written (new or listed alike)
+    DISCARDED = "discarded"  # counted against the cap like any join; the hidden field was
+    # filled, so nothing was stored
+    FULL = "full"  # the cap was reached: nothing counted or stored

@@ -1,19 +1,21 @@
 """The waitlist use case behind joinWaitlist (docs/architecture.md, Waitlist).
 
-Order of checks: the environment's sign up mode, then the hidden field (a filled one is
-answered like any other request and stored nowhere, before anything is counted), then the
-network's and the global daily quota, then the list itself, whose maximum size refuses a
-new and a listed address alike. Logs carry the outcome, the coarse source and counts,
-never the address or the network.
+Every request that reaches this service takes the same path, so no answer, and no
+sequence of answers, depends on whether an address is listed or whether the hidden field
+was filled: the environment's sign up mode, then the network's and the global daily quota,
+then one admission under the list's cap, which counts admitted joins, not addresses. Only
+then does the hidden field matter, and only to the store: a filled one stores nothing.
+Logs carry the outcome, the coarse source and counts, never the address or the network.
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-from phishai.domain.errors import SignupOpenError, WaitlistFullError
-from phishai.domain.quota import QuotaKind
+from phishai.domain.errors import QuotaExceededError, SignupOpenError, WaitlistFullError
+from phishai.domain.quota import QuotaKind, QuotaScope
 from phishai.domain.waitlist import (
+    MIN_NETWORK_KEY_BYTES,
     ConsentVersion,
     JoinOutcome,
     SignupMode,
@@ -26,8 +28,9 @@ from phishai.observability import logger
 from phishai.ports import WaitlistStore
 from phishai.quota_gate import QuotaGate
 
-# The record the stack's alarm counts (infra/function-contract.json, logMetrics).
+# The records the stack's alarms count (infra/function-contract.json, logMetrics).
 WAITLIST_NEAR_CAPACITY = "waitlist near capacity"
+WAITLIST_DAILY_LIMIT_REACHED = "waitlist daily limit reached"
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,14 +50,18 @@ class WaitlistService:
         clock: Callable[[], datetime],
         mode: SignupMode,
         max_entries: int,
+        network_key: bytes,
     ) -> None:
         if max_entries < 1:
             raise ValueError("the waitlist needs a maximum size of at least 1")
+        if len(network_key) < MIN_NETWORK_KEY_BYTES:
+            raise ValueError(f"the network key must be at least {MIN_NETWORK_KEY_BYTES} bytes")
         self._store = store
         self._quota = quota
         self._clock = clock
         self._mode = mode
         self._max_entries = max_entries
+        self._network_key = network_key
 
     def require_waitlist_mode(self) -> None:
         """Refuse while sign up is open: there is no waitlist then. Checked before the
@@ -64,30 +71,40 @@ class WaitlistService:
 
     def join(self, request: JoinRequest, source_ip: str) -> JoinOutcome:
         self.require_waitlist_mode()
-        if request.honeypot:
-            self._log(JoinOutcome.DISCARDED, request.source)
-            return JoinOutcome.DISCARDED
-        self._quota.consume(network_principal(source_ip), QuotaKind.WAITLIST)
+        try:
+            self._quota.consume(network_principal(source_ip, self._network_key), QuotaKind.WAITLIST)
+        except QuotaExceededError as refused:
+            if refused.scope is QuotaScope.GLOBAL:
+                # Real visitors are being turned away until midnight UTC: the alarm says so.
+                logger.warning(WAITLIST_DAILY_LIMIT_REACHED)
+            raise
         entry = WaitlistEntry(
             email=request.email,
             joined_at=self._clock(),
             consent_version=request.consent_version.value,
             source=request.source.value if request.source else None,
         )
-        result = self._store.add_waitlist_entry(entry, self._max_entries, entry.joined_at)
-        self._log(result.outcome, request.source)
-        if near_capacity(result.count, self._max_entries):
-            logger.warning(
-                WAITLIST_NEAR_CAPACITY,
-                extra={"waitlist_count": result.count, "waitlist_max_entries": self._max_entries},
-            )
-        if result.outcome is JoinOutcome.FULL:
-            raise WaitlistFullError
-        return result.outcome
-
-    @staticmethod
-    def _log(outcome: JoinOutcome, source: WaitlistSource | None) -> None:
+        caught = bool(request.honeypot)
+        admission = self._store.admit_waitlist_join(entry, self._max_entries, store=not caught)
+        if not admission.admitted:
+            outcome = JoinOutcome.FULL
+        else:
+            outcome = JoinOutcome.DISCARDED if caught else JoinOutcome.ADMITTED
         logger.info(
             "waitlist request",
-            extra={"waitlist_outcome": outcome.value, "waitlist_source": source or "unknown"},
+            extra={
+                "waitlist_outcome": outcome.value,
+                "waitlist_source": request.source or "unknown",
+            },
         )
+        if near_capacity(admission.count, self._max_entries):
+            logger.warning(
+                WAITLIST_NEAR_CAPACITY,
+                extra={
+                    "waitlist_count": admission.count,
+                    "waitlist_max_entries": self._max_entries,
+                },
+            )
+        if outcome is JoinOutcome.FULL:
+            raise WaitlistFullError
+        return outcome

@@ -15,7 +15,7 @@ from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.learner import ClosedRecord, LearnerState
 from phishai.domain.progression.pool import Reservation
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
-from phishai.domain.waitlist import JoinOutcome, WaitlistEntry
+from phishai.domain.waitlist import WaitlistEntry
 
 
 class AttemptAlreadyRecordedError(Exception):
@@ -64,23 +64,26 @@ class QuotaCounters(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class WaitlistAddResult:
-    """What adding an entry did (ADDED, ALREADY_LISTED or FULL) and the list's size after."""
+class WaitlistAdmission:
+    """Whether a join was admitted under the cap, and the count of admitted joins after."""
 
-    outcome: JoinOutcome
+    admitted: bool
     count: int
 
 
 class WaitlistStore(Protocol):
-    def add_waitlist_entry(
-        self, entry: WaitlistEntry, max_entries: int, now: datetime
-    ) -> WaitlistAddResult:
-        """Add the entry unless its address is listed, and count it against max_entries,
-        both or neither. A listed address changes nothing (ALREADY_LISTED). A list at its
-        maximum adds nothing and is FULL for every address, listed or not, so the outcome
-        never tells a caller whether an address is listed. An entry past its expiry that
-        TTL has not deleted yet is not listed. Persistent contention raises
-        ServiceBusyError; any other storage error raises."""
+    def admit_waitlist_join(
+        self, entry: WaitlistEntry, max_entries: int, *, store: bool
+    ) -> WaitlistAdmission:
+        """Count one join against max_entries and, when it is admitted and `store` is set,
+        write the entry (a listed address's entry is rewritten), both or neither.
+
+        The cap counts admitted joins, not addresses: a new address, a listed one and a
+        join that stores nothing (`store` False, the hidden field) each add one while the
+        count is below max_entries, and the count never depends on what is listed, so
+        neither does any answer (docs/architecture.md, Waitlist). Every call makes the
+        same storage calls whatever is listed and whatever `store` says. Persistent
+        contention raises ServiceBusyError; any other storage error raises."""
         ...
 
 

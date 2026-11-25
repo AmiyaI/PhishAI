@@ -1,5 +1,6 @@
-"""The waitlist in the single table, against moto: one entry per address, a count that
-caps the list, and the same outcome for a listed address whatever the caller knows."""
+"""The waitlist in the single table, against moto: one entry per address, a count of
+admitted joins that caps the list, and the same count and calls for a listed address, a
+new one and a join that stores nothing."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -18,7 +19,7 @@ from phishai.adapters.dynamodb import (
     waitlist_entry_sort_key,
 )
 from phishai.domain.errors import ServiceBusyError
-from phishai.domain.waitlist import RETENTION, JoinOutcome, WaitlistEntry
+from phishai.domain.waitlist import RETENTION, WaitlistEntry
 from tests.conftest import TABLE
 
 NOW = datetime(2026, 11, 25, 9, 0, tzinfo=UTC)
@@ -50,8 +51,8 @@ def _count(dynamodb: DynamoDBClient) -> int:
 def test_an_entry_stores_exactly_the_minimum(
     repo: DynamoRepository, dynamodb: DynamoDBClient
 ) -> None:
-    result = repo.add_waitlist_entry(_entry(), max_entries=10, now=NOW)
-    assert (result.outcome, result.count) == (JoinOutcome.ADDED, 1)
+    result = repo.admit_waitlist_join(_entry(), 10, store=True)
+    assert (result.admitted, result.count) == (True, 1)
     item = _item(dynamodb, waitlist_entry_sort_key("ada@example.com"))
     assert item == {
         "pk": {"S": "WAITLIST"},
@@ -67,57 +68,76 @@ def test_an_entry_stores_exactly_the_minimum(
 def test_an_entry_without_a_source_stores_none(
     repo: DynamoRepository, dynamodb: DynamoDBClient
 ) -> None:
-    repo.add_waitlist_entry(_entry(source=None), max_entries=10, now=NOW)
+    repo.admit_waitlist_join(_entry(source=None), 10, store=True)
     item = _item(dynamodb, waitlist_entry_sort_key("ada@example.com"))
     assert item is not None
     assert "source" not in item
 
 
-def test_the_same_address_twice_is_a_no_op(
+def test_the_same_address_again_is_rewritten_and_counted_like_a_new_one(
     repo: DynamoRepository, dynamodb: DynamoDBClient
 ) -> None:
-    repo.add_waitlist_entry(_entry(), max_entries=10, now=NOW)
-    first = _item(dynamodb, waitlist_entry_sort_key("ada@example.com"))
+    repo.admit_waitlist_join(_entry(), 10, store=True)
     later = NOW + timedelta(hours=3)
-    again = repo.add_waitlist_entry(_entry(source="email", at=later), max_entries=10, now=later)
-    assert (again.outcome, again.count) == (JoinOutcome.ALREADY_LISTED, 1)
-    assert _item(dynamodb, waitlist_entry_sort_key("ada@example.com")) == first
-    assert _count(dynamodb) == 1
+    again = repo.admit_waitlist_join(_entry(source=None, at=later), 10, store=True)
+    assert (again.admitted, again.count) == (True, 2)
+    item = _item(dynamodb, waitlist_entry_sort_key("ada@example.com"))
+    assert item is not None
+    assert item["joinedAt"] == {"S": "2026-11-25T12:00:00Z"}
+    assert "source" not in item
+    assert item[TTL_ATTRIBUTE] == {"N": str(int((later + RETENTION).timestamp()))}
 
 
-def test_the_count_caps_the_list_for_new_and_listed_addresses(
+def test_a_join_that_stores_nothing_is_counted_and_writes_no_entry(
     repo: DynamoRepository, dynamodb: DynamoDBClient
 ) -> None:
-    assert repo.add_waitlist_entry(_entry("a@example.com"), 2, NOW).outcome is JoinOutcome.ADDED
-    assert repo.add_waitlist_entry(_entry("b@example.com"), 2, NOW).outcome is JoinOutcome.ADDED
-    full_new = repo.add_waitlist_entry(_entry("c@example.com"), 2, NOW)
-    full_listed = repo.add_waitlist_entry(_entry("a@example.com"), 2, NOW)
-    assert (full_new.outcome, full_new.count) == (JoinOutcome.FULL, 2)
-    assert (full_listed.outcome, full_listed.count) == (JoinOutcome.FULL, 2)
+    result = repo.admit_waitlist_join(_entry(), 10, store=False)
+    assert (result.admitted, result.count) == (True, 1)
+    assert _item(dynamodb, waitlist_entry_sort_key("ada@example.com")) is None
+
+
+def test_the_count_caps_admitted_joins_whatever_is_listed(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    assert repo.admit_waitlist_join(_entry("a@example.com"), 2, store=True).admitted
+    assert repo.admit_waitlist_join(_entry("a@example.com"), 2, store=True).admitted
+    for email, store in (("c@example.com", True), ("a@example.com", True), ("d@x.com", False)):
+        refused = repo.admit_waitlist_join(_entry(email), 2, store=store)
+        assert (refused.admitted, refused.count) == (False, 2)
     assert _item(dynamodb, waitlist_entry_sort_key("c@example.com")) is None
     assert _count(dynamodb) == 2
 
 
 def test_a_lowered_maximum_is_full_at_once(repo: DynamoRepository) -> None:
     for name in ("a", "b", "c"):
-        repo.add_waitlist_entry(_entry(f"{name}@example.com"), 5, NOW)
-    assert repo.add_waitlist_entry(_entry("a@example.com"), 2, NOW).outcome is JoinOutcome.FULL
-    assert repo.add_waitlist_entry(_entry("d@example.com"), 2, NOW).outcome is JoinOutcome.FULL
+        repo.admit_waitlist_join(_entry(f"{name}@example.com"), 5, store=True)
+    assert not repo.admit_waitlist_join(_entry("a@example.com"), 2, store=True).admitted
+    assert not repo.admit_waitlist_join(_entry("d@example.com"), 2, store=True).admitted
 
 
-def test_an_expired_entry_that_ttl_has_not_deleted_is_replaced(
+def test_an_expired_entry_that_ttl_has_not_deleted_is_rewritten(
     repo: DynamoRepository, dynamodb: DynamoDBClient
 ) -> None:
     long_ago = NOW - RETENTION - timedelta(days=1)
-    repo.add_waitlist_entry(_entry(at=long_ago), 10, long_ago)
-    again = repo.add_waitlist_entry(_entry(source=None), 10, NOW)
-    assert again.outcome is JoinOutcome.ADDED
+    repo.admit_waitlist_join(_entry(at=long_ago), 10, store=True)
+    assert repo.admit_waitlist_join(_entry(source=None), 10, store=True).admitted
     item = _item(dynamodb, waitlist_entry_sort_key("ada@example.com"))
     assert item is not None
     assert item["joinedAt"] == {"S": "2026-11-25T09:00:00Z"}
     assert "source" not in item
-    # The count counts entries added, so the cap also bounds how often addresses churn.
     assert _count(dynamodb) == 2
+
+
+def test_every_change_to_the_count_moves_its_version(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """The owner's maintenance writes the count only if its version is unchanged
+    (scripts/waitlist.py), so every join must move it."""
+    repo.admit_waitlist_join(_entry("a@example.com"), 10, store=True)
+    repo.admit_waitlist_join(_entry("b@example.com"), 10, store=False)
+    item = _item(dynamodb, WAITLIST_COUNT_SK)
+    assert item is not None
+    assert (item["count"], item["version"]) == ({"N": "2"}, {"N": "2"})
 
 
 def _canceled(*reasons: str) -> dict[str, Any]:
@@ -136,7 +156,7 @@ def test_contention_that_outlasts_the_retries_is_busy(
         for _ in range(QUOTA_CONFLICT_RETRIES):
             stub.add_client_error("transact_write_items", **_canceled("None", reason))
         with pytest.raises(ServiceBusyError):
-            repo.add_waitlist_entry(_entry(), 10, NOW)
+            repo.admit_waitlist_join(_entry(), 10, store=True)
         stub.assert_no_pending_responses()
 
 
@@ -147,13 +167,13 @@ def test_contention_that_clears_is_retried(
         stub.add_client_error("transact_write_items", **_canceled("TransactionConflict", "None"))
         stub.add_response("transact_write_items", {})
         stub.add_response("get_item", {"Item": {"count": {"N": "7"}}})
-        result = repo.add_waitlist_entry(_entry(), 10, NOW)
+        result = repo.admit_waitlist_join(_entry(), 10, store=True)
         stub.assert_no_pending_responses()
-    assert (result.outcome, result.count) == (JoinOutcome.ADDED, 7)
+    assert (result.admitted, result.count) == (True, 7)
 
 
 def test_other_storage_errors_propagate(repo: DynamoRepository, dynamodb: DynamoDBClient) -> None:
     with Stubber(dynamodb) as stub:
         stub.add_client_error("transact_write_items", service_error_code="AccessDeniedException")
         with pytest.raises(ClientError):
-            repo.add_waitlist_entry(_entry(), 10, NOW)
+            repo.admit_waitlist_join(_entry(), 10, store=True)
