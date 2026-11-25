@@ -52,10 +52,13 @@ describe('open enums (x-open-enum)', () => {
     expect(() => reduce({ ...known, 'x-open-enum': 'yes' }, new Set(), at)).toThrow('must be true')
   })
 
-  it('type as the known values or any other string, and only the open one', async () => {
+  it('type as the known values or any other string, and only the open ones', async () => {
     const rendered = await renderApiTypes()
+    // Exactly the contract's open enums (backend/tests/contract/test_contract.py, OPEN_ENUMS).
     expect(rendered).toMatch(/IndicatorCategory: \("lookalike_domain" \| [^\n]*\) \| \(string & Record<never, never>\);/)
+    expect(rendered).toMatch(/ProblemCode: \("validation_error" \| [^\n]*\) \| \(string & Record<never, never>\);/)
+    expect(rendered).toMatch(/QuotaKind: \("model" \| [^\n]*\) \| \(string & Record<never, never>\);/)
     expect(rendered).toContain('Verdict: "phishing" | "legitimate";')
-    expect(rendered.match(/string & Record<never, never>/g)).toHaveLength(1)
+    expect(rendered.match(/string & Record<never, never>/g)).toHaveLength(3)
   })
 })
