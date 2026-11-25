@@ -2,8 +2,11 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it } from 'vitest'
-import { createFakeAuth } from '../../test/fakeAuth.ts'
+import { deferred } from '../../test/deferred.ts'
+import { createFakeAuth, TEST_USER } from '../../test/fakeAuth.ts'
 import { API_URL } from '../../test/fixtures.ts'
+import { queryKeys } from '../../api/queryKeys.ts'
+import type { ReviewItem } from '../../api/types.ts'
 import { regularLearner, reviewItems, reviewResult } from '../../test/progression.ts'
 import { renderApp } from '../../test/render.tsx'
 import { problem, server } from '../../test/server.ts'
@@ -123,5 +126,62 @@ describe('review page', () => {
     await answer('Phishing')
     expect(await screen.findByText('Missed on November 22')).toBeInTheDocument()
     expect(screen.getByText('The message before this one is no longer in your list.')).toBeInTheDocument()
+  })
+
+  describe('focus', () => {
+    it('moves to the next message’s heading, which names the message', async () => {
+      openReview()
+      await answer('Phishing')
+      const result = await screen.findByRole('region', { name: 'Correct' })
+      await userEvent.click(within(result).getByRole('button', { name: 'Next message' }))
+      expect(await screen.findByRole('heading', { level: 2, name: 'Missed on November 22' })).toHaveFocus()
+    })
+
+    it('moves to the closing message when the list ends', async () => {
+      openReview()
+      await answer('Legitimate')
+      await userEvent.click(within(await screen.findByRole('region', { name: 'Not quite' })).getByRole('button', { name: 'Next message' }))
+      await answer('Legitimate')
+      await userEvent.click(await within(await screen.findByRole('region', { name: 'Not quite' })).findByRole('button', { name: 'Done' }))
+      expect(await screen.findByRole('heading', { level: 2, name: /You went through your list/ })).toHaveFocus()
+    })
+
+    it('moves to the next message when the answered one had left the list (404)', async () => {
+      server.use(http.post(`${API_URL}/v1/me/reviews/:itemId/answer`, () => problem(404, 'not_found')))
+      openReview()
+      await answer('Phishing')
+      expect(await screen.findByRole('heading', { level: 2, name: 'Missed on November 22' })).toHaveFocus()
+    })
+  })
+
+  it('refreshes XP even when the list moved on before the answer came back', async () => {
+    const gate = deferred()
+    let listed: ReviewItem[] = reviewItems
+    let progressionReads = 0
+    server.use(
+      http.get(`${API_URL}/v1/me/reviews`, () => HttpResponse.json({ items: listed })),
+      http.get(`${API_URL}/v1/me/progression`, () => {
+        progressionReads += 1
+        return HttpResponse.json(regularLearner)
+      }),
+      http.post(`${API_URL}/v1/me/reviews/:itemId/answer`, async () => {
+        await gate.promise
+        return HttpResponse.json(reviewResult('call', 'phishing'))
+      }),
+    )
+    const { queryClient } = openReview()
+    await answer('Phishing')
+    await waitFor(() => {
+      expect(progressionReads).toBe(1)
+    })
+    // The message leaves the list while its answer is on the way (answered right on another device).
+    listed = reviewItems.slice(1)
+    await queryClient.invalidateQueries({ queryKey: queryKeys.reviews(TEST_USER.userId) })
+    expect(await screen.findByText('Missed on November 22')).toBeInTheDocument()
+
+    gate.release()
+    await waitFor(() => {
+      expect(progressionReads).toBe(2)
+    })
   })
 })
