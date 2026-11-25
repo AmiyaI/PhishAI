@@ -1043,7 +1043,7 @@ components:
             oldest open fix-it whose state is `ready` (getFixIts). 409 `conflict` when none
             can start.
         fixItId:
-          $ref: '#/components/schemas/ItemId'
+          $ref: '#/components/schemas/ScenarioId'
           description: With `fixItCheck`, the fix-it to check (the id of the item it was opened for).
     CompleteRoundRequest:
       type: object

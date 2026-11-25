@@ -431,3 +431,27 @@ def test_practice_member_is_documented_for_the_practice_refusals() -> None:
     ]
     assert STATUS[ProblemCode.POOL_EXHAUSTED] == 409
     assert STATUS[ProblemCode.OUT_OF_PRACTICE] == 409
+
+
+def _refs(node: object) -> list[str]:
+    if isinstance(node, dict):
+        own = [node["$ref"]] if isinstance(node.get("$ref"), str) else []
+        return own + [r for v in node.values() for r in _refs(v)]
+    if isinstance(node, list):
+        return [r for v in node for r in _refs(v)]
+    return []
+
+
+def test_every_reference_in_the_contract_resolves() -> None:
+    """A $ref to a schema that does not exist passes the validators that skip unused
+    parts, and breaks the site's type generation (a startRound property once named
+    #/components/schemas/ItemId, which is a parameter)."""
+    refs = _refs(spec())
+    assert refs
+    for ref in refs:
+        assert ref.startswith("#/"), ref
+        node: object = spec()
+        for token in ref.removeprefix("#/").split("/"):
+            assert isinstance(node, dict), ref
+            assert token in node, ref
+            node = node[token]

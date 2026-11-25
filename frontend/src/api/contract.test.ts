@@ -71,9 +71,11 @@ describe('the response contract', () => {
     expect(responseViolation('post', '/v1/analyses', 200, { ...analysis, verdict: 'maybe' })).toMatch(/^\$\.verdict is not one of /)
   })
 
-  it('opens no enum but the red flag category', () => {
+  it('opens only the enums meant to grow: red flag categories and, from 1.7.0, the progression ones', () => {
     const open = Object.entries(SCHEMAS).filter(([, schema]) => schema.open === true).map(([name]) => name)
-    expect(open).toEqual(['IndicatorCategory'])
+    expect(open.sort()).toEqual(
+      ['AnswerPhase', 'CapReason', 'FixItCause', 'FixItState', 'IndicatorCategory', 'ModuleEventKind', 'ModuleStatus', 'RoundKind'],
+    )
   })
 
   it('has a schema for every success response and every schema they refer to', () => {

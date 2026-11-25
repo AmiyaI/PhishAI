@@ -255,6 +255,17 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       }
     }
   },
+  "AnswerPhase": {
+    "open": true,
+    "type": "string",
+    "enum": [
+      "first",
+      "correction",
+      "unanswered",
+      "review"
+    ],
+    "pattern": "^[a-z][a-z0-9_]{0,63}$"
+  },
   "AnswerRecord": {
     "type": "object",
     "required": [
@@ -297,13 +308,7 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "maximum": 3
       },
       "phase": {
-        "type": "string",
-        "enum": [
-          "first",
-          "correction",
-          "unanswered",
-          "review"
-        ]
+        "$ref": "AnswerPhase"
       },
       "verdict": {
         "$ref": "Verdict"
@@ -411,6 +416,19 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         ]
       }
     }
+  },
+  "CapReason": {
+    "open": true,
+    "type": "string",
+    "enum": [
+      "record_not_full",
+      "recent_mistakes",
+      "harder_items_needed",
+      "open_fix_its",
+      "history_below_bar",
+      "answers_pending"
+    ],
+    "pattern": "^[a-z][a-z0-9_]{0,63}$"
   },
   "ChannelAccuracy": {
     "type": "object",
@@ -564,12 +582,7 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "$ref": "IndicatorCategory"
       },
       "cause": {
-        "type": "string",
-        "enum": [
-          "wrong",
-          "unanswered",
-          "review"
-        ]
+        "$ref": "FixItCause"
       },
       "verdict": {
         "$ref": "Verdict"
@@ -584,13 +597,7 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "type": "string"
       },
       "state": {
-        "type": "string",
-        "enum": [
-          "see_why",
-          "waiting",
-          "ready",
-          "waiting_for_content"
-        ]
+        "$ref": "FixItState"
       },
       "failedAttempts": {
         "type": "integer",
@@ -613,6 +620,16 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       }
     }
   },
+  "FixItCause": {
+    "open": true,
+    "type": "string",
+    "enum": [
+      "wrong",
+      "unanswered",
+      "review"
+    ],
+    "pattern": "^[a-z][a-z0-9_]{0,63}$"
+  },
   "FixItList": {
     "type": "object",
     "required": [
@@ -632,6 +649,17 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "minimum": 0
       }
     }
+  },
+  "FixItState": {
+    "open": true,
+    "type": "string",
+    "enum": [
+      "see_why",
+      "waiting",
+      "ready",
+      "waiting_for_content"
+    ],
+    "pattern": "^[a-z][a-z0-9_]{0,63}$"
   },
   "IndicatorCategory": {
     "open": true,
@@ -712,22 +740,26 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "modules": {
         "type": "array",
-        "maxItems": 3,
         "items": {
           "$ref": "ModuleRecordExport"
         }
       },
       "answers": {
         "type": "array",
+        "maxItems": 200,
         "items": {
           "$ref": "AnswerRecord"
         }
       },
       "moduleEvents": {
         "type": "array",
+        "maxItems": 200,
         "items": {
           "$ref": "ModuleEventRecord"
         }
+      },
+      "nextCursor": {
+        "$ref": "RecordsCursor"
       }
     }
   },
@@ -821,6 +853,18 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       }
     }
   },
+  "ModuleEventKind": {
+    "open": true,
+    "type": "string",
+    "enum": [
+      "status_changed",
+      "fix_it_opened",
+      "fix_it_seen",
+      "fix_it_failed",
+      "fix_it_cleared"
+    ],
+    "pattern": "^[a-z][a-z0-9_]{0,63}$"
+  },
   "ModuleEventRecord": {
     "type": "object",
     "required": [
@@ -838,14 +882,7 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "minimum": 0
       },
       "kind": {
-        "type": "string",
-        "enum": [
-          "status_changed",
-          "fix_it_opened",
-          "fix_it_seen",
-          "fix_it_failed",
-          "fix_it_cleared"
-        ]
+        "$ref": "ModuleEventKind"
       },
       "module": {
         "$ref": "ScenarioType"
@@ -881,6 +918,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "fixItId": {
         "$ref": "ScenarioId"
+      },
+      "contrastItemId": {
+        "$ref": "ScenarioId"
       }
     }
   },
@@ -891,6 +931,7 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "name",
       "status",
       "passMark",
+      "mastered",
       "lms"
     ],
     "properties": {
@@ -912,6 +953,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "type": "integer",
         "minimum": 1,
         "maximum": 100
+      },
+      "mastered": {
+        "type": "boolean"
       },
       "firstProficientAt": {
         "type": "string"
@@ -1079,14 +1123,7 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "capReasons": {
         "type": "array",
         "items": {
-          "type": "string",
-          "enum": [
-            "record_not_full",
-            "recent_mistakes",
-            "harder_items_needed",
-            "open_fix_its",
-            "history_below_bar"
-          ]
+          "$ref": "CapReason"
         }
       },
       "missing": {
@@ -1152,13 +1189,15 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
     }
   },
   "ModuleStatus": {
+    "open": true,
     "type": "string",
     "enum": [
       "not_shown",
       "in_progress",
       "proficient",
       "mastered"
-    ]
+    ],
+    "pattern": "^[a-z][a-z0-9_]{0,63}$"
   },
   "OpenRound": {
     "type": "object",
@@ -1199,6 +1238,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "corrections": {
         "$ref": "RoundCorrections"
+      },
+      "kind": {
+        "$ref": "RoundKind"
       }
     }
   },
@@ -1270,6 +1312,10 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "minimum": 0
       },
       "freshRoundsLeft": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "fixItChecksReady": {
         "type": "integer",
         "minimum": 0
       }
@@ -1393,7 +1439,6 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "modules": {
         "type": "array",
-        "maxItems": 3,
         "items": {
           "$ref": "ModuleScore"
         }
@@ -1552,6 +1597,10 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       }
     }
   },
+  "RecordsCursor": {
+    "type": "string",
+    "pattern": "^[0-9]{1,9}\\.[0-9]{1,9}$"
+  },
   "RedFlag": {
     "type": "object",
     "required": [
@@ -1622,6 +1671,10 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "levelsGained": {
         "$ref": "LevelsGained"
+      },
+      "attempt": {
+        "type": "integer",
+        "minimum": 1
       }
     }
   },
@@ -1665,6 +1718,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "corrections": {
         "$ref": "RoundCorrections"
+      },
+      "kind": {
+        "$ref": "RoundKind"
       }
     }
   },
@@ -1759,6 +1815,15 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "$ref": "ItemCorrection"
       }
     }
+  },
+  "RoundKind": {
+    "open": true,
+    "type": "string",
+    "enum": [
+      "practice",
+      "fix_it_check"
+    ],
+    "pattern": "^[a-z][a-z0-9_]{0,63}$"
   },
   "RoundStart": {
     "type": "object",
