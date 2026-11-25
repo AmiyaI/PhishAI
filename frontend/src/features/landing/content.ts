@@ -28,7 +28,7 @@ export const keyFeatures = {
   intro: 'Practice on scams built like the real ones, learn the signs that gave each one away, and keep working on the ones you miss.',
   /** Typed copy, each figure derived from its source of truth by scripts/key-features.test.ts, which fails when they drift. */
   stats: [
-    { id: 'templates', value: '150+', label: 'Scenarios', detail: 'Phishing and genuine messages.' },
+    { id: 'templates', value: '200+', label: 'Scenarios', detail: 'Phishing and genuine messages.' },
     { id: 'companies', value: '52', label: 'Companies', detail: 'Shown with their own logos.' },
     { id: 'channels', value: '3', label: 'Channels', detail: 'Email, calls and sign in pages.' },
     { id: 'levels', value: '20', label: 'Levels', detail: 'From Trainee to Guardian.' },

@@ -46,29 +46,62 @@ export function libraryFigure(count: number): string {
   return `${String(Math.floor(count / step) * step)}+`
 }
 
+/** One library entry: its id's channel prefix, its channel, and whether it may still be newly served. */
+export type Entry = { prefix: string; channel: string; live: boolean }
+
 /**
- * Which pretexts are live: those whose channel has a scenario type, that is, whose channel the
- * plans can serve. pretext_model.py maps Channel.EMAIL, VOICE and WEB to a scenario type and
- * leaves SMS without one ("no plan uses it"); generation.py and pretexts.py only ever pick an
- * entry whose `scenario_type` is the channel being planned, so an SMS entry is never shown.
- * Everything is read from the sources, not typed: the live channels come from that mapping, the
- * entries from the library.
+ * The entries of the library, read from its source. Each entry is one `_phish(` or `_legit(`
+ * call at the top of PRETEXTS, closed by `    ),`. An entry that keeps its id but is no longer
+ * served names `alias_of=` (the live entry it duplicates) or `retired=` (why no real company fits
+ * it) among its arguments; Pretext.live in pretext_model.py is exactly "neither", and
+ * pretexts.py serves only live entries. Every call must be understood, so a change to the file's
+ * layout fails here instead of being miscounted.
+ */
+export function libraryEntries(library: string): Entry[] {
+  const calls = [...library.matchAll(/^ {4}_(?:phish|legit)\(/gm)].length
+  const blocks = [...library.matchAll(/^ {4}_(?:phish|legit)\(\n([\s\S]*?)^ {4}\),$/gm)].map((match) => match[1] ?? '')
+  const entries = blocks.flatMap((block): Entry[] => {
+    const head = /^\s+"([a-z]+)-[^"]*",\n\s+_C\.([A-Z]+),/.exec(block)
+    if (!head) return []
+    // The withdrawal arguments sit at the call's own indent; anywhere else they would be a layout this cannot read.
+    const named = [...block.matchAll(/\b(alias_of|retired)\s*=/g)].length
+    const atArgument = [...block.matchAll(/^ {8}(?:alias_of|retired)=/gm)].length
+    if (named !== atArgument) throw new Error(`library entry ${head[1] ?? ''}: alias_of or retired is not a plain argument`)
+    return [{ prefix: head[1] ?? '', channel: head[2] ?? '', live: atArgument === 0 }]
+  })
+  if (calls === 0 || blocks.length !== calls || entries.length !== calls) {
+    throw new Error(`read ${String(entries.length)} of ${String(calls)} library entries`)
+  }
+  for (const { prefix, channel } of entries) {
+    expect(channel.toLowerCase(), 'an id starts with its channel').toBe(prefix)
+  }
+  return entries
+}
+
+/**
+ * The templates a learner can be served: live entries (not an alias, not retired) whose channel
+ * has a scenario type, that is, whose channel the plans can serve. pretext_model.py maps
+ * Channel.EMAIL, VOICE and WEB to a scenario type and leaves SMS without one ("no plan uses it");
+ * generation.py and pretexts.py only ever pick a live entry whose `scenario_type` is the channel
+ * being planned. The live channels come from that mapping, the entries from the library.
+ * One thing the text cannot see: a live entry that fits no company a plan serves today
+ * (docs/architecture.md names one call waiting for a game company) is still counted. The figure
+ * rounds down in steps of 50, far more than such entries, so it stays a floor.
  */
 export function liveTemplates(library: string, model: string): number {
   const mapping = /_SCENARIO_TYPES[^=]*=\s*MappingProxyType\(\s*\{([^}]*)\}/.exec(model)?.[1]
   if (!mapping) throw new Error('pretext_model.py has no _SCENARIO_TYPES mapping')
   const live = new Set([...mapping.matchAll(/Channel\.([A-Z]+):\s*ScenarioType\./g)].map((match) => match[1]))
   expect(live.size, 'channels with a scenario type').toBeGreaterThanOrEqual(3)
-
-  const calls = [...library.matchAll(/^ {4}_(?:phish|legit)\(/gm)].length
-  const entries = [...library.matchAll(/^ {4}_(?:phish|legit)\(\n\s+"([a-z]+)-[^"]*",\n\s+_C\.([A-Z]+),/gm)]
-  // Every entry call must be understood, so a change to the file's layout fails here, not silently.
-  if (calls === 0 || entries.length !== calls) throw new Error(`read ${String(entries.length)} of ${String(calls)} library entries`)
-  for (const [, prefix, channel] of entries) {
-    expect(channel?.toLowerCase(), 'an id starts with its channel').toBe(prefix)
-  }
-  return entries.filter(([, , channel]) => live.has(channel ?? '')).length
+  expect(model, 'Pretext.live is "not an alias and not retired"').toMatch(
+    /def live\(self\) -> bool:[\s\S]*?return self\.alias_of is None and self\.retired is None/,
+  )
+  return libraryEntries(library).filter((entry) => entry.live && live.has(entry.channel)).length
 }
+
+/** A library entry as the file writes one, for the tests: its id, channel and any extra arguments. */
+const entryCall = (id: string, channel: string, ...extra: string[]) =>
+  `    _phish(\n        "${id}",\n        _C.${channel},\n        _F.OTHER,\n${extra.map((line) => `        ${line}\n`).join('')}    ),\n`
 
 const enumOf = (name: string): string[] => CONTRACT.components.schemas[name]?.enum ?? []
 
@@ -96,11 +129,13 @@ describe('key features figures', () => {
     expect(problems(keyFeatures.stats, derived())).toEqual([])
   })
 
-  it('counts the live library entries, not the text message ones', () => {
-    const all = [...LIBRARY.matchAll(/^ {4}_(?:phish|legit)\(/gm)].length
+  it('counts the live library entries, not the text message, alias or retired ones', () => {
+    const entries = libraryEntries(LIBRARY)
     const live = liveTemplates(LIBRARY, MODEL)
     expect(live).toBeGreaterThan(100)
-    expect(live, 'text message entries are data only').toBeLessThan(all)
+    expect(entries.some((entry) => entry.channel === 'SMS'), 'the library has text message entries').toBe(true)
+    expect(entries.some((entry) => !entry.live), 'the library has alias and retired entries').toBe(true)
+    expect(live).toBe(entries.filter((entry) => entry.live && entry.channel !== 'SMS').length)
     expect(keyFeatures.stats.find((stat) => stat.id === 'templates')?.value).toBe(libraryFigure(live))
   })
 
@@ -161,21 +196,40 @@ describe('key features figures', () => {
     })
 
     it('rejects a library that grew past the copy', () => {
-      // A library of 200 live entries (another 42 email entries) must be shown as 200+.
-      const entry = (n: number) => `    _phish(\n        "email-extra-${String(n)}",\n        _C.EMAIL,\n`
-      const bigger = LIBRARY + Array.from({ length: 42 }, (_, n) => entry(n)).join('')
+      // Enough new live email entries to reach the next step of 50 must move the figure up.
+      const live = liveTemplates(LIBRARY, MODEL)
+      const next = (Math.floor(live / 50) + 1) * 50
+      const bigger = LIBRARY + Array.from({ length: next - live }, (_, n) => entryCall(`email-extra-${String(n)}`, 'EMAIL')).join('')
       const grown = derived(bigger)
-      expect(grown.templates).toBe('200+')
-      expect(problems(stats, grown)).toEqual([expect.stringContaining('templates shows 150+')])
+      expect(grown.templates).toBe(`${String(next)}+`)
+      expect(problems(stats, grown)).toEqual([expect.stringContaining(`templates shows ${truth.templates ?? ''}`)])
+      // One short of the step keeps the copy true.
+      expect(derived(bigger.slice(0, bigger.lastIndexOf('    _phish('))).templates).toBe(truth.templates)
     })
 
     it('does not count text message entries', () => {
-      const sms = `    _phish(\n        "sms-extra",\n        _C.SMS,\n`
-      expect(liveTemplates(LIBRARY + sms, MODEL)).toBe(liveTemplates(LIBRARY, MODEL))
+      expect(liveTemplates(LIBRARY + entryCall('sms-extra', 'SMS'), MODEL)).toBe(liveTemplates(LIBRARY, MODEL))
+    })
+
+    it('does not count an alias or a retired entry, and counts a live one', () => {
+      const live = liveTemplates(LIBRARY, MODEL)
+      expect(liveTemplates(LIBRARY + entryCall('email-extra', 'EMAIL'), MODEL)).toBe(live + 1)
+      expect(liveTemplates(LIBRARY + entryCall('email-extra', 'EMAIL', 'alias_of="email-other",'), MODEL)).toBe(live)
+      expect(liveTemplates(LIBRARY + entryCall('email-extra', 'EMAIL', 'retired="no company fits",'), MODEL)).toBe(live)
+      const multiline = entryCall('voice-extra', 'VOICE', 'retired=(', '    "no company here was confirmed to call"', '),')
+      expect(liveTemplates(LIBRARY + multiline, MODEL)).toBe(live)
     })
 
     it('fails loudly when the library layout changes', () => {
-      expect(() => liveTemplates(`${LIBRARY}    _phish(\n        make_id(),\n`, MODEL)).toThrow(/library entries/)
+      expect(() => liveTemplates(`${LIBRARY}    _phish(\n        make_id(),\n    ),\n`, MODEL)).toThrow(/library entries/)
+      expect(() => liveTemplates(`${LIBRARY}    _phish(\n        "email-open",\n        _C.EMAIL,\n`, MODEL)).toThrow(/library entries/)
+      const nested = entryCall('email-extra', 'EMAIL', 'note=dict(', '    retired="hidden",', '),')
+      expect(() => liveTemplates(LIBRARY + nested, MODEL)).toThrow(/not a plain argument/)
+    })
+
+    it('fails loudly when Pretext.live changes meaning', () => {
+      const changed = MODEL.replace('return self.alias_of is None and self.retired is None', 'return self.retired is None')
+      expect(() => liveTemplates(LIBRARY, changed)).toThrow(/Pretext\.live/)
     })
 
     it('rejects a figure that is missing', () => {
