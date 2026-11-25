@@ -398,7 +398,7 @@ async function scrollScene(page: Page, share: number) {
   await page.waitForTimeout(250)
 }
 
-test('the hook lowers toward the envelope as the page scrolls, and stops in the composed scene', async ({ page }) => {
+test('the hook comes all the way down to the seal as the page scrolls, catches it, and tugs the envelope up', async ({ page }) => {
   await page.goto('/')
   await scrollScene(page, 1.05)
   const before = await hookOffset(page)
@@ -406,18 +406,44 @@ test('the hook lowers toward the envelope as the page scrolls, and stops in the 
   const during = await hookOffset(page)
   await scrollScene(page, 0.15)
   const after = await hookOffset(page)
-  // Up out of the scene, then lower, then at rest just above the envelope.
+  // Up out of the scene, then lower, then at rest on the seal.
   expect(before).toBeLessThan(during)
   expect(during).toBeLessThan(after)
   expect(after).toBeCloseTo(0, 0)
   await expect(trace(page).locator('.trace-ring')).toHaveCSS('opacity', '1')
-  // At rest the hook hangs just clear of the envelope: caught before the click.
-  const [hook, envelope] = await Promise.all([trace(page).locator('.trace-hook-metal').boundingBox(), trace(page).locator('.ta-edge').boundingBox()])
-  if (!hook || !envelope) throw new Error('The scene is not drawn.')
-  expect(hook.y + hook.height).toBeLessThan(envelope.y)
+  // The envelope has been tugged up and the seal has closed over the point.
+  await expect(trace(page).locator('.trace-envelope').first()).toHaveCSS('transform', /^(?:none|matrix\(1, 0, 0, 1, 0, 0\))$/)
+  await expect(trace(page).locator('.trace-bite')).toHaveCSS('opacity', '1')
+  // At rest the hook has reached the seal at the envelope's middle: its bend hangs below the seal's centre, and the seal sits within the hook.
+  const [hook, seal, envelope] = await Promise.all([
+    trace(page).locator('.trace-hook-metal').boundingBox(),
+    trace(page).locator('.ta-seal-edge').first().boundingBox(),
+    trace(page).locator('.ta-edge').boundingBox(),
+  ])
+  if (!hook || !seal || !envelope) throw new Error('The scene is not drawn.')
+  const sealCentre = { x: seal.x + seal.width / 2, y: seal.y + seal.height / 2 }
+  expect(hook.y + hook.height).toBeGreaterThan(sealCentre.y + seal.height / 2)
+  expect(hook.x).toBeLessThan(sealCentre.x)
+  expect(hook.x + hook.width).toBeGreaterThan(sealCentre.x)
+  expect(Math.abs(sealCentre.x - (envelope.x + envelope.width / 2))).toBeLessThan(2)
   // And it has presence: at least a tenth of the envelope's width.
   expect(hook.width).toBeGreaterThan(envelope.width / 10)
+  // The line stays on the hook: it ends at the hook's eye.
+  const [line, eye] = await Promise.all([trace(page).locator('.trace-line').boundingBox(), trace(page).locator('.ta-hook-eye').boundingBox()])
+  if (!line || !eye) throw new Error('The line is not drawn.')
+  expect(Math.abs(line.y + line.height - eye.y)).toBeLessThan(4)
   await expectNoHorizontalOverflow(page)
+})
+
+test('the line stays taut and on the hook all the way down', async ({ page }) => {
+  await page.goto('/')
+  for (const share of [1.05, 0.9, 0.75, 0.6, 0.45, 0.3, 0.15]) {
+    await scrollScene(page, share)
+    const [line, eye] = await Promise.all([trace(page).locator('.trace-line').boundingBox(), trace(page).locator('.ta-hook-eye').boundingBox()])
+    if (!line || !eye) continue
+    // Clipped at the top of the picture, the line still reaches down to the eye wherever the hook is.
+    expect(Math.abs(line.y + line.height - eye.y), String(share)).toBeLessThan(6)
+  }
 })
 
 test('the envelope scene shows its composed state, still, under reduced motion and when paused', async ({ page }) => {

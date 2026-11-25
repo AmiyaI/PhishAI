@@ -1,7 +1,8 @@
 // The envelope scene in a real browser that has no scroll driven animations
 // (Firefox, with them switched off: the firefox-no-scroll-timeline project).
-// There the line, hook and ring wait, held, until the scene scrolls into view,
-// then play once to the composed scene. Paused, they show it at once.
+// There the hook (with its line), the envelope and the ring wait, held, until
+// the scene scrolls into view, then play once to the end: hooked and tugged.
+// Paused, they show it at once.
 import { expect, test, type Page } from '@playwright/test'
 import { mockApi } from './support.ts'
 
@@ -13,7 +14,7 @@ const scene = (page: Page) => page.getByRole('region', { name: 'What PhishAI tea
 /** The play state of the scene's drawn layers' animations, by layer. */
 function layers(page: Page) {
   return scene(page).evaluate((element) =>
-    ['.trace-line', '.trace-hook', '.trace-ring'].map((selector) => {
+    ['.trace-hook', '.trace-envelope', '.trace-ring'].map((selector) => {
       const [animation] = element.querySelector(selector)?.getAnimations() ?? []
       return { selector, name: animation ? (animation as CSSAnimation).animationName : null, state: animation?.playState ?? null }
     }),
@@ -32,14 +33,14 @@ test('without scroll timelines the envelope scene waits, then plays once as it s
   await expect(scene(page)).toHaveAttribute('data-revealed', 'false')
   const held = await layers(page)
   expect(held.map((layer) => layer.state)).toEqual(['paused', 'paused', 'paused'])
-  expect(held.map((layer) => layer.name)).toEqual(['trace-line', 'trace-hook', 'trace-ring'])
+  expect(held.map((layer) => layer.name)).toEqual(['trace-hook', 'trace-tug', 'trace-ring'])
 
   await scene(page).evaluate((element) => {
     element.scrollIntoView({ block: 'center', behavior: 'instant' })
   })
   await expect(scene(page)).toHaveAttribute('data-revealed', 'true')
   await expect.poll(async () => (await layers(page)).map((layer) => layer.state)).toEqual(['finished', 'finished', 'finished'])
-  // It ends in the composed scene: the hook at rest just above the envelope, the ring drawn.
+  // It ends in the composed scene: the hook at rest on the seal, the envelope tugged up, the ring drawn.
   await expect(scene(page).locator('.trace-hook')).toHaveCSS('transform', AT_REST)
   await expect(scene(page).locator('.trace-ring')).toHaveCSS('opacity', '1')
 })

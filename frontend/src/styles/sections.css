@@ -989,18 +989,15 @@
     }
     .trace-line {
       stroke: var(--glow-violet);
-      transform-box: fill-box;
-      transform-origin: top;
     }
     .trace-line-glow {
       stroke: var(--glow-violet);
       opacity: 0.35;
-      transform-box: fill-box;
-      transform-origin: top;
     }
+    /* The line and hook move as one piece, swinging a little about a point far up the line. */
     .trace-hook {
       transform-box: view-box;
-      transform-origin: 587px 0;
+      transform-origin: 630px -420px;
     }
     .trace-hook-wrap {
       stroke: var(--glow-violet);
@@ -1022,25 +1019,44 @@
       transform-box: view-box;
       transform-origin: 588px 548px;
     }
+    /* Lifted off the floor by the tug, the envelope's contact shadow is fainter and narrower. */
+    .trace-contact {
+      opacity: 0.45;
+      transform-box: fill-box;
+      transform-origin: center;
+      transform: scaleX(0.92);
+    }
     /* Once the ring is complete it keeps breathing softly while the section is on screen. */
     .trace-ring-glow {
       animation: trace-breathe 4000ms var(--ease-sine) infinite alternate both;
     }
 
+    /*
+     * One sequence for the hook, the envelope and the bite, on one timing, so
+     * they stay in step: the hook comes down onto the seal (to 70%), its point
+     * goes in (70% to 76%), and from 82% the line tugs the envelope up.
+     */
     @supports (animation-timeline: view()) {
       .trace-scene {
         view-timeline-name: --trace;
       }
-      .trace-line,
-      .trace-line-glow {
-        animation: trace-line both var(--ease-sine);
+      :is(.trace-hook, .trace-envelope, .trace-bite, .trace-contact) {
+        animation-timing-function: var(--ease-sine);
+        animation-fill-mode: both;
         animation-timeline: --trace;
-        animation-range: entry 20% contain 45%;
+        animation-range: entry 20% contain 60%;
       }
       .trace-hook {
-        animation: trace-hook both var(--ease-sine);
-        animation-timeline: --trace;
-        animation-range: entry 20% contain 55%;
+        animation-name: trace-hook;
+      }
+      .trace-envelope {
+        animation-name: trace-tug;
+      }
+      .trace-bite {
+        animation-name: trace-bite;
+      }
+      .trace-contact {
+        animation-name: trace-lift;
       }
       .trace-sweep {
         animation: trace-sweep both var(--ease-sine);
@@ -1054,39 +1070,77 @@
       }
     }
     @supports not (animation-timeline: view()) {
-      .trace-scene[data-revealed='false'] :is(.trace-line, .trace-line-glow, .trace-hook, .trace-ring, .trace-sweep) {
+      .trace-scene[data-revealed='false'] :is(.trace-hook, .trace-envelope, .trace-bite, .trace-contact, .trace-ring, .trace-sweep) {
         animation-play-state: paused;
       }
-      .trace-line,
-      .trace-line-glow {
-        animation: trace-line 1400ms var(--ease-base) both;
+      :is(.trace-hook, .trace-envelope, .trace-bite, .trace-contact) {
+        animation-duration: 2600ms;
+        animation-timing-function: var(--ease-base);
+        animation-fill-mode: both;
       }
       .trace-hook {
-        animation: trace-hook 1800ms var(--ease-base) both;
+        animation-name: trace-hook;
+      }
+      .trace-envelope {
+        animation-name: trace-tug;
+      }
+      .trace-bite {
+        animation-name: trace-bite;
+      }
+      .trace-contact {
+        animation-name: trace-lift;
       }
       .trace-sweep,
       .trace-ring {
-        animation: trace-ring 1400ms var(--ease-base) 900ms both;
+        animation: trace-ring 1400ms var(--ease-base) 1200ms both;
       }
       .trace-sweep {
         animation-name: trace-sweep;
       }
     }
   }
-  @keyframes trace-line {
-    from {
-      transform: scaleY(0);
-    }
-  }
+  /* The drawing is the end: hooked and tugged. Each keyframe is an offset from it, in the viewBox's units (traceGeometry.ts: drop 380, tug 18). */
   @keyframes trace-hook {
     from {
-      transform: translateY(-200px) rotate(-7deg);
+      transform: translateY(-362px) rotate(-1.5deg);
     }
-    55% {
-      transform: translateY(-40px) rotate(4deg);
+    45% {
+      transform: translateY(-150px) rotate(0.8deg);
     }
-    80% {
-      transform: translateY(-6px) rotate(-1.5deg);
+    70% {
+      transform: translateY(18px) rotate(0deg);
+    }
+    82% {
+      transform: translateY(18px);
+    }
+  }
+  @keyframes trace-tug {
+    from {
+      transform: translateY(18px);
+    }
+    82% {
+      transform: translateY(18px);
+    }
+  }
+  @keyframes trace-bite {
+    from {
+      opacity: 0;
+    }
+    70% {
+      opacity: 0;
+    }
+    76% {
+      opacity: 1;
+    }
+  }
+  @keyframes trace-lift {
+    from {
+      opacity: 1;
+      transform: none;
+    }
+    82% {
+      opacity: 1;
+      transform: none;
     }
   }
   @keyframes trace-sweep {
