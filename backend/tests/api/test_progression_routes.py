@@ -26,6 +26,7 @@ from tests.api.harness import (
 from tests.api.test_routes import EMAIL_OUTPUT, _counter, _expect_polly
 from tests.bedrock_stubs import text_response
 from tests.conftest import TABLE
+from tests.pool_templates import demo_template
 
 SCENARIOS = {s.id: s for s in load_demo_pool()}
 ROUND = "0d5e1a2b-0000-4000-8000-000000000001"
@@ -45,7 +46,9 @@ def seeded(api: Api) -> Api:
     repo = DynamoRepository(api.dynamodb, TABLE, sleep=lambda _: None)
     for scenario in SCENARIOS.values():
         repo.add_pool_item(
-            ItemUse.PRACTICE, scenario, pool_item(scenario, f"tpl-{scenario.id}", ItemUse.PRACTICE)
+            ItemUse.PRACTICE,
+            scenario,
+            pool_item(scenario, demo_template(scenario), ItemUse.PRACTICE),
         )
     return api
 
@@ -97,12 +100,12 @@ def test_an_empty_pool_refuses_honestly_with_the_items_needed(api: Api) -> None:
     assert response.status == 409
     assert response.body["code"] == "pool_exhausted"
     # 3 of each class to start; the learner's 3 of the global 4 fills are left today; and
-    # the library holds at most 19 rounds of new scenarios (66 genuine, 92 phishing).
+    # the library holds at most 29 rounds of new scenarios (111 genuine, 123 phishing).
     assert response.body["practice"] == {
         "status": "preparing",
         "itemsNeeded": 6,
         "fillsAvailable": 3,
-        "freshRoundsLeft": 19,
+        "freshRoundsLeft": 29,
     }
     assert api.call("getCurrentRound").status == 404
     progress = api.call("getProgression").body
@@ -243,7 +246,7 @@ def test_a_fill_is_refused_without_counting_when_the_pool_is_ready(api: Api) -> 
         for scenario in [s for s in SCENARIOS.values() if s.answer.value == verdict][:5]:
             easy = scenario.model_copy(update={"difficulty": 1})
             repo.add_pool_item(
-                ItemUse.PRACTICE, easy, pool_item(easy, f"tpl-{easy.id}", ItemUse.PRACTICE)
+                ItemUse.PRACTICE, easy, pool_item(easy, demo_template(easy), ItemUse.PRACTICE)
             )
     response = api.call("addPracticePoolItem")
     assert response.status == 409
@@ -547,7 +550,9 @@ def _voice_pool(api: Api) -> None:
         for scenario in voice:
             copy = scenario.model_copy(update={"id": f"{scenario.id}-c{n}"})
             repo.add_pool_item(
-                ItemUse.PRACTICE, copy, pool_item(copy, f"tpl-{copy.id}", ItemUse.PRACTICE)
+                ItemUse.PRACTICE,
+                copy,
+                pool_item(copy, demo_template(scenario, n), ItemUse.PRACTICE),
             )
 
 

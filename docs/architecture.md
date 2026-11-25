@@ -36,7 +36,7 @@ Lambda "api" (Python, arm64, reserved concurrency)
    |-- Bedrock Converse: Claude Haiku 4.5 via global inference profile
    |     + Guardrail (Standard tier, cross-Region guardrail profile)
    |-- Polly generative voice -> S3 audio cache -> presigned URL
-   '-- CloudWatch: alarms on errors, throttles, 5xx and failed model calls
+   '-- CloudWatch: alarms on errors, throttles, 5xx, failed model calls, pool items unverified
 EventBridge schedule -> the same Lambda with a fixed internal event: the
    practice pool filler (no HTTP route; disabled until the owner enables it)
 ```
@@ -145,10 +145,10 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   decision, 2026-11-23: generated once, served to many, two learners may see
   the same scenario), so starting, answering and completing a round never
   call a model. The pool's target is the catalog: every template (pretext
-  library entry, 158 today) published once, since a learner meets each
+  library entry the generator can plan, 235 today) published once, since a learner meets each
   template once and items are never used up. The one-time seed
   (`backend/scripts/seed_practice_pool.py`) publishes all of it and renders
-  the clip of every voice item (49 today), under its own call cap, never the
+  the clip of every voice item (65 today), under its own call cap, never the
   daily quota. After that, a scheduled filler (owner's decision, 2026-11-24;
   an EventBridge schedule invokes the function with a fixed internal event,
   not an HTTP route, every 4 hours) makes at most one paid call a run: the
@@ -170,7 +170,7 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   `audio` quota (`createPoolItemAudio`).
 - Unit costs at list prices. A fill is one generation unit, at worst two
   Converse calls: the first request (system prompt, output schema with its
-  field rules, prompt) is at most about 6,800 characters in the requests the
+  field rules, prompt) is at most about 6,900 characters in the requests the
   seed test samples from the library, about 2,300 input tokens counting 3
   characters a token (an estimate, not a measurement); the corrective call
   adds the first reply and a reason that may quote it, at most about 4,700;
@@ -192,13 +192,29 @@ month adds a thirtieth). The quotas cap paid model and speech calls only:
 
 Both environments together: about 91 US dollars a month, against the one
 account wide 10 dollar budget alert. The one-time seed of an environment
-costs at most 158 fills x 2.5 cents (3.95, at most 316 Converse calls) plus
-49 clips x 8.4 cents (4.12): **about 8.07 US dollars** (16.14 for both),
-typically under half (most fills need one call). That estimate pays for each
+costs at most 235 fills x 2.5 cents (5.88, at most 470 Converse calls) plus
+65 clips x 8.4 cents (5.46): **about 11.34 US dollars**, typically under half (most fills need one call). That estimate pays for each
 item once: a paid call that fails (and a call that timed out may still be
 billed) stops the seed's run, so no item is paid for twice in one run. The
 hard ceiling the seed also prints is its `--max-calls` cap with every call
-billed as a clip, failed ones included: 17.39 US dollars for 207 calls. After the seed the pool
+billed as a clip, failed ones included: 25.20 US dollars for 300 calls. A
+top-up on a pool seeded from an earlier library pays only for the templates
+it has no live item of: dev, seeded with 158 templates and 49 clips before
+the company capability model, needs 90 new templates and 28 clips plus one
+replacement for each seeded item whose company the facts now reject, whose
+entry's premise changed since the seed, or whose stored content today's
+rules refuse (the 145 seeded templates still in the catalog: 24 changed
+premise, 5 of them voice, and about 39 are expected to name a company the
+facts reject, 15 of them voice; about 55 together, 17 or 18 voice): about
+7.49 US dollars expected (145 fills, 46 clips; hard ceiling 16.04 for 191
+calls), at most 8.34 over the sampled company draws (159 fills, 52 clips;
+hard ceiling 17.72 for 211 calls). Content revalidation can withdraw more,
+so the worst case is the full seed, 11.34 (235 fills, 65 clips; hard ceiling
+25.20 for 300 calls). The dry run,
+after the free `--backfill`, gives the exact figures. The 13 dev templates
+no longer in the catalog (11 retired, 1 alias, 1 live entry no company that
+plays voice fits) are never published or voiced again (`docs/progression.md`,
+Withdrawn pool items). After the seed the pool
 spends only on templates added to the library, on learners who are ahead of
 the pool, and on clips of voice items a learner's fill published; with no
 new entries the filler idles and pays nothing.
@@ -353,7 +369,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   mailbox domains (gmail.com, outlook.com, live.com, icloud.com) are never
   listed, because an address there is anyone's.
 - **Researched pretexts** (`pretext_library.py`, rules in
-  `pretext_model.py`). About 175 entries, each a pattern from the project's
+  `pretext_model.py`). 272 entries, each a pattern from the project's
   research on email phishing, phone and text scams and phishing pages. Each
   names its public source in words (`basis`) and by key (`sources`) in
   `pretext_sources.py`, the controlled list of the sources the research
@@ -362,35 +378,178 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   never rests on a page about text messages. An entry fixes the premise, the
   ask (what the message wants the learner to do: sign in, share a code, pay,
   move money, install something, call a number, open a file), the sender,
-  the sectors it fits, a difficulty range and whether it has a link; a
-  genuine entry says what makes a genuine message of its kind genuine. Many
+  the sectors it fits, what a company must really offer or do for the premise
+  to be about it (`requires`), a difficulty range and whether it has a link;
+  a genuine entry says what makes a genuine message of its kind genuine. Many
   real attacks carry no link (callback invoices, payment detail changes,
   every phone scam), and so do many entries. Genuine automated calls ask for
   nothing, not even a keypress (the FTC warns that pressing a key on a
   robocall brings more calls), except the bank's fraud alert, which has a
-  researched genuine form. Text message entries are library data only until
-  that channel exists.
+  researched genuine form. Text message entries (19) are library data only
+  until that channel exists. Of the others, 235 are live templates, 123
+  phishing and 112 genuine (email 51 and 49, calls 35 and 30, pages 37 and
+  33); 16 more keep their ids but are no longer served (an alias of the entry
+  they duplicate, or retired because no company here was confirmed to do what
+  they describe, or because the premise was rewritten into a different story,
+  which gets a new id), and 1 call waits for a game company confirmed to take
+  calls. A round serves a template at most once per learner and is about half
+  genuine, so the genuine templates bound the fresh rounds a learner can play:
+  about 25 to 31. That is a ceiling: rounds draw from the shared practice
+  pool, so a template adds rounds only once pool items exist for it, which
+  takes paid generation.
+- **What each company really does** (`organization_facts.py`). A sector is
+  broad (Okta and Dropbox are both online accounts, DoorDash and Airbnb both
+  travel and delivery apps), so a premise about something only some of its
+  companies offer names that thing as a capability: bookings, local delivery,
+  a marketplace where people sell, person-to-person payments, cryptocurrency,
+  cloud storage, file sharing, e-signature and a document access code the
+  sender sets, a mailbox, a phone or voicemail service, devices it makes and
+  repairs, store appointments, delivery photos, work accounts, a paid plan or
+  free trial, a saved card, a paid AI plan, a points programme, statements,
+  tax software, a status page, a live support chat, support tickets; a support
+  line it publishes (or a call started from its app), a call back the customer
+  asks for, unprompted fraud alert calls, sign-in codes read out by a call;
+  two-step sign-in, authenticator apps, passkeys, emailed sign-in codes, codes
+  that only verify a new address, new sign-in, blocked sign-in, reset and
+  password change emails, a signed-in device list, sign-in with a code typed
+  from a TV or command line, account recovery, an account status page. Each
+  names one behaviour: an emailed sign-in code is not a code that verifies an
+  address at sign-up (Apple sends sign-in codes to a trusted device, by text
+  or by call, never by email), a chat with an agent is not a message form,
+  and a call back the customer asks for is not a call the company places. A
+  company has a capability only when its own help, product or policy page
+  (or its parent's: YouTube's help is Google's), opened and read for this
+  (2026-11-24, in a browser where a site refuses automated reading), says so,
+  and each comes with that page; a few that are what the company is (PayPal
+  sends money between people, a bank prints its number on its cards) are
+  marked as its own business instead. A fact that could not be confirmed is
+  left out, which only narrows the premises a company gets. An entry that no
+  company fits fails the import.
+- **Where a purpose lives** (`organizations.py`, `Organization.services`).
+  A company's true domains are not always where everything of it is: YouTube
+  signs in with a Google Account, so its sign-in and code pages are on
+  accounts.google.com; Apple's files open on www.icloud.com, whose mailboxes
+  are anyone's, so only that host is Apple's. Each such host is typed by what
+  it is for (account, files, or the company's own pages that facts cite) and
+  sourced. A genuine scenario of that purpose is on exactly that host (its
+  page address, its email's link); a genuine email of that purpose is planned
+  only when the host sends the company's email (a Google security alert is
+  Google's email, not YouTube's). A phishing scenario may name the host no
+  more than a true domain, and no attacker domain is ever on its domain. The
+  API's organization object and the site's fixture are unchanged.
+- **Calls.** No company here was confirmed to phone customers unprompted
+  about account security, so the only unprompted genuine call is a bank's
+  fraud alert; every other genuine call is one the learner placed to the
+  number the company publishes (card, bill, site or app), booked, or chose (a
+  code read out). Calls are about the 24 companies confirmed to take or place
+  calls (the banks, PayPal, Cash App, Robinhood, FedEx, UPS, USPS,
+  Netflix, Apple, Microsoft, Amazon, Target, Etsy, the carriers, Gusto,
+  Intuit, Airbnb, DoorDash, Norton); before this revision 13. Some companies say in their own
+  words that they never phone about something (`call_statements.py`: Google
+  never calls about account security, Coinbase never calls, Spotify has no
+  phone support). A share of phishing calls, `NEVER_CALLS_SHARE` (20
+  percent of a plan's draw: a generation weight, not a cap on any one pooled
+  round), is about such a company that plays no voice channel (today Google,
+  Spotify and Coinbase, which plays no genuine call it would start), with
+  the calls its statement covers, never a call the learner placed. Such a call is always phishing, which is what the company says, and
+  every phishing call a statement covers carries the company's sentence into
+  the plan; the explanation must quote it exactly (validation rejects one
+  that does not), so the learner is taught the real-world reason. Knowing a
+  never-calls company is calling adds at most half the share (10 points) to a
+  balanced guess, measured 6.4 at most. Pages and emails have no such lane:
+  every company has genuine pages and emails, but a company plays a channel
+  only with both answers there: a genuine page with a password field needs a
+  sourced `PASSWORD_SIGNIN` (Cash App and WhatsApp sign in with codes, so
+  only Cash App, with its statements, plays pages; DHL's sign-ins are business
+  portals off dhl.com and McAfee's help renders only by script), and
+  YouTube, whose careers site and account email are Google's, has no genuine
+  email that shares a kind of story with its phishing ones.
+- **Balanced kinds of story.** Every family a channel uses holds both answers,
+  in shares no more than 8 points apart (one entry moves a share about 3
+  points; measured at most 5.2), so no kind of story teaches "this is always
+  phishing" (fake support callbacks, for one, sit beside real support calls).
+  Knowing only the channel and the family, the best guess is right at most 60
+  percent of the time for a round that is half phishing, over the channel's
+  templates (email 56.5, calls 57.4, pages 55.8; 71, 78 and 75 before the
+  balancing) and over generated plans with every company that plays the
+  channel drawn alike and no targets (55.5, 57.5 and 54.6). For the 70/30 mix,
+  always guessing phishing is already right 70 percent of the time, so the
+  bound there is that the family adds at most one point to it (it adds at
+  most 0.6). A family may only be one-sided with the reason the real world has
+  it so (none is today).
+- **Links tell nothing either, and never ask to sign in.** A genuine email has
+  a link exactly when its premise plans one, on the company's own domain (or
+  the purpose's host), to a page that is what the email is about (a tracking
+  page, a help article, the document, the reset form the learner asked for).
+  Validation holds both directions: a link in a link-free genuine email and a
+  missing planned link are rejected. No genuine email asks the learner to sign
+  in through it: its link text may not say sign in, log in, verify your
+  account or enter your password, and its link may not open a sign-in path
+  (/login, /signin, /auth and the like); only a genuine sign-in page the
+  learner opened on their own has a field for the account's password. Over
+  templates, "it has a link" alone guesses a half phishing email round right
+  54.0 percent of the time (76 before genuine emails had links), 60.5 with the
+  family too.
+- **What a learner's plans see.** The measures above average over templates
+  or over companies drawn alike. What is measured here is the distribution of
+  generation plans, not of rounds: the cohort of one channel, difficulty and
+  target set, with the company drawn as production draws it for each answer
+  (never-calls lane included) and the story as `choose_pretext` draws it, and
+  the learner observing the kind of story and whether there is a link.
+  Targeting narrows the stories to those that teach the targets, so a cohort
+  is the worst case: the guess is right at most 70.5 (email), 68.1 (calls) and
+  63.4 (pages) percent of the time in a half phishing round (the reviewed
+  email cohort, difficulty 5 with code and remote access targets, was 80.0:
+  phishing code emails always had a link and genuine ones never), 57 to 62 on
+  average, and at 70/30 the story and link add at most 6.5 points. The tests
+  hold the worst cohort to 75, the average to 64 and the 70/30 lift to 8, and
+  with the company observed too (a learner who remembers each company's
+  phishing stories) the worst cohort to 82 (measured 78.7). Rounds draw from
+  the shared practice pool these plans fill, one item per template, about
+  half of each class: over each pool cell's templates (a channel at a tier)
+  at 50/50 the story and link guess 58 to 67 percent (`test_pool.py` holds
+  it to the same 75), and over all a learner is served until out of new
+  practice (a simulation of the filler and 400 learners, 50.4 percent
+  phishing) 60.5, 57.5 and 55.7, the template measure. Phishing calls about a
+  never-calls company are 3 to 14 percent of the pooled phishing calls (7.6
+  on average over 20 simulated pools), below the 20 percent of plans, since
+  only the calls its statement covers are planned for it. A constructed
+  history can still exhaust a pool unevenly, so these are not guarantees
+  about rounds.
 - **Choosing a pretext** (`pretexts.py`, `pretext_weights`). The entries that
-  fit the company's sector, the channel and the answer form a window around
-  the learner's difficulty, widened step by step until it holds four kinds of
-  story (families) and the phishing and genuine windows share two. A family
-  both answers use weighs five times as much, the family is drawn first and
-  an entry within it second, and each step of difficulty outside an entry's
-  range halves its weight. A phishing premise that can show one of the
-  learner's targets weighs eight times as much (the nearest such premise
-  joins the window if none is in it), and so does a genuine entry of the same
+  fit the company (its sector and capabilities), the channel and the answer
+  form a window around the learner's difficulty, widened step by step until it
+  holds four kinds of story (families) and the phishing and genuine windows
+  share two. A company plays a channel only when both answers have at least
+  three kinds of story about it there and share two (`serves`); which
+  companies play which channel is pinned in the tests, so a fact or entry
+  lost by mistake fails them. A family both answers use weighs five times as
+  much, the family is drawn first and an entry within it second, and each
+  step of difficulty outside an entry's range halves its weight. No family
+  takes more than 30 percent of a window (40 when it is aimed at the
+  learner's targets, or an equal share where a company has fewer families):
+  before, the one story every company shares (a job application received)
+  was 32 percent of all emails at difficulty 1 and over half of some
+  companies' first genuine emails; now at difficulty 1 and 2 at most 25.2
+  percent of emails, 27.1 of calls and 28.7 of pages (19.7, 37.0 and 36.4
+  with a new learner's targets, which aim at the channel's first indicators),
+  and a third for any company. A phishing premise that can show one of the
+  learner's targets weighs eight times as much (the nearest such premise joins
+  the window if none is in it), and so does a genuine entry of the same
   family, so targeting a weakness does not make the kind of story give the
-  answer away. A company whose sector can teach a target is drawn three
-  times as often, for both answers alike, so the company says nothing about
-  the answer either, and a lookalike target makes the brand templates three
-  times as likely. Every channel's targets are only the
-  categories its premises and attacker domains can show. The tests measure
-  the result over every sector, channel and difficulty and every target set
-  a plan can have (none, one, or any pair the channel trains: 17,355 cells):
-  at least three families per cell, two shared between the answers, and the
-  kind of story alone predicting the answer little better than always
-  guessing phishing (right 72 percent of the time on average and 74 without
-  targets, against 70; at most 89 in any cell).
+  answer away. A company with a premise that can teach a target is drawn
+  three times as often, for both answers alike, so the company says nothing
+  about the answer either, and a lookalike target makes the brand templates
+  three times as likely. Every channel's targets are only the categories its
+  premises and attacker domains can show. The tests measure the result over
+  every company profile, channel it plays and difficulty and every target set
+  a plan can have (58,250 cells): at least three families per cell, two
+  shared between the answers, and the kind of story alone predicting the
+  answer little better than always guessing phishing (right 72.4 percent of
+  the time on average and 74.0 without targets, against 70; at most 89.5 in
+  any cell, held to 90). For a round that is half phishing the same guess is
+  right 61.1 (email), 63.5 (calls) and 58.8 (pages) percent of the time on
+  average, held to 66.
 - **Difficulty is the premise.** How plausible and well targeted the story is,
   never planted typos (NIST Phish Scale premise alignment; lure difficulty
   moves failure rates far more than training, Ho et al. 2025). Every scenario
@@ -720,7 +879,7 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Pool index | `POOL#<use>` | `INDEX` | `count` of descriptors in the pool (`use` is `practice`; `assessment` is reserved for certificate forms), `rev`, advanced by every pool write, and `pending`, the fills in progress (template, cell, token, expiry) as JSON text. A fill reserves its template and cell here, conditioned on `rev`, before it is paid. |
 | Pool index page | `POOL#<use>` | `INDEX#<n>` | Descriptors 500n to 500n + 499 (id, template, channel, answer, tier, red flag categories, use), appended in order. |
 | Pool scenario | `POOL#<use>` | `ITEM#<scenarioId>` | The full scenario with its answer and its descriptor. Shared by every learner; no TTL. |
-| Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>` | `itemId` of the one item that may have this template, and `indexed` once it is in the index; put with `attribute_not_exists` when the item is published or parked (publishing a parked item requires the claim to name it), so a template is published once. |
+| Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>`, then `TEMPLATE#<templateId>#<n>` | One per generation of the template (`PoolItem.generation`: 0 for the first item, n for the replacement published after n items of it were withdrawn): `itemId` of the one item that may have that generation, and `indexed` once it is in the index; put with `attribute_not_exists` when the item is published or parked (publishing a parked item requires the claim to name it), so each generation is published once. |
 | Parked pool items | `POOL#<use>` | `PARKED` | String set `items` of the descriptors of paid items stored but not yet indexed because the index stayed contended. Parking is one transaction with the scenario and its template claim, so a parked item is part of the pool as read and its template stays claimed; the next fill or filler run indexes it. |
 | Pool audio claim | `POOL#<use>` | `AUDIOCLAIM#<itemId>` | As the learner's audio claim, one per pool item whoever asks; the clip is `pool-audio/<use>/<itemId>.mp3`, which no lifecycle rule expires (a learner's own clips under `audio/` expire after 30 days). |
 
@@ -757,7 +916,20 @@ the account exists; served sets are what keeps practice fresh.
 ## Monitoring
 
 CloudWatch alarms notify the owner by email (SNS) on function errors, function
-throttles, API 5xx responses and failed model calls. The backend writes one
+throttles, API 5xx responses, failed model calls, failed pool filler
+invocations and unverified practice pool items: descriptors not judged
+under the content rules in force (`CONTENT_RULES`, which a rule, fact or
+validation dependency change bumps), or published before descriptors
+recorded their company and premise. Those are not served or replaced until
+the owner's free backfill, `seed_practice_pool.py --backfill`, judges them
+(one `pool items unverified` record per pool read that finds any). That is
+true of old recognised items, those of entries still in the catalog; an
+old item of a retired or alias entry, or of a template no company fits any
+more or that names no entry, is withdrawn at once. An item
+written from an earlier version of its entry (`PoolItem.premise`) is not
+unverified but withdrawn, at once and without an alarm, and its template
+replaced; the backfill stamps the premise of dev's older items from the
+library they were seeded from (`docs/progression.md`, Withdrawn pool items). The backend writes one
 structured `upstream model failure` record for every failed Converse call,
 whether it surfaced as a 502 (throttling, timeout, unusable output) or a 500
 (access denied, an invalid or retired model id), and for every generation

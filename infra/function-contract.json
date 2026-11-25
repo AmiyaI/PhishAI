@@ -63,6 +63,10 @@
     "upstreamModelFailure": {
       "message": "upstream model failure",
       "metricName": "UpstreamModelFailures"
+    },
+    "poolItemsUnverified": {
+      "message": "pool items unverified",
+      "metricName": "PoolItemsUnverified"
     }
   }
 }

@@ -8,9 +8,11 @@ count, so every read is a GetItem.
 
 import secrets
 import time
-from collections.abc import Callable, Mapping
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID, uuid5
 
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
@@ -18,13 +20,22 @@ from botocore.exceptions import ClientError
 from pydantic import TypeAdapter
 
 from phishai.backoff import full_jitter
+from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.learner import ClosedRecord, LearnerState
-from phishai.domain.progression.pool import Reservation, live_reservations
+from phishai.domain.progression.pool import (
+    ItemState,
+    Reservation,
+    item_state,
+    live_reservations,
+    needs_judgement,
+    premise_changed,
+    revalidated,
+)
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
 from phishai.ports import (
     AttemptAlreadyRecordedError,
@@ -114,8 +125,12 @@ def pool_item_sort_key(item_id: str) -> str:
     return f"ITEM#{item_id}"
 
 
-def pool_template_sort_key(template_id: str) -> str:
-    return f"TEMPLATE#{template_id}"
+def pool_template_sort_key(template_id: str, generation: int = 0) -> str:
+    """The permanent claim of one generation of a template (PoolItem.generation): the
+    first keeps the key it always had, a replacement adds its generation."""
+    if generation == 0:
+        return f"TEMPLATE#{template_id}"
+    return f"TEMPLATE#{template_id}#{generation}"
 
 
 POOL_PARKED_SK = "PARKED"
@@ -155,6 +170,35 @@ def _cancellation_reasons(error: ClientError) -> list[str] | None:
     if code != _CANCELED:
         return None
     return [r.get("Code", "") for r in error.response.get("CancellationReasons", [])]
+
+
+@dataclass(frozen=True, slots=True)
+class PoolRevalidation:
+    """What revalidate_pool did: how many descriptors it judged under the content rules in
+    force, and how many of those failed, by the rule they broke (those are withdrawn, their
+    templates free for a replacement); parked descriptors adopted, and any the busy index
+    kept from adoption, which a rerun finishes. premise_changed counts those of the judged
+    whose recorded premise is not their entry's now (withdrawn whatever their content; a
+    rejected one may be among them)."""
+
+    checked: int
+    rejected: Mapping[str, int]
+    adopted: int
+    still_parked: int
+    premise_changed: int = 0
+    withdrawn: int = 0  # of the judged, those item_state now withdraws, for any reason
+
+    @classmethod
+    def of(cls, judged: Sequence[PoolItem], adopted: int, still_parked: int) -> Self:
+        """The summary of the descriptors one revalidation judged (pool.revalidated)."""
+        return cls(
+            checked=len(judged),
+            rejected=dict(sorted(Counter(i.rejected for i in judged if i.rejected).items())),
+            adopted=adopted,
+            still_parked=still_parked,
+            premise_changed=sum(premise_changed(i) for i in judged),
+            withdrawn=sum(item_state(i) is ItemState.WITHDRAWN for i in judged),
+        )
 
 
 class DynamoRepository:
@@ -638,9 +682,9 @@ class DynamoRepository:
     ) -> PoolAddOutcome | None:
         """The publishing transaction, retried on contention; None when contention
         outlasted the retries (nothing was written)."""
-        template = _key(pool_pk(use), pool_template_sort_key(item.template_id)) | _serialize(
-            {"itemId": item.id, "indexed": True}
-        )
+        template = _key(
+            pool_pk(use), pool_template_sort_key(item.template_id, item.generation)
+        ) | _serialize({"itemId": item.id, "indexed": True})
         for attempt in range(POOL_WRITE_RETRIES):
             if attempt:
                 self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
@@ -694,12 +738,21 @@ class DynamoRepository:
     def _already_published(self, use: ItemUse, item: PoolItem) -> PoolAddOutcome:
         """The template is taken: by this very item (a retry after a lost response), or by
         another one, which makes this item a duplicate that must never be served."""
-        claim = self._get(pool_pk(use), pool_template_sort_key(item.template_id)) or {}
+        claim = (
+            self._get(pool_pk(use), pool_template_sort_key(item.template_id, item.generation)) or {}
+        )
         return PoolAddOutcome.ADDED if claim.get("itemId") == item.id else PoolAddOutcome.DUPLICATE
 
     def _parked(self, use: ItemUse) -> list[PoolItem]:
+        return [item for _, item in self._parked_listed(use)]
+
+    def _parked_listed(self, use: ItemUse) -> list[tuple[str, PoolItem]]:
+        """Each parked descriptor with the exact text it is listed under, which removing
+        it from the set must name (a descriptor parked before a field was added re-dumps
+        differently)."""
         listed = (self._get(pool_pk(use), POOL_PARKED_SK) or {}).get("items", set())
-        return sorted((PoolItem.model_validate_json(d) for d in listed), key=lambda i: i.id)
+        parsed = [(d, PoolItem.model_validate_json(d)) for d in listed]
+        return sorted(parsed, key=lambda pair: pair[1].id)
 
     def _park(self, use: ItemUse, put: TransactWriteItemTypeDef, item: PoolItem) -> PoolAddOutcome:
         """Store the scenario, claim its template and list its descriptor for adoption in
@@ -708,9 +761,9 @@ class DynamoRepository:
         pool as read (get_pool) and its claim keeps every other fill off its template.
         The request token makes the SDK's retry of a lost response a no-op. Contention or
         throttling that outlasts the retries is ServiceBusyError with nothing written."""
-        claim = _key(pool_pk(use), pool_template_sort_key(item.template_id)) | _serialize(
-            {"itemId": item.id}
-        )
+        claim = _key(
+            pool_pk(use), pool_template_sort_key(item.template_id, item.generation)
+        ) | _serialize({"itemId": item.id})
         items: list[TransactWriteItemTypeDef] = [
             put,
             {
@@ -755,7 +808,7 @@ class DynamoRepository:
 
     def adopt_parked(self, use: ItemUse) -> int:
         adopted = 0
-        for item in self._parked(use):
+        for listed, item in self._parked_listed(use):
             entry = self.get_pool_entry(use, item.id)
             outcome = PoolAddOutcome.DUPLICATE
             if entry is not None:
@@ -780,7 +833,90 @@ class DynamoRepository:
                 Key=_key(pool_pk(use), POOL_PARKED_SK),
                 UpdateExpression="DELETE #items :item",
                 ExpressionAttributeNames={"#items": "items"},
-                ExpressionAttributeValues={":item": {"SS": [item.model_dump_json()]}},
+                ExpressionAttributeValues={":item": {"SS": [listed]}},
             )
             adopted += outcome is PoolAddOutcome.ADDED
         return adopted
+
+    def revalidate_pool(self, use: ItemUse) -> PoolRevalidation:
+        """The owner's free, idempotent revalidation (seed_practice_pool.py --backfill):
+        every descriptor not judged under the content rules in force, or with no premise
+        recorded, has its stored scenario judged again
+        (phishai.domain.progression.pool.revalidated: its company, CONTENT_RULES, the rule it
+        broke, if any, and the premise it was written from), written to its own record and to its
+        index page entry (conditioned on that entry still naming the item; pages are append
+        only). Parked descriptors are judged in their record and then adopted, which indexes
+        the record's descriptor. No model is called; rerunning writes nothing new."""
+        judged_items: list[PoolItem] = []
+        for page in range(-(-self._index(use).count // POOL_PAGE)):
+            values = self._get(pool_pk(use), pool_page_sort_key(page)) or {}
+            for position, raw in enumerate(values.get("items", [])):
+                item = PoolItem.model_validate(raw)
+                if not needs_judgement(item):
+                    continue
+                judged = self._judge_record(use, item)
+                self._client.update_item(
+                    TableName=self._table,
+                    Key=_key(pool_pk(use), pool_page_sort_key(page)),
+                    ConditionExpression=f"#items[{position}].#id = :id",
+                    **_judgement_update(
+                        judged, f"#items[{position}].", {"#items": "items", "#id": "id"}
+                    ),
+                    ExpressionAttributeValues=_judgement_values(judged) | {":id": {"S": item.id}},
+                )
+                judged_items.append(judged)
+        parked = [i for i in self._parked(use) if needs_judgement(i)]
+        judged_items += [self._judge_record(use, item) for item in parked]
+        adopted = self.adopt_parked(use) if parked else 0
+        return PoolRevalidation.of(
+            judged_items,
+            adopted=adopted,
+            still_parked=sum(needs_judgement(i) for i in self._parked(use)),
+        )
+
+    def _judge_record(self, use: ItemUse, item: PoolItem) -> PoolItem:
+        """The descriptor judged against its stored scenario, written onto the record's own
+        descriptor (when the record is there)."""
+        entry = self.get_pool_entry(use, item.id)
+        judged = revalidated(item, entry.scenario if entry else None)
+        if entry is not None:
+            self._client.update_item(
+                TableName=self._table,
+                Key=_key(pool_pk(use), pool_item_sort_key(item.id)),
+                ConditionExpression="attribute_exists(pk)",
+                **_judgement_update(judged, "#item.", {"#item": "item"}),
+                ExpressionAttributeValues=_judgement_values(judged),
+            )
+        return judged
+
+
+def _judgement_update(judged: PoolItem, path: str, names: dict[str, str]) -> dict[str, Any]:
+    """The update expression that records a judgement at `path` (a descriptor in a page's
+    list, or a record's own): its company, the rules, the premise it was written from, and
+    the rule broken, removed when it passed (a rerun under newer rules may pass what older
+    ones refused)."""
+    sets = [f"{path}#checked = :checked", f"{path}#premise = :premise"]
+    if judged.organization is not None:
+        sets.append(f"{path}#org = :org")
+    expression = "SET " + ", ".join(sets)
+    if judged.rejected is not None:
+        expression += f", {path}#rejected = :rejected"
+    else:
+        expression += f" REMOVE {path}#rejected"
+    return {
+        "UpdateExpression": expression,
+        "ExpressionAttributeNames": names
+        | {"#checked": "checked", "#rejected": "rejected", "#premise": "premise"}
+        | ({"#org": "organization"} if judged.organization is not None else {}),
+    }
+
+
+def _judgement_values(judged: PoolItem) -> Item:
+    if judged.premise is None:
+        raise ValueError("a judged descriptor records its premise")
+    values: Item = {":checked": {"S": CONTENT_RULES}, ":premise": {"S": judged.premise}}
+    if judged.organization is not None:
+        values[":org"] = {"S": judged.organization}
+    if judged.rejected is not None:
+        values[":rejected"] = {"S": judged.rejected}
+    return values

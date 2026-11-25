@@ -5,6 +5,11 @@ from: E for email phishing, V for voice and text scams, P for phishing pages and
 Only sources the research opened and read are here; what the notes list as unverified
 (seen in search results only, or not opened) is not, so no entry can rest on it. Every
 library entry names at least one key (Pretext.sources), checked when the entry is built.
+
+Keys above the notes' last ids (E54, V46, P50) are pages opened later, when the library
+was extended, under the prefix of the channel they mostly serve. Each carries its
+publisher and the date the page shows (or, for an undated page, the day it was read) in a
+comment, as the notes' tables do for the others.
 """
 
 from collections.abc import Mapping
@@ -31,6 +36,11 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         "E13": "https://it.cornell.edu/node/3676",
         "E14": (
             "https://microsoft.com/en-us/security/blog/2026/07/23/email-threat-landscape-q2-2026-trends-and-insights"
+        ),
+        # IRS Tax Tip 2025-46, "Ways to tell if the IRS is reaching out or if it's a
+        # scammer", 2025-07-08.
+        "E16": (
+            "https://www.irs.gov/newsroom/ways-to-tell-if-the-irs-is-reaching-out-or-if-its-a-scammer"
         ),
         "E17": "https://www.wellsfargo.com/privacy-security/fraud/bank-scams/bank-imposter/",
         "E18": "https://www.docusign.com/blog/how-docusign-users-can-spot-avoid-and-report-fraud",
@@ -76,6 +86,28 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         "E54": (
             "https://ironscales.com/threat-intelligence/geek-squad-toad-callback-hotmail-jpeg-invoice-no-links"
         ),
+        # FTC consumer alert, "Selling stuff online? Here's how to avoid a scam", 2022-07-27.
+        "E55": (
+            "https://consumer.ftc.gov/consumer-alerts/2022/07/selling-stuff-online-heres-how-avoid-scam"
+        ),
+        # FTC consumer alert, "Are you really out of cloud storage...", 2025-07-02.
+        "E56": (
+            "https://consumer.ftc.gov/consumer-alerts/2025/07/are-you-really-out-cloud-storage-or-message-scam"
+        ),
+        # Instagram (Meta) blog, "Helping you understand what's going on with your account"
+        # (Account Status), 2021-10-11 (updated 2025-10-14).
+        "E58": (
+            "https://about.instagram.com/blog/announcements/instagram-outages-and-account-status"
+        ),
+        # Dropbox help, "How to sign a Dropbox Sign document", undated (read 2026-11-24).
+        "E59": "https://help.dropbox.com/share/signing-a-dropbox-sign-document",
+        # Dropbox help, "Signer access codes" for Dropbox Sign, undated (read 2026-11-24).
+        "E60": "https://help.dropbox.com/security/dropbox-sign-signer-access-codes",
+        # Box Support, "Security options in Box Sign: SMS-based 2-factor authentication for
+        # signers and password protection for documents", October 2021 (read 2026-11-24).
+        "E61": (
+            "https://support.box.com/hc/en-us/articles/4408474871571-Security-options-in-Box-Sign-SMS-based-2-factor-authentication-for-signers-and-password-protection-for-documents"
+        ),
         "P1": "https://docs.apwg.org/reports/apwg_trends_report_q2_2026.pdf",
         "P2": "https://unit42.paloaltonetworks.com/cybersquatting/",
         "P9": (
@@ -120,10 +152,21 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         "P34": (
             "https://www.kaspersky.co.za/about/press-releases/kaspersky-detected-a-fivefold-surge-in-qr-code-phishing-attacks-in-the-second-half-of-2025"
         ),
+        # FIDO Alliance, "FIDO Passkeys: Passwordless Authentication", undated (read
+        # 2026-11-24).
+        "P45": "https://fidoalliance.org/passkeys/",
         "P46": (
             "https://www.cisa.gov/sites/default/files/publications/fact-sheet-implementing-phishing-resistant-mfa-508c.pdf"
         ),
         "P47": "https://developer.okta.com/docs/guides/custom-url-domain/main/",
+        # FTC consumer advice feature, "Paid search ad impersonation", undated (read
+        # 2026-11-24).
+        "P51": "https://consumer.ftc.gov/features/paid-search-ad-impersonation",
+        # FTC consumer alert, "Scammers impersonate airline customer service
+        # representatives", 2024-07-25.
+        "P52": (
+            "https://consumer.ftc.gov/consumer-alerts/2024/07/scammers-impersonate-airline-customer-service-representatives"
+        ),
         "V1": (
             "https://www.ftc.gov/news-events/data-visualizations/data-spotlight/2025/04/top-text-scams-2024"
         ),
@@ -178,5 +221,17 @@ SOURCES: Mapping[str, str] = MappingProxyType(
         "V45": (
             "https://www.ftc.gov/news-events/data-visualizations/data-spotlight/2023/06/iykyk-top-text-scams-2022"
         ),
+        # FTC consumer advice, "Fake prize, sweepstakes, and lottery scams", September 2025.
+        "V47": "https://consumer.ftc.gov/articles/fake-prize-sweepstakes-and-lottery-scams",
+        # FTC consumer alert, "Scammers and 'customer service': another imposter scam",
+        # 2020-08-05.
+        "V48": (
+            "https://consumer.ftc.gov/consumer-alerts/2020/08/scammers-customer-service-another-imposter-scam"
+        ),
+        # US Postal Inspection Service, "Vishing", last updated 2024-06-17.
+        "V49": "https://www.uspis.gov/news/scam-article/vishing",
+        # USPS FAQ, "Scams & Scheme Alerts" (vishing: impostors posing as Postal Inspectors),
+        # undated (read 2026-11-24).
+        "V50": "https://faq.usps.com/articles/Knowledge/Scams-Scheme-Alerts",
     }
 )

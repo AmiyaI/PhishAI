@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -16,17 +17,32 @@ from phishai.adapters.dynamodb import (
     SERVED_PAGE,
     TTL_ATTRIBUTE,
     DynamoRepository,
+    PoolRevalidation,
     _key,
+    pool_item_sort_key,
     pool_page_sort_key,
     pool_pk,
+    pool_template_sort_key,
     round_sort_key,
 )
+from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.errors import ServiceBusyError
-from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.generation import check_stored_scenario
+from phishai.domain.models import IndicatorCategory, Scenario, ScenarioType, Verdict
+from phishai.domain.pretext_model import Ask, premise_fingerprint
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
-from phishai.domain.progression.pool import Reservation, pool_item
+from phishai.domain.progression.pool import (
+    ItemState,
+    Reservation,
+    item_state,
+    pool_item,
+    servable,
+    template_id,
+    unavailable_templates,
+)
+from phishai.domain.progression.seeded import SEEDED_PREMISES, UNKNOWN_PREMISE
 from phishai.ports import (
     LearnerWrite,
     PoolAddOutcome,
@@ -36,6 +52,8 @@ from phishai.ports import (
 )
 from tests.adapters.test_dynamodb import _canceled
 from tests.conftest import TABLE
+from tests.plans import pretext
+from tests.unit.test_stored_content import YOUTUBE_CODE, stored
 
 USER = "8d1f6a2e-0000-4000-8000-000000000001"
 OTHER = "8d1f6a2e-0000-4000-8000-000000000002"
@@ -247,6 +265,344 @@ def test_the_pool_starts_empty_and_keeps_items_in_order(repo: DynamoRepository) 
     assert repo.get_pool_entry(ItemUse.ASSESSMENT, SCENARIOS[0].id) is None
 
 
+_LEGACY_ABSENT = frozenset({"organization", "generation", "checked", "rejected", "premise"})
+
+
+def _legacy(scenario: Scenario, template: str) -> tuple[PoolItem, str]:
+    """A descriptor as published before descriptors recorded their company, generation,
+    judgement or premise: the fields are absent, not null (the text a parked one is listed
+    under)."""
+    item = pool_item(scenario, template, PRACTICE).model_copy(
+        update={"organization": None, "checked": None, "premise": None}
+    )
+    listed = item.model_dump_json(exclude=set(_LEGACY_ABSENT))
+    return item, listed
+
+
+def _store_legacy_page(dynamodb: DynamoDBClient, items: list[PoolItem]) -> None:
+    dynamodb.put_item(
+        TableName=TABLE,
+        Item={
+            "pk": {"S": pool_pk(PRACTICE)},
+            "sk": {"S": pool_page_sort_key(0)},
+            "items": {
+                "L": [
+                    {
+                        "M": {
+                            k: _attr(v)
+                            for k, v in i.model_dump(mode="json").items()
+                            if k not in _LEGACY_ABSENT
+                        }
+                    }
+                    for i in items
+                ]
+            },
+        },
+    )
+
+
+def test_the_revalidation_judges_each_old_descriptor_once_and_reads_nothing_lazily(
+    repo: DynamoRepository, dynamodb: DynamoDBClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Descriptors published before PoolItem.organization (the dev pool) read back without
+    a company or a judgement; the pool read never fetches scenarios for them. The owner's
+    revalidation judges each stored scenario and writes its company and the rules onto its
+    index page entry and its record, adopts a parked one (removing it by the exact text it
+    is listed under), and a rerun writes nothing."""
+    indexed = [_legacy(s, f"tpl-{s.id}")[0] for s in SCENARIOS[:2]]
+    for scenario in SCENARIOS[:2]:
+        assert (
+            repo.add_pool_item(
+                PRACTICE, scenario, pool_item(scenario, f"tpl-{scenario.id}", PRACTICE)
+            )
+            is PoolAddOutcome.ADDED
+        )
+    _store_legacy_page(dynamodb, indexed)
+    for item in indexed:  # the records too, as they were written then
+        dynamodb.update_item(
+            TableName=TABLE,
+            Key=_key(pool_pk(PRACTICE), pool_item_sort_key(item.id)),
+            UpdateExpression=(
+                "REMOVE #item.#org, #item.#gen, #item.#checked, #item.#rejected, #item.#premise"
+            ),
+            ExpressionAttributeNames={
+                "#item": "item",
+                "#org": "organization",
+                "#gen": "generation",
+                "#checked": "checked",
+                "#rejected": "rejected",
+                "#premise": "premise",
+            },
+        )
+    parked_scenario = SCENARIOS[2]
+    parked, listed = _legacy(parked_scenario, f"tpl-{parked_scenario.id}")
+    with monkeypatch.context() as patch:
+        _contended(repo, patch)
+        repo.add_pool_item(PRACTICE, parked_scenario, parked)
+    dynamodb.put_item(
+        TableName=TABLE,
+        Item={
+            "pk": {"S": pool_pk(PRACTICE)},
+            "sk": {"S": POOL_PARKED_SK},
+            "items": {"SS": [listed]},
+        },
+    )
+    reads: list[str] = []
+    dynamodb.meta.events.register("before-call.dynamodb.GetItem", lambda **k: reads.append("get"))
+    assert all(i.organization is None for i in repo.get_pool(PRACTICE).items)
+    assert len(reads) == 3  # the index, one page, the parked list: no scenario read
+
+    done = repo.revalidate_pool(PRACTICE)
+    # Judged and adopted, and withdrawn: their templates name no library entry (item_state).
+    assert done == PoolRevalidation(checked=3, rejected={}, adopted=1, still_parked=0, withdrawn=3)
+    pool = repo.get_pool(PRACTICE)
+    expected = {s.id: s.organization.id for s in SCENARIOS[:3] if s.organization}
+    assert {i.id: i.organization for i in pool.items} == expected
+    assert pool.count == 3
+    assert repo._parked(PRACTICE) == []
+    for scenario in SCENARIOS[:3]:
+        entry = repo.get_pool_entry(PRACTICE, scenario.id)
+        assert entry is not None
+        assert entry.item.organization == expected[scenario.id]
+        assert entry.item.checked == CONTENT_RULES
+    assert all(i.checked == CONTENT_RULES for i in pool.items)
+    assert repo.revalidate_pool(PRACTICE) == PoolRevalidation(
+        checked=0, rejected={}, adopted=0, still_parked=0
+    )
+
+
+def test_the_revalidation_withdraws_stored_content_todays_rules_refuse(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """Codex's blocker through the store: an old YouTube code page on youtube.com and the
+    same story on accounts.google.com, both without a company or judgement. The
+    revalidation withdraws the first (its template free for a replacement) and serves the
+    second; a judgement recorded under earlier rules is replaced, a stale rejection
+    removed."""
+    entry = "web-authenticator-code-prompt"
+    good = stored(entry, "youtube", YOUTUBE_CODE, scenario_id="dev-good")
+    old_content = {**YOUTUBE_CODE, "url": "https://www.youtube.com/signin", "brandName": "YouTube"}
+    old = stored(entry, "youtube", old_content, scenario_id="dev-old")
+    template = f"tpl-{entry}"
+    legacy = [
+        _legacy(good, template)[0],
+        _legacy(old, template)[0].model_copy(update={"generation": 1}),
+    ]
+    for scenario, item in zip((good, old), legacy, strict=True):
+        assert repo.add_pool_item(PRACTICE, scenario, item) is PoolAddOutcome.ADDED
+    _store_legacy_page(dynamodb, legacy)
+    stale = legacy[0].model_copy(update={"checked": "0000000000000000", "rejected": "x"})
+    dynamodb.update_item(  # the first was judged, and refused, under earlier rules
+        TableName=TABLE,
+        Key=_key(pool_pk(PRACTICE), pool_page_sort_key(0)),
+        UpdateExpression="SET #items[0].#checked = :c, #items[0].#rejected = :r",
+        ExpressionAttributeNames={
+            "#items": "items",
+            "#checked": "checked",
+            "#rejected": "rejected",
+        },
+        ExpressionAttributeValues={":c": {"S": stale.checked}, ":r": {"S": "x"}},
+    )
+    before = repo.get_pool(PRACTICE).items
+    assert [item_state(i) for i in before] == [ItemState.UNVERIFIED, ItemState.UNVERIFIED]
+    assert template in unavailable_templates(before, [])
+
+    done = repo.revalidate_pool(PRACTICE)
+    assert done == PoolRevalidation(
+        checked=2, rejected={"service_host": 1}, adopted=0, still_parked=0, withdrawn=1
+    )
+    after = {i.id: i for i in repo.get_pool(PRACTICE).items}
+    assert item_state(after["dev-good"]) is ItemState.LIVE
+    assert after["dev-good"].rejected is None
+    assert after["dev-good"].organization == "youtube"
+    assert after["dev-old"].rejected == "service_host"
+    assert item_state(after["dev-old"]) is ItemState.WITHDRAWN
+    record = repo.get_pool_entry(PRACTICE, "dev-old")
+    assert record is not None
+    assert record.item.rejected == "service_host"
+    assert record.item.checked == CONTENT_RULES
+    assert repo.revalidate_pool(PRACTICE).checked == 0
+
+
+# Netflix bills monthly only (help.netflix.com/en/node/41049): what an earlier premise of
+# this entry had the agent say, which every content rule still accepts.
+_NETFLIX_YEARLY = {
+    "callerId": "(408) 555-0117",
+    "claimedIdentity": "Netflix member support",
+    "transcript": "Thanks for calling Netflix member support, this is Dana. I can see the "
+    "charge you asked about: it is your yearly Netflix plan renewal, billed once a year. If "
+    "you no longer want it, you can cancel any time in your account settings. I do not need "
+    "a card number or a password from you.",
+}
+_CHASE_ALERT = {
+    "callerId": "(312) 555-0142",
+    "claimedIdentity": "Chase fraud alerts",
+    "transcript": "This is an automated message from Chase about a card payment we declined. "
+    "If you made it, you can say so in the Chase app; otherwise call the number on the back "
+    "of your card. We will never ask for a code or a password.",
+}
+_EARLIER_RULES = "0000000000000000"
+
+
+def test_an_item_written_from_an_earlier_premise_is_withdrawn_whatever_its_content(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """Codex's fourth blocker through the store. A Netflix support call written when the
+    entry said "their yearly renewal" passes every content rule after the premise says "the
+    plan's regular renewal": it is withdrawn by the premise it records, not by a rule. So is
+    a call written when its entry had another ask. A call written from the entry as it is
+    now stays live. Each withdrawn template is free for a replacement; the records, which
+    served rounds still open, stay."""
+    renewal = pretext("voice-learner-calls-support-plan-renewal")
+    yearly = replace(
+        renewal, story=renewal.story.replace("the plan's regular renewal", "their yearly renewal")
+    )
+    alert = pretext("voice-bank-fraud-check-in-app")
+    other_ask = replace(alert, ask=Ask.CALL_OFFICIAL_NUMBER)
+    code = pretext("web-authenticator-code-prompt")
+    cases = {
+        "netflix-yearly": (renewal, yearly, stored(renewal.id, "netflix", _NETFLIX_YEARLY)),
+        "chase-other-ask": (alert, other_ask, stored(alert.id, "chase", _CHASE_ALERT)),
+        "youtube-current": (code, code, stored(code.id, "youtube", YOUTUBE_CODE)),
+    }
+    for scenario_id, (entry, written_from, as_stored) in cases.items():
+        assert premise_fingerprint(written_from) != premise_fingerprint(entry) or entry is code
+        scenario = as_stored.model_copy(update={"id": scenario_id})
+        check_stored_scenario(scenario, entry)  # every content rule passes
+        item = pool_item(scenario, template_id(entry), PRACTICE).model_copy(
+            update={"checked": _EARLIER_RULES, "premise": premise_fingerprint(written_from)}
+        )
+        assert repo.add_pool_item(PRACTICE, scenario, item) is PoolAddOutcome.ADDED
+    before = repo.get_pool(PRACTICE).items
+    assert {item_state(i) for i in before} == {ItemState.WITHDRAWN, ItemState.UNVERIFIED}
+
+    done = repo.revalidate_pool(PRACTICE)
+    assert done == PoolRevalidation(
+        checked=3, rejected={}, adopted=0, still_parked=0, premise_changed=2, withdrawn=2
+    )
+    after = {i.id: i for i in repo.get_pool(PRACTICE).items}
+    assert item_state(after["youtube-current"]) is ItemState.LIVE
+    for withdrawn_id in ("netflix-yearly", "chase-other-ask"):
+        assert item_state(after[withdrawn_id]) is ItemState.WITHDRAWN
+        assert after[withdrawn_id].rejected is None  # no rule refused it: its premise did
+        assert repo.get_pool_entry(PRACTICE, withdrawn_id) is not None
+    held = unavailable_templates(list(after.values()), [])  # not fillable
+    assert template_id(renewal) not in held
+    assert template_id(alert) not in held
+    assert template_id(code) in held
+    assert [i.id for i in servable(list(after.values()))] == ["youtube-current"]
+
+
+def test_the_backfill_stamps_dev_items_with_the_premise_they_were_seeded_from(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """dev's items were published before premises were recorded. The backfill stamps each
+    with its entry's premise at the seed commit (seeded.SEEDED_PREMISES): an entry unchanged
+    since stays live, one whose entry changed is withdrawn though its content passes, and
+    one of an entry that commit did not have cannot be one of its items (UNKNOWN_PREMISE,
+    withdrawn). A rerun judges nothing."""
+    code = pretext("web-authenticator-code-prompt")
+    reset = pretext("email-password-reset-requested")
+    renewal = pretext("voice-learner-calls-support-plan-renewal")
+    assert SEEDED_PREMISES[template_id(code)] == premise_fingerprint(code)
+    assert SEEDED_PREMISES[template_id(reset)] != premise_fingerprint(reset)
+    assert template_id(renewal) not in SEEDED_PREMISES
+    reset_email = {
+        "fromName": "Spotify",
+        "fromAddress": "no-reply@spotify.com",
+        "subject": "Reset your password",
+        "body": "You asked to reset your password. If it was not you, ignore this email.",
+        "linkText": "Reset password",
+        "linkUrl": "https://www.spotify.com/password-reset",
+    }
+    scenarios = [
+        stored(code.id, "youtube", YOUTUBE_CODE, scenario_id="dev-unchanged"),
+        stored(reset.id, "spotify", reset_email, scenario_id="dev-changed"),
+        stored(renewal.id, "netflix", _NETFLIX_YEARLY, scenario_id="dev-unknown"),
+    ]
+    legacy = [
+        _legacy(s, f"tpl-{p.id}")[0] for s, p in zip(scenarios, (code, reset, renewal), strict=True)
+    ]
+    for scenario, item in zip(scenarios, legacy, strict=True):
+        assert repo.add_pool_item(PRACTICE, scenario, item) is PoolAddOutcome.ADDED
+    _store_legacy_page(dynamodb, legacy)
+    assert {item_state(i) for i in repo.get_pool(PRACTICE).items} == {ItemState.UNVERIFIED}
+
+    done = repo.revalidate_pool(PRACTICE)
+    assert done.checked == 3
+    assert done.withdrawn == 2
+    assert done.premise_changed == 2  # dev-changed, and dev-unknown, which matches no entry
+    after = {i.id: i for i in repo.get_pool(PRACTICE).items}
+    assert after["dev-unchanged"].premise == premise_fingerprint(code)
+    assert item_state(after["dev-unchanged"]) is ItemState.LIVE
+    assert after["dev-changed"].premise == SEEDED_PREMISES[template_id(reset)]
+    assert after["dev-unknown"].premise == UNKNOWN_PREMISE
+    assert item_state(after["dev-changed"]) is ItemState.WITHDRAWN
+    assert item_state(after["dev-unknown"]) is ItemState.WITHDRAWN
+    record = repo.get_pool_entry(PRACTICE, "dev-changed")
+    assert record is not None
+    assert record.item.premise == SEEDED_PREMISES[template_id(reset)]
+    assert repo.revalidate_pool(PRACTICE).checked == 0
+
+
+def test_an_item_whose_template_names_no_library_entry_is_withdrawn_before_and_after_backfill(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """Codex's fifth review: a template absent from today's library was read as live and
+    skipped every check, before the backfill and after it stamped the item. Nothing in the
+    library stands behind it, so it is withdrawn throughout: never served to a new learner,
+    its record kept, and nothing to replace (no entry)."""
+    code = pretext("web-authenticator-code-prompt")
+    scenario = stored(code.id, "youtube", YOUTUBE_CODE, scenario_id="absent")
+    legacy, _ = _legacy(scenario, "tpl-absent-from-library")
+    assert repo.add_pool_item(PRACTICE, scenario, legacy) is PoolAddOutcome.ADDED
+    _store_legacy_page(dynamodb, [legacy])
+    before = repo.get_pool(PRACTICE).items
+    assert [item_state(i) for i in before] == [ItemState.WITHDRAWN]
+    assert servable(before) == []
+
+    done = repo.revalidate_pool(PRACTICE)
+    assert (done.checked, done.withdrawn, done.rejected) == (1, 1, {})
+    after = repo.get_pool(PRACTICE).items
+    assert after[0].premise == UNKNOWN_PREMISE
+    assert after[0].organization == "youtube"
+    assert after[0].checked == CONTENT_RULES
+    assert [item_state(i) for i in after] == [ItemState.WITHDRAWN]
+    assert servable(after) == []
+    assert unavailable_templates(after, []) == set()  # it holds nothing
+    assert repo.get_pool_entry(PRACTICE, "absent") is not None  # history intact
+    assert repo.revalidate_pool(PRACTICE).checked == 0
+
+
+def test_a_replacement_claims_its_own_generation_exactly_once(
+    repo: DynamoRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each generation of a template has its own permanent claim: the first item keeps
+    TEMPLATE#<id>, a replacement claims TEMPLATE#<id>#1. Two replacements of one
+    generation (fills racing from the same pool read) publish one; the other is a
+    duplicate. A parked replacement holds its claim as well."""
+    first = pool_item(SCENARIOS[0], "tpl-a", PRACTICE)
+    assert repo.add_pool_item(PRACTICE, SCENARIOS[0], first) is PoolAddOutcome.ADDED
+    replacement = pool_item(SCENARIOS[1], "tpl-a", PRACTICE, generation=1)
+    racing = pool_item(SCENARIOS[2], "tpl-a", PRACTICE, generation=1)
+    assert repo.add_pool_item(PRACTICE, SCENARIOS[1], replacement) is PoolAddOutcome.ADDED
+    assert repo.add_pool_item(PRACTICE, SCENARIOS[2], racing) is PoolAddOutcome.DUPLICATE
+    assert (
+        repo.add_pool_item(PRACTICE, SCENARIOS[1], replacement) is PoolAddOutcome.ADDED
+    )  # a retry
+    assert repo.get_pool(PRACTICE).items == (first, replacement)
+    assert pool_template_sort_key("tpl-a") == "TEMPLATE#tpl-a"
+    assert pool_template_sort_key("tpl-a", 1) == "TEMPLATE#tpl-a#1"
+    parked = pool_item(SCENARIOS[3], "tpl-a", PRACTICE, generation=2)
+    with monkeypatch.context() as patch:
+        _contended(repo, patch)
+        assert repo.add_pool_item(PRACTICE, SCENARIOS[3], parked) is PoolAddOutcome.PARKED
+    late = pool_item(SCENARIOS[4], "tpl-a", PRACTICE, generation=2)
+    assert repo.add_pool_item(PRACTICE, SCENARIOS[4], late) is PoolAddOutcome.DUPLICATE
+    assert repo.adopt_parked(PRACTICE) == 1
+    assert repo.get_pool(PRACTICE).items == (first, replacement, parked)
+
+
 def test_a_descriptor_must_describe_its_own_scenario(repo: DynamoRepository) -> None:
     descriptor = pool_item(SCENARIOS[0], "tpl-a", ItemUse.PRACTICE)
     with pytest.raises(ValueError, match="describes"):
@@ -363,6 +719,8 @@ def test_pool_pages_roll_over_at_the_page_size(
 
 
 def _attr(value: Any) -> dict[str, Any]:
+    if value is None:
+        return {"NULL": True}
     if isinstance(value, str):
         return {"S": value}
     if isinstance(value, int):

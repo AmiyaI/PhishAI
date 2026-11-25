@@ -316,6 +316,7 @@ run "dev" {
         aws_cloudwatch_metric_alarm.api_5xx,
         aws_cloudwatch_metric_alarm.upstream_model_failures,
         aws_cloudwatch_metric_alarm.pool_filler_failures,
+        aws_cloudwatch_metric_alarm.pool_items_unverified,
       ] : alarm.alarm_actions == toset([aws_sns_topic.alerts.arn]) && startswith(alarm.alarm_name, "phishai-dev-")
     ]) && aws_sns_topic.alerts.name == "phishai-dev-alerts"
     error_message = "dev's alarms must notify dev's own topic."

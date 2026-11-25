@@ -1,0 +1,45 @@
+"""Library templates for the pool items the tests stock.
+
+A pooled item is live only when its template names a catalog entry that admits its
+company (pool.item_state): one that names no library entry is withdrawn. So tests that
+serve stocked items give each a real template, distinct within a pool, as a fill would.
+"""
+
+from functools import cache
+
+from phishai.domain.demo import load_demo_pool
+from phishai.domain.models import Scenario, ScenarioType, Verdict
+from phishai.domain.progression.pool import template_catalog, template_companies
+
+DEMO_COPIES = 3  # the most copies of the demo pool any test stocks at once
+
+
+def library_templates(verdict: Verdict, channel: ScenarioType) -> list[str]:
+    """The class's catalog templates of a channel, in a fixed order."""
+    return sorted(template_catalog(verdict, channel))
+
+
+@cache
+def _demo_templates() -> dict[tuple[str, int], str]:
+    """Each demo scenario's template for each copy: a catalog template of its class and
+    channel that admits its company, none shared by two (scenario, copy) pairs."""
+    taken: set[str] = set()
+    chosen: dict[tuple[str, int], str] = {}
+    for copy in range(DEMO_COPIES):
+        for scenario in load_demo_pool():
+            assert scenario.organization is not None
+            org = scenario.organization.id
+            fitting = sorted(
+                t
+                for t, ids in template_companies(scenario.answer, scenario.type).items()
+                if org in ids and t not in taken
+            )
+            assert fitting, f"no free template admits {org} for {scenario.id}"
+            chosen[scenario.id, copy] = fitting[0]
+            taken.add(fitting[0])
+    return chosen
+
+
+def demo_template(scenario: Scenario, copy: int = 0) -> str:
+    """The template of a demo scenario (or of its copy-th copy) in a stocked pool."""
+    return _demo_templates()[scenario.id, copy]
