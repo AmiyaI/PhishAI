@@ -73,11 +73,11 @@ class FakeProgressionStore:
         self.learners[user_id] = write.state
         self.writes.append(write)
 
-    def get_answer_log(self, user_id: str, count: int) -> tuple[AnswerEntry, ...]:
-        return tuple(self.answer_logs.get(user_id, [])[:count])
+    def get_answer_log(self, user_id: str, start: int, stop: int) -> tuple[AnswerEntry, ...]:
+        return tuple(self.answer_logs.get(user_id, [])[start:stop])
 
-    def get_module_events(self, user_id: str, count: int) -> tuple[ModuleEvent, ...]:
-        return tuple(self.event_logs.get(user_id, [])[:count])
+    def get_module_events(self, user_id: str, start: int, stop: int) -> tuple[ModuleEvent, ...]:
+        return tuple(self.event_logs.get(user_id, [])[start:stop])
 
     def get_closed_round(self, user_id: str, round_id: str) -> ln.ClosedRecord | None:
         return self.closed.get((user_id, round_id))

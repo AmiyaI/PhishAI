@@ -80,7 +80,13 @@ from phishai.domain.models import (
 from phishai.domain.organizations import ORGANIZATIONS
 from phishai.domain.pretexts import PRETEXTS, Pretext, pretexts_for
 from phishai.domain.progression.days import Instant, utc
-from phishai.domain.progression.items import ItemUse, PoolItem, Tier, tier_for_difficulty
+from phishai.domain.progression.items import (
+    ItemUse,
+    PoolItem,
+    Tier,
+    new_to_learner,
+    tier_for_difficulty,
+)
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundRules
 
 if TYPE_CHECKING:
@@ -290,10 +296,7 @@ def _fresh(
     in progress (which become such items)."""
     items = [
         _Fresh(i.template_id, i.answer, i.channel, i.tier)
-        for i in pool
-        if i.use is ItemUse.PRACTICE
-        and i.id not in seen_ids
-        and i.template_id not in seen_templates
+        for i in new_to_learner(pool, seen_ids, seen_templates)
     ]
     pending = [
         _Fresh(r.template_id, r.verdict, r.channel, r.tier)

@@ -20,22 +20,32 @@ climb (50, 62, 75, 87, 100) instead of starting at 100 after a lucky handful.
 
 Extra rules:
 - A score is shown once the record holds `show_from` (4) of each kind.
-- 100 also needs at least `harder_needed` (2) items of tier 2 or 3 of each kind in the
-  record, and no open fix-it in the module; until then a record that alone scores 100
-  shows `capped_score` (87, the best a record with one slip can show).
+- 100 also needs at least `harder_needed` (2) right answers of tier 2 or 3 of each kind
+  in the module's cycle, and no open fix-it in the module; until then a record that alone
+  scores 100 shows `capped_score` (87, the best a record with one slip can show). The
+  harder answers are counted over the cycle, not the record, so a right answer can never
+  push one out and lower the score (a right easy answer once evicted one of exactly two
+  harder ones and turned 100 into 87).
 - Proficient (the pass mark, 80) also needs the whole history to beat guessing: over every
   new item ever answered in the module, caught share minus flagged share is at least
-  `history_bar` (0.5).
+  `history_bar` (0.5). Until then the score shows at most `below_pass` (79), so a score of
+  80 or more always means Proficient and an LMS that compares the score with the pass mark
+  reaches the same verdict.
 - Mastered: the module reached 100 while proficient. The status then stays for the
   module's cycle even if a later slip lowers the score (the proposal's "the badge stays for
   the current refresh cycle"; refresh cycles come with the next release, so for now the
   cycle is the module's whole life). The number itself is always the live record's.
+  Mastered (and the first time Proficient) is never granted while the learner's open round
+  still holds items of the module that would count as wrong if it expired (`pending`): the
+  status shows Proficient with `answers_pending` until they are answered.
 - The score never changes with time: nothing decays while the learner is away.
+- A right first answer never lowers the score or the status and a wrong one never raises
+  them (tests/unit/progression/test_modules.py).
 
 Where the proposal could be read two ways, the reading that cannot hand out score is
 taken: Mastered needs the history condition as well as 100 (the proposal names it for
 Proficient), and the 87 cap is applied after the score is computed, so a clean record with
-an open fix-it or too few harder items never shows 100.
+an open fix-it or too few harder answers never shows 100.
 """
 
 import math
@@ -87,6 +97,11 @@ class ModuleRules:
             raise ValueError("the history bar is a positive share")
 
     @property
+    def below_pass(self) -> int:
+        """The most a module shows while the history condition is unmet (79)."""
+        return self.pass_mark - 1
+
+    @property
     def capped_score(self) -> int:
         """The best a record with one slip can show (87 for 8): what a record that alone
         scores 100 shows while another condition of 100 is unmet."""
@@ -111,6 +126,7 @@ class CapReason(StrEnum):
     HARDER_ITEMS_NEEDED = "harder_items_needed"
     OPEN_FIX_ITS = "open_fix_its"
     HISTORY_BELOW_BAR = "history_below_bar"
+    ANSWERS_PENDING = "answers_pending"  # the open round still holds items of the module
 
 
 class RecordAnswer(DomainModel):
@@ -123,6 +139,7 @@ class RecordAnswer(DomainModel):
 class History(DomainModel):
     answered: Count = 0
     correct: Count = 0
+    harder_correct: Count = 0  # right answers of tier `harder_tier` or above
 
 
 type Window = Annotated[tuple[RecordAnswer, ...], Field(max_length=RECORD_SIZE)]
@@ -159,7 +176,10 @@ def record_answer(
         update={
             prefix: (*window, entry)[-rules.record_size :],
             f"{prefix}_history": History(
-                answered=history.answered + 1, correct=history.correct + int(correct)
+                answered=history.answered + 1,
+                correct=history.correct + int(correct),
+                harder_correct=history.harder_correct
+                + int(correct and item.tier >= rules.harder_tier),
             ),
             "last_evidence_at": utc(at),
         }
@@ -217,8 +237,15 @@ def history_bar_met(record: ModuleRecord, rules: ModuleRules = DEFAULT_MODULE_RU
 
 
 def assess(
-    record: ModuleRecord, open_fix_its: int, rules: ModuleRules = DEFAULT_MODULE_RULES
+    record: ModuleRecord,
+    open_fix_its: int,
+    rules: ModuleRules = DEFAULT_MODULE_RULES,
+    *,
+    pending: int = 0,
 ) -> Assessment:
+    """The module as the rules judge it now. `pending` counts the open round's items of
+    this module that would count as wrong if it expired: while there are any, Mastered
+    waits (`decide`)."""
     p = tuple(a.correct for a in record.phishing)
     g = tuple(a.correct for a in record.genuine)
     raw = raw_score(p, g, rules)
@@ -227,30 +254,30 @@ def assess(
         genuine_answers=rules.record_size - len(g),
         phishing_mistakes=len(p) - sum(p),
         genuine_mistakes=len(g) - sum(g),
-        harder_phishing=max(
-            0, rules.harder_needed - sum(a.tier >= rules.harder_tier for a in record.phishing)
-        ),
-        harder_genuine=max(
-            0, rules.harder_needed - sum(a.tier >= rules.harder_tier for a in record.genuine)
-        ),
+        harder_phishing=max(0, rules.harder_needed - record.phishing_history.harder_correct),
+        harder_genuine=max(0, rules.harder_needed - record.genuine_history.harder_correct),
     )
     bar = history_bar_met(record, rules)
+    harder = missing.harder_phishing + missing.harder_genuine > 0
     reasons = (
         (CapReason.RECORD_NOT_FULL, missing.phishing_answers + missing.genuine_answers > 0),
         (CapReason.RECENT_MISTAKES, missing.phishing_mistakes + missing.genuine_mistakes > 0),
-        (CapReason.HARDER_ITEMS_NEEDED, missing.harder_phishing + missing.harder_genuine > 0),
+        (CapReason.HARDER_ITEMS_NEEDED, harder),
         (CapReason.OPEN_FIX_ITS, open_fix_its > 0),
         (CapReason.HISTORY_BELOW_BAR, not bar),
+        (CapReason.ANSWERS_PENDING, pending > 0),
     )
     cap_reasons = tuple(reason for reason, applies in reasons if applies)
-    blocks_100 = missing.harder_phishing + missing.harder_genuine > 0 or open_fix_its > 0
-    capped = raw == rules.mastery and blocks_100
-    score = rules.capped_score if capped else raw
+    score = raw
+    if score is not None and score == rules.mastery and (harder or open_fix_its > 0):
+        score = rules.capped_score
+    if score is not None and not bar:
+        score = min(score, rules.below_pass)
     if score is None:
         status = ModuleStatus.NOT_SHOWN
-    elif bar and score >= rules.mastery:
+    elif score >= rules.mastery:
         status = ModuleStatus.MASTERED
-    elif bar and score >= rules.pass_mark:
+    elif score >= rules.pass_mark:
         status = ModuleStatus.PROFICIENT
     else:
         status = ModuleStatus.IN_PROGRESS
@@ -260,7 +287,7 @@ def assess(
         status_now=status,
         answers_to_show=max(0, rules.show_from - len(p)) + max(0, rules.show_from - len(g)),
         history_bar_met=bar,
-        capped=capped,
+        capped=score != raw,
         cap_reasons=cap_reasons,
         missing=missing,
     )
@@ -277,21 +304,30 @@ def decide(
     open_fix_its: int,
     at: Instant,
     rules: ModuleRules = DEFAULT_MODULE_RULES,
+    *,
+    pending: int = 0,
 ) -> Decision:
     """Judge the module after a change and keep what the decision fixes: the first time it
-    was proficient and the time it was mastered (which keeps it Mastered)."""
-    assessment = assess(record, open_fix_its, rules)
+    was proficient and the time it was mastered (which keeps it Mastered). Neither is fixed
+    while `pending` items of the module could still count as wrong: a module at 100 then
+    shows Proficient, and the answer that settles the last of them decides again."""
+    assessment = assess(record, open_fix_its, rules, pending=pending)
     now = utc(at)
+    status_now = assessment.status_now
     mastered_at = record.mastered_at
-    if mastered_at is None and assessment.status_now is ModuleStatus.MASTERED:
-        mastered_at = now
     first_proficient_at = record.first_proficient_at
-    if first_proficient_at is None and assessment.status_now in {
-        ModuleStatus.PROFICIENT,
-        ModuleStatus.MASTERED,
-    }:
-        first_proficient_at = now
-    status = ModuleStatus.MASTERED if mastered_at is not None else assessment.status_now
+    if pending:
+        if status_now is ModuleStatus.MASTERED:
+            status_now = ModuleStatus.PROFICIENT
+    else:
+        if mastered_at is None and status_now is ModuleStatus.MASTERED:
+            mastered_at = now
+        if first_proficient_at is None and status_now in {
+            ModuleStatus.PROFICIENT,
+            ModuleStatus.MASTERED,
+        }:
+            first_proficient_at = now
+    status = ModuleStatus.MASTERED if mastered_at is not None else status_now
     return Decision(
         record=record.model_copy(
             update={

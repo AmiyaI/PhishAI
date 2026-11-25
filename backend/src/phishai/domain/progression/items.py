@@ -14,6 +14,7 @@ measured. Speed is never judged (a quick expert is not penalised); the time is k
 feedback and validated here, so a negative, infinite or NaN time is refused.
 """
 
+from collections.abc import Collection, Sequence
 from enum import StrEnum
 from typing import Annotated, Self
 
@@ -85,3 +86,19 @@ class AnsweredItem(DomainModel):
     @property
     def false_alarm(self) -> bool:
         return self.item.answer is Verdict.LEGITIMATE and self.verdict is Verdict.PHISHING
+
+
+def new_to_learner(
+    pool: Sequence[PoolItem], seen_ids: Collection[str], seen_templates: Collection[str]
+) -> tuple[PoolItem, ...]:
+    """The practice items this learner may be served as new: never served to them by
+    scenario or by template. Every path that picks an item for a learner (rounds, fix-it
+    checks and the items held for them, practice status, fills) reads new items through
+    this one function, so a rule about what may be served changes in one place."""
+    return tuple(
+        i
+        for i in pool
+        if i.use is ItemUse.PRACTICE
+        and i.id not in seen_ids
+        and i.template_id not in seen_templates
+    )

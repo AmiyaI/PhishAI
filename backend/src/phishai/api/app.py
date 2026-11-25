@@ -15,12 +15,15 @@ from phishai.api.problems import ProblemCode, ProblemError, problem
 from phishai.api.requests import (
     AnalyzeRequest,
     AttemptRequest,
+    CompleteRoundRequest,
     CorrectionRequest,
     GenerateRequest,
     RequestBody,
+    ReviewAnswerRequest,
     StartRoundRequest,
     parse_body,
     parse_item_id,
+    parse_records_cursor,
     parse_round_id,
     parse_scenario_id,
     parse_scenario_type,
@@ -39,7 +42,9 @@ from phishai.domain.errors import (
 from phishai.domain.progression.learner import (
     CorrectionNotOpenError,
     CorrectionsPendingError,
+    FixItCheckNotReadyError,
     FixItNotFoundError,
+    ReviewAttemptError,
     ReviewItemNotFoundError,
     RoundClosedError,
     RoundExpiredError,
@@ -53,7 +58,7 @@ from phishai.domain.progression.pool import (
 )
 from phishai.domain.quota import QuotaKind, QuotaScope
 from phishai.observability import error_fields, logger
-from phishai.progression_service import ProgressionService
+from phishai.progression_service import ProgressionService, RecordsCursorError
 from phishai.service import TrainingService
 
 
@@ -137,6 +142,19 @@ _PROGRESSION_PROBLEMS: Mapping[type[PhishAIError], tuple[ProblemCode, str]] = Ma
         RoundItemNotFoundError: (ProblemCode.NOT_FOUND, "That item is not in this round."),
         ReviewItemNotFoundError: (ProblemCode.NOT_FOUND, "That item is not waiting for review."),
         FixItNotFoundError: (ProblemCode.NOT_FOUND, "No fix-it of that item is open."),
+        FixItCheckNotReadyError: (
+            ProblemCode.CONFLICT,
+            "No fix-it check can start now: a fix-it is checked from a later day, once its"
+            " explanation was seen, while new items for its check remain. Nothing was changed.",
+        ),
+        RecordsCursorError: (
+            ProblemCode.VALIDATION_ERROR,
+            "cursor is past the end of the records: start again without one.",
+        ),
+        ReviewAttemptError: (
+            ProblemCode.CONFLICT,
+            "That attempt skips a number: send the next attempt. Nothing was recorded.",
+        ),
         CorrectionNotOpenError: (
             ProblemCode.CONFLICT,
             "That item cannot be answered again now: answer every item of the round first,"
@@ -224,7 +242,12 @@ def _progression_routes(
         user = caller()
         body = request_body(StartRoundRequest)
         started = progression.start_round(
-            user, body.round_id, body.time_zone, corrections=body.corrections
+            user,
+            body.round_id,
+            body.time_zone,
+            corrections=body.corrections,
+            fix_it_check=body.fix_it_check,
+            fix_it_id=body.fix_it_id,
         )
         status = HTTPStatus.CREATED if started.created else HTTPStatus.OK
         return _json(status, _dump(started.view))
@@ -253,7 +276,13 @@ def _progression_routes(
     @app.post("/v1/rounds/<round_id>/completion")
     def complete_round(round_id: str) -> Response[str]:
         user = caller()
-        return _json(HTTPStatus.OK, _dump(progression.complete(user, parse_round_id(round_id))))
+        round_id = parse_round_id(round_id)
+        # The body is optional: a client from before 1.7.0 sends none.
+        body = request_body(CompleteRoundRequest) if app.current_event.body else None
+        corrections = body.corrections if body else False
+        return _json(
+            HTTPStatus.OK, _dump(progression.complete(user, round_id, corrections=corrections))
+        )
 
     @app.post("/v1/practice-pool/items")
     def add_practice_pool_item() -> Response[str]:
@@ -281,14 +310,17 @@ def _progression_routes(
 
     @app.get("/v1/me/records")
     def get_learner_records() -> Response[str]:
-        return _json(HTTPStatus.OK, _dump(progression.records(caller())))
+        user = caller()
+        cursor = parse_records_cursor(app.current_event.get_query_string_value("cursor"))
+        return _json(HTTPStatus.OK, _dump(progression.records(user, cursor)))
 
     @app.post("/v1/me/reviews/<item_id>/answer")
     def answer_review_item(item_id: str) -> Response[str]:
         user = caller()
         item_id = parse_item_id(item_id)
-        body = request_body(AttemptRequest)
-        return _json(HTTPStatus.OK, _dump(progression.review(user, item_id, body.verdict)))
+        body = request_body(ReviewAnswerRequest)
+        graded = progression.review(user, item_id, body.verdict, body.attempt)
+        return _json(HTTPStatus.OK, _dump(graded))
 
 
 def create_app(service: TrainingService, progression: ProgressionService) -> APIGatewayHttpResolver:

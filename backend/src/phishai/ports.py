@@ -26,6 +26,13 @@ class ProfileVersionConflictError(Exception):
     """The profile changed since it was read, or the write met contention; re-read and retry."""
 
 
+class ProgressionLogOutOfStepError(RuntimeError):
+    """The learner's stored logs do not hold what their state counts: a log page has entries
+    the state does not know of (its PROGRESSION item was deleted or restored alone, while its
+    log pages stayed). Not retried: every later write would fail the same way. Resetting a
+    learner means deleting every USER#<sub> item (backend/scripts/reset_learner.py)."""
+
+
 @dataclass(frozen=True, slots=True)
 class StoredScenario:
     """A learner's generated scenario and the moment it stops being available."""
@@ -190,12 +197,13 @@ class ProgressionStore(Protocol):
 
     def get_closed_round(self, user_id: str, round_id: str) -> ClosedRecord | None: ...
 
-    def get_answer_log(self, user_id: str, count: int) -> tuple[AnswerEntry, ...]:
-        """The first `count` entries of the learner's answer log, in order."""
+    def get_answer_log(self, user_id: str, start: int, stop: int) -> tuple[AnswerEntry, ...]:
+        """Entries `start` to `stop` (exclusive) of the learner's answer log, in order; only
+        the pages that hold them are read."""
         ...
 
-    def get_module_events(self, user_id: str, count: int) -> tuple[ModuleEvent, ...]:
-        """The first `count` entries of the learner's module event log, in order."""
+    def get_module_events(self, user_id: str, start: int, stop: int) -> tuple[ModuleEvent, ...]:
+        """Entries `start` to `stop` (exclusive) of the learner's module event log."""
         ...
 
     def get_pool(self, use: ItemUse) -> PoolSnapshot: ...

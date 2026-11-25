@@ -34,6 +34,7 @@ from phishai.domain.progression.learner import (
     ModuleView,
     Progression,
     RoundCorrections,
+    RoundKind,
     RoundSummary,
 )
 from phishai.domain.progression.levels import LevelProgress, level_progress, levels_gained
@@ -111,6 +112,12 @@ class ItemCorrectionView(DomainModel):
         )
 
 
+class ReviewGradeView(GradedView):
+    """answerReviewItem's result: the graded verdict and the attempt it was recorded as."""
+
+    attempt: Annotated[int, Field(ge=1)]
+
+
 class CorrectionView(DomainModel):
     """answerRoundItemCorrection's result: a graded verdict that earns nothing."""
 
@@ -144,6 +151,7 @@ class RoundView(DomainModel):
     time_zone: Text
     items: tuple[RoundItemView, ...]
     corrections: RoundCorrections | None = None
+    kind: RoundKind = RoundKind.PRACTICE
 
 
 class RoundStartView(DomainModel):
@@ -173,6 +181,7 @@ class PracticeView(DomainModel):
     items_needed: Count
     fills_available: Count
     fresh_rounds_left: Count
+    fix_it_checks_ready: Count = 0  # fix-it checks startRound can open now
 
 
 class OpenRoundView(DomainModel):
@@ -185,6 +194,7 @@ class OpenRoundView(DomainModel):
     item_count: Count
     answered: Count
     corrections: RoundCorrections | None = None
+    kind: RoundKind = RoundKind.PRACTICE
 
 
 class ProgressionView(Progression):
@@ -273,7 +283,13 @@ class CompletionStatus(StrEnum):
 
 
 class LmsView(DomainModel):
-    """A module as SCORM 2004, xAPI, cmi5 and LTI AGS read it (docs/progression.md)."""
+    """A module as SCORM 2004, xAPI, cmi5 and LTI AGS read it (docs/progression.md). The
+    success status is a function of the exported score and pass mark alone, as SCORM's LMS
+    recomputes it (cmi.success_status from cmi.score.scaled and cmi.scaled_passing_score)
+    and cmi5's masteryScore requires: a score of 80 or more is always Proficient, because
+    the score shows at most 79 while the history condition is unmet. Mastered is a badge
+    that stays when a later slip lowers the score, so it is exported beside the module
+    (`mastered`), never as pass or fail."""
 
     score_raw: Score | None = None
     score_min: Literal[0] = 0
@@ -287,7 +303,7 @@ class LmsView(DomainModel):
     def of(cls, module: ModuleView) -> Self:
         if module.score is None:
             success = SuccessStatus.UNKNOWN
-        elif module.status in {md.ModuleStatus.PROFICIENT, md.ModuleStatus.MASTERED}:
+        elif module.score >= module.pass_mark:
             success = SuccessStatus.PASSED
         else:
             success = SuccessStatus.FAILED
@@ -307,6 +323,7 @@ class ModuleExportView(DomainModel):
     score: Score | None = None
     status: md.ModuleStatus
     pass_mark: int
+    mastered: bool  # the badge: reached 100 this cycle, kept through later slips
     first_proficient_at: Instant | None = None
     mastered_at: Instant | None = None
     last_evidence_at: Instant | None = None
@@ -330,6 +347,7 @@ class LearnerRecordsView(DomainModel):
     modules: tuple[ModuleExportView, ...]
     answers: tuple[AnswerRecordView, ...]
     module_events: tuple[ModuleEventRecordView, ...]
+    next_cursor: Text | None = None  # the next page of the logs; None once both are read
 
     @classmethod
     def of(
@@ -339,6 +357,9 @@ class LearnerRecordsView(DomainModel):
         modules: Sequence[ModuleView],
         answers: Sequence[AnswerEntry],
         events: Sequence[ModuleEvent],
+        answers_from: int = 0,
+        events_from: int = 0,
+        next_cursor: str | None = None,
     ) -> Self:
         rules = md.DEFAULT_MODULE_RULES
         return cls(
@@ -352,6 +373,7 @@ class LearnerRecordsView(DomainModel):
                     score=m.score,
                     status=m.status,
                     pass_mark=m.pass_mark,
+                    mastered=m.mastered_at is not None,
                     first_proficient_at=m.first_proficient_at,
                     mastered_at=m.mastered_at,
                     last_evidence_at=m.last_evidence_at,
@@ -359,8 +381,13 @@ class LearnerRecordsView(DomainModel):
                 )
                 for m in modules
             ),
-            answers=tuple(AnswerRecordView(seq=i, **a.model_dump()) for i, a in enumerate(answers)),
-            module_events=tuple(
-                ModuleEventRecordView(seq=i, **e.model_dump()) for i, e in enumerate(events)
+            answers=tuple(
+                AnswerRecordView(seq=answers_from + i, **a.model_dump())
+                for i, a in enumerate(answers)
             ),
+            module_events=tuple(
+                ModuleEventRecordView(seq=events_from + i, **e.model_dump())
+                for i, e in enumerate(events)
+            ),
+            next_cursor=next_cursor,
         )

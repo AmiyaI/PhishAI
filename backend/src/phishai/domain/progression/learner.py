@@ -68,7 +68,7 @@ from phishai.domain.progression import achievements as ach
 from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import modules as md
 from phishai.domain.progression import skill as sk
-from phishai.domain.progression.days import Instant, utc
+from phishai.domain.progression.days import DayMark, Instant, day_step, mark_day, utc
 from phishai.domain.progression.items import AnsweredItem, Count, PoolItem, Seconds, Tier
 from phishai.domain.progression.levels import LevelProgress, level_progress, levels_gained
 from phishai.domain.progression.records import (
@@ -149,6 +149,15 @@ class FixItNotFoundError(PhishAIError):
     """No fix-it of that item is open."""
 
 
+class FixItCheckNotReadyError(PhishAIError):
+    """No fix-it check can start now: no open fix-it (or not the one named) has its first
+    step done, a later day and its wait behind it, and a pair of new items to serve."""
+
+
+class ReviewAttemptError(PhishAIError):
+    """The review attempt skips a number. Nothing was recorded."""
+
+
 class ChannelTally(DomainModel):
     answered: Count = 0
     correct: Count = 0
@@ -192,6 +201,31 @@ class Correction(DomainModel):
     corrected_at: Instant | None = None  # set by the attempt that answered it right
 
 
+class RoundKind(StrEnum):
+    PRACTICE = "practice"  # an ordinary round of new items
+    FIX_IT_CHECK = "fix_it_check"  # the two items of one fix-it's check
+
+
+class FixItCheckOf(DomainModel):
+    """What makes a round a fix-it check: the fix-it, its similar item and its contrast,
+    and which of the two was answered first (the one that counts in the module's record:
+    once it is graded the other's answer follows from the rule, one of each kind)."""
+
+    fix_it_id: Text
+    similar_id: Text
+    contrast_id: Text
+    counted_id: Text | None = None
+
+    @property
+    def ids(self) -> tuple[str, str]:
+        return (self.similar_id, self.contrast_id)
+
+    def counts(self, item_id: str) -> bool:
+        """Whether this item's first answer (or its absence when the round closes) counts:
+        the first answered, or the similar item when neither was answered."""
+        return item_id == (self.counted_id or self.similar_id)
+
+
 class OpenRound(DomainModel):
     round: Round
     answers: dict[str, RecordedAnswer] = Field(default_factory=dict)
@@ -199,7 +233,16 @@ class OpenRound(DomainModel):
     # None: no correction phase (a client that does not show one). Otherwise the items
     # answered wrongly so far, each to answer right again before the round can finish.
     corrections: dict[str, Correction] | None = None
-    fix_it_slots: dict[str, str] = Field(default_factory=dict)  # item id -> fix-it id
+    check: FixItCheckOf | None = None  # set for a fix-it check; never shown before grading
+
+    @property
+    def kind(self) -> RoundKind:
+        return RoundKind.PRACTICE if self.check is None else RoundKind.FIX_IT_CHECK
+
+    def counts(self, served: ServedItem) -> bool:
+        """Whether this item's first answer enters its module's record (and pays, tallies
+        and moves the skill estimate): a new item, and in a check only the one that counts."""
+        return served.fresh and (self.check is None or self.check.counts(served.item.id))
 
 
 class ReviewOutcome(DomainModel):
@@ -213,6 +256,10 @@ class ReviewEntry(DomainModel):
     item_id: Text
     missed_at: Instant
     outcome: ReviewOutcome | None = None  # set once reviewed correctly
+    # Attempts so far (the right one last, when there is one): every attempt before the
+    # right one was wrong, so a retried attempt is answered from this count alone.
+    attempts: Count = 0
+    wrong_logged_on: DayMark | None = None  # a wrong review is logged once a learner day
 
     @property
     def pending(self) -> bool:
@@ -323,6 +370,11 @@ class ClosedRecord(DomainModel):
     answers: dict[str, RecordedAnswer]
     summary: RoundSummary
     corrections: dict[str, Correction] | None = None
+    check: FixItCheckOf | None = None
+
+    @property
+    def kind(self) -> RoundKind:
+        return RoundKind.PRACTICE if self.check is None else RoundKind.FIX_IT_CHECK
 
 
 # Time zone
@@ -359,6 +411,8 @@ def _entry(
     attempt: int | None = None,
     fix_it_id: str | None = None,
 ) -> AnswerEntry:
+    """A log entry. `new` is whether the item was new to the learner when served; `counted`
+    whether this answer entered its module's record."""
     item = served.item
     return AnswerEntry(
         round_id=round_id,
@@ -390,6 +444,7 @@ def _module_event(
     round_id: str | None = None,
     item_id: str | None = None,
     fix_it_id: str | None = None,
+    contrast_item_id: str | None = None,
 ) -> ModuleEvent:
     return ModuleEvent(
         kind=kind,
@@ -403,6 +458,25 @@ def _module_event(
         round_id=round_id,
         item_id=item_id,
         fix_it_id=fix_it_id,
+        contrast_item_id=contrast_item_id,
+    )
+
+
+def pending_answers(state: LearnerState, module: ScenarioType, exclude: str | None = None) -> int:
+    """The open round's items of this module that would count as wrong if it closed now:
+    unanswered items that count (`OpenRound.counts`), but `exclude`, the item being
+    answered. While there are any, the module is not granted Mastered."""
+    open_ = state.open_round
+    if open_ is None:
+        return 0
+    return sum(
+        1
+        for served in open_.round.items
+        if served.item.channel is module
+        and served.item.id not in open_.answers
+        and served.item.id != exclude
+        and open_.counts(served)
+        and not (open_.check is not None and exclude in open_.check.ids)
     )
 
 
@@ -416,12 +490,28 @@ def _decided(
     fix_it_events: Sequence[tuple[ModuleEventKind, str]],
     round_id: str | None,
     item_id: str | None,
+    exclude: str | None = None,
+    contrast_item_id: str | None = None,
 ) -> tuple[LearnerState, md.Decision]:
     """The state with the module decided again after a change to its record or fix-its,
     and the events: the fix-it events given, then a status change if there was one."""
-    decision = md.decide(record, sum(f.module is module for f in fix_its), at)
+    decision = md.decide(
+        record,
+        sum(f.module is module for f in fix_its),
+        at,
+        pending=pending_answers(state, module, exclude),
+    )
     events = [
-        _module_event(kind, decision, module, at, round_id=round_id, item_id=item_id, fix_it_id=f)
+        _module_event(
+            kind,
+            decision,
+            module,
+            at,
+            round_id=round_id,
+            item_id=item_id,
+            fix_it_id=f,
+            contrast_item_id=contrast_item_id,
+        )
         for kind, f in fix_it_events
     ]
     if decision.record.status is not decision.previous:
@@ -452,28 +542,16 @@ def _score(
     verdict: Verdict | None,
     at: datetime,
     round_id: str,
-    slot: str | None,
 ) -> tuple[LearnerState, ModuleChange]:
-    """A new item's first answer (None: left unanswered, scored as wrong) entered in its
-    module's record; the fix-it it was served for proved or failed; a fix-it opened when it
-    is wrong."""
+    """A first answer that counts (None: left unanswered, scored as wrong) entered in its
+    module's record, and a fix-it opened when it is wrong."""
     module, zone, correct = item.channel, state.zone, verdict is item.answer
     before_record = state.module(module)
     before = md.assess(before_record, state.open_fix_its(module))
     record = md.record_answer(before_record, item, correct=correct, at=at)
     fix_its = list(state.fix_its)
     events: list[tuple[ModuleEventKind, str]] = []
-    cleared = opened = False
-    index = next((i for i, f in enumerate(fix_its) if f.id == slot), None)
-    if index is not None:
-        target = fix_its[index]
-        if fx.proves(target, item, correct=correct, at=at, zone=zone):
-            del fix_its[index]
-            events.append((ModuleEventKind.FIX_IT_CLEARED, target.id))
-            cleared = True
-        else:
-            fix_its[index] = fx.failed(target, at, zone)
-            events.append((ModuleEventKind.FIX_IT_FAILED, target.id))
+    opened = False
     if not correct and all(f.id != item.id for f in fix_its):
         cause = fx.FixItCause.WRONG if verdict is not None else fx.FixItCause.UNANSWERED
         fix_its.append(
@@ -490,6 +568,7 @@ def _score(
         fix_it_events=events,
         round_id=round_id,
         item_id=item.id,
+        exclude=item.id,
     )
     return state, ModuleChange(
         module=module,
@@ -499,8 +578,44 @@ def _score(
         status_after=decision.record.status,
         counted=True,
         fix_it_opened=opened,
-        fix_it_cleared=cleared,
     )
+
+
+def _resolve_check(
+    state: LearnerState, open_: OpenRound, at: datetime
+) -> tuple[LearnerState, bool]:
+    """A fix-it check whose two items are both answered, or whose round closes: the fix-it
+    closes when both first answers were right (on a later day than the mistake and past its
+    wait, which starting the check already required), and otherwise records a failed try.
+    Returns the state and whether the fix-it closed."""
+    check = open_.check
+    assert check is not None  # noqa: S101 - only a check round is resolved
+    found = next((f for f in state.fix_its if f.id == check.fix_it_id), None)
+    if found is None:
+        return state, False
+    items = {s.item.id: s.item for s in open_.round.items}
+    both_right = all(
+        (a := open_.answers.get(i)) is not None and a.verdict is items[i].answer for i in check.ids
+    )
+    cleared = both_right and fx.is_ready(found, at, state.zone)
+    if cleared:
+        fix_its = [f for f in state.fix_its if f.id != found.id]
+        kind = ModuleEventKind.FIX_IT_CLEARED
+    else:
+        fix_its = [fx.failed(f, at, state.zone) if f.id == found.id else f for f in state.fix_its]
+        kind = ModuleEventKind.FIX_IT_FAILED
+    state, _ = _decided(
+        state,
+        found.module,
+        record=state.module(found.module),
+        fix_its=fix_its,
+        at=at,
+        fix_it_events=[(kind, found.id)],
+        round_id=open_.round.id,
+        item_id=check.similar_id,
+        contrast_item_id=check.contrast_id,
+    )
+    return state, cleared
 
 
 def unscored_change(state: LearnerState, item: PoolItem) -> ModuleChange:
@@ -593,28 +708,32 @@ def _corrections_left(open_: OpenRound) -> bool:
     )
 
 
-def _finished_at(open_: OpenRound) -> datetime | None:
-    """The instant of the last answer (or correction, in a round with a correction phase)
-    when every item was answered, and every correction made, before expiry."""
+def _finished_at(open_: OpenRound, *, corrections_required: bool = True) -> datetime | None:
+    """The instant of the last answer (or correction, in a round with a correction phase
+    that is required) when every item was answered, and every correction made, before
+    expiry."""
     round_ = open_.round
-    if len(open_.answers) != len(round_.items) or _corrections_left(open_):
+    if len(open_.answers) != len(round_.items):
+        return None
+    if corrections_required and _corrections_left(open_):
         return None
     times = [a.answered_at for a in open_.answers.values()]
-    times += [c.corrected_at for c in (open_.corrections or {}).values() if c.corrected_at]
+    if corrections_required:
+        times += [c.corrected_at for c in (open_.corrections or {}).values() if c.corrected_at]
     last = max(times)
     return last if last <= round_.expires_at else None
 
 
 def _score_unanswered(state: LearnerState, open_: OpenRound, at: datetime) -> LearnerState:
-    """Every item of a closing round left unanswered: logged, and when new, scored as wrong
-    in its module (it opens a fix-it, and fails the fix-it it was served for)."""
+    """Every item of a closing round left unanswered: logged, and when it counts, scored as
+    wrong in its module (it opens a fix-it). A check left unfinished fails its fix-it."""
     round_id = open_.round.id
     for served in open_.round.items:
         if served.item.id in open_.answers:
             continue
-        slot = open_.fix_it_slots.get(served.item.id)
-        if served.fresh:
-            state, _ = _score(state, served.item, verdict=None, at=at, round_id=round_id, slot=slot)
+        counts = open_.counts(served)
+        if counts:
+            state, _ = _score(state, served.item, verdict=None, at=at, round_id=round_id)
         state = _log(
             state,
             _entry(
@@ -623,29 +742,50 @@ def _score_unanswered(state: LearnerState, open_: OpenRound, at: datetime) -> Le
                 verdict=None,
                 at=at,
                 round_id=round_id,
-                counted=served.fresh,
-                fix_it_id=slot,
+                counted=counts,
+                fix_it_id=open_.check.fix_it_id if open_.check else None,
             ),
         )
+    if open_.check is not None and len(open_.answers) < len(open_.round.items):
+        state, _ = _resolve_check(state, open_, at)
     return state
 
 
+def _as_counted(open_: OpenRound) -> Round:
+    """The round with only the items whose answers count marked fresh, for the rules that
+    read a closed round (skill, achievements, the round's status)."""
+    return open_.round.model_copy(
+        update={
+            "items": tuple(
+                s.model_copy(update={"fresh": open_.counts(s)}) for s in open_.round.items
+            )
+        }
+    )
+
+
 def close_open_round(
-    state: LearnerState, now: datetime
+    state: LearnerState, now: datetime, *, corrections_required: bool = True
 ) -> tuple[LearnerState, ClosedRecord | None]:
-    """Close the open round (if any) and apply everything a closed round earns."""
+    """Close the open round (if any) and apply everything a closed round earns. It closes
+    at its last answer when it was finished, else at `now`, and never later than its expiry:
+    an expired round is settled as it stood when it expired, however late it is closed.
+    `corrections_required` False completes a round with a correction phase as one without
+    (a client that does not show the phase, Deploys and versions in docs/architecture.md)."""
     open_ = state.open_round
     if open_ is None:
         return state, None
-    closed_at = _finished_at(open_) or max(utc(now), open_.round.opened_at)
+    closed_at = _finished_at(open_, corrections_required=corrections_required) or min(
+        max(utc(now), open_.round.opened_at), open_.round.expires_at
+    )
     answers = {
         item_id: Answer(verdict=a.verdict, seconds_taken=a.seconds_taken)
         for item_id, a in open_.answers.items()
     }
-    closed = close_round(open_.round, answers, closed_at).model_copy(
-        update={"corrections_pending": _corrections_left(open_)}
+    closed = close_round(_as_counted(open_), answers, closed_at).model_copy(
+        update={"corrections_pending": corrections_required and _corrections_left(open_)}
     )
-    state = _score_unanswered(state, open_, closed_at)
+    # Out of the state first: nothing of a closing round is pending any more.
+    state = _score_unanswered(state.model_copy(update={"open_round": None}), open_, closed_at)
     zone = state.zone
     bonus = round_bonus(closed, ledger=state.ledger, zone=zone)
     skill = sk.record_round(state.skill, closed)
@@ -685,7 +825,6 @@ def close_open_round(
             "skill": skill,
             "achievements": awarded.stats,
             "streak": streak.state,
-            "open_round": None,
         }
     )
     return new_state, ClosedRecord(
@@ -693,7 +832,24 @@ def close_open_round(
         answers=open_.answers,
         summary=summary,
         corrections=open_.corrections,
+        check=open_.check,
     )
+
+
+def needs_settling(state: LearnerState, now: datetime) -> bool:
+    return state.open_round is not None and is_expired(state.open_round.round, now)
+
+
+def settle(state: LearnerState, now: datetime) -> tuple[LearnerState, ClosedRecord | None]:
+    """An open round that expired before `now`, closed as it stood at its expiry: its
+    unanswered items count as wrong and open fix-its dated at the expiry, not at the day the
+    learner came back. Deterministic, so any read or write that finds an expired round can
+    apply it and every one reaches the same state. Returns the state unchanged and None
+    when nothing has expired."""
+    if not needs_settling(state, now):
+        return state, None
+    assert state.open_round is not None  # noqa: S101 - needs_settling checked
+    return close_open_round(state, state.open_round.round.expires_at)
 
 
 def serve(
@@ -728,19 +884,24 @@ def start(
     round_id: str,
     now: datetime,
     corrections: bool = False,
-    fix_it_slots: Mapping[str, str] | None = None,
+    check: FixItCheckOf | None = None,
 ) -> tuple[LearnerState, ClosedRecord | None]:
     """Close the open round if one is still open (prepare_start already closed it in the
     service), then open a new one of these items: with a correction phase when the client
-    shows one, and `fix_it_slots` naming the open fix-it each of its items was chosen for
-    (phishai.domain.progression.fixits.choose_items)."""
+    shows one, and as the fix-it check `check` when it is one (its two items are the
+    round's, both new, and its fix-it is open and ready)."""
     state, closed = close_open_round(state, now)
     round_ = open_round(items, round_id=round_id, opened_at=now)
-    slots = dict(fix_it_slots or {})
-    ids = {s.item.id for s in items}
-    open_ids = {f.id for f in state.fix_its}
-    if not set(slots) <= ids or not set(slots.values()) <= open_ids:
-        raise ValueError("fix-it places name items of the round and open fix-its")
+    if check is not None:
+        fix_it = next((f for f in state.fix_its if f.id == check.fix_it_id), None)
+        if (
+            {s.item.id for s in items} != set(check.ids)
+            or not all(s.fresh for s in items)
+            or check.counted_id is not None
+            or fix_it is None
+            or not fx.is_ready(fix_it, now, state.zone)
+        ):
+            raise ValueError("a check serves its two new items for an open, ready fix-it")
     return (
         state.model_copy(
             update={
@@ -748,7 +909,7 @@ def start(
                     round=round_,
                     xp_at_open=state.total_xp,
                     corrections={} if corrections else None,
-                    fix_it_slots=slots,
+                    check=check,
                 ),
                 "served_count": state.served_count + len(items),
             }
@@ -824,14 +985,11 @@ def answer(
     # the opening and the previous answer, so the time measured is the time spent on it.
     started = max([open_.round.opened_at, *(a.answered_at for a in open_.answers.values())])
     seconds = max(0.0, (at - started).total_seconds())
-    answered = AnsweredItem(
-        item=served.item, fresh=served.fresh, verdict=verdict, seconds_taken=seconds
-    )
-    slot = open_.fix_it_slots.get(item_id)
-    if served.fresh:
-        state, change = _score(
-            state, served.item, verdict=verdict, at=at, round_id=round_id, slot=slot
-        )
+    check = open_.check
+    counts = open_.counts(served)
+    answered = AnsweredItem(item=served.item, fresh=counts, verdict=verdict, seconds_taken=seconds)
+    if counts:
+        state, change = _score(state, served.item, verdict=verdict, at=at, round_id=round_id)
     else:
         change = unscored_change(state, served.item)
     state = _log(
@@ -842,9 +1000,9 @@ def answer(
             verdict=verdict,
             at=at,
             round_id=round_id,
-            counted=served.fresh,
+            counted=counts,
             seconds=seconds,
-            fix_it_id=slot,
+            fix_it_id=check.fix_it_id if check else None,
         ),
     )
     recorded = RecordedAnswer(
@@ -857,17 +1015,37 @@ def answer(
     corrections = open_.corrections
     if corrections is not None and not answered.correct:
         corrections = {**corrections, item_id: Correction()}
-    update: dict[str, object] = {
-        "open_round": open_.model_copy(
-            update={"answers": {**open_.answers, item_id: recorded}, "corrections": corrections}
-        ),
-        "total_xp": state.total_xp + recorded.xp,
-    }
-    if served.fresh:
-        update |= _tally(state, answered, at)
-    return state.model_copy(update=update), AnswerOutcome(
-        item=served.item, recorded=recorded, new=True
+    if check is not None and check.counted_id is None:
+        check = check.model_copy(update={"counted_id": item_id})
+    open_ = open_.model_copy(
+        update={
+            "answers": {**open_.answers, item_id: recorded},
+            "corrections": corrections,
+            "check": check,
+        }
     )
+    update: dict[str, object] = {"open_round": open_, "total_xp": state.total_xp + recorded.xp}
+    if counts:
+        update |= _tally(state, answered, at)
+    state = state.model_copy(update=update)
+    if check is not None and len(open_.answers) == len(open_.round.items):
+        # The check's second answer: graded, so the fix-it can now be decided and shown.
+        state, cleared = _resolve_check(state, open_, at)
+        after = unscored_change(state, served.item)
+        recorded = recorded.model_copy(
+            update={
+                "module": change.model_copy(
+                    update={
+                        "score_after": after.score_after,
+                        "status_after": after.status_after,
+                        "fix_it_cleared": cleared,
+                    }
+                )
+            }
+        )
+        open_ = open_.model_copy(update={"answers": {**open_.answers, item_id: recorded}})
+        state = state.model_copy(update={"open_round": open_})
+    return state, AnswerOutcome(item=served.item, recorded=recorded, new=True)
 
 
 # The correction phase
@@ -984,12 +1162,21 @@ def correct(
     )
 
 
-def ensure_completable(state: LearnerState, round_id: str, now: datetime) -> None:
+def ensure_completable(
+    state: LearnerState, round_id: str, now: datetime, *, corrections: bool = True
+) -> None:
     """Refuse to complete an open round, not expired, whose every item has its first answer
-    while some answered wrongly are still to be answered right again. Completing earlier
-    abandons the round as before; once it has expired it closes as abandoned."""
+    while some answered wrongly are still to be answered right again, when the completing
+    client shows the correction phase (`corrections`). Completing earlier abandons the round
+    as before; once it has expired it closes as abandoned. A client that does not show the
+    phase completes the round as one without it (close_open_round)."""
     open_ = state.open_round
-    if open_ is None or open_.round.id != round_id or is_expired(open_.round, now):
+    if (
+        not corrections
+        or open_ is None
+        or open_.round.id != round_id
+        or is_expired(open_.round, now)
+    ):
         return
     phase = corrections_of(open_.round, open_.answers, open_.corrections)
     if phase is not None and phase.phase is CorrectionPhase.CORRECTING:
@@ -1010,39 +1197,90 @@ def find_review(state: LearnerState, item_id: str) -> ReviewEntry:
     raise ReviewItemNotFoundError
 
 
-def review(
-    state: LearnerState, item: PoolItem, verdict: Verdict, now: datetime
-) -> tuple[LearnerState, ReviewOutcome]:
-    """Grade a review of a past miss. A correct review is recorded once and pays review XP
-    within the daily limit; repeating it returns the recorded outcome. A wrong review pays
-    nothing and leaves the item to review again. Reviews move nothing else: a review item
-    is never fresh."""
-    entry = find_review(state, item.id)
-    if entry.outcome is not None:
-        return state, entry.outcome
-    at = utc(now)
-    answered = AnsweredItem(item=item, fresh=False, verdict=verdict, seconds_taken=0.0)
-    payout = review_xp(answered, ledger=state.ledger, at=at, zone=state.zone)
-    outcome = ReviewOutcome(verdict=verdict, correct=answered.correct, xp=payout.xp, at=at)
-    logged = _entry(
-        ServedItem(item=item, fresh=False),
-        phase=AnswerPhase.REVIEW,
-        verdict=verdict,
-        at=at,
-        round_id=None,
-        counted=False,
-    )
-    update: dict[str, object] = {
-        "ledger": payout.ledger,
-        "total_xp": state.total_xp + payout.xp,
-        "outbox": state.outbox.with_answer(logged),
-    }
-    if outcome.correct:
-        update["reviews"] = tuple(
-            r.model_copy(update={"outcome": outcome}) if r.item_id == item.id else r
-            for r in state.reviews
+class ReviewGrade(DomainModel):
+    """A review attempt as graded (or as recorded, for a retried attempt)."""
+
+    verdict: Verdict
+    correct: bool
+    xp: Count
+    attempt: Annotated[int, Field(ge=1)]
+
+
+def recorded_review(item: PoolItem, entry: ReviewEntry, attempt: int) -> ReviewGrade | None:
+    """What was recorded for this attempt, or None when it is not recorded yet. As for
+    corrections, every attempt before the right one was wrong and a wrong one is the other
+    verdict, so the attempt count is all that is stored; once reviewed right, every later
+    attempt returns the right one."""
+    if entry.outcome is not None and attempt >= entry.attempts:
+        return ReviewGrade(
+            verdict=entry.outcome.verdict,
+            correct=True,
+            xp=entry.outcome.xp,
+            attempt=max(1, entry.attempts),
         )
-    return state.model_copy(update=update), outcome
+    if attempt <= entry.attempts:
+        wrong = next(v for v in Verdict if v is not item.answer)
+        return ReviewGrade(verdict=wrong, correct=False, xp=0, attempt=attempt)
+    return None
+
+
+def review(
+    state: LearnerState,
+    item: PoolItem,
+    verdict: Verdict,
+    now: datetime,
+    attempt: int | None = None,
+) -> tuple[LearnerState, ReviewGrade]:
+    """Grade a review of a past miss. Each attempt is numbered (1, 2, ...), as corrections
+    are: a retry of a recorded attempt returns what was recorded and changes nothing, and an
+    attempt that skips a number raises ReviewAttemptError. A client that sends no number
+    makes the next attempt (or, once reviewed right, gets the recorded outcome). A correct
+    review is recorded once and pays review XP within the daily limit. A wrong one pays
+    nothing, leaves the item to review again and is logged at most once a learner day per
+    item, so retries cannot grow the log. Reviews move nothing else: a review item is never
+    fresh, and a review never closes a fix-it (its answer was shown)."""
+    entry = find_review(state, item.id)
+    number = attempt if attempt is not None else entry.attempts + int(entry.outcome is None)
+    replay = recorded_review(item, entry, number)
+    if replay is not None:
+        return state, replay
+    if number != entry.attempts + 1:
+        raise ReviewAttemptError
+    at = utc(now)
+    zone = state.zone
+    answered = AnsweredItem(item=item, fresh=False, verdict=verdict, seconds_taken=0.0)
+    payout = review_xp(answered, ledger=state.ledger, at=at, zone=zone)
+    updated = entry.model_copy(update={"attempts": number})
+    log = answered.correct or (
+        entry.wrong_logged_on is None or day_step(entry.wrong_logged_on, at, zone).new
+    )
+    if answered.correct:
+        updated = updated.model_copy(
+            update={"outcome": ReviewOutcome(verdict=verdict, correct=True, xp=payout.xp, at=at)}
+        )
+    elif log:
+        updated = updated.model_copy(update={"wrong_logged_on": mark_day(at, zone)})
+    outbox = state.outbox
+    if log:
+        outbox = outbox.with_answer(
+            _entry(
+                ServedItem(item=item, fresh=False),
+                phase=AnswerPhase.REVIEW,
+                verdict=verdict,
+                at=at,
+                round_id=None,
+                counted=False,
+                attempt=number,
+            )
+        )
+    return state.model_copy(
+        update={
+            "ledger": payout.ledger,
+            "total_xp": state.total_xp + payout.xp,
+            "outbox": outbox,
+            "reviews": tuple(updated if r.item_id == item.id else r for r in state.reviews),
+        }
+    ), ReviewGrade(verdict=verdict, correct=answered.correct, xp=payout.xp, attempt=number)
 
 
 class AnalysisAward(DomainModel):
@@ -1162,7 +1400,7 @@ def _record_answer(answer: md.RecordAnswer) -> RecordAnswerView:
 def module_view(state: LearnerState, module: ScenarioType) -> ModuleView:
     record = state.module(module)
     open_count = state.open_fix_its(module)
-    assessment = md.assess(record, open_count)
+    assessment = md.assess(record, open_count, pending=pending_answers(state, module))
     rules = md.DEFAULT_MODULE_RULES
     return ModuleView(
         module=module,
@@ -1202,10 +1440,14 @@ class FixItSummary(DomainModel):
 
 
 def fix_it_summary(
-    state: LearnerState, now: datetime, candidates: Sequence[PoolItem] | None = None
+    state: LearnerState, now: datetime, held: Mapping[str, fx.CheckPair] | None = None
 ) -> FixItSummary:
+    """`ready` counts the fix-its a check can start for now (`held`: the pairs held for
+    them, fixits.holds; None when the caller did not look)."""
     zone = state.zone
-    states = [fx.state_of(f, now, zone, candidates) for f in state.fix_its]
+    states = [
+        fx.state_of(f, now, zone, None if held is None else f.id in held) for f in state.fix_its
+    ]
     return FixItSummary(
         open=len(states),
         see_why=states.count(fx.FixItState.SEE_WHY),
@@ -1228,10 +1470,10 @@ class Progression(DomainModel):
 
 
 def progression(
-    state: LearnerState, now: datetime, candidates: Sequence[PoolItem] | None = None
+    state: LearnerState, now: datetime, held: Mapping[str, fx.CheckPair] | None = None
 ) -> Progression:
-    """The progress page, in the learner's stored zone, at `now`. Reads only. `candidates`
-    are the practice items new to the learner, which say whether a fix-it can be served."""
+    """The progress page, in the learner's stored zone, at `now`. Reads only. `held` are the
+    check pairs held for the open fix-its (fixits.holds), which say whether one can start."""
     zone = state.zone
     view = streak_status(state.streak, now, zone)
     earned = set(state.achievements.earned)
@@ -1263,5 +1505,5 @@ def progression(
         ),
         time_zone=state.time_zone,
         modules=tuple(module_view(state, m) for m in md.MODULES),
-        fix_its=fix_it_summary(state, now, candidates),
+        fix_its=fix_it_summary(state, now, held),
     )

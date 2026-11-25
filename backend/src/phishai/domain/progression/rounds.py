@@ -50,7 +50,13 @@ from pydantic import Field, model_validator
 
 from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant, utc
-from phishai.domain.progression.items import AnsweredItem, Count, ItemUse, PoolItem, Seconds
+from phishai.domain.progression.items import (
+    AnsweredItem,
+    Count,
+    PoolItem,
+    Seconds,
+    new_to_learner,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,22 +160,6 @@ def _choose(
     return chosen
 
 
-def _held(
-    reserved: Sequence[PoolItem], fresh: Mapping[str, PoolItem], take: Mapping[Verdict, int]
-) -> list[PoolItem]:
-    """The reserved items the round keeps: fresh ones, one per template, at most its
-    class's share of the split."""
-    held: list[PoolItem] = []
-    for item in reserved:
-        if (
-            item.id in fresh
-            and all(i.template_id != item.template_id for i in held)
-            and sum(i.answer is item.answer for i in held) < take[item.answer]
-        ):
-            held.append(item)
-    return held
-
-
 def compose_round(
     pool: Sequence[PoolItem],
     *,
@@ -179,42 +169,32 @@ def compose_round(
     seen_templates: Collection[str],
     rng: Random,
     rules: RoundRules = DEFAULT_ROUND_RULES,
-    reserved: Sequence[PoolItem] = (),
 ) -> RoundPlan:
     """Choose a round. `weak_categories` is weakest first; `tiers` is the preferred tier per
     channel (phishai.domain.progression.skill.preferred_tiers); `seen_ids` and
-    `seen_templates` are every scenario and template the learner has been served.
-    `reserved` are fresh items the round must hold (the items chosen for open fix-its,
-    phishai.domain.progression.fixits.choose_items): each takes one of its class's places
-    in the drawn split, so the split stays independent of them."""
+    `seen_templates` are every scenario and template the learner has been served, and the
+    items held for fix-it checks (phishai.domain.progression.fixits.holds), which a round
+    never serves."""
     # Drawn first, so the split never depends on the pool.
     legitimate = rng.randint(rules.min_per_class, rules.size - rules.min_per_class)
     wanted = {Verdict.LEGITIMATE: legitimate, Verdict.PHISHING: rules.size - legitimate}
-    fresh = {
-        item.id: item
-        for item in pool
-        if item.use is ItemUse.PRACTICE
-        and item.id not in seen_ids
-        and item.template_id not in seen_templates
-    }
-    shuffled = list(fresh.values())
+    shuffled = list(new_to_learner(pool, seen_ids, seen_templates))
     rng.shuffle(shuffled)
     eligible = {verdict: [i for i in shuffled if i.answer is verdict] for verdict in Verdict}
     templates = {verdict: {i.template_id for i in eligible[verdict]} for verdict in Verdict}
     shared = templates[Verdict.PHISHING] & templates[Verdict.LEGITIMATE]
     own = {verdict: len(templates[verdict] - shared) for verdict in Verdict}
     take = _split(wanted, own, len(shared), rules)
-    held = _held(reserved, fresh, take)
 
     # The first class leaves the second the shared templates it needs.
     first, second = Verdict
     needs = max(0, take[second] - own[second])
-    taken: set[str] = {i.template_id for i in held}
-    items: list[PoolItem] = list(held)
+    taken: set[str] = set()
+    items: list[PoolItem] = []
     for verdict, spare in ((first, len(shared) - needs), (second, len(shared))):
         items += _choose(
             eligible[verdict],
-            take[verdict] - sum(i.answer is verdict for i in held),
+            take[verdict],
             weak=weak_categories,
             tiers=tiers,
             focus=math.ceil(take[verdict] * rules.weak_focus_share),

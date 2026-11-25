@@ -27,6 +27,7 @@ from phishai.domain.progression.learner import ClosedRecord, LearnerState
 from phishai.domain.progression.pool import Reservation, live_reservations
 from phishai.domain.progression.records import AnswerEntry, ModuleEvent
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
+from phishai.observability import logger
 from phishai.ports import (
     AttemptAlreadyRecordedError,
     LearnerWrite,
@@ -34,6 +35,7 @@ from phishai.ports import (
     PoolEntry,
     PoolSnapshot,
     ProfileVersionConflictError,
+    ProgressionLogOutOfStepError,
     QuotaCounts,
     ServedSets,
     StoredScenario,
@@ -64,8 +66,9 @@ QUOTA_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
 POOL_PAGE = 500
 SERVED_PAGE = 2000
 # A log page holds LOG_PAGE entries of a learner's answer log or module event log, each a
-# few hundred bytes of ids, times and flags (tests/adapters pins the worst case).
-LOG_PAGE = 100
+# few hundred bytes of ids, times and flags (tests/adapters pins the worst case). An append
+# is billed on the page's size (twice, in a transaction), so pages stay small: about 10 KB.
+LOG_PAGE = 25
 POOL_WRITE_RETRIES = 4
 
 _serializer = TypeSerializer()
@@ -477,8 +480,10 @@ class DynamoRepository:
                     }
                 }
             )
+        first_log = len(items)
         items += self._log_appends(user_id, answer_log_sort_key, write.answers, write.answers_from)
         items += self._log_appends(user_id, module_events_sort_key, write.events, write.events_from)
+        logs = range(first_log, len(items))
         if write.closed is not None:
             if write.closed_expires_at is None:
                 raise ValueError("a closed round is stored with its expiry")
@@ -503,7 +508,14 @@ class DynamoRepository:
             reasons = _cancellation_reasons(error)
             if reasons is None:
                 raise
-            if _CONDITION_FAILED in reasons or _CONTENTION.intersection(reasons):
+            if reasons[:1] == [_CONDITION_FAILED] or _CONTENTION.intersection(reasons):
+                raise ProfileVersionConflictError from error
+            if any(i < len(reasons) and reasons[i] == _CONDITION_FAILED for i in logs):
+                # The state's version matched, so no other write raced this one: the logs
+                # hold entries the state does not count. Counts only, no learner.
+                logger.error("progression log out of step")
+                raise ProgressionLogOutOfStepError from error
+            if _CONDITION_FAILED in reasons:
                 raise ProfileVersionConflictError from error
             raise
 
@@ -547,23 +559,30 @@ class DynamoRepository:
             )
         return appends
 
-    def _log(self, user_id: str, sort_key: Callable[[int], str], count: int) -> list[str]:
+    def _log(
+        self, user_id: str, sort_key: Callable[[int], str], start: int, stop: int
+    ) -> list[str]:
+        """Entries start .. stop of a log, reading only the pages that hold them."""
         texts: list[str] = []
-        for page in range(-(-count // LOG_PAGE)):
+        if stop <= start:
+            return texts
+        first = start // LOG_PAGE
+        for page in range(first, -(-stop // LOG_PAGE)):
             values = self._get(_user(user_id), sort_key(page)) or {}
             texts += values.get("entries", [])
-        return texts[:count]
+        offset = start - first * LOG_PAGE
+        return texts[offset : offset + stop - start]
 
-    def get_answer_log(self, user_id: str, count: int) -> tuple[AnswerEntry, ...]:
+    def get_answer_log(self, user_id: str, start: int, stop: int) -> tuple[AnswerEntry, ...]:
         return tuple(
             AnswerEntry.model_validate_json(t)
-            for t in self._log(user_id, answer_log_sort_key, count)
+            for t in self._log(user_id, answer_log_sort_key, start, stop)
         )
 
-    def get_module_events(self, user_id: str, count: int) -> tuple[ModuleEvent, ...]:
+    def get_module_events(self, user_id: str, start: int, stop: int) -> tuple[ModuleEvent, ...]:
         return tuple(
             ModuleEvent.model_validate_json(t)
-            for t in self._log(user_id, module_events_sort_key, count)
+            for t in self._log(user_id, module_events_sort_key, start, stop)
         )
 
     def get_closed_round(self, user_id: str, round_id: str) -> ClosedRecord | None:

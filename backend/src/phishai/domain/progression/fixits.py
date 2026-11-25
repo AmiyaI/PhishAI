@@ -1,31 +1,45 @@
-"""Fix-its: learning from a mistake, proved on a new, similar item on a later day.
+"""Fix-its: learning from a mistake, proved by telling a similar item from its opposite.
 
-Approved by the owner on 2026-11-25 (scoring and modules proposal, section 5). A wrong first
-answer to a new item in a round (a missed phish or a flagged genuine message), or a new
-item left unanswered when its round closed, opens a fix-it for that item, in its module
-and of its kind (its answer). A fix-it has two steps:
+Approved by the owner on 2026-11-25 (scoring and modules proposal, section 5), with the
+check made a contrast pair after review (2026-11-25). A wrong first answer to a new item
+in a round (a missed phish or a flagged genuine message), or a new item left unanswered
+when its round closed, opens a fix-it for that item, in its module and of its kind (its
+answer). A fix-it has two steps:
 
 1. See why. The learner acknowledges the explanation (acknowledgeFixIt), or answers the
    item right in the round's correction phase, which they can only do having seen it.
    Recorded on the server, once.
-2. Prove it. From a learner day after the mistake (`days.day_step`, so no choice of time
-   zone can make the same day count as a later one), a round serves a new item similar to
-   it in one of up to `slots_per_round` (2) places (`choose_items`). Answered right, on a
-   later day than the fix-it was opened and than its last failed try, the fix-it closes.
-   Answered wrongly or left unanswered, it stays (one more failed try, and the next try
-   waits for another day), and the new miss opens a fix-it of its own.
+2. Prove it, in a fix-it check. From a learner day after the mistake (`days.day_step`, so
+   no choice of time zone can make the same day count as a later one) and at least
+   `min_wait` (8 hours) after it, the learner can start a check: a short round of two new
+   items of the fix-it's module, one similar to the mistake (`similarity`) and one of the
+   other kind (`contrast_rank`), in random order. Only the first of the two answered
+   counts in the module's record: once it is graded, the other's answer follows from the
+   rule. The fix-it closes when both are answered right; otherwise it stays (one more
+   failed try, and the next waits for another day and another 8 hours).
 
-Only the item a round served for a fix-it can close it, and only on its first answer: an
-item that merely resembles the mistake proves nothing the composer did not ask for, and a
-correction or review shows the answer first.
+Why a pair. The learner knows the kind of a fix-it (it is the answer they were shown), so a
+check of one similar item would be answered by that alone. A pair holds one of each kind in
+random order, so a learner who answers without reading the items clears at most half of
+their checks (the best blind play, opposite verdicts, is right exactly when its guess of
+the order is), and answering both with the fix-it's kind clears none. Rounds never serve a
+fix-it's item: a check is the only way to close one, and it is served on its own.
+
+Holding back. Ordinary rounds never serve the items held for open fix-its (`holds`): for
+each, oldest first, the most similar new item and the nearest contrast, each of its own
+template. So a learner who plays the whole library in one day still finds a check for each
+mistake the next day. A fix-it with no pair left waits for content.
 
 Similar. A new item of the same module and kind, never of the same template (the learner
 has met it, and an entry fixes the answer). Preferred, in order: the same ask (for
 phishing the ask is the request red flag the scenario must flag, its "red flag family";
 for genuine, what it asks: nothing, use the official app, call the number on the card),
-then the same story family (`Family`), then any. What an entry asks and its family are read
-from the library through `pool.template_catalog`; a template the catalog no longer lists
-(an entry withdrawn from the library) is similar only by module and kind.
+then the same story family (`Family`), then any. The contrast is a new item of the same
+module and the other kind, of the same story family when there is one. What an entry asks
+and its family are read from the library through `pool.template_catalog`; a template the
+catalog no longer lists (an entry withdrawn from the library) is similar only by module and
+kind. Among the most similar, the nearest to the preferred tier, then by id, so the same
+state holds the same items.
 
 A module cannot show 100 while one of its fix-its is open (`modules.assess`). Fix-its are
 never dropped to save room: dropping one would lift that cap without the proof. Each is
@@ -34,12 +48,11 @@ library bounds how many a learner can hold (a test pins the state's size for a f
 every template).
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, tzinfo
+from datetime import datetime, timedelta, tzinfo
 from enum import StrEnum
-from functools import cache
-from random import Random
+from functools import cache, partial
 
 from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
 from phishai.domain.pretext_model import ASK_CATEGORY, Ask, Family
@@ -50,11 +63,13 @@ from phishai.domain.progression.pool import template_catalog
 
 @dataclass(frozen=True, slots=True)
 class FixItRules:
-    slots_per_round: int = 2  # a round stays mostly new practice
+    # A check needs a later learner day and this long since the mistake (or the last failed
+    # try): a mistake at 23:59 is not proved at 00:01.
+    min_wait: timedelta = timedelta(hours=8)
 
     def __post_init__(self) -> None:
-        if self.slots_per_round < 0:
-            raise ValueError("a round reserves no negative number of places")
+        if self.min_wait < timedelta(0):
+            raise ValueError("a fix-it waits no negative time")
 
 
 DEFAULT_FIX_IT_RULES = FixItRules()
@@ -94,6 +109,12 @@ class FixIt(DomainModel):
     seen_at: Instant | None = None
     seen_by: SeenBy | None = None
     failed_attempts: Count = 0
+    last_failed_at: Instant | None = None
+
+    @property
+    def wait_from(self) -> datetime:
+        """The mistake, or the last failed try: a check waits `min_wait` from it."""
+        return self.last_failed_at or self.opened_at
 
     @property
     def seen(self) -> bool:
@@ -129,21 +150,27 @@ def acknowledge(fix_it: FixIt, at: datetime, by: SeenBy) -> FixIt:
     return fix_it.model_copy(update={"seen_at": utc(at), "seen_by": by})
 
 
-def is_ready(fix_it: FixIt, now: datetime, zone: tzinfo) -> bool:
-    """Seen, and `now` falls on a learner day after `not_before` in the zone given."""
-    return fix_it.seen and day_step(fix_it.not_before, now, zone).new
-
-
-def failed(fix_it: FixIt, at: datetime, zone: tzinfo) -> FixIt:
-    """A similar item served for it was missed: it stays, and waits for another day."""
-    return fix_it.model_copy(
-        update={"failed_attempts": fix_it.failed_attempts + 1, "not_before": mark_day(at, zone)}
+def is_ready(
+    fix_it: FixIt, now: datetime, zone: tzinfo, rules: FixItRules = DEFAULT_FIX_IT_RULES
+) -> bool:
+    """Seen, `now` falls on a learner day after `not_before` in the zone given, and at
+    least `min_wait` has passed since the mistake or the last failed try."""
+    return (
+        fix_it.seen
+        and day_step(fix_it.not_before, now, zone).new
+        and utc(now) - fix_it.wait_from >= rules.min_wait
     )
 
 
-def proves(fix_it: FixIt, item: PoolItem, *, correct: bool, at: datetime, zone: tzinfo) -> bool:
-    """Whether this first answer, to an item served for the fix-it, closes it."""
-    return correct and similarity(fix_it, item) is not None and is_ready(fix_it, at, zone)
+def failed(fix_it: FixIt, at: datetime, zone: tzinfo) -> FixIt:
+    """Its check was not passed: it stays, and waits for another day."""
+    return fix_it.model_copy(
+        update={
+            "failed_attempts": fix_it.failed_attempts + 1,
+            "not_before": mark_day(at, zone),
+            "last_failed_at": utc(at),
+        }
+    )
 
 
 # Similarity
@@ -195,52 +222,87 @@ def similarity(fix_it: FixIt, item: PoolItem) -> int | None:
     return SAME_MODULE
 
 
-def choose_items(
-    fix_its: Sequence[FixIt],
+def contrast_rank(fix_it: FixIt, item: PoolItem) -> int | None:
+    """How close `item` is as the fix-it's contrast (same module, the other kind), or None
+    when it cannot be one. The same story family is preferred."""
+    if (
+        item.channel is not fix_it.module
+        or item.answer is fix_it.kind
+        or item.template_id == fix_it.template_id
+    ):
+        return None
+    mine, theirs = template_facts(fix_it.template_id), template_facts(item.template_id)
+    if mine is not None and theirs is not None and mine.family is theirs.family:
+        return SAME_FAMILY
+    return SAME_MODULE
+
+
+@dataclass(frozen=True, slots=True)
+class CheckPair:
+    """The two new items a fix-it check serves: one similar to the mistake, one of the
+    other kind, both of the fix-it's module."""
+
+    similar: PoolItem
+    contrast: PoolItem
+
+    @property
+    def items(self) -> tuple[PoolItem, PoolItem]:
+        return (self.similar, self.contrast)
+
+
+def _nearest(
     candidates: Sequence[PoolItem],
-    *,
-    now: datetime,
-    zone: tzinfo,
+    rank: Callable[[PoolItem], int | None],
     tiers: Mapping[ScenarioType, int],
-    rng: Random,
-    rules: FixItRules = DEFAULT_FIX_IT_RULES,
-) -> dict[str, PoolItem]:
-    """For up to `slots_per_round` ready fix-its, oldest first, one new similar item each
-    (fix-it id to item), at most one item of a template. `candidates` are the practice
-    items new to the learner. Among the most similar, the nearest to the preferred tier;
-    ties are broken by `rng`, so the same inputs and seed give the same choice."""
-    ready = sorted(
-        (f for f in fix_its if is_ready(f, now, zone)), key=lambda f: (f.opened_at, f.id)
-    )
-    if not ready or not rules.slots_per_round:
-        return {}  # draws nothing, so a learner with none composes as before
-    order = list(candidates)
-    rng.shuffle(order)
-    chosen: dict[str, PoolItem] = {}
+    taken: set[str],
+) -> PoolItem | None:
+    ranked = [
+        (r, abs(item.tier - tiers[item.channel]), item.id, item)
+        for item in candidates
+        if item.template_id not in taken and (r := rank(item)) is not None
+    ]
+    return min(ranked, key=lambda r: r[:3])[3] if ranked else None
+
+
+def holds(
+    fix_its: Sequence[FixIt], candidates: Sequence[PoolItem], tiers: Mapping[ScenarioType, int]
+) -> dict[str, CheckPair]:
+    """The pair held for each open fix-it (fix-it id to pair), oldest first, every item of
+    its own template; a fix-it with no pair left has none. `candidates` are the practice
+    items new to the learner (`pool.new_to_learner`). Deterministic: the same state and pool
+    hold the same items, so a hold never moves between two reads."""
+    held: dict[str, CheckPair] = {}
     taken: set[str] = set()
-    for fix_it in ready:
-        if len(chosen) >= rules.slots_per_round:
-            break
-        ranked = [
-            (rank, abs(item.tier - tiers[item.channel]), index, item)
-            for index, item in enumerate(order)
-            if item.template_id not in taken and (rank := similarity(fix_it, item)) is not None
-        ]
-        if not ranked:
+    for fix_it in sorted(fix_its, key=lambda f: (f.opened_at, f.id)):
+        similar = _nearest(candidates, partial(similarity, fix_it), tiers, taken)
+        if similar is None:
             continue
-        pick = min(ranked, key=lambda r: r[:3])[3]
-        chosen[fix_it.id] = pick
-        taken.add(pick.template_id)
-    return chosen
+        contrast = _nearest(
+            candidates, partial(contrast_rank, fix_it), tiers, taken | {similar.template_id}
+        )
+        if contrast is None:
+            continue
+        held[fix_it.id] = CheckPair(similar=similar, contrast=contrast)
+        taken |= {similar.template_id, contrast.template_id}
+    return held
+
+
+def held_items(held: Mapping[str, CheckPair]) -> tuple[PoolItem, ...]:
+    """Every item held for a fix-it check, which ordinary rounds never serve."""
+    return tuple(item for pair in held.values() for item in pair.items)
 
 
 def state_of(
-    fix_it: FixIt, now: datetime, zone: tzinfo, candidates: Sequence[PoolItem] | None
+    fix_it: FixIt,
+    now: datetime,
+    zone: tzinfo,
+    has_pair: bool | None,
+    rules: FixItRules = DEFAULT_FIX_IT_RULES,
 ) -> FixItState:
-    """What the fix-it waits for. `candidates` are the items new to the learner that could
-    be served for it now (None when the caller did not look them up)."""
+    """What the fix-it waits for. `has_pair` says whether a check pair is held for it
+    (None when the caller did not look). `ready` means a check can start now."""
     if not fix_it.seen:
         return FixItState.SEE_WHY
-    if candidates is not None and not any(similarity(fix_it, i) is not None for i in candidates):
+    if has_pair is False:
         return FixItState.WAITING_FOR_CONTENT
-    return FixItState.READY if is_ready(fix_it, now, zone) else FixItState.WAITING
+    return FixItState.READY if is_ready(fix_it, now, zone, rules) else FixItState.WAITING

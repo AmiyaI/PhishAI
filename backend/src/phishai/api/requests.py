@@ -81,6 +81,30 @@ class StartRoundRequest(RequestBody):
     time_zone: TimeZoneName | None = Field(alias="timeZone")
     # A client that shows the correction phase asks for it (contract 1.7.0).
     corrections: StrictBool = False
+    # A fix-it check instead of a round: of the fix-it named, or of the oldest ready one.
+    fix_it_check: StrictBool = Field(default=False, alias="fixItCheck")
+    fix_it_id: Annotated[str, StringConstraints(pattern=ROUND_ID_PATTERN)] | None = Field(
+        default=None, alias="fixItId"
+    )
+
+
+class CompleteRoundRequest(RequestBody):
+    """completeRound's optional body: a client that shows the correction phase says so."""
+
+    corrections: StrictBool = False
+
+
+# Review attempts are numbered as corrections are; the bound only refuses absurd numbers.
+MAX_REVIEW_ATTEMPT = 1_000_000
+
+
+class ReviewAnswerRequest(RequestBody):
+    verdict: Verdict
+    attempt: Annotated[StrictInt, Field(ge=1, le=MAX_REVIEW_ATTEMPT)] | None = None
+
+
+# A records cursor: the answer and module event offsets the previous page ended at.
+RECORDS_CURSOR = re.compile(r"^[0-9]{1,9}\.[0-9]{1,9}$")
 
 
 # Tries at correcting one item, each shown the answer: a bound on what one round can log.
@@ -148,6 +172,12 @@ def parse_scenario_type(value: str | None) -> ScenarioType:
 def parse_round_id(value: str) -> str:
     if not SCENARIO_ID.fullmatch(value):
         raise ProblemError(ProblemCode.VALIDATION_ERROR, "roundId is not a valid round id.")
+    return value
+
+
+def parse_records_cursor(value: str | None) -> str | None:
+    if value is not None and not RECORDS_CURSOR.fullmatch(value):
+        raise ProblemError(ProblemCode.VALIDATION_ERROR, "cursor is not a records cursor.")
     return value
 
 

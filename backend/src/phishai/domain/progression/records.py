@@ -71,8 +71,9 @@ class ModuleEvent(DomainModel):
     pass_mark: Annotated[int, Field(ge=1, le=100)]
     rules_version: Annotated[int, Field(ge=1)]
     round_id: Text | None = None
-    item_id: Text | None = None
+    item_id: Text | None = None  # for a fix-it check, its similar item
     fix_it_id: Text | None = None
+    contrast_item_id: Text | None = None  # a fix-it check's item of the other kind
 
 
 class Outbox(DomainModel):
