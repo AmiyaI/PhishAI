@@ -300,23 +300,17 @@ def _problems(p: Pretext) -> list[str]:  # noqa: PLR0912, PLR0915 (one flat list
         problems.append("only a call is one the learner placed")
     if p.sign_in_page and (p.channel is not Channel.WEB or p.verdict is Verdict.PHISHING):
         problems.append("only a genuine page is the company's sign-in form")
-    # Password sign-in, both ways: the sign-in form is the account-security page of a company
-    # that signs in with a password, and a genuine account-security page that needs password
-    # sign-in is that form, the one page validation lets ask for the password
-    # (generation.asks_to_sign_in). Pages beside it (the second step, recovery) need the
-    # capability too but never ask for the password. An attacker's page asks for a password
-    # whatever the company does, so a phishing premise never needs it.
+    # Password sign-in: the sign-in form is the account-security page of a company that signs
+    # in with a password. The other way round is a behaviour, not a label: a genuine page
+    # that asks for the account's password is that form, and validation enforces it on what
+    # the page shows (generation.asks_to_sign_in refuses an account-password field on any
+    # genuine page but the form). Pages beside it (the second step, recovery) need the
+    # capability too, whatever their family, and never ask for the password. An attacker's
+    # page asks for a password whatever the company does, so a phishing premise never
+    # needs it.
     password = Capability.PASSWORD_SIGNIN in p.requires
     if p.sign_in_page and not (password and p.family is Family.ACCOUNT_SECURITY):
         problems.append("the sign-in form is an account-security page that needs password sign-in")
-    if (
-        password
-        and not p.sign_in_page
-        and p.verdict is Verdict.LEGITIMATE
-        and p.channel is Channel.WEB
-        and p.family is Family.ACCOUNT_SECURITY
-    ):
-        problems.append("a genuine account-security page that needs password sign-in is the form")
     if password and p.verdict is Verdict.PHISHING:
         problems.append("a phishing premise never needs the company's password sign-in")
     if p.document_secret and (

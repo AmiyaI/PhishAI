@@ -4,10 +4,13 @@ top-up estimate counts them (docs/progression.md, Withdrawn items)."""
 
 from pathlib import Path
 
+import pytest
+
 from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.progression.pool import current_premise, template_catalog
 from phishai.domain.progression.seeded import SEEDED_PREMISES
-from tests.unit.progression.seed_library import seeded_table
+from tests.unit.progression import seed_library
+from tests.unit.progression.seed_library import SeedCommitMissingError, seeded_table
 
 STORED = [
     line
@@ -52,6 +55,16 @@ CHANGED_SINCE_SEED = frozenset(
 def test_the_seeded_premises_are_the_library_at_the_seed_commit() -> None:
     """Recomputed from git history: that commit's library, imported on its own."""
     assert dict(SEEDED_PREMISES) == seeded_table()
+
+
+def test_a_clone_without_the_seed_commit_says_how_to_fetch_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A shallow clone lacks the commit: the recomputation fails, naming the fix (CI checks
+    out the full history, so there it always runs)."""
+    monkeypatch.setattr(seed_library, "SEED_COMMIT", "0" * 40)
+    with pytest.raises(SeedCommitMissingError, match="git fetch --unshallow"):
+        seed_library.seeded_entries()
 
 
 def test_every_template_dev_was_seeded_with_has_its_premise() -> None:

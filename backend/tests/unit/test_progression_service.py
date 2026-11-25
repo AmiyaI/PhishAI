@@ -50,6 +50,7 @@ from phishai.progression_service import (
     StockOutcome,
     StockResult,
 )
+from tests.pool_templates import demo_template
 from tests.unit.progression_fakes import FakeAudio, FakeProgressionStore
 
 USER = "user-1"
@@ -81,7 +82,9 @@ class Unused:
 def _service(store: FakeProgressionStore, clock: Clock) -> ProgressionService:
     for scenario in SCENARIOS.values():
         store.add(
-            ItemUse.PRACTICE, scenario, pool_item(scenario, f"tpl-{scenario.id}", ItemUse.PRACTICE)
+            ItemUse.PRACTICE,
+            scenario,
+            pool_item(scenario, demo_template(scenario), ItemUse.PRACTICE),
         )
     return ProgressionService(
         store=store,
@@ -216,12 +219,14 @@ def test_late_completion_of_a_finished_round_counts_across_the_day_boundary(
 # Starting a round that replaces one: close it first, under its own zone and state.
 
 
-def _big_pool(store: FakeProgressionStore, copies: int) -> None:
-    """The demo scenarios several times over, each copy its own scenario and template."""
+def _big_pool(store: FakeProgressionStore, copies: int, generation: int = 0) -> None:
+    """The demo scenarios several times over, each copy its own scenario and template (of
+    the given generation: a later one never collides with a pooled item's claim)."""
     for n in range(copies):
         for scenario in SCENARIOS.values():
             copy = scenario.model_copy(update={"id": f"{scenario.id}-c{n}"})
-            store.add(ItemUse.PRACTICE, copy, pool_item(copy, f"tpl-{copy.id}", ItemUse.PRACTICE))
+            item = pool_item(copy, demo_template(scenario, n), ItemUse.PRACTICE, generation)
+            store.add(ItemUse.PRACTICE, copy, item)
 
 
 def _truth(store: FakeProgressionStore, item_id: str) -> Verdict:
@@ -452,7 +457,7 @@ def _one_short(store: FakeProgressionStore) -> None:
     legitimate = [s for s in SCENARIOS.values() if s.answer is Verdict.LEGITIMATE][:4]
     for scenario in [*phishing, *legitimate]:
         copy = scenario.model_copy(update={"difficulty": 1})
-        store.add(ItemUse.PRACTICE, copy, pool_item(copy, f"tpl-{copy.id}", ItemUse.PRACTICE))
+        store.add(ItemUse.PRACTICE, copy, pool_item(copy, demo_template(copy), ItemUse.PRACTICE))
 
 
 def test_overlapping_fills_charge_once_and_add_one_item(
@@ -581,7 +586,9 @@ def test_the_filler_voices_a_learners_voice_item_under_its_own_budget(
     service = _filling(store, clock, quota, generator, audio)
     for scenario in (s for s in SCENARIOS.values() if s.type is ScenarioType.VOICE):
         store.add(
-            ItemUse.PRACTICE, scenario, pool_item(scenario, f"tpl-{scenario.id}", ItemUse.PRACTICE)
+            ItemUse.PRACTICE,
+            scenario,
+            pool_item(scenario, demo_template(scenario), ItemUse.PRACTICE),
         )
     result = service.stock_pool()
     assert result.outcome is StockOutcome.VOICED
@@ -600,7 +607,7 @@ def test_a_learner_taking_over_an_expired_clip_claim_after_the_filler_saved_pays
     quota, generator, audio = Quota(), Generator(), FakeAudio()
     service = _filling(store, clock, quota, generator, audio)
     voice = next(s for s in SCENARIOS.values() if s.type is ScenarioType.VOICE)
-    item = pool_item(voice, f"tpl-{voice.id}", ItemUse.PRACTICE)
+    item = pool_item(voice, demo_template(voice), ItemUse.PRACTICE)
     store.add(ItemUse.PRACTICE, voice, item)
     store.served[USER] = ({item.id}, {item.template_id})
     learner_missed, filler_done = threading.Event(), threading.Event()
@@ -978,22 +985,23 @@ def test_on_a_dev_shaped_pool_no_unservable_item_reaches_a_learner_who_has_not_m
     blocked = _dev_pool_not_servable(store, audio)
     alone = FakeProgressionStore()
     _big_pool(alone, 2)
-    _big_pool(store, 2)
+    _big_pool(store, 2, generation=1)  # the dev items claim generation 0 of their templates
     live = {e.item.id for e in alone.pool[ItemUse.PRACTICE]}
+    assert live <= {e.item.id for e in store.pool[ItemUse.PRACTICE]}
     service = _filling(store, clock, Quota(), Generator(), audio)
     reference = _filling(alone, clock, Quota(), Generator(), FakeAudio())
     counts = service.practice(USER)
     assert counts.status is PracticeStatus.READY
     assert counts.items_needed == reference.practice(USER).items_needed == 0
-    # The bound counts the live items, and the catalog templates no unverified item holds
-    # as practice still to come; an unservable item itself counts nowhere.
+    # The bound counts the live items, and the catalog templates no live or unverified item
+    # holds as practice still to come; an unservable item itself counts nowhere.
     held = {
         e.item.template_id
         for e in store.pool[ItemUse.PRACTICE]
-        if e.item.id in blocked and e.item.checked is None
+        if e.item.id in live or (e.item.id in blocked and e.item.checked is None)
     }
     per_class = {
-        v: sum(e.scenario.answer is v for e in alone.pool[ItemUse.PRACTICE])
+        v: len({e.item.template_id for e in alone.pool[ItemUse.PRACTICE] if e.item.answer is v})
         + sum(len(set(template_catalog(v, c)) - held) for c in ScenarioType)
         for v in Verdict
     }

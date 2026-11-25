@@ -22,7 +22,7 @@ from phishai.domain.organizations import (
     Capability,
     Purpose,
 )
-from phishai.domain.pretext_model import Channel, Family
+from phishai.domain.pretext_model import Family
 from phishai.domain.pretexts import channel_organizations, never_calls_organizations, profile
 from tests.plans import PRETEXTS_BY_ID, generated, plan
 
@@ -80,24 +80,48 @@ def test_a_password_premise_needs_a_company_that_signs_in_with_a_password() -> N
 def test_the_sign_in_form_and_password_sign_in_go_together_in_every_entry() -> None:
     """The model's invariant (pretext_model._problems), checked over the whole library and
     on construction: the sign-in form is an account-security page that needs password
-    sign-in, and a genuine account-security page that needs it is the form."""
+    sign-in. The other way round is the behaviour validation enforces: a genuine page that
+    asks for the account password is the form (generation.asks_to_sign_in)."""
     for p in PRETEXTS_BY_ID.values():
         if p.sign_in_page:
             assert Capability.PASSWORD_SIGNIN in p.requires, p.id
             assert p.family is Family.ACCOUNT_SECURITY, p.id
-        if (
-            Capability.PASSWORD_SIGNIN in p.requires
-            and p.verdict is Verdict.LEGITIMATE
-            and p.channel is Channel.WEB
-            and p.family is Family.ACCOUNT_SECURITY
-        ):
-            assert p.sign_in_page, p.id
     form = PRETEXTS_BY_ID["web-signin-from-bookmark"]
-    bank = PRETEXTS_BY_ID["web-bank-signin-bookmark"]
     with pytest.raises(ValueError, match="needs password sign-in"):
         replace(form, requires=frozenset())
-    with pytest.raises(ValueError, match="is the form"):
-        replace(bank, sign_in_page=False)
+
+
+def test_a_page_that_asks_for_the_password_must_be_the_form_whatever_its_family() -> None:
+    """Codex's fifth review: the reverse rule keyed on the family label, so an honest
+    recovery page filed under account security failed construction. A premise may carry
+    any family; what is refused is a genuine page asking for the account password without
+    being the sign-in form, on what the page shows."""
+    recovery = PRETEXTS_BY_ID["web-account-recovery-requested"]
+    relabelled = replace(recovery, family=Family.ACCOUNT_SECURITY)  # constructs
+    assert not relabelled.sign_in_page
+    bank = PRETEXTS_BY_ID["web-bank-signin-bookmark"]
+    signin = plan(
+        ScenarioType.WEB,
+        Verdict.LEGITIMATE,
+        organization="chase",
+        pretext_id="web-bank-signin-bookmark",
+    )
+    page = {
+        "content": {
+            "url": "https://www.chase.com/signin",
+            "pageTitle": "Sign in to Chase",
+            "brandName": "Chase",
+            "formFields": ["User ID", "Password"],
+            "submitLabel": "Sign in",
+            "notice": "Opened from your bookmark.",
+        },
+        "redFlags": [],
+        "explanation": "You opened chase.com yourself, from your own bookmark.",
+    }
+    assert build_scenario(generated(page), signin, ID).answer is Verdict.LEGITIMATE
+    for entry in (replace(bank, sign_in_page=False), relabelled):
+        with pytest.raises(GenerationRejectedError):
+            build_scenario(generated(page), replace(signin, pretext=entry), ID)
     with pytest.raises(ValueError, match="never needs the company's password sign-in"):
         replace(
             PRETEXTS_BY_ID["web-signin-copy-unusual-activity"],
@@ -290,7 +314,7 @@ def test_robinhoods_general_information_line_is_not_account_support() -> None:
     assert Capability.SUPPORT_CALLBACK in robinhood.capabilities
     for entry_id in (
         "voice-learner-calls-official-number-locked-out",
-        "voice-learner-calls-after-number-change-alert",
+        "voice-learner-calls-noticed-account-change",
         "voice-learner-calls-crypto-withdrawal-pending",
     ):
         assert "robinhood" not in _fitting(entry_id), entry_id

@@ -3232,8 +3232,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         sources=("V15", "V16", "V6"),
         retired=(
             "no company here was confirmed to place automated security change calls; "
-            "replaced by voice-learner-calls-after-number-change-alert, a call the learner "
-            "places"
+            "replaced by voice-learner-calls-noticed-account-change, a call the learner places "
+            "(by way of voice-learner-calls-after-number-change-alert, itself retired)"
         ),
     ),
     _legit(
@@ -3253,6 +3253,38 @@ PRETEXTS: tuple[Pretext, ...] = (
             "the learner placed the call to a number from the company's official site",
             "asks for no password or one-time code",
             "points to the app the learner already uses",
+        ),
+        link=False,
+        basis=(
+            "FTC phishing guidance (check through a number or app you already know); Capital "
+            "One scam education (hang up and call the number on the card); Wells Fargo bank "
+            "imposter page (real contact never asks for codes, PINs or transfers)"
+        ),
+        sources=("V15", "V16", "V6"),
+        retired=(
+            "no capability here establishes a phone-number-change alert, an agent reversing "
+            "the change or a password reset in the app; replaced by "
+            "voice-learner-calls-noticed-account-change, the call without them"
+        ),
+    ),
+    _legit(
+        "voice-learner-calls-noticed-account-change",
+        _C.VOICE,
+        _F.ACCOUNT_SECURITY,
+        _A.USE_OFFICIAL_APP,
+        "the company's support line",
+        (
+            "a call the learner placed to the support number on the company's official site "
+            "because something on their account looked wrong, where the agent tells them to "
+            "change the password themselves on the company's own site or app and asks for no "
+            "password or one-time code"
+        ),
+        set(_S),
+        (3, 4),
+        (
+            "the learner placed the call to a number from the company's official site",
+            "asks for no password or one-time code",
+            "the learner changes the password themselves, on the site or in the app",
         ),
         link=False,
         basis=(
@@ -3364,8 +3396,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the bank's card services line",
         (
             "a call the learner placed to the number on the back of their card to report it lost, "
-            "where the agent locks the card, orders a replacement and asks for no PIN, password "
-            "or one-time code"
+            "where the agent takes the report and asks for no PIN, password or one-time code"
         ),
         {_S.BANK},
         (1, 3),
@@ -3390,8 +3421,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the bank's disputes line",
         (
             "a call the learner placed to the number on the back of their card to dispute a "
-            "charge they did not make, where the agent opens the dispute and says the credit will "
-            "show in the bank's app"
+            "charge they did not make, where the agent takes down the charge and explains how "
+            "the dispute works"
         ),
         {_S.BANK},
         (2, 4),
@@ -3440,9 +3471,9 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.NOTHING,
         "the bank's rewards line",
         (
-            "a call the learner placed to the number on the back of their card to turn reward "
-            "points into a statement credit, where the agent does it and asks for no fee, PIN or "
-            "one-time code"
+            "a call the learner placed to the number on the back of their card about turning "
+            "reward points into a statement credit, where the agent explains how to do it in "
+            "their account and asks for no fee, PIN or one-time code"
         ),
         {_S.BANK},
         (1, 2),
@@ -3533,19 +3564,17 @@ PRETEXTS: tuple[Pretext, ...] = (
         "voice-learner-calls-carrier-book-store-visit",
         _C.VOICE,
         _F.CUSTOMER_SUPPORT,
-        _A.USE_OFFICIAL_APP,
+        _A.NOTHING,
         "a carrier's support line",
         (
             "a call the learner placed to the carrier's number on its official site to book a "
-            "store appointment, where the agent books it and says the confirmation comes in the "
-            "carrier's app"
+            "store appointment, where the agent books it and asks for nothing sensitive"
         ),
         {_S.TELECOM},
         (1, 2),
         (
             "the learner placed the call to the carrier's official number",
             "asks for nothing sensitive",
-            "points to the app the learner already uses",
         ),
         link=False,
         basis=(
@@ -3563,15 +3592,15 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.NOTHING,
         "the company's customer service line",
         (
-            "a call the learner placed to the support number in the company's own app about an "
-            "order that arrived damaged, where the agent finds the order in their account and "
-            "refunds it to the original payment"
+            "a call the learner placed to the support number in the company's own app or on its "
+            "site about an order that arrived damaged, where the agent finds the order in their "
+            "account and explains the options for it there"
         ),
         {_S.RETAIL, _S.TRAVEL_AND_DELIVERY_APPS},
         (1, 3),
         (
             "the learner placed the call to the number in the company's own app or site",
-            "the refund goes back to the original payment",
+            "points to the order in the learner's own account",
             "asks for no card number, password or one-time code",
         ),
         link=False,
@@ -3669,16 +3698,17 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.NOTHING,
         "the carrier's support line",
         (
-            "a call the learner placed to the carrier's number on its official site to turn on a "
-            "number lock, where the agent turns it on and reminds them never to give the account "
-            "PIN to anyone who calls"
+            "a call the learner placed to the carrier's number on its official site to ask how "
+            "to keep their number from being moved to another carrier without them, where the "
+            "agent explains how to protect the account and reminds them never to give a PIN or "
+            "one-time code to anyone who calls"
         ),
         {_S.TELECOM},
         (3, 5),
         (
             "the learner placed the call to the carrier's official number",
             "asks the learner to read out no PIN or one-time code",
-            "warns against sharing the PIN",
+            "warns against sharing a PIN or code",
         ),
         link=False,
         basis=(

@@ -1037,13 +1037,41 @@ def test_an_alias_or_retired_entry_keeps_its_id_and_is_never_served() -> None:
 REWRITTEN = {
     "voice-bank-callback-you-requested": "voice-learner-calls-card-number-question",
     "voice-carrier-store-appointment-reminder": "voice-learner-calls-carrier-book-store-visit",
-    "voice-security-change-alert-app": "voice-learner-calls-after-number-change-alert",
+    "voice-security-change-alert-app": "voice-learner-calls-noticed-account-change",
+    # Not on dev, but rewritten all the same: an id keeps meaning one lesson.
+    "voice-learner-calls-after-number-change-alert": "voice-learner-calls-noticed-account-change",
     "voice-statement-ready-recorded": "voice-learner-calls-statement-number-charge",
     "voice-parcel-held-fee-card": "voice-parcel-seized-inspector-threat",
     "email-signing-request-known": "email-signing-request-expected",
     "web-esign-access-code-typed-site": "web-esign-request-access-code",
     "web-human-check-tick-box": "web-repair-status-signed-in",
 }
+
+
+# What a call the learner places may say the company or its agent does: only what the
+# entry's requirements establish (PHONE_SUPPORT: an agent who helps with the caller's own
+# account). Codex's fifth review: an alert about a changed number, an agent reversing the
+# change or a reset "in the app" reached 17 companies with no capability saying so; the
+# same pattern ran through other calls (a number lock turned on, a refund, a card locked
+# and replaced, points redeemed, a confirmation or credit shown in an app).
+UNSOURCED_CALL_PROMISES = re.compile(
+    r"\balert\b|\brevers|\brefund|\blocks\b|replacement|turns it on|number lock|does it\b"
+    r"|opens the dispute|in the (?:bank's|carrier's|company's) app|in the app\b"
+)
+
+
+def test_a_call_the_learner_places_promises_only_what_its_requirements_establish() -> None:
+    calls = [
+        p
+        for p in PRETEXTS
+        if p.live and p.verdict is Verdict.LEGITIMATE and p.id.startswith("voice-learner-calls-")
+    ]
+    assert len(calls) >= 15
+    for p in calls:
+        assert not UNSOURCED_CALL_PROMISES.search(p.story), p.id
+    noticed = pretext("voice-learner-calls-noticed-account-change")
+    assert set(noticed.requires) == {Capability.PASSWORD_SIGNIN, Capability.PHONE_SUPPORT}
+    assert pretext("voice-learner-calls-after-number-change-alert").retired is not None
 
 
 def test_a_rewritten_story_gets_a_new_id() -> None:

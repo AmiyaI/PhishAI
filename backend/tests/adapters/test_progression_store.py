@@ -353,7 +353,8 @@ def test_the_revalidation_judges_each_old_descriptor_once_and_reads_nothing_lazi
     assert len(reads) == 3  # the index, one page, the parked list: no scenario read
 
     done = repo.revalidate_pool(PRACTICE)
-    assert done == PoolRevalidation(checked=3, rejected={}, adopted=1, still_parked=0)
+    # Judged and adopted, and withdrawn: their templates name no library entry (item_state).
+    assert done == PoolRevalidation(checked=3, rejected={}, adopted=1, still_parked=0, withdrawn=3)
     pool = repo.get_pool(PRACTICE)
     expected = {s.id: s.organization.id for s in SCENARIOS[:3] if s.organization}
     assert {i.id: i.organization for i in pool.items} == expected
@@ -541,6 +542,35 @@ def test_the_backfill_stamps_dev_items_with_the_premise_they_were_seeded_from(
     record = repo.get_pool_entry(PRACTICE, "dev-changed")
     assert record is not None
     assert record.item.premise == SEEDED_PREMISES[template_id(reset)]
+    assert repo.revalidate_pool(PRACTICE).checked == 0
+
+
+def test_an_item_whose_template_names_no_library_entry_is_withdrawn_before_and_after_backfill(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """Codex's fifth review: a template absent from today's library was read as live and
+    skipped every check, before the backfill and after it stamped the item. Nothing in the
+    library stands behind it, so it is withdrawn throughout: never served to a new learner,
+    its record kept, and nothing to replace (no entry)."""
+    code = pretext("web-authenticator-code-prompt")
+    scenario = stored(code.id, "youtube", YOUTUBE_CODE, scenario_id="absent")
+    legacy, _ = _legacy(scenario, "tpl-absent-from-library")
+    assert repo.add_pool_item(PRACTICE, scenario, legacy) is PoolAddOutcome.ADDED
+    _store_legacy_page(dynamodb, [legacy])
+    before = repo.get_pool(PRACTICE).items
+    assert [item_state(i) for i in before] == [ItemState.WITHDRAWN]
+    assert servable(before) == []
+
+    done = repo.revalidate_pool(PRACTICE)
+    assert (done.checked, done.withdrawn, done.rejected) == (1, 1, {})
+    after = repo.get_pool(PRACTICE).items
+    assert after[0].premise == UNKNOWN_PREMISE
+    assert after[0].organization == "youtube"
+    assert after[0].checked == CONTENT_RULES
+    assert [item_state(i) for i in after] == [ItemState.WITHDRAWN]
+    assert servable(after) == []
+    assert unavailable_templates(after, []) == set()  # it holds nothing
+    assert repo.get_pool_entry(PRACTICE, "absent") is not None  # history intact
     assert repo.revalidate_pool(PRACTICE).checked == 0
 
 

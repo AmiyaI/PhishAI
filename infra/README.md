@@ -536,9 +536,11 @@ steps in this order, exactly:
 2. Merge and deploy.
 3. Run `--backfill` immediately after the deploy. Until it has run, dev
    serves no round: its 158 seeded items have no recorded company, rules
-   version or premise, so all are unverified, and starting a practice round answers
-   `pool_exhausted` (practice status `preparing`, `itemsNeeded` 6, zero fresh
-   rounds left): a learner sees "practice is being prepared", not a round. A
+   version or premise, so the old recognised items (the 145 of templates
+   still in the catalog) are unverified and the other 13 withdrawn, and
+   starting a practice round answers `pool_exhausted` (practice status
+   `preparing`, `itemsNeeded` 6, zero fresh rounds left): a learner sees
+   "practice is being prepared", not a round. A
    learner's finished rounds, reviews and served history still open. The paid
    seed refuses, and the alarm fires, until the backfill has run.
 4. Run `--dry-run` (free) for the exact figures.

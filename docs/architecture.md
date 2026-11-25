@@ -369,7 +369,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   mailbox domains (gmail.com, outlook.com, live.com, icloud.com) are never
   listed, because an address there is anyone's.
 - **Researched pretexts** (`pretext_library.py`, rules in
-  `pretext_model.py`). 270 entries, each a pattern from the project's
+  `pretext_model.py`). 272 entries, each a pattern from the project's
   research on email phishing, phone and text scams and phishing pages. Each
   names its public source in words (`basis`) and by key (`sources`) in
   `pretext_sources.py`, the controlled list of the sources the research
@@ -922,7 +922,10 @@ under the content rules in force (`CONTENT_RULES`, which a rule, fact or
 validation dependency change bumps), or published before descriptors
 recorded their company and premise. Those are not served or replaced until
 the owner's free backfill, `seed_practice_pool.py --backfill`, judges them
-(one `pool items unverified` record per pool read that finds any). An item
+(one `pool items unverified` record per pool read that finds any). That is
+true of old recognised items, those of entries still in the catalog; an
+old item of a retired or alias entry, or of a template no company fits any
+more or that names no entry, is withdrawn at once. An item
 written from an earlier version of its entry (`PoolItem.premise`) is not
 unverified but withdrawn, at once and without an alarm, and its template
 replaced; the backfill stamps the premise of dev's older items from the

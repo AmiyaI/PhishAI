@@ -15,9 +15,11 @@ for a replacement, when it fails.
 CONTENT_RULES is a fingerprint of everything validation reads: the source of
 phishai.domain.generation and every phishai module it imports, directly or not, relative
 imports included (with docstrings, comments and layout left out), the data files they read,
-and every third-party distribution they import (publicsuffixlist decides a host's
-registrable domain), by version and by the files the lockfile installed, so a lockfile
-bump that could change a verdict moves it too. It is pinned
+and every third-party distribution they import and everything they depend on in turn
+(publicsuffixlist decides a host's registrable domain; pydantic runs on pydantic-core), by
+the version and artifact hashes backend/uv.lock pins and by the content of the data files
+each installed (the suffix list), so a lockfile bump that could change a verdict moves it
+too, and nothing an installer generates or builds for one platform does. It is pinned
 here, not computed at run time, and tests/unit/test_content_rules.py recomputes it, so a
 change to any rule or fact that could change a stored scenario's verdict fails CI until the
 pin is updated, which is the version bump: after the deploy that carries a new pin, the
@@ -32,4 +34,4 @@ PoolItem.premise): an item written from an earlier version of its entry is withd
 re-judged.
 """
 
-CONTENT_RULES = "c3c710fe16787ec7"
+CONTENT_RULES = "c317f3ffba837f20"

@@ -10,6 +10,7 @@ from random import Random
 import pytest
 
 from phishai.domain.call_statements import statement_for
+from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.generation import GenerationPlan, plannable
 from phishai.domain.models import EMITTED_CATEGORIES, IndicatorCategory, ScenarioType, Verdict
@@ -46,6 +47,7 @@ from phishai.domain.progression.pool import (
     plan_template,
     pool_item,
     practice_left,
+    revalidated,
     servable,
     stock_target,
     template_catalog,
@@ -58,7 +60,8 @@ from phishai.domain.progression.pool import (
     TIERS as POOL_TIERS,
 )
 from phishai.domain.progression.rounds import compose_round
-from phishai.domain.progression.seeded import SEEDED_PREMISES
+from phishai.domain.progression.seeded import SEEDED_PREMISES, UNKNOWN_PREMISE
+from tests.pool_templates import library_templates
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, T0, item
 from tests.unit.test_pretext_library import MAX_COHORT_BALANCED_ACCURACY
 
@@ -67,8 +70,12 @@ TIERS = dict.fromkeys(ScenarioType, 1)
 
 
 def _pool(phishing: int, legitimate: int, *, channel: ScenarioType = EMAIL) -> list[PoolItem]:
-    return [item(f"p{n}", answer=PHISHING, channel=channel) for n in range(phishing)] + [
-        item(f"l{n}", answer=LEGITIMATE, channel=channel) for n in range(legitimate)
+    """Items p0.. and l0.., each of its own catalog template (a template that names no
+    library entry is withdrawn)."""
+    return [
+        item(f"{prefix}{n}", answer=verdict, channel=channel, template=template)
+        for prefix, verdict, count in (("p", PHISHING, phishing), ("l", LEGITIMATE, legitimate))
+        for n, template in enumerate(library_templates(verdict, channel)[:count])
     ]
 
 
@@ -100,6 +107,28 @@ def _any_plan(verdict: Verdict, channel: ScenarioType) -> GenerationPlan:
     )
 
 
+def test_an_item_whose_template_names_no_library_entry_is_withdrawn_whatever_it_records() -> None:
+    """Codex's fifth review: a template absent from today's library skipped every check
+    and was live. Nothing stands behind it, so it is withdrawn whether it is unjudged,
+    stamped with current rules, a company and a premise, or judged again (revalidated):
+    never served, holding nothing, and never in a catalog a replacement could come from."""
+    scenario = load_demo_pool()[0]
+    absent = "tpl-absent-from-library"
+    stamped = pool_item(scenario, absent, ItemUse.PRACTICE).model_copy(
+        update={"premise": UNKNOWN_PREMISE}
+    )
+    assert stamped.checked == CONTENT_RULES
+    assert stamped.organization is not None
+    assert stamped.rejected is None
+    unjudged = stamped.model_copy(update={"organization": None, "checked": None, "premise": None})
+    for item_ in (stamped, unjudged, revalidated(unjudged, scenario)):
+        assert item_state(item_) is ItemState.WITHDRAWN
+        assert withdrawn(item_)
+        assert servable([item_]) == []
+        assert unavailable_templates([item_], ()) == set()
+    assert all(absent not in generatable(v, c, set()) for v in Verdict for c in ScenarioType)
+
+
 def test_pool_item_takes_tier_and_red_flag_categories_from_the_scenario() -> None:
     for scenario in load_demo_pool():
         descriptor = pool_item(scenario, "tpl-x", ItemUse.PRACTICE)
@@ -124,10 +153,10 @@ def test_items_needed_counts_what_a_round_needs_to_start() -> None:
     # Seen items and templates, assessment items and repeats of a template do not help.
     pool = [
         *_pool(3, 3),
-        item("p0b", answer=PHISHING, template="t-p0"),
+        item("p0b", answer=PHISHING, template=library_templates(PHISHING, EMAIL)[0]),
         item("a1", answer=PHISHING, use=ItemUse.ASSESSMENT),
     ]
-    assert items_needed(pool, {"p1"}, {"t-l0"}) == 2
+    assert items_needed(pool, {"p1"}, {library_templates(LEGITIMATE, EMAIL)[0]}) == 2
 
 
 def test_a_ready_pool_serves_every_split_in_full() -> None:
@@ -172,14 +201,22 @@ def test_a_channel_used_up_never_blocks_the_others() -> None:
     web = _catalog_items(LEGITIMATE, ScenarioType.WEB, "lw")
     pool = [
         *web,
-        item("le", answer=LEGITIMATE, channel=EMAIL),
-        item("lv", answer=LEGITIMATE, channel=ScenarioType.VOICE),
+        item(
+            "le", answer=LEGITIMATE, channel=EMAIL, template=library_templates(LEGITIMATE, EMAIL)[0]
+        ),
+        item(
+            "lv",
+            answer=LEGITIMATE,
+            channel=ScenarioType.VOICE,
+            template=library_templates(LEGITIMATE, ScenarioType.VOICE)[0],
+        ),
         *_pool(9, 0),
     ]
     seen_ids = {i.id for i in web}
     seen_templates = {i.template_id for i in web}
     rng = Random(5)
-    left = sum(len(template_catalog(LEGITIMATE, c)) for c in (EMAIL, ScenarioType.VOICE))
+    # The two fresh items hold their templates, so the fills write every other one.
+    left = sum(len(template_catalog(LEGITIMATE, c)) for c in (EMAIL, ScenarioType.VOICE)) - 2
     for step in range(left):
         target = fill_target(
             pool, seen_ids=seen_ids, seen_templates=seen_templates, tiers=TIERS, rng=rng
@@ -469,8 +506,11 @@ def test_a_class_short_of_starting_falls_back_to_the_nearest_tier_left() -> None
     # One fresh legitimate item, so practice is left however few legitimate templates lie
     # outside tier 3's cells (the library decides how many), and the class is still short.
     pool = [*used, *_pool(5, 1)]
+    spare = iter(library_templates(PHISHING, EMAIL)[5:])  # _pool(5, 1) holds the first five
     for tier in POOL_TIERS:
-        pool += [item(f"p3-{tier}-{n}", answer=PHISHING, tier=3) for n in range(5)]
+        pool += [
+            item(f"p3-{tier}-{n}", answer=PHISHING, tier=3, template=next(spare)) for n in range(5)
+        ]
     target = fill_target(
         pool, seen_ids=seen_ids, seen_templates=seen, tiers=advanced, rng=Random(1)
     )
@@ -492,7 +532,17 @@ def test_a_class_short_of_starting_falls_back_to_the_nearest_tier_left() -> None
     assert tier_for_difficulty(plan.difficulty) == nearest
     # Three fresh legitimate items let a round start; tier 3 is used up, so nothing else
     # a fill could write would make the pool ready for this learner.
-    ready = [*pool, *(item(f"l2-{n}", answer=LEGITIMATE, tier=nearest) for n in range(3))]
+    held = {i.template_id for i in pool} | seen
+    fresh = [
+        (c, t) for c in ScenarioType for t in library_templates(LEGITIMATE, c) if t not in held
+    ][:3]
+    ready = [
+        *pool,
+        *(
+            item(f"l2-{n}", answer=LEGITIMATE, channel=c, tier=nearest, template=t)
+            for n, (c, t) in enumerate(fresh)
+        ),
+    ]
     with pytest.raises(PoolAlreadySufficientError):
         fill_target(ready, seen_ids=seen_ids, seen_templates=seen, tiers=advanced, rng=Random(1))
 

@@ -729,7 +729,10 @@ item.
   fits any company that plays its channel, no longer admits the item's
   company (a capability that a company's own page did not confirm), its
   premise changed since the item was written from it (below), or its stored
-  scenario fails today's content rules when judged again. Such an
+  scenario fails today's content rules when judged again. An item whose
+  template names no library entry at all is withdrawn too: the id rules mean
+  the pool never holds one, so nothing in the library stands behind it, and
+  with no entry there is nothing to replace it with. Such an
   item is withdrawn (`pool.item_state`): never served to a learner who has
   not met it, left out of `itemsNeeded`, `freshRoundsLeft`, readiness and the
   filler's counts, and its clip is not rendered by the filler. Served
@@ -746,14 +749,15 @@ item.
   holds its claim like any parked item. Once published, the template is
   present again for readiness, `freshRoundsLeft` and the cell counts. A
   learner who met the withdrawn item has met the template and is not served
-  the replacement. A retired or alias entry is not in the catalog, so it is
-  never replaced; an alias the learner met counts as the entry it repeats
+  the replacement. A retired or alias entry, or a template that names no
+  entry, is not in the catalog, so it is never replaced; an alias the learner met counts as the entry it repeats
   (`pool.canonical_seen`), since it is the same story.
 - **What a descriptor records, and what it is judged by.** Each descriptor
   records three things a fill knows when it publishes: its company
   (`PoolItem.organization`), the content rules its scenario passed
   (`PoolItem.checked`, the pinned fingerprint `CONTENT_RULES` of everything
-  validation reads, phishai's modules, data and the dependencies they import),
+  validation reads, phishai's modules, data and the dependencies they import
+  with everything those depend on, as `backend/uv.lock` pins them),
   and the premise it was written from (`PoolItem.premise`, the fingerprint of
   what the prompt reads from its entry, `pretext_model.premise_fingerprint`).
   The three are judged differently:

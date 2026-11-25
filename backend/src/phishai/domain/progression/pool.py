@@ -230,11 +230,12 @@ class ItemState(StrEnum):
     """Whether the library stands behind a pooled item now."""
 
     LIVE = "live"  # served to learners who have not met it
-    # Never served again to a learner who has not met it, and replaceable: its entry was
-    # retired or made an alias, no company that plays its channel fits it any more, the
-    # entry no longer admits the item's company, the entry's premise changed since the item
-    # was written from it (PoolItem.premise), or its stored scenario failed the content
-    # rules when it was judged again (PoolItem.rejected).
+    # Never served again to a learner who has not met it, and replaceable when its entry is
+    # in the catalog: its template names no library entry, its entry was retired or made an
+    # alias, no company that plays its channel fits it any more, the entry no longer admits
+    # the item's company, the entry's premise changed since the item was written from it
+    # (PoolItem.premise), or its stored scenario failed the content rules when it was
+    # judged again (PoolItem.rejected).
     WITHDRAWN = "withdrawn"
     # Not judged under the content rules in force (PoolItem.checked is not CONTENT_RULES), or
     # with no premise recorded: published under earlier rules or facts, or before
@@ -252,13 +253,14 @@ def item_state(item: PoolItem) -> ItemState:  # noqa: PLR0911 (one return per st
     judged under (PoolItem.checked, PoolItem.rejected), and by the version of its entry it
     was written from (PoolItem.premise): an entry whose premise changed since withdraws it,
     whatever its content, since no rule can tell whether the text follows the correction.
-    A template that names no library entry is opaque here (live): only template_id makes
-    them, so the pool never holds one.
+    A template that names no library entry is withdrawn: nothing in the library stands
+    behind it (an id is never deleted, so the pool should never hold one), and with no
+    entry there is nothing to replace it with (the catalog never lists it).
     The item's tier is not judged: it is the difficulty the scenario was written at, which
     stays true when the entry's windows later reach other tiers (cells only say where new
     fills write)."""
     if item.template_id not in _LIBRARY_TEMPLATES:
-        return ItemState.LIVE
+        return ItemState.WITHDRAWN
     companies = template_companies(item.answer, item.channel).get(item.template_id)
     if companies is None:
         return ItemState.WITHDRAWN
@@ -298,8 +300,8 @@ def seeded_premise(template: str) -> str:
     """The premise a descriptor published before premises were recorded was written from:
     its entry's at the commit dev's pool was seeded from (seeded.SEEDED_PREMISES), the only
     library such items were ever generated from, or UNKNOWN_PREMISE, which matches no entry
-    (withdrawn), for a template that library did not have. A template that names no library
-    entry today is opaque (item_state), so its premise is whatever the table says."""
+    (withdrawn), for a template that library did not have, or that names no library entry
+    today (item_state withdraws it either way)."""
     return SEEDED_PREMISES.get(template, UNKNOWN_PREMISE)
 
 
@@ -332,7 +334,7 @@ def _rejection(item: PoolItem, scenario: Scenario | None) -> str | None:
         return "organization_mismatch"
     entry = _LIBRARY_TEMPLATES.get(item.template_id)
     if entry is None:
-        return None  # opaque (item_state)
+        return None  # no entry to judge it by: item_state withdraws it by its template
     try:
         check_stored_scenario(scenario, entry)
     except GenerationRejectedError as error:

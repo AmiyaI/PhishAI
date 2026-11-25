@@ -1,21 +1,34 @@
 """CONTENT_RULES is pinned to the fingerprint of everything stored-scenario validation reads
 (phishai.domain.content_rules), so a rule or fact change cannot ship without the bump that
 makes every pooled item be judged again: phishai's own modules, the data files they name,
-and the third-party distributions they import (publicsuffixlist decides which part of a
-host is its registrable domain), by version and by the files the lockfile installed."""
+and the third-party distributions they import and everything those depend on
+(publicsuffixlist decides which part of a host is its registrable domain; pydantic runs on
+pydantic-core), each by its locked version and artifact hashes in backend/uv.lock, and by
+the content of the data files it installed (the suffix list). Nothing an installer
+generates (bytecode, RECORD, a native build for this machine) counts, so the fingerprint is
+the same on macOS, Linux CI and the Lambda build."""
 
 import ast
 import hashlib
 import importlib.metadata
 import importlib.util
+import re
 import sys
-from collections.abc import Callable, Mapping
+import tomllib
+from collections.abc import Callable, Iterable, Mapping
+from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 from phishai.domain import content_rules
 
 ROOT = "phishai.domain.generation"
 DATA = Path(importlib.util.find_spec("phishai.data").origin or "").parent  # type: ignore[union-attr]
+LOCK = Path(__file__).resolve().parents[2] / "uv.lock"
+# Installed files that are not data: code the lockfile's artifact hashes already identify,
+# bytecode an installer may write, and native builds that differ by platform.
+_NOT_DATA = frozenset({".py", ".pyi", ".pyc", ".pyo", ".so", ".pyd", ".dylib", ".dll"})
+type Lock = Mapping[str, Mapping[str, Any]]
 
 
 def _path(module: str) -> Path:
@@ -120,34 +133,77 @@ def dependencies(trees: Mapping[str, ast.Module]) -> list[str]:
     return sorted(found)
 
 
-def installed(distribution: str) -> str:
-    """A distribution as the lockfile installed it: its version and the hash of every file
-    it installed into the environment (RECORD), so its code and its data both count. Files
-    under its .dist-info (who installed it) and outside site-packages (scripts, whose first
-    line names this machine's interpreter) are left out, so the result is the same on every
-    machine that installs the same wheel."""
-    dist = importlib.metadata.distribution(distribution)
-    record = dist.read_text("RECORD") or ""
-    files = sorted(
-        line
-        for line in record.splitlines()
-        if line and not line.startswith("..") and ".dist-info/" not in line.split(",")[0]
+def _normal(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def read_lock(path: Path = LOCK) -> dict[str, dict[str, Any]]:
+    """backend/uv.lock's packages by normalised name."""
+    with path.open("rb") as file:
+        return {_normal(p["name"]): p for p in tomllib.load(file)["package"]}
+
+
+def locked_closure(direct: Iterable[str], lock: Lock) -> list[str]:
+    """The distributions validation imports and everything they depend on, as the lockfile
+    resolves them: every dependency whatever its environment marker (so the set is the same
+    on every platform) and those of the extras a dependency names."""
+    todo = [_normal(d) for d in direct]
+    seen: set[str] = set()
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        assert name in lock, f"{name} is imported by validation but not in backend/uv.lock"
+        seen.add(name)
+        for dependency in lock[name].get("dependencies", []):
+            target = _normal(dependency["name"])
+            todo.append(target)
+            optional = lock.get(target, {}).get("optional-dependencies", {})
+            for extra in dependency.get("extra", []):
+                todo += [_normal(d["name"]) for d in optional.get(extra, [])]
+    return sorted(seen)
+
+
+def locked(package: Mapping[str, Any]) -> str:
+    """A distribution as the lockfile pins it: its version and the hashes the lockfile
+    records for its source and every wheel, for all platforms alike."""
+    artifacts = [w["hash"] for w in package.get("wheels", [])]
+    if "sdist" in package:
+        artifacts.append(package["sdist"]["hash"])
+    return f"{_normal(package['name'])}=={package['version']}\0" + "\n".join(sorted(artifacts))
+
+
+def installed_data(
+    distribution: str, files: Iterable[importlib.metadata.PackagePath] | None = None
+) -> str:
+    """The content of the data files a distribution installed (publicsuffixlist's suffix
+    list), by path: not its code, which locked() identifies, nor anything an installer
+    generates or builds for this platform (_NOT_DATA, its .dist-info, scripts outside
+    site-packages). `files` replaces what it installed (to show what does not count)."""
+    if files is None:
+        files = importlib.metadata.distribution(distribution).files or []
+    return "\n".join(
+        f"{f}\0{hashlib.sha256(f.read_binary()).hexdigest()}"
+        for f in sorted(files, key=str)
+        if not str(f).startswith("..") and ".dist-info/" not in str(f) and f.suffix not in _NOT_DATA
     )
-    return f"{distribution}=={dist.version}\0" + "\n".join(files)
 
 
 def fingerprint(
-    sources: Mapping[str, str] | None = None, dependency: Callable[[str], str] = installed
+    sources: Mapping[str, str] | None = None,
+    lock: Lock | None = None,
+    data: Callable[[str], str] = installed_data,
 ) -> str:
     trees = closure(sources)
+    lock = read_lock() if lock is None else lock
     digest = hashlib.sha256()
     for module in sorted(trees):
         dumped = ast.dump(_without_docstrings(trees[module]), include_attributes=False)
         digest.update(f"{module}\0{dumped}\0".encode())
     for path in _data_files(trees):
         digest.update(f"{path.name}\0".encode() + path.read_bytes() + b"\0")
-    for distribution in dependencies(trees):
-        digest.update(dependency(distribution).encode() + b"\0")
+    for name in locked_closure(dependencies(trees), lock):
+        digest.update(locked(lock[name]).encode() + b"\0" + data(name).encode() + b"\0")
     return digest.hexdigest()[:16]
 
 
@@ -197,21 +253,82 @@ def test_a_fact_moves_the_fingerprint_and_a_comment_or_docstring_does_not() -> N
 
 
 def test_the_fingerprint_covers_what_validation_imports_from_elsewhere() -> None:
-    """A lockfile bump that changes validation (new suffix data in publicsuffixlist makes a
-    genuine host foreign) must make every pooled item unverified until revalidated."""
-    assert {"publicsuffixlist", "pydantic"} <= set(dependencies(closure()))
-    assert "public_suffix_list.dat" in installed("publicsuffixlist")
+    """Codex's fifth review: the direct imports alone left pydantic-core and the rest of
+    pydantic's dependencies out. The closure the lockfile resolves is covered."""
+    direct = dependencies(closure())
+    assert {"publicsuffixlist", "pydantic"} <= set(direct)
+    covered = set(locked_closure(direct, read_lock()))
+    assert {
+        "publicsuffixlist",
+        "pydantic",
+        "pydantic-core",
+        "annotated-types",
+        "typing-extensions",
+        "typing-inspection",
+    } <= covered
+    assert not covered & {"boto3", "botocore", "aws-lambda-powertools"}
+
+
+def _bumped(lock: Lock, name: str, **fields: Any) -> dict[str, Any]:
+    changed = deepcopy(dict(lock))
+    changed[name] = {**changed[name], **fields}
+    return changed
+
+
+def test_any_lockfile_bump_of_a_covered_package_moves_the_fingerprint() -> None:
+    lock = read_lock()
+    base = fingerprint(lock=lock)
+    for name in locked_closure(dependencies(closure()), lock):
+        package = lock[name]
+        assert fingerprint(lock=_bumped(lock, name, version=package["version"] + "1")) != base
+        wheels = [{**w, "hash": w["hash"] + "0"} for w in package["wheels"]]
+        assert fingerprint(lock=_bumped(lock, name, wheels=wheels)) != base, name
+    # A package validation never reaches does not.
+    assert fingerprint(lock=_bumped(lock, "boto3", version="9")) == base
+
+
+def test_the_fingerprint_is_the_same_on_every_platform_and_install() -> None:
+    """Codex's fifth review: an installer-generated bytecode line in RECORD moved the
+    fingerprint. It is built from the lockfile, which lists every platform's wheels, and
+    from data files only, so no bytecode, native build or installer record counts."""
+    pydantic_core = read_lock()["pydantic-core"]
+    pinned = locked(pydantic_core)
+    tags = {w["url"].rsplit("-", 1)[-1] for w in pydantic_core["wheels"]}
+    assert any("linux" in t for t in tags)
+    assert any("macosx" in t for t in tags)
+    assert all(w["hash"] in pinned for w in pydantic_core["wheels"])
+    for name in ("publicsuffixlist", "pydantic-core"):
+        files = list(importlib.metadata.distribution(name).files or [])
+        package = name.replace("-", "_")
+        generated = [
+            importlib.metadata.PackagePath(p)
+            for p in (
+                f"{package}/__pycache__/__init__.cpython-314.pyc",
+                f"{package}/_native.cpython-314-x86_64-linux-gnu.so",
+                f"{package}/_native.cp314-win_amd64.pyd",
+                f"{package}-0.dist-info/INSTALLER",
+                "../../bin/tool",
+            )
+        ]
+        assert installed_data(name, [*files, *generated]) == installed_data(name), name
+        assert installed_data(name, [f for f in files if f.suffix != ".so"]) == (
+            installed_data(name)
+        ), name
+
+
+def test_the_suffix_list_data_moves_the_fingerprint() -> None:
+    """New suffix data makes a genuine host foreign: it must make every pooled item
+    unverified until revalidated, whether it came with a new release or not."""
+    assert "public_suffix_list.dat\0" in installed_data("publicsuffixlist")
     base = fingerprint()
 
-    def bumped(distribution: str) -> str:
-        found = installed(distribution)
-        if distribution != "publicsuffixlist":
+    def edited(name: str) -> str:
+        found = installed_data(name)
+        if name != "publicsuffixlist":
             return found
-        return found.replace("public_suffix_list.dat,sha256=", "public_suffix_list.dat,sha256=x")
+        return found.replace("public_suffix_list.dat\0", "public_suffix_list.dat\0x")
 
-    assert fingerprint(dependency=bumped) != base
-    newer = lambda d: installed(d).replace("==", "==9", 1)  # noqa: E731 (a one-line stand-in)
-    assert fingerprint(dependency=newer) != base
+    assert fingerprint(data=edited) != base
 
 
 def test_a_relative_import_is_followed() -> None:

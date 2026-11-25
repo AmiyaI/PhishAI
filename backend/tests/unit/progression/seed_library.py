@@ -7,6 +7,9 @@ withdraws those whose entry changed since. This reads that commit's library from
 history, imports it in a separate interpreter (its own pretext model, untouched by today's)
 and gives each entry's fields, so the test can recompute the pinned table: run this file to
 print it.
+
+It needs that commit in the local clone. CI checks out the full history (fetch-depth: 0); a
+shallow clone fails with the command that fetches it (SeedCommitMissingError), never a skip.
 """
 
 import io
@@ -52,8 +55,27 @@ print(json.dumps({p.id: {f.name: plain(getattr(p, f.name)) for f in fields(p)} f
 """
 
 
+class SeedCommitMissingError(RuntimeError):
+    """The local clone does not have SEED_COMMIT (a shallow clone)."""
+
+
+def _require_seed_commit() -> None:
+    present = subprocess.run(  # noqa: S603 (fixed arguments)
+        ["git", "-C", str(_REPOSITORY), "cat-file", "-e", f"{SEED_COMMIT}^{{commit}}"],  # noqa: S607
+        check=False,
+        capture_output=True,
+    )
+    if present.returncode != 0:
+        raise SeedCommitMissingError(
+            f"commit {SEED_COMMIT} (the library dev's pool was seeded from) is not in this "
+            "clone, which is probably shallow. Fetch the full history and run the test again: "
+            "git fetch --unshallow (or git fetch origin " + SEED_COMMIT + ")"
+        )
+
+
 def seeded_entries() -> dict[str, dict[str, Any]]:
     """Every entry of the library at SEED_COMMIT, by id, with its fields."""
+    _require_seed_commit()
     archive = subprocess.run(  # noqa: S603 (fixed arguments)
         ["git", "-C", str(_REPOSITORY), "archive", SEED_COMMIT, "backend/src"],  # noqa: S607
         check=True,
