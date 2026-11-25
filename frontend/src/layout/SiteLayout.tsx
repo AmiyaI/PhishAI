@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useBrowserReady } from '../site/clientState.ts'
 import { Link, Navigate, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { scrollKey } from '../site/scrollKey.ts'
+import { isFinishingRedirect } from '../auth/redirect.ts'
 import { hasStoredSession } from '../auth/storedSession.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import { hero } from '../features/landing/content.ts'
@@ -32,8 +33,9 @@ export function SiteLayout() {
   const arrived = useRouteFocus(main)
   useSectionFocus(main)
   // While the session is read (Amplify loads after the first paint), show the link a stored
-  // session suggests, so a signed in visitor's header does not flip from Sign in.
-  const [storedSession] = useState(hasStoredSession)
+  // session suggests, so a signed in visitor's header does not flip from Sign in. A Google or
+  // Apple sign-in on its way back counts: its session is being stored.
+  const [storedSession] = useState(() => hasStoredSession() || isFinishingRedirect())
   const signedIn = state.status === 'signed-in' || (state.status === 'loading' && storedSession)
   // The build's page cannot know the visitor: it carries both links, and the stylesheet shows the one
   // public/theme-init.js's session hint selects. The app, which replaces that page, renders the one that is right.

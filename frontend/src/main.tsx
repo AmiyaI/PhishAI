@@ -11,7 +11,7 @@ import { createQueryClient } from './app/queryClient.ts'
 import { loadFirstRender } from './app/preload.ts'
 import { routesWith } from './app/routes.tsx'
 import { lazyAuthService } from './auth/lazyAuth.ts'
-import { ConfigError, parseEnv, type AppConfig } from './config/env.ts'
+import { ConfigError, parseEnv, socialProviders, type AppConfig } from './config/env.ts'
 import { teamFeature } from './features/team/feature.ts'
 import { rememberInvitation } from './features/team/invitationLink.ts'
 import { rememberArrivalSource } from './features/waitlist/source.ts'
@@ -57,7 +57,11 @@ if (config) {
   // Amplify is only downloaded when accounts are configured, and never before the first
   // render: the first session read fetches it (lazyAuth.ts), while public pages paint.
   const authConfig = config.auth
-  const auth = authConfig ? lazyAuthService(async () => (await import('./auth/amplify.ts')).createAmplifyAuth(authConfig)) : null
+  // The social providers are known before Amplify loads, so the sign in pages show their
+  // buttons on first paint. An invalid social configuration offers none (env.ts).
+  const auth = authConfig
+    ? lazyAuthService(async () => (await import('./auth/amplify.ts')).createAmplifyAuth(authConfig), socialProviders(authConfig))
+    : null
   if (staticPage) {
     // The static page stays until the app can replace it with the whole page: everything the first render needs (the route's
     // code, and what the page renders eagerly, such as the landing page's sections) is loaded first, however long that takes.

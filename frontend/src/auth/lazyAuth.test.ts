@@ -33,4 +33,20 @@ describe('lazyAuthService', () => {
     expect((again as AuthError).code).toBe('load-failed')
     expect(load).toHaveBeenCalledTimes(1)
   })
+
+  it('knows the social providers without fetching Amplify, and passes the redirect calls through', async () => {
+    const real = createFakeAuth({ socialProviders: ['google'] })
+    const load = vi.fn(() => Promise.resolve(real))
+    const auth = lazyAuthService(load, ['google'])
+    expect(auth.socialProviders).toEqual(['google'])
+    expect(load).not.toHaveBeenCalled()
+    await auth.signInWithProvider('google', '/app/progress')
+    expect(real.signInWithProvider).toHaveBeenCalledWith('google', '/app/progress')
+    await expect(auth.completeSignInRedirect()).resolves.toEqual({ status: 'none' })
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers no social provider unless told', () => {
+    expect(lazyAuthService(() => Promise.resolve(createFakeAuth())).socialProviders).toEqual([])
+  })
 })

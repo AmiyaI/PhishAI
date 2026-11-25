@@ -17,3 +17,10 @@ export const E2E_AUDIO_ORIGIN = 'https://audio.phishai.test'
  */
 export const BADGE_SHEET_PORT = 4179
 export const BADGE_SHEET_URL = `http://localhost:${String(BADGE_SHEET_PORT)}/src/test/badgeSheet/index.html`
+
+/**
+ * The Cognito domain the accounts build signs in with Google and Apple through. Every
+ * request to it (the authorize redirect, the token exchange, the logout) is intercepted
+ * (e2e/social-sign-in.spec.ts); nothing reaches AWS, Google or Apple.
+ */
+export const E2E_OAUTH_DOMAIN = 'phishai-e2e-signin.auth.us-east-1.amazoncognito.com'

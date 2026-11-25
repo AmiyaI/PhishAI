@@ -9,6 +9,7 @@
 # VITE_COGNITO_USER_POOL_ID, VITE_COGNITO_CLIENT_ID, VITE_AWS_REGION,
 # VITE_ENVIRONMENT and VITE_SIGNUP_MODE), PHISHAI_ROBOTS_TAG and PHISHAI_RELEASE_COMMIT. The build
 # fails if any is missing or invalid. VITE_TEAM_MODE is there only while team mode is on.
+# VITE_COGNITO_OAUTH_DOMAIN and VITE_SOCIAL_SIGN_IN are there only while social sign-in is on.
 # Response headers, including the Content-Security-Policy, are in customHttp.yml,
 # rendered for the branch by the second command below.
 version: 1
