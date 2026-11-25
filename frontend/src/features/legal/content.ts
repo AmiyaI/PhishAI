@@ -44,7 +44,11 @@ export const privacy: LegalDocument = {
         'While new accounts are closed you can join the waitlist instead. PhishAI keeps your email address, when you joined, which version of the consent text you agreed to and, when the link you arrived by names one, a coarse source such as an ad or a newsletter. Nothing else is kept with it.',
         'The address is used only to tell you when accounts open. It is deleted after that email has been sent, and in any case 12 months after you joined. It is never shared or sold, and PhishAI never logs it.',
         'To limit how often the form can be sent, PhishAI counts requests from your network for the day under a scrambled form of its address, never the address itself, and deletes that count within two days.',
-        ['To be removed sooner, ', ISSUES_LINK, ' asking for a private way to send your request. Do not put your email address in the issue, since issues are public.'],
+        [
+          'To be removed sooner, ',
+          { text: 'ask on GitHub for a private way to send your request', href: ISSUES_URL },
+          '. Do not put your email address in the issue, since issues are public.',
+        ],
       ],
     },
     {
