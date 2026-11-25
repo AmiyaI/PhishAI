@@ -51,6 +51,12 @@
   :root[data-theme='light'] .moment-stage .moment-grain {
     display: none;
   }
+  /* On the light page the panel's light needs a stronger hand than the dark one to read at all: the panel also has an edge. */
+  :root[data-theme='light'] .moment-stage .moment-light {
+    background:
+      radial-gradient(70% 90% at 22% 0%, color-mix(in srgb, var(--glow-violet) 42%, transparent), transparent 72%),
+      radial-gradient(45% 70% at 92% 8%, color-mix(in srgb, var(--glow-blue) 38%, transparent), transparent 70%);
+  }
 
   @keyframes moment-light {
     from {

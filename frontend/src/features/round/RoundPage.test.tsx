@@ -277,6 +277,7 @@ describe('preparing a round', () => {
     roundServer()
     let fills = 0
     server.use(
+      http.get(`${API_URL}/v1/me/reviews`, () => HttpResponse.json({ items: [] })),
       http.post(`${API_URL}/v1/rounds`, () => problem(409, 'pool_exhausted', { practice: preparingPractice })),
       http.post(`${API_URL}/v1/practice-pool/items`, () => {
         fills += 1
@@ -640,7 +641,8 @@ describe('the summary after a reload', () => {
 
   it('is not drawn again once the learner left it for Home', async () => {
     const { view } = await finishRound()
-    await userEvent.click(screen.getAllByRole('link', { name: 'Home' }).at(-1) as HTMLElement)
+    const homes = screen.getAllByRole('link', { name: 'Home' })
+    await userEvent.click(homes[homes.length - 1] ?? homes[0] ?? document.body)
     view.unmount()
     server.use(http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')))
     renderRound()

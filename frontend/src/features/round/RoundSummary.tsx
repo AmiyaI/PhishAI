@@ -76,8 +76,8 @@ export function RoundSummary({ summary, itemCount, onNextRound, starting, startE
   return (
     <section ref={stage} aria-labelledby="summary-heading" className="moment-stage flex flex-col gap-4" data-motion={motion}>
       <title>Round complete · PhishAI</title>
-      {/* The lit panel: light behind the heading, the score and a level reached, nowhere else. */}
-      <div className="relative isolate flex flex-col gap-6 overflow-hidden rounded-3xl px-4 pb-6 pt-8 sm:px-8 sm:pb-8 sm:pt-12">
+      {/* The lit panel holds everything the first screen needs: the score, the XP, a level reached and the way on. The detail follows below. */}
+      <div className="relative isolate flex flex-col gap-4 overflow-hidden rounded-3xl border border-line bg-surface px-4 pb-6 pt-6 sm:gap-6 sm:px-8 sm:pb-8 sm:pt-8">
         <div aria-hidden className="moment-light">
           <div className="moment-grain" />
         </div>
@@ -86,116 +86,112 @@ export function RoundSummary({ summary, itemCount, onNextRound, starting, startE
             Round complete
           </h1>
         </Rise>
-        <Rise order={1} className="flex flex-wrap items-end gap-x-8 gap-y-4">
+        <Rise order={1} className="flex flex-wrap items-end gap-x-8 gap-y-3">
           <p className="flex flex-col">
-            <span className="heading-2 tabular-nums">
+            <span className="heading-3 tabular-nums">
               {right}
-              <span className="heading-5"> of {answered === 0 ? itemCount : answered}</span>
+              <span className="heading-6"> of {answered === 0 ? itemCount : answered}</span>
             </span>
             <span className="body-5">right</span>
           </p>
           <p className="flex flex-col">
-            <span className="heading-2 tabular-nums">{formatAward(summary.xp.total)}</span>
+            <span className="heading-3 tabular-nums">{formatAward(summary.xp.total)}</span>
             <span className="body-5">earned this round</span>
           </p>
         </Rise>
         {gained && (
-          <div className="moment-level flex items-start gap-3 rounded-2xl bg-surface p-4 sm:p-6" role="note" aria-label="Level reached">
-            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-on-accent">
-              <ArrowUpIcon size={20} weight="bold" />
+          <div className="moment-level flex items-center gap-3 rounded-2xl bg-surface-2 px-3 py-2 sm:px-4" role="note" aria-label="Level reached">
+            <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-on-accent">
+              <ArrowUpIcon size={16} weight="bold" />
             </span>
-            <div className="flex min-w-0 flex-col gap-1">
-              <p className="heading-6">{gained} reached</p>
-              <p className="body-6">You are now {levelName(summary.level)}.</p>
-            </div>
+            <p className="body-5">
+              <span className="title-4">{gained} reached.</span> You are now {levelName(summary.level)}.
+            </p>
           </div>
         )}
+        {startError && <ErrorMessage error={startError} />}
+        <Rise order={2} className="flex flex-wrap gap-3">
+          <button type="button" className="btn btn-primary btn-lg" onClick={onNextRound} disabled={starting} aria-busy={starting}>
+            {starting ? 'Starting' : 'Next round'}
+            <ArrowRightIcon aria-hidden size={18} weight="bold" />
+          </button>
+          {missed > 0 && (
+            <Link to="/app/review" className="btn btn-secondary btn-lg" onClick={onLeave}>
+              <ArrowCounterClockwiseIcon aria-hidden size={18} weight="bold" />
+              Review what you missed
+            </Link>
+          )}
+          <Link to="/app" className="btn btn-ghost btn-lg" onClick={onLeave}>
+            Home
+          </Link>
+        </Rise>
       </div>
 
       {note && <p className="rounded-xl border border-line px-4 py-3 body-5">{note}</p>}
 
-      <Rise order={2} className="grid gap-4 sm:grid-cols-2">
-        <Block title="XP">
-          <dl className="flex flex-col gap-2">
-            {breakdown.map((row) => (
-              <div key={row.label} className="flex justify-between gap-4 body-6">
-                <dt>{row.label}</dt>
-                <dd className="tabular-nums">{formatAward(row.xp)}</dd>
+      <Rise order={3} className="grid items-start gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-4">
+          <Block title="XP">
+            <dl className="flex flex-col gap-2">
+              {breakdown.map((row) => (
+                <div key={row.label} className="flex justify-between gap-4 body-6">
+                  <dt>{row.label}</dt>
+                  <dd className="tabular-nums">{formatAward(row.xp)}</dd>
+                </div>
+              ))}
+              <div className="flex justify-between gap-4 rounded-lg bg-surface-2 px-3 py-2 body-4">
+                <dt>Total</dt>
+                <dd className="tabular-nums">{formatAward(summary.xp.total)}</dd>
               </div>
-            ))}
-            <div className="flex justify-between gap-4 rounded-lg bg-surface-2 px-3 py-2 body-4">
-              <dt>Total</dt>
-              <dd className="tabular-nums">{formatAward(summary.xp.total)}</dd>
-            </div>
-          </dl>
-          <LevelBar level={summary.level} label={levelName(summary.level)} />
-          <p className="caption-2 text-ink-muted">{levelName(summary.level)}</p>
-        </Block>
+            </dl>
+            <LevelBar level={summary.level} label={levelName(summary.level)} />
+          </Block>
+          <Block title="How you called it">
+            <ul className="flex flex-col gap-1 body-6 tabular-nums">
+              {phishing > 0 && (
+                <li>
+                  Phishing caught: {summary.calibration.hits} of {phishing}
+                </li>
+              )}
+              {genuine > 0 && (
+                <li>
+                  Real messages cleared: {summary.calibration.correctRejections} of {genuine}
+                </li>
+              )}
+            </ul>
+            <p className="body-6 text-ink-muted">{calibrationLine(summary.calibration)}</p>
+          </Block>
+        </div>
 
         <div className="flex flex-col gap-4">
-        <Block title="Streak">
-          <p className="flex items-start gap-2 body-6">
-            <CalendarCheckIcon aria-hidden size={18} weight="bold" className="mt-0.5 shrink-0 text-accent-ink" />
-            {streakChangeLine(summary.streak)}
-          </p>
-          {summary.streak.milestone !== undefined && (
-            <p className="title-4">Milestone: a {summary.streak.milestone} day streak.</p>
-          )}
-          {summary.streak.longest > 0 && <p className="caption-2 text-ink-muted tabular-nums">Longest: {summary.streak.longest} {summary.streak.longest === 1 ? 'day' : 'days'}</p>}
-        </Block>
-      {summary.achievementsEarned.length > 0 && (
-          <Block title={summary.achievementsEarned.length === 1 ? 'Achievement earned' : 'Achievements earned'}>
-            <ul className="flex flex-col gap-3">
-              {summary.achievementsEarned.map((achievement) => (
-                <li key={achievement.id} className="flex items-center gap-3">
-                  <AchievementMark achievement={achievement} />
-                  <div className="flex min-w-0 flex-col">
-                    <span className="title-4">{achievement.name}</span>
-                    <span className="caption-2 text-ink-muted">{achievement.criterion}</span>
-                  </div>
-                </li>
-              ))}
-            </ul>
+          <Block title="Streak">
+            <p className="flex items-start gap-2 body-6">
+              <CalendarCheckIcon aria-hidden size={18} weight="bold" className="mt-0.5 shrink-0 text-accent-ink" />
+              {streakChangeLine(summary.streak)}
+            </p>
+            {summary.streak.milestone !== undefined && <p className="title-4">Milestone: a {summary.streak.milestone} day streak.</p>}
+            {summary.streak.longest > 0 && (
+              <p className="caption-2 text-ink-muted tabular-nums">
+                Longest: {summary.streak.longest} {summary.streak.longest === 1 ? 'day' : 'days'}
+              </p>
+            )}
           </Block>
-      )}
-
+          {summary.achievementsEarned.length > 0 && (
+            <Block title={summary.achievementsEarned.length === 1 ? 'Achievement earned' : 'Achievements earned'}>
+              <ul className="flex flex-col gap-3">
+                {summary.achievementsEarned.map((achievement) => (
+                  <li key={achievement.id} className="flex items-center gap-3">
+                    <AchievementMark achievement={achievement} />
+                    <div className="flex min-w-0 flex-col">
+                      <span className="title-4">{achievement.name}</span>
+                      <span className="caption-2 text-ink-muted">{achievement.criterion}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Block>
+          )}
         </div>
-      </Rise>
-
-      <Rise order={4}>
-        <Block title="How you called it">
-          <ul className="flex flex-col gap-1 body-6 tabular-nums">
-            {phishing > 0 && (
-              <li>
-                Phishing caught: {summary.calibration.hits} of {phishing}
-              </li>
-            )}
-            {genuine > 0 && (
-              <li>
-                Real messages cleared: {summary.calibration.correctRejections} of {genuine}
-              </li>
-            )}
-          </ul>
-          <p className="body-6 text-ink-muted">{calibrationLine(summary.calibration)}</p>
-        </Block>
-      </Rise>
-
-      {startError && <ErrorMessage error={startError} />}
-
-      <Rise order={5} className="flex flex-wrap gap-3">
-        <button type="button" className="btn btn-primary btn-lg" onClick={onNextRound} disabled={starting} aria-busy={starting}>
-          {starting ? 'Starting' : 'Next round'}
-          <ArrowRightIcon aria-hidden size={18} weight="bold" />
-        </button>
-        {missed > 0 && (
-          <Link to="/app/review" className="btn btn-secondary btn-lg" onClick={onLeave}>
-            <ArrowCounterClockwiseIcon aria-hidden size={18} weight="bold" />
-            Review what you missed
-          </Link>
-        )}
-        <Link to="/app" className="btn btn-ghost btn-lg" onClick={onLeave}>
-          Home
-        </Link>
       </Rise>
     </section>
   )
