@@ -5,6 +5,7 @@ import { describeError } from '../../api/errorMessage.ts'
 import type { Round, Verdict } from '../../api/types.ts'
 import { useApi } from '../../api/useApi.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
+import { handOffFocus } from '../../components/focusHandoff.ts'
 import { formatAward, formatXp, levelsGainedLine } from '../../progression/levels.ts'
 import { CallAudioButton } from '../../scenario/CallAudioButton.tsx'
 import { ResultPanel } from '../../scenario/ResultPanel.tsx'
@@ -55,9 +56,10 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
 
   // On entering the round and on every move to another message, focus goes to its heading: the
   // control that led here (Start, Next message) is gone, and the heading is what a screen reader
-  // reads out. The same heading is not focused again for its own feedback.
+  // reads out. A round that arrives late finds the learner where they were: if they moved focus
+  // meanwhile, it stays there (focusHandoff.ts). The same heading is not focused again for its own feedback.
   useEffect(() => {
-    headingRef.current?.focus()
+    handOffFocus(headingRef.current)
   }, [round.id, index])
 
   if (!item || !scenario) return null

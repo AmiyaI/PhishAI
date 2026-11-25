@@ -152,6 +152,45 @@ describe('review page', () => {
       await answer('Phishing')
       expect(await screen.findByRole('heading', { level: 2, name: 'Missed on November 22' })).toHaveFocus()
     })
+
+    function moveFocusAway(): HTMLElement {
+      const [link] = screen.getAllByRole('link', { name: 'Progress' })
+      if (!link) throw new Error('No Progress link.')
+      link.focus()
+      return link
+    }
+
+    it.each([
+      ['the result', () => HttpResponse.json(reviewResult('call', 'phishing'))],
+      ['a refusal that moves to the next message (404)', () => problem(404, 'not_found')],
+    ])('is not taken back by %s when the learner moved on while it was on its way', async (_, reply) => {
+      const gate = deferred()
+      server.use(
+        http.post(`${API_URL}/v1/me/reviews/:itemId/answer`, async () => {
+          await gate.promise
+          return reply()
+        }),
+      )
+      openReview()
+      await answer('Phishing')
+      const moved = moveFocusAway()
+      gate.release()
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: 'Phishing', busy: true })).toBeNull()
+      })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(document.activeElement).toBe(moved)
+    })
+  })
+
+  it('says the verdict once, from the outcome’s heading, and keeps the live region for the award', async () => {
+    openReview()
+    await answer('Phishing')
+    const result = await screen.findByRole('region', { name: 'Correct' })
+    expect(within(result).getByRole('heading', { level: 2, name: 'Correct' })).toHaveFocus()
+    const live = screen.getAllByRole('status').find((element) => element.getAttribute('aria-live') === 'polite' && element.classList.contains('sr-only'))
+    expect(live).toHaveTextContent('+5 XP.')
+    expect(live?.textContent).not.toMatch(/Correct|Not quite/)
   })
 
   it('refreshes XP even when the list moved on before the answer came back', async () => {

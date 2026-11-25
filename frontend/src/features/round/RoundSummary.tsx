@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import type { ErrorDescription } from '../../api/errorMessage.ts'
 import type { RoundSummary as Summary } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
+import { handOffFocus } from '../../components/focusHandoff.ts'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
 import { AchievementMark } from '../../progression/AchievementMark.tsx'
 import { calibrationLine, roundStatusNote, score, streakChangeLine } from '../../progression/copy.ts'
@@ -68,8 +69,9 @@ export function RoundSummary({ summary, itemCount, onNextRound, next, startError
   const phishing = summary.calibration.hits + summary.calibration.misses
   const genuine = summary.calibration.correctRejections + summary.calibration.falseAlarms
 
+  // The results arrive after the completion: focus moves to them unless the learner moved it meanwhile.
   useEffect(() => {
-    heading.current?.focus()
+    handOffFocus(heading.current)
   }, [])
 
   const breakdown = [

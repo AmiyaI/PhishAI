@@ -13,6 +13,7 @@ import { useVisitRead } from '../../api/useVisitRead.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { useSignedInUser } from '../../auth/useAuth.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
+import { focusHolder, handOffFocus } from '../../components/focusHandoff.ts'
 import { roundClosesLine, roundLengthLine } from '../../progression/copy.ts'
 import { forgetCompletedRound, recallCompletedRound, rememberCompletedRound } from '../../progression/lastRound.ts'
 import { ROUND_ITEMS } from '../../progression/rules.ts'
@@ -39,9 +40,9 @@ type RoundIntent = { start?: boolean } | null
 
 function Panel({ title, children, icon }: { title: string; children: ReactNode; icon?: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null)
-  // The button that led here is gone: take focus to what this screen is, once per screen.
+  // The button that led here is gone: take focus to what this screen is, once per screen, unless the learner moved it while it loaded.
   useEffect(() => {
-    heading.current?.focus()
+    handOffFocus(heading.current)
   }, [title])
   return (
     <section aria-labelledby="round-panel-heading" className="enter flex flex-col items-start gap-4 rounded-2xl border border-line bg-surface p-6 sm:p-8">
@@ -57,12 +58,12 @@ function Panel({ title, children, icon }: { title: string; children: ReactNode; 
 
 function RoundSkeleton({ label }: { label: string }) {
   const stage = useRef<HTMLDivElement>(null)
-  // Whatever was pressed to get here (Next round, Start) is gone: keep focus on the page, not the body.
+  // Whatever was pressed to get here (Next round, Start) is gone: keep focus on the page, not the body. It holds focus for what loads next.
   useEffect(() => {
-    stage.current?.focus()
+    handOffFocus(stage.current)
   }, [])
   return (
-    <div ref={stage} tabIndex={-1} className="flex flex-col gap-4 focus:outline-none">
+    <div ref={stage} tabIndex={-1} {...focusHolder} className="flex flex-col gap-4 focus:outline-none">
       <title>Round · PhishAI</title>
       <div aria-hidden className="flex flex-col gap-3">
         <div className="skeleton h-8 w-36 rounded-full" />

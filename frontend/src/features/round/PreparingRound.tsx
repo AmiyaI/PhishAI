@@ -6,6 +6,7 @@ import { describeError, quotaResetMessage, type ErrorCopy } from '../../api/erro
 import type { Practice } from '../../api/types.ts'
 import { useApi } from '../../api/useApi.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
+import { handOffFocus } from '../../components/focusHandoff.ts'
 import { useProgressionChanged } from '../../progression/queries.ts'
 import { OtherWays } from './OtherWays.tsx'
 import { fillEvent, fillProgress, fillReducer, startFilling } from './poolFill.ts'
@@ -39,9 +40,9 @@ export function PreparingRound({ practice, onReady, onOutOfPractice }: Props) {
   const alive = useRef(true)
   const heading = useRef<HTMLHeadingElement>(null)
 
-  // Whatever led here is gone: focus the screen's heading.
+  // Whatever led here is gone: focus the screen's heading, unless the learner moved focus while the start was on its way.
   useEffect(() => {
-    heading.current?.focus()
+    handOffFocus(heading.current)
   }, [])
 
   useEffect(() => {

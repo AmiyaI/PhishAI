@@ -48,6 +48,7 @@ function Harness({ scenario, fetchAudio }: { scenario: Scenario; fetchAudio: Fet
     <>
       <ScenarioView scenario={scenario} evidence={[]} audioUrl={audio.url} onAudioError={audio.failed} audioRef={audio.playerRef} />
       <CallAudioButton audio={audio} />
+      <button type="button">Elsewhere</button>
     </>
   )
 }
@@ -111,6 +112,27 @@ describe.each(SOURCES)('call audio for $name', ({ fetchAudio, id, route }) => {
       expect(audioElement(container)).not.toBeNull()
     })
     expect(screen.getByRole('group', { name: 'Call recording' })).toHaveFocus()
+  })
+
+  it('leaves focus where the learner moved it while the recording loaded', async () => {
+    const gate = deferred()
+    server.use(
+      http.post(`${API_URL}${route}`, async () => {
+        await gate.promise
+        return HttpResponse.json(scenarioAudio)
+      }),
+    )
+    const { container } = renderCall(callScenario(id), fetchAudio)
+    await userEvent.click(await screen.findByRole('button', { name: 'Play the call' }))
+    await screen.findByRole('button', { name: 'Loading the call' })
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' })
+    elsewhere.focus()
+    gate.release()
+    await waitFor(() => {
+      expect(audioElement(container)).not.toBeNull()
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.activeElement).toBe(elsewhere)
   })
 
   it('offers a fresh link once the presigned URL has expired', async () => {

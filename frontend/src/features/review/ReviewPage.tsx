@@ -8,6 +8,7 @@ import { useApi } from '../../api/useApi.ts'
 import { useSessionGuard } from '../../api/useSessionMutation.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
+import { handOffFocus } from '../../components/focusHandoff.ts'
 import { PageHeader } from '../../layout/PageHeader.tsx'
 import { reviewXpLine } from '../../progression/copy.ts'
 import { formatAward, levelsGainedLine } from '../../progression/levels.ts'
@@ -56,8 +57,11 @@ export function ReviewPage() {
   // What the learner is looking at changed under their hands (Next message, Done, a message that left the list): focus follows to its heading.
   const heading = useRef<HTMLHeadingElement>(null)
   const [handoffs, setHandoffs] = useState(0)
+  /** Where focus was when the learner did what leads to the handoff (an answer, Next): the control they pressed. */
+  const handoffFrom = useRef<Element | null>(null)
   useEffect(() => {
-    if (handoffs > 0) heading.current?.focus()
+    // Also after a refused answer came back: only if focus is still where the learner left it (focusHandoff.ts).
+    if (handoffs > 0) handOffFocus(heading.current, handoffFrom.current)
   }, [handoffs])
 
   const queue = useMemo(
@@ -96,6 +100,7 @@ export function ReviewPage() {
   })
 
   function next() {
+    handoffFrom.current = document.activeElement
     if (answered) setTried((previous) => new Set(previous).add(answered.item.scenario.id))
     setAnswered(null)
     setGone(false)
@@ -174,10 +179,9 @@ export function ReviewPage() {
         </div>
         <CallAudioButton audio={audio} />
 
+        {/* What the award adds, for screen readers, once per answer. The verdict itself is read from the outcome's heading, which takes focus, so it is not said twice. */}
         <p className="sr-only" role="status" aria-live="polite">
-          {result
-            ? `${result.correct ? 'Correct.' : 'Not quite.'} ${result.xpAwarded > 0 ? `${formatAward(result.xpAwarded)}.` : 'No XP for this one.'}${gained ? ` ${gained} reached.` : ''}`
-            : ''}
+          {result ? `${result.xpAwarded > 0 ? `${formatAward(result.xpAwarded)}.` : 'No XP for this one.'}${gained ? ` ${gained} reached.` : ''}` : ''}
         </p>
 
         {result ? (
@@ -203,6 +207,7 @@ export function ReviewPage() {
             <VerdictButtons
               pending={answer.isPending ? (answer.input?.verdict ?? null) : null}
               onAnswer={(verdict) => {
+                handoffFrom.current = document.activeElement
                 answer.mutate({ id: scenario.id, verdict })
               }}
             />

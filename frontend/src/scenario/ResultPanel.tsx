@@ -1,6 +1,7 @@
 import { ArrowRightIcon, CheckCircleIcon, XCircleIcon } from '@phosphor-icons/react'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import type { GradedAnswer, ScenarioType, Verdict } from '../api/types.ts'
+import { handOffFocus } from '../components/focusHandoff.ts'
 import { FlagList } from './FlagList.tsx'
 import { CHANNEL_NOTES } from './labels.ts'
 
@@ -33,9 +34,10 @@ export function ResultPanel({ result, channel, submitted, nextLabel, onNext, awa
   const headingRef = useRef<HTMLHeadingElement>(null)
   const flagsId = useId()
 
-  // Move focus to the outcome so keyboard and screen reader users hear it first.
+  // Move focus to the outcome so keyboard and screen reader users hear it first: the answer that
+  // was pressed is gone. A learner who moved focus while it was graded keeps it there (focusHandoff.ts).
   useEffect(() => {
-    headingRef.current?.focus()
+    handOffFocus(headingRef.current)
   }, [result])
 
   return (

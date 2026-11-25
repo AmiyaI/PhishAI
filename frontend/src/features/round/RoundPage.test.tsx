@@ -557,6 +557,84 @@ describe('the next round after a start that may have gone through', () => {
 })
 
 describe('focus never falls to the page', () => {
+  /** The learner moves on while something is on its way: to a link in the header. */
+  function moveFocusAway(): HTMLElement {
+    const [link] = screen.getAllByRole('link', { name: 'Progress' })
+    if (!link) throw new Error('No Progress link.')
+    link.focus()
+    return link
+  }
+
+  it('is not taken back when the learner moved on while the next round started', async () => {
+    roundServer({ open: roundWith({ answered: 8 }) })
+    renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    await heading('Round complete')
+    const gate = deferred()
+    server.use(
+      http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+        await gate.promise
+        const { roundId } = (await request.json()) as { roundId: string }
+        return HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 201 })
+      }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Next round' }))
+    await screen.findByRole('status', { name: 'Starting your round' })
+    const moved = moveFocusAway()
+    gate.release()
+    await heading('Message 1 of 8')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.activeElement).toBe(moved)
+  })
+
+  it('is not taken back when the learner moved on while an answer was graded, and is handed over when they did not', async () => {
+    roundServer({ open: roundWith() })
+    const gate = deferred()
+    server.use(
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, async () => {
+        await gate.promise
+        return HttpResponse.json(gradedAnswer(FIRST_PLANNED, 'phishing', regularLearner.totalXp))
+      }),
+    )
+    renderRound()
+    await heading('Message 1 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    const moved = moveFocusAway()
+    gate.release()
+    await screen.findByRole('heading', { level: 2, name: 'Correct' })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.activeElement).toBe(moved)
+
+    // Next message, pressed and not moved from: focus goes to the next message's heading.
+    await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
+    expect(await heading('Message 2 of 8')).toBe(document.activeElement)
+  })
+
+  it('is not taken back when the learner moved on while the start found preparing was needed', async () => {
+    roundServer()
+    const start = deferred()
+    const fill = deferred()
+    server.use(
+      http.post(`${API_URL}/v1/rounds`, async () => {
+        await start.promise
+        return problem(409, 'pool_exhausted', { practice: preparingPractice })
+      }),
+      http.post(`${API_URL}/v1/practice-pool/items`, async () => {
+        await fill.promise
+        return HttpResponse.json({ itemsNeeded: 2 }, { status: 201 })
+      }),
+    )
+    renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'Start a round' }))
+    await screen.findByRole('status', { name: 'Starting your round' })
+    const moved = moveFocusAway()
+    start.release()
+    await heading('Preparing your round')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.activeElement).toBe(moved)
+    fill.release()
+  })
+
   it('lands on the heading of the message a round opens at, including a resumed one', async () => {
     roundServer({ open: roundWith({ answered: 3 }) })
     renderRound()

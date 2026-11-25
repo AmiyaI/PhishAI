@@ -1,8 +1,13 @@
-import { act, screen } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it } from 'vitest'
+import { deferred } from '../test/deferred.ts'
 import { createFakeAuth } from '../test/fakeAuth.ts'
+import { API_URL } from '../test/fixtures.ts'
+import { regularLearner } from '../test/progression.ts'
 import { renderApp } from '../test/render.tsx'
+import { server } from '../test/server.ts'
 
 /** The first of several matches (the header bar and its menu both list the links). */
 function first(elements: HTMLElement[]): HTMLElement {
@@ -36,7 +41,48 @@ describe('focus on a route change in the app', () => {
   it('leaves focus alone on the first render, and where a page already put it', async () => {
     openApp('/app/round')
     // The round puts focus on its own heading; the layout does not take it away.
-    const heading = await screen.findByRole('heading', { level: 1 })
-    expect(heading).toBeInTheDocument()
+    const heading = await screen.findByRole('heading', { level: 1, name: 'No round in progress' })
+    await waitFor(() => {
+      expect(document.activeElement).toBe(heading)
+    })
+  })
+
+  it('hands focus to the heading of a page that loads late, when the learner stayed put', async () => {
+    const gate = deferred()
+    server.use(
+      http.get(`${API_URL}/v1/me/progression`, async () => {
+        await gate.promise
+        return HttpResponse.json(regularLearner)
+      }),
+    )
+    const { router } = openApp('/app/review')
+    await screen.findByRole('heading', { level: 1, name: 'Review' })
+    await act(() => router.navigate('/app'))
+    expect(document.activeElement).toBe(document.getElementById('main'))
+    gate.release()
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Level 3 · Observer' })
+    await waitFor(() => {
+      expect(document.activeElement).toBe(heading)
+    })
+  })
+
+  it('does not take focus back to a page that loads late once the learner moved on', async () => {
+    const gate = deferred()
+    server.use(
+      http.get(`${API_URL}/v1/me/progression`, async () => {
+        await gate.promise
+        return HttpResponse.json(regularLearner)
+      }),
+    )
+    const { router } = openApp('/app/review')
+    await screen.findByRole('heading', { level: 1, name: 'Review' })
+    await act(() => router.navigate('/app'))
+    expect(document.activeElement).toBe(document.getElementById('main'))
+    const moved = first(screen.getAllByRole('link', { name: 'Progress' }))
+    moved.focus()
+    gate.release()
+    await screen.findByRole('heading', { level: 1, name: 'Level 3 · Observer' })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.activeElement).toBe(moved)
   })
 })

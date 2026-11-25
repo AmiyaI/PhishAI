@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Scenario, ScenarioAudio } from '../api/types.ts'
+import { handOffFocus } from '../components/focusHandoff.ts'
 import { useScopedMutation } from '../api/useScopedMutation.ts'
 
 /** A presigned recording link, and whether it can still be played. */
@@ -37,8 +38,11 @@ export type CallAudio = {
 export function useCallAudio(scenario: Scenario | undefined, fetchAudio: (scenarioId: string) => Promise<ScenarioAudio>): CallAudio {
   const [clip, setClip] = useState<Clip | null>(null)
   const playerRef = useRef<HTMLDivElement>(null)
-  /** The learner pressed the button: the player that replaces it takes focus. */
-  const asked = useRef(false)
+  /**
+   * Where focus was when the learner pressed the button (undefined: nothing asked). The player
+   * that replaces it takes focus when the link arrives, unless the learner moved focus elsewhere meanwhile.
+   */
+  const asked = useRef<Element | null | undefined>(undefined)
   const scenarioId = scenario?.id ?? ''
   const current = clip?.scenarioId === scenarioId ? clip : null
 
@@ -53,9 +57,10 @@ export function useCallAudio(scenario: Scenario | undefined, fetchAudio: (scenar
   const live = current?.stale === null ? current : null
   const liveUrl = live?.url
   useEffect(() => {
-    if (liveUrl && asked.current) {
-      asked.current = false
-      playerRef.current?.focus()
+    if (liveUrl && asked.current !== undefined) {
+      const origin = asked.current
+      asked.current = undefined
+      handOffFocus(playerRef.current, origin)
     }
   }, [liveUrl])
   useEffect(() => {
@@ -81,7 +86,7 @@ export function useCallAudio(scenario: Scenario | undefined, fetchAudio: (scenar
     error: request.isError ? request.error : null,
     load: () => {
       if (scenarioId && !request.isPending) {
-        asked.current = true
+        asked.current = document.activeElement
         request.mutate(scenarioId)
       }
     },
