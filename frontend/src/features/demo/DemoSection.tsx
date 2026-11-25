@@ -90,7 +90,7 @@ function Finished({
         <p className="body-5">Sign in is not available right now, so adaptive training is switched off on this site.</p>
       ) : (
         <div>
-          <Link to={state.status === 'signed-in' ? '/app/train' : '/sign-up'} className="btn btn-primary">
+          <Link to={state.status === 'signed-in' ? '/app' : '/sign-up'} className="btn btn-primary">
             {state.status === 'signed-in' ? 'Continue training' : 'Create a free account'}
             <ArrowRightIcon aria-hidden size={18} weight="bold" />
           </Link>

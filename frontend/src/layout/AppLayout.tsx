@@ -7,7 +7,8 @@ import { SiteHeader, type NavItem } from './SiteHeader.tsx'
 import { SkipLink, SkipMotion } from './SkipLink.tsx'
 
 const ITEMS: readonly NavItem[] = [
-  { label: 'Train', to: '/app/train' },
+  { label: 'Home', to: '/app', alsoCurrentOn: ['/app/round'] },
+  { label: 'Review', to: '/app/review' },
   { label: 'Analyze', to: '/app/analyze' },
   { label: 'Progress', to: '/app/progress' },
 ]

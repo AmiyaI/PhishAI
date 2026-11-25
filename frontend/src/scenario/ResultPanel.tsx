@@ -1,22 +1,28 @@
 import { ArrowRightIcon, CheckCircleIcon, XCircleIcon } from '@phosphor-icons/react'
-import { useEffect, useId, useRef } from 'react'
-import type { AttemptResult, ScenarioType, Verdict } from '../api/types.ts'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
+import type { GradedAnswer, ScenarioType, Verdict } from '../api/types.ts'
 import { FlagList } from './FlagList.tsx'
 import { CHANNEL_NOTES } from './labels.ts'
 
 type Props = {
-  result: AttemptResult
+  result: GradedAnswer
   /** The scenario's channel, for the lesson that holds for every scenario in it (labels.ts). */
   channel: ScenarioType
   /** The answer just sent. When it differs from the recorded `result.verdict`, an earlier answer was kept. */
   submitted?: Verdict | undefined
   nextLabel: string
   onNext: () => void
+  /** What the answer earned, shown quietly beside the outcome (a round item, a review). */
+  award?: ReactNode
+  /** More to say after the explanation, such as a level reached. */
+  children?: ReactNode
+  /** The next step is on its way (closing the round): the button shows it and takes no second press. */
+  nextPending?: boolean
 }
 
 const VERDICT_WORDS: Record<Verdict, string> = { phishing: 'phishing', legitimate: 'legitimate' }
 
-export function ResultPanel({ result, channel, submitted, nextLabel, onNext }: Props) {
+export function ResultPanel({ result, channel, submitted, nextLabel, onNext, award, children, nextPending = false }: Props) {
   const note = CHANNEL_NOTES[channel]
   const earlierAnswerKept = submitted !== undefined && submitted !== result.verdict
 
@@ -36,10 +42,13 @@ export function ResultPanel({ result, channel, submitted, nextLabel, onNext }: P
         ) : (
           <XCircleIcon aria-hidden size={28} weight="fill" className="shrink-0 text-danger" />
         )}
-        <div className="flex flex-col gap-1">
-          <h3 id={`${flagsId}-heading`} ref={headingRef} tabIndex={-1} className="heading-5 focus:outline-none">
-            {result.correct ? 'Correct' : 'Not quite'}
-          </h3>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <h3 id={`${flagsId}-heading`} ref={headingRef} tabIndex={-1} className="heading-5 focus:outline-none">
+              {result.correct ? 'Correct' : 'Not quite'}
+            </h3>
+            {award}
+          </div>
           <p className="body-3 text-ink-muted">
             You answered {VERDICT_WORDS[result.verdict]}.{' '}
             {result.answer === 'phishing' ? 'This was phishing.' : 'This one was legitimate.'}
@@ -66,9 +75,10 @@ export function ResultPanel({ result, channel, submitted, nextLabel, onNext }: P
 
       <p className="body-3">{result.explanation}</p>
       {note !== undefined && <p className="rounded-xl border border-line px-4 py-3 body-5">{note}</p>}
+      {children}
 
       <div>
-        <button type="button" className="btn btn-primary" onClick={onNext}>
+        <button type="button" className="btn btn-primary" onClick={onNext} disabled={nextPending} aria-busy={nextPending}>
           {nextLabel}
           <ArrowRightIcon aria-hidden size={18} weight="bold" />
         </button>

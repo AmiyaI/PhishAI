@@ -1,0 +1,129 @@
+import { ArrowLeftIcon, ArrowUpIcon } from '@phosphor-icons/react'
+import { useEffect, useRef } from 'react'
+import { Link } from 'react-router'
+import { describeError } from '../../api/errorMessage.ts'
+import type { Round, Verdict } from '../../api/types.ts'
+import { useApi } from '../../api/useApi.ts'
+import { ErrorMessage } from '../../components/ErrorMessage.tsx'
+import { formatAward, formatXp, levelsGainedLine } from '../../progression/levels.ts'
+import { CallAudioButton } from '../../scenario/CallAudioButton.tsx'
+import { ResultPanel } from '../../scenario/ResultPanel.tsx'
+import { ScenarioView } from '../../scenario/ScenarioView.tsx'
+import { useCallAudio } from '../../scenario/useCallAudio.ts'
+import { VerdictButtons } from '../../scenario/VerdictButtons.tsx'
+import { ANSWER_ERRORS, COMPLETE_ERRORS } from './copy.ts'
+import { answeredCount, answersXp } from './roundState.ts'
+
+/** One segment per item: answered, the one on screen, and the rest. The heading carries the position in words. */
+function RoundTrack({ round, index }: { round: Round; index: number }) {
+  return (
+    <div aria-hidden className="flex gap-1">
+      {round.items.map((item, at) => (
+        <span
+          key={item.scenario.id}
+          className={`h-1.5 flex-1 rounded-full transition-colors duration-300 ease-base ${
+            item.result ? 'bg-accent' : at === index ? 'bg-ink-muted' : 'bg-surface-3'
+          }`}
+        />
+      ))}
+    </div>
+  )
+}
+
+type Props = {
+  round: Round
+  index: number
+  last: boolean
+  /** The verdict being graded for this item, or null. */
+  pending: Verdict | null
+  /** The verdict this learner sent for this item, if any (to tell an answer kept from another device). */
+  submitted: Verdict | undefined
+  answerError: unknown
+  onAnswer: (verdict: Verdict) => void
+  onNext: () => void
+  completing: boolean
+  completeError: unknown
+  /** The learner moved here with "next": take focus to the new item's heading. */
+  moved: boolean
+}
+
+/** One item of a round: the message in its frame, the two answers, then the server's feedback. */
+export function RoundPlayer({ round, index, last, pending, submitted, answerError, onAnswer, onNext, completing, completeError, moved }: Props) {
+  const api = useApi()
+  const item = round.items[index]
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const scenario = item?.scenario
+  const audio = useCallAudio(scenario, (id) => api.createPoolItemAudio(id))
+
+  useEffect(() => {
+    if (moved) headingRef.current?.focus()
+  }, [moved, index])
+
+  if (!item || !scenario) return null
+  const result = item.result
+  const done = answeredCount(round)
+  const earned = answersXp(round)
+  const gained = result?.levelsGained ? levelsGainedLine(result.levelsGained) : null
+
+  return (
+    <div className="flex flex-col gap-4">
+      <header className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <Link to="/app" className="btn btn-ghost btn-sm -ms-3">
+            <ArrowLeftIcon aria-hidden size={16} weight="bold" />
+            Save and leave
+          </Link>
+          <p className="caption-1 text-ink-muted tabular-nums">
+            {formatXp(earned)} <span className="sr-only">earned in this round so far</span>
+            <span aria-hidden>this round</span>
+          </p>
+        </div>
+        <h1 ref={headingRef} tabIndex={-1} className="heading-6 focus:outline-none">
+          Message {index + 1} of {round.items.length}
+        </h1>
+        <RoundTrack round={round} index={index} />
+      </header>
+
+      <div key={scenario.id} className="enter">
+        <ScenarioView
+          scenario={scenario}
+          evidence={result ? result.redFlags.map((flag) => flag.evidence) : []}
+          audioUrl={audio.url}
+          onAudioError={audio.failed}
+          fit={!result}
+        />
+      </div>
+      <CallAudioButton audio={audio} />
+
+      {/* Results and XP for screen readers, once per answer; the focus moves to the outcome too. */}
+      <p className="sr-only" role="status" aria-live="polite">
+        {result ? `${result.xpAwarded > 0 ? `${formatAward(result.xpAwarded)}.` : 'No XP for this one.'} ${String(done)} of ${String(round.items.length)} answered.${gained ? ` ${gained} reached.` : ''}` : ''}
+      </p>
+
+      {result ? (
+        <ResultPanel
+          result={result}
+          channel={scenario.type}
+          submitted={submitted}
+          nextLabel={last || done === round.items.length ? 'See your results' : 'Next message'}
+          nextPending={completing}
+          onNext={onNext}
+          award={result.xpAwarded > 0 ? <span className="caption-1 text-accent-ink tabular-nums">{formatAward(result.xpAwarded)}</span> : undefined}
+        >
+          {gained && (
+            <p className="flex items-center gap-2 title-4">
+              <ArrowUpIcon aria-hidden size={18} weight="bold" className="text-accent-ink" />
+              {gained} reached. The round summary has the details.
+            </p>
+          )}
+          {completeError !== null && <ErrorMessage error={describeError(completeError, COMPLETE_ERRORS)} />}
+        </ResultPanel>
+      ) : (
+        <>
+          {answerError !== null && <ErrorMessage error={describeError(answerError, ANSWER_ERRORS)} />}
+          <VerdictButtons pending={pending} onAnswer={onAnswer} />
+        </>
+      )}
+    </div>
+  )
+}

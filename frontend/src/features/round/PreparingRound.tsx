@@ -1,0 +1,180 @@
+import { ArrowCounterClockwiseIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
+import { useEffect, useReducer, useRef } from 'react'
+import { Link } from 'react-router'
+import { ApiError } from '../../api/client.ts'
+import { describeError, quotaResetMessage, type ErrorCopy } from '../../api/errorMessage.ts'
+import type { Practice } from '../../api/types.ts'
+import { useApi } from '../../api/useApi.ts'
+import { ErrorMessage } from '../../components/ErrorMessage.tsx'
+import { fillEvent, fillProgress, fillReducer, startFilling } from './poolFill.ts'
+
+const FILL_ERRORS: ErrorCopy = {
+  code: {
+    upstream_error: 'The AI service could not write a message this time.',
+    content_blocked: 'The safety filter stopped a message while it was written.',
+  },
+  fallback: 'A new message could not be written this time.',
+}
+
+function Alternatives() {
+  return (
+    <div className="flex flex-wrap gap-3">
+      <Link to="/app/review" className="btn btn-secondary">
+        <ArrowCounterClockwiseIcon aria-hidden size={18} weight="bold" />
+        Review past misses
+      </Link>
+      <Link to="/app/analyze" className="btn btn-secondary">
+        <MagnifyingGlassIcon aria-hidden size={18} weight="bold" />
+        Check a real message
+      </Link>
+    </div>
+  )
+}
+
+type Props = {
+  practice: Practice
+  /** Enough scenarios exist: start the round. */
+  onReady: () => void
+  /** Nothing new is left to write for this learner. */
+  onOutOfPractice: () => void
+}
+
+/**
+ * "Preparing your round": writes the new scenarios this learner's next round needs, one
+ * request at a time, within today's limits, and starts the round the moment it can.
+ * Progress is the server's own count. It never spins: every stop says why and what to do.
+ */
+export function PreparingRound({ practice, onReady, onOutOfPractice }: Props) {
+  const api = useApi()
+  const [state, dispatch] = useReducer(fillReducer, practice, (initial) => startFilling(initial.itemsNeeded, initial.fillsAvailable))
+  const inFlight = useRef(false)
+  const alive = useRef(true)
+
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+
+  // One fill at a time, while filling.
+  useEffect(() => {
+    if (state.status !== 'filling' || inFlight.current) return
+    inFlight.current = true
+    api
+      .addPracticePoolItem()
+      .then(
+        (result) => {
+          inFlight.current = false
+          if (alive.current) dispatch({ type: 'filled', itemsNeeded: result.itemsNeeded })
+        },
+        (error: unknown) => {
+          inFlight.current = false
+          if (alive.current) dispatch(fillEvent(error, Date.now()))
+        },
+      )
+  }, [api, state.status, state.made, state.busy])
+
+  // A busy answer is waited out for its Retry-After.
+  useEffect(() => {
+    if (state.status !== 'waiting' || state.retryAt === null) return
+    const timer = setTimeout(
+      () => {
+        dispatch({ type: 'resume' })
+      },
+      Math.max(0, state.retryAt - Date.now()),
+    )
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [state.status, state.retryAt])
+
+  useEffect(() => {
+    if (state.status === 'ready') onReady()
+    if (state.stop === 'out-of-practice') onOutOfPractice()
+  }, [state.status, state.stop, onReady, onOutOfPractice])
+
+  const { done, total } = fillProgress(state)
+  const working = state.status === 'filling' || state.status === 'waiting' || state.status === 'ready'
+  const retry = () => {
+    dispatch({ type: 'retry', itemsNeeded: state.itemsNeeded, fillsAvailable: state.fillsLeft })
+  }
+
+  return (
+    <section aria-labelledby="preparing-heading" className="flex flex-col items-start gap-6 rounded-2xl border border-line bg-surface p-6 sm:p-8">
+      <title>Preparing your round · PhishAI</title>
+      <div className="flex flex-col gap-3">
+        <h1 id="preparing-heading" className="heading-5">
+          {working ? 'Preparing your round' : 'Your round is not ready yet'}
+        </h1>
+        <p className="body-3 max-w-[680px] text-pretty text-ink-muted">
+          Rounds only use messages you have not seen, so a few new ones are being written for you. Each takes 10 to 30 seconds. You can leave this page; anything already written is kept.
+        </p>
+      </div>
+
+      <div className="flex w-full max-w-md flex-col gap-2">
+        <div aria-hidden className="h-2 w-full overflow-hidden rounded-full bg-surface-3">
+          <div
+            className="h-full w-full origin-left rounded-full bg-accent transition-transform duration-500 ease-base"
+            style={{ transform: `scaleX(${String(total === 0 ? 1 : done / total)})` }}
+          />
+        </div>
+        <p role="status" aria-live="polite" className="caption-1 text-ink-muted tabular-nums">
+          {state.status === 'ready'
+            ? 'Ready. Starting your round.'
+            : state.status === 'waiting'
+              ? `${String(done)} of ${String(total)} ready. PhishAI is busy, so it tries again in a moment.`
+              : working
+                ? `${String(done)} of ${String(total)} ready. Writing the next one.`
+                : `${String(done)} of ${String(total)} ready.`}
+        </p>
+      </div>
+
+      {state.stop === 'quota' && (
+        <>
+          <ErrorMessage
+            error={{
+              message: `Today’s limit for writing new messages is reached. ${quotaResetMessage(state.error) ?? 'It resets at midnight UTC.'} Reviews and the analyzer still earn XP.`,
+              reference: state.error instanceof ApiError ? (state.error.requestId ?? null) : null,
+            }}
+          />
+          <Alternatives />
+        </>
+      )}
+      {state.stop === 'limit' && (
+        <>
+          <p className="body-5">Today’s limit for writing new messages is used up. It resets at midnight UTC. Reviews and the analyzer still earn XP.</p>
+          <Alternatives />
+        </>
+      )}
+      {state.stop === 'busy' && (
+        <ErrorMessage
+          error={{ message: 'PhishAI stayed busy, so preparing stopped. Nothing was lost. Try again in a minute.', reference: null }}
+          action={
+            <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>
+              Try again
+            </button>
+          }
+        />
+      )}
+      {state.stop === 'failed' && (
+        <ErrorMessage
+          error={(() => {
+            const description = describeError(state.error, FILL_ERRORS)
+            return { ...description, message: `${description.message} Nothing was lost.` }
+          })()}
+          action={
+            <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>
+              Try again
+            </button>
+          }
+        />
+      )}
+      {working && (
+        <Link to="/app" className="btn btn-ghost btn-sm -ms-3">
+          Back to Home
+        </Link>
+      )}
+    </section>
+  )
+}

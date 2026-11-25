@@ -3,21 +3,25 @@ import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it } from 'vitest'
 import { accessTokenFor, createFakeAuth, TEST_USER } from '../test/fakeAuth.ts'
-import { API_URL, analysis, emptyProgress, progress } from '../test/fixtures.ts'
+import { API_URL, analysis } from '../test/fixtures.ts'
+import { newLearner, regularLearner } from '../test/progression.ts'
 import { renderApp } from '../test/render.tsx'
 import { server } from '../test/server.ts'
 import type { AuthUser } from './service.ts'
 
 const BOB: AuthUser = { userId: 'sub-bob', email: 'bob@example.com' }
+const DANA_LEVEL = 'Level 3 · Observer'
+const BOB_LEVEL = 'Level 1 · Trainee'
 
-/** Each account sees its own progress: Dana has attempts, Bob has none. */
+/** Each account sees its own progress: Dana is at level 3, Bob has never played. */
 function dataPerAccount() {
   server.use(
-    http.get(`${API_URL}/v1/me/progress`, ({ request }) =>
+    http.get(`${API_URL}/v1/me/progression`, ({ request }) =>
       request.headers.get('Authorization') === `Bearer ${accessTokenFor(BOB)}`
-        ? HttpResponse.json(emptyProgress)
-        : HttpResponse.json(progress),
+        ? HttpResponse.json(newLearner)
+        : HttpResponse.json(regularLearner),
     ),
+    http.get(`${API_URL}/v1/me/reviews`, () => HttpResponse.json({ items: [] })),
     http.post(`${API_URL}/v1/analyses`, () => HttpResponse.json(analysis)),
   )
 }
@@ -37,8 +41,8 @@ describe('a session changed in another tab', () => {
     await userEvent.type(await screen.findByLabelText('Message or link'), 'Dear Dana, your parcel is held')
     await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
     expect(await screen.findByRole('region', { name: 'Likely phishing' })).toBeInTheDocument()
-    await router.navigate('/app/progress')
-    expect(await screen.findByRole('region', { name: 'Totals' })).toBeInTheDocument()
+    await router.navigate('/app')
+    expect(await screen.findByRole('heading', { level: 1, name: DANA_LEVEL })).toBeInTheDocument()
     await router.navigate('/app/analyze')
     await userEvent.type(await screen.findByLabelText('Message or link'), 'Dana draft')
 
@@ -54,15 +58,15 @@ describe('a session changed in another tab', () => {
     })
     expect(screen.queryByRole('region', { name: 'Likely phishing' })).toBeNull()
 
-    await router.navigate('/app/progress')
-    expect(await screen.findByRole('heading', { name: 'No attempts yet' })).toBeInTheDocument()
+    await router.navigate('/app')
+    expect(await screen.findByRole('heading', { level: 1, name: BOB_LEVEL })).toBeInTheDocument()
     expect(queryClient.getQueryCache().findAll({ queryKey: ['account', TEST_USER.userId] })).toHaveLength(0)
   })
 
   it('sends the visitor home when the account signs out in another tab', async () => {
     const auth = createFakeAuth({ signedIn: true })
-    const { router, queryClient } = renderApp('/app/progress', { auth })
-    expect(await screen.findByRole('region', { name: 'Totals' })).toBeInTheDocument()
+    const { router, queryClient } = renderApp('/app', { auth })
+    expect(await screen.findByRole('heading', { level: 1, name: DANA_LEVEL })).toBeInTheDocument()
 
     auth.switchUser(null)
     otherTabChangedStorage()
@@ -76,15 +80,15 @@ describe('a session changed in another tab', () => {
   it('re-checks the session when the tab becomes visible again', async () => {
     dataPerAccount()
     const auth = createFakeAuth({ signedIn: true })
-    const { queryClient } = renderApp('/app/progress', { auth })
-    expect(await screen.findByRole('region', { name: 'Totals' })).toBeInTheDocument()
+    const { queryClient } = renderApp('/app', { auth })
+    expect(await screen.findByRole('heading', { level: 1, name: DANA_LEVEL })).toBeInTheDocument()
 
     auth.switchUser(BOB)
     act(() => {
       document.dispatchEvent(new Event('visibilitychange'))
     })
 
-    expect(await screen.findByRole('heading', { name: 'No attempts yet' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: BOB_LEVEL })).toBeInTheDocument()
     expect(queryClient.getQueryCache().findAll({ queryKey: ['account', TEST_USER.userId] })).toHaveLength(0)
   })
 

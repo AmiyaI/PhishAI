@@ -1,0 +1,193 @@
+import { ArrowCounterClockwiseIcon, ArrowRightIcon, ArrowUpIcon, CalendarCheckIcon } from '@phosphor-icons/react'
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react'
+import { Link } from 'react-router'
+import type { RoundSummary as Summary } from '../../api/types.ts'
+import { useSectionMotion } from '../../motion/useSectionMotion.ts'
+import { AchievementMark } from '../../progression/AchievementMark.tsx'
+import { calibrationLine, roundStatusNote, score, streakChangeLine } from '../../progression/copy.ts'
+import { formatAward, levelsGainedLine } from '../../progression/levels.ts'
+import { LevelBar } from '../../progression/LevelMeter.tsx'
+import { levelName } from '../../progression/levels.ts'
+import '../../styles/moments.css'
+
+/** A part of the summary that rises into place in reading order. */
+function Rise({ order, className = '', children }: { order: number; className?: string; children: ReactNode }) {
+  return (
+    <div className={`moment-rise ${className}`} style={{ '--order': order } as CSSProperties}>
+      {children}
+    </div>
+  )
+}
+
+function Block({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId()
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3 rounded-2xl bg-surface p-4 sm:p-6">
+      <h2 id={id} className="title-2">
+        {title}
+      </h2>
+      {children}
+    </section>
+  )
+}
+
+type Props = {
+  summary: Summary
+  /** Items the round served, for the score's "of". */
+  itemCount: number
+  onNextRound: () => void
+  starting: boolean
+}
+
+/**
+ * The round summary: the one celebratory moment, restrained and never in the way. All of it
+ * is in the page at once and fully legible without motion; the light and a short entrance
+ * follow the site's motion controller (useSectionMotion), so they hold off screen and are
+ * gone when the visitor pauses animations or prefers reduced motion. Focus lands on the
+ * heading, and the next round is one press away from the first moment.
+ */
+export function RoundSummary({ summary, itemCount, onNextRound, starting }: Props) {
+  const stage = useRef<HTMLElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const motion = useSectionMotion(stage)
+  const { right, answered } = score(summary.calibration)
+  const gained = levelsGainedLine(summary.levelsGained)
+  const note = roundStatusNote(summary.status)
+  const missed = summary.calibration.misses + summary.calibration.falseAlarms
+  const phishing = summary.calibration.hits + summary.calibration.misses
+  const genuine = summary.calibration.correctRejections + summary.calibration.falseAlarms
+
+  useEffect(() => {
+    heading.current?.focus()
+  }, [])
+
+  const breakdown = [
+    { label: 'Right answers', xp: summary.xp.answers },
+    { label: 'Round finished', xp: summary.xp.completionBonus },
+    { label: 'First round today', xp: summary.xp.firstRoundBonus },
+  ].filter((row) => row.xp > 0)
+
+  return (
+    <section ref={stage} aria-labelledby="summary-heading" className="moment-stage flex flex-col gap-4" data-motion={motion}>
+      <title>Round complete · PhishAI</title>
+      <div aria-hidden className="moment-light">
+        <div className="moment-grain" />
+      </div>
+      <div className="flex flex-col gap-6 px-4 pb-2 pt-8 sm:px-8 sm:pt-12">
+        <Rise order={0}>
+          <h1 id="summary-heading" ref={heading} tabIndex={-1} className="heading-4 sm:heading-3 focus:outline-none">
+            Round complete
+          </h1>
+        </Rise>
+        <Rise order={1} className="flex flex-wrap items-end gap-x-8 gap-y-4">
+          <p className="flex flex-col">
+            <span className="heading-2 tabular-nums">
+              {right}
+              <span className="heading-5"> of {answered === 0 ? itemCount : answered}</span>
+            </span>
+            <span className="body-5">right</span>
+          </p>
+          <p className="flex flex-col">
+            <span className="heading-2 tabular-nums">{formatAward(summary.xp.total)}</span>
+            <span className="body-5">earned this round</span>
+          </p>
+        </Rise>
+        {gained && (
+          <div className="moment-level flex items-start gap-3 rounded-2xl bg-surface p-4 sm:p-6" role="note" aria-label="Level reached">
+            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-on-accent">
+              <ArrowUpIcon size={20} weight="bold" />
+            </span>
+            <div className="flex min-w-0 flex-col gap-1">
+              <p className="heading-6">{gained} reached</p>
+              <p className="body-6">You are now {levelName(summary.level)}.</p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {note && <p className="rounded-xl border border-line px-4 py-3 body-5">{note}</p>}
+
+      <Rise order={2} className="grid gap-4 sm:grid-cols-2">
+        <Block title="XP">
+          <dl className="flex flex-col gap-2">
+            {breakdown.map((row) => (
+              <div key={row.label} className="flex justify-between gap-4 body-6">
+                <dt>{row.label}</dt>
+                <dd className="tabular-nums">{formatAward(row.xp)}</dd>
+              </div>
+            ))}
+            <div className="flex justify-between gap-4 rounded-lg bg-surface-2 px-3 py-2 body-4">
+              <dt>Total</dt>
+              <dd className="tabular-nums">{formatAward(summary.xp.total)}</dd>
+            </div>
+          </dl>
+          <LevelBar level={summary.level} label={levelName(summary.level)} />
+          <p className="caption-2 text-ink-muted">{levelName(summary.level)}</p>
+        </Block>
+
+        <Block title="Streak">
+          <p className="flex items-start gap-2 body-6">
+            <CalendarCheckIcon aria-hidden size={18} weight="bold" className="mt-0.5 shrink-0 text-accent-ink" />
+            {streakChangeLine(summary.streak)}
+          </p>
+          {summary.streak.milestone !== undefined && (
+            <p className="title-4">Milestone: a {summary.streak.milestone} day streak.</p>
+          )}
+          {summary.streak.longest > 0 && <p className="caption-2 text-ink-muted tabular-nums">Longest: {summary.streak.longest} {summary.streak.longest === 1 ? 'day' : 'days'}</p>}
+        </Block>
+      </Rise>
+
+      {summary.achievementsEarned.length > 0 && (
+        <Rise order={3}>
+          <Block title={summary.achievementsEarned.length === 1 ? 'Achievement earned' : 'Achievements earned'}>
+            <ul className="flex flex-col gap-3">
+              {summary.achievementsEarned.map((achievement) => (
+                <li key={achievement.id} className="flex items-center gap-3">
+                  <AchievementMark achievement={achievement} />
+                  <div className="flex min-w-0 flex-col">
+                    <span className="title-4">{achievement.name}</span>
+                    <span className="caption-2 text-ink-muted">{achievement.criterion}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Block>
+        </Rise>
+      )}
+
+      <Rise order={4}>
+        <Block title="How you called it">
+          <ul className="flex flex-col gap-1 body-6 tabular-nums">
+            {phishing > 0 && (
+              <li>
+                Phishing caught: {summary.calibration.hits} of {phishing}
+              </li>
+            )}
+            {genuine > 0 && (
+              <li>
+                Real messages cleared: {summary.calibration.correctRejections} of {genuine}
+              </li>
+            )}
+          </ul>
+          <p className="body-6 text-ink-muted">{calibrationLine(summary.calibration)}</p>
+        </Block>
+      </Rise>
+
+      <Rise order={5} className="flex flex-wrap gap-3">
+        <button type="button" className="btn btn-primary btn-lg" onClick={onNextRound} disabled={starting} aria-busy={starting}>
+          {starting ? 'Starting' : 'Next round'}
+          <ArrowRightIcon aria-hidden size={18} weight="bold" />
+        </button>
+        {missed > 0 && (
+          <Link to="/app/review" className="btn btn-secondary btn-lg">
+            <ArrowCounterClockwiseIcon aria-hidden size={18} weight="bold" />
+            Review what you missed
+          </Link>
+        )}
+        <Link to="/app" className="btn btn-ghost btn-lg">
+          Home
+        </Link>
+      </Rise>
+    </section>
+  )
+}

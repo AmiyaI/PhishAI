@@ -4,14 +4,30 @@ import generated from '../../../backend/tests/fixtures/generated_scenarios.json'
 import organizationsFixture from '../../../backend/tests/fixtures/organizations.json'
 import {
   analysis,
+  analysisWithXp,
   demoScenarios,
-  emptyProgress,
   legitimateResult,
   missedResult,
   phishingResult,
-  progress,
   scenarioAudio,
 } from '../test/fixtures.ts'
+import {
+  PLANNED,
+  achievements,
+  gradedAnswer,
+  levelAt,
+  newLearner,
+  noFillsPractice,
+  openRound,
+  outOfPractice,
+  preparingPractice,
+  readyPractice,
+  regularLearner,
+  reviewItems,
+  reviewResult,
+  roundWith,
+  summaryOf,
+} from '../test/progression.ts'
 import { graded, organizationsById, served, type StoredScenario } from '../test/served.ts'
 import { responseViolation, violation } from './contract.ts'
 import { SCHEMAS } from './responseSchemas.ts'
@@ -33,9 +49,40 @@ describe('the response contract', () => {
   it('accepts every fixture the tests serve, so tests render what the API can send', () => {
     for (const type of SCENARIO_TYPES) expect(responseViolation('get', '/v1/demo/scenarios', 200, { scenarios: demoScenarios(type) })).toBeNull()
     for (const result of [phishingResult, missedResult, legitimateResult]) expect(responseViolation('post', '/v1/scenarios/{scenarioId}/attempts', 200, result)).toBeNull()
-    for (const value of [progress, emptyProgress]) expect(responseViolation('get', '/v1/me/progress', 200, value)).toBeNull()
-    expect(responseViolation('post', '/v1/analyses', 200, analysis)).toBeNull()
-    expect(responseViolation('post', '/v1/scenarios/{scenarioId}/audio', 200, scenarioAudio)).toBeNull()
+    for (const value of [analysis, analysisWithXp]) expect(responseViolation('post', '/v1/analyses', 200, value)).toBeNull()
+    expect(responseViolation('post', '/v1/practice-pool/items/{itemId}/audio', 200, scenarioAudio)).toBeNull()
+  })
+
+  it('accepts every progression fixture the tests serve', () => {
+    const ok = (method: string, path: string, status: number, body: unknown) => {
+      expect(responseViolation(method, path, status, body), path).toBeNull()
+    }
+    for (const answered of [0, 3, 8]) {
+      ok('get', '/v1/rounds/current', 200, roundWith({ answered }))
+      ok('post', '/v1/rounds', 201, { round: roundWith({ answered }) })
+    }
+    ok('get', '/v1/rounds/current', 200, roundWith({ answered: 2, status: 'expired' }))
+    ok('post', '/v1/rounds', 201, { round: roundWith(), closedRound: summaryOf({ status: 'abandoned', right: 3 }) })
+    for (const planned of PLANNED) {
+      for (const verdict of ['phishing', 'legitimate'] as const) {
+        ok('post', '/v1/rounds/{roundId}/items/{itemId}/answer', 200, gradedAnswer(planned, verdict, 70))
+      }
+    }
+    for (const xpBefore of [0, 70, 262, 4900, 6000]) ok('post', '/v1/rounds/{roundId}/completion', 200, summaryOf({ xpBefore }))
+    for (const status of ['too_few_fresh', 'too_small', 'abandoned'] as const) ok('post', '/v1/rounds/{roundId}/completion', 200, summaryOf({ status, right: 5 }))
+    ok('post', '/v1/rounds/{roundId}/completion', 200, summaryOf({ streak: { change: 'freeze_used', days: 5, longest: 5, frozenDay: '2026-11-23', milestone: 3 }, earned: ['steady'] }))
+    for (const practice of [readyPractice, preparingPractice, noFillsPractice, outOfPractice]) {
+      ok('get', '/v1/me/progression', 200, { ...regularLearner, practice })
+    }
+    ok('get', '/v1/me/progression', 200, newLearner)
+    ok('get', '/v1/me/progression', 200, { ...regularLearner, openRound })
+    ok('get', '/v1/me/progression', 200, { ...regularLearner, openRound: { ...openRound, status: 'expired' }, achievements: achievements(['comeback', 'first_catch']) })
+    ok('post', '/v1/practice-pool/items', 201, { itemsNeeded: 2 })
+    ok('get', '/v1/me/reviews', 200, { items: reviewItems })
+    for (const verdict of ['phishing', 'legitimate'] as const) ok('post', '/v1/me/reviews/{itemId}/answer', 200, reviewResult('call', verdict))
+    for (const xp of [0, 79, 80, 4939, 4940, 9000]) expect(violation({ $ref: 'LevelProgress' }, levelAt(xp)), String(xp)).toBeNull()
+    // The practice member of pool_exhausted and out_of_practice (the client checks it as it reads the problem).
+    for (const practice of [preparingPractice, noFillsPractice, outOfPractice]) expect(violation({ $ref: 'Practice' }, practice)).toBeNull()
   })
 
   it('names what is wrong, by path', () => {
@@ -53,8 +100,8 @@ describe('the response contract', () => {
   it('accepts a red flag category it does not know, because that enum is open', () => {
     const graded = { ...phishingResult, redFlags: [{ category: 'quishing_code', evidence: 'Scan the code' }] }
     expect(responseViolation('post', '/v1/scenarios/{scenarioId}/attempts', 200, graded)).toBeNull()
-    const weakest = { ...progress, weakestIndicators: [{ category: 'future_sign', missed: 1, seen: 2 }] }
-    expect(responseViolation('get', '/v1/me/progress', 200, weakest)).toBeNull()
+    const weakest = { ...regularLearner, byCategory: [{ category: 'future_sign', seen: 2, caught: 1 }] }
+    expect(responseViolation('get', '/v1/me/progression', 200, weakest)).toBeNull()
     const found = { ...analysis, indicators: [{ category: 'future_sign', evidence: 'x', severity: 'low' }] }
     expect(responseViolation('post', '/v1/analyses', 200, found)).toBeNull()
   })
@@ -78,6 +125,6 @@ describe('the response contract', () => {
 
   it('has a schema for every success response and every schema they refer to', () => {
     expect(responseViolation('get', '/v1/unknown', 200, {})).toBe('the contract defines no get /v1/unknown 200 response')
-    expect(Object.keys(SCHEMAS)).toEqual(expect.arrayContaining(['Scenario', 'EmailScenario', 'VoiceScenario', 'WebScenario', 'Organization', 'AttemptResult', 'Progress', 'Analysis']))
+    expect(Object.keys(SCHEMAS)).toEqual(expect.arrayContaining(['Scenario', 'EmailScenario', 'VoiceScenario', 'WebScenario', 'Organization', 'AttemptResult', 'Analysis', 'Round', 'RoundSummary', 'Progression', 'Practice']))
   })
 })

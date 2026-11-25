@@ -1,4 +1,4 @@
-import { ShieldCheckIcon, ShieldWarningIcon } from '@phosphor-icons/react'
+import { HourglassMediumIcon, ShieldCheckIcon, ShieldWarningIcon } from '@phosphor-icons/react'
 import type { Verdict } from '../api/types.ts'
 
 type Props = {
@@ -26,7 +26,8 @@ export function VerdictButtons({ onAnswer, pending }: Props) {
             onAnswer(verdict)
           }}
         >
-          <Icon aria-hidden size={20} weight="bold" />
+          {/* The server grades the answer: until it does, the chosen button waits visibly (and is busy), and no result is guessed. */}
+          {pending === verdict ? <HourglassMediumIcon aria-hidden size={20} weight="bold" /> : <Icon aria-hidden size={20} weight="bold" />}
           {label}
         </button>
       ))}

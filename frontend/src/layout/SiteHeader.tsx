@@ -7,10 +7,22 @@ import { Logo } from './Logo.tsx'
 /** Where header actions render: small in the bar, full size in the mobile menu. */
 type ActionPlace = 'bar' | 'menu'
 
-/** `section` items jump to a part of a page, so they never show as the current page. */
-export type NavItem = { label: string; to: string; section?: boolean }
+/**
+ * `section` items jump to a part of a page, so they never show as the current page.
+ * `alsoCurrentOn` names the paths of pages that belong to the item without a nav entry
+ * of their own (a round belongs to Home), so the navigation still marks where you are.
+ */
+export type NavItem = { label: string; to: string; section?: boolean; alsoCurrentOn?: readonly string[] }
 
 function ItemLink({ item, className, onClick }: { item: NavItem; className: (state: { isActive: boolean }) => string; onClick?: () => void }) {
+  const { pathname } = useLocation()
+  if (item.alsoCurrentOn?.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
+    return (
+      <Link to={item.to} aria-current="page" className={className({ isActive: true })} onClick={onClick}>
+        {item.label}
+      </Link>
+    )
+  }
   if (item.section) {
     return (
       <Link to={item.to} className={className({ isActive: false })} onClick={onClick}>

@@ -11,7 +11,6 @@ import type {
   Organization,
   Problem,
   ProblemCode,
-  Progress,
   Scenario,
   ScenarioType,
   VoiceContent,
@@ -68,7 +67,7 @@ export const SHIPPED_AUDIO_URL = 'https://audio.phishai.test/demo/voice-1.mp3'
 /** Where the real demo recordings are served: this site, under /voiceovers. */
 export const SHIPPED_DEMO_AUDIO_URL = '/voiceovers/demo-voice-01.mp3'
 
-/** What POST /v1/scenarios/{id}/audio returns in tests. */
+/** What POST /v1/practice-pool/items/{id}/audio returns in tests. */
 export const scenarioAudio = { url: 'https://audio.phishai.test/clip.mp3', expiresInSeconds: 300 }
 
 export const webScenario: WebScenario = {
@@ -125,38 +124,6 @@ export const legitimateResult: AttemptResult = {
   explanation: 'The address matches the company and nothing asks for your password.',
 }
 
-export const progress: Progress = {
-  totalAttempts: 23,
-  correctAttempts: 17,
-  currentStreak: 4,
-  byType: {
-    email: { attempts: 11, correct: 9, difficulty: 3 },
-    voice: { attempts: 7, correct: 4, difficulty: 2 },
-    web: { attempts: 5, correct: 4, difficulty: 2 },
-  },
-  weakestIndicators: [
-    { category: 'lookalike_domain', missed: 4, seen: 9 },
-    { category: 'credential_request', missed: 2, seen: 6 },
-  ],
-  recent: [
-    { scenarioId: 'gen-email-8f2a', type: 'email', correct: true, attemptedAt: '2026-11-22T18:04:11Z' },
-    { scenarioId: 'gen-voice-41c9', type: 'voice', correct: false, attemptedAt: '2026-11-21T09:37:52Z' },
-  ],
-}
-
-export const emptyProgress: Progress = {
-  totalAttempts: 0,
-  correctAttempts: 0,
-  currentStreak: 0,
-  byType: {
-    email: { attempts: 0, correct: 0, difficulty: 1 },
-    voice: { attempts: 0, correct: 0, difficulty: 1 },
-    web: { attempts: 0, correct: 0, difficulty: 1 },
-  },
-  weakestIndicators: [],
-  recent: [],
-}
-
 export const analysis: Analysis = {
   verdict: 'likely_phishing',
   confidence: 'high',
@@ -166,6 +133,17 @@ export const analysis: Analysis = {
     { category: 'urgency_or_threat', evidence: 'today only', severity: 'medium' },
   ],
   recommendedActions: ['Do not click the link.', 'Report the message to your IT team.'],
+}
+
+/** The analysis as it comes back with its XP award (the first 2 a day earn 10 XP). */
+export const analysisWithXp: Analysis = {
+  ...analysis,
+  progression: {
+    xpAwarded: 10,
+    achievementsEarned: [],
+    level: { level: 3, title: 'Observer', totalXp: 272, xpIntoLevel: 92, xpForNextLevel: 120, xpToNextLevel: 28, fraction: 92 / 120 },
+    levelsGained: [],
+  },
 }
 
 const PROBLEM_TITLES: Record<ProblemCode, string> = {
@@ -189,7 +167,7 @@ export const DEFAULT_QUOTA: NonNullable<Problem['quota']> = { kind: 'model', sco
 export function problemBody(
   status: number,
   code: ProblemCode,
-  extra: Pick<Partial<Problem>, 'detail' | 'requestId' | 'quota'> = {},
+  extra: Pick<Partial<Problem>, 'detail' | 'requestId' | 'quota' | 'practice'> = {},
 ): Problem {
   const quota = code === 'quota_exceeded' ? { quota: DEFAULT_QUOTA } : {}
   return { type: problemType(code), title: PROBLEM_TITLES[code], status, code, ...quota, ...extra }

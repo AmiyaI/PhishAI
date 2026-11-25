@@ -1,0 +1,336 @@
+import { ArrowRightIcon, ArrowCounterClockwiseIcon, MagnifyingGlassIcon, PlayIcon, SnowflakeIcon } from '@phosphor-icons/react'
+import { useId, useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
+import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
+import type { Achievement, OpenRound, Progression, ReviewItem } from '../../api/types.ts'
+import { ErrorMessage } from '../../components/ErrorMessage.tsx'
+import { shownAchievements } from '../../progression/achievements.ts'
+import { AchievementMark } from '../../progression/AchievementMark.tsx'
+import { BIAS_LABELS, calibrationLine, freezeLine, streakStatusLine } from '../../progression/copy.ts'
+import { LevelBar } from '../../progression/LevelMeter.tsx'
+import { levelName } from '../../progression/levels.ts'
+import { nextStep, ROUND_MINUTES, type NextStep } from '../../progression/practice.ts'
+import { useProgression, useReviews } from '../../progression/queries.ts'
+import { readNoteSeen, storeNoteSeen } from './migrationNote.ts'
+
+const ERRORS: ErrorCopy = { fallback: 'Your progress did not load. Try again in a moment.' }
+const TIME = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+
+/** The next midnight UTC, when the daily limits reset (api/openapi.yaml, Practice.fillsAvailable), in the learner's time. */
+function nextUtcMidnight(now = new Date()): string {
+  return TIME.format(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)))
+}
+
+function Card({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
+  const headingId = useId()
+  return (
+    <section id={id} aria-labelledby={headingId} className="flex flex-col gap-4 rounded-2xl bg-surface p-4 sm:p-6">
+      <h2 id={headingId} className="title-2">
+        {title}
+      </h2>
+      {children}
+    </section>
+  )
+}
+
+/** Answered items of the open round, one segment each; the words beside it carry the count. */
+function RoundTrack({ round }: { round: OpenRound }) {
+  return (
+    <div aria-hidden className="flex gap-1">
+      {Array.from({ length: round.itemCount }, (_, index) => (
+        <span key={index} className={`h-1.5 flex-1 rounded-full ${index < round.answered ? 'bg-accent' : 'bg-surface-3'}`} />
+      ))}
+    </div>
+  )
+}
+
+type StepCopy = { title: string; body: string; action: ReactNode; extra?: ReactNode }
+
+const START = { pathname: '/app/round' }
+
+function stepCopy(step: NextStep, progression: Progression, reviews: number): StepCopy {
+  const reviewLink =
+    reviews > 0 ? (
+      <Link to="/app/review" className="btn btn-secondary">
+        <ArrowCounterClockwiseIcon aria-hidden size={18} weight="bold" />
+        Review past misses
+      </Link>
+    ) : null
+  const analyzeLink = (
+    <Link to="/app/analyze" className="btn btn-secondary">
+      <MagnifyingGlassIcon aria-hidden size={18} weight="bold" />
+      Check a real message
+    </Link>
+  )
+  const first = progression.totalXp === 0 && progression.streak.longest === 0
+  switch (step.kind) {
+    case 'resume':
+      return {
+        title: 'Your round is waiting',
+        body: `${String(step.round.answered)} of ${String(step.round.itemCount)} answered. It stays open until ${TIME.format(new Date(step.round.expiresAt))}.`,
+        action: (
+          <Link to="/app/round" className="btn btn-primary btn-lg">
+            <PlayIcon aria-hidden size={18} weight="fill" />
+            Resume round
+          </Link>
+        ),
+        extra: <RoundTrack round={step.round} />,
+      }
+    case 'expired':
+      return {
+        title: 'Your last round timed out',
+        body: `Rounds close ${String(ROUND_MINUTES)} minutes after they start. The answers you gave kept their XP. Start a new round when you are ready.`,
+        action: (
+          <Link to="/app/round" state={{ start: true }} className="btn btn-primary btn-lg">
+            Start a new round
+            <ArrowRightIcon aria-hidden size={18} weight="bold" />
+          </Link>
+        ),
+      }
+    case 'start': {
+      const left = progression.practice.freshRoundsLeft
+      return {
+        title: first ? 'Start your first round' : 'Your next round is ready',
+        body: first
+          ? '8 messages: emails, calls and sign in pages. Decide if each is phishing or real, then see the red flags. About 3 minutes.'
+          : '8 messages you have not seen before, about 3 minutes. Each right answer earns XP.',
+        action: (
+          <Link to={START} state={{ start: true }} className="btn btn-primary btn-lg">
+            {first ? 'Start your first round' : 'Start a round'}
+            <ArrowRightIcon aria-hidden size={18} weight="bold" />
+          </Link>
+        ),
+        extra:
+          left <= 5 ? (
+            <p className="caption-2 text-ink-muted">
+              Rounds only use messages that are new to you. At most {left} more {left === 1 ? 'round' : 'rounds'} can be made for now.
+            </p>
+          ) : undefined,
+      }
+    }
+    case 'prepare':
+      return {
+        title: 'Your next round needs a moment',
+        body: `${String(step.itemsNeeded)} new ${step.itemsNeeded === 1 ? 'message needs' : 'messages need'} to be written for you first. Each takes 10 to 30 seconds.`,
+        action: (
+          <Link to={START} state={{ start: true }} className="btn btn-primary btn-lg">
+            Prepare my round
+            <ArrowRightIcon aria-hidden size={18} weight="bold" />
+          </Link>
+        ),
+      }
+    case 'wait':
+      return {
+        title: 'New rounds are paused for today',
+        body: `Your next round needs ${String(step.itemsNeeded)} new ${step.itemsNeeded === 1 ? 'message' : 'messages'}, and today’s limit for writing them is used up. It resets at ${nextUtcMidnight()}. Reviews and the analyzer still earn XP.`,
+        action: reviewLink ?? analyzeLink,
+        extra: reviewLink ? <div>{analyzeLink}</div> : undefined,
+      }
+    case 'out-of-practice':
+      return {
+        title: 'You have seen every message we have for now',
+        body: 'Rounds only use messages that are new to you, and you have met them all. More rounds open up when new messages are added. Until then, reviews and the analyzer still earn XP.',
+        action: reviewLink ?? analyzeLink,
+        extra: reviewLink ? <div>{analyzeLink}</div> : undefined,
+      }
+  }
+}
+
+function NextStepCard({ progression, reviews }: { progression: Progression; reviews: number }) {
+  const step = nextStep(progression)
+  const { title, body, action, extra } = stepCopy(step, progression, reviews)
+  const id = useId()
+  return (
+    <section aria-labelledby={id} className="flex flex-col items-start gap-4 rounded-2xl border border-line bg-surface p-6 sm:p-8">
+      <h2 id={id} className="heading-5 text-balance">
+        {title}
+      </h2>
+      <p className="body-3 max-w-[680px] text-pretty text-ink-muted">{body}</p>
+      {extra && <div className="w-full max-w-md">{extra}</div>}
+      <div className="flex flex-wrap gap-3">{action}</div>
+    </section>
+  )
+}
+
+function StreakCard({ streak }: { streak: Progression['streak'] }) {
+  return (
+    <Card title="Streak">
+      <p className="flex items-baseline gap-2">
+        <span className="heading-3 tabular-nums">{streak.days}</span>
+        <span className="title-3 text-ink-muted">{streak.days === 1 ? 'day' : 'days'}</span>
+      </p>
+      <p className="body-6">{streakStatusLine(streak)}</p>
+      <p className="flex items-start gap-2 caption-2 text-ink-muted">
+        <SnowflakeIcon aria-hidden size={16} weight="bold" className="mt-0.5 shrink-0" />
+        {freezeLine(streak)}
+      </p>
+      {streak.longest > 0 && <p className="caption-2 text-ink-muted tabular-nums">Longest: {streak.longest === 1 ? '1 day' : `${String(streak.longest)} days`}</p>}
+    </Card>
+  )
+}
+
+function ReviewCard({ items, xpLeft, failed }: { items: readonly ReviewItem[] | undefined; xpLeft: number; failed: boolean }) {
+  const count = items?.length ?? 0
+  return (
+    <Card title="Review">
+      {items === undefined && !failed ? (
+        <div aria-hidden className="flex flex-col gap-2">
+          <div className="skeleton h-5 w-40" />
+          <div className="skeleton h-4 w-56 max-w-full" />
+        </div>
+      ) : failed ? (
+        <p className="body-6 text-ink-muted">Your review list did not load. It is on the Review page.</p>
+      ) : count === 0 ? (
+        <p className="body-6 text-ink-muted">Nothing to review. Messages you miss in a round come back here to try again.</p>
+      ) : (
+        <>
+          <p className="body-4 tabular-nums">
+            {count} {count === 1 ? 'message' : 'messages'} to try again
+          </p>
+          <p className="caption-2 text-ink-muted">
+            {xpLeft > 0
+              ? `Each one you get right earns 5 XP, for ${String(xpLeft)} more today.`
+              : 'You have earned today’s review XP. Reviewing still helps it stick.'}
+          </p>
+        </>
+      )}
+      {count > 0 && (
+        <div className="mt-auto">
+          <Link to="/app/review" className="btn btn-secondary btn-sm">
+            Review them
+            <ArrowRightIcon aria-hidden size={16} weight="bold" />
+          </Link>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+function AchievementsCard({ achievements }: { achievements: readonly Achievement[] }) {
+  const shown = shownAchievements(achievements)
+  const earned = shown.filter((achievement) => achievement.earned)
+  // The API gives no dates, so the latest are the last earned in the catalog's order.
+  const highlight = earned.length > 0 ? earned.slice(-3).reverse() : shown.filter((achievement) => !achievement.earned).slice(0, 1)
+  return (
+    <Card title="Achievements">
+      <p className="caption-2 text-ink-muted tabular-nums">
+        {earned.length} of {shown.length} earned
+      </p>
+      <ul className="flex flex-col gap-3">
+        {highlight.map((achievement) => (
+          <li key={achievement.id} className="flex items-center gap-3">
+            <AchievementMark achievement={achievement} />
+            <div className="flex min-w-0 flex-col">
+              <span className="title-4">
+                {achievement.name}
+                {!achievement.earned && <span className="sr-only">, not earned yet</span>}
+              </span>
+              <span className="caption-2 text-ink-muted">{achievement.earned ? 'Earned' : `Next: ${achievement.criterion}`}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-auto">
+        <Link to="/app/progress#achievements" className="text-link body-5">
+          See all achievements
+        </Link>
+      </div>
+    </Card>
+  )
+}
+
+function LeanCard({ calibration }: { calibration: Progression['calibration'] }) {
+  return (
+    <Card title="How your calls lean">
+      {calibration.bias && <p className="title-3">{BIAS_LABELS[calibration.bias]}</p>}
+      <p className="body-6 text-ink-muted">{calibrationLine(calibration)}</p>
+    </Card>
+  )
+}
+
+function MigrationNote() {
+  const [seen, setSeen] = useState(readNoteSeen)
+  if (seen) return null
+  return (
+    <aside aria-label="About this page" className="flex flex-col items-start gap-3 rounded-xl border border-line px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <p className="body-6">
+        Training now comes in rounds of 8, with XP and levels. If you practised here before, those scores are not carried over, so your level starts fresh.
+      </p>
+      <button
+        type="button"
+        className="btn btn-secondary btn-sm shrink-0"
+        onClick={() => {
+          storeNoteSeen()
+          setSeen(true)
+        }}
+      >
+        Got it
+      </button>
+    </aside>
+  )
+}
+
+function HomeSkeleton() {
+  return (
+    <div role="status" aria-label="Loading your progress" className="flex flex-col gap-6">
+      <div aria-hidden className="flex flex-col gap-3">
+        <div className="skeleton h-10 w-64 max-w-full" />
+        <div className="skeleton h-2 w-full rounded-full" />
+        <div className="skeleton h-4 w-48" />
+      </div>
+      <div aria-hidden className="skeleton h-56 w-full rounded-2xl" />
+      <div aria-hidden className="grid gap-4 sm:grid-cols-2">
+        <div className="skeleton h-44 rounded-2xl" />
+        <div className="skeleton h-44 rounded-2xl" />
+      </div>
+    </div>
+  )
+}
+
+/** The signed in start page: where the learner stands, and the one thing to do next. */
+export function HomePage() {
+  const progression = useProgression()
+  const reviews = useReviews()
+
+  return (
+    <div className="flex flex-col gap-6">
+      <title>Home · PhishAI</title>
+      {progression.data ? (
+        <>
+          <header className="flex flex-col gap-4">
+            <h1 className="heading-4 sm:heading-3">{levelName(progression.data.level)}</h1>
+            <LevelBar level={progression.data.level} label="Level progress" />
+          </header>
+          <MigrationNote />
+          <NextStepCard progression={progression.data} reviews={reviews.data?.length ?? 0} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <StreakCard streak={progression.data.streak} />
+            <ReviewCard items={reviews.data} xpLeft={progression.data.today.reviewXpLeft} failed={reviews.isError} />
+            <AchievementsCard achievements={progression.data.achievements} />
+            <LeanCard calibration={progression.data.calibration} />
+          </div>
+        </>
+      ) : progression.isError ? (
+        <>
+          <h1 className="heading-4 sm:heading-3">Home</h1>
+          <ErrorMessage
+            error={describeError(progression.error, ERRORS)}
+            action={
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  void progression.refetch()
+                }}
+              >
+                Try again
+              </button>
+            }
+          />
+        </>
+      ) : (
+        <HomeSkeleton />
+      )}
+    </div>
+  )
+}

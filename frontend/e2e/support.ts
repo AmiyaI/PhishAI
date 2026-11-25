@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import type { AttemptResult, ProblemCode, ProblemQuota, Scenario, ScenarioType, Verdict } from '../src/api/types.ts'
+import type { AttemptResult, Practice, ProblemCode, ProblemQuota, Scenario, ScenarioType, Verdict } from '../src/api/types.ts'
 import {
   BUSY_RETRY_AFTER_SECONDS,
   DEFAULT_QUOTA,
@@ -10,12 +10,13 @@ import {
   demoScenarios,
   emailScenario,
   gatewayBody,
+  analysisWithXp,
   legitimateResult,
   missedResult,
   phishingResult,
   problemBody,
-  progress,
 } from '../src/test/fixtures.ts'
+import { FakeLearner, plannedRound, type LearnerSetup } from './learner.ts'
 import { graded, organizationsById, served, type OrganizationsFixture, type StoredScenario } from '../src/test/served.ts'
 import { E2E_API_URL, E2E_COGNITO } from './env.ts'
 
@@ -47,12 +48,38 @@ function shippedDemo(route: Route, method: string, path: string, url: URL) {
 export type ApiOverrides = Partial<{
   /** Serve the real demo pool instead of the invented fixtures. */
   demo: 'shipped'
-  generate: Handler
-  attempt: Handler
+  /** The learner the progression routes answer for (a level 3 regular with a round ready by default). */
+  learner: FakeLearner
   analyze: Handler
-  progress: Handler
-  audio: Handler
+  progression: Handler
+  currentRound: Handler
+  start: Handler
+  answer: Handler
+  complete: Handler
+  fill: Handler
+  poolAudio: Handler
+  reviews: Handler
+  reviewAnswer: Handler
 }>
+
+/** A learner for mockApi, playing the shipped demo scenarios as a round. */
+export function learner(setup: LearnerSetup = {}): FakeLearner {
+  return new FakeLearner(plannedRound(SHIPPED_DEMO, ORGANIZATIONS), setup)
+}
+
+/** Which override, if any, a progression request is for. */
+function progressionRoute(method: string, path: string): keyof ApiOverrides | null {
+  if (method === 'GET' && path === '/v1/me/progression') return 'progression'
+  if (method === 'GET' && path === '/v1/rounds/current') return 'currentRound'
+  if (method === 'POST' && path === '/v1/rounds') return 'start'
+  if (method === 'POST' && /^\/v1\/rounds\/[^/]+\/items\/[^/]+\/answer$/.test(path)) return 'answer'
+  if (method === 'POST' && /^\/v1\/rounds\/[^/]+\/completion$/.test(path)) return 'complete'
+  if (method === 'POST' && path === '/v1/practice-pool/items') return 'fill'
+  if (method === 'POST' && /^\/v1\/practice-pool\/items\/[^/]+\/audio$/.test(path)) return 'poolAudio'
+  if (method === 'GET' && path === '/v1/me/reviews') return 'reviews'
+  if (method === 'POST' && /^\/v1\/me\/reviews\/[^/]+\/answer$/.test(path)) return 'reviewAnswer'
+  return null
+}
 
 /**
  * The CORS headers the HTTP API sends (infra/api.tf cors_configuration). The
@@ -69,12 +96,19 @@ export function json(route: Route, body: unknown, status = 200) {
 }
 
 /** A problem details response from the application. */
-export function problem(route: Route, status: number, code: ProblemCode, requestId = 'req-e2e', headers: Record<string, string> = {}) {
+export function problem(
+  route: Route,
+  status: number,
+  code: ProblemCode,
+  requestId = 'req-e2e',
+  headers: Record<string, string> = {},
+  practice?: Practice,
+) {
   return route.fulfill({
     status,
     contentType: 'application/problem+json',
     headers: { ...cors(route), ...headers },
-    body: JSON.stringify(problemBody(status, code, { requestId })),
+    body: JSON.stringify(problemBody(status, code, { requestId, ...(practice ? { practice } : {}) })),
   })
 }
 
@@ -104,8 +138,9 @@ const DEMO_RESULTS: AttemptResult[] = [phishingResult, missedResult, legitimateR
  * Serves the contract's responses for every API route, and fails the test if
  * the app calls Cognito: signed in tests use a stored session instead.
  */
-export async function mockApi(page: Page, overrides: ApiOverrides = {}) {
+export async function mockApi(page: Page, overrides: ApiOverrides = {}): Promise<FakeLearner> {
   let demoCall = 0
+  const fake = overrides.learner ?? learner()
   await page.route(`${E2E_API_URL}/**`, async (route) => {
     const url = new URL(route.request().url())
     const method = route.request().method()
@@ -121,26 +156,25 @@ export async function mockApi(page: Page, overrides: ApiOverrides = {}) {
     if (method === 'POST' && /^\/v1\/demo\/scenarios\/[^/]+\/attempts$/.test(path)) {
       return json(route, DEMO_RESULTS[demoCall++ % DEMO_RESULTS.length])
     }
-    if (method === 'POST' && path === '/v1/scenarios') {
-      return overrides.generate ? overrides.generate(route) : json(route, emailScenario, 201)
-    }
-    if (method === 'POST' && /^\/v1\/scenarios\/[^/]+\/attempts$/.test(path)) {
-      return overrides.attempt ? overrides.attempt(route) : json(route, phishingResult)
-    }
-    if (method === 'POST' && /^\/v1\/scenarios\/[^/]+\/audio$/.test(path)) {
-      return overrides.audio ? overrides.audio(route) : problem(route, 409, 'conflict')
-    }
-    if (method === 'GET' && path === '/v1/me/progress') {
-      return overrides.progress ? overrides.progress(route) : json(route, progress)
+    const operation = progressionRoute(method, path)
+    if (operation) {
+      const override = overrides[operation] as Handler | undefined
+      if (override) return override(route)
+      const answer = fake.route(route)
+      if (!answer) return problem(route, 404, 'not_found')
+      if (answer.status < 400) return json(route, answer.body, answer.status)
+      const { code, practice } = answer.body as { code: ProblemCode; practice?: Practice }
+      return problem(route, answer.status, code, 'req-e2e', {}, practice)
     }
     if (method === 'POST' && path === '/v1/analyses') {
-      return overrides.analyze ? overrides.analyze(route) : json(route, analysis)
+      return overrides.analyze ? overrides.analyze(route) : json(route, analysisWithXp)
     }
     return problem(route, 404, 'not_found')
   })
   await page.route(/cognito-idp\..*\.amazonaws\.com/, (route) =>
     route.fulfill({ status: 400, contentType: 'application/json', body: '{"__type":"UnexpectedCall"}' }),
   )
+  return fake
 }
 
 function base64Url(value: object): string {

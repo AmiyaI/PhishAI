@@ -13,5 +13,10 @@ export const queryKeys = {
   demoScenarios: (type: ScenarioType) => ['demo-scenarios', type] as const,
   /** Every query of every account, for clearing on a session change. */
   allAccounts: [ACCOUNT] as const,
-  progress: (userId: string) => [ACCOUNT, userId, 'progress'] as const,
+  /** XP, level, streak, achievements, practice state and the open round's outline. */
+  progression: (userId: string) => [ACCOUNT, userId, 'progression'] as const,
+  /** The open round with its items (null when none is open). */
+  currentRound: (userId: string) => [ACCOUNT, userId, 'current-round'] as const,
+  /** Round items missed and not yet reviewed correctly. */
+  reviews: (userId: string) => [ACCOUNT, userId, 'reviews'] as const,
 }

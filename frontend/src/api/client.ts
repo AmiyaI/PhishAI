@@ -1,9 +1,9 @@
 // A small fetch client whose paths, parameters, bodies and responses are all
 // typed from the generated contract in ./schema.d.ts, and whose success responses are
 // checked against that contract at run time (./contract.ts) before anything reads them.
-import { responseViolation } from './contract.ts'
+import { responseViolation, violation } from './contract.ts'
 import type { paths } from './schema.d.ts'
-import type { AnalysisRequest, GatewayError, Problem, ProblemCode, ProblemQuota, ScenarioType, Verdict } from './types.ts'
+import type { AnalysisRequest, GatewayError, Practice, Problem, ProblemCode, ProblemQuota, ScenarioType, Verdict } from './types.ts'
 import { isProblemCode, isQuotaKind, isQuotaScope, problemType } from './types.ts'
 import { isSessionEnded } from '../auth/errors.ts'
 
@@ -24,6 +24,7 @@ type RequestOptions<O> = { auth: boolean } & ([PathParams<O>] extends [never] ? 
   ([RequestBody<O>] extends [never] ? unknown : { body: RequestBody<O> })
 
 const SCENARIO_ID = /^[a-z0-9-]{8,64}$/
+const ROUND_ID = SCENARIO_ID
 /** Stands for a body that failed to parse, which no JSON value can equal. */
 const INVALID_JSON = Symbol('invalid JSON')
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -76,6 +77,11 @@ export class ApiError extends Error {
   get quota(): ProblemQuota | null {
     return this.problem?.quota ?? null
   }
+
+  /** Whether the learner can start a round, on `pool_exhausted` and `out_of_practice`. */
+  get practice(): Practice | null {
+    return this.problem?.practice ?? null
+  }
 }
 
 /**
@@ -126,6 +132,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
+/** A problem's `practice` member, checked against the contract like a success body. */
+function asPractice(value: unknown): Practice | null {
+  return violation({ $ref: 'Practice' }, value) === null ? (value as Practice) : null
+}
+
 function asQuota(value: unknown): ProblemQuota | null {
   if (!isRecord(value)) return null
   const { kind, scope } = value
@@ -135,13 +146,15 @@ function asQuota(value: unknown): ProblemQuota | null {
 /** A problem document as the contract defines it; anything else is not trusted as one. */
 function asProblem(value: unknown, status: number): Problem | null {
   if (!isRecord(value)) return null
-  const { type, title, status: bodyStatus, code, detail, requestId, quota: rawQuota } = value
+  const { type, title, status: bodyStatus, code, detail, requestId, quota: rawQuota, practice: rawPractice } = value
   if (!isProblemCode(code) || type !== problemType(code)) return null
   if (typeof title !== 'string' || bodyStatus !== status) return null
   if (detail !== undefined && typeof detail !== 'string') return null
   if (requestId !== undefined && typeof requestId !== 'string') return null
   const quota = rawQuota === undefined ? undefined : asQuota(rawQuota)
   if (quota === null) return null
+  const practice = rawPractice === undefined ? undefined : asPractice(rawPractice)
+  if (practice === null) return null
   return {
     type,
     title,
@@ -150,6 +163,7 @@ function asProblem(value: unknown, status: number): Problem | null {
     ...(detail === undefined ? {} : { detail }),
     ...(requestId === undefined ? {} : { requestId }),
     ...(quota === undefined ? {} : { quota }),
+    ...(practice === undefined ? {} : { practice }),
   }
 }
 
@@ -191,6 +205,16 @@ async function toApiError(response: Response): Promise<ApiError> {
 function scenarioPath(scenarioId: string): { scenarioId: string } {
   if (!SCENARIO_ID.test(scenarioId)) throw new Error('Scenario id does not match the API contract.')
   return { scenarioId }
+}
+
+function itemPath(itemId: string): { itemId: string } {
+  if (!SCENARIO_ID.test(itemId)) throw new Error('Item id does not match the API contract.')
+  return { itemId }
+}
+
+function roundPath(roundId: string): { roundId: string } {
+  if (!ROUND_ID.test(roundId)) throw new Error('Round id does not match the API contract.')
+  return { roundId }
 }
 
 export function createApiClient(options: ApiClientOptions) {
@@ -285,24 +309,41 @@ export function createApiClient(options: ApiClientOptions) {
         body: { verdict },
       })
     },
-    async generateScenario(type: ScenarioType) {
-      return request('post', '/v1/scenarios', { auth: true, body: { type } })
+    async analyzeMessage(body: AnalysisRequest) {
+      return request('post', '/v1/analyses', { auth: true, body })
     },
-    async submitAttempt(scenarioId: string, verdict: Verdict) {
-      return request('post', '/v1/scenarios/{scenarioId}/attempts', {
+    /** Starts a round, or returns the round this id already started (a retried start). */
+    async startRound(roundId: string, timeZone: string) {
+      return request('post', '/v1/rounds', { auth: true, body: { roundId: roundPath(roundId).roundId, timeZone } })
+    },
+    async getCurrentRound() {
+      return request('get', '/v1/rounds/current', { auth: true })
+    },
+    async answerRoundItem(roundId: string, itemId: string, verdict: Verdict) {
+      return request('post', '/v1/rounds/{roundId}/items/{itemId}/answer', {
         auth: true,
-        path: scenarioPath(scenarioId),
+        path: { ...roundPath(roundId), ...itemPath(itemId) },
         body: { verdict },
       })
     },
-    async createScenarioAudio(scenarioId: string) {
-      return request('post', '/v1/scenarios/{scenarioId}/audio', { auth: true, path: scenarioPath(scenarioId) })
+    async completeRound(roundId: string) {
+      return request('post', '/v1/rounds/{roundId}/completion', { auth: true, path: roundPath(roundId) })
     },
-    async getProgress() {
-      return request('get', '/v1/me/progress', { auth: true })
+    async addPracticePoolItem() {
+      return request('post', '/v1/practice-pool/items', { auth: true })
     },
-    async analyzeMessage(body: AnalysisRequest) {
-      return request('post', '/v1/analyses', { auth: true, body })
+    async createPoolItemAudio(itemId: string) {
+      return request('post', '/v1/practice-pool/items/{itemId}/audio', { auth: true, path: itemPath(itemId) })
+    },
+    async getProgression() {
+      return request('get', '/v1/me/progression', { auth: true })
+    },
+    async listReviewItems() {
+      const result = await request('get', '/v1/me/reviews', { auth: true })
+      return result.items
+    },
+    async answerReviewItem(itemId: string, verdict: Verdict) {
+      return request('post', '/v1/me/reviews/{itemId}/answer', { auth: true, path: itemPath(itemId), body: { verdict } })
     },
   }
 }
