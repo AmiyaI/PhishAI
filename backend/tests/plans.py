@@ -44,15 +44,15 @@ DEFAULT_PRETEXTS = {
 # never calls) only in the never-calls lane.
 EVERY_COMPANY = frozenset(o.id for o in ORGANIZATIONS)
 PLAYS = {
-    # YouTube and Twitch hire through Google's and their own careers sites (not their email
-    # domains) and have no other genuine email premise.
-    ScenarioType.EMAIL: EVERY_COMPANY - {"twitch", "youtube"},
+    # YouTube hires through Google's careers site and its account email is Google's (not
+    # its email domains), and it has no other genuine email premise that shares a kind of
+    # story with its phishing ones.
+    ScenarioType.EMAIL: EVERY_COMPANY - {"youtube"},
     # A genuine page with a password field needs PASSWORD_SIGNIN, sourced to a page that
-    # says the company signs in with a password; Cash App and WhatsApp sign in with codes,
-    # and the others' pages could not be opened to read it (a fact is added only from a
-    # page that was read).
-    ScenarioType.WEB: EVERY_COMPANY
-    - {"cashapp", "coinbase", "dhl", "mcafee", "roblox", "tiktok", "twitch", "ups", "whatsapp"},
+    # says the company signs in with a password. WhatsApp signs in with a code and has no
+    # other genuine page premise; DHL's sign-ins are business portals off dhl.com; McAfee's
+    # support pages render only by script (a fact is added only from a page that was read).
+    ScenarioType.WEB: EVERY_COMPANY - {"dhl", "mcafee", "whatsapp"},
     ScenarioType.VOICE: frozenset(
         {
             "airbnb",
@@ -71,8 +71,11 @@ PLAYS = {
             "intuit",
             "microsoft",
             "netflix",
+            "norton",
             "paypal",
             "robinhood",
+            "target",
+            "ups",
             "usps",
             "verizon",
             "wellsfargo",

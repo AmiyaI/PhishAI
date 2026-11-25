@@ -9,7 +9,8 @@ only with a company that has it (phishai.domain.pretexts).
 FACTS holds, for each company, only what it was confirmed to do today, each with the page
 that says so: the company's own help, product or policy page (or its parent company's,
 for YouTube, Instagram and WhatsApp), opened and read on 2026-11-24 for United States
-customers, in a browser where a site refuses automated reading. OWN_BUSINESS marks a
+customers, in a browser where a site refuses automated reading; the pages marked "read
+2026-11-25" were opened and read in a browser on that day. OWN_BUSINESS marks a
 capability that is what the company is (PayPal sends money between people, Airbnb takes
 bookings, a bank sends statements and prints a support number on its cards), allowed only
 for the capabilities in OWN_BUSINESS_CAPABILITIES. A fact that could not be confirmed on a
@@ -124,6 +125,22 @@ OWN_BUSINESS_CAPABILITIES: frozenset[Capability] = frozenset(
 _ROBLOX_2SV = (
     "https://en.help.roblox.com/hc/en-us/articles/212459863-Add-2-Step-Verification-to-Your-Account"
 )
+# read 2026-11-25: reset by an emailed link or a texted code, then sign in with the password.
+_ROBLOX_RESET = "https://en.help.roblox.com/hc/en-us/articles/203313070-I-Forgot-My-Password"
+# read 2026-11-25: the password, then a code from a text or an authenticator app.
+_TWITCH_2FA = "https://help.twitch.tv/s/article/two-factor-authentication?language=en_US"
+# read 2026-11-25: a six-character code by email at a sign-in from an unrecognized device.
+_TWITCH_NEW_DEVICE = (
+    "https://help.twitch.tv/s/article/new-device-and-location-verification?language=en_US"
+)
+# read 2026-11-25: the password is reset with a six-digit code sent by email.
+_COINBASE_RESET = "https://help.coinbase.com/en/coinbase/managing-my-account/get-back-into-my-account/reset-my-password"
+# read 2026-11-25: 2-step verification is required; security keys, passkeys, push, SMS and
+# authenticator apps.
+_COINBASE_2SV = "https://help.coinbase.com/en/coinbase/managing-my-account/get-back-into-my-account/2-step-verification-troubleshooting"
+# read 2026-11-25: "Your username is your login", a password reset at ups.com/lasso/forgot,
+# and Customer Service at 1-800-742-5877 ("we can dig into it for you").
+_UPS_SUPPORT = "https://www.ups.com/us/en/support/contact-us"
 FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
     {
         "chase": {
@@ -216,10 +233,16 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.P2P_PAYMENTS: OWN_BUSINESS,
             _K.PHONE_SUPPORT: "https://cash.app/security",
             # No PASSWORD_SIGNIN: it signs in with a code sent to the phone or email.
+            # read 2026-11-25: monthly account statements in the app and at cash.app/account.
+            _K.STATEMENTS: "https://cash.app/help/us/en-us/3055-view-account-statements",
         },
         "coinbase": {
+            _K.AUTHENTICATOR_APP: _COINBASE_2SV,
             _K.CRYPTO: OWN_BUSINESS,
+            _K.PASSKEYS: _COINBASE_2SV,
+            _K.PASSWORD_SIGNIN: _COINBASE_RESET,
             _K.PHONE_SUPPORT: "https://www.coinbase.com/security",
+            _K.RESET_EMAIL: _COINBASE_RESET,
             _K.TWO_STEP: "https://www.coinbase.com/security",
         },
         "robinhood": {
@@ -234,6 +257,8 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
         },
         "ups": {
+            _K.PASSWORD_SIGNIN: _UPS_SUPPORT,
+            _K.PHONE_SUPPORT: _UPS_SUPPORT,
             _K.SHIPS_PARCELS: OWN_BUSINESS,
             _K.EMAIL_VERIFICATION_CODES: (
                 "https://learningcenter-ihub.ups.com/Support/KB/create-user-account-on-ups-com"
@@ -250,6 +275,10 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
         },
         "dhl": {
             _K.SHIPS_PARCELS: OWN_BUSINESS,
+            # No PASSWORD_SIGNIN (read 2026-11-25): its portals are for "business customers
+            # with DHL payment accounts" (www.dhl.com/us-en/home/login.html), and MyDHL+ and
+            # DHL Express contact live on mydhl.express.dhl, not dhl.com; no phone line was
+            # shown on that contact page without signing in.
         },
         "usps": {
             _K.PASSWORD_SIGNIN: (
@@ -266,13 +295,16 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.TWO_STEP: "https://faq.usps.com/articles/Knowledge/Multifactor-Authentication-MFA",
         },
         "netflix": {
-            _K.CHANGE_EMAIL: "https://help.netflix.com/en/node/365",
-            _K.DEVICE_LIST: "https://help.netflix.com/en/node/128339",
+            # read 2026-11-25: 'Reset your password' and 'Password updated' emails.
+            _K.CHANGE_EMAIL: "https://help.netflix.com/en/node/115009",
+            # read 2026-11-25: the Manage Access and Devices page lists signed-in devices.
+            _K.DEVICE_LIST: "https://help.netflix.com/en/node/128180",
             _K.EMAIL_SIGNIN_CODES: "https://help.netflix.com/en/node/529303577956964",
             _K.NEW_SIGNIN_EMAIL: "https://help.netflix.com/en/node/100775",
-            _K.PASSWORD_SIGNIN: "https://help.netflix.com/en/node/126425",
+            # read 2026-11-25 (node/126425, cited before, says neither).
+            _K.PASSWORD_SIGNIN: "https://help.netflix.com/en/node/365",
             _K.PHONE_SUPPORT: "https://help.netflix.com/en/node/33335",
-            _K.RESET_EMAIL: "https://help.netflix.com/en/node/126425",
+            _K.RESET_EMAIL: "https://help.netflix.com/en/node/115009",
             _K.SAVED_CARD: "https://help.netflix.com/en/node/41049",
             _K.SUBSCRIPTION: OWN_BUSINESS,
         },
@@ -294,7 +326,11 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.TWO_STEP: "https://support.google.com/accounts/answer/185839",
         },
         "twitch": {
+            _K.AUTHENTICATOR_APP: _TWITCH_2FA,
+            _K.EMAIL_SIGNIN_CODES: _TWITCH_NEW_DEVICE,
+            _K.PASSWORD_SIGNIN: _TWITCH_2FA,
             _K.SUBSCRIPTION: OWN_BUSINESS,
+            _K.TWO_STEP: _TWITCH_2FA,
         },
         "microsoft": {
             _K.ACCOUNT_RECOVERY: (
@@ -388,6 +424,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.MAILBOX: "https://www.apple.com/icloud/",
             _K.NEW_SIGNIN_EMAIL: "https://support.apple.com/en-us/102614",
             _K.PASSWORD_SIGNIN: "https://support.apple.com/en-us/102409",
+            # read 2026-11-25: United States, 1-800-275-2273.
             _K.PHONE_SUPPORT: "https://support.apple.com/en-us/106932",
             _K.RESET_EMAIL: "https://support.apple.com/en-us/102409",
             _K.STATUS_PAGE: "https://www.apple.com/support/systemstatus/",
@@ -580,6 +617,10 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
                 "https://www.tiktok.com/safety/en/tools-and-guides/privacy-and-security-on-tiktok"
             ),
             _K.PASSKEYS: "https://support.tiktok.com/en/log-in-troubleshoot/log-in",
+            # read 2026-11-25: reset the password, then "log back in using your new password".
+            _K.PASSWORD_SIGNIN: (
+                "https://support.tiktok.com/en/log-in-troubleshoot/log-in/reset-password"
+            ),
             _K.TWO_STEP: (
                 "https://www.tiktok.com/safety/en/tools-and-guides/privacy-and-security-on-tiktok"
             ),
@@ -629,6 +670,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.EMAIL_SIGNIN_CODES: (
                 "https://www.linkedin.com/help/linkedin/answer/a1339220/security-verification-when-signing-in?lang=en"
             ),
+            # With two-step verification on, an email at each sign-in from a new device or
+            # browser (read 2026-11-25); without it, a warning email about an unusual access
+            # location (www.linkedin.com/help/linkedin/answer/a1337273, read 2026-11-25).
             _K.NEW_SIGNIN_EMAIL: "https://www.linkedin.com/help/linkedin/answer/a1375117",
             _K.PASSKEYS: "https://www.linkedin.com/help/linkedin/answer/a1621596",
             _K.PASSWORD_SIGNIN: "https://www.linkedin.com/help/linkedin/answer/a1382101",
@@ -660,6 +704,10 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
         },
         "target": {
             _K.ORDERS: OWN_BUSINESS,
+            # read 2026-11-25: "Add a passkey to your account to sign in", and "call Target.com
+            # Guest Services at 1-800-591-3869" to reset a locked account.
+            _K.PASSKEYS: "https://www.target.com/help/article/000062263",
+            _K.PHONE_SUPPORT: "https://www.target.com/help/article/000062263",
             _K.PASSWORD_SIGNIN: (
                 "https://www.target.com/help/articles/target-account/reset-password"
             ),
@@ -810,6 +858,8 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.EMAIL_SIGNIN_CODES: _ROBLOX_2SV,
             _K.ORDERS: OWN_BUSINESS,
             _K.PASSKEYS: _ROBLOX_2SV,
+            _K.PASSWORD_SIGNIN: _ROBLOX_RESET,
+            _K.RESET_EMAIL: _ROBLOX_RESET,
             _K.TWO_STEP: _ROBLOX_2SV,
         },
         "norton": {
@@ -817,11 +867,20 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
                 "https://support.norton.com/sp/en/us/uhd/all/solutions/v100023155"
             ),
             _K.PASSWORD_SIGNIN: "https://support.norton.com/sp/en/us/uhd/all/solutions/v100023155",
+            # read 2026-11-25: a verbal passcode confirms "the identity of the person calling"
+            # when "speaking with a Norton Member Service & Support agent by phone".
+            _K.PHONE_SUPPORT: (
+                "https://support.norton.com/sp/en/us/home/current/solutions/v126243196"
+            ),
             _K.SUBSCRIPTION: OWN_BUSINESS,
             _K.TWO_STEP: "https://support.norton.com/sp/en/us/uhd/all/solutions/v100023155",
         },
         "mcafee": {
             _K.SUBSCRIPTION: OWN_BUSINESS,
+            # Its support articles and contact page render only by script (read 2026-11-25:
+            # "Loading..."), so no sign-in or phone fact is confirmed. Its scam page says "We'll
+            # never call to ask you to pay for Customer Service" (www.mcafee.com/en-us/
+            # cyber-scam/customer-scam-awareness.html), which does not say it never calls.
         },
         "uber": {
             _K.AUTHENTICATOR_APP: "https://help.uber.com/h/b8bb9152-8c91-4f49-83c4-35cf2e1dcf72",

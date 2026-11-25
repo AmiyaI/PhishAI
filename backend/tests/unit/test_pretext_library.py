@@ -552,8 +552,8 @@ MAX_CHANNEL_GUESS_ACCURACY = 0.6
 MAX_CHANNEL_GUESS_LIFT = 0.01
 # Within one cell (the company's sector and the learner's difficulty also known) the best
 # guess for a balanced round, on average over every cell and target set.
-# Measured untargeted: 61.3 (email), 62.3 (voice) and 58.8 (web); the bound
-# leaves 2.7 points.
+# Measured untargeted: 60.9 (email), 62.5 (voice) and 58.9 (web); the bound
+# leaves 3.5 points.
 MEAN_BALANCED_CELL_ACCURACY = 0.66
 
 
@@ -1150,12 +1150,13 @@ def _cohorts(channel: ScenarioType, key: Any = None) -> list[dict[Verdict, dict[
     ]
 
 
-# Measured with the kind of story and the link observed: worst cohort at 50/50 71.9 (email,
-# difficulty 5, code and remote access targets: was 80.0 before the link-free phishing code
-# email and the wider recovery ranges), 67.7 (voice) and 63.4 (web); means 62.0, 60.9 and
-# 57.0; at 70/30 the story and link add at most 6.5 points over always guessing phishing.
-# A targeted cohort narrows the stories to those that teach its targets, so it is the worst
-# case the library has; these bounds hold it there with 1.5 to 3 points to spare.
+# Measured with the kind of story and the link observed: worst cohort at 50/50 71.7 (email;
+# the difficulty 5 cohort with code and remote access targets was 80.0 before the link-free
+# phishing code email and the wider recovery ranges), 68.1 (voice) and 63.4 (web); means
+# 61.9, 61.4 and 56.9; at 70/30 the story and link add at most 7.4 points over always
+# guessing phishing. A targeted cohort narrows the stories to those that teach its targets,
+# so it is the worst case the library has; these bounds hold it there with 0.6 to 3.3
+# points to spare.
 MAX_COHORT_BALANCED_ACCURACY = 0.75
 MEAN_COHORT_BALANCED_ACCURACY = 0.64
 MAX_COHORT_LIFT = 0.08
@@ -1176,7 +1177,7 @@ def test_the_never_calls_lane_tells_at_most_half_its_share() -> None:
     call to balance it, so knowing such a company is calling tells the answer, for the
     reason the company itself gives. Over a balanced round that adds at most half the
     lane's share (NEVER_CALLS_SHARE / 2, 10 points) to what the story and link tell, in
-    every cohort; measured, at most 6.8 and on average 4.8 points (the kind of story already
+    every cohort; measured, at most 6.4 and on average 4.6 points (the kind of story already
     tells part of it)."""
     lane = {o.id for o in never_calls_organizations(ScenarioType.VOICE)}
     assert lane == {"coinbase", "google", "spotify"}
@@ -1194,7 +1195,7 @@ def test_the_never_calls_lane_tells_at_most_half_its_share() -> None:
 
 
 # Measured with the company observed too (a learner who remembers, per company, which kinds
-# of story were phishing): worst cohort 78.9 (email), 75.7 (voice) and 65.8 (web) at 50/50.
+# of story were phishing): worst cohort 78.7 (email), 76.9 (voice) and 65.8 (web) at 50/50.
 # Finer cells fit any split better by chance, so this is a ceiling on what memorising
 # companies could gain, held so it cannot grow unnoticed.
 MAX_COMPANY_COHORT_BALANCED_ACCURACY = 0.82
@@ -1211,9 +1212,9 @@ def test_knowing_the_company_too_tells_the_answer_little(channel: ScenarioType) 
 # difficulty, the largest family is at most MAX_FAMILY_SHARE of the window (or an equal
 # share where a company has fewer families), MAX_AIMED_FAMILY_SHARE when it is aimed at the
 # learner's targets; over the channel, as production draws companies, at most this much.
-# Measured for difficulty 1 to 2: untargeted 27.7 (email, job applications: was 32.0, and
-# 55.6 of some companies' genuine emails), 27.0 (voice) and 29.8 (web); with a new
-# learner's targets (the channel's first indicators) 19.0, 39.5 and 37.6.
+# Measured for difficulty 1 to 2: untargeted 25.2 (email; job applications were 32.0, and
+# 55.6 of some companies' genuine emails), 27.1 (voice) and 28.7 (web); with a new
+# learner's targets (the channel's first indicators) 19.7, 37.0 and 36.4.
 MAX_CHANNEL_FAMILY_SHARE = 0.30
 MAX_TARGETED_CHANNEL_FAMILY_SHARE = 0.42
 

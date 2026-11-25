@@ -23,4 +23,4 @@ deliberately broad (a change to a prompt or a weight moves it too): a needless
 revalidation costs one free run, a missed one would serve content the rules now refuse.
 """
 
-CONTENT_RULES = "afd7a1ab05773da1"
+CONTENT_RULES = "8b45de3e0ee3ad37"
