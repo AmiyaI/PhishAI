@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: PhishAI API
   license: { name: PhishAI Source-Available License, url: 'https://github.com/AmiyaI/PhishAI/blob/main/LICENSE' }
-  version: 1.6.0
+  version: 1.7.0
   description: >
     Source of truth for the contract between the web app and the backend.
     Frontend types are generated from this file and backend responses are
@@ -22,6 +22,9 @@ info:
     Operations that write answer 503 `service_unavailable` with `Retry-After`
     when storage stays contended through the server's retries. Nothing was
     saved or counted, so the client can retry after that many seconds.
+
+    Public operations (`security: []`) are the demo and joinWaitlist. Every
+    other operation requires the access token.
 servers:
   - url: https://api.phishai.co
 security:
@@ -74,6 +77,49 @@ paths:
         '400': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/waitlist:
+    post:
+      operationId: joinWaitlist
+      summary: Join the waitlist while account sign up is closed. Public, and never calls a model.
+      security: []
+      description: >
+        Open only while the environment's sign up mode is `waitlist` (account sign up
+        is then closed at the user pool, and existing accounts still sign in). In `open`
+        mode the answer is 409 `signup_open`: create an account instead.
+
+
+        The answer never says whether the address was already on the list: joining
+        twice is a no-op with the same 202 as the first time. The address is stored with
+        the time, the consent version and the optional coarse source, and nothing else;
+        each entry is deleted automatically 365 days after it was added. Requests are
+        counted per network address and across everyone per UTC day (quota kind
+        `waitlist`; 429 `quota_exceeded` with `Retry-After`), and the list has a fixed
+        maximum size: once it is full every request, for a new or a listed address alike,
+        is 409 `waitlist_full`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WaitlistRequest' }
+      responses:
+        '202':
+          description: >
+            Received. The same answer whether the address was new, already on the list,
+            or the request was discarded as automated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WaitlistReceipt' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: >
+            `signup_open`: sign up is open in this environment, so there is no waitlist.
+            `waitlist_full`: the list has reached its maximum size. Nothing was stored.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/Problem' }
   /v1/scenarios:
     post:
@@ -1189,6 +1235,53 @@ components:
         expiresAt: { type: string, format: date-time }
         itemCount: { type: integer, minimum: 1, maximum: 8 }
         answered: { type: integer, minimum: 0, maximum: 8 }
+    WaitlistRequest:
+      type: object
+      additionalProperties: false
+      required: [email, consentVersion]
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 3
+          maxLength: 254
+          description: >
+            An ASCII address, local part at most 64 characters, on a domain with at least
+            two labels. Surrounding whitespace is ignored and the address is compared and
+            stored in lower case, so the same address in another case is the same entry.
+        consentVersion:
+          $ref: '#/components/schemas/WaitlistConsentVersion'
+        source:
+          $ref: '#/components/schemas/WaitlistSource'
+        website:
+          type: string
+          maxLength: 200
+          description: >
+            Leave out or send empty. A form field people never see; a request that fills
+            it is answered like any other and stored nowhere.
+    WaitlistConsentVersion:
+      type: string
+      enum: ['2026-11-25']
+      description: >
+        Which consent text the visitor agreed to, recorded with the entry. The text of
+        each version is kept with the site (frontend/src/features/waitlist/consent.ts).
+        A new text is a new value, added to the contract before the site shows it.
+    WaitlistSource:
+      type: string
+      enum: [direct, search, social, ads, email, referral, other]
+      description: >
+        Where the visitor came from, coarsely, as the site maps the `utm_medium` of the
+        address the visitor arrived with onto these values (an unrecognised medium is
+        `other`): never a campaign or source name, a referrer or anything else. Omitted
+        when the address has no `utm_medium`.
+    WaitlistReceipt:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [received]
     Problem:
       type: object
       required: [type, title, status, code]
@@ -1210,6 +1303,8 @@ components:
             - service_unavailable
             - pool_exhausted
             - out_of_practice
+            - signup_open
+            - waitlist_full
         detail: { type: string }
         requestId: { type: string }
         quota:
@@ -1222,19 +1317,21 @@ components:
           properties:
             kind:
               type: string
-              enum: [model, audio, pool]
+              enum: [model, audio, pool, waitlist]
               description: >
                 `model` counts generateScenario and analyzeMessage together;
                 `audio` counts speech synthesis that runs (cached audio is free);
                 `pool` counts paid calls for the shared practice pool
                 (addPracticePoolItem, and the scheduled filler's fills and voice
-                clips under its own cap).
+                clips under its own cap); `waitlist` counts joinWaitlist requests,
+                per network address and across everyone.
             scope:
               type: string
               enum: [user, global]
               description: >
-                `user`: this account used its own limit. `global`: all accounts
-                together used the shared limit, whatever this account used.
+                `user`: this caller used its own limit (the account, or for
+                `waitlist` the network address the request came from). `global`:
+                everyone together used the shared limit, whatever this caller used.
         practice:
           $ref: '#/components/schemas/Practice'
           description: >
