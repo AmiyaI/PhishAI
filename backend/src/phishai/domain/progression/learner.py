@@ -617,7 +617,7 @@ def _resolve_check(
     both_right = all(
         (a := open_.answers.get(i)) is not None and a.verdict is items[i].answer for i in check.ids
     )
-    cleared = both_right and fx.is_ready(found, at, state.zone)
+    cleared = both_right and fx.is_ready(found, at)
     if cleared:
         fix_its = tuple(f for f in state.fix_its if f.id != found.id)
         kind = ModuleEventKind.FIX_IT_CLEARED
@@ -925,7 +925,7 @@ def start(
             or not all(s.fresh for s in items)
             or check.counted_id is not None
             or fix_it is None
-            or not fx.is_ready(fix_it, now, state.zone)
+            or not fx.is_ready(fix_it, now)
         ):
             raise ValueError("a check serves its two new items for an open, ready fix-it")
     return (
@@ -1471,10 +1471,7 @@ def fix_it_summary(
 ) -> FixItSummary:
     """`ready` counts the fix-its a check can start for now (`held`: the pairs held for
     them, fixits.holds; None when the caller did not look)."""
-    zone = state.zone
-    states = [
-        fx.state_of(f, now, zone, None if held is None else f.id in held) for f in state.fix_its
-    ]
+    states = [fx.state_of(f, now, None if held is None else f.id in held) for f in state.fix_its]
     return FixItSummary(
         open=len(states),
         see_why=states.count(fx.FixItState.SEE_WHY),

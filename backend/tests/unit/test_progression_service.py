@@ -253,7 +253,7 @@ def test_a_replacing_start_with_a_new_zone_keeps_the_finished_rounds_own_day(
     _big_pool(store, 3)
     clock.now = datetime(2026, 11, 21, 15, tzinfo=UTC)  # Tokyo first set two days earlier
     service.start_round(USER, "round-0001", "Asia/Tokyo")
-    service.complete(USER, "round-0001")
+    _finish(service, store, clock, "round-0001")  # no fix-it holds a pair back
     clock.now = datetime(2026, 11, 23, 15, 5, tzinfo=UTC)  # 00:05 on the 24th in Tokyo
     service.start_round(USER, "round-0002", "Asia/Tokyo")
     _finish(service, store, clock, "round-0002")

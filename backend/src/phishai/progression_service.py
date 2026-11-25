@@ -447,7 +447,12 @@ class ProgressionService:
             if fix_it_check:
                 check, items = self._check_items(state, practice, fix_it_id, now)
             else:
-                items = self._round_items(state, practice)
+                try:
+                    items = self._round_items(state, practice)
+                except (OutOfPracticeError, PoolExhaustedError) as error:
+                    # Explained by the state the composer saw: with the open round closed
+                    # (its fix-its holding their pairs), which the store does not hold yet.
+                    raise error.explained(self._practice_view(user_id, state, practice)) from None
             served = ln.serve(items, practice.seen_ids, practice.seen_templates)
             new_state, _ = ln.start(
                 state, served, round_id=round_id, now=now, corrections=corrections, check=check
@@ -460,10 +465,7 @@ class ProgressionService:
                 closed=closed,
             ), (True, new_state, closed)
 
-        try:
-            created, state, closed = self._mutate(user_id, change)
-        except (OutOfPracticeError, PoolExhaustedError) as error:
-            raise error.explained(self.practice(user_id)) from None
+        created, state, closed = self._mutate(user_id, change)
         if created:
             open_ = state.open_round
             assert open_ is not None  # noqa: S101 - start always opens one
@@ -511,9 +513,7 @@ class ProgressionService:
         ready = [
             f
             for f in sorted(state.fix_its, key=lambda f: (f.opened_at, f.id))
-            if f.id in practice.held
-            and fx.is_ready(f, now, state.zone)
-            and fix_it_id in {None, f.id}
+            if f.id in practice.held and fx.is_ready(f, now) and fix_it_id in {None, f.id}
         ]
         if not ready:
             raise ln.FixItCheckNotReadyError
@@ -976,9 +976,7 @@ class ProgressionService:
         self, fix_it: FixIt, state: ln.LearnerState, held: dict[str, fx.CheckPair]
     ) -> FixItView:
         scenario = self._entry(fix_it.id).scenario
-        return FixItView.of(
-            fix_it, scenario, state_of(fix_it, self._clock(), state.zone, fix_it.id in held)
-        )
+        return FixItView.of(fix_it, scenario, state_of(fix_it, self._clock(), fix_it.id in held))
 
     def fix_its(self, user_id: str) -> FixItListView:
         """getFixIts: the open fix-its, those waiting on the learner first."""
@@ -993,7 +991,7 @@ class ProgressionService:
         }
         ranked = sorted(
             state.fix_its,
-            key=lambda f: (order[state_of(f, now, state.zone, f.id in held)], f.opened_at, f.id),
+            key=lambda f: (order[state_of(f, now, f.id in held)], f.opened_at, f.id),
         )
         return FixItListView(
             items=tuple(self._fix_it_view(f, state, held) for f in ranked[:FIX_IT_PAGE]),

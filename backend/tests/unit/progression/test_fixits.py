@@ -46,31 +46,35 @@ def _fix_it(
 
 def test_a_fix_it_is_ready_only_once_seen_on_a_later_learner_day_and_8_hours_on() -> None:
     unseen = _fix_it(seen=False)
-    assert not fx.is_ready(unseen, LATE + timedelta(days=3), UTC_ZONE)
+    assert not fx.is_ready(unseen, LATE + timedelta(days=3))
     fix_it = _fix_it()
-    assert not fx.is_ready(fix_it, LATE + timedelta(minutes=59), UTC_ZONE)
+    assert not fx.is_ready(fix_it, LATE + timedelta(minutes=59))
     # 00:00 the next day is a later day, but a mistake at 23:00 is not proved an hour on.
-    assert not fx.is_ready(fix_it, LATE + timedelta(hours=1), UTC_ZONE)
-    assert not fx.is_ready(fix_it, LATE + timedelta(hours=7, minutes=59), UTC_ZONE)
-    assert fx.is_ready(fix_it, LATE + timedelta(hours=8), UTC_ZONE)
+    assert not fx.is_ready(fix_it, LATE + timedelta(hours=1))
+    assert not fx.is_ready(fix_it, LATE + timedelta(hours=7, minutes=59))
+    assert fx.is_ready(fix_it, LATE + timedelta(hours=8))
     morning = _fix_it(at=LATE - timedelta(hours=20))  # 03:00: the next day comes first
-    assert fx.is_ready(morning, LATE + timedelta(hours=1), UTC_ZONE)
+    assert fx.is_ready(morning, LATE + timedelta(hours=1))
     with pytest.raises(ValueError, match="negative"):
         fx.FixItRules(min_wait=timedelta(hours=-1))
 
 
-def test_changing_time_zone_never_makes_the_same_day_a_later_one() -> None:
-    """Opened at 23:00 UTC. Thirty minutes later it is already the next date in Kiritimati,
-    but that local date overlapped the day the fix-it was opened, so it is not later."""
+def test_readiness_is_one_instant_fixed_in_the_zone_of_the_mistake() -> None:
+    """Opened at 23:00 UTC by a learner in UTC: ready at 07:00 UTC the next day (the day
+    ended at midnight, the 8 hours at 07:00). Thirty minutes on, it is already the next
+    date in Kiritimati, and no zone the learner sends later moves the instant, so every
+    view of it (the progress page, the fix-its, a start that changes zone, the check's
+    resolution) agrees."""
     fix_it = _fix_it()
-    soon = LATE + timedelta(minutes=30)
-    assert not fx.is_ready(fix_it, soon, KIRITIMATI)
-    assert not fx.is_ready(fix_it, soon, HONOLULU)
-    # Once the UTC day has ended, the next date in any zone is a later day.
-    assert fx.is_ready(fix_it, LATE + timedelta(hours=25), KIRITIMATI)
+    assert fx.ready_at(fix_it) == LATE + timedelta(hours=8)
+    assert not fx.is_ready(fix_it, LATE + timedelta(minutes=30))
+    # 23:00 UTC is 13:00 in Kiritimati (the next date) and in Honolulu: there the day of
+    # the mistake ends at 10:00 UTC, later than the 8 hours, and the learner waits for it.
+    for zone in (KIRITIMATI, HONOLULU):
+        assert fx.ready_at(_fix_it(zone=zone)) == datetime(2026, 11, 24, 10, 0, tzinfo=UTC)
 
 
-def test_property_no_zone_makes_a_fix_it_ready_before_its_day_ended() -> None:
+def test_property_a_fix_it_is_never_ready_before_its_day_ended_or_8_hours_passed() -> None:
     zones = [
         ZoneInfo(z)
         for z in (
@@ -88,8 +92,8 @@ def test_property_no_zone_makes_a_fix_it_ready_before_its_day_ended() -> None:
         at = LATE + timedelta(minutes=rng.randint(0, 60 * 24 * 30))
         fix_it = _fix_it(at=at, zone=opened_zone)
         later = at + timedelta(minutes=rng.randint(0, 60 * 30))
-        if fx.is_ready(fix_it, later, rng.choice(zones)):
-            assert later >= fix_it.not_before.ends_at
+        ready = fx.is_ready(fix_it, later)
+        assert ready == (later >= fix_it.not_before.ends_at and later - at >= timedelta(hours=8))
 
 
 def test_a_failed_try_waits_for_another_day() -> None:
@@ -98,8 +102,8 @@ def test_a_failed_try_waits_for_another_day() -> None:
     failed = fx.failed(fix_it, tried, UTC_ZONE)
     assert failed.failed_attempts == 1
     assert failed.last_failed_at == tried
-    assert not fx.is_ready(failed, tried + timedelta(minutes=5), UTC_ZONE)
-    assert fx.is_ready(failed, tried + timedelta(days=1), UTC_ZONE)
+    assert not fx.is_ready(failed, tried + timedelta(minutes=5))
+    assert fx.is_ready(failed, tried + timedelta(days=1))
 
 
 def test_acknowledging_twice_keeps_the_first() -> None:
@@ -204,7 +208,10 @@ def test_a_contrast_is_of_the_same_module_and_the_other_kind_preferring_the_fami
     )
 
 
-def test_holds_give_each_seen_fix_it_its_own_pair_oldest_first() -> None:
+def test_holds_give_every_open_fix_it_its_own_pair_oldest_first_seen_or_not() -> None:
+    """Review S1: a pair is held from the moment a fix-it opens, whether its explanation
+    was seen yet or not, so when the learner presses "see why" never decides whether a
+    check is left for them."""
     fix_its = [_fix_it(f"m{n}", at=LATE - timedelta(hours=n)) for n in range(3)]
     fix_its.append(_fix_it("unseen", seen=False, at=LATE - timedelta(days=2)))
     phishing = [item(f"p{n}") for n in range(2)]
@@ -212,29 +219,31 @@ def test_holds_give_each_seen_fix_it_its_own_pair_oldest_first() -> None:
     genuine = [item(f"g{n}", answer=LEGITIMATE) for n in range(3)]
     candidates = NewItems((*phishing, shared, item("p-shared-2", template="tpl-shared"), *genuine))
     held = fx.holds(fix_its, candidates, TIERS)
-    # Oldest first; the unseen one holds nothing; no template is held twice.
-    assert list(held) == ["m2", "m1", "m0"]
+    # Oldest first, the unseen one too; three templates of each kind make three pairs, so
+    # the youngest has none; no template is held twice.
+    assert list(held) == ["unseen", "m2", "m1"]
     items = fx.held_items(held)
     assert len({i.template_id for i in items}) == len(items) == 6
     for pair in held.values():
         assert pair.similar.answer is PHISHING
         assert pair.contrast.answer is LEGITIMATE
         assert pair.similar.channel is pair.contrast.channel is ScenarioType.EMAIL
-    # With one contrast fewer, the youngest fix-it has no pair and holds nothing.
+    # With one contrast fewer, one fewer fix-it has a pair.
     fewer = fx.holds(fix_its, NewItems(candidates[:-1]), TIERS)
-    assert list(fewer) == ["m2", "m1"]
+    assert list(fewer) == ["unseen", "m2"]
+    # Seeing why moves no hold: the same pairs, whenever the button is pressed.
+    seen = [fx.acknowledge(f, LATE, fx.SeenBy.ACKNOWLEDGED) for f in fix_its]
+    assert fx.holds(seen, candidates, TIERS) == held
     # The same state and pool always hold the same items, in any order of candidates.
     assert fx.holds(fix_its, NewItems(candidates[::-1]), TIERS) == held
 
 
 def test_the_state_says_what_a_fix_it_waits_for() -> None:
     later = LATE + timedelta(days=1)
-    assert fx.state_of(_fix_it(seen=False), later, UTC_ZONE, None) is fx.FixItState.SEE_WHY
-    assert fx.state_of(_fix_it(), LATE, UTC_ZONE, has_pair=True) is fx.FixItState.WAITING
-    assert fx.state_of(_fix_it(), later, UTC_ZONE, has_pair=True) is fx.FixItState.READY
-    assert fx.state_of(_fix_it(), later, UTC_ZONE, has_pair=False) is (
-        fx.FixItState.WAITING_FOR_CONTENT
-    )
+    assert fx.state_of(_fix_it(seen=False), later, None) is fx.FixItState.SEE_WHY
+    assert fx.state_of(_fix_it(), LATE, has_pair=True) is fx.FixItState.WAITING
+    assert fx.state_of(_fix_it(), later, has_pair=True) is fx.FixItState.READY
+    assert fx.state_of(_fix_it(), later, has_pair=False) is (fx.FixItState.WAITING_FOR_CONTENT)
 
 
 def test_every_phishing_template_names_its_request_category() -> None:

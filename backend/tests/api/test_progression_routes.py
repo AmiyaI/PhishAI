@@ -55,6 +55,25 @@ def seeded(api: Api) -> Api:
     return api
 
 
+@pytest.fixture
+def stocked(seeded: Api) -> Api:
+    """The demo pool three times over (45 items, each copy its own template): room for a
+    second round after a first left with items unanswered, whose fix-its each hold a
+    check pair back from rounds (docs/progression.md, Fix-its)."""
+    repo = DynamoRepository(seeded.dynamodb, TABLE, sleep=lambda _: None)
+    for n in (1, 2):
+        for scenario in SCENARIOS.values():
+            copy = scenario.model_copy(update={"id": f"{scenario.id}-c{n}"})
+            item = pool_item(copy, demo_template(scenario, n), ItemUse.PRACTICE)
+            repo.add_pool_item(ItemUse.PRACTICE, copy, item)
+    return seeded
+
+
+def _truth(item_id: str) -> str:
+    """The answer of a demo item or of one of its copies."""
+    return SCENARIOS[item_id.removesuffix("-c1").removesuffix("-c2")].answer.value
+
+
 def _start(api: Api, round_id: str = ROUND, zone: str = ZONE, user: str = USER) -> Any:
     return api.call("startRound", user=user, json_body={"roundId": round_id, "timeZone": zone})
 
@@ -71,7 +90,7 @@ def _item_ids(started: Any) -> list[str]:
 
 def _play(api: Api, ids: list[str], *, correct: bool = True) -> None:
     for item_id in ids:
-        truth = SCENARIOS[item_id].answer.value
+        truth = _truth(item_id)
         wrong = "legitimate" if truth == "phishing" else "phishing"
         api.clock[0] += timedelta(seconds=15)
         assert _answer(api, item_id, truth if correct else wrong).status == 200
@@ -391,25 +410,30 @@ def test_completing_a_round_returns_its_summary_and_a_retry_returns_the_same(see
     assert replay.body["round"]["status"] == "closed"
 
 
-def test_a_new_round_closes_the_open_one_and_unanswered_items_stay_refused(seeded: Api) -> None:
-    first_ids = _item_ids(_start(seeded))
-    _answer(seeded, first_ids[0], SCENARIOS[first_ids[0]].answer.value)
-    seeded.clock[0] += timedelta(minutes=1)
-    second = _start(seeded, ROUND_2)
-    # Only 7 fresh items remain (15 minus 8 served): a smaller round, never a repeat.
+def test_a_new_round_closes_the_open_one_and_unanswered_items_stay_refused(
+    stocked: Api,
+) -> None:
+    first_ids = _item_ids(_start(stocked))
+    _answer(stocked, first_ids[0], _truth(first_ids[0]))
+    stocked.clock[0] += timedelta(minutes=1)
+    second = _start(stocked, ROUND_2)
+    # What is left once the eight served and the fourteen held are set aside: never a repeat.
     assert second.status == 201
     assert second.body["closedRound"]["status"] == "abandoned"
     assert second.body["closedRound"]["roundId"] == ROUND
     assert not set(_item_ids(second)) & set(first_ids)
-    refused = _answer(seeded, first_ids[1], "phishing")
+    refused = _answer(stocked, first_ids[1], "phishing")
     assert refused.status == 409
     assert "closed" in refused.body["detail"]
 
 
 def test_the_pool_runs_out_honestly_after_every_template_was_served(seeded: Api) -> None:
-    _start(seeded)
+    # Every answer right, so no fix-it holds a pair back: the two rounds serve all 15.
+    _play(seeded, _item_ids(_start(seeded)))
     seeded.clock[0] += timedelta(minutes=1)
-    _start(seeded, ROUND_2)
+    second = _start(seeded, ROUND_2)
+    assert second.status == 201
+    assert len(_item_ids(second)) == 7
     third = _start(seeded, "0d5e1a2b-0000-4000-8000-000000000003")
     assert third.status == 409
     assert third.body["practice"]["itemsNeeded"] == 6
@@ -426,14 +450,14 @@ def test_learners_never_see_each_others_rounds_or_progress(seeded: Api) -> None:
     assert _start(seeded, ROUND, user=OTHER_USER).status == 201
 
 
-def test_an_unknown_zone_never_blocks_practice(seeded: Api) -> None:
+def test_an_unknown_zone_never_blocks_practice(stocked: Api) -> None:
     """Chromium reports Etc/Unknown when it cannot tell: the round starts and the stored
     zone (UTC until a known one arrives) is kept."""
-    started = _start(seeded, zone="Etc/Unknown")
+    started = _start(stocked, zone="Etc/Unknown")
     assert started.status == 201
     assert started.body["round"]["timeZone"] == "UTC"
-    seeded.call("completeRound", roundId=ROUND)
-    assert _start(seeded, ROUND_2, zone="Mars/Phobos").body["round"]["timeZone"] == "UTC"
+    stocked.call("completeRound", roundId=ROUND)
+    assert _start(stocked, ROUND_2, zone="Mars/Phobos").body["round"]["timeZone"] == "UTC"
 
 
 def test_time_zones_are_validated_without_echoing_them(seeded: Api) -> None:
@@ -510,8 +534,9 @@ def test_persistent_contention_is_a_503_that_saved_nothing(
 
 
 def test_contention_on_answers_and_reviews_is_a_503(
-    seeded: Api, monkeypatch: pytest.MonkeyPatch
+    stocked: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    seeded = stocked
     ids = _item_ids(_start(seeded))
     _play(seeded, ids[:1], correct=False)
     seeded.call("completeRound", roundId=ROUND)

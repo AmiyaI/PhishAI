@@ -72,3 +72,17 @@ def test_a_guesser_is_not_proficient_and_the_table_prints(
     out = capsys.readouterr().out
     assert "all 100" in out
     assert "90%" in out
+
+
+def test_a_learner_who_sees_why_late_still_checks_and_one_who_never_does_cannot() -> None:
+    """Review S1 in the simulation: a learner who skips "see why" until no round can be
+    made still finds a pair held for each mistake and clears fix-its through checks; one
+    whose client never acknowledges can start none, and their fix-its stay open."""
+    sim = _load()
+    rng = Random(5)
+    late = sim.play(sim.library_pool(rng), 0.9, rng, sim.Way.LATE_ACK)
+    assert late.checks > 0
+    assert late.checks_cleared > 0
+    never = sim.play(sim.library_pool(rng), 0.9, rng, sim.Way.NEVER_ACK)
+    assert never.checks == 0
+    assert never.stranded > 0

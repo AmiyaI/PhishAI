@@ -299,7 +299,7 @@ def test_a_check_with_a_wrong_answer_fails_its_fix_it(wrong_first: bool) -> None
     state = _answer(state, second, right=wrong_first, at=LATER + timedelta(seconds=5))
     kept = next(f for f in state.fix_its if f.id == missed.id)
     assert kept.failed_attempts == 1
-    assert not fx.is_ready(kept, LATER + timedelta(hours=9), state.zone)  # another day
+    assert not fx.is_ready(kept, LATER + timedelta(hours=9))  # another day
     assert ModuleEventKind.FIX_IT_FAILED in [e.kind for e in state.outbox.events]
     # Only a wrong answer that counted opens a fix-it of its own.
     assert any(f.id == similar.id for f in state.fix_its) is wrong_first
@@ -539,7 +539,7 @@ def test_property_a_right_answer_never_lowers_a_module_and_a_wrong_one_never_rai
         now = T0
         for n in range(30):
             now += timedelta(hours=rng.choice([1, 9, 30]))
-            ready = [f for f in state.fix_its if fx.is_ready(f, now, state.zone)]
+            ready = [f for f in state.fix_its if fx.is_ready(f, now)]
             if ready and rng.random() < 0.5:
                 fix_it = ready[0]
                 similar = item(f"L{learner}c{n}s", answer=fix_it.kind, channel=fix_it.module)
@@ -629,7 +629,7 @@ def test_property_a_milestone_is_stamped_only_on_a_settled_state_that_meets_it()
             before = state  # a round left open is closed by the next start, as the service does
             state, _ = ln.prepare_start(state, None, now)
             stamped += _milestones_earned_on_settled_state(before, state)
-            ready = [f for f in state.fix_its if fx.is_ready(f, now, state.zone)]
+            ready = [f for f in state.fix_its if fx.is_ready(f, now)]
             if ready and rng.random() < 0.5:
                 fix_it = ready[0]
                 pair = [
@@ -682,4 +682,6 @@ def test_property_a_milestone_is_stamped_only_on_a_settled_state_that_meets_it()
                     state, _ = ln.acknowledge_fix_it(state, fix_it.id, now + timedelta(minutes=6))
                     stamped += _milestones_earned_on_settled_state(before, state)
             state = state.drained()[0]
-    assert stamped >= 30  # 40 with this seed: milestones were reached often enough to mean something
+    assert (
+        stamped >= 30
+    )  # 40 with this seed: milestones were reached often enough to mean something

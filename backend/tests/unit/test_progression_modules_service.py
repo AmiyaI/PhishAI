@@ -34,6 +34,7 @@ from tests.pool_templates import library_templates
 from tests.unit.progression_fakes import FakeProgressionStore
 from tests.unit.test_progression_service import NOW, USER, Clock
 from tests.unit.test_progression_service import SCENARIOS as DEMO
+from tests.unit.test_progression_service import _big_pool
 from tests.unit.test_progression_service import _service as _demo_service
 
 ROUND = "round-0001"
@@ -243,6 +244,77 @@ def test_a_fix_it_closes_through_its_check_and_rounds_never_serve_its_items(
     assert all(f.id != ids[0] for f in store.get_learner(USER).fix_its)
     assert service.complete(USER, "check-0001").status.value == "too_small"
     _log_matches_state(store)
+
+
+def _play_out(service: ProgressionService, clock: Clock, *, miss_first: bool) -> str | None:
+    """Rounds until no round can be made, every answer right but (when `miss_first`) the
+    first; nothing acknowledged. Returns the item missed."""
+    missed = None
+    for n in range(60):
+        round_id = f"round-{n:04d}"
+        try:
+            service.start_round(USER, round_id, "UTC")
+        except OutOfPracticeError, PoolExhaustedError:
+            return missed
+        for item_id in _ids(service):
+            verdict = SCENARIOS[item_id].answer
+            if miss_first and missed is None:
+                missed, verdict = item_id, _wrong(item_id)
+            service.answer(USER, round_id, item_id, verdict)
+        service.complete(USER, round_id)
+        clock.now += timedelta(minutes=35)
+    raise AssertionError("the pool never ran out")
+
+
+def test_a_fix_it_seen_late_still_has_its_check_when_the_pool_has_run_out(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """Review S1, through the service with the test pool: one wrong answer in the first
+    round, every other answer right, and the explanation acknowledged only once no round
+    can be made. Its pair was held from the moment it opened, seen or not, so the check
+    starts and clears and the module can reach 100. When a button is pressed changes
+    nothing: the learner who acknowledged at once has the same check."""
+    service = _service(store, clock)
+    missed = _play_out(service, clock, miss_first=True)
+    assert missed is not None
+    assert service.practice(USER).status is not PracticeStatus.READY
+    [fix_it] = service.fix_its(USER).items
+    assert fix_it.state is fx.FixItState.SEE_WHY
+    service.acknowledge_fix_it(USER, missed)
+    clock.now = NOW + timedelta(days=1)
+    assert service.fix_its(USER).items[0].state is fx.FixItState.READY
+    assert service.practice(USER).fix_it_checks_ready == 1
+    check = service.start_round(USER, "check-0001", "UTC", fix_it_check=True).view.round
+    for item in check.items:
+        truth = SCENARIOS[item.scenario.id].answer
+        result = service.answer(USER, "check-0001", item.scenario.id, truth)
+    assert result.module is not None
+    assert result.module.fix_it_cleared
+    module = next(m for m in service.progression(USER).modules if m.module is fix_it.module)
+    assert md.CapReason.OPEN_FIX_ITS not in module.cap_reasons
+    _log_matches_state(store)
+
+
+def test_a_check_ready_on_the_progress_page_starts_whatever_zone_the_start_sends(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """Review nit: a fix-it opened at 20:00 UTC is ready at 09:00 UTC the next day, and
+    a start that also changes the zone to Kiritimati (where 09:00 UTC is still the
+    mistake's local date) used to be refused while getProgression said ready. Readiness
+    is one instant fixed when the fix-it opened, so the two always agree."""
+    service = _service(store, clock)
+    clock.now = NOW - timedelta(days=2)
+    service.start_round(USER, "round-early", "UTC")  # the zone was set long before
+    service.complete(USER, "round-early")
+    clock.now = NOW.replace(hour=20)
+    ids = _round_with_misses(service, USER, 1)
+    clock.now = NOW.replace(hour=9) + timedelta(days=1)
+    assert service.progression(USER).fix_its.ready == 1
+    started = service.start_round(
+        USER, "check-0001", "Pacific/Kiritimati", fix_it_check=True, fix_it_id=ids[0]
+    )
+    assert started.view.round.kind is ln.RoundKind.FIX_IT_CHECK
+    assert started.view.round.time_zone == "Pacific/Kiritimati"
 
 
 def _blind_checks(
@@ -567,3 +639,25 @@ def test_the_state_stays_small_with_a_fix_it_for_every_template() -> None:
     size = len(full.model_dump_json().encode())
     assert len(fix_its) >= 150
     assert size < 150_000, size
+
+
+def test_a_refused_start_explains_itself_by_the_state_the_composer_saw(
+    clock: Clock,
+) -> None:
+    """A start first closes the open round, whose unanswered items open fix-its that hold
+    their pairs. When the round then cannot be made, the 409's practice view is the one
+    the composer saw, not the stored state with the round still open (which said `ready`,
+    0 items needed, while the start was refused, so a client would retry for ever)."""
+    store = FakeProgressionStore()
+    service = _demo_service(store, clock)
+    _big_pool(store, 2)  # 30 templates: copy 0 shares the demo scenarios' own
+    service.start_round(USER, ROUND, "UTC")  # left with every item unanswered
+    assert service.practice(USER).status is PracticeStatus.READY  # as stored
+    clock.now += timedelta(minutes=1)
+    with pytest.raises(PoolExhaustedError) as refused:
+        service.start_round(USER, "round-0002", "UTC")
+    explained = refused.value.practice
+    assert explained is not None
+    assert explained.status is not PracticeStatus.READY
+    assert explained.items_needed > 0
+    assert store.get_learner(USER).open_round is not None  # nothing was written

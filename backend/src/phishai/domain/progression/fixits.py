@@ -9,10 +9,10 @@ answer). A fix-it has two steps:
 1. See why. The learner acknowledges the explanation (acknowledgeFixIt), or answers the
    item right in the round's correction phase, which they can only do having seen it.
    Recorded on the server, once.
-2. Prove it, in a fix-it check. From a learner day after the mistake (`days.day_step`, so
-   no choice of time zone can make the same day count as a later one) and at least
-   `min_wait` (8 hours) after it, the learner can start a check: a short round of two new
-   items of the fix-it's module, one similar to the mistake (`similarity`) and one of the
+2. Prove it, in a fix-it check. From the end of the learner day of the mistake (in the
+   zone the learner had then, fixed as one instant, `ready_at`, so no zone sent later can
+   move it) and at least `min_wait` (8 hours) after it, the learner can start a check: a
+   short round of two new items of the fix-it's module, one similar to the mistake (`similarity`) and one of the
    other kind (`contrast_rank`), in random order. Only the first of the two answered
    counts in the module's record: once it is graded, the other's answer follows from the
    rule. The fix-it closes when both are answered right; otherwise it stays (one more
@@ -63,7 +63,7 @@ from functools import cache, partial
 
 from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
 from phishai.domain.pretext_model import ASK_CATEGORY, Ask, Family
-from phishai.domain.progression.days import DayMark, Instant, day_step, mark_day, utc
+from phishai.domain.progression.days import DayMark, Instant, mark_day, utc
 from phishai.domain.progression.items import Count, PoolItem
 from phishai.domain.progression.standing import NewItems, library_entry
 
@@ -157,16 +157,18 @@ def acknowledge(fix_it: FixIt, at: datetime, by: SeenBy) -> FixIt:
     return fix_it.model_copy(update={"seen_at": utc(at), "seen_by": by})
 
 
-def is_ready(
-    fix_it: FixIt, now: datetime, zone: tzinfo, rules: FixItRules = DEFAULT_FIX_IT_RULES
-) -> bool:
-    """Seen, `now` falls on a learner day after `not_before` in the zone given, and at
-    least `min_wait` has passed since the mistake or the last failed try."""
-    return (
-        fix_it.seen
-        and day_step(fix_it.not_before, now, zone).new
-        and utc(now) - fix_it.wait_from >= rules.min_wait
-    )
+def ready_at(fix_it: FixIt, rules: FixItRules = DEFAULT_FIX_IT_RULES) -> datetime:
+    """When the fix-it's check can open (once it is seen): the end of the learner day of
+    the mistake, or of the last failed try, in the zone the learner had then, and at least
+    `min_wait` after it. One instant, fixed when the fix-it opens or fails, so a zone the
+    learner sends later can never move it, and every view of the fix-it (getProgression,
+    getFixIts, startRound, the check's resolution) reads the same answer."""
+    return max(fix_it.not_before.ends_at, fix_it.wait_from + rules.min_wait)
+
+
+def is_ready(fix_it: FixIt, now: datetime, rules: FixItRules = DEFAULT_FIX_IT_RULES) -> bool:
+    """Seen, and `now` is at or after `ready_at`."""
+    return fix_it.seen and utc(now) >= ready_at(fix_it, rules)
 
 
 def failed(fix_it: FixIt, at: datetime, zone: tzinfo) -> FixIt:
@@ -271,14 +273,16 @@ def _nearest(
 def holds(
     fix_its: Sequence[FixIt], candidates: NewItems, tiers: Mapping[ScenarioType, int]
 ) -> dict[str, CheckPair]:
-    """The pair held for each open fix-it whose first step is done (fix-it id to pair),
-    oldest first, every item of its own template; a fix-it with no pair left has none.
-    `candidates` are the items the learner may be served as new
-    (`standing.new_to_learner`), so a held item is always servable. Deterministic: the same
-    state and pool hold the same items, so a hold never moves between two reads."""
+    """The pair held for each open fix-it, seen or not (fix-it id to pair), oldest first,
+    every item of its own template; a fix-it with no pair left has none. Held from the
+    moment the fix-it opens, so when the learner sees why (at once, late, or from a client
+    that acknowledges later) changes nothing about the check they can take. `candidates`
+    are the items the learner may be served as new (`standing.new_to_learner`), so a held
+    item is always servable. Deterministic: the same state and pool hold the same items,
+    so a hold never moves between two reads."""
     held: dict[str, CheckPair] = {}
     taken: set[str] = set()
-    for fix_it in sorted((f for f in fix_its if f.seen), key=lambda f: (f.opened_at, f.id)):
+    for fix_it in sorted(fix_its, key=lambda f: (f.opened_at, f.id)):
         similar = _nearest(candidates, partial(similarity, fix_it), tiers, taken)
         if similar is None:
             continue
@@ -300,7 +304,6 @@ def held_items(held: Mapping[str, CheckPair]) -> tuple[PoolItem, ...]:
 def state_of(
     fix_it: FixIt,
     now: datetime,
-    zone: tzinfo,
     has_pair: bool | None,
     rules: FixItRules = DEFAULT_FIX_IT_RULES,
 ) -> FixItState:
@@ -308,6 +311,6 @@ def state_of(
     (None when the caller did not look). `ready` means a check can start now."""
     if not fix_it.seen:
         return FixItState.SEE_WHY
-    if has_pair is False:  # seen, so a pair would be held if one were left
+    if has_pair is False:  # a pair is held for every open fix-it while one is left
         return FixItState.WAITING_FOR_CONTENT
-    return FixItState.READY if is_ready(fix_it, now, zone, rules) else FixItState.WAITING
+    return FixItState.READY if is_ready(fix_it, now, rules) else FixItState.WAITING

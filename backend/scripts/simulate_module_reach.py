@@ -5,17 +5,21 @@ Free and local: no AWS, no model. Each simulated learner plays through the real 
 the fix-it checks themselves, the hidden skill estimate, module records and scores, the
 correction phase, settlement of an abandoned round at its expiry) against a pool holding
 every template of today's library once, at a tier one of its cells reaches, every item
-servable (standing.new_to_learner). Every first answer is right with a fixed chance; every
-explanation is acknowledged at once and every correction made (the best case for
-fix-its). Each learner day starts with a fix-it check for every fix-it that is ready (a
-check needs a later learner day and 8 hours), then plays rounds; the learner stops when
-no round can be made and no fix-it can ever be checked. Three ways to play:
+servable (standing.new_to_learner). Every first answer is right with a fixed chance and
+every correction is made. Each learner day starts with a fix-it check for every fix-it
+that is ready (seen, the end of the mistake's day and 8 hours behind it), then plays
+rounds; the learner stops when no round can be made and no fix-it can ever be checked.
+Five ways to play:
 
-- daily: one round a day;
+- daily: one round a day, every explanation seen at once;
 - same-day: every round that can be made on the first day, 35 minutes apart, then only
   checks on the days after;
 - abandoned: one round a day, and 1 round in 20 left halfway and settled at its expiry
-  (its unanswered items count wrong and open fix-its).
+  (its unanswered items count wrong and open fix-its);
+- late-ack: one round a day, and no explanation seen until no round can be made (a
+  learner who skips "see why"), then all of them;
+- never-ack: one round a day, no explanation ever seen (a client that never
+  acknowledges, as every client before 1.7.0): no check can start.
 
 Prints, per way and accuracy, the share of learners who reach Proficient (80) and Mastered
 (100) in each module, in all three and in any, and what still stood between each module and
@@ -68,6 +72,8 @@ class Way(StrEnum):
     DAILY = "daily"
     SAME_DAY = "same-day"
     ABANDONED = "abandoned"
+    LATE_ACK = "late-ack"
+    NEVER_ACK = "never-ack"
 
 
 def library_pool(rng: Random) -> tuple[PoolItem, ...]:
@@ -104,6 +110,9 @@ class Reach:
     rounds: int = 0
     checks: int = 0
     checks_cleared: int = 0
+    # Fix-its still open when the learner stopped, when no check can ever start: their
+    # module can never show 100.
+    stranded: int = 0
     # What still stood between each module and Mastered when the learner stopped.
     blockers: dict[ScenarioType, tuple[md.CapReason, ...]] = field(default_factory=dict)
 
@@ -117,6 +126,7 @@ class _Learner:
     seen_ids: set[str] = field(default_factory=set)
     seen_templates: set[str] = field(default_factory=set)
     reach: Reach = field(default_factory=Reach)
+    way: Way = Way.DAILY
     day: int = 0
     played: int = 0  # rounds of either kind, for their ids
 
@@ -129,12 +139,28 @@ class _Learner:
         return [
             (f, held[f.id])
             for f in sorted(self.state.fix_its, key=lambda f: (f.opened_at, f.id))
-            if f.id in held and fx.is_ready(f, now, self.state.zone)
+            if f.id in held and fx.is_ready(f, now)
         ]
 
+    @property
+    def sees_why_at_once(self) -> bool:
+        """Shows the correction phase and acknowledges every explanation at once."""
+        return self.way not in {Way.LATE_ACK, Way.NEVER_ACK}
+
     def can_ever_check(self) -> bool:
-        """An open fix-it has a pair held, so a check can start once it is ready."""
-        return bool(self.held())
+        """An open fix-it has a pair held and will be seen, so a check can start once it
+        is ready."""
+        held = self.held()
+        if self.way is Way.NEVER_ACK:
+            return any(f.seen and f.id in held for f in self.state.fix_its)
+        return bool(held)
+
+    def acknowledge(self, at: datetime) -> None:
+        """See why for every open fix-it not seen yet."""
+        for fix_it in self.state.fix_its:
+            if not fix_it.seen:
+                self.state, _ = ln.acknowledge_fix_it(self.state, fix_it.id, at)
+        self.state = self.state.drained()[0]
 
     def round_items(self) -> tuple[PoolItem, ...] | None:
         """An ordinary round's items, never one held for a check; None when no round that
@@ -170,7 +196,12 @@ class _Learner:
         round_id = f"round-{self.played:04d}"
         self.played += 1
         self.state, _ = ln.start(
-            self.state, served, round_id=round_id, now=now, corrections=True, check=check
+            self.state,
+            served,
+            round_id=round_id,
+            now=now,
+            corrections=self.sees_why_at_once,
+            check=check,
         )
         self.seen_ids |= {i.id for i in items}
         self.seen_templates |= {i.template_id for i in items}
@@ -187,7 +218,7 @@ class _Learner:
             # Left open: the next read or write settles it at its expiry.
             at = now + DEFAULT_ROUND_RULES.time_limit + timedelta(minutes=1)
             self.state, _ = ln.settle(self.state, at)
-        else:
+        elif self.sees_why_at_once:
             open_ = self.state.open_round
             assert open_ is not None  # noqa: S101 - just started
             for item in items:  # the correction phase: each wrong item answered right
@@ -202,7 +233,11 @@ class _Learner:
                         now=at,
                     )
             self.state, _ = ln.close_open_round(self.state, at)
-        self._acknowledge(at)
+        else:  # a client without the correction phase, which would have shown why
+            self.state, _ = ln.close_open_round(self.state, at)
+        if self.sees_why_at_once:
+            self.acknowledge(at)
+        self.state = self.state.drained()[0]
         self._mark()
         return at
 
@@ -218,12 +253,6 @@ class _Learner:
             self.reach.checks_cleared += 1
         return at
 
-    def _acknowledge(self, at: datetime) -> None:
-        for fix_it in self.state.fix_its:
-            if not fix_it.seen:
-                self.state, _ = ln.acknowledge_fix_it(self.state, fix_it.id, at)
-        self.state = self.state.drained()[0]
-
     def _mark(self) -> None:
         for module in md.MODULES:
             status = self.state.module(module).status
@@ -233,6 +262,7 @@ class _Learner:
                 self.reach.mastered.setdefault(module, self.day)
 
     def stop(self) -> Reach:
+        self.reach.stranded = len(self.state.fix_its)
         for module in md.MODULES:
             if module not in self.reach.mastered:
                 self.reach.blockers[module] = ln.module_view(self.state, module).cap_reasons
@@ -240,7 +270,7 @@ class _Learner:
 
 
 def play(pool: Sequence[PoolItem], accuracy: float, rng: Random, way: Way = Way.DAILY) -> Reach:
-    learner = _Learner(pool=pool, accuracy=accuracy, rng=rng)
+    learner = _Learner(pool=pool, accuracy=accuracy, rng=rng, way=way)
     for day in range(MAX_DAYS):
         learner.day = day
         now = START + timedelta(days=day)
@@ -258,6 +288,8 @@ def play(pool: Sequence[PoolItem], accuracy: float, rng: Random, way: Way = Way.
                 break
             now = max(now + SAME_DAY_GAP, ended + timedelta(minutes=1))
         else:
+            if way is Way.LATE_ACK:  # no round left: now every explanation is seen
+                learner.acknowledge(now)
             if not learner.can_ever_check():
                 return learner.stop()
     return learner.stop()
@@ -289,7 +321,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     total = sum(p + g for p, g in counts.values())
     _out(f"Library: {total} templates (phishing / genuine per module):")
     _out("  " + ", ".join(f"{m.value} {p} / {g}" for m, (p, g) in counts.items()))
-    header = ["way", "accuracy", "rounds", "checks cleared"]
+    header = ["way", "accuracy", "rounds", "checks cleared", "fix-it left"]
     for m in md.MODULES:
         header += [f"{m.value} 80", f"{m.value} 100"]
     header += ["all 80", "all 100", "any 100"]
@@ -306,6 +338,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                 f"{accuracy:.0%}",
                 f"{statistics.median(r.rounds for r in results):.0f}",
                 _share(sum(r.checks_cleared for r in results), checks) if checks else "-",
+                _share(sum(r.stranded > 0 for r in results), n),
             ]
             for m in md.MODULES:
                 row += [
