@@ -60,12 +60,15 @@ locals {
   # The actions are the ones the AWS provider (v6.73, .terraform.lock.hcl)
   # calls to read each resource type and data source in infra/*.tf, mapped
   # to IAM actions and resource types with the Service Authorization
-  # Reference. Four reads have no resource-level permissions and are granted
+  # Reference. Five reads have no resource-level permissions and are granted
   # on "*": bedrock:GetModelInvocationLoggingConfiguration (the deploy's
   # logging guard), iam:ListPolicies (data.aws_iam_policy by name; returns
   # policy names and ARNs, never documents), logs:DescribeLogGroups (log
   # group names and settings, never events) and route53:ListHostedZones
-  # (data.aws_route53_zone by name; zone names). A resource type added to
+  # (data.aws_route53_zone by name; zone names), and, once the environment
+  # is pinned, cognito-idp:DescribeUserPoolDomain (the social sign-in domain,
+  # infra/cognito.tf; a domain's pool id and hosting, never users). A
+  # resource type added to
   # the stack needs its reads added here, or the plan fails with
   # AccessDenied. Pinned by tests/bootstrap.tftest.hcl.
   read_stack_policies = {
@@ -122,11 +125,26 @@ locals {
           # The function and its qualified ARNs (versions and aliases).
           Resource = v.arns.functions
         },
+        # The Cognito pre sign-up trigger (infra/signin_link.tf), which has
+        # no concurrency setting or event invoke config to read.
+        {
+          Sid    = "ReadSignInLinkFunction"
+          Effect = "Allow"
+          Action = [
+            "lambda:GetFunction",
+            "lambda:GetFunctionConfiguration",
+            "lambda:GetFunctionCodeSigningConfig",
+            "lambda:GetPolicy",
+            "lambda:ListVersionsByFunction",
+            "lambda:ListTags",
+          ]
+          Resource = v.arns.signin_link_functions
+        },
         {
           Sid      = "ReadFunctionRole"
           Effect   = "Allow"
           Action   = ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies", "iam:ListRoleTags"]
-          Resource = v.arns.function_role
+          Resource = [v.arns.function_role, v.arns.signin_link_role]
         },
         {
           Sid      = "ReadFunctionBoundary"
@@ -138,7 +156,7 @@ locals {
           Sid      = "ReadLogGroups"
           Effect   = "Allow"
           Action   = ["logs:DescribeMetricFilters", "logs:ListTagsForResource", "logs:ListTagsLogGroup"]
-          Resource = v.arns.log_groups
+          Resource = concat(v.arns.log_groups, v.arns.signin_link_log_groups)
         },
         {
           Sid      = "ReadAlarms"
@@ -183,10 +201,20 @@ locals {
         },
         ], [for s in [
           {
-            Sid      = "ReadUserPool"
-            Effect   = "Allow"
-            Action   = ["cognito-idp:DescribeUserPool", "cognito-idp:GetUserPoolMfaConfig", "cognito-idp:DescribeUserPoolClient", "cognito-idp:ListTagsForResource"]
+            Sid    = "ReadUserPool"
+            Effect = "Allow"
+            # DescribeIdentityProvider returns the provider's client secret or
+            # private key, which the state holds anyway (infra/README.md,
+            # Social sign-in).
+            Action   = ["cognito-idp:DescribeUserPool", "cognito-idp:GetUserPoolMfaConfig", "cognito-idp:DescribeUserPoolClient", "cognito-idp:DescribeIdentityProvider", "cognito-idp:ListTagsForResource"]
             Resource = ["arn:${local.p}:cognito-idp:${local.r}:${local.a}:userpool/${local.pinned[e].user_pool_id}"]
+          },
+          # Takes the domain name, not the pool: no resource-level permissions.
+          {
+            Sid      = "ReadUserPoolDomain"
+            Effect   = "Allow"
+            Action   = ["cognito-idp:DescribeUserPoolDomain"]
+            Resource = "*"
           },
           # A guardrail with a cross-Region guardrail profile is viewed with the
           # action granted on the profile too (guardrail-profiles-permissions).
@@ -282,7 +310,7 @@ locals {
           Sid         = "DenyOtherFunctionsCode"
           Effect      = "Deny"
           Action      = "lambda:GetFunction"
-          NotResource = v.arns.functions
+          NotResource = concat(v.arns.functions, v.arns.signin_link_functions)
         },
       ]
     })
@@ -338,7 +366,18 @@ resource "aws_iam_policy" "lambda_boundary" {
         Sid      = "Logs"
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-        Resource = each.value.arns.lambda_log_streams
+        Resource = [each.value.arns.lambda_log_streams, each.value.arns.signin_link_log_streams]
+      },
+      # The pre sign-up trigger's two calls on this environment's pool only
+      # (infra/signin_link.tf): find the password account with a federated
+      # sign-in's email and link the provider identity to it. The pool's id is
+      # known once it is pinned (variable stack_resources); before that the ARN
+      # names no pool and grants nothing.
+      {
+        Sid      = "FindAndLinkUsers"
+        Effect   = "Allow"
+        Action   = ["cognito-idp:ListUsers", "cognito-idp:AdminLinkProviderForUser"]
+        Resource = "arn:${local.p}:cognito-idp:${local.r}:${local.a}:userpool/${local.pinned[each.key].user_pool_id}"
       },
       {
         Sid      = "Table"
@@ -583,7 +622,7 @@ resource "aws_iam_role_policy" "apply" {
           "iam:PutRolePermissionsBoundary",
           "iam:UpdateAssumeRolePolicy",
         ]
-        Resource  = each.value.arns.function_role
+        Resource  = [each.value.arns.function_role, each.value.arns.signin_link_role]
         Condition = { StringEquals = { "iam:PermissionsBoundary" = aws_iam_policy.lambda_boundary[each.key].arn } }
       },
       {
@@ -596,13 +635,13 @@ resource "aws_iam_role_policy" "apply" {
           "iam:TagRole",
           "iam:UntagRole",
         ]
-        Resource = each.value.arns.function_role
+        Resource = [each.value.arns.function_role, each.value.arns.signin_link_role]
       },
       {
         Sid       = "PassFunctionRole"
         Effect    = "Allow"
         Action    = "iam:PassRole"
-        Resource  = each.value.arns.function_role
+        Resource  = [each.value.arns.function_role, each.value.arns.signin_link_role]
         Condition = { StringEquals = { "iam:PassedToService" = "lambda.amazonaws.com" } }
       },
       {
@@ -649,6 +688,39 @@ resource "aws_iam_role_policy" "apply" {
           "logs:DeleteMetricFilter",
         ]
         Resource = each.value.arns.log_groups
+      },
+      # The Cognito pre sign-up trigger, only while social sign-in is on
+      # (infra/signin_link.tf): its function and log group, with just what the
+      # stack sets on them (no concurrency, invoke config or metric filter).
+      {
+        Sid    = "SignInLinkFunction"
+        Effect = "Allow"
+        Action = [
+          "lambda:CreateFunction",
+          "lambda:DeleteFunction",
+          "lambda:UpdateFunctionCode",
+          "lambda:UpdateFunctionConfiguration",
+          "lambda:AddPermission",
+          "lambda:RemovePermission",
+          "lambda:TagResource",
+          "lambda:UntagResource",
+        ]
+        Resource = each.value.arns.signin_link_functions
+      },
+      {
+        Sid    = "SignInLinkLogGroup"
+        Effect = "Allow"
+        Action = [
+          "logs:CreateLogGroup",
+          "logs:DeleteLogGroup",
+          "logs:PutRetentionPolicy",
+          "logs:DeleteRetentionPolicy",
+          "logs:TagResource",
+          "logs:UntagResource",
+          "logs:TagLogGroup",
+          "logs:UntagLogGroup",
+        ]
+        Resource = each.value.arns.signin_link_log_groups
       },
       # HTTP API access logging checks these for the caller
       # (http-api-logging.html). They have no resource-level permissions,
@@ -815,6 +887,14 @@ resource "aws_iam_policy" "apply_stack_resources" {
           "cognito-idp:CreateUserPoolClient",
           "cognito-idp:UpdateUserPoolClient",
           "cognito-idp:DeleteUserPoolClient",
+          # Social sign-in (infra/cognito.tf): the Google and Apple providers
+          # and the domain their redirects use.
+          "cognito-idp:CreateIdentityProvider",
+          "cognito-idp:UpdateIdentityProvider",
+          "cognito-idp:DeleteIdentityProvider",
+          "cognito-idp:CreateUserPoolDomain",
+          "cognito-idp:UpdateUserPoolDomain",
+          "cognito-idp:DeleteUserPoolDomain",
           "cognito-idp:TagResource",
           "cognito-idp:UntagResource",
         ]

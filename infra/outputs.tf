@@ -104,3 +104,13 @@ output "apply_role_scope" {
     guardrail_profile_arn = local.guardrail_profile_arn
   }
 }
+
+output "social_sign_in_redirect_uri" {
+  description = "The redirect URI to register with Google (Authorized redirect URIs) and Apple (Return URLs) for this environment's social sign-in: the Cognito domain's /oauth2/idpresponse. Derived from the domain prefix, so it is known before any provider is enabled (infra/README.md, Social sign-in)."
+  value       = local.oauth_redirect_uri
+}
+
+output "social_sign_in_providers" {
+  description = "The social sign-in providers enabled in this environment (VITE_SOCIAL_SIGN_IN), empty while they are all off."
+  value       = sort(keys(local.social_providers))
+}

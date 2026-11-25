@@ -14,3 +14,9 @@ site_basic_auth_enabled = false
 # (infra/README.md, Practice pool).
 practice_pool_seeded = false
 pool_filler_enabled  = false
+
+# Social sign-in (infra/README.md, Social sign-in): off until the owner has
+# created the provider credentials and stored them as prod's repository
+# variables and secrets.
+google_sign_in_enabled = false
+apple_sign_in_enabled  = false

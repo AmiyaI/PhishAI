@@ -40,3 +40,10 @@ log_retention_days = 14
 
 # The preview is password protected (Amplify branch basic auth).
 site_basic_auth_enabled = true
+
+# Social sign-in (infra/README.md, Social sign-in): off until the owner has
+# created the provider credentials and stored them as dev's repository
+# variables and secrets. The local dev server may finish a dev sign-in.
+google_sign_in_enabled        = false
+apple_sign_in_enabled         = false
+social_sign_in_local_callback = true
