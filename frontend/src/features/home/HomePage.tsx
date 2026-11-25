@@ -6,10 +6,11 @@ import type { Achievement, OpenRound, Progression, ReviewItem } from '../../api/
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { shownAchievements } from '../../progression/achievements.ts'
 import { AchievementMark } from '../../progression/AchievementMark.tsx'
-import { BIAS_LABELS, calibrationLine, freezeLine, streakStatusLine } from '../../progression/copy.ts'
+import { BIAS_LABELS, calibrationLine, freezeLine, reviewXpLine, roundClosesLine, roundLengthLine, streakStatusLine } from '../../progression/copy.ts'
 import { LevelBar } from '../../progression/LevelMeter.tsx'
 import { levelName } from '../../progression/levels.ts'
-import { nextStep, ROUND_MINUTES, type NextStep } from '../../progression/practice.ts'
+import { nextStep, type NextStep } from '../../progression/practice.ts'
+import { ROUND_ABOUT_MINUTES, ROUND_ITEMS } from '../../progression/rules.ts'
 import { useProgression, useReviews } from '../../progression/queries.ts'
 import { readNoteSeen, storeNoteSeen } from './migrationNote.ts'
 
@@ -79,7 +80,7 @@ function stepCopy(step: NextStep, progression: Progression, reviews: number): St
     case 'expired':
       return {
         title: 'Your last round timed out',
-        body: `Rounds close ${String(ROUND_MINUTES)} minutes after they start. The answers you gave kept their XP. Start a new round when you are ready.`,
+        body: `${roundClosesLine()} The answers you gave kept their XP. Start a new round when you are ready.`,
         action: (
           <Link to="/app/round" state={{ start: true }} className="btn btn-primary btn-lg">
             Start a new round
@@ -92,8 +93,8 @@ function stepCopy(step: NextStep, progression: Progression, reviews: number): St
       return {
         title: first ? 'Start your first round' : 'Your next round is ready',
         body: first
-          ? '8 messages: emails, calls and sign in pages. Decide if each is phishing or real, then see the red flags. About 3 minutes.'
-          : '8 messages you have not seen before, about 3 minutes. Each right answer earns XP.',
+          ? `${String(ROUND_ITEMS)} messages: emails, calls and sign in pages. Decide if each is phishing or real, then see the red flags. About ${String(ROUND_ABOUT_MINUTES)} minutes.`
+          : `${roundLengthLine()} Each right answer earns XP.`,
         action: (
           <Link to={START} state={{ start: true }} className="btn btn-primary btn-lg">
             {first ? 'Start your first round' : 'Start a round'}
@@ -188,9 +189,7 @@ function ReviewCard({ items, xpLeft, failed }: { items: readonly ReviewItem[] | 
             {count} {count === 1 ? 'message' : 'messages'} to try again
           </p>
           <p className="caption-2 text-ink-muted">
-            {xpLeft > 0
-              ? `Each one you get right earns 5 XP, for ${String(xpLeft)} more today.`
-              : 'You have earned today’s review XP. Reviewing still helps it stick.'}
+            {reviewXpLine(xpLeft, 'Each one you get right')}
           </p>
         </>
       )}

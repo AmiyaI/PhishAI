@@ -35,6 +35,3 @@ export function practiceStep(practice: Practice): Exclude<NextStep, { kind: 'res
       return { kind: 'out-of-practice' }
   }
 }
-
-/** A round lasts at most this long after it opens (docs/progression.md, Rounds). */
-export const ROUND_MINUTES = 30

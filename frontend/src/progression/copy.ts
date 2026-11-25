@@ -2,6 +2,7 @@
 // screen, the round summary and the progress page say the same thing the same way. Plain,
 // short and calm (docs/design-rules.md, copy rules): no exclamation marks, nothing that
 // shames a miss.
+import { REVIEW_XP, ROUND_ABOUT_MINUTES, ROUND_ITEMS, ROUND_MINUTES } from './rules.ts'
 import type { Calibration, CalibrationBias, ProgressionStreak, RoundStatus, RoundSummary, StreakStatus } from '../api/types.ts'
 
 function days(count: number): string {
@@ -99,4 +100,21 @@ export function score(calibration: Calibration): { right: number; answered: numb
 /** A share as a whole percent, or null when there is nothing to divide. */
 export function percent(part: number, whole: number): number | null {
   return whole === 0 ? null : Math.round((part / whole) * 100)
+}
+
+/** What a right review earns, for the review list and Home. `subject` is what earns it ("Each right answer"). */
+export function reviewXpLine(xpLeft: number, subject: string): string {
+  return xpLeft > 0
+    ? `${subject} earns ${String(REVIEW_XP)} XP, for ${String(xpLeft)} more today.`
+    : 'You have earned today’s review XP. Reviewing still helps it stick.'
+}
+
+/** How long a round is, in items and time. */
+export function roundLengthLine(): string {
+  return `${String(ROUND_ITEMS)} messages you have not seen before, about ${String(ROUND_ABOUT_MINUTES)} minutes.`
+}
+
+/** When a round closes. */
+export function roundClosesLine(): string {
+  return `Rounds close ${String(ROUND_MINUTES)} minutes after they start.`
 }

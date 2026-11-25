@@ -11,7 +11,7 @@ import { useAccountGuard, useAccountMutation } from '../../api/useAccountMutatio
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { useSignedInUser } from '../../auth/useAuth.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
-import { ROUND_MINUTES } from '../../progression/practice.ts'
+import { roundClosesLine, roundLengthLine } from '../../progression/copy.ts'
 import { useCurrentRound, useProgressionChanged } from '../../progression/queries.ts'
 import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
 import { PreparingRound } from './PreparingRound.tsx'
@@ -294,7 +294,7 @@ export function RoundPage() {
     case 'none':
       return (
         <Panel title="No round in progress">
-          <p className="body-3 max-w-[680px] text-ink-muted">A round is 8 messages you have not seen before, about 3 minutes. Your answers are saved as you go.</p>
+          <p className="body-3 max-w-[680px] text-ink-muted">A round is {roundLengthLine()} Your answers are saved as you go.</p>
           {startError && <ErrorMessage error={describeError(startError, START_ERRORS)} />}
           <div className="flex flex-wrap gap-3">
             <button type="button" className="btn btn-primary btn-lg" onClick={beginStart}>
@@ -311,7 +311,7 @@ export function RoundPage() {
       return (
         <Panel title="This round timed out" icon={<TimerIcon aria-hidden size={32} weight="duotone" className="text-accent-ink" />}>
           <p className="body-3 max-w-[680px] text-ink-muted">
-            Rounds close {ROUND_MINUTES} minutes after they start. You answered {answeredCount(view.round)} of {view.round.items.length}, and those answers kept their XP. A new round starts fresh.
+            {roundClosesLine()} You answered {answeredCount(view.round)} of {view.round.items.length}, and those answers kept their XP. A new round starts fresh.
           </p>
           {startError && <ErrorMessage error={describeError(startError, START_ERRORS)} />}
           <div className="flex flex-wrap gap-3">

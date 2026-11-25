@@ -9,6 +9,7 @@ import { useAccountGuard } from '../../api/useAccountMutation.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
+import { reviewXpLine } from '../../progression/copy.ts'
 import { formatAward, levelsGainedLine } from '../../progression/levels.ts'
 import { useProgression, useProgressionChanged, useReviews } from '../../progression/queries.ts'
 import { CallAudioButton } from '../../scenario/CallAudioButton.tsx'
@@ -17,9 +18,6 @@ import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
 import { useCallAudio } from '../../scenario/useCallAudio.ts'
 import { VerdictButtons } from '../../scenario/VerdictButtons.tsx'
-
-/** XP for a right review while the day's first 3 last (docs/progression.md, XP). */
-const REVIEW_XP = 5
 
 const LOAD_ERRORS: ErrorCopy = { fallback: 'Your review list did not load. Try again.' }
 const ANSWER_ERRORS: ErrorCopy = { fallback: 'Your answer was not recorded. Try again.' }
@@ -40,11 +38,7 @@ function QueueLine({ count, xpLeft }: { count: number; xpLeft: number | undefine
   return (
     <p className="body-5 text-ink-muted">
       <span className="tabular-nums">{count}</span> to review.{' '}
-      {xpLeft === undefined
-        ? ''
-        : xpLeft > 0
-          ? `Each right answer earns ${String(REVIEW_XP)} XP, for ${String(xpLeft)} more today.`
-          : 'You have earned today’s review XP. Reviewing still helps it stick.'}
+      {xpLeft === undefined ? '' : reviewXpLine(xpLeft, 'Each right answer')}
     </p>
   )
 }

@@ -4,7 +4,11 @@
 // ladder does too.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { reviewXpLine, roundClosesLine, roundLengthLine } from '../src/progression/copy.ts'
 import { MAX_LEVEL, levelStart, levelStep, titleFor } from '../src/progression/levels.ts'
+import { REVIEW_XP, ROUND_ITEMS, ROUND_MINUTES } from '../src/progression/rules.ts'
+import { analysisWithXp } from '../src/test/fixtures.ts'
+import { newLearner, reviewResult } from '../src/test/progression.ts'
 
 const DOC = readFileSync(new URL('../../docs/progression.md', import.meta.url), 'utf8')
 
@@ -35,13 +39,56 @@ describe('the site and docs/progression.md', () => {
     }
   })
 
-  it('state the daily limits the screens describe', () => {
-    // ReviewPage and AnalyzePage say these in words (src/progression/copy.ts).
+  /** The numbers the document states, read from its tables and lists. */
+  function documentedRules() {
     const xp = section('XP (')
-    expect(xp).toMatch(/Reviewing a past miss \| 5, for the first 3 a day/)
-    expect(xp).toMatch(/Analyzing a real message \| 10, for the first 2 a day/)
-    expect(xp).toMatch(/Finishing a real round \| 10 \|/)
-    expect(xp).toMatch(/First real round of the day \| 10 more/)
+    const rounds = section('Rounds (')
+    const number = (text: string, pattern: RegExp): number => {
+      const found = pattern.exec(text)?.[1]
+      if (found === undefined) throw new Error(`docs/progression.md no longer matches ${String(pattern)}`)
+      return Number(found)
+    }
+    return {
+      reviewXp: number(xp, /Reviewing a past miss \| (\d+), for the first \d+ a day/),
+      reviewPerDay: number(xp, /Reviewing a past miss \| \d+, for the first (\d+) a day/),
+      analysisXp: number(xp, /Analyzing a real message \| (\d+), for the first \d+ a day/),
+      analysisPerDay: number(xp, /Analyzing a real message \| \d+, for the first (\d+) a day/),
+      roundItems: number(rounds, /- (\d+) items\./),
+      roundMinutes: number(rounds, /its expiry \((\d+) elapsed minutes\s+later\)/),
+    }
+  }
+
+  it('give the screens the review XP and round length the rules state', () => {
+    const rules = documentedRules()
+    expect(REVIEW_XP).toBe(rules.reviewXp)
+    expect(ROUND_ITEMS).toBe(rules.roundItems)
+    expect(ROUND_MINUTES).toBe(rules.roundMinutes)
+  })
+
+  it('say those numbers in the copy the screens show', () => {
+    const rules = documentedRules()
+    // Review and Home (reviewXpLine), the round page and Home (roundLengthLine, roundClosesLine).
+    expect(reviewXpLine(2, 'Each right answer')).toBe(`Each right answer earns ${String(rules.reviewXp)} XP, for 2 more today.`)
+    expect(roundLengthLine()).toMatch(new RegExp(`^${String(rules.roundItems)} messages `))
+    expect(roundClosesLine()).toBe(`Rounds close ${String(rules.roundMinutes)} minutes after they start.`)
+  })
+
+  it('keep the numbers the screens’ tests are built on equal to the rules', () => {
+    const rules = documentedRules()
+    // The analyzer shows the award the API reports; a brand new learner has every daily allowance left.
+    expect(analysisWithXp.progression?.xpAwarded).toBe(rules.analysisXp)
+    expect(newLearner.today).toEqual({ reviewXpLeft: rules.reviewPerDay, analysisXpLeft: rules.analysisPerDay })
+    expect(reviewResult('call', 'phishing').xpAwarded).toBe(rules.reviewXp)
+  })
+
+  it('leave no screen typing a rule’s number into its own copy', () => {
+    const screens = ['home/HomePage.tsx', 'review/ReviewPage.tsx', 'round/RoundPage.tsx', 'progress/ProgressPage.tsx', 'analyze/AnalyzePage.tsx']
+    for (const file of screens) {
+      const source = readFileSync(new URL(`../src/features/${file}`, import.meta.url), 'utf8')
+      expect(source, file).not.toMatch(/\b\d+ XP\b(?!\s*\$)/)
+      expect(source, file).not.toMatch(/\b(?:8|eight) messages\b/i)
+      expect(source, file).not.toMatch(/\b30 minutes\b/)
+    }
   })
 
   it('give a round 8 items that close 30 minutes after they open', () => {

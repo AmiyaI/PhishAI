@@ -11,6 +11,7 @@ import { BIAS_LABELS, calibrationLine, freezeLine, percent, streakStatusLine } f
 import { LevelBar } from '../../progression/LevelMeter.tsx'
 import { MAX_LEVEL, TITLE_BANDS, formatXp, levelName, type TitleBand } from '../../progression/levels.ts'
 import { useProgression } from '../../progression/queries.ts'
+import { ROUND_ITEMS } from '../../progression/rules.ts'
 import { CHANNEL_LABELS, indicatorRows } from '../../scenario/labels.ts'
 
 const ERRORS: ErrorCopy = { fallback: 'Your progress did not load. Try again in a moment.' }
@@ -244,7 +245,7 @@ export function ProgressPage() {
         <>
           {fresh && (
             <div className="flex flex-col items-start gap-3 rounded-2xl bg-surface p-4 sm:p-6">
-              <p className="body-4">Your numbers start with your first round. Eight messages, a few minutes.</p>
+              <p className="body-4">Your numbers start with your first round. {ROUND_ITEMS} messages, a few minutes.</p>
               <Link to="/app/round" state={{ start: true }} className="btn btn-primary">
                 Start your first round
               </Link>
