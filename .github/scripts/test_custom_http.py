@@ -52,7 +52,7 @@ def checkout(tmp_path: Path) -> Path:
 
 
 def _render(root: Path, values: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    env = {k: v for k, v in os.environ.items() if k not in {"VITE_API_URL", "VITE_AWS_REGION", "PHISHAI_ROBOTS_TAG"}}
+    env = {k: v for k, v in os.environ.items() if k not in {"VITE_API_URL", "VITE_AWS_REGION", "PHISHAI_ROBOTS_TAG", "VITE_COGNITO_OAUTH_DOMAIN"}}
     env.update(values)
     return subprocess.run(["bash", "-c", _render_command()], cwd=root / "frontend", env=env, capture_output=True, text=True)
 
@@ -94,6 +94,37 @@ def test_dev_gets_its_api_and_noindex_and_nothing_else_changes(checkout: Path) -
         k: v for k, v in _headers(committed).items() if k not in {"Content-Security-Policy", "X-Robots-Tag"}
     }
     assert {k: v for k, v in _csp(rendered).items() if k != "connect-src"} == {k: v for k, v in _csp(committed).items() if k != "connect-src"}
+
+
+OAUTH_DOMAIN = "phishai-dev-signin.auth.us-east-1.amazoncognito.com"
+
+
+def test_social_sign_in_adds_only_the_cognito_domain_to_connect_src(checkout: Path) -> None:
+    result = _render(checkout, {**DEV, "VITE_COGNITO_OAUTH_DOMAIN": OAUTH_DOMAIN})
+    assert result.returncode == 0, result.stderr
+    rendered = (checkout / "customHttp.yml").read_text()
+    committed = (REPO_ROOT / "customHttp.yml").read_text()
+    assert _csp(rendered)["connect-src"] == ["https://api-dev.phishai.co", "https://cognito-idp.us-east-1.amazonaws.com", f"https://{OAUTH_DOMAIN}"]
+    # Nothing else: form-action stays 'self', and no script, frame or image source is added.
+    assert {k: v for k, v in _csp(rendered).items() if k != "connect-src"} == {k: v for k, v in _csp(committed).items() if k != "connect-src"}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "phishai-dev-signin.auth.us-west-2.amazoncognito.com",
+        "auth.example.com",
+        "https://phishai-dev-signin.auth.us-east-1.amazoncognito.com",
+        "phishai-dev-signin.auth.us-east-1.amazoncognito.com; script-src *",
+        "*.auth.us-east-1.amazoncognito.com",
+        "-x.auth.us-east-1.amazoncognito.com",
+    ],
+)
+def test_a_malformed_cognito_domain_fails_the_build_and_changes_nothing(checkout: Path, value: str) -> None:
+    result = _render(checkout, {**DEV, "VITE_COGNITO_OAUTH_DOMAIN": value})
+    assert result.returncode != 0
+    assert "VITE_COGNITO_OAUTH_DOMAIN" in result.stderr
+    assert (checkout / "customHttp.yml").read_bytes() == (REPO_ROOT / "customHttp.yml").read_bytes()
 
 
 def test_only_a_preview_is_marked_noindex() -> None:
