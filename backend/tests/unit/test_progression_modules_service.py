@@ -8,14 +8,27 @@ import pytest
 
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import ScenarioType, Verdict
+from phishai.domain.pretexts import PRETEXTS
 from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression import modules as md
 from phishai.domain.progression.items import ItemUse, PoolItem
-from phishai.domain.progression.pool import pool_item, template_catalog
+from phishai.domain.progression.pool import (
+    OutOfPracticeError,
+    PoolExhaustedError,
+    pool_item,
+    template_catalog,
+)
 from phishai.domain.progression.records import AnswerPhase, ModuleEventKind
 from phishai.domain.progression.skill import preferred_tiers
-from phishai.domain.progression.standing import new_to_learner, template_companies
+from phishai.domain.progression.standing import (
+    new_to_learner,
+    template_companies,
+    template_id,
+    withdrawn,
+)
+from phishai.domain.progression.views import PracticeStatus
+from phishai.ports import PoolEntry
 from phishai.progression_service import MAX_WRITE_RETRIES, ProgressionService
 from tests.pool_templates import library_templates
 from tests.unit.progression_fakes import FakeProgressionStore
@@ -54,6 +67,7 @@ LIVE = _live_items()
 def _service(store: FakeProgressionStore, clock: Clock) -> ProgressionService:
     service = _demo_service(store, clock)
     store.pool[ItemUse.PRACTICE] = []
+    store.templates.clear()  # the demo pool's claims go with it
     for item_id, scenario in SCENARIOS.items():
         store.add(ItemUse.PRACTICE, scenario, LIVE[item_id])
     return service
@@ -291,6 +305,111 @@ def test_property_a_blind_learner_clears_no_more_checks_than_a_two_item_pair_all
         assert cleared == 0
     else:
         assert rate <= 0.5 + 4 * (0.25 / checks) ** 0.5, (cleared, checks)
+
+
+def _library_service(
+    store: FakeProgressionStore, clock: Clock
+) -> tuple[ProgressionService, dict[str, PoolItem]]:
+    """The pool #19 leaves: one live item per catalog template; for three templates a
+    withdrawn first generation beside its live replacement; and an alias entry's item,
+    withdrawn by the library. Returns the service and every item by id."""
+    service = _demo_service(store, clock)
+    store.pool[ItemUse.PRACTICE] = []
+    store.templates.clear()  # the demo pool's claims go with it
+    demo = {(s.answer, s.type): s for s in DEMO.values()}
+    items: dict[str, PoolItem] = {}
+
+    def publish(item: PoolItem) -> None:
+        scenario = demo[item.answer, item.channel].model_copy(update={"id": item.id})
+        store.add(ItemUse.PRACTICE, scenario, item)
+        items[item.id] = item
+
+    replaced = 0
+    for verdict in Verdict:
+        for channel in ScenarioType:
+            companies = template_companies(verdict, channel)
+            for n, template in enumerate(library_templates(verdict, channel)):
+                live = pool_item(
+                    demo[verdict, channel], template, ItemUse.PRACTICE, generation=0
+                ).model_copy(
+                    update={"id": f"lib-{template}", "organization": min(companies[template])}
+                )
+                if verdict is Verdict.LEGITIMATE and channel is ScenarioType.WEB and n < 3:
+                    publish(live.model_copy(update={"id": f"old-{template}", "rejected": "x"}))
+                    live = live.model_copy(update={"generation": 1})
+                    replaced += 1
+                publish(live)
+    alias = next(p for p in PRETEXTS if p.alias_of is not None)
+    assert alias.scenario_type is not None
+    publish(
+        pool_item(
+            demo[alias.verdict, alias.scenario_type], template_id(alias), ItemUse.PRACTICE
+        ).model_copy(update={"id": "alias-item"})
+    )
+    assert replaced == 3
+    return service, items
+
+
+def test_out_of_practice_a_ready_fix_it_still_has_its_check_and_nothing_unservable_is_served(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """Review S2 and S9 on the library #19 left. A learner who plays every round there is
+    still has a check for their fix-it: the composer held its pair back, the practice
+    status says out of practice beside one check ready, and the check starts. No round or
+    check ever serves a withdrawn item, a replaced first generation or an alias, and a
+    fix-it whose item was withdrawn after the mistake is proved by the same rule."""
+    service, items = _library_service(store, clock)
+    unservable = {i for i, item in items.items() if withdrawn(item)}
+    assert {"alias-item"} < unservable
+    served: set[str] = set()
+    missed: str | None = None
+    for n in range(60):
+        round_id = f"round-{n:04d}"
+        try:
+            service.start_round(USER, round_id, "UTC")
+        except OutOfPracticeError, PoolExhaustedError:
+            break
+        ids = _ids(service)
+        served |= set(ids)
+        for item_id in ids:
+            verdict = items[item_id].answer
+            if missed is None:
+                missed = item_id
+                verdict = next(v for v in Verdict if v is not verdict)
+            service.answer(USER, round_id, item_id, verdict)
+        service.complete(USER, round_id)
+        if n == 0:
+            assert missed is not None
+            service.acknowledge_fix_it(USER, missed)
+            # Withdrawn after the mistake (its stored scenario failed when judged again).
+            pool = store.pool[ItemUse.PRACTICE]
+            k = next(k for k, e in enumerate(pool) if e.item.id == missed)
+            pool[k] = PoolEntry(
+                scenario=pool[k].scenario,
+                item=pool[k].item.model_copy(update={"rejected": "x"}),
+            )
+        clock.now += timedelta(minutes=35)
+    assert missed is not None
+    assert len(served) > 150
+    assert not served & unservable
+    clock.now = NOW + timedelta(days=1)
+    practice = service.practice(USER)
+    assert practice.status is PracticeStatus.OUT_OF_PRACTICE
+    assert practice.fix_it_checks_ready == 1
+    [fix_it] = service.fix_its(USER).items
+    assert fix_it.state is fx.FixItState.READY
+    check = service.start_round(USER, "check-0001", "UTC", fix_it_check=True).view.round
+    pair = [i.scenario.id for i in check.items]
+    assert not set(pair) & (served | unservable)
+    assert {items[i].channel for i in pair} == {items[missed].channel}
+    assert {items[i].answer for i in pair} == set(Verdict)
+    for item_id in pair:
+        result = service.answer(USER, "check-0001", item_id, items[item_id].answer)
+    assert result.module is not None
+    assert result.module.fix_it_cleared
+    service.complete(USER, "check-0001")
+    assert service.practice(USER).fix_it_checks_ready == 0
+    _log_matches_state(store)
 
 
 def test_a_learner_who_walks_away_is_settled_at_the_expiry_on_every_read(
