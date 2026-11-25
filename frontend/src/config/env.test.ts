@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ConfigError, parseEnv } from './env.ts'
 
 const AUDIO_ORIGINS = 'https://phishai-prod-audio-1.s3.amazonaws.com https://phishai-prod-audio-1.s3.us-east-1.amazonaws.com'
-const site = { VITE_SITE_URL: 'https://phishai.example', VITE_AUDIO_MEDIA_ORIGINS: AUDIO_ORIGINS }
+const site = { VITE_SITE_URL: 'https://phishai.example', VITE_AUDIO_MEDIA_ORIGINS: AUDIO_ORIGINS, VITE_SIGNUP_MODE: 'open' }
 
 const cognito = {
   VITE_COGNITO_USER_POOL_ID: 'us-east-1_AbC123xyz',
@@ -25,7 +25,21 @@ describe('parseEnv', () => {
         userPoolClientId: '1example23456789abcdefghij',
         region: 'us-east-1',
       },
+      signupMode: 'open',
     })
+  })
+
+  it.each(['open', 'waitlist'] as const)('reads the sign up mode %s', (mode) => {
+    expect(parseEnv({ ...site, VITE_API_URL: 'https://api.example.test', VITE_SIGNUP_MODE: mode }).signupMode).toBe(mode)
+    expect(parseEnv({ ...site, VITE_API_URL: 'https://api.example.test', VITE_SIGNUP_MODE: ` ${mode} ` }).signupMode).toBe(mode)
+  })
+
+  it('fails instead of guessing when the sign up mode is missing or unknown', () => {
+    for (const value of [undefined, '', '  ', 'closed', 'Open', 'true']) {
+      expect(() => parseEnv({ ...site, VITE_API_URL: 'https://api.example.test', VITE_SIGNUP_MODE: value })).toThrow(
+        new ConfigError('VITE_SIGNUP_MODE must be open or waitlist.'),
+      )
+    }
   })
 
   it('removes a trailing slash from the API URL', () => {
@@ -86,7 +100,7 @@ describe('parseEnv', () => {
   })
 
   it('reads the site URL as an origin', () => {
-    const env = { VITE_API_URL: 'https://api.example.test', VITE_AUDIO_MEDIA_ORIGINS: AUDIO_ORIGINS }
+    const env = { VITE_API_URL: 'https://api.example.test', VITE_AUDIO_MEDIA_ORIGINS: AUDIO_ORIGINS, VITE_SIGNUP_MODE: 'open' }
     expect(parseEnv({ ...env, VITE_SITE_URL: 'https://phishai.example/' }).siteUrl).toBe('https://phishai.example')
     expect(parseEnv({ ...env, VITE_SITE_URL: 'http://localhost:4173' }).siteUrl).toBe('http://localhost:4173')
   })
@@ -107,7 +121,7 @@ describe('parseEnv', () => {
   })
 
   describe('audio media origins', () => {
-    const base = { VITE_API_URL: 'https://api.example.test', VITE_SITE_URL: 'https://phishai.example' }
+    const base = { VITE_API_URL: 'https://api.example.test', VITE_SITE_URL: 'https://phishai.example', VITE_SIGNUP_MODE: 'open' }
 
     it('are required: the Content-Security-Policy is built from them', () => {
       expect(() => parseEnv(base)).toThrow(new ConfigError('VITE_AUDIO_MEDIA_ORIGINS is required.'))

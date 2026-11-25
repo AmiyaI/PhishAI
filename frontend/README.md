@@ -61,6 +61,7 @@ running app shows a configuration error page instead of a half working site.
 | `VITE_API_URL` | Yes | Base URL of the API, no trailing slash. Must be https unless it points at localhost. |
 | `VITE_SITE_URL` | Yes | Public origin of the site, for example `https://phishai.co`, with no path. Builds the absolute `og:image` and canonical URLs. |
 | `VITE_AUDIO_MEDIA_ORIGINS` | Yes | Origins the presigned call audio URLs can have, separated by spaces: Terraform's `audio_media_origins` output. The build writes a Content-Security-Policy meta element that limits media to the site and exactly these origins. |
+| `VITE_SIGNUP_MODE` | Yes | `open` or `waitlist`: Terraform's `signup_mode` for the environment. With `waitlist`, every sign up entry point leads to the waitlist form (`/waitlist`) and `/sign-up` redirects there, since the user pool refuses sign up; existing accounts still sign in. With `open`, `/waitlist` redirects to sign up. Never defaulted. |
 | `VITE_COGNITO_USER_POOL_ID` | No | Cognito user pool id, for example `us-east-1_AbC123`. |
 | `VITE_COGNITO_CLIENT_ID` | No | App client id. The client must have no secret and allow `USER_SRP_AUTH` and refresh tokens. |
 | `VITE_AWS_REGION` | No | Region of the user pool. Must match the region in the pool id. |
@@ -113,7 +114,7 @@ src/
   auth/         Amplify adapter behind a small AuthService interface
   app/          providers, routes, query client
   config/       environment validation
-  features/     landing, demo, auth, train, analyze, progress, legal, not found
+  features/     landing, demo, auth, waitlist, train, analyze, progress, legal, not found
   layout/       header, mobile menu, footer
   scenario/     email, call and web scenario views, red flags, answer buttons
   site/         site URL and canonical links
@@ -147,6 +148,18 @@ e2e/            Playwright specs and API mocks
   PhishAI is busy, that nothing was saved, and how many seconds to wait, from
   `Retry-After`. `src/api/errorMessage.ts` holds the
   shared copy and each screen adds its own.
+- **Sign up or the waitlist.** `src/site/signupMode.ts` holds the build's sign
+  up mode and the one path every "create an account" entry point uses, so
+  no entry point can lead to a sign up form the user pool would refuse. The
+  waitlist form (`src/features/waitlist/`) sends the address, the consent
+  text version (`consent.ts`), a coarse source read once from the arrival
+  address's `utm_medium` (`source.ts`, nothing stored in the browser) and a
+  hidden field people never reach. It shows a busy state, a confirmation that
+  takes focus, and specific errors for a refused address, the per network or
+  global daily limit (with its reset time), a full list and sign up being
+  open after all. The API answers a new and a listed address alike, so the
+  confirmation says only that the address is on the list. `e2e/waitlist.spec.ts`
+  runs against a waitlist mode build in all four looks.
 - **Text stays text.** Scenario and model output is never rendered as HTML.
   Scenario links are shown as text, call audio plays only from this site or
   over https, and web scenarios show a picture of a form with no inputs.

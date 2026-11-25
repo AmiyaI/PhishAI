@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as legal from '../legal/content.ts'
+import * as consent from '../waitlist/consent.ts'
+import * as waitlist from '../waitlist/content.ts'
 import * as landing from './content.ts'
 import { heroSummary } from './heroSample.ts'
 
@@ -23,7 +25,7 @@ function strings(value: unknown): string[] {
 
 // The hero's explanation is copy; the example email itself is
 // sample content and quotes real looking addresses, hyphens included.
-const copy = [...strings(landing), ...strings(legal), heroSummary]
+const copy = [...strings(landing), ...strings(legal), ...strings(waitlist), consent.CONSENT_TEXT, heroSummary]
 
 describe('marketing and legal copy', () => {
   it('has copy to check', () => {

@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router'
 import { useAuth } from '../../auth/useAuth.ts'
 import { Field } from '../../components/Field.tsx'
 import { Message } from '../../components/Message.tsx'
+import { WAITLIST_PATH, useSignupMode } from '../../site/signupMode.ts'
 import { AuthCard } from './AuthCard.tsx'
 import { AuthLoadFailed } from './AuthLoadFailed.tsx'
 import { AuthUnavailable } from './AuthUnavailable.tsx'
@@ -11,6 +12,7 @@ import { PASSWORD_HINT, emailError, newPasswordError } from './validation.ts'
 
 export function SignUpPage() {
   const { state, service } = useAuth()
+  const mode = useSignupMode()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -19,6 +21,8 @@ export function SignUpPage() {
   const emailRef = useRef<HTMLInputElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
 
+  // The user pool refuses sign up in waitlist mode (infra/cognito.tf), so the form is not shown.
+  if (mode === 'waitlist') return <Navigate to={WAITLIST_PATH} replace />
   if (!service || state.status === 'unavailable') return <AuthUnavailable />
   if (state.status === 'load-failed') return <AuthLoadFailed />
   if (state.status === 'signed-in') return <Navigate to="/app/train" replace />

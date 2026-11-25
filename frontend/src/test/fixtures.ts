@@ -180,6 +180,8 @@ const PROBLEM_TITLES: Record<ProblemCode, string> = {
   service_unavailable: 'Service Unavailable',
   pool_exhausted: 'Conflict',
   out_of_practice: 'Conflict',
+  signup_open: 'Conflict',
+  waitlist_full: 'Conflict',
 }
 
 /** The limit a quota refusal names when a test does not say: the learner's own model calls. */

@@ -38,6 +38,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/waitlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join the waitlist while account sign up is closed. Public, and never calls a model.
+         * @description Open only while the environment's sign up mode is `waitlist` (account sign up is then closed at the user pool, and existing accounts still sign in). In `open` mode the answer is 409 `signup_open`: create an account instead.
+         *
+         *     The answer never says whether the address was already on the list: joining twice is a no-op with the same 202 as the first time. The address is stored with the time, the consent version and the optional coarse source, and nothing else; each entry is deleted automatically 365 days after it was added. Requests are counted per network address and across everyone per UTC day (quota kind `waitlist`; 429 `quota_exceeded` with `Retry-After`), and the list has a fixed maximum size: once it is full every request, for a new or a listed address alike, is 409 `waitlist_full`.
+         */
+        post: operations["joinWaitlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/scenarios": {
         parameters: {
             query?: never;
@@ -672,24 +694,49 @@ export interface components {
             itemCount: number;
             answered: number;
         };
+        WaitlistRequest: {
+            /**
+             * Format: email
+             * @description An ASCII address, local part at most 64 characters, on a domain with at least two labels. Surrounding whitespace is ignored and the address is compared and stored in lower case, so the same address in another case is the same entry.
+             */
+            email: string;
+            consentVersion: components["schemas"]["WaitlistConsentVersion"];
+            source?: components["schemas"]["WaitlistSource"];
+            /** @description Leave out or send empty. A form field people never see; a request that fills it is answered like any other and stored nowhere. */
+            website?: string;
+        };
+        /**
+         * @description Which consent text the visitor agreed to, recorded with the entry. The text of each version is kept with the site (frontend/src/features/waitlist/consent.ts). A new text is a new value, added to the contract before the site shows it.
+         * @enum {string}
+         */
+        WaitlistConsentVersion: "2026-11-25";
+        /**
+         * @description Where the visitor came from, coarsely, as the site maps the `utm_medium` of the address the visitor arrived with onto these values (an unrecognised medium is `other`): never a campaign or source name, a referrer or anything else. Omitted when the address has no `utm_medium`.
+         * @enum {string}
+         */
+        WaitlistSource: "direct" | "search" | "social" | "ads" | "email" | "referral" | "other";
+        WaitlistReceipt: {
+            /** @enum {string} */
+            status: "received";
+        };
         Problem: {
             /** @description URN of the form urn:phishai:problem:<code>. */
             type: string;
             title: string;
             status: number;
             /** @enum {string} */
-            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice";
+            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice" | "signup_open" | "waitlist_full";
             detail?: string;
             requestId?: string;
             /** @description Present exactly when `code` is `quota_exceeded`: which daily limit refused the call. Nothing was counted. */
             quota?: {
                 /**
-                 * @description `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free); `pool` counts paid calls for the shared practice pool (addPracticePoolItem, and the scheduled filler's fills and voice clips under its own cap).
+                 * @description `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free); `pool` counts paid calls for the shared practice pool (addPracticePoolItem, and the scheduled filler's fills and voice clips under its own cap); `waitlist` counts joinWaitlist requests, per network address and across everyone.
                  * @enum {string}
                  */
-                kind: "model" | "audio" | "pool";
+                kind: "model" | "audio" | "pool" | "waitlist";
                 /**
-                 * @description `user`: this account used its own limit. `global`: all accounts together used the shared limit, whatever this account used.
+                 * @description `user`: this caller used its own limit (the account, or for `waitlist` the network address the request came from). `global`: everyone together used the shared limit, whatever this caller used.
                  * @enum {string}
                  */
                 scope: "user" | "global";
@@ -811,6 +858,43 @@ export interface operations {
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    joinWaitlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaitlistRequest"];
+            };
+        };
+        responses: {
+            /** @description Received. The same answer whether the address was new, already on the list, or the request was discarded as automated. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitlistReceipt"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            /** @description `signup_open`: sign up is open in this environment, so there is no waitlist. `waitlist_full`: the list has reached its maximum size. Nothing was stored. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
             default: components["responses"]["Problem"];
         };
     };

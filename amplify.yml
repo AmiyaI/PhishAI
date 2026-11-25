@@ -6,8 +6,8 @@
 # branch level variables, set by Terraform (infra/hosting.tf):
 # AMPLIFY_MONOREPO_APP_ROOT=frontend, the web build's variables (see
 # frontend/.env.example: VITE_API_URL, VITE_SITE_URL, VITE_AUDIO_MEDIA_ORIGINS,
-# VITE_COGNITO_USER_POOL_ID, VITE_COGNITO_CLIENT_ID, VITE_AWS_REGION, and
-# VITE_ENVIRONMENT), PHISHAI_ROBOTS_TAG and PHISHAI_RELEASE_COMMIT. The build
+# VITE_COGNITO_USER_POOL_ID, VITE_COGNITO_CLIENT_ID, VITE_AWS_REGION,
+# VITE_ENVIRONMENT and VITE_SIGNUP_MODE), PHISHAI_ROBOTS_TAG and PHISHAI_RELEASE_COMMIT. The build
 # fails if any is missing or invalid.
 # Response headers, including the Content-Security-Policy, are in customHttp.yml,
 # rendered for the branch by the second command below.

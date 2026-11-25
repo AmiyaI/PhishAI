@@ -22,7 +22,7 @@ export const privacy: LegalDocument = {
   title: 'Privacy',
   path: '/privacy',
   description: 'What PhishAI keeps about you, why, and what it never stores.',
-  updated: '23 November 2026',
+  updated: '25 November 2026',
   intro: 'PhishAI is a training tool. This page explains what it keeps about you and why.',
   sections: [
     {
@@ -36,6 +36,15 @@ export const privacy: LegalDocument = {
       paragraphs: [
         'Sign in is run by Amazon Cognito. It keeps your email address and handles your password, which PhishAI never sees.',
         'When you train, each answer is recorded with the scenario it belongs to. Those records power your progress page and decide which warning signs your next scenarios focus on.',
+      ],
+    },
+    {
+      heading: 'The waitlist',
+      paragraphs: [
+        'While new accounts are closed you can join the waitlist instead. PhishAI keeps your email address, when you joined, which version of the consent text you agreed to and, when the link you arrived by names one, a coarse source such as an ad or a newsletter. Nothing else is kept with it.',
+        'The address is used only to tell you when accounts open. It is deleted after that email has been sent, and in any case 12 months after you joined. It is never shared or sold, and PhishAI never logs it.',
+        'To limit how often the form can be sent, PhishAI counts requests from your network for the day under a scrambled form of its address, never the address itself, and deletes that count within two days.',
+        ['To be removed sooner, ', ISSUES_LINK, ' asking for a private way to send your request. Do not put your email address in the issue, since issues are public.'],
       ],
     },
     {

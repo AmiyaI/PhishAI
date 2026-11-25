@@ -10,9 +10,12 @@ import { createQueryClient } from './app/queryClient.ts'
 import { routes } from './app/routes.tsx'
 import { lazyAuthService } from './auth/lazyAuth.ts'
 import { ConfigError, parseEnv, type AppConfig } from './config/env.ts'
+import { rememberArrivalSource } from './features/waitlist/source.ts'
 import './styles/index.css'
 
 installChunkReload()
+// The coarse source the waitlist records, read before the router moves away from the arrival address.
+rememberArrivalSource(window.location.search)
 
 const container = document.getElementById('root')
 if (!container) throw new Error('index.html is missing the #root element.')
@@ -40,6 +43,7 @@ if (config) {
         <AppProviders
           apiUrl={config.apiUrl}
           siteUrl={config.siteUrl}
+          signupMode={config.signupMode}
           auth={auth}
           queryClient={createQueryClient()}
         >

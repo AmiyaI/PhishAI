@@ -1,0 +1,208 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { HttpResponse, http } from 'msw/http'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { WaitlistRequest } from '../../api/types.ts'
+import { createFakeAuth } from '../../test/fakeAuth.ts'
+import { API_URL } from '../../test/fixtures.ts'
+import { renderApp } from '../../test/render.tsx'
+import { gatewayError, problem, quotaExceeded, server } from '../../test/server.ts'
+import { CONSENT_TEXT, CONSENT_VERSION } from './consent.ts'
+import { rememberArrivalSource, sourceFromSearch } from './source.ts'
+
+function captureJoins(): WaitlistRequest[] {
+  const bodies: WaitlistRequest[] = []
+  server.use(
+    http.post(`${API_URL}/v1/waitlist`, async ({ request }) => {
+      bodies.push((await request.json()) as WaitlistRequest)
+      return HttpResponse.json({ status: 'received' }, { status: 202 })
+    }),
+  )
+  return bodies
+}
+
+async function join(address = 'dana@example.com') {
+  await userEvent.type(await screen.findByLabelText('Email'), address)
+  await userEvent.click(screen.getByRole('button', { name: 'Join the waitlist' }))
+}
+
+afterEach(() => {
+  rememberArrivalSource('')
+})
+
+describe('in waitlist mode', () => {
+  it('sends the sign up route to the waitlist form', async () => {
+    const { router } = renderApp('/sign-up', { auth: createFakeAuth(), signupMode: 'waitlist' })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Join the waitlist' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/waitlist')
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+  })
+
+  it('works without Cognito: the waitlist needs no account', async () => {
+    renderApp('/waitlist', { auth: null, signupMode: 'waitlist' })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Join the waitlist' })).toBeInTheDocument()
+  })
+
+  it('joins with the address, the consent version and no token, then confirms', async () => {
+    const bodies = captureJoins()
+    renderApp('/waitlist', { auth: createFakeAuth(), signupMode: 'waitlist' })
+    expect(await screen.findByText(CONSENT_TEXT, { exact: false })).toBeInTheDocument()
+    await join('  Dana@Example.com ')
+    const done = await screen.findByRole('heading', { name: 'You are on the waitlist' })
+    expect(done).toHaveFocus()
+    expect(done.closest('[role="status"]')).toHaveTextContent('PhishAI will email this address when accounts open.')
+    expect(bodies).toEqual([{ email: 'Dana@Example.com', consentVersion: CONSENT_VERSION }])
+    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Try the demo' })).toHaveAttribute('href', '/#demo')
+  })
+
+  it('sends the coarse source the visitor arrived with, and nothing else', async () => {
+    rememberArrivalSource('?utm_source=newsletter-42&utm_medium=CPC&utm_campaign=spring')
+    const bodies = captureJoins()
+    renderApp('/waitlist', { signupMode: 'waitlist' })
+    await join()
+    await screen.findByRole('heading', { name: 'You are on the waitlist' })
+    expect(bodies).toEqual([{ email: 'dana@example.com', consentVersion: CONSENT_VERSION, source: 'ads' }])
+  })
+
+  it('checks the address before sending anything', async () => {
+    const bodies = captureJoins()
+    renderApp('/waitlist', { signupMode: 'waitlist' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Join the waitlist' }))
+    expect(screen.getByText('Enter your email address.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Email')).toHaveFocus()
+    expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true')
+    await join('not-an-address')
+    expect(screen.getByText('Enter an email address like name@example.com.')).toBeInTheDocument()
+    expect(bodies).toEqual([])
+  })
+
+  it('hides the extra field from people, keyboards and screen readers', async () => {
+    const { container } = renderApp('/waitlist', { signupMode: 'waitlist' })
+    await screen.findByLabelText('Email')
+    const hidden = container.querySelector('input[name="leave-empty"]')
+    expect(hidden).not.toBeNull()
+    expect(hidden).toHaveAttribute('tabindex', '-1')
+    expect(hidden?.closest('[aria-hidden="true"]')).toHaveAttribute('inert')
+    expect(screen.getAllByRole('textbox')).toHaveLength(1)
+  })
+
+  it('shows the busy state while the request runs and allows one submission', async () => {
+    let release: () => void = () => undefined
+    let calls = 0
+    server.use(
+      http.post(`${API_URL}/v1/waitlist`, async () => {
+        calls += 1
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        return HttpResponse.json({ status: 'received' }, { status: 202 })
+      }),
+    )
+    renderApp('/waitlist', { signupMode: 'waitlist' })
+    await join()
+    const busy = await screen.findByRole('button', { name: 'Joining' })
+    expect(busy).toBeDisabled()
+    expect(busy).toHaveAttribute('aria-busy', 'true')
+    await userEvent.click(busy)
+    release()
+    await screen.findByRole('heading', { name: 'You are on the waitlist' })
+    expect(calls).toBe(1)
+  })
+
+  it.each([
+    ['the network limit', () => quotaExceeded(undefined, { kind: 'waitlist', scope: 'user' }), 'Too many sign ups came from your network today, so your address was not saved.'],
+    ['the limit for everyone', () => quotaExceeded(undefined, { kind: 'waitlist', scope: 'global' }), 'The waitlist has taken all it can for today, so your address was not saved.'],
+    ['a full list', () => problem(409, 'waitlist_full'), 'The waitlist is full right now, so your address was not saved.'],
+    ['a refused address', () => problem(400, 'validation_error'), 'PhishAI could not accept that address. Check it and try again.'],
+    ['gateway throttling', () => gatewayError(429, 'Too Many Requests'), 'Too many requests right now. Wait a few seconds, then try again.'],
+    ['busy storage', () => problem(503, 'service_unavailable', {}, { 'Retry-After': '2' }), 'PhishAI is busy right now and nothing was saved.'],
+  ])('explains %s and keeps the address to try again', async (_, respond, message) => {
+    server.use(http.post(`${API_URL}/v1/waitlist`, respond))
+    renderApp('/waitlist', { signupMode: 'waitlist' })
+    await join()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(message)
+    expect(screen.getByLabelText('Email')).toHaveValue('dana@example.com')
+    expect(screen.getByRole('button', { name: 'Join the waitlist' })).toBeEnabled()
+  })
+
+  it('says when the reset is for a limit', async () => {
+    server.use(http.post(`${API_URL}/v1/waitlist`, () => quotaExceeded(undefined, { kind: 'waitlist', scope: 'user' })))
+    renderApp('/waitlist', { signupMode: 'waitlist' })
+    await join()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/It resets in 3 hours and 12 minutes/)
+  })
+
+  it('offers sign up if the API says accounts are open after all', async () => {
+    server.use(http.post(`${API_URL}/v1/waitlist`, () => problem(409, 'signup_open')))
+    renderApp('/waitlist', { signupMode: 'waitlist' })
+    await join()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Accounts are open now, so there is no waitlist.')
+    expect(within(alert).getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/sign-up')
+  })
+
+  it('explains an unreachable API', async () => {
+    server.use(http.post(`${API_URL}/v1/waitlist`, () => HttpResponse.error()))
+    renderApp('/waitlist', { signupMode: 'waitlist' })
+    await join()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Check your connection/)
+  })
+
+  it('leads the sign in page to the waitlist, and sign in itself still works', async () => {
+    const auth = createFakeAuth()
+    const { router } = renderApp('/sign-in', { auth, signupMode: 'waitlist' })
+    const link = await screen.findByRole('link', { name: 'Join the waitlist' })
+    expect(link).toHaveAttribute('href', '/waitlist')
+    expect(screen.queryByRole('link', { name: 'Create an account' })).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Email'), 'dana@example.com')
+    await userEvent.type(screen.getByLabelText('Password'), 'Correct horse 1!')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/app/train')
+    })
+    expect(auth.signIn).toHaveBeenCalledWith('dana@example.com', 'Correct horse 1!')
+  })
+
+  it('sends a signed in learner on to the app', async () => {
+    const auth = createFakeAuth({ signedIn: true })
+    const { router } = renderApp('/waitlist', { auth, signupMode: 'waitlist' })
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/app/train')
+    })
+  })
+})
+
+describe('in open mode', () => {
+  it('sends the waitlist route to sign up', async () => {
+    const { router } = renderApp('/waitlist', { auth: createFakeAuth(), signupMode: 'open' })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Create your account' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/sign-up')
+  })
+
+  it('keeps the sign in page link to sign up', async () => {
+    renderApp('/sign-in', { auth: createFakeAuth(), signupMode: 'open' })
+    expect(await screen.findByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/sign-up')
+    expect(screen.queryByRole('link', { name: 'Join the waitlist' })).not.toBeInTheDocument()
+  })
+})
+
+describe('sourceFromSearch', () => {
+  it.each([
+    ['', undefined],
+    ['?utm_source=google', undefined],
+    ['?utm_medium=cpc', 'ads'],
+    ['?utm_medium=Paid-Social', 'ads'],
+    ['?utm_medium=social', 'social'],
+    ['?utm_medium=newsletter', 'email'],
+    ['?utm_medium=organic', 'search'],
+    ['?utm_medium=referral', 'referral'],
+    ['?utm_medium=(none)', 'direct'],
+    ['?utm_medium=billboard', 'other'],
+    ['?utm_medium=%20', undefined],
+    ['?utm_medium=constructor', 'other'],
+  ] as const)('reads %s as %s', (search, source) => {
+    expect(sourceFromSearch(search)).toBe(source)
+  })
+})

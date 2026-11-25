@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { SITE_URL } from '../../test/fixtures.ts'
 import { renderApp } from '../../test/render.tsx'
+import { waitlistEntry } from '../waitlist/content.ts'
 import { faq, hero, tagline } from './content.ts'
 import { allStats, sourceLabel, stakes } from './stakes.ts'
 
@@ -51,6 +52,31 @@ describe('landing page', () => {
     await userEvent.click(summary)
     expect(details).toHaveAttribute('open')
     expect(within(details as HTMLElement).getByText(first.answer)).toBeVisible()
+  })
+
+  it('says accounts are not open yet and links the waitlist in waitlist mode', async () => {
+    renderApp('/', { auth: createFakeAuth(), signupMode: 'waitlist' })
+    const cta = await screen.findByRole('heading', { level: 2, name: 'Ready to test your instincts?' }, LOADED)
+    const section = cta.closest('section')
+    if (!section) throw new Error('The final call to action is not in a section.')
+    expect(within(section).getByRole('link', { name: 'Join the waitlist' })).toHaveAttribute('href', '/waitlist')
+    expect(within(section).getByRole('link', { name: /Try the demo/ })).toHaveAttribute('href', '/#demo')
+    const free = waitlistEntry.faqAnswers['Is PhishAI free?']
+    expect(free).toBeDefined()
+    expect(screen.getByText(free ?? '')).toBeInTheDocument()
+    expect(screen.queryByText(/creating an account costs nothing/)).toBeNull()
+  })
+
+  it('keeps the open mode copy and has no waitlist link in open mode', async () => {
+    renderApp('/', { auth: createFakeAuth(), signupMode: 'open' })
+    await screen.findByRole('heading', { level: 2, name: 'Ready to test your instincts?' }, LOADED)
+    expect(screen.queryByRole('link', { name: 'Join the waitlist' })).toBeNull()
+    expect(screen.getByText(/creating an account costs nothing/)).toBeInTheDocument()
+  })
+
+  it('names every FAQ answer the waitlist replaces by a question the page asks', () => {
+    const questions = new Set<string>(faq.items.map((item) => item.question))
+    for (const question of Object.keys(waitlistEntry.faqAnswers)) expect(questions).toContain(question)
   })
 
   it('reveals the tagline one word at a time as it scrolls up the screen', async () => {

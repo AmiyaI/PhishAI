@@ -37,6 +37,9 @@ export type GatewayError = Schemas['GatewayError']
 export type ScenarioAudio = operations['createScenarioAudio']['responses'][200]['content']['application/json']
 export type AnalysisRequest = operations['analyzeMessage']['requestBody']['content']['application/json']
 export type AnalysisKind = AnalysisRequest['kind']
+export type WaitlistRequest = Schemas['WaitlistRequest']
+export type WaitlistSource = Schemas['WaitlistSource']
+export type WaitlistConsentVersion = Schemas['WaitlistConsentVersion']
 
 export const SCENARIO_TYPES = ['email', 'voice', 'web'] as const satisfies readonly ScenarioType[]
 
@@ -54,10 +57,12 @@ const PROBLEM_CODE_SET: Record<ProblemCode, true> = {
   service_unavailable: true,
   pool_exhausted: true,
   out_of_practice: true,
+  signup_open: true,
+  waitlist_full: true,
 }
 
 // Records keyed by the generated unions, as for PROBLEM_CODE_SET.
-const QUOTA_KIND_SET: Record<QuotaKind, true> = { model: true, audio: true, pool: true }
+const QUOTA_KIND_SET: Record<QuotaKind, true> = { model: true, audio: true, pool: true, waitlist: true }
 const QUOTA_SCOPE_SET: Record<QuotaScope, true> = { user: true, global: true }
 
 export function isQuotaKind(value: unknown): value is QuotaKind {

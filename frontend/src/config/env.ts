@@ -15,7 +15,15 @@ export type AppConfig = {
   audioMediaOrigins: string[]
   /** Null when Cognito is not configured: the public demo works, sign in does not. */
   auth: AuthConfig | null
+  /**
+   * How this environment takes new accounts (Terraform's signup_mode). In waitlist mode the
+   * user pool refuses sign up, so every sign up entry point leads to the waitlist instead.
+   */
+  signupMode: SignupMode
 }
+
+export type SignupMode = 'open' | 'waitlist'
+
 
 export type RawEnv = {
   VITE_API_URL?: string | undefined
@@ -24,6 +32,7 @@ export type RawEnv = {
   VITE_COGNITO_USER_POOL_ID?: string | undefined
   VITE_COGNITO_CLIENT_ID?: string | undefined
   VITE_AWS_REGION?: string | undefined
+  VITE_SIGNUP_MODE?: string | undefined
 }
 
 export class ConfigError extends Error {
@@ -113,6 +122,16 @@ function parseAuth(env: RawEnv): AuthConfig | null {
   return { userPoolId, userPoolClientId, region }
 }
 
+const SIGNUP_MODES: readonly SignupMode[] = ['open', 'waitlist']
+
+/** Required, never defaulted: a site that cannot tell whether sign up is closed does not run. */
+function parseSignupMode(raw: string | undefined): SignupMode {
+  const value = clean(raw)
+  const mode = SIGNUP_MODES.find((known) => known === value)
+  if (!mode) throw new ConfigError('VITE_SIGNUP_MODE must be open or waitlist.')
+  return mode
+}
+
 /** Validates the build time environment. Throws ConfigError rather than guessing. */
 export function parseEnv(env: RawEnv): AppConfig {
   return {
@@ -120,5 +139,6 @@ export function parseEnv(env: RawEnv): AppConfig {
     siteUrl: parseSiteUrl(env.VITE_SITE_URL),
     audioMediaOrigins: parseAudioMediaOrigins(env.VITE_AUDIO_MEDIA_ORIGINS),
     auth: parseAuth(env),
+    signupMode: parseSignupMode(env.VITE_SIGNUP_MODE),
   }
 }

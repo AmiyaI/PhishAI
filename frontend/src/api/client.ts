@@ -3,7 +3,7 @@
 // checked against that contract at run time (./contract.ts) before anything reads them.
 import { responseViolation } from './contract.ts'
 import type { paths } from './schema.d.ts'
-import type { AnalysisRequest, GatewayError, Problem, ProblemCode, ProblemQuota, ScenarioType, Verdict } from './types.ts'
+import type { AnalysisRequest, GatewayError, Problem, ProblemCode, ProblemQuota, ScenarioType, Verdict, WaitlistRequest } from './types.ts'
 import { isProblemCode, isQuotaKind, isQuotaScope, problemType } from './types.ts'
 import { isSessionEnded } from '../auth/errors.ts'
 
@@ -13,7 +13,7 @@ type Operation<P extends keyof paths, M extends Method> = NonNullable<paths[P][M
 
 type JsonOf<R> = R extends { content: { 'application/json': infer B } } ? B : never
 type SuccessBody<O> = O extends { responses: infer R }
-  ? { [S in keyof R]: S extends 200 | 201 ? JsonOf<R[S]> : never }[keyof R]
+  ? { [S in keyof R]: S extends 200 | 201 | 202 ? JsonOf<R[S]> : never }[keyof R]
   : never
 type RequestBody<O> = O extends { requestBody: { content: { 'application/json': infer B } } } ? B : never
 type PathParams<O> = O extends { parameters: { path: infer P } } ? P : never
@@ -303,6 +303,10 @@ export function createApiClient(options: ApiClientOptions) {
     },
     async analyzeMessage(body: AnalysisRequest) {
       return request('post', '/v1/analyses', { auth: true, body })
+    },
+    /** Public: no token is sent, so it works signed out and never ends a session. */
+    async joinWaitlist(body: WaitlistRequest) {
+      return request('post', '/v1/waitlist', { auth: false, body })
     },
   }
 }

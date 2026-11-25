@@ -112,6 +112,19 @@ describe('public demo', () => {
     expect(within(demo).getByRole('tab', { name: 'Phone call' })).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('leads to the waitlist at the end while accounts are closed', async () => {
+    const demo = await openDemo({ auth: createFakeAuth(), signupMode: 'waitlist' })
+    for (let index = 0; index < 5; index += 1) {
+      await answer(demo, 'Phishing')
+      const next = index === 4 ? 'See your score' : 'Next scenario'
+      await userEvent.click(within(demo).getByRole('button', { name: next }))
+    }
+    await within(demo).findByRole('heading', { name: /^You spotted/ })
+    expect(within(demo).getByRole('link', { name: 'Join the waitlist' })).toHaveAttribute('href', '/waitlist')
+    expect(within(demo).getByText(/Accounts with scenarios aimed at the warning signs you miss are not open yet/)).toBeInTheDocument()
+    expect(within(demo).queryByRole('link', { name: 'Create a free account' })).toBeNull()
+  })
+
   it('says sign in is not available at the end when Cognito is off', async () => {
     const demo = await openDemo({ auth: null })
     for (let index = 0; index < 5; index++) {

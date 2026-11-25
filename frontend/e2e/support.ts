@@ -52,6 +52,7 @@ export type ApiOverrides = Partial<{
   analyze: Handler
   progress: Handler
   audio: Handler
+  waitlist: Handler
 }>
 
 /**
@@ -135,6 +136,9 @@ export async function mockApi(page: Page, overrides: ApiOverrides = {}) {
     }
     if (method === 'POST' && path === '/v1/analyses') {
       return overrides.analyze ? overrides.analyze(route) : json(route, analysis)
+    }
+    if (method === 'POST' && path === '/v1/waitlist') {
+      return overrides.waitlist ? overrides.waitlist(route) : json(route, { status: 'received' }, 202)
     }
     return problem(route, 404, 'not_found')
   })

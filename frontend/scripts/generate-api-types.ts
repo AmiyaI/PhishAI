@@ -108,7 +108,7 @@ export function reduce(schema: Json | undefined, refs: Set<string>, at: string):
   return out
 }
 
-const SUCCESS = ['200', '201']
+const SUCCESS = ['200', '201', '202']
 
 export async function renderResponseSchemas(): Promise<string> {
   const contract = parse(await readFile(CONTRACT_URL, 'utf8')) as JsonObject

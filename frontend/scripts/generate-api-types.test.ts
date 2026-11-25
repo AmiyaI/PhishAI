@@ -30,6 +30,7 @@ describe('generated response schemas', () => {
       'post /v1/scenarios/{scenarioId}/audio 200',
       'get /v1/me/progress 200',
       'post /v1/analyses 200',
+      'post /v1/waitlist 202',
     ]) {
       expect(rendered).toContain(JSON.stringify(key))
     }

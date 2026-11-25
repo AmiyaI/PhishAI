@@ -2,7 +2,7 @@
 // with server.use() to exercise an error response from the contract.
 import { HttpResponse, http } from 'msw/http'
 import { setupServer } from 'msw/node'
-import type { AnalysisRequest, AttemptResult, Problem, ProblemCode, ScenarioType } from '../api/types.ts'
+import type { AnalysisRequest, AttemptResult, Problem, ProblemCode, ScenarioType, WaitlistRequest } from '../api/types.ts'
 import { SCENARIO_TYPES } from '../api/types.ts'
 import {
   API_URL,
@@ -88,6 +88,13 @@ export const handlers = [
     const body = (await request.json()) as Partial<AnalysisRequest>
     if (!body.content || !/\S/.test(body.content) || body.content.length > 20000) return problem(400, 'validation_error')
     return HttpResponse.json(analysis)
+  }),
+  // Public: the same 202 for a new and an already listed address (api/openapi.yaml).
+  http.post(`${API_URL}/v1/waitlist`, async ({ request }) => {
+    const body = (await request.json()) as Partial<WaitlistRequest>
+    if (request.headers.has('Authorization')) return problem(400, 'validation_error')
+    if (typeof body.email !== 'string' || body.consentVersion !== '2026-11-25') return problem(400, 'validation_error')
+    return HttpResponse.json({ status: 'received' }, { status: 202 })
   }),
 ]
 
