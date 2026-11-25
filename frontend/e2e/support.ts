@@ -215,6 +215,10 @@ export async function revealAll(page: Page) {
     window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
     await new Promise((resolve) => setTimeout(resolve, 900))
     window.scrollTo({ top: 0, behavior: 'instant' })
+    // Let the sections see they are back on screen (their observers report on the next frames), so an
+    // entrance held off screen is running again before anyone waits for the animations to settle.
+    for (let frame = 0; frame < 3; frame++) await new Promise((resolve) => requestAnimationFrame(resolve))
+    await new Promise((resolve) => setTimeout(resolve, 100))
   })
 }
 
