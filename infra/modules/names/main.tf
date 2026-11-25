@@ -20,16 +20,26 @@ locals {
   a    = var.account_id
 
   resources = {
-    table                        = local.name
-    audio_bucket                 = "${local.name}-audio-${var.account_id}"
-    function                     = "${local.name}-api"
-    function_role                = "${local.name}-api"
-    function_policy              = "${local.name}-api"
-    lambda_log_group             = "/aws/lambda/${local.name}-api"
-    api_access_log_group         = "/aws/apigateway/${local.name}-access"
-    http_api                     = local.name
-    user_pool                    = local.name
-    user_pool_client             = "${local.name}-web"
+    table                 = local.name
+    audio_bucket          = "${local.name}-audio-${var.account_id}"
+    function              = "${local.name}-api"
+    function_role         = "${local.name}-api"
+    function_policy       = "${local.name}-api"
+    signin_link_function  = "${local.name}-signin-link"
+    signin_link_role      = "${local.name}-signin-link"
+    signin_link_policy    = "${local.name}-signin-link"
+    signin_link_log_group = "/aws/lambda/${local.name}-signin-link"
+    lambda_log_group      = "/aws/lambda/${local.name}-api"
+    api_access_log_group  = "/aws/apigateway/${local.name}-access"
+    http_api              = local.name
+    user_pool             = local.name
+    user_pool_client      = "${local.name}-web"
+    # Prefix of the Cognito domain the Google and Apple redirects use
+    # (<prefix>.auth.<region>.amazoncognito.com), created only while a social
+    # sign-in provider is enabled (infra/cognito.tf). Prefixes are unique per
+    # Region across all of AWS; variable social_sign_in_domain_prefix
+    # overrides it if this one is taken.
+    user_pool_domain_prefix      = "${local.name}-signin"
     guardrail                    = local.name
     alerts_topic                 = "${local.name}-alerts"
     upstream_model_failures      = "${local.name}-upstream-model-failures"
@@ -86,7 +96,18 @@ locals {
       "arn:${local.p}:lambda:${local.r}:${local.a}:function:${local.resources.function}",
       "arn:${local.p}:lambda:${local.r}:${local.a}:function:${local.resources.function}:*",
     ]
+    # The Cognito pre sign-up trigger (infra/signin_link.tf), its role and its
+    # log group (both forms, as for log_groups).
+    signin_link_functions = [
+      "arn:${local.p}:lambda:${local.r}:${local.a}:function:${local.resources.signin_link_function}",
+      "arn:${local.p}:lambda:${local.r}:${local.a}:function:${local.resources.signin_link_function}:*",
+    ]
+    signin_link_log_groups = [
+      "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${local.resources.signin_link_log_group}",
+      "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${local.resources.signin_link_log_group}:*",
+    ]
     function_role          = "arn:${local.p}:iam::${local.a}:role/${local.resources.function_role}"
+    signin_link_role       = "arn:${local.p}:iam::${local.a}:role/${local.resources.signin_link_role}"
     lambda_boundary_policy = "arn:${local.p}:iam::${local.a}:policy/${local.resources.lambda_boundary_policy}"
     # Log group actions are authorized on the group ARN, some with a ":*"
     # suffix (log streams), so both forms of each group.
@@ -96,7 +117,8 @@ locals {
         "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${g}:*",
       ]
     ])
-    lambda_log_streams = "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${local.resources.lambda_log_group}:log-stream:*"
+    lambda_log_streams      = "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${local.resources.lambda_log_group}:log-stream:*"
+    signin_link_log_streams = "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${local.resources.signin_link_log_group}:log-stream:*"
     # Where the HTTP API stage's access logs are delivered (the log delivery
     # service writes them; infra/bootstrap allows it).
     api_access_log_streams = "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${local.resources.api_access_log_group}:log-stream:*"

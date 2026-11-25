@@ -435,3 +435,118 @@ variable "site_basic_auth_password" {
     error_message = "site_basic_auth_password must be at least 16 characters while site_basic_auth_enabled is true."
   }
 }
+
+# Social sign-in (infra/cognito.tf, infra/README.md, Social sign-in). Off by
+# default: an environment offers "Continue with Google" or "Continue with
+# Apple" only when its tfvars turns the provider on and the deploy supplies
+# that provider's credentials. The ids come from repository variables and the
+# secrets from repository secrets, one per environment, through TF_VAR_*
+# (.github/workflows/deploy.yml); nothing here is committed.
+variable "google_sign_in_enabled" {
+  description = "Offer Continue with Google in this environment. Needs google_client_id and google_client_secret."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "google_client_id" {
+  description = "Client ID of the environment's Google OAuth client (Web application), from TF_VAR_google_client_id. Not a secret, but not committed either."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = !var.google_sign_in_enabled || can(regex("^[0-9]+-[a-z0-9]+\\.apps\\.googleusercontent\\.com$", var.google_client_id))
+    error_message = "google_client_id must be a Google OAuth client ID (<number>-<id>.apps.googleusercontent.com) while google_sign_in_enabled is true."
+  }
+}
+
+variable "google_client_secret" {
+  description = "Client secret of the environment's Google OAuth client, from TF_VAR_google_client_secret. Kept in the environment's state (Cognito returns it when the provider is read), which only the owner and that environment's deploy roles can read."
+  type        = string
+  default     = ""
+  nullable    = false
+  sensitive   = true
+
+  validation {
+    condition     = !var.google_sign_in_enabled || can(regex("^[A-Za-z0-9_-]{16,}$", var.google_client_secret))
+    error_message = "google_client_secret must be set (at least 16 letters, digits, underscores or hyphens) while google_sign_in_enabled is true."
+  }
+}
+
+variable "apple_sign_in_enabled" {
+  description = "Offer Continue with Apple in this environment. Needs apple_services_id, apple_team_id, apple_key_id and apple_private_key."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "apple_services_id" {
+  description = "Identifier of the environment's Sign in with Apple Services ID (the client ID Cognito sends to Apple), from TF_VAR_apple_services_id."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = !var.apple_sign_in_enabled || can(regex("^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", var.apple_services_id))
+    error_message = "apple_services_id must be a reverse domain identifier such as com.example.signin while apple_sign_in_enabled is true."
+  }
+}
+
+variable "apple_team_id" {
+  description = "Apple Developer Team ID (10 characters), from TF_VAR_apple_team_id."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = !var.apple_sign_in_enabled || can(regex("^[A-Z0-9]{10}$", var.apple_team_id))
+    error_message = "apple_team_id must be the 10 character Apple Developer Team ID while apple_sign_in_enabled is true."
+  }
+}
+
+variable "apple_key_id" {
+  description = "Key ID (10 characters) of the Sign in with Apple private key, from TF_VAR_apple_key_id."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = !var.apple_sign_in_enabled || can(regex("^[A-Z0-9]{10}$", var.apple_key_id))
+    error_message = "apple_key_id must be the 10 character Key ID of the Sign in with Apple key while apple_sign_in_enabled is true."
+  }
+}
+
+variable "apple_private_key" {
+  description = "The Sign in with Apple private key (the whole .p8 file), from TF_VAR_apple_private_key. Cognito signs Apple's client secret with it. Kept in the environment's state, which only the owner and that environment's deploy roles can read."
+  type        = string
+  default     = ""
+  nullable    = false
+  sensitive   = true
+
+  validation {
+    condition     = !var.apple_sign_in_enabled || (strcontains(var.apple_private_key, "-----BEGIN PRIVATE KEY-----") && strcontains(var.apple_private_key, "-----END PRIVATE KEY-----"))
+    error_message = "apple_private_key must be the contents of the .p8 key file (BEGIN PRIVATE KEY ... END PRIVATE KEY) while apple_sign_in_enabled is true."
+  }
+}
+
+variable "social_sign_in_domain_prefix" {
+  description = "Prefix of the Cognito domain for social sign-in (<prefix>.auth.<region>.amazoncognito.com). Defaults to <project>-<environment>-signin (infra/modules/names); set it only if that prefix is taken."
+  type        = string
+  default     = null
+  nullable    = true
+
+  validation {
+    # Cognito: lower case letters, numbers and hyphens, not starting or ending
+    # with a hyphen, and never the reserved words aws, amazon or cognito.
+    condition     = var.social_sign_in_domain_prefix == null || (can(regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", coalesce(var.social_sign_in_domain_prefix, "x"))) && !can(regex("aws|amazon|cognito", coalesce(var.social_sign_in_domain_prefix, "x"))))
+    error_message = "social_sign_in_domain_prefix must be 1 to 63 lower case letters, numbers or hyphens, not starting or ending with a hyphen, without aws, amazon or cognito."
+  }
+}
+
+variable "social_sign_in_local_callback" {
+  description = "Also allow the local dev server (the http://localhost origins in site_origins) as a sign-in and sign-out redirect. On in dev only, so a production sign-in can never be redirected to a local port."
+  type        = bool
+  default     = false
+  nullable    = false
+}

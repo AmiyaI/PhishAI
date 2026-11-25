@@ -419,11 +419,29 @@ run "boundary_limits_the_function_role" {
     condition = alltrue(flatten([
       for b in values(aws_iam_policy.lambda_boundary) : [
         for s in jsondecode(b.policy).Statement : [
-          for a in flatten([s.Action]) : contains(["logs", "dynamodb", "s3", "bedrock", "polly"], split(":", a)[0]) && !strcontains(a, "*")
+          for a in flatten([s.Action]) : contains(["logs", "dynamodb", "s3", "bedrock", "polly", "cognito-idp"], split(":", a)[0]) && !strcontains(a, "*")
         ]
       ]
     ]))
-    error_message = "The boundary may only allow the services the function uses, with explicit actions."
+    error_message = "The boundary may only allow the services the functions use, with explicit actions."
+  }
+
+  # Cognito only for the pre sign-up trigger (infra/signin_link.tf): finding
+  # and linking users, on the environment's own pinned pool and nothing else.
+  # Before the pool is pinned the ARN names no pool.
+  assert {
+    condition = jsonencode({
+      for e, b in aws_iam_policy.lambda_boundary : e => [
+        for s in jsondecode(b.policy).Statement : { actions = sort(flatten([s.Action])), resource = s.Resource }
+        if anytrue([for a in flatten([s.Action]) : startswith(a, "cognito-idp:")])
+      ]
+      }) == jsonencode({
+      for e in ["dev", "prod"] : e => [{
+        actions  = ["cognito-idp:AdminLinkProviderForUser", "cognito-idp:ListUsers"]
+        resource = "arn:aws:cognito-idp:us-east-1:111122223333:userpool/${try(var.stack_resources[e].user_pool_id, "")}"
+      }]
+    })
+    error_message = "The boundary may allow only ListUsers and AdminLinkProviderForUser, on the environment's own pool."
   }
 
   assert {
@@ -530,6 +548,7 @@ run "boundary_limits_the_function_role" {
       } == {
       dev = sort([
         "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-dev-api:log-stream:*",
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-dev-signin-link:log-stream:*",
         "arn:aws:dynamodb:us-east-1:111122223333:table/phishai-dev",
         "arn:aws:s3:::phishai-dev-audio-111122223333/audio/*",
         "arn:aws:s3:::phishai-dev-audio-111122223333/pool-audio/*",
@@ -537,13 +556,14 @@ run "boundary_limits_the_function_role" {
       ])
       prod = sort([
         "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-api:log-stream:*",
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-signin-link:log-stream:*",
         "arn:aws:dynamodb:us-east-1:111122223333:table/phishai-prod",
         "arn:aws:s3:::phishai-prod-audio-111122223333/audio/*",
         "arn:aws:s3:::phishai-prod-audio-111122223333/pool-audio/*",
         "arn:aws:s3:::phishai-prod-audio-111122223333",
       ])
     }
-    error_message = "Each boundary must name exactly its environment's log group, table and bucket."
+    error_message = "Each boundary must name exactly its environment's log groups, table and bucket."
   }
 }
 
@@ -1050,13 +1070,19 @@ run "deploy_roles_read_only_the_stack" {
         "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api",
         "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api:*",
       ])
-      ReadFunctionRole     = ["arn:aws:iam::111122223333:role/phishai-prod-api"]
+      ReadSignInLinkFunction = sort([
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-signin-link",
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-signin-link:*",
+      ])
+      ReadFunctionRole     = sort(["arn:aws:iam::111122223333:role/phishai-prod-api", "arn:aws:iam::111122223333:role/phishai-prod-signin-link"])
       ReadFunctionBoundary = ["arn:aws:iam::111122223333:policy/phishai-prod-lambda-boundary"]
       ReadLogGroups = sort([
         "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-api",
         "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-api:*",
         "arn:aws:logs:us-east-1:111122223333:log-group:/aws/apigateway/phishai-prod-access",
         "arn:aws:logs:us-east-1:111122223333:log-group:/aws/apigateway/phishai-prod-access:*",
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-signin-link",
+        "arn:aws:logs:us-east-1:111122223333:log-group:/aws/lambda/phishai-prod-signin-link:*",
       ])
       ReadAlarms = sort([
         "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-api-errors",
@@ -1077,6 +1103,7 @@ run "deploy_roles_read_only_the_stack" {
       ])
       ReadUnscopableMetadata = ["*"]
       ReadUserPool           = ["arn:aws:cognito-idp:us-east-1:111122223333:userpool/us-east-1_EXAMPLE"]
+      ReadUserPoolDomain     = ["*"]
       ReadGuardrail = sort([
         "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0example",
         "arn:aws:bedrock:us-east-1:111122223333:guardrail/gr0example:*",
@@ -1108,6 +1135,7 @@ run "deploy_roles_read_only_the_stack" {
       "iam:ListPolicies",
       "logs:DescribeLogGroups",
       "route53:ListHostedZones",
+      "cognito-idp:DescribeUserPoolDomain",
       "logs:DescribeResourcePolicies",
       "logs:GetLogDelivery",
       "logs:ListLogDeliveries",
@@ -1154,6 +1182,8 @@ run "deploy_roles_read_only_the_stack" {
         "lambda:GetFunction" = [
           "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api",
           "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-api:*",
+          "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-signin-link",
+          "arn:aws:lambda:us-east-1:111122223333:function:phishai-prod-signin-link:*",
         ]
         "lambda:GetLayerVersion"   = []
         "lambda:InvokeFunction"    = []
@@ -1294,10 +1324,12 @@ run "environments_cannot_touch_each_other_or_the_legacy_stack" {
       toset(one([for s in jsondecode(p.policy).Statement : s.NotResource if s.Sid == "DenyOtherFunctionsCode"])) == toset([
         "arn:aws:lambda:us-east-1:111122223333:function:phishai-${e}-api",
         "arn:aws:lambda:us-east-1:111122223333:function:phishai-${e}-api:*",
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-${e}-signin-link",
+        "arn:aws:lambda:us-east-1:111122223333:function:phishai-${e}-signin-link:*",
       ]) &&
       one([for s in jsondecode(p.policy).Statement : s.NotResource if s.Sid == "DenyObjectReadsOutsideState"]) == "arn:aws:s3:::phishai-tfstate-111122223333/phishai/${e}/*"
     ])
-    error_message = "Each environment's data read guard must exempt only its own function and its own state prefix."
+    error_message = "Each environment's data read guard must exempt only its own functions and its own state prefix."
   }
 }
 
@@ -1361,6 +1393,7 @@ run "no_deploy_role_holds_an_unscopable_write" {
             "iam:ListPolicies",
             "logs:DescribeLogGroups",
             "route53:ListHostedZones",
+            "cognito-idp:DescribeUserPoolDomain",
             "logs:DescribeResourcePolicies",
             "logs:GetLogDelivery",
             "logs:ListLogDeliveries",
