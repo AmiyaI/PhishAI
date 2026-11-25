@@ -558,7 +558,7 @@ item.
   111 legitimate (48, 30, 33); text message entries are data only.
 - **Template ids are stored, so the id rules are binding.** Since the pool
   reached dev, template ids live in its database: each pool item's
-  descriptor and its permanent `TEMPLATE#<id>` claim, and every learner's
+  descriptor and its permanent `TEMPLATE#<id>` claims, and every learner's
   served sets, which keep them forever. The rules in `pretext_model.py`
   (beside `alias_of`) and `backend/AGENTS.md` therefore bind every change to
   the library from here on: an id is never reused or deleted, wording that
@@ -681,8 +681,10 @@ item.
   taken: two fills never generate the same template and a stampede never
   overfills. A reservation lapses after 2 minutes if its fill dies, and is
   released at once when the quota refuses or the model call fails.
-- **Publishing.** The item, a permanent claim on its template
-  (`TEMPLATE#<id>`, naming the one item that may have it), the index count
+- **Publishing.** The item, a permanent claim on its template's generation
+  (`TEMPLATE#<id>` for the first item, `TEMPLATE#<id>#<n>` for the
+  replacement after n withdrawn items; naming the one item that may have
+  it), the index count
   and revision and the index page are written in one transaction, so a
   template is published at most once whatever any planner saw. A duplicate is
   discarded and logged. When the index stays contended through the retries,
@@ -720,25 +722,44 @@ item.
   at most 29 full rounds, and 25 to 29 with the drawn 3 to 5 splits, after
   which the learner is `out_of_practice` until entries are added.
   `freshRoundsLeft` shows the bound as it shrinks; withdrawn items (below)
-  are not in it.
+  are not in it, their replacements are.
 - **Withdrawn pool items.** The library can stop standing behind an item it
   once published: its entry was retired (its premise was found wrong or no
   company was confirmed to do it), made an alias of another entry, no longer
   fits any company that plays its channel, or no longer admits the item's
   company (a capability that a company's own page did not confirm). Such an
-  item is withdrawn (`pool.withdrawn`): never served to a learner who has
+  item is withdrawn (`pool.item_state`): never served to a learner who has
   not met it, left out of `itemsNeeded`, `freshRoundsLeft`, readiness and the
-  filler's counts, and its clip is not rendered by the filler. Served history
-  stays valid: a round that already served it, its review and its clip
-  still open, and its answers still count where they counted. Its template
-  stays claimed, so no fill pays for a template the store would refuse as a
-  duplicate: until the claim can be released, the replacement of a retired
-  entry is a new template, while a live entry whose item was withdrawn for
-  its company is not generated again. An alias the learner met counts as
-  the entry it repeats (`pool.canonical_seen`), since it is the same story.
-  Each descriptor records its company (`PoolItem.organization`); the store
-  reads it from the stored scenario, once per function instance, for the
-  items seeded before it was recorded.
+  filler's counts, and its clip is not rendered by the filler. Served
+  history stays valid: a round that already served it, its review and its
+  clip still open, and its answers still count where they counted.
+- **Replacements.** A library correction must not shrink the pool for good.
+  A template whose every item is withdrawn is fillable again
+  (`pool.unavailable_templates`): the filler, the seed and a learner's fill
+  plan it like a new entry, so the replacement is about a company the current
+  facts admit, and it claims the next generation (`pool.claim_generation`,
+  the number of items of the template the pool holds, which only grows), so
+  two fills racing to replace it claim the same key and the store publishes
+  one; reservations keep the other from paying, and a parked replacement
+  holds its claim like any parked item. Once published, the template is
+  present again for readiness, `freshRoundsLeft` and the cell counts. A
+  learner who met the withdrawn item has met the template and is not served
+  the replacement. A retired or alias entry is not in the catalog, so it is
+  never replaced; an alias the learner met counts as the entry it repeats
+  (`pool.canonical_seen`), since it is the same story.
+- **Descriptors without a company.** Each descriptor records its company
+  (`PoolItem.organization`). Those published before it was recorded are
+  unverified: not served (the company is unknown) and not replaced (nothing
+  shows they are wrong, so a replacement would be paid for nothing), and
+  every pool read that finds any logs `pool items without a company` with
+  their count, which the stack's alarm counts. The owner's free, idempotent
+  backfill (`seed_practice_pool.py --backfill`) writes each one's company
+  from its stored scenario; a paid seed run refuses until it has. The
+  function never reads stored scenarios for this.
+- **Tiers.** An item keeps the tier it was published at, also when new
+  entries later narrow its entry's windows so that its cell at that tier no
+  longer holds the template: the tier is the difficulty the scenario was
+  written at, which stays true, and cells only say where new fills write.
 - **The level ladder.** Fresh rounds alone do not reach the later levels:
   232 items at about 85 percent, mostly tiers 1 and 2, earn roughly 2,200 to
   3,000 XP (levels 12 to 15 of 20); only a learner right on every item at

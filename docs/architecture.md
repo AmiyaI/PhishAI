@@ -36,7 +36,7 @@ Lambda "api" (Python, arm64, reserved concurrency)
    |-- Bedrock Converse: Claude Haiku 4.5 via global inference profile
    |     + Guardrail (Standard tier, cross-Region guardrail profile)
    |-- Polly generative voice -> S3 audio cache -> presigned URL
-   '-- CloudWatch: alarms on errors, throttles, 5xx and failed model calls
+   '-- CloudWatch: alarms on errors, throttles, 5xx, failed model calls, pool items without a company
 EventBridge schedule -> the same Lambda with a fixed internal event: the
    practice pool filler (no HTTP route; disabled until the owner enables it)
 ```
@@ -199,11 +199,16 @@ billed) stops the seed's run, so no item is paid for twice in one run. The
 hard ceiling the seed also prints is its `--max-calls` cap with every call
 billed as a clip, failed ones included: 25.12 US dollars for 299 calls. A
 top-up on a pool seeded from an earlier library pays only for the templates
-it does not hold: dev, seeded with 158 templates and 49 clips before the
-company capability model, needs 89 fills and 28 clips, about 4.58 US dollars
-(hard ceiling 9.83 for 117 calls); the 12 dev templates retired or made
-aliases since are withdrawn, never regenerated or voiced
-(`docs/progression.md`, Withdrawn pool items). After the seed the pool
+it has no live item of: dev, seeded with 158 templates and 49 clips before
+the company capability model, needs 89 new templates and 28 clips plus one
+replacement for each seeded item whose company the facts now reject (at most
+77 templates, 27 of them voice; about 40 expected): about 7.01 US dollars
+expected (129 fills, 45 clips; hard ceiling 14.62 for 174 calls), at most
+8.77 (166 fills, 55 clips; hard ceiling 18.56 for 221 calls). The dry run,
+after the free `--backfill`, gives the exact figures. The 13 dev templates
+no longer in the catalog (11 retired, 1 alias, 1 live entry no company that
+plays voice fits) are never published or voiced again (`docs/progression.md`,
+Withdrawn pool items). After the seed the pool
 spends only on templates added to the library, on learners who are ahead of
 the pool, and on clips of voice items a learner's fill published; with no
 new entries the filler idles and pays nothing.
@@ -861,7 +866,7 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Pool index | `POOL#<use>` | `INDEX` | `count` of descriptors in the pool (`use` is `practice`; `assessment` is reserved for certificate forms), `rev`, advanced by every pool write, and `pending`, the fills in progress (template, cell, token, expiry) as JSON text. A fill reserves its template and cell here, conditioned on `rev`, before it is paid. |
 | Pool index page | `POOL#<use>` | `INDEX#<n>` | Descriptors 500n to 500n + 499 (id, template, channel, answer, tier, red flag categories, use), appended in order. |
 | Pool scenario | `POOL#<use>` | `ITEM#<scenarioId>` | The full scenario with its answer and its descriptor. Shared by every learner; no TTL. |
-| Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>` | `itemId` of the one item that may have this template, and `indexed` once it is in the index; put with `attribute_not_exists` when the item is published or parked (publishing a parked item requires the claim to name it), so a template is published once. |
+| Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>`, then `TEMPLATE#<templateId>#<n>` | One per generation of the template (`PoolItem.generation`: 0 for the first item, n for the replacement published after n items of it were withdrawn): `itemId` of the one item that may have that generation, and `indexed` once it is in the index; put with `attribute_not_exists` when the item is published or parked (publishing a parked item requires the claim to name it), so each generation is published once. |
 | Parked pool items | `POOL#<use>` | `PARKED` | String set `items` of the descriptors of paid items stored but not yet indexed because the index stayed contended. Parking is one transaction with the scenario and its template claim, so a parked item is part of the pool as read and its template stays claimed; the next fill or filler run indexes it. |
 | Pool audio claim | `POOL#<use>` | `AUDIOCLAIM#<itemId>` | As the learner's audio claim, one per pool item whoever asks; the clip is `pool-audio/<use>/<itemId>.mp3`, which no lifecycle rule expires (a learner's own clips under `audio/` expire after 30 days). |
 
@@ -898,7 +903,11 @@ the account exists; served sets are what keeps practice fresh.
 ## Monitoring
 
 CloudWatch alarms notify the owner by email (SNS) on function errors, function
-throttles, API 5xx responses and failed model calls. The backend writes one
+throttles, API 5xx responses, failed model calls, failed pool filler
+invocations and practice pool descriptors without a company (published
+before descriptors recorded it: not served until the owner's free backfill,
+`seed_practice_pool.py --backfill`; one `pool items without a company`
+record per pool read that finds any). The backend writes one
 structured `upstream model failure` record for every failed Converse call,
 whether it surfaced as a 502 (throttling, timeout, unusable output) or a 500
 (access denied, an invalid or retired model id), and for every generation

@@ -122,7 +122,7 @@ route needs an access token of dev's user pool (the JWT authorizer with the
 demo routes never call a model; every route has its own throttle (burst 5, 2
 per second); paid calls are capped by dev's global daily quotas (15 model
 calls, 3 syntheses, 6 pool items), which are the ceiling on dev's spend; the
-function has 50 reserved slots; the guardrail and the five alarms are the same. CORS
+function has 50 reserved slots; the guardrail and the six alarms are the same. CORS
 allows only dev's site origins and `http://localhost:5173`.
 
 ### Who can deploy dev
@@ -184,13 +184,17 @@ the configured model.
   prompts may be evaluated in any of `guardrail_profile_destination_regions`
   (us-east-1, us-east-2, us-west-2); the guardrail stays in the stack's Region.
 - **Alarms.** Email (SNS, one topic per environment) on function errors,
-  function throttles, API 5xx, failed model calls and failed invocations of
-  the practice pool filler rule. The backend writes one
+  function throttles, API 5xx, failed model calls, failed invocations of
+  the practice pool filler rule, and pool descriptors without a company (the
+  owner's free `--backfill` is due, below). The backend writes one
   `upstream model failure` record per failed Converse call (502 or 500,
   including a retired or inaccessible model); a log metric filter counts them
   in the `<project>/<environment>` namespace (`function-contract.json`,
-  `logMetrics`) and the alarm fires on the first one. The topic accepts
-  exactly its environment's five alarms, by ARN.
+  `logMetrics`) and the alarm fires on the first one; likewise one
+  `pool items without a company` record per pool read that finds any. The
+  topic accepts exactly its environment's six alarms, by ARN. A new alarm
+  widens the apply role's alarm scope, which bootstrap grants by name, so
+  bootstrap is re-applied before the change that adds one deploys.
 - **Rate and spend limits.** Each route has its own throttling bucket (demo
   and signed-in limits are separate variables), the function has reserved
   concurrency above twice the global paid call quotas (two UTC days overlap
@@ -495,12 +499,31 @@ billed at the dearer kind's most (a clip, 8.4 cents), failed calls included
 since a call that timed out may still be billed: 25.12 US dollars for 299. A
 paid call that fails stops the run, so no item is paid for twice in one run;
 run it again to retry. Run it again after library entries are added (dev's
-filler stays off): it publishes only the templates the pool does not hold,
-and never regenerates or voices an item the library has withdrawn (a
-retired or alias entry's, or one whose company its entry no longer admits;
-`docs/progression.md`). On dev, seeded with 158 templates before the company
-capability model, that top-up is 89 fills and 28 clips, about 4.58 US
-dollars, with `--max-calls 117` (hard ceiling 9.83).
+filler stays off): it publishes the templates the pool has no live item of,
+new entries and replacements of withdrawn items (an item whose company its
+entry no longer admits gets one replacement, for a company the facts admit,
+under the next claim generation), and never publishes or voices a retired or
+alias entry (`docs/progression.md`, Withdrawn pool items).
+
+Backfill (free, idempotent, the same target checks, no `--confirm-cost`):
+descriptors published before they recorded their company are not served or
+replaced, the `<project>-<environment>-pool-items-without-company` alarm
+fires, and a paid run refuses until `--backfill` has written their companies
+from the stored scenarios. On dev, seeded with 158 templates before the
+company capability model, run in this order after the deploy:
+
+```sh
+uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --backfill
+uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --dry-run
+uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --all-templates --max-calls <FILLS + CLIPS FROM THE DRY RUN> --confirm-cost
+```
+
+The dry run gives the exact figures. Expected: 89 new templates and 28
+clips, plus one replacement for each of the up to 77 seeded templates whose
+drawn company the facts now reject (about 40 expected, 17 of them voice):
+about 129 fills and 45 clips, 7.01 US dollars (hard ceiling 14.62 for 174
+calls); at most 166 fills and 55 clips, 8.77 US dollars (hard ceiling 18.56
+for 221 calls).
 
 Filler. `scheduler.tf` creates an EventBridge rule
 (`<project>-<environment>-pool-filler`) that invokes the API function every

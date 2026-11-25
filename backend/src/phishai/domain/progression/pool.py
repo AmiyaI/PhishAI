@@ -58,8 +58,12 @@ pooled item) apply to pool items as to any other.
 
 Withdrawn items. Template ids are stored (pool claims, learners' served sets), so an entry
 retired, made an alias or narrowed after its item was published leaves that item in the
-pool; withdrawn says which items the library no longer stands behind, and readiness, the
-bound, the filler and rounds (servable) ignore them while their templates stay claimed.
+pool; item_state says which items the library no longer stands behind, and readiness, the
+bound, the filler and rounds (servable) ignore them. A template whose every item is
+withdrawn is filled again, for a company the facts admit, under the next claim generation
+(claim_generation); a retired or alias entry never is. A descriptor without its company
+(published before it was recorded) is unverified until the owner's backfill: not served,
+not replaced.
 
 Legitimate items carry no categories: the library says what makes a genuine message
 genuine, not which warning signs it resembles, and inventing them would make the composer's

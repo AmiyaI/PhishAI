@@ -153,8 +153,9 @@ gitleaks on every pull request and push (allowlist and reasons in
   a stated call cap. The tests never reach AWS, and the scripts that do
   (`backend/scripts/evaluate_live.py`,
   `backend/scripts/generate_demo_audio.py`,
-  `backend/scripts/seed_practice_pool.py`) refuse to run without
-  `--confirm-cost`.
+  `backend/scripts/seed_practice_pool.py`) refuse to make a paid call without
+  `--confirm-cost`. The seed script's `--backfill` makes none but writes to
+  the environment's table, so it is the owner's to run too.
 - Never commit secrets, AWS account ids, app ids, personal email addresses,
   machine specific paths or real people's data. CI's secret scan reads the
   whole history, and a pushed secret stays public.
