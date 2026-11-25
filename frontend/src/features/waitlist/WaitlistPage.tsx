@@ -13,7 +13,7 @@ import { Message } from '../../components/Message.tsx'
 import { SIGN_UP_PATH, useSignupMode } from '../../site/signupMode.ts'
 import { AuthCard } from '../auth/AuthCard.tsx'
 import { emailError } from '../auth/validation.ts'
-import { CONSENT_TEXT, CONSENT_VERSION } from './consent.ts'
+import { CONSENT, CONSENT_VERSION } from './consent.ts'
 import { waitlistErrors, waitlistPage } from './content.ts'
 import { arrivalSource } from './source.ts'
 
@@ -144,7 +144,16 @@ export function WaitlistPage() {
             />
           </div>
           <p id={consentId} className="caption-2 text-ink-muted">
-            {CONSENT_TEXT} {waitlistPage.privacyLead}{' '}
+            {CONSENT.map((part) =>
+              typeof part === 'string' ? (
+                part
+              ) : (
+                <a key={part.href} href={part.href} className="text-link">
+                  {part.text}
+                </a>
+              ),
+            )}{' '}
+            {waitlistPage.privacyLead}{' '}
             <Link to="/privacy" className="text-link">
               {waitlistPage.privacyLink}
             </Link>{' '}

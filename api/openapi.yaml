@@ -16,8 +16,8 @@ info:
     HTTP status, not on the body shape.
 
     An enum marked `x-open-enum: true` may gain values in a minor version, and
-    clients must accept a value they do not know (see `IndicatorCategory`).
-    Every other enum is closed.
+    clients must accept a value they do not know (`IndicatorCategory`,
+    `ProblemCode` and `QuotaKind`). Every other enum is closed.
 
     Operations that write answer 503 `service_unavailable` with `Retry-After`
     when storage stays contended through the server's retries. Nothing was
@@ -613,8 +613,8 @@ components:
         the API may return it before a client built from an older version of
         this file knows it. Clients must accept any value that matches the
         pattern, show an unknown one as a generic warning sign and count it
-        with other unknown ones, and must not reject the response. Every other
-        enum in this contract is closed.
+        with other unknown ones, and must not reject the response. Every enum
+        in this contract is closed except this one, ProblemCode and QuotaKind.
       x-open-enum: true
       pattern: '^[a-z][a-z0-9_]{0,63}$'
       enum:
@@ -1282,6 +1282,50 @@ components:
         status:
           type: string
           enum: [received]
+    ProblemCode:
+      type: string
+      description: >
+        What went wrong, the most specific signal of a problem (branch on the HTTP
+        status first). `signup_open` and `waitlist_full` (1.7.0) are returned only by
+        joinWaitlist.
+
+
+        Open (x-open-enum) since 1.7.0, like IndicatorCategory: a minor version may add
+        a code, returned only by an operation of that version or later. A client must
+        not reject a problem whose code it does not know: it treats it as a problem
+        without a known code (by its HTTP status, then a generic message).
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      enum:
+        - validation_error
+        - unauthenticated
+        - not_found
+        - conflict
+        - content_blocked
+        - quota_exceeded
+        - upstream_error
+        - internal_error
+        - service_unavailable
+        - pool_exhausted
+        - out_of_practice
+        - signup_open
+        - waitlist_full
+    QuotaKind:
+      type: string
+      description: >
+        Which daily limit a quota_exceeded problem names. `model` counts
+        generateScenario and analyzeMessage together; `audio` counts speech synthesis
+        that runs (cached audio is free); `pool` counts paid calls for the shared
+        practice pool (addPracticePoolItem, and the scheduled filler's fills and voice
+        clips under its own cap); `waitlist` (1.7.0) counts joinWaitlist requests, per
+        network and across everyone.
+
+
+        Open (x-open-enum) since 1.7.0, as ProblemCode: a client must not reject a
+        problem whose quota kind it does not know.
+      x-open-enum: true
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+      enum: [model, audio, pool, waitlist]
     Problem:
       type: object
       required: [type, title, status, code]
@@ -1289,22 +1333,7 @@ components:
         type: { type: string, description: 'URN of the form urn:phishai:problem:<code>.' }
         title: { type: string }
         status: { type: integer }
-        code:
-          type: string
-          enum:
-            - validation_error
-            - unauthenticated
-            - not_found
-            - conflict
-            - content_blocked
-            - quota_exceeded
-            - upstream_error
-            - internal_error
-            - service_unavailable
-            - pool_exhausted
-            - out_of_practice
-            - signup_open
-            - waitlist_full
+        code: { $ref: '#/components/schemas/ProblemCode' }
         detail: { type: string }
         requestId: { type: string }
         quota:
@@ -1315,16 +1344,7 @@ components:
           additionalProperties: false
           required: [kind, scope]
           properties:
-            kind:
-              type: string
-              enum: [model, audio, pool, waitlist]
-              description: >
-                `model` counts generateScenario and analyzeMessage together;
-                `audio` counts speech synthesis that runs (cached audio is free);
-                `pool` counts paid calls for the shared practice pool
-                (addPracticePoolItem, and the scheduled filler's fills and voice
-                clips under its own cap); `waitlist` counts joinWaitlist requests,
-                per network address and across everyone.
+            kind: { $ref: '#/components/schemas/QuotaKind' }
             scope:
               type: string
               enum: [user, global]

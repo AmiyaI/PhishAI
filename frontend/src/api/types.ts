@@ -28,10 +28,19 @@ export type AttemptResult = Schemas['AttemptResult']
 export type Progress = Schemas['Progress']
 export type Analysis = Schemas['Analysis']
 export type Problem = Schemas['Problem']
+/**
+ * A problem's code. Open in the contract (x-open-enum, since 1.7.0): a newer API may send
+ * a code this build does not know. The client reads such a problem as one without a known
+ * code (client.ts), so the screen falls back to the HTTP status, then its generic copy.
+ */
 export type ProblemCode = Problem['code']
+/** The codes this build knows. */
+export type KnownProblemCode = KnownValues<ProblemCode>
 /** Which daily limit refused a call (Problem.quota, on quota_exceeded only). */
 export type ProblemQuota = NonNullable<Problem['quota']>
+/** Open in the contract like ProblemCode. */
 export type QuotaKind = ProblemQuota['kind']
+export type KnownQuotaKind = KnownValues<QuotaKind>
 export type QuotaScope = ProblemQuota['scope']
 export type GatewayError = Schemas['GatewayError']
 export type ScenarioAudio = operations['createScenarioAudio']['responses'][200]['content']['application/json']
@@ -43,9 +52,9 @@ export type WaitlistConsentVersion = Schemas['WaitlistConsentVersion']
 
 export const SCENARIO_TYPES = ['email', 'voice', 'web'] as const satisfies readonly ScenarioType[]
 
-// A Record keyed by the generated union, so adding a code to the contract fails
+// A Record keyed by the generated known values, so adding a code to the contract fails
 // the type check here until the client knows about it.
-const PROBLEM_CODE_SET: Record<ProblemCode, true> = {
+const PROBLEM_CODE_SET: Record<KnownProblemCode, true> = {
   validation_error: true,
   unauthenticated: true,
   not_found: true,
@@ -62,10 +71,10 @@ const PROBLEM_CODE_SET: Record<ProblemCode, true> = {
 }
 
 // Records keyed by the generated unions, as for PROBLEM_CODE_SET.
-const QUOTA_KIND_SET: Record<QuotaKind, true> = { model: true, audio: true, pool: true, waitlist: true }
+const QUOTA_KIND_SET: Record<KnownQuotaKind, true> = { model: true, audio: true, pool: true, waitlist: true }
 const QUOTA_SCOPE_SET: Record<QuotaScope, true> = { user: true, global: true }
 
-export function isQuotaKind(value: unknown): value is QuotaKind {
+export function isQuotaKind(value: unknown): value is KnownQuotaKind {
   return typeof value === 'string' && Object.hasOwn(QUOTA_KIND_SET, value)
 }
 
@@ -73,7 +82,7 @@ export function isQuotaScope(value: unknown): value is QuotaScope {
   return typeof value === 'string' && Object.hasOwn(QUOTA_SCOPE_SET, value)
 }
 
-export function isProblemCode(value: unknown): value is ProblemCode {
+export function isProblemCode(value: unknown): value is KnownProblemCode {
   return typeof value === 'string' && Object.hasOwn(PROBLEM_CODE_SET, value)
 }
 

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import type { AttemptResult, ProblemCode, ProblemQuota, Scenario, ScenarioType, Verdict } from '../src/api/types.ts'
+import type { AttemptResult, KnownProblemCode, ProblemQuota, Scenario, ScenarioType, Verdict } from '../src/api/types.ts'
 import {
   BUSY_RETRY_AFTER_SECONDS,
   DEFAULT_QUOTA,
@@ -70,7 +70,7 @@ export function json(route: Route, body: unknown, status = 200) {
 }
 
 /** A problem details response from the application. */
-export function problem(route: Route, status: number, code: ProblemCode, requestId = 'req-e2e', headers: Record<string, string> = {}) {
+export function problem(route: Route, status: number, code: KnownProblemCode, requestId = 'req-e2e', headers: Record<string, string> = {}) {
   return route.fulfill({
     status,
     contentType: 'application/problem+json',

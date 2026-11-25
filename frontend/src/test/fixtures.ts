@@ -4,13 +4,13 @@
 // production renders: real logos and colours. Every domain is reserved for documentation
 // (.test, example.*), matching docs/architecture.md, and phone numbers are fictional.
 import type {
+  KnownProblemCode,
   Analysis,
   AttemptResult,
   EmailScenario,
   GatewayError,
   Organization,
   Problem,
-  ProblemCode,
   Progress,
   Scenario,
   ScenarioType,
@@ -168,7 +168,7 @@ export const analysis: Analysis = {
   recommendedActions: ['Do not click the link.', 'Report the message to your IT team.'],
 }
 
-const PROBLEM_TITLES: Record<ProblemCode, string> = {
+const PROBLEM_TITLES: Record<KnownProblemCode, string> = {
   validation_error: 'Invalid request',
   unauthenticated: 'Not signed in',
   not_found: 'Not found',
@@ -190,7 +190,7 @@ export const DEFAULT_QUOTA: NonNullable<Problem['quota']> = { kind: 'model', sco
 /** An RFC 9457 body exactly as the backend writes it: quota_exceeded always names its limit. */
 export function problemBody(
   status: number,
-  code: ProblemCode,
+  code: KnownProblemCode,
   extra: Pick<Partial<Problem>, 'detail' | 'requestId' | 'quota'> = {},
 ): Problem {
   const quota = code === 'quota_exceeded' ? { quota: DEFAULT_QUOTA } : {}

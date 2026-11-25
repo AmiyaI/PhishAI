@@ -2,7 +2,7 @@
 // with server.use() to exercise an error response from the contract.
 import { HttpResponse, http } from 'msw/http'
 import { setupServer } from 'msw/node'
-import type { AnalysisRequest, AttemptResult, Problem, ProblemCode, ScenarioType, WaitlistRequest } from '../api/types.ts'
+import type { AnalysisRequest, AttemptResult, KnownProblemCode, Problem, ScenarioType, WaitlistRequest } from '../api/types.ts'
 import { SCENARIO_TYPES } from '../api/types.ts'
 import {
   API_URL,
@@ -23,7 +23,7 @@ export const TEST_ACCESS_TOKEN = 'test-access-token'
 /** A problem details response from the application. */
 export function problem(
   status: number,
-  code: ProblemCode,
+  code: KnownProblemCode,
   extra: Pick<Partial<Problem>, 'detail' | 'requestId' | 'quota'> = {},
   headers: Record<string, string> = {},
 ): Response {

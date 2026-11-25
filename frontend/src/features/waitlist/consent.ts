@@ -1,4 +1,5 @@
 import type { WaitlistConsentVersion } from '../../api/types.ts'
+import { CONTACT_LINK } from '../../site/contact.ts'
 
 /**
  * The consent text the waitlist form shows, and the version recorded with every entry
@@ -8,5 +9,29 @@ import type { WaitlistConsentVersion } from '../../api/types.ts'
  */
 export const CONSENT_VERSION = '2026-11-25' satisfies WaitlistConsentVersion
 
-export const CONSENT_TEXT =
-  'PhishAI keeps your email address only to tell you when accounts open, and deletes it after that email or 12 months after you join, whichever comes first.'
+/**
+ * How long an entry is used, word for word as the backend keeps it: an entry expires 365
+ * days after it was last written (domain/waitlist.py, RETENTION), the function and the
+ * owner's export ignore an expired entry from then on, and DynamoDB TTL deletes it some
+ * time after, usually within a few days. consent.test.ts ties the number to the backend
+ * through backend/tests/fixtures/waitlist_retention.json.
+ */
+export const ENTRY_RETENTION_SENTENCE =
+  'In any case it stops being used 365 days after you last joined and is deleted shortly after, usually within a few days.'
+
+/**
+ * How long the network's daily count is used: it is keyed by the UTC day, so nothing reads
+ * it once the day ends, and TTL deletes it from a day later (domain/quota.py).
+ */
+export const NETWORK_COUNT_SENTENCE =
+  'The count stops being used when that day ends (UTC) and is deleted after that, usually within a few days.'
+
+/** The consent line the form shows, with the removal address as a link. */
+export const CONSENT = [
+  `PhishAI keeps your email address only to tell you when accounts open, and deletes it once that email has been sent. ${ENTRY_RETENTION_SENTENCE} To be removed sooner, email `,
+  CONTACT_LINK,
+  '.',
+] as const
+
+/** The consent text as the visitor reads it, the words CONSENT_VERSION stands for. */
+export const CONSENT_TEXT = CONSENT.map((part) => (typeof part === 'string' ? part : part.text)).join('')

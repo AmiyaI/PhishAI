@@ -10,7 +10,7 @@ export const waitlistPage = {
   submitting: 'Joining',
   privacyLead: 'The',
   privacyLink: 'privacy page',
-  privacyTail: 'says what is kept and how to be removed sooner.',
+  privacyTail: 'says what is kept and why.',
   successTitle: 'You are on the waitlist',
   successBody: 'PhishAI will email this address when accounts open. Nothing else is sent to it.',
   tryDemo: 'Try the demo',

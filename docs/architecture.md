@@ -894,29 +894,45 @@ which applies the older API first while the newer site is still live.
 - **An older site against a newer API** keeps working: the site checks the
   fields it needs and ignores ones it does not know, so the contract only ever
   adds fields in a minor version. Enums are closed, so a minor version adds
-  no value to an enum a response carries, with one exception: an enum the
-  contract marks `x-open-enum: true`, today only `IndicatorCategory`. Its
-  values must match its `pattern`, and the site accepts any value that does
-  (`frontend/src/api/contract.ts`; the generated type is the known values or
-  any other string, so code must handle an unknown one). A category the site
-  does not know is shown as "Other warning sign", and on the progress page
-  all unknown categories are counted together in one row
-  (`frontend/src/scenario/labels.ts`). Its type, its pattern and every other
-  enum stay strict: a category that is not a short identifier, or a verdict
-  the site does not know, is still a `ContractError`. Problem bodies are the
-  one closed enum the contract still extends (1.6.0: the codes
-  `pool_exhausted` and `out_of_practice`, the quota kind `pool`), because only
-  operations added in the same version return them and the site reads a
-  problem leniently: a code or quota kind it does not know becomes a generic
-  error (`frontend/src/api/client.ts`), never a `ContractError`. Over the
-  released 1.5.0, 1.6.0 is additive: it removes and changes nothing 1.5.0
-  has. The removed `pool` member of a problem and the `expired` value of
+  no value to an enum a response carries, except to an enum the contract
+  marks `x-open-enum: true`: `IndicatorCategory`, and since 1.7.0 the
+  problem's `ProblemCode` and `QuotaKind`. An open enum's values must match
+  its `pattern`, and the generated type is the known values or any other
+  string, so code must handle an unknown one. A value is added only when
+  every site build that can receive it accepts values it does not know, which
+  normally means the enum is marked open one release earlier (a new red flag
+  category, below). `backend/tests/contract/test_contract.py` lists exactly
+  which enums are open.
+  - `IndicatorCategory`: the site accepts any value that matches the pattern
+    (`frontend/src/api/contract.ts`). A category the site does not know is
+    shown as "Other warning sign", and on the progress page all unknown
+    categories are counted together in one row
+    (`frontend/src/scenario/labels.ts`). Its type, its pattern and every
+    closed enum stay strict: a category that is not a short identifier, or a
+    verdict the site does not know, is still a `ContractError`.
+  - `ProblemCode` and `QuotaKind` were closed through 1.6.0, which added
+    values to them (the codes `pool_exhausted` and `out_of_practice`, the
+    quota kind `pool`), and 1.7.0 both marks them open and adds `signup_open`,
+    `waitlist_full` and `waitlist`. That meets the rule in one release because
+    every site that can receive the new values already accepts unknown ones,
+    for two reasons that each suffice. Every site build has read
+    problems leniently: a code or quota kind the build does not know makes the
+    problem one without a known code, shown by its HTTP status and then the
+    generic message, never a `ContractError` (`asProblem` in
+    `frontend/src/api/client.ts`, unchanged since 1.6.0 and pinned by
+    `client.test.ts`). And the new values are returned only by `joinWaitlist`,
+    which is new in 1.7.0, so the deployed 1.6.0 site, which never calls it,
+    cannot receive them. From 1.7.0 a new code or quota kind needs neither
+    argument: the enums are open.
+
+  Over the released 1.5.0, 1.6.0 is additive: it removes and changes nothing
+  1.5.0 has. The removed `pool` member of a problem and the `expired` value of
   `RoundStatus` changed only within the unreleased 1.6.0 work, before any
   site used them, so they need no compatibility step.
-- **1.7.0** adds `joinWaitlist`, its schemas and, on problems, the codes
-  `signup_open` and `waitlist_full` and the quota kind `waitlist`, which only
-  that operation returns, so it is additive over 1.6.0 in the same way
-  (`api/CHANGELOG.md`).
+- **1.7.0** adds `joinWaitlist` and its schemas, makes `ProblemCode` and
+  `QuotaKind` named open enums, and adds to them the codes `signup_open` and
+  `waitlist_full` and the quota kind `waitlist`, which only `joinWaitlist`
+  returns (`api/CHANGELOG.md`).
 - **A new red flag category ships in two releases.** The first adds it to the
   contract, the site's labels and the backend enum, and emits nothing new;
   the second adds it to `EMITTED_CATEGORIES`. A site built with the open

@@ -1,7 +1,6 @@
 // Plain statements of how the product works, taken from docs/architecture.md.
-
-/** Questions go to the repository's public issue tracker. */
-export const ISSUES_URL = 'https://github.com/AmiyaI/PhishAI/issues'
+import { CONTACT_LINK } from '../../site/contact.ts'
+import { ENTRY_RETENTION_SENTENCE, NETWORK_COUNT_SENTENCE } from '../waitlist/consent.ts'
 
 /** Text, or a run of text and links. */
 export type Paragraph = string | readonly (string | { text: string; href: string })[]
@@ -15,8 +14,6 @@ export type LegalDocument = {
   intro: string
   sections: readonly { heading: string; paragraphs: readonly Paragraph[] }[]
 }
-
-const ISSUES_LINK = { text: 'open an issue on GitHub', href: ISSUES_URL }
 
 export const privacy: LegalDocument = {
   title: 'Privacy',
@@ -41,14 +38,10 @@ export const privacy: LegalDocument = {
     {
       heading: 'The waitlist',
       paragraphs: [
-        'While new accounts are closed you can join the waitlist instead. PhishAI keeps your email address, when you joined, which version of the consent text you agreed to and, when the link you arrived by names one, a coarse source such as an ad or a newsletter. Nothing else is kept with it.',
-        'The address is used only to tell you when accounts open. It is deleted after that email has been sent, and in any case 12 months after you joined. It is never shared or sold, and PhishAI never logs it.',
-        'To limit how often the form can be sent, PhishAI counts requests from your network for the day under a scrambled form of its address, never the address itself, and deletes that count within two days.',
-        [
-          'To be removed sooner, ',
-          { text: 'ask on GitHub for a private way to send your request', href: ISSUES_URL },
-          '. Do not put your email address in the issue, since issues are public.',
-        ],
+        'While new accounts are closed you can join the waitlist instead. PhishAI keeps your email address, when you last joined, which version of the consent text you agreed to and, when the link you arrived by names one, a coarse source such as an ad or a newsletter. Nothing else is kept with it. Joining again with the same address replaces these details.',
+        `The address is used only to tell you when accounts open. It is deleted once that email has been sent. ${ENTRY_RETENTION_SENTENCE} It is never shared or sold, and PhishAI never logs it.`,
+        `To limit how often the form can be sent, PhishAI counts requests from your network each day: from your IP address, or for IPv6 from the block of addresses your connection is part of. The count is stored under a keyed hash of that address, made with a secret key that is kept apart from the count, so the count alone cannot be turned back into the address. ${NETWORK_COUNT_SENTENCE}`,
+        ['To be removed sooner, email ', CONTACT_LINK, ' and say which address to remove.'],
       ],
     },
     {
@@ -73,7 +66,7 @@ export const privacy: LegalDocument = {
     {
       heading: 'Questions',
       paragraphs: [
-        ['For questions about your data, ', ISSUES_LINK, '. Issues are public, so do not include your email address or other personal details.'],
+        ['For questions about your data, email ', CONTACT_LINK, '.'],
       ],
     },
   ],
@@ -83,7 +76,7 @@ export const terms: LegalDocument = {
   title: 'Terms',
   path: '/terms',
   description: 'The rules for using PhishAI.',
-  updated: '23 November 2026',
+  updated: '25 November 2026',
   intro: 'PhishAI exists to help people recognize phishing. By using it you agree to these terms.',
   sections: [
     {
@@ -123,7 +116,7 @@ export const terms: LegalDocument = {
     },
     {
       heading: 'Questions',
-      paragraphs: [['For questions about these terms, ', ISSUES_LINK, '.']],
+      paragraphs: [['For questions about these terms, email ', CONTACT_LINK, '.']],
     },
   ],
 }

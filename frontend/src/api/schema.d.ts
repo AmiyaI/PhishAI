@@ -334,7 +334,7 @@ export interface components {
         Verdict: "phishing" | "legitimate";
         /**
          * @description The taxonomy used for red flags, coaching and adaptive targeting. Request-based categories name what a message asks the learner to do (the ask), the strongest sign of phishing: credential_request, payment_or_gift_card_request, unexpected_attachment, code_request, money_transfer_request, remote_access_request, personal_information_request, callback_request and secrecy_request (the last six added in 1.5.0).
-         *     This enum is open (x-open-enum): a minor version may add a value, and the API may return it before a client built from an older version of this file knows it. Clients must accept any value that matches the pattern, show an unknown one as a generic warning sign and count it with other unknown ones, and must not reject the response. Every other enum in this contract is closed.
+         *     This enum is open (x-open-enum): a minor version may add a value, and the API may return it before a client built from an older version of this file knows it. Clients must accept any value that matches the pattern, show an unknown one as a generic warning sign and count it with other unknown ones, and must not reject the response. Every enum in this contract is closed except this one, ProblemCode and QuotaKind.
          * @enum {string}
          */
         IndicatorCategory: ("lookalike_domain" | "suspicious_link" | "urgency_or_threat" | "credential_request" | "payment_or_gift_card_request" | "sender_mismatch" | "impersonation" | "unexpected_attachment" | "too_good_to_be_true" | "poor_grammar_or_formatting" | "code_request" | "money_transfer_request" | "remote_access_request" | "personal_information_request" | "callback_request" | "secrecy_request") | (string & Record<never, never>);
@@ -719,22 +719,31 @@ export interface components {
             /** @enum {string} */
             status: "received";
         };
+        /**
+         * @description What went wrong, the most specific signal of a problem (branch on the HTTP status first). `signup_open` and `waitlist_full` (1.7.0) are returned only by joinWaitlist.
+         *
+         *     Open (x-open-enum) since 1.7.0, like IndicatorCategory: a minor version may add a code, returned only by an operation of that version or later. A client must not reject a problem whose code it does not know: it treats it as a problem without a known code (by its HTTP status, then a generic message).
+         * @enum {string}
+         */
+        ProblemCode: ("validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice" | "signup_open" | "waitlist_full") | (string & Record<never, never>);
+        /**
+         * @description Which daily limit a quota_exceeded problem names. `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free); `pool` counts paid calls for the shared practice pool (addPracticePoolItem, and the scheduled filler's fills and voice clips under its own cap); `waitlist` (1.7.0) counts joinWaitlist requests, per network and across everyone.
+         *
+         *     Open (x-open-enum) since 1.7.0, as ProblemCode: a client must not reject a problem whose quota kind it does not know.
+         * @enum {string}
+         */
+        QuotaKind: ("model" | "audio" | "pool" | "waitlist") | (string & Record<never, never>);
         Problem: {
             /** @description URN of the form urn:phishai:problem:<code>. */
             type: string;
             title: string;
             status: number;
-            /** @enum {string} */
-            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice" | "signup_open" | "waitlist_full";
+            code: components["schemas"]["ProblemCode"];
             detail?: string;
             requestId?: string;
             /** @description Present exactly when `code` is `quota_exceeded`: which daily limit refused the call. Nothing was counted. */
             quota?: {
-                /**
-                 * @description `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free); `pool` counts paid calls for the shared practice pool (addPracticePoolItem, and the scheduled filler's fills and voice clips under its own cap); `waitlist` counts joinWaitlist requests, per network address and across everyone.
-                 * @enum {string}
-                 */
-                kind: "model" | "audio" | "pool" | "waitlist";
+                kind: components["schemas"]["QuotaKind"];
                 /**
                  * @description `user`: this caller used its own limit (the account, or for `waitlist` the network address the request came from). `global`: everyone together used the shared limit, whatever this caller used.
                  * @enum {string}

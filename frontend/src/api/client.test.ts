@@ -232,6 +232,7 @@ describe('errors', () => {
     const error = (await makeClient()
       .analyzeMessage({ kind: 'sms', content: 'Hi' })
       .catch((e: unknown) => e)) as ApiError
+    expect(error).not.toBeInstanceOf(ContractError)
     expect(error.problem).toBeNull()
     expect(error.quota).toBeNull()
   })
@@ -300,6 +301,9 @@ describe('errors', () => {
     )
     const error = (await makeClient().getProgress().catch((e: unknown) => e)) as ApiError
     expect(error.status).toBe(418)
+    // Never a contract error: ProblemCode is open (x-open-enum), and every build since
+    // 1.6.0 reads a code it does not know this way (docs/architecture.md).
+    expect(error).not.toBeInstanceOf(ContractError)
     expect(error.problem).toBeNull()
     expect(error.code).toBeNull()
   })

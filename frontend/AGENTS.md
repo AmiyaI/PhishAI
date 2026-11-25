@@ -12,9 +12,11 @@ site is put together are in `frontend/README.md`. Paths below are relative to
 - The client checks every success response against the contract at run time
   (`src/api/contract.ts`). Keep unknown fields allowed, so an older page keeps
   working against a newer API. An enum the contract marks `x-open-enum`
-  (only `IndicatorCategory`) also allows values this build does not know:
-  show a red flag category through `indicatorLabel` or `indicatorRows` in
-  `src/scenario/labels.ts`, never by indexing `INDICATOR_LABELS` directly.
+  (`IndicatorCategory`, `ProblemCode`, `QuotaKind`) also allows values this
+  build does not know: show a red flag category through `indicatorLabel` or
+  `indicatorRows` in `src/scenario/labels.ts`, never by indexing
+  `INDICATOR_LABELS` directly, and key tables of problem codes or quota kinds
+  by `KnownProblemCode` or `KnownQuotaKind` (`src/api/types.ts`).
 - Branch on the HTTP status first, then on the problem `code`. Shared error
   copy lives in `src/api/errorMessage.ts`.
 

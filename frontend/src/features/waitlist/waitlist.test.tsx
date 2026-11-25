@@ -7,6 +7,7 @@ import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { API_URL } from '../../test/fixtures.ts'
 import { renderApp } from '../../test/render.tsx'
 import { gatewayError, problem, quotaExceeded, server } from '../../test/server.ts'
+import { CONTACT_EMAIL } from '../../site/contact.ts'
 import { CONSENT_TEXT, CONSENT_VERSION } from './consent.ts'
 import { rememberArrivalSource, sourceFromSearch } from './source.ts'
 
@@ -46,7 +47,8 @@ describe('in waitlist mode', () => {
   it('joins with the address, the consent version and no token, then confirms', async () => {
     const bodies = captureJoins()
     renderApp('/waitlist', { auth: createFakeAuth(), signupMode: 'waitlist' })
-    expect(await screen.findByText(CONSENT_TEXT, { exact: false })).toBeInTheDocument()
+    const consent = await screen.findByText((_, element) => element?.tagName === 'P' && element.textContent.includes(CONSENT_TEXT))
+    expect(within(consent).getByRole('link', { name: CONTACT_EMAIL })).toHaveAttribute('href', `mailto:${CONTACT_EMAIL}`)
     await join('  Dana@Example.com ')
     const done = await screen.findByRole('heading', { name: 'You are on the waitlist' })
     expect(done).toHaveFocus()

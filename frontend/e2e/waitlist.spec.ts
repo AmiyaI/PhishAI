@@ -4,6 +4,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { CONTACT_EMAIL } from '../src/site/contact.ts'
 import { DANA, expectAccessible, expectNoHorizontalOverflow, json, mockApi, problem, quotaExceeded, signIn } from './support.ts'
 
 const SHOTS = process.env.WAITLIST_SHOTS
@@ -64,7 +65,10 @@ test('the hidden field is out of reach of the keyboard', async ({ page }) => {
   await mockApi(page)
   await page.goto('/waitlist')
   await page.getByLabel('Email').focus()
-  // From the address, Tab reaches the privacy link and then the button, never the hidden field.
+  // From the address, Tab reaches the removal address, the privacy link and then the button,
+  // never the hidden field.
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: CONTACT_EMAIL })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: 'privacy page' })).toBeFocused()
   await page.keyboard.press('Tab')

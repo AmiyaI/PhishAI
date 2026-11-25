@@ -1,9 +1,8 @@
 # API contract changelog
 
 The versions of [`openapi.yaml`](openapi.yaml). A minor version only adds:
-fields, operations, and values of an enum marked `x-open-enum` or of a problem
-member only operations of the same version return. Why, and how the site and
-the API stay compatible while they deploy minutes apart, is in
+fields, operations, and values of an enum marked `x-open-enum`. Why, and how
+the site and the API stay compatible while they deploy minutes apart, is in
 [docs/architecture.md](../docs/architecture.md#deploys-and-versions).
 
 Two open pull requests may take the same next version. Whichever merges into
@@ -22,9 +21,14 @@ Two open pull requests may take the same next version. Whichever merges into
 - Schemas `WaitlistRequest` (`email`, `consentVersion`, optional `source` and
   the hidden field `website`), `WaitlistConsentVersion` (`2026-11-25`),
   `WaitlistSource` and `WaitlistReceipt`.
-- `Problem.code` gains `signup_open` and `waitlist_full`, and
-  `Problem.quota.kind` gains `waitlist`. Only `joinWaitlist` returns them, and
-  the site reads a problem leniently, so an older site is unaffected.
+- `Problem.code` and `Problem.quota.kind` become the named schemas
+  `ProblemCode` and `QuotaKind`, marked `x-open-enum` with a pattern, so a
+  later minor version may add values to them. This release adds
+  `signup_open` and `waitlist_full` to `ProblemCode` and `waitlist` to
+  `QuotaKind`. Only `joinWaitlist` returns them, which no 1.6.0 site calls,
+  and every site build reads a problem with a code or kind it does not know
+  as one without a known code, never as a contract error
+  (docs/architecture.md, Deploys and versions).
 - `Problem.quota.scope` `user` now also names the caller's network address
   for `waitlist`. No value changed.
 
