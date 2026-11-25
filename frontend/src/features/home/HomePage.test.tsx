@@ -98,6 +98,15 @@ describe('Home', () => {
     expect(within(card).getByRole('link', { name: 'Check a real message' })).toHaveClass('btn-primary')
   })
 
+  it('says a round is finished when every item was answered, even after it expired', async () => {
+    serve({ ...regularLearner, openRound: { ...openRound, status: 'expired', answered: 8 } }, [])
+    renderHome()
+    const card = await screen.findByRole('region', { name: 'Your round is finished' })
+    expect(card).toHaveTextContent('All 8 answered. See what it earned.')
+    expect(within(card).getByRole('link', { name: 'See your results' })).toHaveAttribute('href', '/app/round')
+    expect(screen.queryByRole('region', { name: 'Your last round timed out' })).toBeNull()
+  })
+
   it('does not claim XP that is used up for the day', async () => {
     serve({ ...regularLearner, practice: noFillsPractice, today: { reviewXpLeft: 0, analysisXpLeft: 0 } }, [])
     renderHome()

@@ -15,6 +15,12 @@ describe('the next step on the home screen', () => {
     expect(nextStep({ openRound: expired, practice: ready })).toEqual({ kind: 'expired', round: expired })
   })
 
+  it('sees a round with every item answered as finished, open or expired, never as timed out', () => {
+    const done = { ...open, answered: 8 }
+    expect(nextStep({ openRound: done, practice: ready })).toEqual({ kind: 'finished', round: done })
+    expect(nextStep({ openRound: { ...done, status: 'expired' }, practice: ready })).toEqual({ kind: 'finished', round: { ...done, status: 'expired' } })
+  })
+
   it('starts when ready, prepares when it can, and waits when today allows no fills', () => {
     expect(nextStep({ practice: ready })).toEqual({ kind: 'start' })
     expect(nextStep({ practice: { ...ready, status: 'preparing', itemsNeeded: 3, fillsAvailable: 5 } })).toEqual({ kind: 'prepare', itemsNeeded: 3, fillsAvailable: 5 })

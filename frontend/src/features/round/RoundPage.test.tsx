@@ -7,7 +7,7 @@ import type { Round, RoundSummary, Verdict } from '../../api/types.ts'
 import { deferred } from '../../test/deferred.ts'
 import { createFakeAuth, TEST_USER } from '../../test/fakeAuth.ts'
 import { API_URL } from '../../test/fixtures.ts'
-import { FIRST_PLANNED, PLANNED, asItemResult, gradedAnswer, outOfPractice, preparingPractice, regularLearner, roundWith, summaryOf, withLevelUp } from '../../test/progression.ts'
+import { FIRST_PLANNED, PLANNED, ROUND_ID, asItemResult, gradedAnswer, outOfPractice, preparingPractice, regularLearner, roundWith, summaryOf, withLevelUp } from '../../test/progression.ts'
 import { renderApp } from '../../test/render.tsx'
 import { gatewayError, problem, quotaExceeded, server } from '../../test/server.ts'
 
@@ -578,5 +578,87 @@ describe('focus never falls to the page', () => {
     renderRound({ start: true })
     expect(await heading('Preparing your round')).toHaveFocus()
     gate.release()
+  })
+})
+
+describe('a round that was finished', () => {
+  it('is completed and its rewards shown, not called timed out and replaced, when Home asks for another', async () => {
+    const calls = roundServer({ open: roundWith({ answered: 8, status: 'expired' }) })
+    renderRound({ start: true })
+    expect(await heading('All 8 answered')).toBeInTheDocument()
+    expect(calls.starts).toEqual([])
+    await userEvent.click(screen.getByRole('button', { name: 'See your results' }))
+    expect(await heading('Round complete')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next round' })).toBeEnabled()
+    expect(calls.starts).toEqual([])
+  })
+
+  it('goes to the round a start opened when it closed a finished one, after showing that one’s rewards', async () => {
+    const calls = roundServer({ open: roundWith({ answered: 2, status: 'expired' }) })
+    server.use(
+      http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+        const { roundId } = (await request.json()) as { roundId: string }
+        calls.starts.push({ roundId, timeZone: '' })
+        // Another device answered the rest in the meantime: the start closed a round that counted.
+        return HttpResponse.json({ round: { ...roundWith(), id: roundId }, closedRound: summaryOf({ xpBefore: regularLearner.totalXp }) }, { status: 201 })
+      }),
+    )
+    renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'Start a new round' }))
+    expect(await heading('Round complete')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Next round' }))
+    expect(await heading('Message 1 of 8')).toBeInTheDocument()
+    expect(calls.starts).toHaveLength(1)
+  })
+})
+
+describe('the summary after a reload', () => {
+  async function finishRound() {
+    const calls = roundServer({ open: roundWith({ answered: 8 }) })
+    const view = renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    await heading('Round complete')
+    return { calls, view }
+  }
+
+  it('is drawn again from the recorded completion', async () => {
+    const { view } = await finishRound()
+    view.unmount()
+    let completions = 0
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')),
+      http.post(`${API_URL}/v1/rounds/:roundId/completion`, ({ params }) => {
+        completions += 1
+        return HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: String(params['roundId']) })
+      }),
+    )
+    renderRound()
+    expect(await heading('Round complete')).toBeInTheDocument()
+    expect(completions).toBe(1)
+    expect(screen.getByRole('button', { name: 'Next round' })).toBeEnabled()
+  })
+
+  it('is not drawn again once the learner left it for Home', async () => {
+    const { view } = await finishRound()
+    await userEvent.click(screen.getAllByRole('link', { name: 'Home' }).at(-1) as HTMLElement)
+    view.unmount()
+    server.use(http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')))
+    renderRound()
+    expect(await heading('No round in progress')).toBeInTheDocument()
+  })
+
+  it('is dropped when the account changes, and never offered to the next one', async () => {
+    roundServer()
+    const auth = createFakeAuth({ signedIn: true })
+    renderApp('/app/round', { auth })
+    await screen.findByRole('heading', { level: 1, name: 'No round in progress' })
+    window.sessionStorage.setItem(`phishai-last-round:${TEST_USER.userId}`, ROUND_ID)
+    auth.switchUser({ userId: 'sub-bob', email: 'bob@example.com' })
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'CognitoIdentityServiceProvider.client.LastAuthUser' }))
+    })
+    await waitFor(() => {
+      expect(window.sessionStorage.getItem(`phishai-last-round:${TEST_USER.userId}`)).toBeNull()
+    })
   })
 })

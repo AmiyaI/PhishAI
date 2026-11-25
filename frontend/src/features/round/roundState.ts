@@ -6,6 +6,11 @@ export function firstUnanswered(round: Round): number {
   return round.items.findIndex((item) => item.result === undefined)
 }
 
+/** Every item has an answer: the round counted when its last was answered, and only its completion is left (also after its expiry). */
+export function isComplete(round: Round): boolean {
+  return firstUnanswered(round) === -1
+}
+
 export function answeredCount(round: Round): number {
   return round.items.filter((item) => item.result !== undefined).length
 }

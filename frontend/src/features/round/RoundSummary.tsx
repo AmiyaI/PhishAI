@@ -41,6 +41,8 @@ type Props = {
   starting: boolean
   /** The last try at the next round failed. */
   startError: ErrorDescription | null
+  /** The learner is going elsewhere: the summary need not be drawn again after a reload. */
+  onLeave: () => void
 }
 
 /**
@@ -50,7 +52,7 @@ type Props = {
  * gone when the visitor pauses animations or prefers reduced motion. Focus lands on the
  * heading, and the next round is one press away from the first moment.
  */
-export function RoundSummary({ summary, itemCount, onNextRound, starting, startError }: Props) {
+export function RoundSummary({ summary, itemCount, onNextRound, starting, startError, onLeave }: Props) {
   const stage = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const motion = useSectionMotion(stage)
@@ -186,12 +188,12 @@ export function RoundSummary({ summary, itemCount, onNextRound, starting, startE
           <ArrowRightIcon aria-hidden size={18} weight="bold" />
         </button>
         {missed > 0 && (
-          <Link to="/app/review" className="btn btn-secondary btn-lg">
+          <Link to="/app/review" className="btn btn-secondary btn-lg" onClick={onLeave}>
             <ArrowCounterClockwiseIcon aria-hidden size={18} weight="bold" />
             Review what you missed
           </Link>
         )}
-        <Link to="/app" className="btn btn-ghost btn-lg">
+        <Link to="/app" className="btn btn-ghost btn-lg" onClick={onLeave}>
           Home
         </Link>
       </Rise>

@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { queryKeys } from '../api/queryKeys.ts'
+import { forgetAllCompletedRounds } from '../progression/lastRound.ts'
 import { AuthError } from './errors.ts'
 import type { AuthService } from './service.ts'
 import { AMPLIFY_STORAGE_PREFIX } from './storedSession.ts'
@@ -60,6 +61,8 @@ export function AuthProvider({ service, children }: { service: AuthService | nul
         void queryClient.cancelQueries({ queryKey: queryKeys.allAccounts })
         queryClient.removeQueries({ queryKey: queryKeys.allAccounts })
         queryClient.getMutationCache().clear()
+        // The first read of a session (nothing before it) keeps what this tab remembers; leaving an account drops it.
+        if (userId.current !== null) forgetAllCompletedRounds()
         userId.current = nextUserId
       }
       // The same account read again changes nothing, so nothing re-renders.

@@ -10,6 +10,8 @@ export type NextStep =
   | { kind: 'resume'; round: OpenRound }
   /** The open round ran past its 30 minutes; starting a new one closes it. */
   | { kind: 'expired'; round: OpenRound }
+  /** Every item is answered but the round was not completed: it counted when its last item was answered, and its rewards are still to be seen. */
+  | { kind: 'finished'; round: OpenRound }
   | { kind: 'start' }
   /** New scenarios must be made first, and today's limits allow at least one. */
   | { kind: 'prepare'; itemsNeeded: number; fillsAvailable: number }
@@ -19,11 +21,14 @@ export type NextStep =
 
 export function nextStep(progression: Pick<Progression, 'openRound' | 'practice'>): NextStep {
   const { openRound, practice } = progression
-  if (openRound) return openRound.status === 'open' ? { kind: 'resume', round: openRound } : { kind: 'expired', round: openRound }
+  if (openRound) {
+    if (openRound.answered >= openRound.itemCount) return { kind: 'finished', round: openRound }
+    return openRound.status === 'open' ? { kind: 'resume', round: openRound } : { kind: 'expired', round: openRound }
+  }
   return practiceStep(practice)
 }
 
-export function practiceStep(practice: Practice): Exclude<NextStep, { kind: 'resume' | 'expired' }> {
+export function practiceStep(practice: Practice): Exclude<NextStep, { kind: 'resume' | 'expired' | 'finished' }> {
   switch (practice.status) {
     case 'ready':
       return { kind: 'start' }
@@ -45,8 +50,10 @@ export function practiceStep(practice: Practice): Exclude<NextStep, { kind: 'res
 export type RoundAvailability = 'available' | 'limit' | 'none'
 
 export function roundAvailability(progression: Pick<Progression, 'openRound' | 'practice'>): RoundAvailability {
-  if (progression.openRound?.status === 'open') return 'available'
-  const step = practiceStep(progression.practice)
+  let step = nextStep(progression)
+  if (step.kind === 'resume' || step.kind === 'finished') return 'available'
+  // An expired round is closed by the next start: what matters is whether one can be started.
+  if (step.kind === 'expired') step = practiceStep(progression.practice)
   if (step.kind === 'wait') return 'limit'
   return step.kind === 'out-of-practice' ? 'none' : 'available'
 }

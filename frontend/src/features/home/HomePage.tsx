@@ -75,6 +75,17 @@ function stepCopy(step: NextStep, progression: Progression, reviews: number): St
         ),
         extra: <RoundTrack round={step.round} />,
       }
+    case 'finished':
+      return {
+        title: 'Your round is finished',
+        body: `All ${String(step.round.itemCount)} answered. See what it earned.`,
+        action: (
+          <Link to="/app/round" className="btn btn-primary btn-lg">
+            See your results
+            <ArrowRightIcon aria-hidden size={18} weight="bold" />
+          </Link>
+        ),
+      }
     case 'expired':
       return {
         title: 'Your last round timed out',

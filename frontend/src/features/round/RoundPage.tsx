@@ -1,5 +1,5 @@
 import { ArrowRightIcon, TimerIcon } from '@phosphor-icons/react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { ApiError } from '../../api/client.ts'
@@ -12,6 +12,8 @@ import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { useSignedInUser } from '../../auth/useAuth.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { roundClosesLine, roundLengthLine } from '../../progression/copy.ts'
+import { forgetCompletedRound, recallCompletedRound, rememberCompletedRound } from '../../progression/lastRound.ts'
+import { ROUND_ITEMS } from '../../progression/rules.ts'
 import { useCurrentRound, useProgressionChanged } from '../../progression/queries.ts'
 import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
 import { OtherWays } from './OtherWays.tsx'
@@ -19,7 +21,7 @@ import { PreparingRound } from './PreparingRound.tsx'
 import { COMPLETE_ERRORS } from './copy.ts'
 import { RoundPlayer } from './RoundPlayer.tsx'
 import { RoundSummary } from './RoundSummary.tsx'
-import { answeredCount, browserTimeZone, isExpired, newRoundId, nextPosition, roundView, startIdOutlives, withResult } from './roundState.ts'
+import { answeredCount, browserTimeZone, isComplete, isExpired, newRoundId, nextPosition, roundView, startIdOutlives, withResult } from './roundState.ts'
 
 const LOAD_ERRORS: ErrorCopy = { fallback: 'Your round did not load. Your answers are saved, so try again.' }
 const START_ERRORS: ErrorCopy = { fallback: 'Your round did not start. Try again in a moment.' }
@@ -89,7 +91,7 @@ export function RoundPage() {
   const read: Round | null | undefined = current.isFetchedAfterMount ? current.data : undefined
 
   const [position, setPosition] = useState<number | null>(null)
-  const [summary, setSummary] = useState<{ summary: Summary; itemCount: number } | null>(null)
+  const [shown, setShown] = useState<{ summary: Summary; itemCount: number; /** A round was started meanwhile: "next" goes to it. */ resume?: boolean } | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [prepares, setPrepares] = useState(0)
   const [outOfPractice, setOutOfPractice] = useState(false)
@@ -104,10 +106,12 @@ export function RoundPage() {
       await queryClient.cancelQueries({ queryKey: roundKey })
       return api.startRound(roundId, browserTimeZone())
     },
-    onSuccess: ({ round }) => {
+    onSuccess: ({ round, closedRound }) => {
       startId.current = null
+      forgetCompletedRound(userId)
       queryClient.setQueryData(roundKey, round)
-      setSummary(null)
+      // Starting closed a round that had been finished (answered on another device after this page read it): its rewards come first.
+      setShown(closedRound?.status === 'counts' ? { summary: closedRound, itemCount: ROUND_ITEMS, resume: true } : null)
       setPosition(null)
       setPrepares(0)
       setNow(Date.now())
@@ -138,9 +142,11 @@ export function RoundPage() {
     if (!wantsStart || !decided || autoStarted.current) return
     autoStarted.current = true
     void navigate('.', { replace: true, state: null })
-    if (current.data?.status === 'open' && !isExpired(current.data, Date.now())) return
+    // An open round is resumed; a finished one (every item answered, expired or not) is completed first, so its rewards are seen before another round starts.
+    if (current.data && (isComplete(current.data) || (current.data.status === 'open' && !isExpired(current.data, Date.now())))) return
+    forgetCompletedRound(userId)
     startNow()
-  }, [wantsStart, decided, current.data, navigate, startNow])
+  }, [wantsStart, decided, current.data, navigate, startNow, userId])
 
   // Answers are refused once the round expires: switch to the expired state at that moment, not on the next press.
   const expiresAt = read ? Date.parse(read.expiresAt) : null
@@ -160,7 +166,21 @@ export function RoundPage() {
   }, [expiresAt])
 
   const round = read ?? undefined
+  // After a reload nothing is open and no round was asked for: the round completed in this tab is read back (completion is safe to repeat) and its summary drawn again.
+  const remembered = read === null && !wantsStart && shown === null ? recallCompletedRound(userId) : null
+  const restored = useQuery({
+    queryKey: [...queryKeys.currentRound(userId), 'completed', remembered],
+    queryFn: () => api.completeRound(remembered ?? ''),
+    enabled: remembered !== null,
+    retry: false,
+    staleTime: Infinity,
+  })
+  const summary = shown ?? (remembered !== null && restored.data ? { summary: restored.data, itemCount: ROUND_ITEMS } : null)
   const view = roundView({ round: read, error: current.error, summary, position, now })
+  // A completion that is no longer known (another account's, or an old one): nothing to redraw.
+  useEffect(() => {
+    if (restored.isError) forgetCompletedRound(userId)
+  }, [restored.isError, userId])
   const item = view.kind === 'item' ? view.round.items[view.index] : undefined
 
   const answer = useScopedMutation({
@@ -189,7 +209,9 @@ export function RoundPage() {
     onSuccess: (result, value) => {
       // The next start is a new one: it needs an id of its own.
       startId.current = null
-      setSummary({ summary: result, itemCount: value.items.length })
+      // A reload redraws this summary from the recorded completion.
+      rememberCompletedRound(userId, value.id)
+      setShown({ summary: result, itemCount: value.items.length })
       queryClient.setQueryData(roundKey, null)
       changed({ reviews: true })
     },
@@ -274,7 +296,14 @@ export function RoundPage() {
           itemCount={view.itemCount}
           starting={start.isPending}
           startError={startError === null ? null : describeError(startError, START_ERRORS)}
-          onNextRound={beginStart}
+          onNextRound={() => {
+            // Starting closed a finished round and opened a new one already: go to it.
+            if (shown?.resume) setShown(null)
+            else beginStart()
+          }}
+          onLeave={() => {
+            forgetCompletedRound(userId)
+          }}
         />
       )
     case 'none':
