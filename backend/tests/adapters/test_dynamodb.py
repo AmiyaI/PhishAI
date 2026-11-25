@@ -20,7 +20,7 @@ from phishai.domain.grading import Attempt
 from phishai.domain.models import Verdict
 from phishai.domain.profile import LearnerProfile, apply_attempt
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
-from phishai.ports import AttemptAlreadyRecordedError, ProfileVersionConflictError
+from phishai.ports import AttemptAlreadyRecordedError, ProfileVersionConflictError, QuotaCounts
 from tests.conftest import TABLE
 
 POOL = load_demo_pool()
@@ -213,6 +213,15 @@ def test_quota_counts_the_learner_and_everyone_per_kind_and_day(
         item = _item(dynamodb, pk, "QUOTA#model#2026-11-23")
         assert item is not None
         assert item[TTL_ATTRIBUTE] == {"N": str(EXPIRES)}
+
+
+def test_quota_counts_read_what_was_counted_without_counting(repo: DynamoRepository) -> None:
+    assert repo.quota_counts(USER_ID, QuotaKind.POOL, DAY) == QuotaCounts(user=0, global_=0)
+    repo.consume_quota(USER_ID, QuotaKind.POOL, DAY, LIMITS, EXPIRES)
+    repo.consume_quota(OTHER_USER, QuotaKind.POOL, DAY, LIMITS, EXPIRES)
+    assert repo.quota_counts(USER_ID, QuotaKind.POOL, DAY) == QuotaCounts(user=1, global_=2)
+    assert repo.quota_counts(USER_ID, QuotaKind.POOL, DAY) == QuotaCounts(user=1, global_=2)
+    assert repo.quota_counts(USER_ID, QuotaKind.MODEL, DAY) == QuotaCounts(user=0, global_=0)
 
 
 def test_global_refusal_increments_neither_counter_however_often_it_repeats(

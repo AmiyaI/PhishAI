@@ -152,7 +152,8 @@ gitleaks on every pull request and push (allowlist and reasons in
 - Paid API calls (Bedrock, Polly) only with the owner's explicit approval and
   a stated call cap. The tests never reach AWS, and the scripts that do
   (`backend/scripts/evaluate_live.py`,
-  `backend/scripts/generate_demo_audio.py`) refuse to run without
+  `backend/scripts/generate_demo_audio.py`,
+  `backend/scripts/seed_practice_pool.py`) refuse to run without
   `--confirm-cost`.
 - Never commit secrets, AWS account ids, app ids, personal email addresses,
   machine specific paths or real people's data. CI's secret scan reads the

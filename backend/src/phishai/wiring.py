@@ -21,6 +21,8 @@ from phishai.adapters.bedrock import (
 from phishai.adapters.dynamodb import DynamoRepository
 from phishai.api.app import create_app
 from phishai.domain.demo import DemoPool, load_demo_pool
+from phishai.progression_service import ProgressionService
+from phishai.quota_gate import QuotaGate
 from phishai.service import TrainingService
 from phishai.settings import ConfigurationError, Settings
 
@@ -110,7 +112,7 @@ def scenario_generator(
     )
 
 
-def build_service(settings: Settings) -> TrainingService:
+def build_services(settings: Settings) -> tuple[TrainingService, ProgressionService]:
     model = _model(settings, UPSTREAM_CONFIG)
     polly = boto3.client("polly", config=UPSTREAM_CONFIG)
     audio = PollyAudioStore(
@@ -121,21 +123,36 @@ def build_service(settings: Settings) -> TrainingService:
         engine=settings.polly_engine,
         url_ttl_seconds=AUDIO_URL_TTL_SECONDS,
     )
-    return TrainingService(
+    repository = DynamoRepository(boto3.client("dynamodb", config=AWS_CONFIG), settings.table_name)
+    generator = scenario_generator(model, _model(settings, REGENERATION_CONFIG))
+    clock = lambda: datetime.now(UTC)  # noqa: E731 - one clock shared by both services
+    rng = secrets.SystemRandom()
+    progression = ProgressionService(
+        store=repository,
+        generator=generator,
+        quota=QuotaGate(repository, settings.quota_policy(), clock),
+        clock=clock,
+        rng=rng,
+        new_id=lambda: str(uuid.uuid4()),
+        sleep=time.sleep,
+        audio=audio,
+        filler_daily_quota=settings.pool_filler_daily_quota,
+    )
+    training = TrainingService(
         demo=DemoPool(load_demo_pool()),
-        repository=DynamoRepository(
-            boto3.client("dynamodb", config=AWS_CONFIG), settings.table_name
-        ),
-        generator=scenario_generator(model, _model(settings, REGENERATION_CONFIG)),
+        repository=repository,
+        generator=generator,
         analyzer=BedrockMessageAnalyzer(model),
         audio=audio,
         quotas=settings.quota_policy(),
-        clock=lambda: datetime.now(UTC),
-        rng=secrets.SystemRandom(),
+        progression=progression,
+        clock=clock,
+        rng=rng,
         new_id=lambda: str(uuid.uuid4()),
         sleep=time.sleep,
     )
+    return training, progression
 
 
 def build_app(settings: Settings) -> APIGatewayHttpResolver:
-    return create_app(build_service(settings))
+    return create_app(*build_services(settings))

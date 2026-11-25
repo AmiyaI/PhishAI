@@ -6,8 +6,16 @@ The variable names are shared with the infrastructure (infra/lambda.tf) and must
 from collections.abc import Mapping
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 
+from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -36,7 +44,29 @@ class Settings(BaseModel):
     global_daily_quota: DailyLimit = Field(alias="GLOBAL_DAILY_QUOTA")
     user_daily_audio_quota: DailyLimit = Field(alias="USER_DAILY_AUDIO_QUOTA")
     global_daily_audio_quota: DailyLimit = Field(alias="GLOBAL_DAILY_AUDIO_QUOTA")
+    user_daily_pool_quota: DailyLimit = Field(alias="USER_DAILY_POOL_QUOTA")
+    global_daily_pool_quota: DailyLimit = Field(alias="GLOBAL_DAILY_POOL_QUOTA")
+    # The scheduled pool filler's own daily cap within the global pool limit (0 when the
+    # filler is off). It never takes the room a learner's fills need: see _pool_room.
+    pool_filler_daily_quota: Annotated[int, Field(ge=0, le=1_000_000)] = Field(
+        alias="POOL_FILLER_DAILY_QUOTA"
+    )
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(alias="LOG_LEVEL")
+
+    @model_validator(mode="after")
+    def _pool_room(self) -> Self:
+        """One learner can always fill what a first round needs in one day (an item of
+        each class for every slot a start needs), and the filler can never use that room:
+        its cap plus a learner's limit fits in the global limit."""
+        start = 2 * DEFAULT_ROUND_RULES.min_per_class
+        if self.user_daily_pool_quota < start:
+            raise ValueError(f"USER_DAILY_POOL_QUOTA must be at least {start}")
+        if self.pool_filler_daily_quota + self.user_daily_pool_quota > self.global_daily_pool_quota:
+            raise ValueError(
+                "POOL_FILLER_DAILY_QUOTA plus USER_DAILY_POOL_QUOTA must not exceed"
+                " GLOBAL_DAILY_POOL_QUOTA"
+            )
+        return self
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> Self:
@@ -47,10 +77,15 @@ class Settings(BaseModel):
         try:
             return cls.model_validate({n: environ[n] for n in names})
         except ValidationError as error:
-            invalid = sorted({str(e["loc"][0]) for e in error.errors()})
-            raise ConfigurationError(
-                f"invalid environment variables: {', '.join(invalid)}"
-            ) from None
+            errors = error.errors()
+            invalid = sorted({str(e["loc"][0]) for e in errors if e["loc"]})
+            if invalid:
+                raise ConfigurationError(
+                    f"invalid environment variables: {', '.join(invalid)}"
+                ) from None
+            # A rule across variables (_pool_room): its message names them, never a value.
+            rules = "; ".join(sorted({str(e["ctx"]["error"]) for e in errors}))
+            raise ConfigurationError(f"invalid environment variables: {rules}") from None
 
     def quota_policy(self) -> QuotaPolicy:
         return QuotaPolicy(
@@ -60,6 +95,9 @@ class Settings(BaseModel):
                 ),
                 QuotaKind.AUDIO: QuotaLimits(
                     per_user=self.user_daily_audio_quota, global_=self.global_daily_audio_quota
+                ),
+                QuotaKind.POOL: QuotaLimits(
+                    per_user=self.user_daily_pool_quota, global_=self.global_daily_pool_quota
                 ),
             }
         )

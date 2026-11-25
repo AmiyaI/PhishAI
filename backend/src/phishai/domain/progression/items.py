@@ -58,6 +58,11 @@ class PoolItem(DomainModel):
     tier: Tier
     categories: tuple[IndicatorCategory, ...] = ()
     use: ItemUse = ItemUse.PRACTICE
+    # The id of the company the scenario is about (phishai.domain.organizations), so the
+    # pool can tell when its entry no longer admits that company
+    # (phishai.domain.progression.pool.withdrawn). Descriptors written before it was
+    # recorded lack it; the store fills it in from the stored scenario when it reads them.
+    organization: Text | None = None
 
 
 class AnsweredItem(DomainModel):

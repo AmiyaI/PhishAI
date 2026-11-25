@@ -1,8 +1,10 @@
-# Cache of synthesized speech. Every object can be regenerated from the
-# scenario transcript, so objects expire and the bucket is not versioned.
+# Synthesized speech. A learner's own clips (audio/) are a cache that can be
+# regenerated from the transcript, so they expire after 30 days. A shared pool
+# item's clip (pool-audio/) is rendered once and kept as long as the item, so
+# no rule expires it. The bucket is not versioned.
 resource "aws_s3_bucket" "audio" {
   #checkov:skip=CKV_AWS_18:Server access logging would need a second bucket for a private cache whose reads all go through presigned URLs issued by the API, which is already access logged.
-  #checkov:skip=CKV_AWS_21:Versioning is pointless for a cache of regenerable objects that expire after 30 days.
+  #checkov:skip=CKV_AWS_21:Versioning is pointless for regenerable objects: cached clips expire after 30 days and pooled clips are rendered again from their stored transcript if ever lost.
   #checkov:skip=CKV_AWS_144:Cross-region replication is pointless for a cache of regenerable objects.
   #checkov:skip=CKV_AWS_145:SSE-S3 is used. SSE-KMS would add KMS charges and a kms:Decrypt grant to every presigned read for no added control in a single account.
   #checkov:skip=CKV2_AWS_62:Nothing consumes object events from this cache.

@@ -24,6 +24,8 @@ class ProblemCode(StrEnum):
     UPSTREAM_ERROR = "upstream_error"
     INTERNAL_ERROR = "internal_error"
     SERVICE_UNAVAILABLE = "service_unavailable"
+    POOL_EXHAUSTED = "pool_exhausted"
+    OUT_OF_PRACTICE = "out_of_practice"
 
 
 STATUS: Mapping[ProblemCode, HTTPStatus] = MappingProxyType(
@@ -37,6 +39,8 @@ STATUS: Mapping[ProblemCode, HTTPStatus] = MappingProxyType(
         ProblemCode.UPSTREAM_ERROR: HTTPStatus.BAD_GATEWAY,
         ProblemCode.INTERNAL_ERROR: HTTPStatus.INTERNAL_SERVER_ERROR,
         ProblemCode.SERVICE_UNAVAILABLE: HTTPStatus.SERVICE_UNAVAILABLE,
+        ProblemCode.POOL_EXHAUSTED: HTTPStatus.CONFLICT,
+        ProblemCode.OUT_OF_PRACTICE: HTTPStatus.CONFLICT,
     }
 )
 

@@ -47,7 +47,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Generate a scenario targeted at the learner's weakest indicators. */
+        /**
+         * Generate a scenario targeted at the learner's weakest indicators.
+         * @deprecated
+         * @description Deprecated: practice moves to rounds (startRound), served from the shared practice pool, which costs no model call per item. Kept until the site has moved, then removed one release later.
+         */
         post: operations["generateScenario"];
         delete?: never;
         options?: never;
@@ -96,7 +100,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The learner's totals, accuracy by channel and weakest indicators. */
+        /**
+         * The learner's totals, accuracy by channel and weakest indicators.
+         * @deprecated
+         * @description Deprecated: replaced by getProgression (GET /v1/me/progression), the XP, level, daily streak and accuracy of rounds. Its `currentStreak` is a run of correct answers on the older per learner flow. Kept until the site has moved, then removed one release later.
+         */
         get: operations["getProgress"];
         put?: never;
         post?: never;
@@ -117,6 +125,177 @@ export interface paths {
         put?: never;
         /** Assess a pasted message or URL for phishing indicators. */
         post: operations["analyzeMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/rounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a practice round of up to 8 items from the shared scenario pool. Never calls a model and counts against no quota.
+         * @description Items are ones the learner has never been served, by scenario or by template, 3 to 5 of them legitimate. Starting a round closes the learner's open round first, which is recorded (abandoned unless every item was answered before it expired) and returned as `closedRound`. Safe to retry: the client chooses `roundId`, and a request that repeats an id the learner already used returns that round with 200 instead of starting another. When the pool cannot give the learner a round that counts, the answer is 409 `pool_exhausted` with the number of new scenarios needed before a round can start (addPracticePoolItem), or 409 `out_of_practice` when the learner has met every scenario that can be made for now; a smaller round is served, never a padded one.
+         */
+        post: operations["startRound"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/rounds/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The learner's open round, with the results of the items answered so far. */
+        get: operations["getCurrentRound"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/rounds/{roundId}/items/{itemId}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record and grade the learner's verdict on one round item.
+         * @description The server grades the verdict, measures the answer time and pays the item's XP in the same write. Only the first verdict for an item is recorded; a repeat, also after the round closed, returns that first result (its `verdict` shows what was recorded) and pays nothing more.
+         */
+        post: operations["answerRoundItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/rounds/{roundId}/completion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close a round and return what it earned.
+         * @description Closes the round now; items still unanswered count as misses and make it abandoned. A round whose items were all answered before it expired counts as finished when its last item was answered, whenever this request arrives. Safe to retry: a closed round returns the summary recorded when it closed.
+         */
+        post: operations["completeRound"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/practice-pool/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate one scenario into the shared practice pool, chosen for what this learner's next round lacks. One model call, counted against the `pool` quota.
+         * @description A fallback for a learner who is ahead of the pool: the pool is seeded with every template of the scenario library, and a scheduled filler publishes templates added later. Refused, before anything is counted, when the pool already holds a full round at the learner's level (409 `conflict`), when the learner has met every scenario that can be made (409 `out_of_practice`) or while another request is generating what they need (503, retry after Retry-After). The response says how many more are needed before a round can start; it never says what was generated.
+         */
+        post: operations["addPracticePoolItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/practice-pool/items/{itemId}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Synthesize (once per item, for every learner) and return a short lived URL for the audio of a voice item the learner was served in a round or review.
+         * @description The clip is shared and kept as long as the item: the seed and the scheduled filler render every pooled voice item's clip under the pool's own budget. A learner served an item before that renders it once, for everyone, counting one unit of their `audio` quota; every later request, by any learner who was served the item, gets the cached clip and counts nothing. Not found for an item this learner was never served.
+         */
+        post: operations["createPoolItemAudio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/progression": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** XP, level, streak, achievements, accuracy and how the learner's verdicts lean. */
+        get: operations["getProgression"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Round items the learner answered wrongly and has not yet reviewed correctly, newest first. */
+        get: operations["listReviewItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/reviews/{itemId}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Grade a review of a past miss. A correct review earns XP for the first 3 a day.
+         * @description A correct review is recorded once; a repeat returns it and pays nothing more. A wrong review leaves the item to review again.
+         */
+        post: operations["answerReviewItem"];
         delete?: never;
         options?: never;
         head?: never;
@@ -268,6 +447,230 @@ export interface components {
                 severity: "low" | "medium" | "high";
             }[];
             recommendedActions: string[];
+            /** @description The XP this analysis earned (10 for the first 2 a day) and any achievements it completed. Absent when the award could not be recorded because storage stayed busy; the analysis itself is complete. */
+            progression?: {
+                xpAwarded: number;
+                achievementsEarned: components["schemas"]["Achievement"][];
+                /** @description The learner's level after this award. */
+                level: components["schemas"]["LevelProgress"];
+                levelsGained: components["schemas"]["LevelsGained"];
+            };
+        };
+        /** @description Chosen by the client (a lowercase UUID), so a retried start returns the same round. */
+        RoundId: string;
+        /** @description An IANA time zone name, such as Europe/Paris. The streak, the first round bonus and the daily review and analysis limits follow the learner's local date in it. A different zone is accepted at most once in 24 hours; until then the stored one stays in effect. A well formed name the zone database does not know (Chromium reports Etc/Unknown when it cannot tell) does not block practice: the round starts and the stored zone is kept, which is UTC until a known zone is sent. */
+        TimeZone: string;
+        StartRoundRequest: {
+            roundId: components["schemas"]["RoundId"];
+            timeZone: components["schemas"]["TimeZone"];
+        };
+        RoundStart: {
+            round: components["schemas"]["Round"];
+            /** @description The learner's previously open round, closed by this start. Absent when none was open. */
+            closedRound?: components["schemas"]["RoundSummary"];
+        };
+        Round: {
+            id: components["schemas"]["RoundId"];
+            /**
+             * @description `open`: answers are accepted. `expired`: still the learner's open round, but past `expiresAt`, so answers are refused (409); start a new round, which closes it. `closed`: recorded (a replayed start of a closed round).
+             * @enum {string}
+             */
+            status: "open" | "expired" | "closed";
+            /** Format: date-time */
+            openedAt: string;
+            /**
+             * Format: date-time
+             * @description 30 minutes after it opened. Answers after this are refused.
+             */
+            expiresAt: string;
+            /** @description The zone in effect for the learner, which can differ from the one sent. */
+            timeZone: components["schemas"]["TimeZone"];
+            /** @description In the order to show them. A short pool gives fewer than 8. */
+            items: components["schemas"]["RoundItem"][];
+        };
+        RoundItem: {
+            scenario: components["schemas"]["Scenario"];
+            /** @description Present once the item has been answered. */
+            result?: components["schemas"]["RoundAnswerResult"];
+        };
+        RoundAnswerResult: {
+            /** @description The verdict that was recorded for this item. */
+            verdict: components["schemas"]["Verdict"];
+            correct: boolean;
+            answer: components["schemas"]["Verdict"];
+            redFlags: components["schemas"]["RedFlag"][];
+            explanation: string;
+            /** @description XP this answer earned when it was recorded (10, 15 or 20 for a right answer by tier, else 0). */
+            xpAwarded: number;
+            /** @description The learner's level now, after this answer's XP. Present in the answerRoundItem response; absent on the answered items of a round (getCurrentRound, startRound). */
+            level?: components["schemas"]["LevelProgress"];
+            /** @description Present exactly when `level` is. */
+            levelsGained?: components["schemas"]["LevelsGained"];
+        };
+        /**
+         * @description `counts`: every item answered before the round expired, with at least 3 new items of each class; it earns the round bonuses, a streak day and the round achievements. `too_few_fresh` and `too_small`: finished, but with fewer than 3 new items (or items) of a class. `abandoned`: not every item was answered in time. Answers earn their XP whatever the status.
+         * @enum {string}
+         */
+        RoundStatus: "counts" | "too_few_fresh" | "too_small" | "abandoned";
+        RoundSummary: {
+            roundId: components["schemas"]["RoundId"];
+            status: components["schemas"]["RoundStatus"];
+            /** Format: date-time */
+            closedAt: string;
+            xp: {
+                /** @description Paid as each answer was recorded. */
+                answers: number;
+                completionBonus: number;
+                firstRoundBonus: number;
+                total: number;
+            };
+            /** @description The learner's total XP after this round closed. */
+            totalXp: number;
+            level: components["schemas"]["LevelProgress"];
+            /** @description Levels reached since the round opened, lowest first. */
+            levelsGained: number[];
+            calibration: components["schemas"]["Calibration"];
+            streak: {
+                /** @enum {string} */
+                change: "extended" | "freeze_used" | "reset" | "already_counted" | "not_counted";
+                days: number;
+                longest: number;
+                /**
+                 * Format: date
+                 * @description The missed local date the weekly freeze covered, when it was used.
+                 */
+                frozenDay?: string;
+                /** @enum {integer} */
+                milestone?: 3 | 7 | 30 | 100;
+            };
+            achievementsEarned: components["schemas"]["Achievement"][];
+        };
+        LevelProgress: {
+            level: number;
+            title: string;
+            totalXp: number;
+            xpIntoLevel: number;
+            /** @description Absent at level 20. */
+            xpForNextLevel?: number;
+            /** @description Absent at level 20. */
+            xpToNextLevel?: number;
+            /** @description Of the way to the next level; 1 at level 20. */
+            fraction: number;
+        };
+        /** @description Answers in signal detection terms. A rate is absent when no item of its class was answered, and the bias is absent until both classes were. */
+        Calibration: {
+            hits: number;
+            misses: number;
+            falseAlarms: number;
+            correctRejections: number;
+            hitRate?: number;
+            falseAlarmRate?: number;
+            /**
+             * @description `cautious` flags genuine messages more often than it misses phishing, `trusting` the reverse, by more than a third.
+             * @enum {string}
+             */
+            bias?: "cautious" | "balanced" | "trusting";
+        };
+        /** @enum {string} */
+        AchievementId: "first_catch" | "clean_round" | "steady" | "week" | "month" | "level_head" | "no_overreach" | "triple_channel" | "domain_eye" | "cool_under_pressure" | "credential_guard" | "sender_check" | "comeback" | "reporter" | "certificate_earned";
+        Achievement: {
+            id: components["schemas"]["AchievementId"];
+            name: string;
+            criterion: string;
+            earned: boolean;
+        };
+        Progression: {
+            totalXp: number;
+            level: components["schemas"]["LevelProgress"];
+            practice: components["schemas"]["Practice"];
+            /** @description Present while the learner has an open round (open or expired). */
+            openRound?: components["schemas"]["OpenRound"];
+            streak: {
+                /** @description 0 once the streak can no longer continue. */
+                days: number;
+                longest: number;
+                /** @enum {string} */
+                status: "not_started" | "done_today" | "due_today" | "freeze_pending" | "paused";
+                freezeAvailableThisWeek: boolean;
+            };
+            /** @description The catalog in order, earned ones marked. Hidden achievements appear only once earned. */
+            achievements: components["schemas"]["Achievement"][];
+            byChannel: {
+                email: components["schemas"]["ChannelAccuracy"];
+                voice: components["schemas"]["ChannelAccuracy"];
+                web: components["schemas"]["ChannelAccuracy"];
+            };
+            /** @description Per red flag category, the phishing round items carrying it that the learner answered (`seen`) and caught. Categories never seen are absent; weakest first. */
+            byCategory: {
+                category: components["schemas"]["IndicatorCategory"];
+                seen: number;
+                caught: number;
+            }[];
+            /** @description Over the learner's last 40 round answers. */
+            calibration: components["schemas"]["Calibration"];
+            today: {
+                /** @description Correct reviews that still earn XP today. */
+                reviewXpLeft: number;
+                /** @description Analyses that still earn XP today. */
+                analysisXpLeft: number;
+            };
+            timeZone: components["schemas"]["TimeZone"];
+        };
+        ChannelAccuracy: {
+            answered: number;
+            correct: number;
+        };
+        PoolFillResult: {
+            /** @description New scenarios still needed before startRound can serve this learner a round; 0 means start now. Further fills, while accepted, make the round fuller and closer to the learner's level. */
+            itemsNeeded: number;
+        };
+        ReviewItem: {
+            scenario: components["schemas"]["Scenario"];
+            /** Format: date-time */
+            missedAt: string;
+        };
+        ReviewResult: {
+            /** @description The verdict graded (for a repeat of a correct review, the recorded one). */
+            verdict: components["schemas"]["Verdict"];
+            correct: boolean;
+            answer: components["schemas"]["Verdict"];
+            redFlags: components["schemas"]["RedFlag"][];
+            explanation: string;
+            xpAwarded: number;
+            /** @description The learner's level now, after this review's XP. */
+            level: components["schemas"]["LevelProgress"];
+            levelsGained: components["schemas"]["LevelsGained"];
+        };
+        /** @description Levels this request reached, lowest first; empty when it crossed none, and for a repeat that earned nothing. Show a level-up when it is not empty. */
+        LevelsGained: number[];
+        /** @description Whether this learner can start a round that counts, in aggregate counts only (never per class, so the split of the next round stays hidden). */
+        Practice: {
+            /**
+             * @description `ready`: startRound serves a round now. `preparing`: `itemsNeeded` more new scenarios are needed first; each addPracticePoolItem call generates one (10 to 30 seconds), as far as `fillsAvailable` allows today. `out_of_practice`: the learner has met every scenario that can be made for a class a round needs, so no fill helps until scenarios are added to the library; reviews of misses and the analyzer still earn XP (`today` in getProgression).
+             * @enum {string}
+             */
+            status: "ready" | "preparing" | "out_of_practice";
+            /** @description New scenarios needed before startRound can serve a round; 0 when ready. */
+            itemsNeeded: number;
+            /** @description Fills (addPracticePoolItem) this learner's and everyone's `pool` limits still allow today, read now; 0 when either is used up until midnight UTC. Not a promise: other learners share the global limit. */
+            fillsAvailable: number;
+            /** @description At most this many more rounds of scenarios new to this learner can be made from the current library (in the pool or still to be generated): each needs 8 items with at least 3 of each class. An upper bound; with rounds of 3 to 5 of each class it is usually a few fewer. 0 when out of practice. */
+            freshRoundsLeft: number;
+        };
+        /** @description The learner's open round, without its items (getCurrentRound has them). */
+        OpenRound: {
+            id: components["schemas"]["RoundId"];
+            /**
+             * @description `open`: resume it with getCurrentRound. `expired`: past `expiresAt`, answers are refused; starting a new round closes it.
+             * @enum {string}
+             */
+            status: "open" | "expired";
+            /** Format: date-time */
+            openedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            itemCount: number;
+            answered: number;
         };
         Problem: {
             /** @description URN of the form urn:phishai:problem:<code>. */
@@ -275,22 +678,24 @@ export interface components {
             title: string;
             status: number;
             /** @enum {string} */
-            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable";
+            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice";
             detail?: string;
             requestId?: string;
             /** @description Present exactly when `code` is `quota_exceeded`: which daily limit refused the call. Nothing was counted. */
             quota?: {
                 /**
-                 * @description `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free).
+                 * @description `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free); `pool` counts paid calls for the shared practice pool (addPracticePoolItem, and the scheduled filler's fills and voice clips under its own cap).
                  * @enum {string}
                  */
-                kind: "model" | "audio";
+                kind: "model" | "audio" | "pool";
                 /**
                  * @description `user`: this account used its own limit. `global`: all accounts together used the shared limit, whatever this account used.
                  * @enum {string}
                  */
                 scope: "user" | "global";
             };
+            /** @description Present exactly when `code` is `pool_exhausted` (status `preparing`: how many new scenarios are needed and how many fills today's limits allow) or `out_of_practice` (status `out_of_practice`), as getProgression reports it. */
+            practice?: components["schemas"]["Practice"];
         };
         GatewayError: {
             message: string;
@@ -343,6 +748,8 @@ export interface components {
     };
     parameters: {
         ScenarioId: components["schemas"]["ScenarioId"];
+        RoundId: components["schemas"]["RoundId"];
+        ItemId: components["schemas"]["ScenarioId"];
     };
     requestBodies: never;
     headers: never;
@@ -568,6 +975,313 @@ export interface operations {
             422: components["responses"]["Problem"];
             429: components["responses"]["TooManyRequests"];
             502: components["responses"]["Problem"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startRound: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartRoundRequest"];
+            };
+        };
+        responses: {
+            /** @description The round with this id already existed; nothing was changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoundStart"];
+                };
+            };
+            /** @description Round started. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoundStart"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            /** @description `pool_exhausted`: the pool holds too few scenarios this learner has not seen yet. The `practice` member says how many new scenarios are needed before a round can start and how many fills today's limits allow. `out_of_practice`: the learner has met every scenario that can be made for one of the classes a round needs, so no fill can help until new premises are added to the scenario library; show it as its own state, not an error. Nothing was changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCurrentRound: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The open round. Unanswered items carry no answer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Round"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description No round is open. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    answerRoundItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roundId: components["parameters"]["RoundId"];
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Graded result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoundAnswerResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            /** @description The round expired or closed before this item was answered. Nothing was recorded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    completeRound: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roundId: components["parameters"]["RoundId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The round's summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoundSummary"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    addPracticePoolItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A scenario was added to the pool. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoolFillResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `conflict`: the pool already holds a full round for this learner at their level. `out_of_practice`: no scenario the learner has not met is left to generate. Nothing was counted. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["Problem"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createPoolItemAudio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audio location. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        url: string;
+                        /** @description Upper bound on how long the URL works. It can stop working sooner (when the credentials that signed it expire), so a client that gets 403 from it requests a new one. */
+                        expiresInSeconds: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            /** @description The item is not a voice scenario. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["Problem"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProgression: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The learner's progression, in the time zone stored for them. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Progression"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listReviewItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Review items with the answer withheld. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ReviewItem"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    answerReviewItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Graded result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
             503: components["responses"]["ServiceUnavailable"];
             default: components["responses"]["Problem"];
         };

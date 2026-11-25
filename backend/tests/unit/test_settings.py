@@ -16,6 +16,9 @@ VALID = {
     "GLOBAL_DAILY_QUOTA": "50",
     "USER_DAILY_AUDIO_QUOTA": "5",
     "GLOBAL_DAILY_AUDIO_QUOTA": "10",
+    "USER_DAILY_POOL_QUOTA": "6",
+    "GLOBAL_DAILY_POOL_QUOTA": "12",
+    "POOL_FILLER_DAILY_QUOTA": "6",
     "LOG_LEVEL": "INFO",
 }
 
@@ -33,6 +36,8 @@ def test_settings_load_from_environment() -> None:
     policy = settings.quota_policy()
     assert policy.for_kind(QuotaKind.MODEL) == QuotaLimits(per_user=20, global_=50)
     assert policy.for_kind(QuotaKind.AUDIO) == QuotaLimits(per_user=5, global_=10)
+    assert policy.for_kind(QuotaKind.POOL) == QuotaLimits(per_user=6, global_=12)
+    assert settings.pool_filler_daily_quota == 6
 
 
 def test_missing_variables_are_all_named() -> None:
@@ -54,6 +59,10 @@ def test_blank_values_count_as_missing() -> None:
         ("GLOBAL_DAILY_QUOTA", "-1"),
         ("USER_DAILY_AUDIO_QUOTA", "0"),
         ("GLOBAL_DAILY_AUDIO_QUOTA", "2.5"),
+        ("USER_DAILY_POOL_QUOTA", "0"),
+        ("GLOBAL_DAILY_POOL_QUOTA", "many"),
+        ("POOL_FILLER_DAILY_QUOTA", "-1"),
+        ("POOL_FILLER_DAILY_QUOTA", "some"),
         ("GUARDRAIL_VERSION", "latest"),
         ("POLLY_ENGINE", "robot"),
         ("LOG_LEVEL", "VERBOSE"),
@@ -62,6 +71,27 @@ def test_blank_values_count_as_missing() -> None:
 def test_invalid_values_are_rejected_with_the_variable_name(name: str, value: str) -> None:
     with pytest.raises(ConfigurationError, match=name):
         Settings.from_env({**VALID, name: value})
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        # A learner could not fill the 6 items a first round needs in one day.
+        ({"USER_DAILY_POOL_QUOTA": "5"}, "USER_DAILY_POOL_QUOTA must be at least 6"),
+        # The filler could use room a learner's fills need.
+        ({"POOL_FILLER_DAILY_QUOTA": "7"}, "POOL_FILLER_DAILY_QUOTA plus USER_DAILY_POOL_QUOTA"),
+    ],
+)
+def test_the_filler_never_takes_a_learners_room(changes: dict[str, str], message: str) -> None:
+    with pytest.raises(ConfigurationError, match=message):
+        Settings.from_env({**VALID, **changes})
+
+
+def test_a_filler_cap_of_zero_is_allowed_while_the_filler_is_off() -> None:
+    off = Settings.from_env(
+        {**VALID, "POOL_FILLER_DAILY_QUOTA": "0", "GLOBAL_DAILY_POOL_QUOTA": "6"}
+    )
+    assert off.pool_filler_daily_quota == 0
 
 
 def test_draft_guardrail_version_is_allowed() -> None:

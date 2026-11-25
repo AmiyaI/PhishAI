@@ -18,6 +18,9 @@
     "GLOBAL_DAILY_QUOTA",
     "USER_DAILY_AUDIO_QUOTA",
     "GLOBAL_DAILY_AUDIO_QUOTA",
+    "USER_DAILY_POOL_QUOTA",
+    "GLOBAL_DAILY_POOL_QUOTA",
+    "POOL_FILLER_DAILY_QUOTA",
     "LOG_LEVEL"
   ],
   "table": {
@@ -28,7 +31,8 @@
     "audioClaimSortKey": "AUDIOCLAIM#<scenarioId>",
     "quotaKinds": [
       "model",
-      "audio"
+      "audio",
+      "pool"
     ]
   },
   "permissions": {
@@ -42,6 +46,7 @@
       "s3:PutObject"
     ],
     "audioObjectPrefix": "audio/",
+    "poolAudioObjectPrefix": "pool-audio/",
     "audioBucket": [
       "s3:ListBucket"
     ],

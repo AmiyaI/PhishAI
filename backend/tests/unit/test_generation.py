@@ -11,6 +11,7 @@ from phishai.domain.generation import (
     GENERATION_SYSTEM_PROMPT,
     MAX_SCHEMA_PROBLEMS_NAMED,
     MAX_SCHEMA_REASON_CHARS,
+    RELATIVE_DATES_RULE,
     SCENARIO_RETENTION,
     TYPE_INDICATORS,
     WEB_BUTTONS,
@@ -1237,3 +1238,58 @@ def test_a_link_in_a_link_free_genuine_email_is_rejected() -> None:
     assert _rejected(output, LEGITIMATE) == "unplanned_link"
     # Naming the company's site in the text is not a link.
     assert build_scenario(generated(LEGITIMATE_EMAIL), LEGITIMATE, ID).answer is Verdict.LEGITIMATE
+
+
+# Shared pool items: no calendar dates, so an item never looks out of date
+
+
+def test_a_pool_plan_asks_for_relative_dates_instead_of_today() -> None:
+    pooled = replace(PHISHING, today=None)
+    prompt = build_generation_prompt(pooled)
+    assert RELATIVE_DATES_RULE in prompt
+    assert "Today is" not in prompt
+    assert "Today is" in build_generation_prompt(PHISHING)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Your November statement is ready.",
+        "Your account will be closed on Friday.",
+        "Pay by 12/05/2026 to avoid a fee.",
+        "Renewal for 2027 is due.",
+        "Renewal (2027) is due.",
+        "Your payment of May 3 failed.",
+        "Due 2026-12-01.",
+    ],
+)
+def test_a_pool_item_with_a_calendar_date_is_rejected(body: str) -> None:
+    output = generated(LEGITIMATE_EMAIL, body=body)
+    with pytest.raises(GenerationRejectedError) as raised:
+        build_scenario(output, replace(LEGITIMATE, today=None), ID)
+    assert raised.value.code == "calendar_date"
+    # The learner's own scenario may name dates: it is generated for today.
+    assert build_scenario(output, LEGITIMATE, ID).answer is Verdict.LEGITIMATE
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Your PayPal password was changed today. Contact us within 24 hours if not you.",
+        "Our help team is available 24/7. You may sign in at paypal.com any time.",
+        "Your latest statement is ready, in 3 days we will send a reminder at 9:30.",
+        # Reference numbers in the prompt's own format and amounts are not years.
+        "Your reference is A7Q-2031. Keep it for your records.",
+        "We received your payment of $2045.00 and order #2031 has shipped.",
+        "Your balance is 2031.50 and your case number is 20-2031.",
+    ],
+)
+def test_relative_dates_pass(body: str) -> None:
+    output = generated(LEGITIMATE_EMAIL, body=body)
+    assert build_scenario(output, replace(LEGITIMATE, today=None), ID).id == ID
+
+
+def test_a_date_in_the_explanation_is_rejected_too() -> None:
+    data = {**LEGITIMATE_EMAIL, "explanation": "It arrived on Monday from paypal.com."}
+    with pytest.raises(GenerationRejectedError):
+        build_scenario(generated(data), replace(LEGITIMATE, today=None), ID)

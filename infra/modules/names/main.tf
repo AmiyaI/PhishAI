@@ -33,6 +33,7 @@ locals {
     guardrail                    = local.name
     alerts_topic                 = "${local.name}-alerts"
     upstream_model_failures      = "${local.name}-upstream-model-failures"
+    pool_filler_rule             = "${local.name}-pool-filler"
     lambda_boundary_policy       = "${local.name}-lambda-boundary"
     plan_role                    = "github-${local.name}-plan"
     apply_role                   = "github-${local.name}-apply"
@@ -45,6 +46,7 @@ locals {
     lambda_throttles        = "${local.name}-api-throttles"
     api_5xx                 = "${local.name}-api-5xx"
     upstream_model_failures = "${local.name}-upstream-model-failures"
+    pool_filler_failures    = "${local.name}-pool-filler-failures"
   }
 
   api_domain_name = "${local.environment.apiHost}.${var.domain_name}"
@@ -99,6 +101,7 @@ locals {
     # service writes them; infra/bootstrap allows it).
     api_access_log_streams = "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${local.resources.api_access_log_group}:log-stream:*"
     alerts_topic           = "arn:${local.p}:sns:${local.r}:${local.a}:${local.resources.alerts_topic}"
+    pool_filler_rule       = "arn:${local.p}:events:${local.r}:${local.a}:rule/${local.resources.pool_filler_rule}"
     alarms                 = [for n in values(local.alarms) : "arn:${local.p}:cloudwatch:${local.r}:${local.a}:alarm:${n}"]
     amplify_app            = local.amplify_app_arn
     amplify_branch         = local.amplify_branch_arn

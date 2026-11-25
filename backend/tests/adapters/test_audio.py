@@ -10,6 +10,8 @@ from mypy_boto3_s3 import S3Client
 
 from phishai.adapters.audio import PollyAudioStore, audio_key
 from phishai.domain.errors import UpstreamUnavailableError
+from phishai.domain.progression.items import ItemUse
+from phishai.ports import pool_audio_owner
 from phishai.wiring import S3_CONFIG
 from tests.conftest import BUCKET, REGION
 
@@ -28,6 +30,16 @@ def _store(s3: S3Client) -> tuple[PollyAudioStore, Stubber]:
 
 def test_audio_key_is_scoped_to_the_user() -> None:
     assert audio_key("user-1", "scenario-1") == "audio/user-1/scenario-1.mp3"
+
+
+def test_pool_clips_live_outside_the_expiring_prefix() -> None:
+    """A learner's own clips are a 30 day cache (audio/); a pool item's clip lives as long
+    as the item, so it is never rendered, and paid for, twice."""
+    key = audio_key(pool_audio_owner(ItemUse.PRACTICE), "item-1")
+    assert key == "pool-audio/practice/item-1.mp3"
+    assert not key.startswith("audio/")
+    with pytest.raises(ValueError, match="owner"):
+        audio_key("other/practice", "item-1")
 
 
 def test_exists_is_false_until_synthesized(s3: S3Client) -> None:

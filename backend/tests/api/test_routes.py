@@ -7,6 +7,7 @@ pair the Lambda is documented to produce was exercised here.
 
 import io
 import json
+from collections.abc import Collection
 from datetime import timedelta
 from random import Random
 from typing import Any
@@ -18,6 +19,7 @@ from mypy_boto3_dynamodb import DynamoDBClient
 
 from phishai.adapters.dynamodb import GLOBAL_PK, QUOTA_CONFLICT_RETRIES, TTL_ATTRIBUTE
 from phishai.api.problems import ProblemCode, problem
+from phishai.clips import AUDIO_RETRY_AFTER_SECONDS
 from phishai.domain import generation
 from phishai.domain.analysis import (
     CHECKS_FAILED_ACTIONS,
@@ -31,7 +33,7 @@ from phishai.domain.generation import SCENARIO_RETENTION, make_plan
 from phishai.domain.models import REQUEST_CATEGORIES, IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.organizations import ORGANIZATIONS_BY_ID, Organization
 from phishai.domain.pretexts import Pretext, pretext_weights
-from phishai.service import AUDIO_RETRY_AFTER_SECONDS, MAX_SAVE_RETRIES
+from phishai.service import MAX_SAVE_RETRIES
 from tests.api.harness import (
     GLOBAL_MODEL_QUOTA,
     NOW,
@@ -354,7 +356,9 @@ def test_generate_targets_the_learners_weakest_indicator(
         *,
         targets: tuple[IndicatorCategory, ...],
         rng: Random,
+        among: Collection[str] | None = None,
     ) -> Pretext:
+        assert among is None  # a learner's own scenario chooses from the whole window
         offered = pretext_weights(organization, channel, verdict, difficulty, targets)
         assert pinned.fits(organization)
         assert verdict is Verdict.PHISHING
@@ -739,7 +743,17 @@ def test_analyze_says_when_the_checks_could_not_run_and_never_calls_it_safe(
 def test_analyze_keeps_a_likely_legitimate_verdict_without_high_findings(api: Api) -> None:
     api.bedrock.add_response("converse", text_response(LEGITIMATE_ANALYSIS))
     response = _analyze(api, "Lunch at noon tomorrow?", kind="sms")
-    assert response.body == LEGITIMATE_ANALYSIS
+    # The analysis as the model gave it, plus the XP the service recorded for it.
+    assert response.body == {
+        **LEGITIMATE_ANALYSIS,
+        "progression": {
+            "xpAwarded": 10,
+            "achievementsEarned": [],
+            "level": response.body["progression"]["level"],
+            "levelsGained": [],
+        },
+    }
+    assert response.body["progression"]["level"]["totalXp"] == 10
 
 
 @pytest.mark.parametrize(

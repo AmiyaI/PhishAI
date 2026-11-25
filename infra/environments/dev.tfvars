@@ -8,15 +8,28 @@
 environment = "dev"
 
 # Daily paid call quotas (docs/architecture.md, Cost controls): the global
-# ones are the ceiling on dev's Bedrock and Polly spend.
+# ones are the ceiling on dev's Bedrock and Polly spend. A dev learner can
+# fill the 6 items a first round needs in one day; dev is seeded rather than
+# filled on a schedule, so the filler has no share of the pool quota.
 user_daily_quota         = 10
 global_daily_quota       = 15
 user_daily_audio_quota   = 2
 global_daily_audio_quota = 3
+user_daily_pool_quota    = 6
+global_daily_pool_quota  = 6
+pool_filler_daily_quota  = 0
 
-# Must exceed twice the global quotas (2 * (15 + 3) = 36). Reserving is free;
-# prod's 80 plus this leaves the account's 100 unreserved.
-lambda_reserved_concurrency = 40
+# Must exceed twice the global quotas (2 * (15 + 3 + 6) = 48). Reserving is
+# free; the account limit is 400 and must keep 100 unreserved, and prod's 100
+# plus this 50 leaves 250.
+lambda_reserved_concurrency = 50
+
+# The practice pool: set practice_pool_seeded = true once the full seed has
+# run here (backend/scripts/seed_practice_pool.py). dev keeps the scheduled
+# filler off and is seeded again after library entries are added (infra/
+# README.md, Practice pool).
+practice_pool_seeded = false
+pool_filler_enabled  = false
 
 api_throttling_burst_limit  = 5
 api_throttling_rate_limit   = 2

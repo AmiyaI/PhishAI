@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.progression.days import utc
 from phishai.domain.progression.items import AnsweredItem, ItemUse, PoolItem
+from phishai.domain.progression.pool import template_companies
 from phishai.domain.progression.rounds import ClosedRound
 
 PHISHING = Verdict.PHISHING
@@ -28,15 +29,23 @@ def item(
     categories: tuple[IndicatorCategory, ...] = (),
     template: str | None = None,
     use: ItemUse = ItemUse.PRACTICE,
+    organization: str | None = None,
 ) -> PoolItem:
+    """A descriptor; for a library template with no company given, about the first company
+    its entry admits, as a fill would write it (pool.withdrawn)."""
+    template_id = template or f"t-{item_id}"
+    if organization is None:
+        admitted = template_companies(answer, channel).get(template_id)
+        organization = min(admitted) if admitted else None
     return PoolItem(
         id=item_id,
-        template_id=template or f"t-{item_id}",
+        template_id=template_id,
         channel=channel,
         answer=answer,
         tier=tier,
         categories=categories,
         use=use,
+        organization=organization,
     )
 
 

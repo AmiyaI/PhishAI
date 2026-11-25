@@ -128,6 +128,12 @@ mock_provider "aws" {
     }
   }
 
+  mock_resource "aws_cloudwatch_event_rule" {
+    defaults = {
+      arn = "arn:aws:events:us-east-1:111122223333:rule/phishai-dev-pool-filler"
+    }
+  }
+
   mock_resource "aws_sns_topic" {
     defaults = {
       arn = "arn:aws:sns:us-east-1:111122223333:phishai-dev-alerts"
@@ -143,7 +149,12 @@ variables {
   global_daily_quota          = 15
   user_daily_audio_quota      = 2
   global_daily_audio_quota    = 3
-  lambda_reserved_concurrency = 40
+  user_daily_pool_quota       = 6
+  global_daily_pool_quota     = 6
+  pool_filler_daily_quota     = 0
+  practice_pool_seeded        = false
+  pool_filler_enabled         = false
+  lambda_reserved_concurrency = 50
   api_throttling_burst_limit  = 5
   api_throttling_rate_limit   = 2
   demo_throttling_burst_limit = 5
@@ -171,6 +182,11 @@ run "dev_settings_are_the_committed_tfvars" {
         global_daily_quota          = var.global_daily_quota
         user_daily_audio_quota      = var.user_daily_audio_quota
         global_daily_audio_quota    = var.global_daily_audio_quota
+        user_daily_pool_quota       = var.user_daily_pool_quota
+        global_daily_pool_quota     = var.global_daily_pool_quota
+        pool_filler_daily_quota     = var.pool_filler_daily_quota
+        practice_pool_seeded        = var.practice_pool_seeded
+        pool_filler_enabled         = var.pool_filler_enabled
         lambda_reserved_concurrency = var.lambda_reserved_concurrency
         api_throttling_burst_limit  = var.api_throttling_burst_limit
         api_throttling_rate_limit   = var.api_throttling_rate_limit
@@ -187,11 +203,20 @@ run "dev_settings_are_the_committed_tfvars" {
   # of paid calls can hold.
   assert {
     condition = (
-      var.global_daily_quota < 30 && var.global_daily_audio_quota < 5 &&
-      var.lambda_reserved_concurrency < 80 &&
-      var.lambda_reserved_concurrency > 2 * (var.global_daily_quota + var.global_daily_audio_quota)
+      var.global_daily_quota < 30 && var.global_daily_audio_quota < 5 && var.global_daily_pool_quota < 12 &&
+      var.user_daily_pool_quota >= 6 && var.pool_filler_daily_quota + var.user_daily_pool_quota <= var.global_daily_pool_quota &&
+      var.lambda_reserved_concurrency < 100 &&
+      var.lambda_reserved_concurrency > 2 * (var.global_daily_quota + var.global_daily_audio_quota + var.global_daily_pool_quota)
     )
-    error_message = "dev's quotas and concurrency must be below prod's, with concurrency above twice the global quotas."
+    error_message = "dev's quotas and concurrency must be below prod's, with concurrency above twice the global quotas (model, audio and pool)."
+
+  }
+
+  # The account limit is 400 and must keep 100 unreserved: prod's default
+  # plus dev's reservation fits.
+  assert {
+    condition     = 100 + var.lambda_reserved_concurrency <= 400 - 100
+    error_message = "prod's 100 plus dev's reservation must leave 100 of the account's 400 unreserved."
   }
 }
 
@@ -251,8 +276,11 @@ run "dev" {
       GLOBAL_DAILY_QUOTA       = "15"
       USER_DAILY_AUDIO_QUOTA   = "2"
       GLOBAL_DAILY_AUDIO_QUOTA = "3"
+      USER_DAILY_POOL_QUOTA    = "6"
+      GLOBAL_DAILY_POOL_QUOTA  = "6"
+      POOL_FILLER_DAILY_QUOTA  = "0"
       LOG_LEVEL                = "INFO"
-    }) && aws_lambda_function.api.reserved_concurrent_executions == 40 && aws_lambda_function.api.function_name == "phishai-dev-api"
+    }) && aws_lambda_function.api.reserved_concurrent_executions == 50 && aws_lambda_function.api.function_name == "phishai-dev-api"
     error_message = "dev's function must use dev's table, bucket and lower quotas."
   }
 
@@ -287,6 +315,7 @@ run "dev" {
         aws_cloudwatch_metric_alarm.lambda_throttles,
         aws_cloudwatch_metric_alarm.api_5xx,
         aws_cloudwatch_metric_alarm.upstream_model_failures,
+        aws_cloudwatch_metric_alarm.pool_filler_failures,
       ] : alarm.alarm_actions == toset([aws_sns_topic.alerts.arn]) && startswith(alarm.alarm_name, "phishai-dev-")
     ]) && aws_sns_topic.alerts.name == "phishai-dev-alerts"
     error_message = "dev's alarms must notify dev's own topic."
@@ -343,7 +372,10 @@ run "prod" {
     global_daily_quota          = 30
     user_daily_audio_quota      = 3
     global_daily_audio_quota    = 5
-    lambda_reserved_concurrency = 80
+    user_daily_pool_quota       = 6
+    global_daily_pool_quota     = 12
+    pool_filler_daily_quota     = 6
+    lambda_reserved_concurrency = 100
     api_throttling_burst_limit  = 10
     api_throttling_rate_limit   = 5
     demo_throttling_burst_limit = 10

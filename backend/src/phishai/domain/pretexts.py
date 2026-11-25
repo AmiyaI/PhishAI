@@ -10,7 +10,7 @@ Names, mailboxes and caller ids are drawn here too, so two scenarios rarely shar
 model is told to use them as given. The attacker's domain is built in phishai.domain.lookalikes.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from functools import cache
 from random import Random
@@ -416,9 +416,19 @@ def choose_pretext(
     *,
     targets: Sequence[IndicatorCategory],
     rng: Random,
+    among: Collection[str] | None = None,
 ) -> Pretext:
-    """One pretext, drawn as pretext_weights says: the family first, then the entry."""
+    """One pretext, drawn as pretext_weights says: the family first, then the entry.
+    `among`, when given, holds the pretext ids the draw may return (a shared pool fill
+    choosing among the templates still left): the chances are the same weights restricted
+    to those entries, so the family weighting, the company's capabilities and the
+    never-calls lane all still apply. Raises ValueError when none of `among` is in the
+    window."""
     chances = pretext_weights(organization, channel, verdict, difficulty, targets)
+    if among is not None:
+        chances = {p: c for p, c in chances.items() if p.id in among}
+        if not chances:
+            raise ValueError("no pretext of `among` fits this company, channel and difficulty")
     by_family: dict[Family, dict[Pretext, float]] = {}
     for p, chance in chances.items():
         by_family.setdefault(p.family, {})[p] = chance
