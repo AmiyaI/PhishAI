@@ -51,8 +51,12 @@ resource "aws_lambda_function" "api" {
       USER_DAILY_POOL_QUOTA    = tostring(var.user_daily_pool_quota)
       GLOBAL_DAILY_POOL_QUOTA  = tostring(var.global_daily_pool_quota)
       # 0 while the filler is disabled, so even a direct invocation pays nothing.
-      POOL_FILLER_DAILY_QUOTA = tostring(var.pool_filler_enabled ? var.pool_filler_daily_quota : 0)
-      LOG_LEVEL               = var.log_level
+      POOL_FILLER_DAILY_QUOTA     = tostring(var.pool_filler_enabled ? var.pool_filler_daily_quota : 0)
+      SIGNUP_MODE                 = var.signup_mode
+      WAITLIST_IP_DAILY_QUOTA     = tostring(var.waitlist_ip_daily_quota)
+      WAITLIST_GLOBAL_DAILY_QUOTA = tostring(var.waitlist_global_daily_quota)
+      WAITLIST_MAX_ENTRIES        = tostring(var.waitlist_max_entries)
+      LOG_LEVEL                   = var.log_level
     }
   }
 

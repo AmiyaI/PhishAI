@@ -31,6 +31,19 @@ lambda_reserved_concurrency = 50
 practice_pool_seeded = false
 pool_filler_enabled  = false
 
+# Sign up (docs/architecture.md, Waitlist): "open" is Cognito self sign up as
+# before; "waitlist" closes self sign up at the user pool and shows the
+# waitlist form instead. Existing accounts sign in either way. Changing it is
+# a reviewed change to this file, deployed by the merge (infra/README.md,
+# Waitlist).
+signup_mode = "open"
+
+# The waitlist's daily requests (per network and for everyone) and its
+# maximum size, lower than prod's defaults (5, 500 and 10,000).
+waitlist_ip_daily_quota     = 5
+waitlist_global_daily_quota = 100
+waitlist_max_entries        = 1000
+
 api_throttling_burst_limit  = 5
 api_throttling_rate_limit   = 2
 demo_throttling_burst_limit = 5

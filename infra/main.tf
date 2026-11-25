@@ -50,7 +50,9 @@ locals {
   # Pool reads that find descriptors without their company (published before they
   # recorded it and not yet backfilled): their items are not served until then.
   pool_items_unverified = local.function_contract.logMetrics.poolItemsUnverified
-  metrics_namespace     = module.names.metrics_namespace
+  # Every join once the waitlist holds 90 percent of waitlist_max_entries.
+  waitlist_near_capacity = local.function_contract.logMetrics.waitlistNearCapacity
+  metrics_namespace      = module.names.metrics_namespace
 
   # The one origin presigned audio URLs have: the bucket's regional virtual
   # hosted origin, the form the backend signs (function-contract.json).
@@ -66,7 +68,8 @@ locals {
   # appRoot in amplify.yml; on the branch it applies to this branch's builds
   # only. PHISHAI_ROBOTS_TAG becomes the X-Robots-Tag response header
   # (infra/hosting/render-custom-http.sh) and VITE_ENVIRONMENT lets the site
-  # label a preview.
+  # label a preview. VITE_SIGNUP_MODE is the same signup_mode the user pool
+  # and the function get, so the site shows sign up or the waitlist to match.
   site_build_environment = {
     AMPLIFY_MONOREPO_APP_ROOT = var.frontend_app_root
     VITE_API_URL              = local.api_url
@@ -76,6 +79,7 @@ locals {
     VITE_COGNITO_CLIENT_ID    = aws_cognito_user_pool_client.web.id
     VITE_AWS_REGION           = var.region
     VITE_ENVIRONMENT          = var.environment
+    VITE_SIGNUP_MODE          = var.signup_mode
     PHISHAI_ROBOTS_TAG        = local.env.robotsTag
   }
 
@@ -107,9 +111,13 @@ locals {
   ]...)
 
   # Public routes are decided here, not by the contract: only the demo routes
-  # skip the authorizer. A plan fails if the contract disagrees.
-  public_path_prefix = "/v1/demo/"
-  public_route_keys  = toset([for key, op in local.operations : key if startswith(op.path, local.public_path_prefix)])
+  # and the one waitlist route skip the authorizer. A plan fails if the
+  # contract disagrees. The waitlist route is public in both sign up modes;
+  # in open mode the function answers it 409 signup_open.
+  public_path_prefix  = "/v1/demo/"
+  waitlist_route_keys = toset(["POST /v1/waitlist"])
+  demo_route_keys     = toset([for key, op in local.operations : key if startswith(op.path, local.public_path_prefix)])
+  public_route_keys   = setunion(local.demo_route_keys, setintersection(local.waitlist_route_keys, toset(keys(local.operations))))
   contract_public_route_keys = toset([
     for key, op in local.operations : key if op.contract_public
   ])

@@ -154,6 +154,7 @@ variables {
   # instead of adopting them. Their arguments are identical on both paths.
   import_existing_hosting = false
   release_commit          = "0123456789abcdef0123456789abcdef01234567"
+  signup_mode             = "open"
 }
 
 run "every_non_demo_route_requires_the_jwt_authorizer" {
@@ -163,6 +164,7 @@ run "every_non_demo_route_requires_the_jwt_authorizer" {
     condition = toset(keys(aws_apigatewayv2_route.operation)) == toset([
       "GET /v1/demo/scenarios",
       "POST /v1/demo/scenarios/{scenarioId}/attempts",
+      "POST /v1/waitlist",
       "POST /v1/scenarios",
       "POST /v1/scenarios/{scenarioId}/attempts",
       "POST /v1/scenarios/{scenarioId}/audio",
@@ -185,9 +187,9 @@ run "every_non_demo_route_requires_the_jwt_authorizer" {
     condition = alltrue([
       for key, route in aws_apigatewayv2_route.operation :
       route.authorization_type == "JWT" && route.authorizer_id == aws_apigatewayv2_authorizer.cognito.id
-      if !startswith(split(" ", key)[1], "/v1/demo/")
+      if !startswith(split(" ", key)[1], "/v1/demo/") && key != "POST /v1/waitlist"
     ])
-    error_message = "Every non-demo route must use the Cognito JWT authorizer."
+    error_message = "Every route but the demo and the waitlist must use the Cognito JWT authorizer."
   }
 
   # API Gateway cannot tell an access token from an ID token, and both carry the
@@ -199,26 +201,26 @@ run "every_non_demo_route_requires_the_jwt_authorizer" {
     condition = alltrue([
       for key, route in aws_apigatewayv2_route.operation :
       route.authorization_scopes == toset(["aws.cognito.signin.user.admin"])
-      if !startswith(split(" ", key)[1], "/v1/demo/")
+      if !startswith(split(" ", key)[1], "/v1/demo/") && key != "POST /v1/waitlist"
     ])
-    error_message = "Every non-demo route must require the access token scope aws.cognito.signin.user.admin, so ID tokens are rejected."
+    error_message = "Every route but the demo and the waitlist must require the access token scope aws.cognito.signin.user.admin, so ID tokens are rejected."
   }
 
   assert {
     condition = alltrue([
       for key, route in aws_apigatewayv2_route.operation :
-      length(coalesce(route.authorization_scopes, toset([]))) == 0
-      if startswith(split(" ", key)[1], "/v1/demo/")
+      length(coalesce(route.authorization_scopes, toset([]))) == 0 && route.authorization_type == "NONE"
+      if startswith(split(" ", key)[1], "/v1/demo/") || key == "POST /v1/waitlist"
     ])
-    error_message = "The public demo routes take no token, so they require no scope."
+    error_message = "The public demo routes and the waitlist take no token, so they require no scope."
   }
 
   assert {
-    condition = length([
+    condition = toset([
       for key, route in aws_apigatewayv2_route.operation : key
       if route.authorization_type == "NONE"
-    ]) == 2
-    error_message = "Only the two demo routes may be public."
+    ]) == toset(["GET /v1/demo/scenarios", "POST /v1/demo/scenarios/{scenarioId}/attempts", "POST /v1/waitlist"])
+    error_message = "Only the two demo routes and the waitlist may be public."
   }
 
   assert {
@@ -263,8 +265,19 @@ run "stage_is_throttled_and_access_logged" {
     condition = alltrue([
       for s in aws_apigatewayv2_stage.default.route_settings :
       s.throttling_burst_limit == 10 && s.throttling_rate_limit == 5
+      if s.route_key != "POST /v1/waitlist"
     ])
     error_message = "Route throttling must be set from the variables."
+  }
+
+  # The waitlist is public and writes, so it has its own, lower bucket.
+  assert {
+    condition = alltrue([
+      for s in aws_apigatewayv2_stage.default.route_settings :
+      s.throttling_burst_limit == 5 && s.throttling_rate_limit == 1
+      if s.route_key == "POST /v1/waitlist"
+    ]) && contains([for s in aws_apigatewayv2_stage.default.route_settings : s.route_key], "POST /v1/waitlist")
+    error_message = "The waitlist route must be throttled by waitlist_throttling_burst_limit and waitlist_throttling_rate_limit."
   }
 
   assert {
@@ -575,21 +588,25 @@ run "lambda_is_bounded_and_configured" {
 
   assert {
     condition = one(aws_lambda_function.api.environment).variables == tomap({
-      TABLE_NAME               = aws_dynamodb_table.main.name
-      AUDIO_BUCKET             = aws_s3_bucket.audio.bucket
-      MODEL_ID                 = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
-      GUARDRAIL_ID             = "gr0example"
-      GUARDRAIL_VERSION        = "1"
-      POLLY_VOICE_ID           = "Ruth"
-      POLLY_ENGINE             = "generative"
-      USER_DAILY_QUOTA         = "20"
-      GLOBAL_DAILY_QUOTA       = "30"
-      USER_DAILY_AUDIO_QUOTA   = "3"
-      GLOBAL_DAILY_AUDIO_QUOTA = "5"
-      USER_DAILY_POOL_QUOTA    = "6"
-      GLOBAL_DAILY_POOL_QUOTA  = "12"
-      POOL_FILLER_DAILY_QUOTA  = "0"
-      LOG_LEVEL                = "INFO"
+      TABLE_NAME                  = aws_dynamodb_table.main.name
+      AUDIO_BUCKET                = aws_s3_bucket.audio.bucket
+      MODEL_ID                    = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+      GUARDRAIL_ID                = "gr0example"
+      GUARDRAIL_VERSION           = "1"
+      POLLY_VOICE_ID              = "Ruth"
+      POLLY_ENGINE                = "generative"
+      USER_DAILY_QUOTA            = "20"
+      GLOBAL_DAILY_QUOTA          = "30"
+      USER_DAILY_AUDIO_QUOTA      = "3"
+      GLOBAL_DAILY_AUDIO_QUOTA    = "5"
+      USER_DAILY_POOL_QUOTA       = "6"
+      GLOBAL_DAILY_POOL_QUOTA     = "12"
+      POOL_FILLER_DAILY_QUOTA     = "0"
+      SIGNUP_MODE                 = "open"
+      WAITLIST_IP_DAILY_QUOTA     = "5"
+      WAITLIST_GLOBAL_DAILY_QUOTA = "500"
+      WAITLIST_MAX_ENTRIES        = "10000"
+      LOG_LEVEL                   = "INFO"
     })
     error_message = "Function environment variables do not match the backend contract."
   }
@@ -786,6 +803,7 @@ run "alerts_reach_the_owner" {
         aws_cloudwatch_metric_alarm.upstream_model_failures,
         aws_cloudwatch_metric_alarm.pool_filler_failures,
         aws_cloudwatch_metric_alarm.pool_items_unverified,
+        aws_cloudwatch_metric_alarm.waitlist_near_capacity,
       ] : alarm.alarm_actions == toset([aws_sns_topic.alerts.arn]) && startswith(alarm.alarm_name, "phishai-prod-")
     ])
     error_message = "Every alarm must notify the alerts topic and carry the environment's name."
@@ -801,6 +819,7 @@ run "alerts_reach_the_owner" {
         aws_cloudwatch_metric_alarm.upstream_model_failures,
         aws_cloudwatch_metric_alarm.pool_filler_failures,
         aws_cloudwatch_metric_alarm.pool_items_unverified,
+        aws_cloudwatch_metric_alarm.waitlist_near_capacity,
       ] : "arn:aws:cloudwatch:us-east-1:111122223333:alarm:${alarm.alarm_name}"
     ])
     error_message = "The alerts topic must admit exactly this environment's alarms."
@@ -879,6 +898,109 @@ run "unverified_pool_items_raise_an_alarm" {
   }
 }
 
+# The waitlist has a fixed maximum size; from 90 percent of it every join
+# writes one "waitlist near capacity" record (function-contract.json,
+# logMetrics), and the alarm tells the owner before the list is full.
+run "a_nearly_full_waitlist_raises_an_alarm" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      aws_cloudwatch_log_metric_filter.waitlist_near_capacity.log_group_name == aws_cloudwatch_log_group.lambda.name,
+      aws_cloudwatch_log_metric_filter.waitlist_near_capacity.pattern == "{ $.message = \"${jsondecode(file("function-contract.json")).logMetrics.waitlistNearCapacity.message}\" }",
+      one(aws_cloudwatch_log_metric_filter.waitlist_near_capacity.metric_transformation).name == jsondecode(file("function-contract.json")).logMetrics.waitlistNearCapacity.metricName,
+      one(aws_cloudwatch_log_metric_filter.waitlist_near_capacity.metric_transformation).namespace == "phishai/prod",
+      one(aws_cloudwatch_log_metric_filter.waitlist_near_capacity.metric_transformation).value == "1",
+    ])
+    error_message = "The filter must count the backend's waitlist near capacity record exactly (infra/function-contract.json)."
+  }
+
+  assert {
+    condition = alltrue([
+      aws_cloudwatch_metric_alarm.waitlist_near_capacity.alarm_name == "phishai-prod-waitlist-near-capacity",
+      aws_cloudwatch_metric_alarm.waitlist_near_capacity.namespace == one(aws_cloudwatch_log_metric_filter.waitlist_near_capacity.metric_transformation).namespace,
+      aws_cloudwatch_metric_alarm.waitlist_near_capacity.metric_name == one(aws_cloudwatch_log_metric_filter.waitlist_near_capacity.metric_transformation).name,
+      aws_cloudwatch_metric_alarm.waitlist_near_capacity.statistic == "Sum",
+      aws_cloudwatch_metric_alarm.waitlist_near_capacity.threshold == 1,
+      aws_cloudwatch_metric_alarm.waitlist_near_capacity.comparison_operator == "GreaterThanOrEqualToThreshold",
+      aws_cloudwatch_metric_alarm.waitlist_near_capacity.treat_missing_data == "notBreaching",
+    ])
+    error_message = "The alarm must fire on the first near capacity record in a period."
+  }
+}
+
+# Sign up mode: open keeps Cognito self sign up as it was; waitlist closes it
+# at the user pool, so the SignUp API refuses whatever the site does, and the
+# function and the site build get the same mode.
+run "open_sign_up_keeps_self_sign_up" {
+  command = apply
+
+  assert {
+    condition     = !one(aws_cognito_user_pool.main.admin_create_user_config).allow_admin_create_user_only
+    error_message = "In open mode the user pool must allow self sign up, as before the waitlist."
+  }
+}
+
+run "waitlist_mode_closes_self_sign_up_at_the_user_pool" {
+  command = apply
+
+  variables {
+    signup_mode = "waitlist"
+  }
+
+  assert {
+    condition     = one(aws_cognito_user_pool.main.admin_create_user_config).allow_admin_create_user_only
+    error_message = "In waitlist mode only administrators may create users, so Cognito refuses SignUp."
+  }
+
+  # Sign in is unchanged: the same client, flows and recovery.
+  assert {
+    condition = alltrue([
+      toset(aws_cognito_user_pool_client.web.explicit_auth_flows) == toset(["ALLOW_USER_SRP_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]),
+      one(one(aws_cognito_user_pool.main.account_recovery_setting).recovery_mechanism).name == "verified_email",
+    ])
+    error_message = "Existing accounts must still sign in and recover their password in waitlist mode."
+  }
+
+  assert {
+    condition = alltrue([
+      one(aws_lambda_function.api.environment).variables["SIGNUP_MODE"] == "waitlist",
+      output.site_build_environment["VITE_SIGNUP_MODE"] == "waitlist",
+      aws_amplify_branch.site.environment_variables["VITE_SIGNUP_MODE"] == "waitlist",
+    ])
+    error_message = "The function and the site build must get the same sign up mode as the user pool."
+  }
+
+  # The routes and who may call them do not change with the mode.
+  assert {
+    condition     = aws_apigatewayv2_route.operation["POST /v1/waitlist"].authorization_type == "NONE" && aws_apigatewayv2_route.operation["POST /v1/scenarios"].authorization_type == "JWT"
+    error_message = "The waitlist stays the one public route besides the demo in either mode."
+  }
+}
+
+run "rejects_an_unknown_signup_mode" {
+  command = plan
+
+  variables {
+    signup_mode = "closed"
+  }
+
+  expect_failures = [var.signup_mode]
+}
+
+run "every_environment_states_its_signup_mode" {
+  command = plan
+
+  assert {
+    # These runs mirror prod.tfvars, so its mode is the one they plan with.
+    condition = one(regex("(?m)^signup_mode\\s*=\\s*\"([a-z]+)\"\\s*$", file("environments/prod.tfvars"))) == var.signup_mode && alltrue([
+      for env in ["dev", "prod"] :
+      contains(["open", "waitlist"], one(regex("(?m)^signup_mode\\s*=\\s*\"([a-z]+)\"\\s*$", file("environments/${env}.tfvars"))))
+    ])
+    error_message = "environments/dev.tfvars and environments/prod.tfvars must each state signup_mode, so switching it is a reviewed change to that environment's file; the variable has no default."
+  }
+}
+
 run "hosting_app_is_wired_to_the_stack" {
   command = apply
 
@@ -917,9 +1039,10 @@ run "hosting_app_is_wired_to_the_stack" {
       VITE_AWS_REGION           = "us-east-1"
       VITE_AUDIO_MEDIA_ORIGINS  = "https://phishai-prod-audio-111122223333.s3.us-east-1.amazonaws.com"
       VITE_ENVIRONMENT          = "prod"
+      VITE_SIGNUP_MODE          = "open"
       PHISHAI_ROBOTS_TAG        = "all"
     })
-    error_message = "Build environment variables must be the monorepo app root, the site origin, the audio media origins, the API and Cognito settings from this stack, the environment and the robots tag; the web build (amplify.yml) fails if any is missing."
+    error_message = "Build environment variables must be the monorepo app root, the site origin, the audio media origins, the API and Cognito settings from this stack, the environment, the sign up mode and the robots tag; the web build (amplify.yml) fails if any is missing."
   }
 
   # Amplify's documented single page app rule (Redirects for single page web
@@ -1082,6 +1205,11 @@ run "quotas_default_to_the_agreed_limits" {
   assert {
     condition     = var.user_daily_pool_quota == 6 && var.global_daily_pool_quota == 12 && var.pool_filler_daily_quota == 6
     error_message = "Pool defaults must be 6 per learner, 12 in all and 6 for the filler per day."
+  }
+
+  assert {
+    condition     = var.waitlist_ip_daily_quota == 5 && var.waitlist_global_daily_quota == 500 && var.waitlist_max_entries == 10000
+    error_message = "Waitlist defaults must be 5 requests per network and 500 in all per day, and at most 10,000 entries."
   }
 
   assert {
@@ -1322,6 +1450,18 @@ run "refuses_a_contract_that_makes_a_non_demo_route_public" {
 
   variables {
     openapi_spec_path = "tests/fixtures/openapi-public-non-demo.yaml"
+  }
+
+  expect_failures = [aws_apigatewayv2_route.operation]
+}
+
+# The other direction: a contract that puts the waitlist behind the token is
+# refused too, so the site's public form would never meet an authorizer.
+run "rejects_a_contract_whose_waitlist_is_not_public" {
+  command = plan
+
+  variables {
+    openapi_spec_path = "tests/fixtures/openapi-waitlist-not-public.yaml"
   }
 
   expect_failures = [aws_apigatewayv2_route.operation]

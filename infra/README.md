@@ -446,6 +446,11 @@ prod's values; `environments/dev.tfvars` lowers them for dev.
 | `lambda_reserved_concurrency` | `100` (dev `50`) | Shared by every route. Must exceed twice `global_daily_quota` plus `global_daily_audio_quota` plus `global_daily_pool_quota` (94 in prod, 48 in dev; calls started before UTC midnight overlap the next day's), so slow paid calls can never hold every slot. Reserving costs nothing; the account needs both environments' reservations plus 100 unreserved (the account limit is 400; 100 + 50 reserved leaves 250). |
 | `api_throttling_burst_limit`, `api_throttling_rate_limit` | `10`, `5` (dev `5`, `2`) | Each signed-in route, and the stage default. |
 | `demo_throttling_burst_limit`, `demo_throttling_rate_limit` | `10`, `5` (dev `5`, `2`) | Each public demo route. |
+| `waitlist_throttling_burst_limit`, `waitlist_throttling_rate_limit` | `5`, `1` | The public waitlist route, on its own bucket. |
+| `signup_mode` | none (required; dev `open`, prod `open`) | `open` (Cognito self sign up) or `waitlist` (self sign up disabled at the user pool, the site shows the waitlist). Reaches the user pool, the function (`SIGNUP_MODE`) and the site build (`VITE_SIGNUP_MODE`) ([Waitlist](#waitlist)). |
+| `waitlist_ip_daily_quota` | `5` (dev `5`) | Waitlist requests per network address (IPv4 address or IPv6 /64) per UTC day. |
+| `waitlist_global_daily_quota` | `500` (dev `100`) | Waitlist requests across everyone per UTC day. At least `waitlist_ip_daily_quota`. |
+| `waitlist_max_entries` | `10000` (dev `1000`) | The most entries the waitlist may add; then every join is 409 `waitlist_full`. From 90 percent the waitlist near capacity alarm fires. |
 | `log_level`, `log_retention_days` | `INFO`, `30` (dev `14`) | |
 | `lambda_zip_path`, `openapi_spec_path` | `../backend/dist/lambda.zip`, `../api/openapi.yaml` | Relative to `infra/`. |
 | `amplify_app_id` | none (required) | The existing hosting app; account specific, so the deploy passes the `AMPLIFY_APP_ID` repository variable. |
@@ -601,6 +606,70 @@ Bootstrap must be re-applied by the owner once, before the first deploy that
 includes the filler: the deploy roles gain `events:*` actions scoped to the
 rule's ARN (read for the plan role; write for the apply role), and the plan
 fails with AccessDenied until they do.
+
+### Waitlist
+
+Each environment states `signup_mode` in `environments/<env>.tfvars`; the
+variable has no default, so a plan without it fails. Both are `open`, the
+behaviour from before the waitlist. The design is in
+[docs/architecture.md](../docs/architecture.md#waitlist).
+
+**Before the first deploy that carries the waitlist** (this change, once per
+environment the bootstrap provisions): the owner re-applies bootstrap, as in
+[Bootstrap](#bootstrap-once-by-the-owner). The stack gains one alarm,
+`<project>-<env>-waitlist-near-capacity`, and the deploy roles name every
+alarm by its exact ARN (`infra/modules/names`), so until bootstrap is applied
+the plan role cannot read it and the apply role cannot create it, and the
+deploy stops with AccessDenied. Nothing else in bootstrap changes. The same
+deploy carries a new content rules pin (`CONTENT_RULES`, because the quota
+kinds it reads gained `waitlist`), so after it the owner runs the free
+`seed_practice_pool.py --backfill` there ([Practice pool](#practice-pool));
+until then the pool items unverified alarm fires and pooled items are not
+served.
+
+**To switch an environment to waitlist mode**, in a pull request into `dev`
+(and for prod, the promotion to `main`):
+
+1. Set `signup_mode = "waitlist"` in `environments/<env>.tfvars`. Adjust
+   `waitlist_ip_daily_quota`, `waitlist_global_daily_quota` and
+   `waitlist_max_entries` there if the defaults do not fit.
+2. Merge. The deploy plans and applies, which updates three things together:
+   the user pool's `allow_admin_create_user_only` becomes `true` (in place;
+   Cognito then refuses SignUp), the function's `SIGNUP_MODE` becomes
+   `waitlist`, and the site branch's `VITE_SIGNUP_MODE` becomes `waitlist`,
+   after which the deploy builds and publishes the site. Nothing is created
+   or destroyed by the switch itself.
+3. Check: the site's `/sign-up` opens the waitlist form; a sign up attempt
+   through Cognito fails with "SignUp is not permitted for this user pool";
+   an existing account still signs in; joining the waitlist answers 202.
+
+During the minutes between the apply and the new site build, the old site
+still shows sign up, and Cognito refuses it with a generic error: the
+switch is enforced at the pool first. Switching back is the same change with
+`open`; entries already on the list are kept until they expire or the owner
+purges them.
+
+**Export, count and delete** (the owner's own credentials, never the
+function's role, which cannot Query; `--account` is the environment's account
+id, `EXPECTED_ACCOUNT_ID` in the runbook environment):
+
+```sh
+cd backend
+uv run python scripts/waitlist.py --environment dev --account "$EXPECTED_ACCOUNT_ID" count
+uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production export --out waitlist-prod.csv
+printf '%s\n' 'someone@example.com' | uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production delete
+uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production recount --confirm
+uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production purge --confirm-delete-all
+```
+
+The export is a new file only its owner can read (it refuses to overwrite);
+keep it out of the repository and delete it once used. `delete` reads the
+address from standard input so it stays out of shell history. Retention: every
+entry expires 365 days after it joined (DynamoDB TTL); the consent text also
+promises deletion after the launch email, so once that has been sent, run
+`purge`. A removal request (the privacy page) is one `delete`. When the near
+capacity alarm fires: export, then raise `waitlist_max_entries`, `recount`
+after deletes, or switch back to `open`.
 
 ## Bootstrap (once, by the owner)
 

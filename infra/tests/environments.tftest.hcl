@@ -161,6 +161,10 @@ variables {
   demo_throttling_rate_limit  = 2
   log_retention_days          = 14
   site_basic_auth_enabled     = true
+  signup_mode                 = "open"
+  waitlist_ip_daily_quota     = 5
+  waitlist_global_daily_quota = 100
+  waitlist_max_entries        = 1000
 
   site_basic_auth_password = "example-example-example"
   alert_email              = "alerts@example.com"
@@ -194,8 +198,11 @@ run "dev_settings_are_the_committed_tfvars" {
         demo_throttling_rate_limit  = var.demo_throttling_rate_limit
         log_retention_days          = var.log_retention_days
         site_basic_auth_enabled     = var.site_basic_auth_enabled
+        waitlist_ip_daily_quota     = var.waitlist_ip_daily_quota
+        waitlist_global_daily_quota = var.waitlist_global_daily_quota
+        waitlist_max_entries        = var.waitlist_max_entries
       } : tostring(value) == one(regex("(?m)^${key}\\s*=\\s*(\\S+)\\s*$", file("environments/dev.tfvars")))
-    ]) && one(regex("(?m)^environment\\s*=\\s*\"([a-z]+)\"", file("environments/dev.tfvars"))) == var.environment
+    ]) && one(regex("(?m)^environment\\s*=\\s*\"([a-z]+)\"", file("environments/dev.tfvars"))) == var.environment && one(regex("(?m)^signup_mode\\s*=\\s*\"([a-z]+)\"", file("environments/dev.tfvars"))) == var.signup_mode
     error_message = "The variables of these runs must equal infra/environments/dev.tfvars."
   }
 
@@ -265,21 +272,25 @@ run "dev" {
 
   assert {
     condition = one(aws_lambda_function.api.environment).variables == tomap({
-      TABLE_NAME               = "phishai-dev"
-      AUDIO_BUCKET             = "phishai-dev-audio-111122223333"
-      MODEL_ID                 = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
-      GUARDRAIL_ID             = "gr0example"
-      GUARDRAIL_VERSION        = "1"
-      POLLY_VOICE_ID           = "Ruth"
-      POLLY_ENGINE             = "generative"
-      USER_DAILY_QUOTA         = "10"
-      GLOBAL_DAILY_QUOTA       = "15"
-      USER_DAILY_AUDIO_QUOTA   = "2"
-      GLOBAL_DAILY_AUDIO_QUOTA = "3"
-      USER_DAILY_POOL_QUOTA    = "6"
-      GLOBAL_DAILY_POOL_QUOTA  = "6"
-      POOL_FILLER_DAILY_QUOTA  = "0"
-      LOG_LEVEL                = "INFO"
+      TABLE_NAME                  = "phishai-dev"
+      AUDIO_BUCKET                = "phishai-dev-audio-111122223333"
+      MODEL_ID                    = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+      GUARDRAIL_ID                = "gr0example"
+      GUARDRAIL_VERSION           = "1"
+      POLLY_VOICE_ID              = "Ruth"
+      POLLY_ENGINE                = "generative"
+      USER_DAILY_QUOTA            = "10"
+      GLOBAL_DAILY_QUOTA          = "15"
+      USER_DAILY_AUDIO_QUOTA      = "2"
+      GLOBAL_DAILY_AUDIO_QUOTA    = "3"
+      USER_DAILY_POOL_QUOTA       = "6"
+      GLOBAL_DAILY_POOL_QUOTA     = "6"
+      POOL_FILLER_DAILY_QUOTA     = "0"
+      SIGNUP_MODE                 = "open"
+      WAITLIST_IP_DAILY_QUOTA     = "5"
+      WAITLIST_GLOBAL_DAILY_QUOTA = "100"
+      WAITLIST_MAX_ENTRIES        = "1000"
+      LOG_LEVEL                   = "INFO"
     }) && aws_lambda_function.api.reserved_concurrent_executions == 50 && aws_lambda_function.api.function_name == "phishai-dev-api"
     error_message = "dev's function must use dev's table, bucket and lower quotas."
   }
@@ -290,17 +301,17 @@ run "dev" {
     condition = alltrue([
       for key, route in aws_apigatewayv2_route.operation :
       route.authorization_type == "JWT" && route.authorization_scopes == toset(["aws.cognito.signin.user.admin"])
-      if !startswith(split(" ", key)[1], "/v1/demo/")
-    ]) && length([for key, route in aws_apigatewayv2_route.operation : key if route.authorization_type == "NONE"]) == 2
-    error_message = "dev's signed in routes must require a Cognito access token, as prod's do."
+      if !startswith(split(" ", key)[1], "/v1/demo/") && key != "POST /v1/waitlist"
+    ]) && length([for key, route in aws_apigatewayv2_route.operation : key if route.authorization_type == "NONE"]) == 3
+    error_message = "dev's signed in routes must require a Cognito access token, as prod's do; only the demo and the waitlist are public."
   }
 
   assert {
     condition = alltrue([
       for s in aws_apigatewayv2_stage.default.route_settings :
-      s.throttling_burst_limit == 5 && s.throttling_rate_limit == 2
+      s.route_key == "POST /v1/waitlist" ? s.throttling_burst_limit == 5 && s.throttling_rate_limit == 1 : s.throttling_burst_limit == 5 && s.throttling_rate_limit == 2
     ]) && length(aws_apigatewayv2_stage.default.route_settings) == length(aws_apigatewayv2_route.operation)
-    error_message = "Every dev route must be throttled with dev's limits."
+    error_message = "Every dev route must be throttled with dev's limits, the waitlist with its own."
   }
 
   assert {
@@ -317,6 +328,7 @@ run "dev" {
         aws_cloudwatch_metric_alarm.upstream_model_failures,
         aws_cloudwatch_metric_alarm.pool_filler_failures,
         aws_cloudwatch_metric_alarm.pool_items_unverified,
+        aws_cloudwatch_metric_alarm.waitlist_near_capacity,
       ] : alarm.alarm_actions == toset([aws_sns_topic.alerts.arn]) && startswith(alarm.alarm_name, "phishai-dev-")
     ]) && aws_sns_topic.alerts.name == "phishai-dev-alerts"
     error_message = "dev's alarms must notify dev's own topic."
@@ -351,6 +363,7 @@ run "dev" {
       VITE_AWS_REGION           = "us-east-1"
       VITE_AUDIO_MEDIA_ORIGINS  = "https://phishai-dev-audio-111122223333.s3.us-east-1.amazonaws.com"
       VITE_ENVIRONMENT          = "dev"
+      VITE_SIGNUP_MODE          = "open"
       PHISHAI_ROBOTS_TAG        = "noindex, nofollow"
       PHISHAI_RELEASE_COMMIT    = "0123456789abcdef0123456789abcdef01234567"
     })

@@ -21,6 +21,10 @@
     "USER_DAILY_POOL_QUOTA",
     "GLOBAL_DAILY_POOL_QUOTA",
     "POOL_FILLER_DAILY_QUOTA",
+    "SIGNUP_MODE",
+    "WAITLIST_IP_DAILY_QUOTA",
+    "WAITLIST_GLOBAL_DAILY_QUOTA",
+    "WAITLIST_MAX_ENTRIES",
     "LOG_LEVEL"
   ],
   "table": {
@@ -32,8 +36,12 @@
     "quotaKinds": [
       "model",
       "audio",
-      "pool"
-    ]
+      "pool",
+      "waitlist"
+    ],
+    "waitlistPartitionKey": "WAITLIST",
+    "waitlistEntrySortKey": "ENTRY#<email>",
+    "waitlistCountSortKey": "COUNT"
   },
   "permissions": {
     "dynamodbTable": [
@@ -67,6 +75,10 @@
     "poolItemsUnverified": {
       "message": "pool items unverified",
       "metricName": "PoolItemsUnverified"
+    },
+    "waitlistNearCapacity": {
+      "message": "waitlist near capacity",
+      "metricName": "WaitlistNearCapacity"
     }
   }
 }

@@ -55,8 +55,12 @@ Keep each of these intact; a change to one needs the owner's review.
   environment's or a legacy resource. A new resource type needs its read
   actions in the deploy roles' read policy (`bootstrap/iam.tf`), or the plan
   fails with AccessDenied.
-- Routes are generated from `../api/openapi.yaml`. Only `/v1/demo/` routes
-  are public, and the plan fails if the contract opens any other.
+- Routes are generated from `../api/openapi.yaml`. Only the `/v1/demo/`
+  routes and `POST /v1/waitlist` are public (`main.tf`), and the plan fails
+  if the contract opens any other or closes one of them.
+- `signup_mode` has no default: each `environments/<env>.tfvars` states it,
+  and it sets Cognito self sign up, the function and the site build together.
+  Switching it is the owner's call (`README.md`, Waitlist).
 - `function-contract.json` is what the stack provides to the function. Change
   it together with the backend and its contract test.
 - Every checkov suppression is an inline `#checkov:skip=<id>:<reason>` on

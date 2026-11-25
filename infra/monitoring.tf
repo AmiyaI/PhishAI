@@ -152,6 +152,41 @@ resource "aws_cloudwatch_metric_alarm" "pool_items_unverified" {
   depends_on = [aws_cloudwatch_log_metric_filter.pool_items_unverified]
 }
 
+# The waitlist has a fixed maximum size (waitlist_max_entries) so a flood
+# cannot grow it without bound. From 90 percent of it, every join writes one
+# "waitlist near capacity" record with counts only (function-contract.json,
+# logMetrics), so the owner hears before the list is full and can export,
+# raise the size or switch sign up back to open (infra/README.md, Waitlist).
+resource "aws_cloudwatch_log_metric_filter" "waitlist_near_capacity" {
+  name           = local.names.waitlist_near_capacity
+  log_group_name = aws_cloudwatch_log_group.lambda.name
+  pattern        = "{ $.message = \"${local.waitlist_near_capacity.message}\" }"
+
+  metric_transformation {
+    name      = local.waitlist_near_capacity.metricName
+    namespace = local.metrics_namespace
+    value     = "1"
+    unit      = "Count"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "waitlist_near_capacity" {
+  alarm_name          = module.names.alarms.waitlist_near_capacity
+  alarm_description   = "The waitlist holds at least 90 percent of waitlist_max_entries; at 100 percent every join is refused. Export it with backend/scripts/waitlist.py, then raise waitlist_max_entries, recount after deletes, or set signup_mode back to open."
+  namespace           = local.metrics_namespace
+  metric_name         = local.waitlist_near_capacity.metricName
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  ok_actions          = [aws_sns_topic.alerts.arn]
+
+  depends_on = [aws_cloudwatch_log_metric_filter.waitlist_near_capacity]
+}
+
 # A scheduled run that EventBridge could not deliver to the function (for
 # example a missing permission or a throttled invocation). Errors inside the
 # function are covered by lambda_errors.

@@ -327,6 +327,75 @@ variable "demo_throttling_rate_limit" {
   }
 }
 
+variable "waitlist_throttling_burst_limit" {
+  description = "Burst limit for the public waitlist route (POST /v1/waitlist), on its own bucket so a flood on it cannot use up the demo's or the signed in routes' allowance."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.waitlist_throttling_burst_limit >= 1
+    error_message = "waitlist_throttling_burst_limit must be at least 1."
+  }
+}
+
+variable "waitlist_throttling_rate_limit" {
+  description = "Steady-state requests per second for the public waitlist route."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.waitlist_throttling_rate_limit > 0
+    error_message = "waitlist_throttling_rate_limit must be greater than 0."
+  }
+}
+
+# Sign up and the waitlist (docs/architecture.md, Waitlist). No default: every
+# environment file states its mode, so a forgotten value fails the plan instead
+# of quietly opening or closing sign up.
+variable "signup_mode" {
+  description = "How this environment takes new accounts. \"open\": Cognito self sign up, as before the waitlist existed. \"waitlist\": self sign up is disabled at the user pool (AllowAdminCreateUserOnly, so the SignUp API refuses whatever any page does), existing accounts still sign in, and the site shows the waitlist form in place of sign up. The same value reaches the user pool, the function (SIGNUP_MODE) and the site build (VITE_SIGNUP_MODE)."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = contains(["open", "waitlist"], var.signup_mode)
+    error_message = "signup_mode must be \"open\" or \"waitlist\"."
+  }
+}
+
+variable "waitlist_ip_daily_quota" {
+  description = "Waitlist requests allowed per network address (an IPv4 address or an IPv6 /64) per UTC day, through the same counters as the paid quotas (kind waitlist)."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.waitlist_ip_daily_quota >= 1 && floor(var.waitlist_ip_daily_quota) == var.waitlist_ip_daily_quota
+    error_message = "waitlist_ip_daily_quota must be a whole number of at least 1."
+  }
+}
+
+variable "waitlist_global_daily_quota" {
+  description = "Waitlist requests allowed across everyone per UTC day: with the route throttle, the bound on the waitlist's daily writes."
+  type        = number
+  default     = 500
+
+  validation {
+    condition     = floor(var.waitlist_global_daily_quota) == var.waitlist_global_daily_quota && var.waitlist_global_daily_quota >= var.waitlist_ip_daily_quota
+    error_message = "waitlist_global_daily_quota must be a whole number no smaller than waitlist_ip_daily_quota."
+  }
+}
+
+variable "waitlist_max_entries" {
+  description = "The most entries the waitlist may ever add (deletes by the owner's script lower the count; TTL expiry does not until a recount). Once reached, every join is refused with 409 waitlist_full, and from 90 percent the waitlist near capacity alarm fires."
+  type        = number
+  default     = 10000
+
+  validation {
+    condition     = var.waitlist_max_entries >= 1 && var.waitlist_max_entries <= 1000000 && floor(var.waitlist_max_entries) == var.waitlist_max_entries
+    error_message = "waitlist_max_entries must be a whole number from 1 to 1,000,000."
+  }
+}
+
 variable "alert_email" {
   description = "Email address the environment's alarms notify (through its SNS topic). Required; supply it at plan time and never commit it. The account budget is in infra/bootstrap."
   type        = string
