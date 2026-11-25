@@ -7,9 +7,11 @@ from typing import Any
 
 import pytest
 
+from phishai import progression_service
 from phishai.adapters.dynamodb import GLOBAL_PK, DynamoRepository
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.errors import ServiceBusyError
+from phishai.domain.models import Verdict
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.pool import FillInProgressError, OutOfPracticeError, pool_item
 from phishai.ports import ProfileVersionConflictError
@@ -114,6 +116,7 @@ def test_an_empty_pool_refuses_honestly_with_the_items_needed(api: Api) -> None:
         "itemsNeeded": 6,
         "fillsAvailable": 3,
         "freshRoundsLeft": 19,
+        "fixItChecksReady": 0,
     }
     assert api.call("getCurrentRound").status == 404
     progress = api.call("getProgression").body
@@ -710,7 +713,7 @@ def test_a_round_with_corrections_finishes_only_once_each_mistake_is_answered_ri
     current = seeded.call("getCurrentRound").body
     assert current["corrections"] == {"phase": "correcting", "pending": [missed]}
     assert current["items"][0]["correction"] == {"status": "pending", "attempts": 0}
-    refused = seeded.call("completeRound", roundId=ROUND)
+    refused = seeded.call("completeRound", roundId=ROUND, json_body={"corrections": True})
     assert refused.status == 409
     assert refused.body["code"] == "corrections_pending"
     xp = seeded.call("getProgression").body["totalXp"]
@@ -730,13 +733,34 @@ def test_a_round_with_corrections_finishes_only_once_each_mistake_is_answered_ri
     assert progression["totalXp"] == xp
     assert progression["byChannel"][SCENARIOS[missed].type.value]["answered"] >= 1
     seeded.clock[0] += timedelta(seconds=5)
-    summary = seeded.call("completeRound", roundId=ROUND)
+    summary = seeded.call("completeRound", roundId=ROUND, json_body={"corrections": True})
     assert summary.status == 200
     assert summary.body["status"] == "counts"
     # Retried after the round closed, a correction returns what was recorded.
     assert _correct(seeded, missed, _wrong(missed), 2).body == right.body
     assert _correct(seeded, missed, _wrong(missed), 3).body == right.body
     assert _correct(seeded, ids[1], _wrong(ids[1]), 1).status == 409  # was answered right
+
+
+def test_a_client_without_the_phase_finishes_a_round_another_device_started_with_it(
+    seeded: Api,
+) -> None:
+    """Deploys and versions: a 1.6.0 site resumes a round a 1.7.0 site started with
+    corrections; it answers every item and completes with no body, and the round counts
+    as one without the phase. The same client sending `corrections: true` is refused."""
+    ids = _item_ids(_start_correcting(seeded))
+    _play(seeded, ids[:1], correct=False)
+    _play(seeded, ids[1:])
+    resumed = seeded.call("getCurrentRound").body
+    assert resumed["corrections"]["phase"] == "correcting"
+    assert (
+        seeded.call("completeRound", roundId=ROUND, json_body={"corrections": True}).status == 409
+    )
+    assert seeded.call("completeRound", roundId=ROUND, json_body={"other": 1}).status == 400
+    summary = seeded.call("completeRound", roundId=ROUND)
+    assert summary.status == 200
+    assert summary.body["status"] == "counts"
+    assert seeded.call("getCurrentRound").status == 404
 
 
 def test_a_client_that_does_not_ask_for_corrections_completes_as_before(seeded: Api) -> None:
@@ -830,6 +854,94 @@ def test_modules_fix_its_and_records(seeded: Api) -> None:
     # Nothing but ids and verdicts: no scenario text in the export.
     text = str(body)
     assert SCENARIOS[missed].explanation not in text
+
+    # The fix-it closes only through its check: two new items of its module, one of each
+    # kind, in random order; the first answered counts, the fix-it needs both right.
+    check_id = "0d5e1a2b-0000-4000-8000-0000000000c1"
+    refused = seeded.call(
+        "startRound",
+        json_body={"roundId": check_id, "timeZone": ZONE, "fixItCheck": True, "fixItId": ids[1]},
+    )
+    assert refused.status == 409  # no fix-it of that item
+    assert refused.body["code"] == "conflict"
+    assert seeded.call("getProgression").body["practice"]["fixItChecksReady"] == 1
+    check = seeded.call(
+        "startRound", json_body={"roundId": check_id, "timeZone": ZONE, "fixItCheck": True}
+    )
+    assert check.status == 201
+    assert check.body["round"]["kind"] == "fix_it_check"
+    pair = _item_ids(check)
+    assert len(pair) == 2
+    assert {SCENARIOS[i].type for i in pair} == {SCENARIOS[missed].type}
+    assert {SCENARIOS[i].answer for i in pair} == set(Verdict)
+    assert not set(pair) & set(ids)
+    seeded.clock[0] += timedelta(seconds=10)
+    first = _answer(seeded, pair[0], SCENARIOS[pair[0]].answer.value, round_id=check_id)
+    assert first.body["module"]["counted"] is True
+    assert first.body["module"]["fixItCleared"] is False  # nothing told before both are graded
+    second = _answer(seeded, pair[1], SCENARIOS[pair[1]].answer.value, round_id=check_id)
+    assert second.body["module"]["counted"] is False  # its answer followed from the first
+    assert second.body["module"]["fixItCleared"] is True
+    assert seeded.call("getFixIts").body["total"] == 0
+    done = seeded.call("completeRound", roundId=check_id)
+    assert done.body["status"] == "too_small"  # a check earns no round bonus or streak day
+    events = seeded.call("getLearnerRecords").body["moduleEvents"]
+    cleared = next(e for e in events if e["kind"] == "fix_it_cleared")
+    assert cleared["fixItId"] == missed
+    assert {cleared["itemId"], cleared["contrastItemId"]} == set(pair)
+
+
+def test_records_are_paged_by_a_cursor(seeded: Api, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(progression_service, "RECORDS_PAGE", 3)
+    ids = _item_ids(_start(seeded))
+    _play(seeded, ids, correct=False)
+    seeded.call("completeRound", roundId=ROUND)
+    answers: list[int] = []
+    events: list[int] = []
+    cursor = None
+    for _ in range(20):
+        query = {} if cursor is None else {"query": {"cursor": cursor}}
+        page = seeded.call("getLearnerRecords", **query).body
+        assert len(page["answers"]) <= 3
+        assert len(page["moduleEvents"]) <= 3
+        answers += [a["seq"] for a in page["answers"]]
+        events += [e["seq"] for e in page["moduleEvents"]]
+        cursor = page.get("nextCursor")
+        if cursor is None:
+            break
+    assert answers == list(range(len(ids)))
+    assert events == list(range(len(events))) and len(events) >= len(ids)
+    assert seeded.call("getLearnerRecords", query={"cursor": "abc"}).status == 400
+    assert seeded.call("getLearnerRecords", query={"cursor": "999.0"}).status == 400
+
+
+def test_review_attempts_are_numbered_and_a_wrong_one_is_logged_once_a_day(seeded: Api) -> None:
+    ids = _item_ids(_start(seeded))
+    _play(seeded, ids, correct=False)
+    target = ids[0]
+    truth, wrong = SCENARIOS[target].answer.value, _wrong(target)
+
+    def review(verdict: str, attempt: int | None = None) -> Any:
+        body: dict[str, object] = {"verdict": verdict}
+        if attempt is not None:
+            body["attempt"] = attempt
+        return seeded.call("answerReviewItem", json_body=body, itemId=target)
+
+    first = review(wrong, 1)
+    assert (first.status, first.body["correct"], first.body["attempt"]) == (200, False, 1)
+    assert review(truth, 1).body == first.body  # a retried attempt returns what was recorded
+    assert review(truth, 3).status == 409  # skips a number
+    second = review(wrong)  # no number: the next attempt (a client before 1.7.0)
+    assert second.body["attempt"] == 2
+    right = review(truth, 3)
+    assert (right.body["correct"], right.body["attempt"], right.body["xpAwarded"]) == (True, 3, 5)
+    assert review(wrong, 4).body["correct"] is True  # once right, every later attempt is
+    logged = [
+        a
+        for a in seeded.call("getLearnerRecords").body["answers"]
+        if a["phase"] == "review" and a["itemId"] == target
+    ]
+    assert [(a["correct"], a["attempt"]) for a in logged] == [(False, 1), (True, 3)]
 
 
 @pytest.mark.parametrize("operation", ["answerRoundItemCorrection", "acknowledgeFixIt"])

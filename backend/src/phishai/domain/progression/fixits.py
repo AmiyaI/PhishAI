@@ -25,10 +25,13 @@ their checks (the best blind play, opposite verdicts, is right exactly when its 
 the order is), and answering both with the fix-it's kind clears none. Rounds never serve a
 fix-it's item: a check is the only way to close one, and it is served on its own.
 
-Holding back. Ordinary rounds never serve the items held for open fix-its (`holds`): for
-each, oldest first, the most similar new item and the nearest contrast, each of its own
-template. So a learner who plays the whole library in one day still finds a check for each
-mistake the next day. A fix-it with no pair left waits for content.
+Holding back. Ordinary rounds never serve the items held for open fix-its whose first step
+is done (`holds`): for each, oldest first, the most similar new item and the nearest
+contrast, each of its own template. So a learner who plays the whole library in one day,
+seeing why after each mistake, still finds a check for each the next day. A fix-it not yet
+seen holds nothing (a client that never acknowledges, or rounds abandoned with items
+unanswered, would otherwise use up practice for checks that cannot start); its pair is held
+from what is left once it is seen. A fix-it with no pair left waits for content.
 
 Similar. A new item of the same module and kind, never of the same template (the learner
 has met it, and an entry fixes the answer). Preferred, in order: the same ask (for
@@ -267,13 +270,13 @@ def _nearest(
 def holds(
     fix_its: Sequence[FixIt], candidates: Sequence[PoolItem], tiers: Mapping[ScenarioType, int]
 ) -> dict[str, CheckPair]:
-    """The pair held for each open fix-it (fix-it id to pair), oldest first, every item of
-    its own template; a fix-it with no pair left has none. `candidates` are the practice
+    """The pair held for each open fix-it whose first step is done (fix-it id to pair),
+    oldest first, every item of its own template; a fix-it with no pair left has none. `candidates` are the practice
     items new to the learner (`pool.new_to_learner`). Deterministic: the same state and pool
     hold the same items, so a hold never moves between two reads."""
     held: dict[str, CheckPair] = {}
     taken: set[str] = set()
-    for fix_it in sorted(fix_its, key=lambda f: (f.opened_at, f.id)):
+    for fix_it in sorted((f for f in fix_its if f.seen), key=lambda f: (f.opened_at, f.id)):
         similar = _nearest(candidates, partial(similarity, fix_it), tiers, taken)
         if similar is None:
             continue
@@ -303,6 +306,6 @@ def state_of(
     (None when the caller did not look). `ready` means a check can start now."""
     if not fix_it.seen:
         return FixItState.SEE_WHY
-    if has_pair is False:
+    if has_pair is False:  # seen, so a pair would be held if one were left
         return FixItState.WAITING_FOR_CONTENT
     return FixItState.READY if is_ready(fix_it, now, zone, rules) else FixItState.WAITING

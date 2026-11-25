@@ -15,12 +15,13 @@ written. A state stored before modules existed is migrated as it is read
 (phishai.domain.progression.learner.migrate): reads use the migrated state, and the next
 write stores it.
 
-An open round that has expired is settled before anything else reads or changes the
-learner's progression (phishai.domain.progression.learner.settle): closed as it stood at
-its expiry, its unanswered items scored as wrong and dated then. Settling is a write of its
-own, conditioned on the state's version like every other, so it happens once whichever
-request (a read of the progress page, the fix-its or the records, or any event) first finds
-the round expired; a learner who walks away cannot keep a score the round would lower.
+An open round that has expired is settled before anything reads or changes the learner's
+progression (phishai.domain.progression.learner.settle): closed as it stood at its expiry,
+its unanswered items scored as wrong and dated then. Reads (the progress page, the open
+round, the fix-its, the records) settle in memory; the first event after the expiry writes
+the settlement, conditioned on the state's version like every other write, before it
+applies itself. Settling is deterministic, so every read shows what that write stores, and
+a learner who walks away cannot keep a score the round would lower.
 
 Starting a round, answering, completing and reviewing never call a model and count
 against no quota. Only pool fills call one: the scheduled filler (stock_pool) and a
@@ -302,12 +303,12 @@ class ProgressionService:
         return stored
 
     def _current(self, user_id: str) -> ln.LearnerState:
-        """The learner's state for a read: migrated in memory, and with an expired open round
-        settled (written once, by whichever request first finds it expired)."""
-        state = self._load(user_id)
-        if not ln.needs_settling(state, self._clock()):
-            return state
-        return self._mutate(user_id, lambda settled: (None, settled))
+        """The learner's state for a read: migrated, and with an expired open round settled,
+        both in memory. Settling is deterministic, so what a read shows is exactly what the
+        next write stores (its log entries are the state's outbox, read after the stored
+        ones). A read never writes, so it is never refused for contention."""
+        state, _ = ln.settle(self._load(user_id), self._clock())
+        return state
 
     def _load(self, user_id: str) -> ln.LearnerState:
         """The learner's state, migrated in memory when it predates modules."""

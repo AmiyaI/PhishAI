@@ -986,7 +986,8 @@ def answer(
     started = max([open_.round.opened_at, *(a.answered_at for a in open_.answers.values())])
     seconds = max(0.0, (at - started).total_seconds())
     check = open_.check
-    counts = open_.counts(served)
+    # In a check, the first of its two items answered is the one that counts.
+    counts = served.fresh and (check is None or check.counted_id is None)
     answered = AnsweredItem(item=served.item, fresh=counts, verdict=verdict, seconds_taken=seconds)
     if counts:
         state, change = _score(state, served.item, verdict=verdict, at=at, round_id=round_id)
