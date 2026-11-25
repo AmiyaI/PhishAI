@@ -6,6 +6,7 @@ import { Message } from '../../components/Message.tsx'
 import { AuthCard } from './AuthCard.tsx'
 import { AuthLoadFailed } from './AuthLoadFailed.tsx'
 import { AuthUnavailable } from './AuthUnavailable.tsx'
+import { SocialSignIn } from './SocialSignIn.tsx'
 import { useAuthAction } from './useAuthAction.ts'
 import { PASSWORD_HINT, emailError, newPasswordError } from './validation.ts'
 
@@ -58,48 +59,51 @@ export function SignUpPage() {
         </>
       }
     >
-      <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4">
-        {action.error && <Message tone="error">{action.error}</Message>}
-        <Field
-          ref={emailRef}
-          label="Email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          value={email}
-          error={errors.email ?? null}
-          onChange={(event) => {
-            setEmail(event.target.value)
-          }}
-        />
-        <Field
-          ref={passwordRef}
-          label="Password"
-          name="password"
-          type="password"
-          autoComplete="new-password"
-          hint={PASSWORD_HINT}
-          value={password}
-          error={errors.password ?? null}
-          onChange={(event) => {
-            setPassword(event.target.value)
-          }}
-        />
-        <p className="caption-2 text-ink-muted">
-          By creating an account you agree to the{' '}
-          <Link to="/terms" className="text-link">
-            terms
-          </Link>{' '}
-          and the{' '}
-          <Link to="/privacy" className="text-link">
-            privacy policy
-          </Link>
-          .
-        </p>
-        <button type="submit" className="btn btn-primary mt-2" disabled={action.pending} aria-busy={action.pending}>
-          {action.pending ? 'Creating account' : 'Create account'}
-        </button>
-      </form>
+      <div className="flex flex-col gap-4">
+        <SocialSignIn returnTo={null} />
+        <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4">
+          {action.error && <Message tone="error">{action.error}</Message>}
+          <Field
+            ref={emailRef}
+            label="Email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            error={errors.email ?? null}
+            onChange={(event) => {
+              setEmail(event.target.value)
+            }}
+          />
+          <Field
+            ref={passwordRef}
+            label="Password"
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            hint={PASSWORD_HINT}
+            value={password}
+            error={errors.password ?? null}
+            onChange={(event) => {
+              setPassword(event.target.value)
+            }}
+          />
+          <p className="caption-2 text-ink-muted">
+            By creating an account you agree to the{' '}
+            <Link to="/terms" className="text-link">
+              terms
+            </Link>{' '}
+            and the{' '}
+            <Link to="/privacy" className="text-link">
+              privacy policy
+            </Link>
+            .
+          </p>
+          <button type="submit" className="btn btn-primary mt-2" disabled={action.pending} aria-busy={action.pending}>
+            {action.pending ? 'Creating account' : 'Create account'}
+          </button>
+        </form>
+      </div>
     </AuthCard>
   )
 }

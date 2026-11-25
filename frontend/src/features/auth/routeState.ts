@@ -1,3 +1,5 @@
+import { sameSitePath } from '../../auth/redirect.ts'
+
 /** What auth pages pass each other through router state. */
 export type AuthRouteState = {
   /** Where to return after signing in. */
@@ -8,23 +10,6 @@ export type AuthRouteState = {
   notice?: string
   /** Prefills the email field. */
   email?: string
-}
-
-/**
- * A return address the router can navigate to: a path on this site, resolved
- * the way the browser resolves it. Browsers read a backslash as a slash, so
- * '/\\evil.example' is the cross origin URL '//evil.example'; comparing the
- * resolved origin catches every such form.
- */
-function sameSitePath(raw: string): string | null {
-  if (!raw.startsWith('/')) return null
-  let url: URL
-  try {
-    url = new URL(raw, window.location.origin)
-  } catch {
-    return null
-  }
-  return url.origin === window.location.origin ? `${url.pathname}${url.search}${url.hash}` : null
 }
 
 export function readAuthRouteState(state: unknown): AuthRouteState {

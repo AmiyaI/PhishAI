@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, Outlet, ScrollRestoration } from 'react-router'
+import { isFinishingRedirect } from '../auth/redirect.ts'
 import { hasStoredSession } from '../auth/storedSession.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import { hero } from '../features/landing/content.ts'
@@ -17,8 +18,9 @@ export function SiteLayout() {
   const { state } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
   // While the session is read (Amplify loads after the first paint), show the link a stored
-  // session suggests, so a signed in visitor's header does not flip from Sign in.
-  const [storedSession] = useState(hasStoredSession)
+  // session suggests, so a signed in visitor's header does not flip from Sign in. A Google or
+  // Apple sign-in on its way back counts: its session is being stored.
+  const [storedSession] = useState(() => hasStoredSession() || isFinishingRedirect())
   const signedIn = state.status === 'signed-in' || (state.status === 'loading' && storedSession)
 
   return (

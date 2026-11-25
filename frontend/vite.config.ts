@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { defineConfig, type Plugin } from 'vite'
-import { parseEnv } from './src/config/env.ts'
+import { ConfigError, parseEnv } from './src/config/env.ts'
 import { routePreloadSource } from './scripts/route-preload.ts'
 import { HERO_PICTURES, HERO_ROUTE } from './src/features/landing/heroPictures.ts'
 import { SITE_ONLY_MEDIA_POLICY, mediaPolicy } from './src/config/mediaPolicy.ts'
@@ -25,7 +25,10 @@ function siteEnvironment(): Plugin {
     name: 'phishai:site-environment',
     configResolved(config) {
       try {
-        policy = mediaPolicy(parseEnv(config.env).audioMediaOrigins)
+        const parsed = parseEnv(config.env)
+        // The app turns an invalid social sign-in setting off rather than failing; a build refuses it.
+        if (parsed.auth?.social.status === 'invalid') throw new ConfigError(parsed.auth.social.reason)
+        policy = mediaPolicy(parsed.audioMediaOrigins)
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         const message = `Invalid build environment: ${reason} See frontend/.env.example.`

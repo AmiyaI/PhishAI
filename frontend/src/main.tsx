@@ -9,7 +9,7 @@ import { ConfigErrorScreen } from './app/ConfigErrorScreen.tsx'
 import { createQueryClient } from './app/queryClient.ts'
 import { routes } from './app/routes.tsx'
 import { lazyAuthService } from './auth/lazyAuth.ts'
-import { ConfigError, parseEnv, type AppConfig } from './config/env.ts'
+import { ConfigError, parseEnv, socialProviders, type AppConfig } from './config/env.ts'
 import './styles/index.css'
 
 installChunkReload()
@@ -32,7 +32,11 @@ if (config) {
   // Amplify is only downloaded when accounts are configured, and never before the first
   // render: the first session read fetches it (lazyAuth.ts), while public pages paint.
   const authConfig = config.auth
-  const auth = authConfig ? lazyAuthService(async () => (await import('./auth/amplify.ts')).createAmplifyAuth(authConfig)) : null
+  // The social providers are known before Amplify loads, so the sign in pages show their
+  // buttons on first paint. An invalid social configuration offers none (env.ts).
+  const auth = authConfig
+    ? lazyAuthService(async () => (await import('./auth/amplify.ts')).createAmplifyAuth(authConfig), socialProviders(authConfig))
+    : null
   const router = createBrowserRouter(routes)
   root.render(
     <StrictMode>
