@@ -1,5 +1,5 @@
 import { DotsNineIcon, LinkSimpleIcon, MicrophoneSlashIcon, PhoneIcon, SpeakerHighIcon } from '@phosphor-icons/react'
-import { useState, type ReactNode, type Ref } from 'react'
+import { createContext, use, useState, type ReactNode, type Ref } from 'react'
 import type { EmailContent, Organization, Scenario, VoiceContent, WebContent } from '../api/types.ts'
 import { BrandBadge, BrandBand, SenderAvatar } from './brand/Brand.tsx'
 import { brandPalette, simStyle } from './brand/palette.ts'
@@ -46,14 +46,22 @@ const SMALL_PRINT = 'Help center · Privacy · Terms'
 
 type EmailProps = { content: EmailContent; organization: Organization; evidence: readonly string[]; fit: boolean }
 
+/** The level of the scenario's own heading: 3 under a section's heading (the demo), 2 on the app's pages, where the page's title is the one h1. */
+const HeadingLevel = createContext<2 | 3>(3)
+
+function SubjectHeading({ className, children }: { className: string; children: ReactNode }) {
+  const Tag = use(HeadingLevel) === 2 ? 'h2' : 'h3'
+  return <Tag className={className}>{children}</Tag>
+}
+
 function EmailView({ content, organization, evidence, fit }: EmailProps) {
   return (
     <Frame label={`Email: ${content.subject}`} fit={fit}>
       <MailToolbar />
       <header className="flex flex-col gap-3 bg-surface-2 px-4 py-3 sm:gap-2 sm:px-6 sm:py-2">
-        <h3 className="title-2 break-words">
+        <SubjectHeading className="title-2 break-words">
           <Highlighted text={content.subject} evidence={evidence} />
-        </h3>
+        </SubjectHeading>
         <div className="flex min-w-0 items-center gap-3">
           <SenderAvatar name={content.fromName} />
           <div className="flex min-w-0 flex-1 flex-col">
@@ -160,9 +168,9 @@ function VoiceView({ content, organization, evidence, audioUrl, onAudioError, au
         </p>
         <BrandBadge organization={organization} kind="caller" label={organization.name} />
         <div className="flex min-w-0 max-w-full flex-col gap-1">
-          <h3 className="heading-5 break-words">
+          <SubjectHeading className="heading-5 break-words">
             <Highlighted text={content.callerId} evidence={evidence} />
-          </h3>
+          </SubjectHeading>
           <p className="caption-2 break-words text-ink-muted">
             Says they are{' '}
             <span className="text-ink">
@@ -264,9 +272,9 @@ function WebView({ content, organization, evidence, fit }: WebProps) {
               <p className="title-4 break-words text-sim-muted" data-brand-name>
                 <Highlighted text={content.brandName} evidence={evidence} />
               </p>
-              <h3 className="heading-6 break-words">
+              <SubjectHeading className="heading-6 break-words">
                 <Highlighted text={content.pageTitle} evidence={evidence} />
-              </h3>
+              </SubjectHeading>
               {content.notice !== undefined && (
                 <p className="body-6 break-words text-sim-muted">
                   <Highlighted text={content.notice} evidence={evidence} />
@@ -297,7 +305,15 @@ function WebView({ content, organization, evidence, fit }: WebProps) {
 }
 
 /** Picks the view by the contract's discriminator, `type`. */
-export function ScenarioView({ scenario, evidence, audioUrl, onAudioError, audioRef, audioFailed = false, fit = false }: Props) {
+export function ScenarioView({ headingLevel = 3, ...props }: Props & { headingLevel?: 2 | 3 }) {
+  return (
+    <HeadingLevel value={headingLevel}>
+      <ScenarioBody {...props} />
+    </HeadingLevel>
+  )
+}
+
+function ScenarioBody({ scenario, evidence, audioUrl, onAudioError, audioRef, audioFailed = false, fit = false }: Props) {
   switch (scenario.type) {
     case 'email':
       return <EmailView content={scenario.content} organization={scenario.organization} evidence={evidence} fit={fit} />

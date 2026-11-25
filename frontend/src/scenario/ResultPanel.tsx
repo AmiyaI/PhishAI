@@ -18,11 +18,15 @@ type Props = {
   children?: ReactNode
   /** The next step is on its way (closing the round): the button shows it and takes no second press. */
   nextPending?: boolean
+  /** 3 under a section's heading (the demo); 2 on the app's pages, where the page's title is the one h1. */
+  headingLevel?: 2 | 3
 }
 
 const VERDICT_WORDS: Record<Verdict, string> = { phishing: 'phishing', legitimate: 'legitimate' }
 
-export function ResultPanel({ result, channel, submitted, nextLabel, onNext, award, children, nextPending = false }: Props) {
+export function ResultPanel({ result, channel, submitted, nextLabel, onNext, award, children, nextPending = false, headingLevel = 3 }: Props) {
+  const Outcome = headingLevel === 2 ? 'h2' : 'h3'
+  const Flags = headingLevel === 2 ? 'h3' : 'h4'
   const note = CHANNEL_NOTES[channel]
   const earlierAnswerKept = submitted !== undefined && submitted !== result.verdict
 
@@ -44,9 +48,9 @@ export function ResultPanel({ result, channel, submitted, nextLabel, onNext, awa
         )}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <h3 id={`${flagsId}-heading`} ref={headingRef} tabIndex={-1} className="heading-5 focus:outline-none">
+            <Outcome id={`${flagsId}-heading`} ref={headingRef} tabIndex={-1} className="heading-5 focus:outline-none">
               {result.correct ? 'Correct' : 'Not quite'}
-            </h3>
+            </Outcome>
             {award}
           </div>
           <p className="body-3 text-ink-muted">
@@ -64,9 +68,9 @@ export function ResultPanel({ result, channel, submitted, nextLabel, onNext, awa
 
       {result.redFlags.length > 0 ? (
         <div className="flex flex-col gap-3">
-          <h4 id={flagsId} className="title-3">
+          <Flags id={flagsId} className="title-3">
             Red flags
-          </h4>
+          </Flags>
           <FlagList flags={result.redFlags} labelledBy={flagsId} />
         </div>
       ) : (

@@ -163,6 +163,7 @@ export function ReviewPage() {
         </h2>
         <div key={scenario.id} className="enter">
           <ScenarioView
+            headingLevel={2}
             scenario={scenario}
             evidence={result ? result.redFlags.map((flag) => flag.evidence) : []}
             audioUrl={audio.url}
@@ -181,6 +182,7 @@ export function ReviewPage() {
 
         {result ? (
           <ResultPanel
+          headingLevel={2}
             result={result}
             channel={scenario.type}
             submitted={answered.verdict}

@@ -308,6 +308,24 @@ export async function expectAccessible(page: Page) {
   expect(results.violations.map((violation) => ({ id: violation.id, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
 }
 
+/**
+ * The floating header holds its contrast over whatever scrolls beneath it: a light simulated
+ * email in the dark theme is the hard case. Scrolls the page in steps, so the header sits over
+ * every part of it (the frame's light body included), and checks the header's text at each.
+ */
+export async function expectHeaderContrastOverContent(page: Page) {
+  const height = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)
+  const failures: unknown[] = []
+  for (let y = 0; y <= Math.max(0, height); y += 120) {
+    await page.evaluate((top) => {
+      window.scrollTo({ top, behavior: 'instant' })
+    }, y)
+    const results = await new AxeBuilder({ page }).include('header').withRules(['color-contrast']).analyze()
+    for (const violation of results.violations) failures.push({ at: y, id: violation.id, targets: violation.nodes.map((node) => node.target) })
+  }
+  expect(failures).toEqual([])
+}
+
 export async function expectNoHorizontalOverflow(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(overflow).toBeLessThanOrEqual(0)

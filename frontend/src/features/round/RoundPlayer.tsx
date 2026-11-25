@@ -80,8 +80,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
               <span aria-hidden>this round</span>
             </p>
             <Link to="/app" className="btn btn-ghost btn-sm -me-3">
-              <span className="sr-only">Save and leave</span>
-              <span aria-hidden className="hidden sm:inline">Save and leave</span>
+              Save and leave
               <XIcon aria-hidden size={16} weight="bold" />
             </Link>
           </div>
@@ -91,6 +90,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
 
       <div key={scenario.id} className="enter">
         <ScenarioView
+          headingLevel={2}
           scenario={scenario}
           evidence={result ? result.redFlags.map((flag) => flag.evidence) : []}
           audioUrl={audio.url}
@@ -108,6 +108,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
 
       {result ? (
         <ResultPanel
+          headingLevel={2}
           result={result}
           channel={scenario.type}
           submitted={submitted}

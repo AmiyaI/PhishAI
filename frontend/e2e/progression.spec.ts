@@ -8,7 +8,7 @@ import { parse } from 'yaml'
 import { deferred } from '../src/test/deferred.ts'
 import { E2E_API_URL } from './env.ts'
 import type { FakeLearner } from './learner.ts'
-import { expectAccessible, expectNoHorizontalOverflow, json, learner, mockApi, respond, signIn } from './support.ts'
+import { expectAccessible, expectHeaderContrastOverContent, expectNoHorizontalOverflow, json, learner, mockApi, respond, signIn } from './support.ts'
 
 type Contract = { paths: Record<string, Record<string, { deprecated?: boolean }>> }
 
@@ -397,4 +397,13 @@ test('Home reflects the XP a check earned, from the server’s own state', async
   await expect(page.getByRole('region', { name: 'Likely phishing' })).toContainText('+10 XP for checking a message.')
   expect(fake.progression().totalXp).toBe(272)
   expect(fake.progression().today.analysisXpLeft).toBe(1)
+})
+
+test('the header keeps its contrast over a light simulated message, in either theme', async ({ page }) => {
+  const fake = await mockApi(page, { learner: learner({ openAnswered: 0 }) })
+  await page.goto('/app/round')
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeVisible()
+  await page.getByRole('button', { name: VERDICT_LABEL[fake.answerOf(0)] }).click()
+  await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
+  await expectHeaderContrastOverContent(page)
 })

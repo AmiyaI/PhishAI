@@ -91,7 +91,7 @@ export function SiteHeader({ label, items, actions, onMenuChange }: Props) {
       <header className="fixed inset-x-0 top-4 z-40 flex justify-center px-4">
         <nav
           aria-label={label}
-          className="flex w-full items-center gap-2 rounded-full border border-line bg-canvas/70 p-2 ps-3 backdrop-blur-md md:w-auto"
+          className="flex w-full items-center gap-2 rounded-full border border-line bg-canvas/95 p-2 ps-3 backdrop-blur-md md:w-auto"
         >
           <Logo onNavigate={close} />
           <EnvironmentBadge />
