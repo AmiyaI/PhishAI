@@ -73,6 +73,9 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
 
 - Public routes never call a model. Demo scenarios ship inside the Lambda
   package and are graded in memory, so the demo touches no other service.
+  The other public route, the waitlist (Waitlist, below), writes at most one
+  small item a request, bounded per network and per day by its own quota
+  kind and in all by its maximum size.
 - Every model or speech call requires a signed in user. Cognito only issues
   tokens to accounts with a confirmed email address.
 - Quotas are counted per kind: `model` (a learner's own scenario generation
@@ -727,6 +730,90 @@ loads, so a broken pool fails the tests and the function's start).
   app rewrite (`infra/hosting.tf`) serves them, and every other static file
   type the site ships, as files.
 
+## Waitlist
+
+Before running ads the owner wants to gauge interest without opening accounts
+(owner's decision, 2026-11-25): the public demo stays open, account sign up is
+closed, and visitors can leave an email address instead. It is one switch per
+environment, Terraform's `signup_mode` (`open` or `waitlist`), stated in each
+`infra/environments/<env>.tfvars` with no default, so a forgotten value fails
+the plan instead of quietly opening or closing sign up. Both environments are
+`open` today, which is the behaviour from before the waitlist existed.
+
+- **Enforced at the user pool, not only hidden.** In `waitlist` mode the user
+  pool allows administrators only to create users
+  (`allow_admin_create_user_only`, `infra/cognito.tf`), so Cognito refuses the
+  SignUp API for every caller, whatever any page does. Existing users still
+  sign in, refresh their session and reset their password; only new accounts
+  are closed. Changing the mode updates the pool in place. A federated
+  identity provider would create users regardless of this setting, so the
+  parked social sign in work (pull request 24) needs its own gate before it
+  ships with the waitlist on.
+- **The same value everywhere.** `signup_mode` reaches the function as
+  `SIGNUP_MODE` and the site build as `VITE_SIGNUP_MODE`. Both are required
+  and validated: a function without it refuses to start (`ConfigurationError`
+  at import) and a site build without it fails, and the running site shows
+  its configuration error page. Nothing defaults.
+- **The site.** In `waitlist` mode every sign up entry point leads to the
+  waitlist form at `/waitlist`: the sign up route redirects there, the sign
+  in page's "create an account" link and the demo's closing call to action
+  become "Join the waitlist", and the landing page's final call to action
+  says accounts are not open yet and links the form. The FAQ answer that
+  promised a free account says the waitlist instead. In `open` mode
+  `/waitlist` redirects to sign up. The header had no sign up link and keeps
+  "Sign in" for existing accounts.
+- **The endpoint** (`joinWaitlist`, `POST /v1/waitlist`, contract 1.7.0) is
+  public, the one public route besides the demo (`infra/main.tf` decides it,
+  and the plan fails if the contract disagrees in either direction), on its
+  own throttle bucket (`waitlist_throttling_*`). In `open` mode it answers 409
+  `signup_open`. The address is validated and normalised in
+  `backend/src/phishai/domain/waitlist.py` (ASCII dot-atom local part, a
+  domain of two or more labels, at most 254 characters, compared and stored
+  in lower case); the error never repeats it.
+- **No enumeration.** A new address, one already listed and a request whose
+  hidden field was filled all get the same 202 `{"status": "received"}`.
+  Joining twice is a no-op: one transaction puts the entry only if its
+  address is not listed and adds one to the list's count only while it is
+  below the maximum, both or neither. A full list is 409 `waitlist_full` for
+  every address, listed or not, so even that answer says nothing about an
+  address.
+- **Limits.** Requests are counted through the same daily counters as paid
+  calls (quota kind `waitlist`), per network (an IPv4 address or an IPv6 /64,
+  under a truncated SHA-256 of it, never the address) and for everyone:
+  `waitlist_ip_daily_quota` (5) and `waitlist_global_daily_quota` (500; dev
+  100). A refusal is 429 `quota_exceeded` with `Retry-After`. The counters
+  expire a day after their UTC day. The source address is API Gateway's
+  `sourceIp`, which no request header can set.
+- **Bounded size.** `waitlist_max_entries` (10,000; dev 1,000) caps the
+  entries ever added, so a flood cannot grow storage or cost without bound.
+  From 90 percent of it every join writes one `waitlist near capacity`
+  record (counts only) and the `<env>-waitlist-near-capacity` alarm emails
+  the owner. Deletes by the owner's script lower the count; TTL expiry does
+  not until the owner recounts.
+- **Bot defence.** A hidden field (`website` in the contract) that people
+  never see or reach: it is visually hidden, inert, out of the tab order and
+  hidden from assistive technology. A request that fills it is answered like
+  any other and stored nowhere, before anything is counted. The limits above
+  are the real defence; no CAPTCHA, which would add a third party origin.
+- **What is stored, and for how long.** The normalised address (the sort
+  key), the time it joined, the consent text version the visitor agreed to
+  (`WaitlistConsentVersion`; each text is kept in
+  `frontend/src/features/waitlist/consent.ts`) and, when the arrival address
+  had a `utm_medium`, a coarse source from a fixed list (`WaitlistSource`).
+  Nothing else: no name, no network address, no referrer, no campaign. Each
+  entry carries `expiresAt` 365 days after it joined, so DynamoDB TTL deletes
+  it even if nobody acts; an expired entry that TTL has not reached yet is
+  treated as absent. The owner deletes the whole list once the launch email
+  has gone out, as the consent text says. The address is never logged: logs
+  carry the outcome, the coarse source and counts
+  (`backend/tests/api/test_join_waitlist_routes.py` proves it).
+- **Export and removal** are the owner's, with the owner's own credentials,
+  by `backend/scripts/waitlist.py` (`count`, `export`, `delete`, `recount`,
+  `purge`). The function keeps GetItem, PutItem and UpdateItem only: it never
+  needs to list the waitlist, and the script's Query and DeleteItem are the
+  operator's. A visitor asks to be removed through the privacy page's
+  contact route; the product sends no email itself.
+
 ## Branded scenarios
 
 A message from a real company without its logo is an instant tell, so
@@ -826,6 +913,10 @@ which applies the older API first while the newer site is still live.
   has. The removed `pool` member of a problem and the `expired` value of
   `RoundStatus` changed only within the unreleased 1.6.0 work, before any
   site used them, so they need no compatibility step.
+- **1.7.0** adds `joinWaitlist`, its schemas and, on problems, the codes
+  `signup_open` and `waitlist_full` and the quota kind `waitlist`, which only
+  that operation returns, so it is additive over 1.6.0 in the same way
+  (`api/CHANGELOG.md`).
 - **A new red flag category ships in two releases.** The first adds it to the
   contract, the site's labels and the backend enum, and emits nothing new;
   the second adds it to `EMITTED_CATEGORIES`. A site built with the open
@@ -870,9 +961,9 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Generated scenario | `USER#<sub>` | `SCENARIO#<id>` | Full scenario with answer. Expires 90 days after creation. |
 | Attempt | `USER#<sub>` | `ATTEMPT#<scenarioId>` | Snapshot of verdict, result, type, difficulty, indicators, time. |
 | Learner profile | `USER#<sub>` | `PROFILE` | Totals, streak, stats by type, per indicator seen and missed, last 20 attempts, version. |
-| User daily quota | `USER#<sub>` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`). TTL a day after the UTC day ends. The scheduled filler counts under `USER#system:pool-filler` (no Cognito sub has that form), whose limit is the global one. |
+| User daily quota | `USER#<sub>` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`, `waitlist`). TTL a day after the UTC day ends. The scheduled filler counts under `USER#system:pool-filler` (no Cognito sub has that form), whose limit is the global one. |
 | Audio claim | `USER#<sub>` | `AUDIOCLAIM#<scenarioId>` | Held by the one request synthesizing that scenario's audio (`claimedBy` token). `expiresAt` is 30 s after the claim, checked in the condition expression because TTL deletion is lazy, and also the TTL attribute that cleans the item up. The winner looks for the clip again before counting anything (a claim taken over after expiry may follow a holder that saved it); released (expiry set to now) if the clip is there, the quota refuses or synthesis fails. |
-| Global daily quota | `GLOBAL` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`). TTL a day after the UTC day ends. |
+| Global daily quota | `GLOBAL` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`, `waitlist`). TTL a day after the UTC day ends. |
 | Learner progression | `USER#<sub>` | `PROGRESSION` | One versioned item: total XP, the day's ledger, streak, hidden skill estimate (JSON text, so its float ratings survive), achievement stats, accuracy tallies, the last 40 (answer, verdict) pairs, time zone, served count, the open round with its answers, and up to 30 misses to review (item ids only). |
 | Served set page | `USER#<sub>` | `SERVED#<n>` | String sets `ids` and `templates` of the learner's served items 2,000n to 2,000n + 1,999, forever, so an item is fresh exactly when neither set holds it, and `templateDays` (`<templateId>@<UTC date>` for each serving), kept for spaced revisits; nothing reads it yet. |
 | Closed round | `USER#<sub>` | `ROUND#<roundId>` | The round, its answers and its summary, so a retried completion or answer returns what was recorded. TTL 30 days after it closed. |
@@ -881,6 +972,9 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Pool scenario | `POOL#<use>` | `ITEM#<scenarioId>` | The full scenario with its answer and its descriptor. Shared by every learner; no TTL. |
 | Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>`, then `TEMPLATE#<templateId>#<n>` | One per generation of the template (`PoolItem.generation`: 0 for the first item, n for the replacement published after n items of it were withdrawn): `itemId` of the one item that may have that generation, and `indexed` once it is in the index; put with `attribute_not_exists` when the item is published or parked (publishing a parked item requires the claim to name it), so each generation is published once. |
 | Parked pool items | `POOL#<use>` | `PARKED` | String set `items` of the descriptors of paid items stored but not yet indexed because the index stayed contended. Parking is one transaction with the scenario and its template claim, so a parked item is part of the pool as read and its template stays claimed; the next fill or filler run indexes it. |
+| Waitlist entry | `WAITLIST` | `ENTRY#<normalised email>` | `joinedAt`, `consentVersion`, optional `source`, and `expiresAt` 365 days after it joined (TTL). Put only if absent or expired, in one transaction with the count. |
+| Waitlist count | `WAITLIST` | `COUNT` | `count` of entries added, conditioned below `WAITLIST_MAX_ENTRIES`; lowered by the owner's deletes, reset by a recount or purge (`backend/scripts/waitlist.py`). No TTL. |
+| Waitlist network counter | `USER#waitlist:<hash>` | `QUOTA#waitlist#<yyyy-mm-dd>` | A daily quota counter (above) whose principal is a truncated SHA-256 of the caller's IPv4 address or IPv6 /64, never the address. |
 | Pool audio claim | `POOL#<use>` | `AUDIOCLAIM#<itemId>` | As the learner's audio claim, one per pool item whoever asks; the clip is `pool-audio/<use>/<itemId>.mp3`, which no lifecycle rule expires (a learner's own clips under `audio/` expire after 30 days). |
 
 Recording an attempt is one DynamoDB transaction: put the attempt if it does
@@ -917,7 +1011,8 @@ the account exists; served sets are what keeps practice fresh.
 
 CloudWatch alarms notify the owner by email (SNS) on function errors, function
 throttles, API 5xx responses, failed model calls, failed pool filler
-invocations and unverified practice pool items: descriptors not judged
+invocations, a waitlist at 90 percent of its maximum size (Waitlist, above)
+and unverified practice pool items: descriptors not judged
 under the content rules in force (`CONTENT_RULES`, which a rule, fact or
 validation dependency change bumps), or published before descriptors
 recorded their company and premise. Those are not served or replaced until
@@ -984,9 +1079,11 @@ level things exist once: the state bucket, the GitHub OIDC provider and the
 monthly budget are in `infra/bootstrap` (owner only), and the hosting app's
 app level settings belong to prod, whose first apply is the production
 cutover. Idle cost of dev is near zero: every component scales to zero;
-the only standing items are its five CloudWatch alarms (the two
-environments' ten use up the account's ten free alarms exactly, so any
-other alarm in the account costs 0.10 US dollars a month) and
+the only standing items are its seven CloudWatch alarms (the account's
+first ten alarms are free and each one after costs 0.10 US dollars a month;
+the waitlist's alarm added one per environment, so with both environments
+live the two cost about 0.20 US dollars a month more, and the account's
+other alarms count too) and
 point in time recovery on an almost empty table. The full
 ownership table and the first deploy are in
 [infra/README.md](../infra/README.md#environments).
