@@ -4,7 +4,10 @@ Not run in CI. It makes paid Bedrock and Polly calls against a deployed environm
 refuses to start without --confirm-cost and stops before exceeding --max-calls paid calls.
 A paid call is either a fill (one generation unit: one Converse call, or two when
 validation sends a rejected scenario back once, plus guardrail text units) or one pooled
-voice item's clip (one Polly synthesis). The cost ceiling is printed before the first.
+voice item's clip (one Polly synthesis). Before the first it prints the estimate (the
+work left within the cap, each item paid for once) and the hard ceiling (every capped call
+billed at the dearer kind's most, failed ones included). A paid call that does not finish
+its item stops the run, so no item is paid for twice in one run.
 
 Which environment. --environment names one of infra/environments.json, and everything
 else is derived from it and checked before any write or paid call: the expected names
@@ -21,8 +24,9 @@ scheduled filler runs (ProgressionService.stock_pool: the same planning, reserva
 template uniqueness, relative dates and validation, and a missing clip before the next
 fill), with this script's own call cap in place of the daily `pool` quota, so seeding is
 not spread over days. It stops when every template of the library is published and every
-pooled voice item has its clip. --dry-run prints what is left and the ceiling, for free.
-Run it again after library entries are added (dev keeps the scheduled filler off).
+pooled voice item has its clip. --dry-run prints what is left, the estimate and the hard
+ceiling, for free. Run it again after library entries are added (dev keeps the scheduled
+filler off).
 
 Logs and output carry counts only, never scenario text.
 
@@ -105,6 +109,8 @@ SPEECH_USD_PER_MILLION_CHARS: Mapping[str, float] = {
 }
 BUSY_PAUSE_SECONDS = 5
 MAX_BUSY_RUNS = 3
+# The outcomes of a run that finished the item it paid for.
+_FINISHED = frozenset({StockOutcome.FILLED, StockOutcome.VOICED})
 _ACCOUNT = re.compile(r"^\d{12}$")
 
 
@@ -237,16 +243,27 @@ def work_left(service: ProgressionService, repository: DynamoRepository) -> Left
     return Left(fills=fills, clips=voice + len(service.unvoiced_items()))
 
 
-def ceiling(left: Left, max_calls: int, clip_usd: float) -> str:
-    """The most `max_calls` paid calls can cost: as many of them clips as are left (the
-    dearer kind), the rest fills."""
+def estimate(left: Left, max_calls: int, clip_usd: float) -> str:
+    """The most the work left costs within `max_calls` paid calls when each item is paid
+    for once (seed stops after a paid call that fails, so none is paid for twice in a
+    run): as many of the calls clips as are left (the dearer kind), the rest fills."""
     clips = min(max_calls, left.clips)
     fills = min(max_calls - clips, left.fills)
     total = clips * clip_usd + fills * MAX_USD_PER_FILL_ESTIMATE
     return (
-        f"Cost ceiling: {fills} fills x at most {MAX_USD_PER_FILL_ESTIMATE:.3f} USD"
+        f"Estimate: {fills} fills x at most {MAX_USD_PER_FILL_ESTIMATE:.3f} USD"
         f" (at most {2 * fills} Converse calls) + {clips} voice clips x at most"
-        f" {clip_usd:.3f} USD = {total:.2f} USD at list prices."
+        f" {clip_usd:.3f} USD = {total:.2f} USD at list prices, each item paid for once."
+    )
+
+
+def hard_ceiling(max_calls: int, clip_usd: float) -> str:
+    """What the cap alone allows: every one of `max_calls` paid calls billed, failed ones
+    included (a call that timed out may still be billed), each at the dearer kind's most."""
+    per_call = max(clip_usd, MAX_USD_PER_FILL_ESTIMATE)
+    return (
+        f"Hard ceiling: {max_calls} paid calls x at most {per_call:.3f} USD"
+        f" = {max_calls * per_call:.2f} USD at list prices, even if every call fails."
     )
 
 
@@ -254,7 +271,9 @@ def seed(
     service: ProgressionService, max_calls: int, sleep: Callable[[float], None] = time.sleep
 ) -> Counter[str]:
     """Run the filler until everything is published and voiced or the cap is reached;
-    returns the outcomes counted."""
+    returns the outcomes counted. A run that paid but did not finish its item (a failed or
+    timed out call, which may have been billed, or an item paid for and not saved) stops
+    the seed, so no item is paid for twice in one run: run it again to retry."""
     paid = 0
 
     def charge() -> None:
@@ -266,6 +285,7 @@ def seed(
     outcomes: Counter[str] = Counter()
     busy = 0
     while True:
+        before = paid
         try:
             result = service.stock_pool(charge=charge)
         except CallCapReachedError:
@@ -273,6 +293,11 @@ def seed(
             return outcomes
         outcomes[result.outcome.value] += 1
         outcomes["adopted"] += result.adopted
+        sys.stdout.write(f"paid calls: {paid}\n")
+        if paid > before and result.outcome not in _FINISHED:
+            outcomes["stopped"] += 1
+            sys.stdout.write("Stopped: a paid call did not finish its item. Run again to retry.\n")
+            return outcomes
         if result.outcome is StockOutcome.STOCKED:
             return outcomes
         if result.outcome is StockOutcome.BUSY:
@@ -280,7 +305,6 @@ def seed(
             if busy >= MAX_BUSY_RUNS:
                 return outcomes
             sleep(BUSY_PAUSE_SECONDS)
-        sys.stdout.write(f"paid calls: {paid}\n")
 
 
 def build_service(target: Target) -> tuple[ProgressionService, DynamoRepository]:
@@ -360,7 +384,8 @@ def main(argv: list[str]) -> int:
     left = work_left(service, repository)
     sys.stdout.write(f"Left: {left.fills} templates to publish, {left.clips} voice clips.\n")
     if args.dry_run:
-        sys.stdout.write(ceiling(left, left.fills + left.clips, clip_usd) + "\n")
+        calls = left.fills + left.clips
+        sys.stdout.write(f"{estimate(left, calls, clip_usd)}\n{hard_ceiling(calls, clip_usd)}\n")
         return 0
     if not args.confirm_cost:
         sys.stderr.write(
@@ -370,7 +395,9 @@ def main(argv: list[str]) -> int:
     if args.max_calls < 1:
         sys.stderr.write("Refusing to run: pass --max-calls, the most paid calls to make.\n")
         return 2
-    sys.stdout.write(ceiling(left, args.max_calls, clip_usd) + "\n")
+    sys.stdout.write(
+        f"{estimate(left, args.max_calls, clip_usd)}\n{hard_ceiling(args.max_calls, clip_usd)}\n"
+    )
     outcomes = seed(service, args.max_calls)
     sys.stdout.write(f"Outcomes: {dict(outcomes)}\n")
     left = work_left(service, repository)

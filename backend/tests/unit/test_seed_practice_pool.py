@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from phishai.domain.errors import UpstreamUnavailableError
 from phishai.domain.generation import (
     GENERATION_MAX_TOKENS,
     GENERATION_SYSTEM_PROMPT,
@@ -92,17 +93,97 @@ def test_the_seed_publishes_every_template_and_voices_every_clip(script: Any) ->
     assert script.work_left(service, store) == script.Left(fills=0, clips=0)
 
 
-def test_the_ceiling_counts_fills_and_clips(script: Any) -> None:
+def test_the_estimate_counts_fills_and_clips(script: Any) -> None:
     clip = script.usd_per_clip("generative")
     assert clip == pytest.approx(0.084)
     left = script.Left(fills=158, clips=49)
-    assert script.ceiling(left, 207, clip) == (
-        "Cost ceiling: 158 fills x at most 0.025 USD (at most 316 Converse calls)"
-        " + 49 voice clips x at most 0.084 USD = 8.07 USD at list prices."
+    assert script.estimate(left, 207, clip) == (
+        "Estimate: 158 fills x at most 0.025 USD (at most 316 Converse calls)"
+        " + 49 voice clips x at most 0.084 USD = 8.07 USD at list prices,"
+        " each item paid for once."
     )
     # A smaller cap is charged as if its calls were the dearer clips first.
-    assert "10 voice clips" in script.ceiling(left, 10, clip)
-    assert "0 fills" in script.ceiling(left, 10, clip)
+    assert "10 voice clips" in script.estimate(left, 10, clip)
+    assert "0 fills" in script.estimate(left, 10, clip)
+
+
+def test_the_hard_ceiling_bills_every_capped_call_at_the_dearer_kind(script: Any) -> None:
+    clip = script.usd_per_clip("generative")
+    assert script.hard_ceiling(207, clip) == (
+        "Hard ceiling: 207 paid calls x at most 0.084 USD = 17.39 USD at list prices,"
+        " even if every call fails."
+    )
+    # A cheaper voice engine leaves the fill as the dearer kind.
+    assert "x at most 0.025 USD" in script.hard_ceiling(1, script.usd_per_clip("standard"))
+
+
+class _FailingAudio(FakeAudio):
+    """Once failing is set, Polly fails (or times out, possibly billed) on every synthesis."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.failing = False
+        self.attempts = 0
+
+    def synthesize(self, owner: str, scenario_id: str, text: str) -> None:
+        if not self.failing:
+            super().synthesize(owner, scenario_id, text)
+            return
+        self.attempts += 1
+        raise UpstreamUnavailableError
+
+
+def _one_clip_left(script: Any, audio: _FailingAudio) -> tuple[FakeProgressionStore, Any]:
+    """A pool with every template published and every clip rendered but one."""
+    store = FakeProgressionStore()
+    service = _service(store, Generator(), audio)
+    script.seed(service, 10_000)
+    audio.objects.pop(next(iter(audio.objects)))
+    store.audio_claims.clear()  # its earlier render's claim has lapsed
+    audio.failing = True
+    assert script.work_left(service, store) == script.Left(fills=0, clips=1)
+    return store, service
+
+
+def test_a_paid_call_that_fails_stops_the_seed_so_no_item_is_paid_twice(script: Any) -> None:
+    """One clip left and a cap of 10: a failed synthesis (perhaps billed) is the run's only
+    attempt at it, not the first of ten."""
+    audio = _FailingAudio()
+    _, service = _one_clip_left(script, audio)
+    outcomes = script.seed(service, 10)
+    assert audio.attempts == 1
+    assert outcomes["failed"] == outcomes["stopped"] == 1
+
+
+def test_a_failed_fill_stops_the_seed(script: Any) -> None:
+    class Failing(Generator):
+        def generate(self, *_: object) -> Any:
+            self.calls += 1
+            raise UpstreamUnavailableError
+
+    generator = Failing()
+    outcomes = script.seed(_service(FakeProgressionStore(), generator, FakeAudio()), 10)
+    assert generator.calls == 1
+    assert outcomes["failed"] == outcomes["stopped"] == 1
+
+
+def test_a_paid_run_prints_the_estimate_and_the_hard_ceiling_of_its_cap(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The review's case: one unvoiced item and --max-calls 10. The estimate is one clip,
+    the hard ceiling ten, and the failing clip is attempted once."""
+    audio = _FailingAudio()
+    store, service = _one_clip_left(script, audio)
+    capsys.readouterr()
+    monkeypatch.setattr(script, "verify", lambda args, region: _resolve(script, args.environment))
+    monkeypatch.setattr(script, "build_service", lambda _: (service, store))
+    args = ["--environment", "dev", "--account", ACCOUNT, "--max-calls", "10", "--confirm-cost"]
+    assert script.main(args) == 0
+    out = capsys.readouterr().out
+    assert "+ 1 voice clips x at most 0.084 USD = 0.08 USD" in out
+    assert "Hard ceiling: 10 paid calls x at most 0.084 USD = 0.84 USD" in out
+    assert "Stopped: a paid call did not finish its item." in out
+    assert audio.attempts == 1
 
 
 class _Sts:
@@ -246,7 +327,8 @@ def test_paid_runs_need_consent_and_a_cap(
     assert script.main([*args, "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert f"Left: {TEMPLATES} templates to publish, {VOICE_TEMPLATES} voice clips." in out
-    assert "Cost ceiling" in out
+    assert "Estimate: " in out
+    assert "Hard ceiling: " in out
 
 
 def test_the_fill_estimate_covers_the_longest_sampled_request(script: Any) -> None:

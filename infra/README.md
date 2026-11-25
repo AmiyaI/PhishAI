@@ -486,10 +486,16 @@ uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT
 uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --all-templates --max-calls 207 --confirm-cost
 ```
 
-The dry run prints what is left and the ceiling for free; on an empty pool,
-158 fills and 49 clips, at most about 8.07 US dollars at list prices
-(`docs/architecture.md`, Cost controls). Run it again after library entries
-are added (dev's filler stays off).
+The dry run prints what is left, the estimate and the hard ceiling, for
+free. The estimate is the work left within the cap, each item paid for
+once: on an empty pool, 158 fills and 49 clips, at most about 8.07 US
+dollars at list prices (`docs/architecture.md`, Cost controls). The hard
+ceiling is what the cap alone allows, every one of `--max-calls` calls
+billed at the dearer kind's most (a clip, 8.4 cents), failed calls included
+since a call that timed out may still be billed: 17.39 US dollars for 207. A
+paid call that fails stops the run, so no item is paid for twice in one run;
+run it again to retry. Run it again after library entries are added (dev's
+filler stays off).
 
 Filler. `scheduler.tf` creates an EventBridge rule
 (`<project>-<environment>-pool-filler`) that invokes the API function every
