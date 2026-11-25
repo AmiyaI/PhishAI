@@ -194,7 +194,11 @@ Both environments together: about 91 US dollars a month, against the one
 account wide 10 dollar budget alert. The one-time seed of an environment
 costs at most 158 fills x 2.5 cents (3.95, at most 316 Converse calls) plus
 49 clips x 8.4 cents (4.12): **about 8.07 US dollars** (16.14 for both),
-typically under half (most fills need one call). After the seed the pool
+typically under half (most fills need one call). That estimate pays for each
+item once: a paid call that fails (and a call that timed out may still be
+billed) stops the seed's run, so no item is paid for twice in one run. The
+hard ceiling the seed also prints is its `--max-calls` cap with every call
+billed as a clip, failed ones included: 17.39 US dollars for 207 calls. After the seed the pool
 spends only on templates added to the library, on learners who are ahead of
 the pool, and on clips of voice items a learner's fill published; with no
 new entries the filler idles and pays nothing.
@@ -658,7 +662,11 @@ which applies the older API first while the newer site is still live.
   `pool_exhausted` and `out_of_practice`, the quota kind `pool`), because only
   operations added in the same version return them and the site reads a
   problem leniently: a code or quota kind it does not know becomes a generic
-  error (`frontend/src/api/client.ts`), never a `ContractError`.
+  error (`frontend/src/api/client.ts`), never a `ContractError`. Over the
+  released 1.5.0, 1.6.0 is additive: it removes and changes nothing 1.5.0
+  has. The removed `pool` member of a problem and the `expired` value of
+  `RoundStatus` changed only within the unreleased 1.6.0 work, before any
+  site used them, so they need no compatibility step.
 - **A new red flag category ships in two releases.** The first adds it to the
   contract, the site's labels and the backend enum, and emits nothing new;
   the second adds it to `EMITTED_CATEGORIES`. A site built with the open
@@ -704,7 +712,7 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Attempt | `USER#<sub>` | `ATTEMPT#<scenarioId>` | Snapshot of verdict, result, type, difficulty, indicators, time. |
 | Learner profile | `USER#<sub>` | `PROFILE` | Totals, streak, stats by type, per indicator seen and missed, last 20 attempts, version. |
 | User daily quota | `USER#<sub>` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`). TTL a day after the UTC day ends. The scheduled filler counts under `USER#system:pool-filler` (no Cognito sub has that form), whose limit is the global one. |
-| Audio claim | `USER#<sub>` | `AUDIOCLAIM#<scenarioId>` | Held by the one request synthesizing that scenario's audio (`claimedBy` token). `expiresAt` is 30 s after the claim, checked in the condition expression because TTL deletion is lazy, and also the TTL attribute that cleans the item up. Released (expiry set to now) if the quota refuses or synthesis fails. |
+| Audio claim | `USER#<sub>` | `AUDIOCLAIM#<scenarioId>` | Held by the one request synthesizing that scenario's audio (`claimedBy` token). `expiresAt` is 30 s after the claim, checked in the condition expression because TTL deletion is lazy, and also the TTL attribute that cleans the item up. The winner looks for the clip again before counting anything (a claim taken over after expiry may follow a holder that saved it); released (expiry set to now) if the clip is there, the quota refuses or synthesis fails. |
 | Global daily quota | `GLOBAL` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`). TTL a day after the UTC day ends. |
 | Learner progression | `USER#<sub>` | `PROGRESSION` | One versioned item: total XP, the day's ledger, streak, hidden skill estimate (JSON text, so its float ratings survive), achievement stats, accuracy tallies, the last 40 (answer, verdict) pairs, time zone, served count, the open round with its answers, and up to 30 misses to review (item ids only). |
 | Served set page | `USER#<sub>` | `SERVED#<n>` | String sets `ids` and `templates` of the learner's served items 2,000n to 2,000n + 1,999, forever, so an item is fresh exactly when neither set holds it, and `templateDays` (`<templateId>@<UTC date>` for each serving), kept for spaced revisits; nothing reads it yet. |
