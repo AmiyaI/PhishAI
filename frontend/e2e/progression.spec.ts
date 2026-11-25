@@ -47,6 +47,18 @@ async function tabTo(page: Page, name: string, role: 'button' | 'link' = 'button
 
 const VERDICT_LABEL = { phishing: 'Phishing', legitimate: 'Legitimate' } as const
 
+/** Follows a link of the app's header, from the menu on a phone, as a learner would (a client side navigation, so the cache stays). */
+async function viaHeader(page: Page, name: 'Home' | 'Progress' | 'Review') {
+  const bar = page.getByRole('navigation', { name: 'App' }).getByRole('link', { name, exact: true })
+  if (await bar.isVisible()) {
+    await bar.click()
+    return
+  }
+  await page.getByRole('button', { name: 'Open menu' }).click()
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name, exact: true }).click()
+}
+
+
 test('a whole round from Home by keyboard, to a summary with a level reached', async ({ page }) => {
   const fake = await mockApi(page)
   await page.goto('/app')
@@ -273,7 +285,7 @@ test('accuracy and the lean refresh after a round, from the server’s own count
   await expect(page.getByRole('region', { name: 'Red flags' })).toContainText('Red flags show up here after your first round.')
 
   // A round with one real message flagged as phishing, so the lean has something to say.
-  await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+  await viaHeader(page, 'Home')
   await page.getByRole('link', { name: 'Start your first round' }).click()
   const flagged = fake.planned.findIndex((planned) => planned.stored.answer === 'legitimate')
   for (let index = 0; index < 8; index++) {
@@ -287,7 +299,7 @@ test('accuracy and the lean refresh after a round, from the server’s own count
   const stats = fake.progression()
   expect(stats.calibration).toMatchObject({ falseAlarms: 1, misses: 0 })
   expect(stats.byChannel.email.answered + stats.byChannel.voice.answered + stats.byChannel.web.answered).toBe(8)
-  await page.getByRole('link', { name: 'Progress', exact: true }).first().click()
+  await viaHeader(page, 'Progress')
   await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeVisible()
   for (const channel of ['email', 'voice', 'web'] as const) {
     const { answered, correct } = stats.byChannel[channel]
@@ -297,7 +309,7 @@ test('accuracy and the lean refresh after a round, from the server’s own count
   await expect(lean).toContainText(`${String(Math.round((stats.calibration.hitRate ?? 0) * 100))}%`)
   await expect(page.getByRole('region', { name: 'Red flags' })).toContainText('The ones you miss most come first.')
   // Home's card reads the same refreshed lean.
-  await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+  await viaHeader(page, 'Home')
   const homeLean = page.getByRole('region', { name: 'How your calls lean' })
   await expect(homeLean).toContainText(/Phishing caught: \d+ of \d+/)
   await expectAccessible(page)
@@ -314,13 +326,13 @@ test('a later visit whose read fails offers no start, on Home or the round, only
   })
   await page.goto('/app/round')
   await expect(page.getByRole('heading', { level: 1, name: 'No round in progress' })).toBeVisible()
-  await page.getByRole('link', { name: 'Home', exact: true }).last().click()
+  await viaHeader(page, 'Home')
   await expect(page.getByRole('link', { name: 'Start a round' })).toBeVisible()
 
   // Both reads now fail, while the cache still says nothing is open.
   failing = true
-  await page.getByRole('link', { name: 'Progress', exact: true }).first().click()
-  await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+  await viaHeader(page, 'Progress')
+  await viaHeader(page, 'Home')
   const next = page.getByRole('region', { name: 'Your next round' })
   await expect(next.getByRole('alert')).toBeVisible()
   await expect(page.getByRole('link', { name: /Start/ })).toHaveCount(0)
