@@ -855,6 +855,10 @@ def test_modules_fix_its_and_records(seeded: Api) -> None:
     text = str(body)
     assert SCENARIOS[missed].explanation not in text
 
+    _the_fix_it_closes_only_through_its_check(seeded, missed, ids)
+
+
+def _the_fix_it_closes_only_through_its_check(seeded: Api, missed: str, ids: list[str]) -> None:
     # The fix-it closes only through its check: two new items of its module, one of each
     # kind, in random order; the first answered counts, the fix-it needs both right.
     check_id = "0d5e1a2b-0000-4000-8000-0000000000c1"
@@ -900,7 +904,7 @@ def test_records_are_paged_by_a_cursor(seeded: Api, monkeypatch: pytest.MonkeyPa
     events: list[int] = []
     cursor = None
     for _ in range(20):
-        query = {} if cursor is None else {"query": {"cursor": cursor}}
+        query: dict[str, dict[str, str]] = {} if cursor is None else {"query": {"cursor": cursor}}
         page = seeded.call("getLearnerRecords", **query).body
         assert len(page["answers"]) <= 3
         assert len(page["moduleEvents"]) <= 3
@@ -910,7 +914,8 @@ def test_records_are_paged_by_a_cursor(seeded: Api, monkeypatch: pytest.MonkeyPa
         if cursor is None:
             break
     assert answers == list(range(len(ids)))
-    assert events == list(range(len(events))) and len(events) >= len(ids)
+    assert events == list(range(len(events)))
+    assert len(events) >= len(ids)
     assert seeded.call("getLearnerRecords", query={"cursor": "abc"}).status == 400
     assert seeded.call("getLearnerRecords", query={"cursor": "999.0"}).status == 400
 
@@ -970,3 +975,36 @@ def test_corrections_are_bounded_per_item(seeded: Api) -> None:
     too_many = _correct(seeded, ids[0], SCENARIOS[ids[0]].answer.value, 21)
     assert too_many.status == 400
     assert _correct(seeded, ids[0], SCENARIOS[ids[0]].answer.value, 20).status == 409  # skips
+
+
+def test_a_partial_reset_fails_by_name_instead_of_retrying_forever(seeded: Api) -> None:
+    """Review S5, on moto: deleting only the learner's PROGRESSION item left every later
+    answer a retried 503. It is now a 500 at once, logged as the defect it is, and the
+    documented reset (every USER#<sub> item, backend/scripts/reset_learner.py) works."""
+    ids = _item_ids(_start(seeded))
+    _answer(seeded, ids[0], SCENARIOS[ids[0]].answer.value)
+    seeded.dynamodb.delete_item(
+        TableName=TABLE, Key={"pk": {"S": f"USER#{USER}"}, "sk": {"S": "PROGRESSION"}}
+    )
+    again = _start(seeded, ROUND_2)
+    assert again.status == 201  # appends nothing to the logs
+    answered = _answer(seeded, _item_ids(again)[0], "phishing", round_id=ROUND_2)
+    assert answered.status == 500
+    assert answered.body["code"] == "internal_error"
+    keys = seeded.dynamodb.query(
+        TableName=TABLE,
+        KeyConditionExpression="pk = :pk",
+        ExpressionAttributeValues={":pk": {"S": f"USER#{USER}"}},
+    )["Items"]
+    for key in keys:
+        seeded.dynamodb.delete_item(TableName=TABLE, Key={"pk": key["pk"], "sk": key["sk"]})
+    fresh = _start(seeded, "0d5e1a2b-0000-4000-8000-000000000009")
+    assert fresh.status == 201
+    first = _item_ids(fresh)[0]
+    replayed = _answer(
+        seeded,
+        first,
+        SCENARIOS[first].answer.value,
+        round_id="0d5e1a2b-0000-4000-8000-000000000009",
+    )
+    assert replayed.status == 200

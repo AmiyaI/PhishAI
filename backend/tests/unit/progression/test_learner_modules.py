@@ -511,15 +511,15 @@ def test_property_a_right_answer_never_lowers_a_module_and_a_wrong_one_never_rai
             now += timedelta(hours=rng.choice([1, 9, 30]))
             ready = [f for f in state.fix_its if fx.is_ready(f, now, state.zone)]
             if ready and rng.random() < 0.5:
-                target = ready[0]
-                similar = item(f"L{learner}c{n}s", answer=target.kind, channel=target.module)
+                fix_it = ready[0]
+                similar = item(f"L{learner}c{n}s", answer=fix_it.kind, channel=fix_it.module)
                 contrast = item(
-                    f"L{learner}c{n}c", answer=other(target.kind), channel=target.module
+                    f"L{learner}c{n}c", answer=other(fix_it.kind), channel=fix_it.module
                 )
                 pair = [similar, contrast]
                 rng.shuffle(pair)
                 check = ln.FixItCheckOf(
-                    fix_it_id=target.id, similar_id=similar.id, contrast_id=contrast.id
+                    fix_it_id=fix_it.id, similar_id=similar.id, contrast_id=contrast.id
                 )
                 state = _start(state, pair, round_id=f"L{learner}-{n}", at=now, check=check)
                 items = pair
@@ -547,11 +547,11 @@ def test_property_a_right_answer_never_lowers_a_module_and_a_wrong_one_never_rai
             if leave:
                 state, _ = ln.settle(state, now + timedelta(hours=1))
                 for m in md.MODULES:
-                    after = ln.module_view(state, m)
-                    if before[m].score is not None:
+                    after, was = ln.module_view(state, m), before[m]
+                    if was.score is not None:
                         assert after.score is not None
-                        assert after.score <= before[m].score
-                        assert _RANK[after.status] <= _RANK[before[m].status]
+                        assert after.score <= was.score
+                        assert _RANK[after.status] <= _RANK[was.status]
             else:
                 state, _ = ln.close_open_round(state, now + timedelta(minutes=5))
             for fix_it in state.fix_its:

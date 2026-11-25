@@ -11,9 +11,10 @@ from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression import modules as md
-from phishai.domain.progression.items import ItemUse
+from phishai.domain.progression.items import ItemUse, new_to_learner
 from phishai.domain.progression.pool import pool_item, template_catalog
 from phishai.domain.progression.records import AnswerPhase, ModuleEventKind
+from phishai.domain.progression.skill import preferred_tiers
 from phishai.progression_service import MAX_WRITE_RETRIES, ProgressionService
 from tests.unit.progression_fakes import FakeProgressionStore
 from tests.unit.test_progression_service import NOW, USER, Clock
@@ -63,9 +64,14 @@ def _log_matches_state(store: FakeProgressionStore) -> None:
     """The answer log alone reproduces every module record, and the logs are as long as
     the state says."""
     state = store.get_learner(USER)
-    answers = store.get_answer_log(USER, state.answer_log_count)
+    answers = store.get_answer_log(USER, 0, state.answer_log_count)
     assert len(answers) == state.answer_log_count == len(store.answer_logs[USER])
     assert len(store.event_logs[USER]) == state.module_event_count
+    # Opened minus closed is the open set: every fix-it decision is in the event log.
+    events = store.event_logs[USER]
+    opened = [e.fix_it_id for e in events if e.kind is ModuleEventKind.FIX_IT_OPENED]
+    closed = {e.fix_it_id for e in events if e.kind is ModuleEventKind.FIX_IT_CLEARED}
+    assert {f for f in opened if f not in closed} == {f.id for f in state.fix_its}
     for module in ScenarioType:
         counted = [a for a in answers if a.counted and a.module is module]
         for kind, window in (
@@ -111,10 +117,10 @@ def test_a_completion_refused_for_corrections_writes_nothing(
         service.answer(USER, ROUND, item_id, SCENARIOS[item_id].answer)
     writes = len(store.writes)
     with pytest.raises(ln.CorrectionsPendingError):
-        service.complete(USER, ROUND)
+        service.complete(USER, ROUND, corrections=True)
     assert len(store.writes) == writes
     service.correct(USER, ROUND, ids[0], SCENARIOS[ids[0]].answer, 1)
-    summary = service.complete(USER, ROUND)
+    summary = service.complete(USER, ROUND, corrections=True)
     assert summary.status.value == "counts"
     assert service.complete(USER, ROUND) == summary  # a retry returns what was recorded
     _log_matches_state(store)
@@ -154,34 +160,149 @@ def test_contention_that_outlasts_the_retries_logs_nothing(
     assert store.get_learner(USER).fix_its == ()
 
 
-def test_a_fix_it_is_proved_by_a_similar_item_a_later_round_serves(
+def _round_with_misses(service: ProgressionService, user: str, wrong: int) -> list[str]:
+    """A round whose first `wrong` items are missed, completed, every fix-it acknowledged."""
+    service.start_round(user, ROUND, "UTC")
+    ids = [i.scenario.id for i in service.current_round(user).items]
+    for n, item_id in enumerate(ids):
+        verdict = _wrong(item_id) if n < wrong else SCENARIOS[item_id].answer
+        service.answer(user, ROUND, item_id, verdict)
+    service.complete(user, ROUND)
+    for item_id in ids[:wrong]:
+        service.acknowledge_fix_it(user, item_id)
+    return ids
+
+
+def test_a_fix_it_closes_through_its_check_and_rounds_never_serve_its_items(
     store: FakeProgressionStore, clock: Clock
 ) -> None:
     service = _service(store, clock)
-    service.start_round(USER, ROUND, "UTC")
-    ids = _ids(service)
-    service.answer(USER, ROUND, ids[0], _wrong(ids[0]))
-    for item_id in ids[1:]:
-        service.answer(USER, ROUND, item_id, SCENARIOS[item_id].answer)
-    service.complete(USER, ROUND)
-    service.acknowledge_fix_it(USER, ids[0])
-    # Later the same day: no place for it yet.
-    clock.now += timedelta(hours=1)
-    service.start_round(USER, "round-0002", "UTC")
-    assert store.get_learner(USER).open_round.fix_it_slots == {}  # type: ignore[union-attr]
-    # The next day a round serves a new item of its module and kind for it.
-    clock.now = NOW + timedelta(days=1)
-    service.start_round(USER, "round-0003", "UTC")
-    slots = store.get_learner(USER).open_round.fix_it_slots  # type: ignore[union-attr]
-    assert list(slots.values()) == [ids[0]]
-    (served_for,) = slots
+    ids = _round_with_misses(service, USER, 1)
     missed = SCENARIOS[ids[0]]
-    assert SCENARIOS[served_for].type is missed.type
-    assert SCENARIOS[served_for].answer is missed.answer
-    result = service.answer(USER, "round-0003", served_for, SCENARIOS[served_for].answer)
+    # Later the same day: no check yet, and a round never serves the items held for it.
+    clock.now += timedelta(hours=1)
+    with pytest.raises(ln.FixItCheckNotReadyError):
+        service.start_round(USER, "check-0001", "UTC", fix_it_check=True)
+    state = store.get_learner(USER)
+    seen = store.get_served(USER, state.served_count)
+    held = fx.holds(
+        state.fix_its,
+        new_to_learner(store.get_pool(ItemUse.PRACTICE).items, seen.ids, seen.templates),
+        preferred_tiers(state.skill),
+    )
+    assert set(held) == {ids[0]}
+    service.start_round(USER, "round-0002", "UTC")
+    assert not {i.scenario.id for i in service.current_round(USER).items} & {
+        i.id for i in fx.held_items(held)
+    }
+    service.complete(USER, "round-0002")
+    # The next day its check serves two new items of its module, one of each kind.
+    clock.now = NOW + timedelta(days=1)
+    assert service.progression(USER).fix_its.ready == 1
+    started = service.start_round(USER, "check-0001", "UTC", fix_it_check=True).view.round
+    assert started.kind is ln.RoundKind.FIX_IT_CHECK
+    pair = [i.scenario.id for i in started.items]
+    assert {SCENARIOS[i].type for i in pair} == {missed.type}
+    assert {SCENARIOS[i].answer for i in pair} == set(Verdict)
+    for item_id in pair:
+        result = service.answer(USER, "check-0001", item_id, SCENARIOS[item_id].answer)
     assert result.module is not None
     assert result.module.fix_it_cleared
     assert all(f.id != ids[0] for f in store.get_learner(USER).fix_its)
+    assert service.complete(USER, "check-0001").status.value == "too_small"
+    _log_matches_state(store)
+
+
+def _blind_checks(
+    service: ProgressionService,
+    clock: Clock,
+    strategy: str,
+    learners: int,
+) -> tuple[int, int]:
+    """Fix-it checks answered from what the API shows alone, never reading a scenario:
+    the fix-it's module, kind and state (getFixIts), each item's channel, and the answer of
+    an item once it is graded. Returns (checks, cleared)."""
+    checks = cleared = 0
+    for n in range(learners):
+        user = f"blind-{n:04d}"
+        clock.now = NOW
+        _round_with_misses(service, user, 8)
+        clock.now = NOW + timedelta(days=1)
+        for k in range(8):
+            ready = [f for f in service.fix_its(user).items if f.state is fx.FixItState.READY]
+            if not ready:
+                break
+            kind = ready[0].kind
+            opposite = next(v for v in Verdict if v is not kind)
+            check_id = f"check-{k:04d}"
+            items = service.start_round(
+                user, check_id, "UTC", fix_it_check=True, fix_it_id=ready[0].id
+            ).view.round.items
+            first, second = (i.scenario.id for i in items)
+            graded = service.answer(user, check_id, first, kind)
+            if strategy == "kind":  # the fix-it's kind for both, as one similar item invited
+                verdicts = kind
+            elif strategy == "opposite":  # one of each, guessing the order
+                verdicts = opposite
+            else:  # adaptive: the other of what the first item turned out to be
+                verdicts = next(v for v in Verdict if v is not graded.answer)
+            result = service.answer(user, check_id, second, verdicts)
+            checks += 1
+            cleared += bool(result.module and result.module.fix_it_cleared)
+            service.complete(user, check_id)
+            clock.now += timedelta(minutes=1)
+    return checks, cleared
+
+
+@pytest.mark.parametrize("strategy", ["kind", "opposite", "adaptive"])
+def test_property_a_blind_learner_clears_no_more_checks_than_a_two_item_pair_allows(
+    store: FakeProgressionStore, clock: Clock, strategy: str
+) -> None:
+    """Item 1 of the review: what the API exposes (a fix-it's module and kind, that it is
+    ready, the items' channels, an item's answer once graded) must not answer a check. A
+    check is one similar item and one of the other kind in random order, so the best play
+    without reading the scenarios, one of each, clears a check exactly when its guess of
+    the order is right: at most half, in expectation. Answering both with the fix-it's
+    kind, which answered the old single similar item every time, clears none. The bound is
+    checked with four standard deviations of room over the checks played."""
+    service = _service(store, clock)
+    checks, cleared = _blind_checks(service, clock, strategy, learners=12)
+    assert checks >= 60
+    rate = cleared / checks
+    if strategy == "kind":
+        assert cleared == 0
+    else:
+        assert rate <= 0.5 + 4 * (0.25 / checks) ** 0.5, (cleared, checks)
+
+
+def test_a_learner_who_walks_away_is_settled_at_the_expiry_on_every_read(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """Codex's case through the service: the progress page and the records show the round
+    as settlement leaves it, a week later and before anything is written, and the first
+    write stores exactly that, dated at the expiry."""
+    service = _service(store, clock)
+    started = service.start_round(USER, ROUND, "UTC").view.round
+    ids = [i.scenario.id for i in started.items]
+    service.answer(USER, ROUND, ids[0], SCENARIOS[ids[0]].answer)
+    clock.now = NOW + timedelta(days=7)
+    writes = len(store.writes)
+    page = service.progression(USER)
+    records = service.records(USER)
+    assert len(store.writes) == writes  # reads settle in memory only
+    assert page.open_round is None
+    assert page.fix_its.open == len(ids) - 1
+    unanswered = [a for a in records.answers if a.phase is AnswerPhase.UNANSWERED]
+    assert len(unanswered) == len(ids) - 1
+    assert {a.at for a in unanswered} == {started.expires_at}
+    service.acknowledge_fix_it(USER, ids[1])  # the first write stores the settlement
+    stored = service.records(USER)
+    assert stored.answers == records.answers  # the same entries, at the same places
+    assert [e.seq for e in stored.module_events][: len(records.module_events)] == [
+        e.seq for e in records.module_events
+    ]
+    assert store.get_closed_round(USER, ROUND) is not None
+    assert {f.opened_at for f in store.get_learner(USER).fix_its} == {started.expires_at}
     _log_matches_state(store)
 
 
@@ -226,7 +347,11 @@ def test_property_logs_agree_with_the_state_under_random_retries_and_devices(
             if state.open_round is None or event < 0.12:
                 rounds += 1
                 service.start_round(
-                    USER, f"round-{rounds:04d}", "UTC", corrections=rng.random() < 0.5
+                    USER,
+                    f"round-{rounds:04d}",
+                    "UTC",
+                    corrections=rng.random() < 0.5,
+                    fix_it_check=rng.random() < 0.3,
                 )
             elif event < 0.7:
                 target = rng.choice(_ids(service))
@@ -253,13 +378,14 @@ def test_property_logs_agree_with_the_state_under_random_retries_and_devices(
             elif event < 0.93 and state.fix_its:
                 service.acknowledge_fix_it(USER, rng.choice(state.fix_its).id)
             else:
-                service.complete(USER, state.open_round.round.id)
+                service.complete(USER, state.open_round.round.id, corrections=rng.random() < 0.5)
         except (
             ln.RoundExpiredError,
             ln.RoundClosedError,
             ln.CorrectionNotOpenError,
             ln.CorrectionsPendingError,
             ln.RoundNotOpenError,
+            ln.FixItCheckNotReadyError,
         ):
             pass
         except Exception as error:  # out of practice once the demo pool is used up
