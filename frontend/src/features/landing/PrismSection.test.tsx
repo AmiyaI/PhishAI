@@ -5,7 +5,7 @@ import { MOTION_STORAGE_KEY } from '../../motion/motionStore.ts'
 import { mockMatchMedia } from '../../test/media.ts'
 import { mockWebAnimations } from '../../test/motion.ts'
 import { prism } from './content.ts'
-import { PRISM_PORTS, PRISM_SHAPE, measurePrism, stackedRays, windowedGlow, windowedTravel } from './prismGeometry.ts'
+import { PRISM_ASPECT, PRISM_PORTS, measurePrism, stackedRays, windowedGlow, windowedTravel } from './prismGeometry.ts'
 import { PrismSection } from './PrismSection.tsx'
 import { prismFlags, prismMessage } from './prismSample.ts'
 
@@ -51,17 +51,28 @@ describe('prism section', () => {
     expect(items.map((item) => item.dataset['ray'])).toEqual(['violet', 'blue', 'cyan', 'pink'])
   })
 
-  it('draws the prism as vector glass, decoration only, so it is sharp at any density', () => {
+  it('shows the prism as the glass fish, a decorative picture that loads lazily', () => {
     const section = renderPrism()
     const glass = section.querySelector('.prism-object')
     expect(glass).toHaveAttribute('aria-hidden', 'true')
-    expect(glass?.querySelector('img')).toBeNull()
-    const svg = glass?.querySelector('svg.prism-glass')
-    expect(svg).toHaveAttribute('viewBox', `0 0 ${String(PRISM_SHAPE.width)} ${String(PRISM_SHAPE.height)}`)
-    // Every fill is a gradient defined in the drawing, its colours set by the theme (index.css and sections.css).
-    const fills = [...(svg?.querySelectorAll('polygon[fill]') ?? [])].map((node) => node.getAttribute('fill'))
-    expect(fills.length).toBeGreaterThan(4)
-    for (const fill of fills) expect(fill).toMatch(/^url\(#/)
+    expect(glass).toHaveAttribute('data-art', 'prism-fish')
+    const image = glass?.querySelector('picture img')
+    expect(image).toHaveAttribute('alt', '')
+    expect(image).toHaveAttribute('loading', 'lazy')
+    expect(glass?.querySelector('source[type="image/avif"]')?.getAttribute('srcset')).toMatch(/prism-fish-430\.avif 430w, .*prism-fish-860\.avif 860w$/)
+  })
+
+  it('lets the light in and out on the fish\'s own edges: the nose, the tail notch, the top and bottom fins', () => {
+    const { across, down } = PRISM_PORTS
+    // In at the nose on the left edge, out at the tail notch on the right, both about half way down.
+    expect(across.entry[0]).toBeLessThan(0.06)
+    expect(across.exit[0]).toBeGreaterThan(0.8)
+    for (const port of [across.entry, across.exit]) expect(Math.abs(port[1] - 0.5)).toBeLessThan(0.05)
+    // Stacked: straight down through it, from the top edge to the bottom edge.
+    expect(down.entry[0]).toBe(down.exit[0])
+    expect(down.entry[1]).toBeLessThan(0.08)
+    expect(down.exit[1]).toBeGreaterThan(0.92)
+    expect(PRISM_ASPECT).toBeCloseTo(1212 / 923, 5)
   })
 
   it('sends a ray from the prism to each label side by side, and drops the light through it when stacked', () => {

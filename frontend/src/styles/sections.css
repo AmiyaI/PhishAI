@@ -1215,39 +1215,17 @@
   }
 
   /*
-   * The prism: one message goes in, its red flags come out. On the black art
-   * panel in dark; on a light panel with a soft violet light in light, where
-   * the drawn glass takes a deeper tint and darker edges so it still reads.
-   * The beam and rays are drawn over it (PrismSection.tsx), each ray ending
-   * at its label, with light travelling along them.
+   * The prism: one message goes in, its red flags come out. The prism is the
+   * PhishAI fish as a thick glass crystal (a render with real transparency):
+   * on the black art panel in dark, and clear, iridescent glass on a light
+   * panel with a soft violet light in light. The beam and rays are drawn
+   * behind it (PrismSection.tsx), so they show through the glass, each ray
+   * ending at its label, with light travelling along them. The fish drifts
+   * slowly while the section is on screen.
    */
   .prism-stage {
     position: relative;
     --beam: #fafafa;
-    --pg-face-top: color-mix(in srgb, #ffffff 16%, transparent);
-    --pg-face-mid: color-mix(in srgb, var(--glow-violet) 22%, transparent);
-    --pg-face-low: color-mix(in srgb, var(--glow-violet) 44%, transparent);
-    --pg-core: color-mix(in srgb, var(--glow-violet) 66%, transparent);
-    --pg-lit-out: color-mix(in srgb, #ffffff 70%, transparent);
-    --pg-lit-mid: color-mix(in srgb, #ffffff 26%, transparent);
-    --pg-lit-in: color-mix(in srgb, #ffffff 6%, transparent);
-    --pg-shade-out: color-mix(in srgb, var(--glow-cyan) 40%, transparent);
-    --pg-shade-mid: color-mix(in srgb, var(--glow-violet) 30%, transparent);
-    --pg-shade-in: color-mix(in srgb, var(--glow-violet) 12%, transparent);
-    --pg-base-out: color-mix(in srgb, #ffffff 46%, transparent);
-    --pg-base-mid: color-mix(in srgb, var(--glow-violet) 30%, transparent);
-    --pg-base-in: color-mix(in srgb, #ffffff 8%, transparent);
-    --pg-fringe-a: color-mix(in srgb, var(--glow-violet) 40%, #ffffff);
-    --pg-fringe-b: color-mix(in srgb, var(--glow-cyan) 45%, #ffffff);
-    --pg-fringe-n: #ffffff;
-    --pg-fringe-c: color-mix(in srgb, var(--glow-pink) 45%, #ffffff);
-    --pg-fringe-opacity: 0.32;
-    --pg-edge: color-mix(in srgb, #ffffff 80%, transparent);
-    --pg-edge-soft: color-mix(in srgb, #ffffff 30%, transparent);
-    --pg-back: color-mix(in srgb, #ffffff 18%, transparent);
-    --pg-sheen: color-mix(in srgb, #ffffff 12%, transparent);
-    --pg-rim: var(--glow-cyan);
-    --pg-spec: #ffffff;
 
     .prism-panel {
       position: relative;
@@ -1257,13 +1235,28 @@
       background-color: var(--color-art);
       color: var(--ink);
     }
+    /* Above the beam and rays, which show through the glass; below the light travelling along them. */
     .prism-object {
       position: relative;
-      width: 260px;
+      z-index: 2;
+      width: 280px;
+      aspect-ratio: 1212 / 923;
+
+      /* A soft pool of violet light on the floor under the glass. */
+      &::after {
+        content: '';
+        position: absolute;
+        inset-inline: 12%;
+        bottom: -10%;
+        height: 18%;
+        z-index: -1;
+        pointer-events: none;
+        background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) 55%, transparent), transparent);
+      }
     }
     @media (min-width: 640px) {
       .prism-object {
-        width: 320px;
+        width: 340px;
       }
     }
     @media (min-width: 1024px) {
@@ -1271,108 +1264,14 @@
         width: 360px;
       }
     }
-    /* The drawn glass: every colour from the tokens above. */
-    .prism-glass {
-      overflow: visible;
-      .pg-face-top {
-        stop-color: var(--pg-face-top);
+    @media (min-width: 1280px) {
+      .prism-object {
+        width: 400px;
       }
-      .pg-face-mid {
-        stop-color: var(--pg-face-mid);
-      }
-      .pg-face-low {
-        stop-color: var(--pg-face-low);
-      }
-      .pg-core-in {
-        stop-color: var(--pg-core);
-      }
-      .pg-core-out {
-        stop-color: transparent;
-      }
-      .pg-lit-out {
-        stop-color: var(--pg-lit-out);
-      }
-      .pg-lit-mid {
-        stop-color: var(--pg-lit-mid);
-      }
-      .pg-lit-in {
-        stop-color: var(--pg-lit-in);
-      }
-      .pg-shade-out {
-        stop-color: var(--pg-shade-out);
-      }
-      .pg-shade-mid {
-        stop-color: var(--pg-shade-mid);
-      }
-      .pg-shade-in {
-        stop-color: var(--pg-shade-in);
-      }
-      .pg-base-out {
-        stop-color: var(--pg-base-out);
-      }
-      .pg-base-mid {
-        stop-color: var(--pg-base-mid);
-      }
-      .pg-base-in {
-        stop-color: var(--pg-base-in);
-      }
-      .pg-fringe-a {
-        stop-color: var(--pg-fringe-a);
-      }
-      .pg-fringe-b {
-        stop-color: var(--pg-fringe-b);
-      }
-      .pg-fringe-n {
-        stop-color: var(--pg-fringe-n);
-      }
-      .pg-fringe-c {
-        stop-color: var(--pg-fringe-c);
-      }
-      .pg-fringe {
-        opacity: var(--pg-fringe-opacity);
-      }
-      .pg-back {
-        stroke: var(--pg-back);
-        stroke-width: 1px;
-        stroke-linejoin: round;
-      }
-      .pg-spec-top {
-        stop-color: var(--pg-spec);
-        stop-opacity: 0.95;
-      }
-      .pg-spec-mid {
-        stop-color: var(--pg-spec);
-        stop-opacity: 0.35;
-      }
-      .pg-spec-low {
-        stop-color: var(--pg-spec);
-        stop-opacity: 0;
-      }
-      .pg-edge {
-        stroke: var(--pg-edge);
-        stroke-width: 1.5px;
-        stroke-linejoin: round;
-      }
-      .pg-edge-inner,
-      .pg-edge-miter {
-        stroke: var(--pg-edge-soft);
-        stroke-width: 1px;
-        stroke-linejoin: round;
-      }
-      .pg-rim {
-        stroke: var(--pg-rim);
-        stroke-width: 1.5px;
-        stroke-linecap: round;
-      }
-      .pg-sheen-on {
-        stop-color: var(--pg-sheen);
-      }
-      .pg-sheen-off {
-        stop-color: transparent;
-      }
-      .pg-glint {
-        fill: var(--pg-spec);
-      }
+    }
+    /* A slow idle drift: the glass rises and turns a hair, and settles. */
+    .prism-drift {
+      animation: prism-drift 7000ms var(--ease-sine) infinite alternate both;
     }
     .prism-halo {
       position: absolute;
@@ -1430,7 +1329,7 @@
       position: absolute;
       left: 0;
       top: 0;
-      z-index: 2;
+      z-index: 3;
       width: calc(var(--spacing) * 10);
       height: calc(var(--spacing) * 3);
       border-radius: calc(infinity * 1px);
@@ -1494,25 +1393,6 @@
   }
   :root[data-theme='light'] .prism-stage {
     --beam: var(--ink-muted);
-    --pg-face-top: color-mix(in srgb, var(--glow-violet) 6%, transparent);
-    --pg-face-mid: color-mix(in srgb, var(--glow-violet) 16%, transparent);
-    --pg-face-low: color-mix(in srgb, var(--glow-violet) 22%, transparent);
-    --pg-core: color-mix(in srgb, var(--glow-violet) 30%, transparent);
-    --pg-sheen: color-mix(in srgb, #ffffff 45%, transparent);
-    --pg-lit-out: color-mix(in srgb, #ffffff 95%, transparent);
-    --pg-lit-mid: color-mix(in srgb, #ffffff 50%, transparent);
-    --pg-lit-in: color-mix(in srgb, var(--glow-violet) 8%, transparent);
-    --pg-shade-out: color-mix(in srgb, var(--glow-blue) 30%, transparent);
-    --pg-shade-mid: color-mix(in srgb, var(--glow-violet) 30%, transparent);
-    --pg-shade-in: color-mix(in srgb, var(--glow-violet) 14%, transparent);
-    --pg-base-out: color-mix(in srgb, #ffffff 80%, transparent);
-    --pg-base-mid: color-mix(in srgb, var(--glow-violet) 24%, transparent);
-    --pg-base-in: color-mix(in srgb, var(--glow-violet) 10%, transparent);
-    --pg-fringe-opacity: 0.45;
-    --pg-edge: color-mix(in srgb, var(--glow-violet) 60%, black);
-    --pg-edge-soft: color-mix(in srgb, var(--glow-violet) 38%, transparent);
-    --pg-back: color-mix(in srgb, var(--glow-violet) 24%, transparent);
-    --pg-rim: color-mix(in srgb, var(--glow-cyan) 70%, var(--glow-blue));
 
     .prism-panel {
       border: 1px solid var(--glass-edge);
@@ -1521,6 +1401,17 @@
     }
     .prism-halo {
       background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) 18%, transparent), transparent 75%);
+    }
+    .prism-object::after {
+      background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) 28%, transparent), transparent);
+    }
+  }
+  @keyframes prism-drift {
+    from {
+      transform: translateY(calc(var(--spacing) * 1)) rotate(0.4deg);
+    }
+    to {
+      transform: translateY(calc(var(--spacing) * -1.5)) rotate(-0.6deg);
     }
   }
   @keyframes prism-breathe {

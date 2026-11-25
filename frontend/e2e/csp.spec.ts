@@ -109,8 +109,8 @@ test('the landing pictures, light and motion render under the deployed policy', 
   await page.getByRole('region', { name: 'What PhishAI teaches' }).locator('.trace-panel').scrollIntoViewIfNeeded()
   const prism = page.getByRole('region', { name: 'One message in. Its red flags out.' })
   await prism.locator('.prism-panel').scrollIntoViewIfNeeded()
-  // The drawn prism and its measured rays: SVG with presentation attributes and class rules only.
-  await expect(prism.locator('svg.prism-glass')).toBeVisible()
+  // The glass fish from the site itself, and its measured rays: SVG with presentation attributes and class rules only.
+  await expect(prism.locator('.prism-object picture img')).toBeVisible()
   await expect(prism.locator('.prism-ray')).toHaveCount(4)
   await page.getByRole('region', { name: 'Ready to test your instincts?' }).scrollIntoViewIfNeeded()
   await page.getByRole('button', { name: /^Switch to (light|dark) theme$/ }).click()

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Art, Rendition } from '../../components/Artwork.tsx'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { renderApp } from '../../test/render.tsx'
-import { channelsArt, gridSizes, heroConduitsArt, heroFishArt } from './art.ts'
+import { channelsArt, gridSizes, heroConduitsArt, heroFishArt, prismFishArt } from './art.ts'
 import { HERO_NARROW, HERO_PICTURES, HERO_ROUTE } from './heroPictures.ts'
 import { keyFeatures } from './content.ts'
 
@@ -89,10 +89,10 @@ function countOf(bytes: Uint8Array, text: string): number {
 }
 
 function urls(rendition: Rendition): string[] {
-  return [rendition.avif, rendition.webp, ...(rendition.fallback ? [rendition.fallback] : [])]
+  return [rendition.avif, ...(rendition.webp ? [rendition.webp] : []), ...(rendition.fallback ? [rendition.fallback] : [])]
 }
 
-const ART: readonly Art[] = [heroFishArt, heroConduitsArt, channelsArt]
+const ART: readonly Art[] = [heroFishArt, heroConduitsArt, channelsArt, prismFishArt]
 const KB = 1024
 
 describe('landing pictures', () => {
@@ -118,12 +118,20 @@ describe('landing pictures', () => {
     }
   })
 
-  it('keeps transparency in the hero pictures and their fallbacks, which sit on both themes', () => {
-    for (const art of [heroFishArt, heroConduitsArt]) {
+  it('keeps transparency in the hero pictures, the prism fish and their fallbacks, which sit on both themes', () => {
+    for (const art of [heroFishArt, heroConduitsArt, prismFishArt]) {
       for (const url of art.renditions.flatMap(urls)) expect(hasAlpha(bytesOf(url), formatOf(url)), url).toBe(true)
       expect(formatOf(art.renditions[0].fallback)).toBe('png')
     }
     for (const art of [channelsArt]) expect(formatOf(art.renditions[0].fallback)).toBe('jpg')
+  })
+
+  it('leaves out a WebP only where its full quality alpha would weigh more than the AVIF browsers save', () => {
+    for (const art of ART) {
+      expect(art.renditions[0].webp, art.id).toBeTruthy()
+      const missing = art.renditions.filter((rendition) => !rendition.webp).map((rendition) => `${art.id}-${String(rendition.width)}`)
+      expect(missing).toEqual(art.id === 'prism-fish' ? ['prism-fish-860'] : [])
+    }
   })
 
   it('keeps no file in the art folder that the page does not use', () => {

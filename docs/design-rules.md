@@ -384,7 +384,7 @@ Things that get forgotten and make a page feel unfinished:
 - Semantic HTML: `<nav>`, `<main>`, `<article>`, `<aside>`, `<section>`
 - A way back from every page
 - A check at 390px wide: no horizontal overflow, buttons keep their text inside, and the primary action is visible in the first screen
-- Art that is sharp where it is seen: every picture ships at least as many pixels as it covers on screen, on phones at 2x and 3x and on tablets, laptops and wide desktops at 2x (`e2e/landing-art.spec.ts`). Never upscale a render to get there; where the image model cannot give enough pixels for something with crisp edges, draw it in SVG instead (the prism, the envelope scene). Only soft, edgeless light may ship at the model's largest size (the hero conduits, named in `heroPictures.ts`)
+- Art that is sharp where it is seen: every picture ships at least as many pixels as it covers on screen, on phones at 2x and 3x and on tablets, laptops and wide desktops at 2x (`e2e/landing-art.spec.ts`). Never upscale a render to get there: size the picture on the page so the model's largest render covers it (the prism's glass fish shows at most 400px wide, 280px on phones, from an 860px file), or, where that cannot work for something with crisp edges, draw it in SVG instead (the envelope scene). Only soft, edgeless light may ship at the model's largest size whatever it covers (the hero conduits, named in `heroPictures.ts`)
 
 ## B11. Tagline reveal section (mandatory)
 

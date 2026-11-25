@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Picture } from '../../components/Artwork.tsx'
 import { Reveal } from '../../components/Reveal.tsx'
 import { useScriptedMotion } from '../../motion/useScriptedMotion.ts'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
+import { prismFishArt } from './art.ts'
 import { prism } from './content.ts'
-import { PrismGlass } from './PrismGlass.tsx'
 import { measurePrism, pathOf, prismAnimations, sameGeometry, type PrismGeometry } from './prismGeometry.ts'
 import { prismFlags, prismMessage } from './prismSample.ts'
 
@@ -116,12 +117,13 @@ function usePrismGeometry(panel: RefObject<HTMLDivElement | null>): PrismGeometr
 /**
  * One message in, its red flags out: the idea of the product at a glance.
  * A suspicious email sits on the left, its red flags marked; its light runs
- * into the prism, the page's object here, and splits into one ray per red
- * flag, each landing on a large label with the words from the message that
- * show it. The prism is drawn (PrismGlass), so it is sharp at any density;
- * the beam and rays are drawn over it from the measured layout, so they meet
- * the labels at every width, and light travels along them in a loop that
- * follows the section's motion state. On phones the message, the prism and
+ * into the prism, the PhishAI fish as a thick glass crystal (a render,
+ * art.ts), and splits into one ray per red flag, each landing on a large
+ * label with the words from the message that show it. The beam and rays are
+ * drawn behind the glass from the measured layout, so they show through it,
+ * meet its real edges (PRISM_PORTS) and land on the labels at every width,
+ * and light travels along them in a loop that follows the section's motion
+ * state, as does the fish's slow drift. On phones the message, the fish and
  * the list stack, and the rays run down beside the list to their labels.
  */
 export function PrismSection() {
@@ -169,9 +171,11 @@ export function PrismSection() {
 
         <Message />
 
-        <div aria-hidden className="prism-object justify-self-center">
+        <div aria-hidden className="prism-object justify-self-center" data-art={prismFishArt.id}>
           <div className="prism-halo" />
-          <PrismGlass />
+          <div className="prism-drift">
+            <Picture art={prismFishArt} className="block h-auto w-full" />
+          </div>
         </div>
 
         <ol aria-label="Its red flags" className="prism-flags relative z-[2] flex flex-col gap-6 pl-10 lg:gap-8 lg:pl-0">

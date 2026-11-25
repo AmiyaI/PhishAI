@@ -3,9 +3,11 @@ import { Reveal } from './Reveal.tsx'
 /**
  * One width of a picture: AVIF and WebP, and the universally supported
  * fallback (JPEG, or PNG where the picture has transparency) where one ships
- * at that width. The first rendition always has one.
+ * at that width. The first rendition always has a WebP and a fallback; a
+ * wider one may leave out its WebP when that file would cost far more than
+ * the few browsers that need it justify (the prism fish, art.ts).
  */
-export type Rendition = { width: number; height: number; avif: string; webp: string; fallback?: string }
+export type Rendition = { width: number; height: number; avif: string; webp?: string; fallback?: string }
 
 export type Art = {
   /** Names the picture in the markup (data-art). */
@@ -13,7 +15,7 @@ export type Art = {
   /** The rendered width at each breakpoint, so the browser picks the right file before layout. */
   sizes: string
   /** Narrowest first. Each is the next density step for the same slot. */
-  renditions: readonly [Rendition & { fallback: string }, ...Rendition[]]
+  renditions: readonly [Rendition & { webp: string; fallback: string }, ...Rendition[]]
 }
 
 function srcSet(art: Art, pick: (rendition: Rendition) => string | undefined): string {

@@ -7,51 +7,23 @@ import type { ScriptedAnimation } from '../../motion/useScriptedMotion.ts'
 type Point = readonly [x: number, y: number]
 
 /**
- * The drawn prism (PrismGlass.tsx), in the units of its viewBox: the front
- * face's corners, the far corners of the right side seen past it, the inner
- * edge of the bevel (the face inset by 16 units about its incentre) and the
- * centre of the violet core.
- */
-export const PRISM_SHAPE = {
-  width: 400,
-  height: 360,
-  apex: [200, 22],
-  left: [34, 318],
-  right: [366, 318],
-  back: [
-    [214, 16],
-    [380, 311],
-  ],
-  inner: [
-    [200, 54.8],
-    [61.4, 302],
-    [338.6, 302],
-  ],
-  core: [204, 236],
-} as const satisfies {
-  width: number
-  height: number
-  apex: Point
-  left: Point
-  right: Point
-  back: readonly [Point, Point]
-  inner: readonly [Point, Point, Point]
-  core: Point
-}
-
-const share = ([x, y]: Point): Point => [x / PRISM_SHAPE.width, y / PRISM_SHAPE.height]
-const along = (from: Point, to: Point, t: number): Point => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]
-
-/**
- * Where light enters and leaves the prism, as shares of the drawing. Side by
- * side it crosses the glass: in through the middle of the left face, out
- * lower on the right one, bent toward the base as a real prism bends it.
- * Stacked it falls through it: in below the apex, out through the base.
+ * Where light enters and leaves the glass fish (art.ts, prismFishArt), as
+ * shares of its picture, measured on the render's own edges
+ * (scripts/process-art.py crops it; the art README records how). Side by
+ * side the light crosses it: in at the tip of the nose, out at the notch
+ * where the two tail lobes meet, and from there the rays fan out. Stacked it
+ * falls through it: in at the top of the dorsal fin, out at the bottom of the
+ * ventral fin, straight below.
  */
 export const PRISM_PORTS = {
-  across: { entry: share(along(PRISM_SHAPE.apex, PRISM_SHAPE.left, 0.5)), exit: share(along(PRISM_SHAPE.apex, PRISM_SHAPE.right, 0.62)) },
-  down: { entry: share([PRISM_SHAPE.apex[0], 70]), exit: share([PRISM_SHAPE.apex[0], PRISM_SHAPE.left[1]]) },
-} as const
+  across: { entry: [0.0371, 0.493], exit: [0.8795, 0.5092] },
+  down: { entry: [0.4583, 0.0553], exit: [0.4583, 0.948] },
+} as const satisfies Record<'across' | 'down', { entry: Point; exit: Point }>
+
+/** The fish picture's aspect ratio (width over height), which its box keeps at every size. */
+export const PRISM_ASPECT = 1212 / 923
+
+const along = (from: Point, to: Point, t: number): Point => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]
 
 /** Stacked, how far apart the rays run, and the radius of their turns, in pixels. */
 const LANE = 8
