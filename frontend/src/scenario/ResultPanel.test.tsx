@@ -69,12 +69,17 @@ describe('VerdictButtons', () => {
     expect(onAnswer.mock.calls).toEqual([['phishing'], ['legitimate']])
   })
 
-  it('disables both buttons and marks the pending one busy while grading', () => {
-    render(<VerdictButtons onAnswer={vi.fn()} pending="legitimate" />)
+  it('locks both buttons without taking focus away, and marks the pending one busy while grading', async () => {
+    const onAnswer = vi.fn()
+    render(<VerdictButtons onAnswer={onAnswer} pending="legitimate" />)
     const legit = screen.getByRole('button', { name: 'Legitimate' })
+    legit.focus()
     expect(legit).toHaveAttribute('aria-busy', 'true')
-    expect(legit).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Phishing' })).toBeDisabled()
+    expect(legit).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Phishing' })).toHaveAttribute('aria-disabled', 'true')
+    expect(legit).toHaveFocus()
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    expect(onAnswer).not.toHaveBeenCalled()
   })
 
   it('reminds after every call that caller ID proves nothing, whatever the answer', () => {

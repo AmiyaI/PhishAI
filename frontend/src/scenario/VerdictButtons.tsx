@@ -20,10 +20,11 @@ export function VerdictButtons({ onAnswer, pending }: Props) {
           key={verdict}
           type="button"
           className="btn btn-secondary btn-lg"
-          disabled={pending !== null}
+          // aria-disabled, not disabled: the pressed button keeps focus while the server grades, and a second press does nothing.
+          aria-disabled={pending !== null}
           aria-busy={pending === verdict}
           onClick={() => {
-            onAnswer(verdict)
+            if (pending === null) onAnswer(verdict)
           }}
         >
           {/* The server grades the answer: until it does, the chosen button waits visibly (and is busy), and no result is guessed. */}

@@ -1,5 +1,5 @@
 import { DotsNineIcon, LinkSimpleIcon, MicrophoneSlashIcon, PhoneIcon, SpeakerHighIcon } from '@phosphor-icons/react'
-import { useState, type ReactNode } from 'react'
+import { useState, type ReactNode, type Ref } from 'react'
 import type { EmailContent, Organization, Scenario, VoiceContent, WebContent } from '../api/types.ts'
 import { BrandBadge, BrandBand, SenderAvatar } from './brand/Brand.tsx'
 import { brandPalette, simStyle } from './brand/palette.ts'
@@ -16,6 +16,8 @@ type Props = {
   audioUrl?: string | undefined
   /** Called when the player cannot load the recording, for example because its link expired. */
   onAudioError?: (() => void) | undefined
+  /** The recording's player, for a caller that moves focus to it. */
+  audioRef?: Ref<HTMLDivElement> | undefined
   /** The recording failed to load: a plain message replaces the player, the transcript stays. */
   audioFailed?: boolean | undefined
   /**
@@ -108,6 +110,7 @@ type VoiceProps = {
   evidence: readonly string[]
   audioUrl: string | undefined
   onAudioError: (() => void) | undefined
+  audioRef: Ref<HTMLDivElement> | undefined
   audioFailed: boolean
   fit: boolean
 }
@@ -128,7 +131,7 @@ function CallControl({ label, children }: { label: string; children: ReactNode }
   )
 }
 
-function VoiceView({ content, organization, evidence, audioUrl, onAudioError, audioFailed, fit }: VoiceProps) {
+function VoiceView({ content, organization, evidence, audioUrl, onAudioError, audioRef, audioFailed, fit }: VoiceProps) {
   const source = audioUrl ?? content.audioUrl
   const audio = safeMediaUrl(source)
   /*
@@ -185,30 +188,32 @@ function VoiceView({ content, organization, evidence, audioUrl, onAudioError, au
             {AUDIO_FAILED_MESSAGE}
           </p>
         ) : audio ? (
-          // The full transcript is shown right below the player, so it serves as the captions.
-          // eslint-disable-next-line jsx-a11y/media-has-caption
-          <audio
-            controls
-            preload="none"
-            src={audio}
-            onError={onAudioError}
-            onPlaying={() => {
-              setPlaying(true)
-            }}
-            onPause={() => {
-              setPlaying(false)
-            }}
-            onEnded={() => {
-              setPlaying(false)
-            }}
-            onTimeUpdate={(event) => {
-              setElapsed(event.currentTarget.currentTime)
-            }}
-            className="w-full shrink-0"
-            aria-label="Recording of the call"
-          >
-            Your browser cannot play this recording. The transcript below has every word.
-          </audio>
+          <div ref={audioRef} tabIndex={-1} role="group" aria-label="Call recording" className="w-full shrink-0 focus:outline-none">
+            {/* The full transcript is shown right below the player, so it serves as the captions. */}
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+            <audio
+              controls
+              preload="none"
+              src={audio}
+              onError={onAudioError}
+              onPlaying={() => {
+                setPlaying(true)
+              }}
+              onPause={() => {
+                setPlaying(false)
+              }}
+              onEnded={() => {
+                setPlaying(false)
+              }}
+              onTimeUpdate={(event) => {
+                setElapsed(event.currentTarget.currentTime)
+              }}
+              className="w-full"
+              aria-label="Recording of the call"
+            >
+              Your browser cannot play this recording. The transcript below has every word.
+            </audio>
+          </div>
         ) : source ? (
           <p className="caption-2 text-ink-muted">Audio is not available for this call.</p>
         ) : null}
@@ -292,7 +297,7 @@ function WebView({ content, organization, evidence, fit }: WebProps) {
 }
 
 /** Picks the view by the contract's discriminator, `type`. */
-export function ScenarioView({ scenario, evidence, audioUrl, onAudioError, audioFailed = false, fit = false }: Props) {
+export function ScenarioView({ scenario, evidence, audioUrl, onAudioError, audioRef, audioFailed = false, fit = false }: Props) {
   switch (scenario.type) {
     case 'email':
       return <EmailView content={scenario.content} organization={scenario.organization} evidence={evidence} fit={fit} />
@@ -304,6 +309,7 @@ export function ScenarioView({ scenario, evidence, audioUrl, onAudioError, audio
           evidence={evidence}
           audioUrl={audioUrl}
           onAudioError={onAudioError}
+          audioRef={audioRef}
           audioFailed={audioFailed}
           fit={fit}
         />

@@ -111,7 +111,12 @@ export function RoundSummary({ summary, itemCount, onNextRound, starting, startE
         )}
         {startError && <ErrorMessage error={startError} />}
         <Rise order={2} className="flex flex-wrap gap-3">
-          <button type="button" className="btn btn-primary btn-lg" onClick={onNextRound} disabled={starting} aria-busy={starting}>
+          <button type="button" className="btn btn-primary btn-lg" onClick={() => {
+              if (!starting) onNextRound()
+            }}
+            aria-disabled={starting}
+            aria-busy={starting}
+          >
             {starting ? 'Starting' : 'Next round'}
             <ArrowRightIcon aria-hidden size={18} weight="bold" />
           </button>

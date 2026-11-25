@@ -44,7 +44,7 @@ function Harness({ scenario, fetchAudio }: { scenario: Scenario; fetchAudio: Fet
   const audio = useCallAudio(scenario, fetchAudio)
   return (
     <>
-      <ScenarioView scenario={scenario} evidence={[]} audioUrl={audio.url} onAudioError={audio.failed} />
+      <ScenarioView scenario={scenario} evidence={[]} audioUrl={audio.url} onAudioError={audio.failed} audioRef={audio.playerRef} />
       <CallAudioButton audio={audio} />
     </>
   )
@@ -99,6 +99,18 @@ describe.each(SOURCES)('call audio for $name', ({ fetchAudio, id, route }) => {
     await loadCall(container)
   })
 
+  it('moves focus to the player that replaces the button, so it is not lost', async () => {
+    audioUrls()
+    const { container } = renderCall(callScenario(id), fetchAudio)
+    const button = await screen.findByRole('button', { name: 'Play the call' })
+    button.focus()
+    await userEvent.click(button)
+    await waitFor(() => {
+      expect(audioElement(container)).not.toBeNull()
+    })
+    expect(screen.getByRole('group', { name: 'Call recording' })).toHaveFocus()
+  })
+
   it('offers a fresh link once the presigned URL has expired', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const urls = audioUrls()
@@ -145,7 +157,7 @@ describe.each(SOURCES)('call audio for $name', ({ fetchAudio, id, route }) => {
     )
     const { container, show } = renderCall(callScenario(id), fetchAudio)
     await userEvent.click(await screen.findByRole('button', { name: 'Play the call' }))
-    expect(screen.getByRole('button', { name: 'Loading the call' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Loading the call' })).toHaveAttribute('aria-disabled', 'true')
 
     show(callScenario(`${id}-next`))
     expect(await screen.findByRole('button', { name: 'Play the call' })).toBeEnabled()

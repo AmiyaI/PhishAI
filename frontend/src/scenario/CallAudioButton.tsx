@@ -30,7 +30,7 @@ export function CallAudioButton({ audio }: { audio: CallAudio }) {
   return (
     <div className="flex flex-col items-start gap-3">
       {audio.stale && <p className="caption-2 text-ink-muted">{STALE[audio.stale]}</p>}
-      <button type="button" className="btn btn-secondary btn-sm" disabled={audio.pending} aria-busy={audio.pending} onClick={audio.load}>
+      <button type="button" className="btn btn-secondary btn-sm" aria-disabled={audio.pending} aria-busy={audio.pending} onClick={audio.load}>
         <PlayIcon aria-hidden size={16} weight="fill" />
         {audio.pending ? 'Loading the call' : audio.stale ? 'Load the call again' : 'Play the call'}
       </button>

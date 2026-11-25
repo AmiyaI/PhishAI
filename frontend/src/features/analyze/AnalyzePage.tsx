@@ -170,6 +170,8 @@ export function AnalyzePage() {
 
   function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
+    // The button stays focusable while checking (aria-disabled), so a press must do nothing.
+    if (analyze.isPending) return
     if (!content.trim()) {
       setFieldError('Paste the message or link you want checked.')
       textareaRef.current?.focus()
@@ -221,7 +223,7 @@ export function AnalyzePage() {
           )}
         </div>
         <div>
-          <button type="submit" className="btn btn-primary" disabled={analyze.isPending} aria-busy={analyze.isPending}>
+          <button type="submit" className="btn btn-primary" aria-disabled={analyze.isPending} aria-busy={analyze.isPending}>
             {analyze.isPending ? 'Checking' : 'Check it'}
           </button>
         </div>

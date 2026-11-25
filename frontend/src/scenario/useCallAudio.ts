@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Scenario, ScenarioAudio } from '../api/types.ts'
 import { useScopedMutation } from '../api/useScopedMutation.ts'
 
@@ -22,6 +22,8 @@ export type CallAudio = {
   pending: boolean
   error: unknown
   load: () => void
+  /** The region holding the player the loaded link plays in: focus moves to it when the learner asked for the link, since the button that asked is gone. */
+  playerRef: RefObject<HTMLDivElement | null>
   /** The player could not load the link. */
   failed: () => void
 }
@@ -34,6 +36,9 @@ export type CallAudio = {
  */
 export function useCallAudio(scenario: Scenario | undefined, fetchAudio: (scenarioId: string) => Promise<ScenarioAudio>): CallAudio {
   const [clip, setClip] = useState<Clip | null>(null)
+  const playerRef = useRef<HTMLDivElement>(null)
+  /** The learner pressed the button: the player that replaces it takes focus. */
+  const asked = useRef(false)
   const scenarioId = scenario?.id ?? ''
   const current = clip?.scenarioId === scenarioId ? clip : null
 
@@ -46,6 +51,13 @@ export function useCallAudio(scenario: Scenario | undefined, fetchAudio: (scenar
   })
 
   const live = current?.stale === null ? current : null
+  const liveUrl = live?.url
+  useEffect(() => {
+    if (liveUrl && asked.current) {
+      asked.current = false
+      playerRef.current?.focus()
+    }
+  }, [liveUrl])
   useEffect(() => {
     if (!live) return
     const timer = setTimeout(
@@ -68,8 +80,12 @@ export function useCallAudio(scenario: Scenario | undefined, fetchAudio: (scenar
     pending: request.isPending,
     error: request.isError ? request.error : null,
     load: () => {
-      if (scenarioId && !request.isPending) request.mutate(scenarioId)
+      if (scenarioId && !request.isPending) {
+        asked.current = true
+        request.mutate(scenarioId)
+      }
     },
+    playerRef,
     failed: () => {
       setClip((value) => (value?.scenarioId === scenarioId && value.stale === null ? { ...value, stale: 'failed' } : value))
     },

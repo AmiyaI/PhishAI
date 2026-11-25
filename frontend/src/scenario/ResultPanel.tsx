@@ -78,7 +78,12 @@ export function ResultPanel({ result, channel, submitted, nextLabel, onNext, awa
       {children}
 
       <div>
-        <button type="button" className="btn btn-primary" onClick={onNext} disabled={nextPending} aria-busy={nextPending}>
+        <button type="button" className="btn btn-primary" onClick={() => {
+            if (!nextPending) onNext()
+          }}
+          aria-disabled={nextPending}
+          aria-busy={nextPending}
+        >
           {nextLabel}
           <ArrowRightIcon aria-hidden size={18} weight="bold" />
         </button>

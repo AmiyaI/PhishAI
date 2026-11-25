@@ -95,6 +95,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
           evidence={result ? result.redFlags.map((flag) => flag.evidence) : []}
           audioUrl={audio.url}
           onAudioError={audio.failed}
+          audioRef={audio.playerRef}
           fit={!result}
         />
       </div>

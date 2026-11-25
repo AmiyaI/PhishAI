@@ -95,7 +95,11 @@ describe('a round', () => {
     await userEvent.click(phishing)
     // Until the server answers: both buttons locked, the chosen one busy, and no result guessed.
     expect(phishing).toHaveAttribute('aria-busy', 'true')
-    expect(within(answers).getByRole('button', { name: 'Legitimate' })).toBeDisabled()
+    expect(within(answers).getByRole('button', { name: 'Legitimate' })).toHaveAttribute('aria-disabled', 'true')
+    // The pressed button keeps focus while the server grades, so keyboard users are not thrown to the page.
+    expect(phishing).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    expect(calls.answers).toHaveLength(1)
     expect(screen.queryByRole('heading', { name: 'Correct' })).toBeNull()
     hold.release()
     const result = await screen.findByRole('heading', { name: 'Correct' })

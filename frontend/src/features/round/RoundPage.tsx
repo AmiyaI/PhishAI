@@ -348,7 +348,7 @@ export function RoundPage() {
           <button
             type="button"
             className="btn btn-primary btn-lg"
-            disabled={complete.isPending}
+            aria-disabled={complete.isPending}
             aria-busy={complete.isPending}
             onClick={() => {
               if (!complete.isPending) complete.mutate(view.round)

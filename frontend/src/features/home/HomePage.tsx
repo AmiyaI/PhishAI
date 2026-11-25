@@ -309,7 +309,7 @@ export function HomePage() {
       {progression.data ? (
         <>
           <header className="flex flex-col gap-4">
-            <h1 className="heading-4 sm:heading-3">{levelName(progression.data.level)}</h1>
+            <h1 tabIndex={-1} className="heading-4 sm:heading-3 focus:outline-none">{levelName(progression.data.level)}</h1>
             <LevelBar level={progression.data.level} label="Level progress" />
           </header>
           <MigrationNote />
@@ -325,7 +325,7 @@ export function HomePage() {
         </>
       ) : progression.isError ? (
         <>
-          <h1 className="heading-4 sm:heading-3">Home</h1>
+          <h1 tabIndex={-1} className="heading-4 sm:heading-3 focus:outline-none">Home</h1>
           <ErrorMessage
             error={describeError(progression.error, ERRORS)}
             action={
