@@ -1,18 +1,26 @@
 # Progression
 
 XP, levels, the daily streak, the hidden skill estimate, rounds,
-achievements and certificate assessments. Approved by the owner on
-2026-11-23: XP and 20 levels are the visible progression, a hidden skill
-estimate chooses difficulty only, there are no leaderboards, and certificates
-are assessment based, valid 12 months with a refresh reminder at 6.
+achievements, module scores, fix-its, the correction phase, the learner's
+records and certificate assessments. Approved by the owner on 2026-11-23: XP
+and 20 levels are the visible progression, a hidden skill estimate chooses
+difficulty only, there are no leaderboards, and certificates are assessment
+based, valid 12 months with a refresh reminder at 6. Approved on 2026-11-25
+(the scoring and modules proposal, with the owner's addition of the
+correction phase): a score out of 100 per module, earned by being right
+recently on both kinds of message, fix-its for mistakes and an append-only
+record of every answer and module decision. This release measures: XP,
+levels, the streak, achievements and certificates are unchanged by it (the
+next release changes how XP is earned, the one after adds the screens).
 
 The rules are pure functions in `backend/src/phishai/domain/progression/`
 (one module per section below), with every number in a frozen rules object
 next to the reason for it. They do no I/O and take the clock, the time zone
 and the random number generator as arguments, so the same inputs always give
-the same answer. The API serves rounds, the shared pool, progression and
-reviews (the last sections); the site does not use them yet, and certificate
-assessments have no API yet.
+the same answer. The API serves rounds, the shared pool, progression,
+module scores, fix-its, reviews and the learner's records (the last
+sections); the site does not use them yet, and certificate assessments have
+no API yet.
 
 ## Principles
 
@@ -116,6 +124,11 @@ zone).
 - Items are at the tier the skill estimate prefers for their channel
   (`skill.preferred_tiers`), or the nearest the pool has; a weak category slot
   takes the nearest item with that category, which can be a tier away.
+- Up to 2 places go to new items similar to the learner's ready fix-its
+  (`fixits.choose_items`, Fix-its below), passed in as `reserved`: each takes
+  one of its class's places in the split already drawn, so the split stays
+  independent of them and nothing in the round says which they are. With no
+  fix-it ready, nothing is drawn for them and composition is as before.
 - A short pool gives a smaller plan, never a crash, and reports each class
   that fell short. A plan with fewer than 3 items of a class makes a round
   that does not count, so the caller should generate items instead of
@@ -327,6 +340,200 @@ everything masters nothing. "Once weak" (for Comeback): the window held at
 least 5 answers with half or more missed. Comeback is hidden because showing
 it before it is earned would tell a learner they were weak.
 
+## Modules (`modules.py`)
+
+Three modules, one per channel: **Email**, **Phone calls** (voice) and
+**Sign-in pages** (web). Every pool item has exactly one channel and both
+answers exist in each, so a module can be scored on phishing and genuine items
+alike; the red flag categories cannot (genuine items carry none) and the
+thinnest skills have too few entries to fill a record. Rounds stay mixed:
+modules score answers, they do not split practice.
+
+**The record.** Per module, the learner's last 8 new phishing and last 8 new
+genuine first answers in rounds, oldest first. Only an item new to the
+learner counts, and only its first answer; an item left unanswered when its
+round closes counts as wrong (as for the skill estimate). Corrections,
+reviews and repeats never enter it: the answer was already shown.
+
+**The score**, in exact fractions:
+
+| Quantity | Rule |
+|---|---|
+| Caught share | phishing caught / phishing in the record |
+| Flagged share | genuine flagged as phishing / genuine in the record |
+| Fullness | the smaller of the two counts / 8 |
+| Score | floor(100 x (caught share - flagged share) x fullness), never below 0 |
+
+Caught minus flagged is informedness (Youden's J): a learner whose verdict
+does not depend on the answer (always phishing, always genuine, a coin) scores
+0 on average whatever the split. Fullness makes a perfect learner climb (50,
+62, 75, 87, 100) instead of starting at 100 after a lucky handful. A slip
+costs about 12 points and stays until 8 newer answers of its kind push it out.
+
+| Rule | |
+|---|---|
+| Shown | once the record holds 4 of each kind (`answersToShow` says how many more) |
+| 100 | also needs at least 2 items of tier 2 or 3 of each kind in the record and no open fix-it in the module; until then a record that alone scores 100 shows 87 (`capped`) |
+| Proficient | the score is at least the pass mark, 80, and over every new item ever answered in the module caught share minus flagged share is at least 0.5 |
+| Mastered | the module reached 100 while proficient; the status stays for the module's cycle even if a later slip lowers the number (refresh cycles arrive with the next release, so for now the cycle is the module's life) |
+| Time | the score never changes with time; nothing decays while the learner is away |
+
+`capReasons` lists what stands between a module and Mastered now, and
+`missing` counts it per kind: answers to fill the record, mistakes still in
+it, harder items needed, open fix-its, and whether the history condition is
+met. Where the proposal could be read two ways the reading that cannot hand
+out score is taken: Mastered needs the history condition too (the proposal
+names it for Proficient), and the cap is applied after the score, so a clean
+record with an open fix-it or too few harder items never shows 100.
+
+**Worked example** (pinned by `test_modules.py`). Sam's last 8 phishing
+emails: 7 caught, 1 missed; 6 genuine emails so far: 5 cleared, 1 flagged.
+Caught share 7/8 = 0.875, flagged share 1/6 = 0.167, difference 0.708;
+fullness 6/8 = 0.75; score floor(100 x 0.708 x 0.75) = **53**, in progress.
+Two more genuine emails cleared: flagged 1/8, difference 0.75, fullness 1,
+**75**. Seven more phishing emails caught push the miss out: 8 of 8, so
+100 x (1 - 0.125) = **87**, Proficient. Each mistake opened a fix-it; Sam saw
+why (or answered the item right in the round's correction phase) and on later
+days answered a new, similar email right in a round, which closed both. Eight
+more genuine emails cleared, two of them hard, push the false alarm out:
+caught 8 of 8, flagged 0 of 8, harder items present, no open fix-it: **100,
+Mastered**. Had a fix-it still been open, the module would show 87 with
+`capReasons` `[open_fix_its]`.
+
+**What guessing gets** (`test_modules.py`, exact or with a fixed seed). On
+one full record a coin flipper scores 80 or more with probability 17 /
+65,536 (1 in 3,855) and 100 with 1 / 65,536. Meeting every item of the
+library once, a guesser ever shows Proficient in some module about 0.34
+percent of the time (the history condition cuts it from about 1 percent) and
+reaches 100 under 0.02 percent of the time, before the harder item and fix-it
+conditions, which make it rarer still.
+
+## Fix-its (`fixits.py`)
+
+A wrong first answer to a new item in a round (a missed phish or a flagged
+genuine message), or a new item left unanswered when its round closes, opens
+a fix-it for that item, in its module and of its kind (its answer). One per
+item. It closes in two steps:
+
+1. **See why.** The learner acknowledges the explanation
+   (`acknowledgeFixIt`), or answers the item right in the round's correction
+   phase, which they can only do having been shown it. Recorded once, on the
+   server.
+2. **Prove it on a new one, on a later day.** From a learner day after the
+   mistake (`days.day_step`, so no choice of time zone makes the same day
+   count as a later one: a fix-it opened at 23:00 UTC is not ready at 23:30
+   UTC in Kiritimati, where it is already the next date), a round serves a new
+   item similar to it in one of up to 2 places. Answered right, the fix-it
+   closes. Answered wrongly or left unanswered, it stays, its next try waits
+   for another day, and the new miss opens a fix-it of its own.
+
+Only the item a round served for a fix-it can close it, and only by its first
+answer: a resembling item the composer did not choose proves nothing, and a
+correction or review shows the answer first. The fix-its list shows the item
+with its answer and red flags (it was graded, or closed unanswered and can
+never be answered for credit) and a `state`: `see_why`, `waiting` (a similar
+item comes from the next learner day), `ready` (a round started now serves
+one) or `waiting_for_content` (no new item of its module and kind is left for
+the learner in the pool).
+
+**Similar** is a new item of the same module and kind, never of the same
+template. Preferred, in order: the same ask (for phishing, the request red
+flag the scenario must flag; for genuine, what it asks: nothing, use the
+official app, call the number on the card), then the same story family, then
+any. Both are read from the library through `pool.template_catalog`; a
+template the catalog no longer lists (an entry withdrawn from the library) is
+similar only by module and kind. Among the most similar, the nearest to the
+preferred tier; the oldest ready fix-its are served first.
+
+Fix-its are never dropped to save room: dropping one would lift the 87 cap
+without the proof. A learner meets each template once, so the library bounds
+them (`test_progression_modules_service.py` pins the stored state with a
+fix-it on every template well under DynamoDB's item limit).
+
+The review list is unchanged in this release: a miss is still queued for
+review and a correct review still earns its XP. Reviews never close a
+fix-it (the answer was shown); the next release turns them into unscored
+revisits.
+
+## The correction phase
+
+The owner's rule (2026-11-25): as in Duolingo, a learner who gets an item
+wrong carries on with the round and is shown why, and at the end must give
+the right answer to every item they got wrong before the round is complete.
+
+A client that shows the phase starts the round with `corrections: true`.
+Then the round is a small state machine (`learner.corrections_of`):
+
+| Phase | When | What the client does |
+|---|---|---|
+| `answering` | some item has no first answer | answers the next item; wrong ones join `pending` |
+| `correcting` | every item has a first answer and `pending` is not empty | answers each pending item again (`answerRoundItemCorrection`) |
+| `done` | nothing pending | completes the round |
+
+- The first answer is the one that is scored, as before: XP, the module
+  record, accuracy, the skill estimate and achievements all use it.
+  Corrections earn nothing and count nowhere; they are a completion
+  requirement only (the learner has just been shown the answer).
+- A wrong correction shows the explanation again and the item stays
+  pending; a right one clears it and records the fix-it's first step.
+- Each correction names its `attempt` (1, 2, ...). A retry of a recorded
+  attempt returns what was recorded; an attempt that skips a number is
+  refused; once an item is corrected every attempt returns the right one.
+  Corrections need no more storage than a count per item: every attempt
+  before the right one was wrong, and with two verdicts a wrong one is the
+  other.
+- `completeRound` answers 409 `corrections_pending` while the round is open,
+  not expired, every item has its first answer and some are pending; nothing
+  changes. Completing earlier abandons the round as before.
+- A round is finished (and can count) only if every first answer and every
+  correction came before it expired; it then closes at its last correction.
+  A round left with corrections pending, by expiry or by starting another,
+  closes `abandoned`: its first answers keep their XP and their place in the
+  records, and it earns no round bonus or streak day.
+- A round started without the flag has no phase, exactly as before 1.7.0
+  (Deploys and versions in `docs/architecture.md`).
+
+## Practice and final exams
+
+The correction phase and fix-its belong to practice, where feedback is the
+point. Certificate assessments (Certificate assessments, below) are final
+exams and work the other way: no feedback until the end, no corrections and
+no redo; an attempt is scored once, as answered. Nothing in this release
+reaches the assessment path: corrections exist only on practice rounds that
+ask for them, fix-it places draw only practice items, and assessment items
+live under their own pool key that rounds never read.
+
+## Records (`records.py`)
+
+Every answer a learner gives in rounds and reviews (first answers,
+corrections, items left unanswered when a round closed, reviews) and every
+module decision (a status change; a fix-it opened, seen, failed or cleared)
+is appended to the learner's answer log or module event log, in order, and
+never edited. Each answer carries the round, item and template ids, module,
+kind, tier, verdict, whether it was right, new and counted, the fix-it it was
+served for, the time and the rules version; each module event the score and
+status after it, the pass mark it was decided under (80) and the rules
+version. Ids only, never scenario text. The answer log alone reproduces every
+module record (`test_progression_modules_service.py` checks it after every
+step of random play with retries and a second device).
+
+Transitions collect what they record in the state's outbox; the service
+writes it in the same transaction as the state, numbered from the state's
+log counts, so an entry is written exactly when its event is.
+
+`getLearnerRecords` returns the learner's own logs and each module's score in
+a documented JSON shape (`LearnerRecords`), with what an LMS reads:
+
+| PhishAI | SCORM 2004 | xAPI / cmi5 | LTI AGS |
+|---|---|---|---|
+| `lms.scoreRaw`, `scoreMin` 0, `scoreMax` 100, `scoreScaled` = score / 100 | `cmi.score.raw`, `min`, `max`, `scaled` | `result.score` raw, min, max, scaled | `scoreGiven`, `scoreMaximum` 100 |
+| `lms.successStatus` (`passed` when proficient or mastered; `unknown` while no score shows) and `scaledPassingScore` (pass mark / 100) | `cmi.success_status`, `cmi.scaled_passing_score` | `result.success`; cmi5 `masteryScore` | (score only) |
+| `lms.completionStatus` (`completed` once the record holds 8 of each kind) | `cmi.completion_status` | `result.completion` | `activityProgress` Completed |
+| an answer: `itemId`, `roundId`, `verdict`, `correct`, `at`, `seq` | interactions | statement object, context registration, `result.response`, `result.success`, timestamp | `timestamp`, `gradingProgress` FullyGraded |
+
+The export says what the numbers are: recognition scores on PhishAI's
+practice items, not a measure of how anyone handles real messages.
+
 ## Certificate assessments (`certificates.py`)
 
 Assessment-based certificates: a record that a learner passed a PhishAI
@@ -445,6 +652,14 @@ days early). Revocation is stored with the certificate, not computed.
   they can, and the missing items reported are the fewest that make one.
 - Certificates: dates fixed at issue; status and eligibility depend only on
   the stored certificate and the instant.
+- Modules: the score is in 0 to 100, 100 needs a clean full record with
+  harder items and no open fix-it, a right answer never lowers a shown score
+  and a wrong one never raises it, one verdict for everything scores 0 and
+  random guessing averages 0 exactly; time changes nothing.
+- Fix-its and corrections: a fix-it closes only by a new similar item served
+  for it, answered right on a later learner day in any zone; corrections earn
+  nothing and count nowhere; every answer, correction and module decision is
+  logged exactly once under retries, double submits and a second device.
 
 ## Differences from the first draft of the design
 
@@ -730,6 +945,15 @@ round says which). Until a first round, analyses and reviews use UTC. The
 Lambda package ships `tzdata`, since Lambda runtime images carry no zone
 database (`test_architecture.py` pins it as a runtime dependency).
 
+Beside it, per module the record and its decisions, the open fix-its, the
+log counts and whether the state was migrated (Records, Fix-its). A state
+stored before modules is migrated as it is read (`learner.migrate`): module
+records start empty (they cannot be rebuilt honestly: the state kept
+tallies, not item ids, and closed round records last 30 days) and each
+pending review becomes a fix-it whose first step is done, opened when it was
+missed. It is deterministic, so reads use it in memory and the next write
+stores it; no batch job runs.
+
 **Events.**
 - **Start** (`startRound`): retry safe by a client chosen round id. Closes
   the open round first, under the zone and state it was played in (recorded
@@ -744,7 +968,11 @@ database (`test_architecture.py` pins it as a runtime dependency).
   answer) and `answer_xp` is added to total XP in the same write. Repeats,
   also after the round closed, return the recorded result; answers after
   expiry or after the round closed are refused with nothing recorded. Fresh
-  answers update the tallies, and a wrong one is queued for review.
+  answers update the tallies and their module's record; a wrong one is queued
+  for review and opens a fix-it; an item served for a fix-it proves or fails
+  it. Every answer is logged.
+- **Correction** (`answerRoundItemCorrection`): the correction phase, above.
+- **Acknowledgement** (`acknowledgeFixIt`): a fix-it's first step, once.
 - **Close** (`completeRound`, or a start that supersedes the round):
   `round_bonus`, `skill.record_round`, `achievements.record_round`,
   `streak.record_completion`, `achievements.record_streak`, `award`,
@@ -752,7 +980,9 @@ database (`test_architecture.py` pins it as a runtime dependency).
   items were all answered before it expired closes at the instant of its last
   answer, however late the completion arrives, so a slow network never turns
   a finished round into an abandoned one and its streak day is the day it was
-  played. The record is kept 30 days for retries.
+  played. Its unanswered new items are scored wrong in their modules, open
+  fix-its and are logged; with a correction phase it is finished only once
+  its corrections are made. The record is kept 30 days for retries.
 - **Review** (`answerReviewItem`): `review_xp`; a correct review is recorded
   once and leaves the list, a wrong one stays to review again.
 - **Analysis**: `analysis_xp`, `record_analysis`, `award`, returned as the

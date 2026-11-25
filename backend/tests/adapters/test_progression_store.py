@@ -10,6 +10,7 @@ from botocore.stub import Stubber
 from mypy_boto3_dynamodb import DynamoDBClient
 
 from phishai.adapters.dynamodb import (
+    LOG_PAGE,
     POOL_PAGE,
     POOL_PARKED_SK,
     POOL_WRITE_RETRIES,
@@ -25,9 +26,16 @@ from phishai.domain.demo import load_demo_pool
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.progression import learner as ln
-from phishai.domain.progression.records import Outbox
 from phishai.domain.progression.items import ItemUse, PoolItem
+from phishai.domain.progression.modules import ModuleStatus
 from phishai.domain.progression.pool import Reservation, pool_item
+from phishai.domain.progression.records import (
+    AnswerEntry,
+    AnswerPhase,
+    ModuleEvent,
+    ModuleEventKind,
+    Outbox,
+)
 from phishai.ports import (
     LearnerWrite,
     PoolAddOutcome,
@@ -542,3 +550,105 @@ def test_every_progression_and_pool_read_is_strongly_consistent(
         call()
         assert len(reads) > before, call
     assert all(r.get("ConsistentRead") is True for r in reads), reads
+
+
+# The answer log and the module event log
+
+
+def _answer_entry(n: int) -> AnswerEntry:
+    return AnswerEntry(
+        round_id="0d5e1a2b-0000-4000-8000-000000000001",
+        item_id=f"item-{n:06d}",
+        template_id=f"tpl-{n:06d}",
+        module=ScenarioType.EMAIL,
+        kind=Verdict.PHISHING,
+        tier=1,
+        phase=AnswerPhase.FIRST,
+        verdict=Verdict.LEGITIMATE,
+        correct=False,
+        new=True,
+        counted=True,
+        at=NOW + timedelta(seconds=n),
+        seconds=12.5,
+        rules_version=1,
+    )
+
+
+def _logged_write(version: int, answers: int, already: int) -> LearnerWrite:
+    entries = tuple(_answer_entry(already + n) for n in range(answers))
+    event = ModuleEvent(
+        kind=ModuleEventKind.FIX_IT_OPENED,
+        module=ScenarioType.EMAIL,
+        at=NOW,
+        status=ModuleStatus.NOT_SHOWN,
+        pass_mark=80,
+        rules_version=1,
+        fix_it_id=f"item-{already:06d}",
+    )
+    state = ln.LearnerState(
+        version=version, answer_log_count=already + answers, module_event_count=version
+    )
+    return LearnerWrite(
+        state=state,
+        expected_version=version - 1,
+        answers=entries,
+        answers_from=already,
+        events=(event,),
+        events_from=version - 1,
+    )
+
+
+def test_log_entries_are_appended_in_order_across_pages(repo: DynamoRepository) -> None:
+    written = 0
+    for version, count in enumerate((LOG_PAGE - 3, 7, 1, LOG_PAGE + 2), start=1):
+        repo.save_learner(USER, _logged_write(version, count, written))
+        written += count
+    log = repo.get_answer_log(USER, written)
+    assert [e.item_id for e in log] == [f"item-{n:06d}" for n in range(written)]
+    assert len(repo.get_module_events(USER, 4)) == 4
+    assert repo.get_answer_log(OTHER, written) == ()
+    assert repo.get_answer_log(USER, 5) == log[:5]
+
+
+def test_a_log_entry_cannot_be_written_twice_or_over_another(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    repo.save_learner(USER, _logged_write(1, 3, 0))
+    # A write whose state check passes but whose log offset is stale (a defect, never a
+    # retry: the state's version already refuses those) is refused by the page itself.
+    dynamodb.put_item(
+        TableName=TABLE,
+        Item={
+            "pk": {"S": f"USER#{USER}"},
+            "sk": {"S": "PROGRESSION"},
+            "version": {"N": "1"},
+            "state": {"S": ln.LearnerState(version=1).model_dump_json()},
+        },
+    )
+    with pytest.raises(ProfileVersionConflictError):
+        repo.save_learner(USER, _logged_write(2, 2, 1))
+    assert len(repo.get_answer_log(USER, 10)) == 3
+
+
+def test_the_stored_state_never_holds_the_outbox(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    state, _ = _saved_round(repo)
+    stored = dynamodb.get_item(
+        TableName=TABLE, Key={"pk": {"S": f"USER#{USER}"}, "sk": {"S": "PROGRESSION"}}
+    )["Item"]
+    assert "outbox" not in json.loads(stored["state"]["S"])
+    assert state.outbox == Outbox()
+
+
+def test_a_full_log_page_fits_an_item_with_room_to_spare() -> None:
+    largest = _answer_entry(999_999).model_copy(
+        update={
+            "fix_it_id": "x" * 64,
+            "item_id": "y" * 64,
+            "template_id": "tpl-" + "z" * 96,
+            "attempt": 1000,
+        }
+    )
+    size = len(json.dumps([largest.model_dump_json()] * LOG_PAGE).encode())
+    assert size < 100_000, size  # DynamoDB's item limit is 400 KB

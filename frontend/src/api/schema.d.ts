@@ -142,7 +142,7 @@ export interface paths {
         put?: never;
         /**
          * Start a practice round of up to 8 items from the shared scenario pool. Never calls a model and counts against no quota.
-         * @description Items are ones the learner has never been served, by scenario or by template, 3 to 5 of them legitimate. Starting a round closes the learner's open round first, which is recorded (abandoned unless every item was answered before it expired) and returned as `closedRound`. Safe to retry: the client chooses `roundId`, and a request that repeats an id the learner already used returns that round with 200 instead of starting another. When the pool cannot give the learner a round that counts, the answer is 409 `pool_exhausted` with the number of new scenarios needed before a round can start (addPracticePoolItem), or 409 `out_of_practice` when the learner has met every scenario that can be made for now; a smaller round is served, never a padded one.
+         * @description Items are ones the learner has never been served, by scenario or by template, 3 to 5 of them legitimate. Starting a round closes the learner's open round first, which is recorded (abandoned unless every item was answered before it expired) and returned as `closedRound`. Safe to retry: the client chooses `roundId`, and a request that repeats an id the learner already used returns that round with 200 instead of starting another. When the pool cannot give the learner a round that counts, the answer is 409 `pool_exhausted` with the number of new scenarios needed before a round can start (addPracticePoolItem), or 409 `out_of_practice` when the learner has met every scenario that can be made for now; a smaller round is served, never a padded one. Up to 2 of the round's places go to new items similar to the learner's open fix-its (getFixIts), within the round's 3 to 5 split; nothing says which. A client that shows the correction phase sends `corrections: true`, and the round then cannot be completed until every item answered wrongly in it has been answered right again (answerRoundItemCorrection).
          */
         post: operations["startRound"];
         delete?: never;
@@ -179,9 +179,29 @@ export interface paths {
         put?: never;
         /**
          * Record and grade the learner's verdict on one round item.
-         * @description The server grades the verdict, measures the answer time and pays the item's XP in the same write. Only the first verdict for an item is recorded; a repeat, also after the round closed, returns that first result (its `verdict` shows what was recorded) and pays nothing more.
+         * @description The server grades the verdict, measures the answer time and pays the item's XP in the same write. Only the first verdict for an item is recorded; a repeat, also after the round closed, returns that first result (its `verdict` shows what was recorded) and pays nothing more. The first answer is the one that is scored: a new item's answer enters its module's record (`module`), and a wrong one opens a fix-it.
          */
         post: operations["answerRoundItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/rounds/{roundId}/items/{itemId}/correction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer again an item of the round that was answered wrongly (the correction phase).
+         * @description Only for a round started with `corrections: true`, once every item has its first answer, and only for an item whose first answer was wrong. The learner has already been shown why, so a correction earns nothing and counts nowhere: not in a module's record, accuracy, the skill estimate or achievements. A wrong correction shows the explanation again and the item stays pending; a right one clears it. `attempt` numbers the client's tries at this item from 1, so a retried request returns what was recorded for that attempt instead of grading again; once the item is corrected, every attempt returns the right one. Answers after the round expired are refused (409).
+         */
+        post: operations["answerRoundItemCorrection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -199,7 +219,7 @@ export interface paths {
         put?: never;
         /**
          * Close a round and return what it earned.
-         * @description Closes the round now; items still unanswered count as misses and make it abandoned. A round whose items were all answered before it expired counts as finished when its last item was answered, whenever this request arrives. Safe to retry: a closed round returns the summary recorded when it closed.
+         * @description Closes the round now; items still unanswered count as misses and make it abandoned. A round whose items were all answered before it expired counts as finished when its last item was answered, whenever this request arrives. Safe to retry: a closed round returns the summary recorded when it closed. A round started with `corrections: true` is finished only once every item answered wrongly in it has been answered right again, before it expires: while it is open, not expired and such an item is left, the answer is 409 `corrections_pending` and nothing changes.
          */
         post: operations["completeRound"];
         delete?: never;
@@ -255,7 +275,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** XP, level, streak, achievements, accuracy and how the learner's verdicts lean. */
+        /** XP, level, streak, achievements, accuracy, how the learner's verdicts lean, and the score of each module. */
         get: operations["getProgression"];
         put?: never;
         post?: never;
@@ -296,6 +316,66 @@ export interface paths {
          * @description A correct review is recorded once; a repeat returns it and pays nothing more. A wrong review leaves the item to review again.
          */
         post: operations["answerReviewItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/fix-its": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The learner's open fix-its, the ones that need the learner first.
+         * @description A fix-it is opened by a wrong or missing first answer to a new item in a round (and by each miss that was waiting for review when modules were introduced). It closes when the learner has seen why (acknowledgeFixIt, or a right correction in the round) and then answers a new, similar item right on a later day: a round serves that item in one of its places. Each fix-it shows the item it was opened for with its answer and red flags, since the learner has already been graded on it.
+         */
+        get: operations["getFixIts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/fix-its/{itemId}/acknowledgement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record that the learner has seen why they were wrong (a fix-it's first step).
+         * @description Recorded once; a repeat returns the fix-it as recorded. Not found when no fix-it of that item is open.
+         */
+        post: operations["acknowledgeFixIt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The learner's own records, for download.
+         * @description Every answer the learner gave in rounds and reviews (append-only, in order), every module event (status changes and fix-its, each with the pass mark and rules version it was decided under) and each module's score, with the fields an LMS reads (SCORM 2004, xAPI, cmi5, LTI AGS; docs/progression.md). Ids only: no scenario text. Recognition scores on PhishAI's practice items, not a measure of how anyone handles real messages.
+         */
+        get: operations["getLearnerRecords"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -463,6 +543,11 @@ export interface components {
         StartRoundRequest: {
             roundId: components["schemas"]["RoundId"];
             timeZone: components["schemas"]["TimeZone"];
+            /**
+             * @description True from a client that shows the correction phase: the round then cannot be completed until every item answered wrongly in it is answered right again (answerRoundItemCorrection). Absent or false, the round has no correction phase, as before 1.7.0, so a client that does not know the phase is never left with a round it cannot complete.
+             * @default false
+             */
+            corrections: boolean;
         };
         RoundStart: {
             round: components["schemas"]["Round"];
@@ -487,11 +572,46 @@ export interface components {
             timeZone: components["schemas"]["TimeZone"];
             /** @description In the order to show them. A short pool gives fewer than 8. */
             items: components["schemas"]["RoundItem"][];
+            /** @description Present exactly when the round was started with `corrections: true`. */
+            corrections?: components["schemas"]["RoundCorrections"];
         };
         RoundItem: {
             scenario: components["schemas"]["Scenario"];
             /** @description Present once the item has been answered. */
             result?: components["schemas"]["RoundAnswerResult"];
+            /** @description Present when the round has a correction phase and this item's first answer was wrong. */
+            correction?: components["schemas"]["ItemCorrection"];
+        };
+        /** @description The round's correction phase. `answering`: some item has no first answer yet. `correcting`: every item has one, and `pending` lists the items to answer right again, in round order. `done`: nothing is left to correct; completeRound finishes the round. */
+        RoundCorrections: {
+            /** @enum {string} */
+            phase: "answering" | "correcting" | "done";
+            /** @description Items answered wrongly so far and not yet answered right again. */
+            pending: components["schemas"]["ScenarioId"][];
+        };
+        ItemCorrection: {
+            /** @enum {string} */
+            status: "pending" | "corrected";
+            /** @description Corrections recorded for this item so far. */
+            attempts: number;
+        };
+        CorrectionRequest: {
+            verdict: components["schemas"]["Verdict"];
+            /** @description The client's count of its tries at correcting this item, from 1. A repeat of a recorded attempt returns what was recorded. */
+            attempt: number;
+        };
+        CorrectionResult: {
+            /** @description The verdict recorded for this attempt. */
+            verdict: components["schemas"]["Verdict"];
+            correct: boolean;
+            answer: components["schemas"]["Verdict"];
+            redFlags: components["schemas"]["RedFlag"][];
+            explanation: string;
+            /** @description The attempt this result records. */
+            attempt: number;
+            /** @description Always 0. A correction earns nothing; the answer was already shown. */
+            xpAwarded: number;
+            corrections: components["schemas"]["RoundCorrections"];
         };
         RoundAnswerResult: {
             /** @description The verdict that was recorded for this item. */
@@ -506,9 +626,29 @@ export interface components {
             level?: components["schemas"]["LevelProgress"];
             /** @description Present exactly when `level` is. */
             levelsGained?: components["schemas"]["LevelsGained"];
+            /** @description Present exactly when `level` is. */
+            module?: components["schemas"]["ModuleChange"];
+            /** @description Present in the answerRoundItem response when the round has a correction phase: the phase after this answer. */
+            corrections?: components["schemas"]["RoundCorrections"];
+        };
+        /** @description What this first answer did to its module. */
+        ModuleChange: {
+            module: components["schemas"]["ScenarioType"];
+            /** @description Absent while the score was not shown. */
+            scoreBefore?: number;
+            /** @description Absent while the score is not shown. */
+            scoreAfter?: number;
+            statusBefore: components["schemas"]["ModuleStatus"];
+            statusAfter: components["schemas"]["ModuleStatus"];
+            /** @description Whether the answer entered the module's record. Only the first answer to an item new to the learner does. */
+            counted: boolean;
+            /** @description A wrong answer to a new item opened a fix-it for it. */
+            fixItOpened: boolean;
+            /** @description This item was served for an open fix-it, and answering it right on a later day closed that fix-it. */
+            fixItCleared: boolean;
         };
         /**
-         * @description `counts`: every item answered before the round expired, with at least 3 new items of each class; it earns the round bonuses, a streak day and the round achievements. `too_few_fresh` and `too_small`: finished, but with fewer than 3 new items (or items) of a class. `abandoned`: not every item was answered in time. Answers earn their XP whatever the status.
+         * @description `counts`: every item answered before the round expired, with at least 3 new items of each class; it earns the round bonuses, a streak day and the round achievements. A round with a correction phase also needs its corrections made before it expired. `too_few_fresh` and `too_small`: finished, but with fewer than 3 new items (or items) of a class. `abandoned`: not every item was answered in time (or, with a correction phase, not every correction was made in time). Answers earn their XP whatever the status.
          * @enum {string}
          */
         RoundStatus: "counts" | "too_few_fresh" | "too_small" | "abandoned";
@@ -581,6 +721,15 @@ export interface components {
         };
         Progression: {
             totalXp: number;
+            /** @description One per module (email, voice, web), in that order. */
+            modules: components["schemas"]["ModuleScore"][];
+            fixIts: {
+                open: number;
+                /** @description Open fix-its whose explanation the learner has not acknowledged. */
+                seeWhy: number;
+                /** @description Open fix-its a round started now can serve a similar item for. */
+                ready: number;
+            };
             level: components["schemas"]["LevelProgress"];
             practice: components["schemas"]["Practice"];
             /** @description Present while the learner has an open round (open or expired). */
@@ -671,6 +820,201 @@ export interface components {
             expiresAt: string;
             itemCount: number;
             answered: number;
+            /** @description Present exactly when the round has a correction phase. */
+            corrections?: components["schemas"]["RoundCorrections"];
+        };
+        /**
+         * @description `not_shown`: fewer than 4 new phishing or 4 new genuine answers in the module's record, so no score yet. `in_progress`: a score below the pass mark (or at it while the whole history does not beat guessing by enough). `proficient`: the score is at or above the pass mark (80) and, over every new item ever answered in the module, the share of phishing caught minus the share of genuine flagged is at least 0.5. `mastered`: the module reached 100 while proficient; the status stays for the module's current cycle even if a later slip lowers the score (refresh cycles come in a later release).
+         * @enum {string}
+         */
+        ModuleStatus: "not_shown" | "in_progress" | "proficient" | "mastered";
+        /** @description A module's score from its record: the learner's last 8 new phishing and last 8 new genuine first answers in the module's channel, in rounds. Score = 100 x (share of phishing caught - share of genuine flagged) x (the smaller count / 8), rounded down and never below 0, shown from 4 of each. 100 also needs at least 2 medium or hard items (tier 2 or 3) of each kind in the record and no open fix-it in the module; until then it shows as 87. The score never changes with time. */
+        ModuleScore: {
+            module: components["schemas"]["ScenarioType"];
+            /** @description Email, Phone calls or Sign-in pages. */
+            name: string;
+            /** @description Absent while the status is `not_shown`. */
+            score?: number;
+            status: components["schemas"]["ModuleStatus"];
+            /** @description The score at which a module is proficient (80). */
+            passMark: number;
+            /** @description New answers still needed, of both kinds together, before the score shows; 0 once it does. */
+            answersToShow: number;
+            /** @description The answers the score is computed from, oldest first. */
+            record: {
+                phishing: components["schemas"]["RecordAnswer"][];
+                genuine: components["schemas"]["RecordAnswer"][];
+            };
+            /** @description Every new item ever answered in the module, for the pass mark's history condition. */
+            history: {
+                phishingAnswered: number;
+                phishingCaught: number;
+                genuineAnswered: number;
+                genuineFlagged: number;
+            };
+            /** @description The whole history beats guessing by at least 0.5. */
+            historyBarMet: boolean;
+            /** @description The record alone scores 100 but the module shows 87 (see `capReasons`). */
+            capped: boolean;
+            /** @description What stands between the module and Mastered now, in this order: `record_not_full` (fewer than 8 of a kind), `recent_mistakes` (a wrong answer still in the record), `harder_items_needed` (fewer than 2 medium or hard items of a kind), `open_fix_its`, `history_below_bar`. Empty when nothing does. */
+            capReasons: ("record_not_full" | "recent_mistakes" | "harder_items_needed" | "open_fix_its" | "history_below_bar")[];
+            /** @description The counts behind `capReasons`, per kind. */
+            missing: {
+                /** @description New phishing answers needed to fill the record. */
+                phishingAnswers: number;
+                genuineAnswers: number;
+                /** @description Wrong answers in the record; each leaves after 8 newer ones of its kind. */
+                phishingMistakes: number;
+                genuineMistakes: number;
+                /** @description More medium or hard phishing items the record needs. */
+                harderPhishing: number;
+                harderGenuine: number;
+            };
+            openFixIts: number;
+            /** Format: date-time */
+            firstProficientAt?: string;
+            /** Format: date-time */
+            masteredAt?: string;
+            /**
+             * Format: date-time
+             * @description The last new answer recorded in the module.
+             */
+            lastEvidenceAt?: string;
+            rulesVersion: number;
+        };
+        RecordAnswer: {
+            /** @description Caught, for phishing; cleared, for genuine. */
+            correct: boolean;
+            tier: number;
+        };
+        /** @description A mistake to learn from. `see_why`: the learner has not yet acknowledged the explanation. `waiting`: seen; a new, similar item can be served from the learner's next day. `ready`: a round started now serves a new, similar item for it. `waiting_for_content`: seen, but no new item of its module and kind is left for the learner until the library grows. */
+        FixIt: {
+            /** @description The item the fix-it was opened for. */
+            id: components["schemas"]["ScenarioId"];
+            module: components["schemas"]["ScenarioType"];
+            /** @description The item's answer; the similar item has the same one. */
+            kind: components["schemas"]["Verdict"];
+            /** @description For phishing, the request its ask makes, which the similar item shares when the library has one. */
+            category?: components["schemas"]["IndicatorCategory"];
+            /**
+             * @description `wrong`: answered wrongly. `unanswered`: left unanswered when its round closed. `review`: a miss that was waiting for review when modules were introduced.
+             * @enum {string}
+             */
+            cause: "wrong" | "unanswered" | "review";
+            /** @description The learner's first answer. Absent when it was left unanswered. */
+            verdict?: components["schemas"]["Verdict"];
+            roundId?: components["schemas"]["RoundId"];
+            /** Format: date-time */
+            openedAt: string;
+            /** Format: date-time */
+            seenAt?: string;
+            /** @enum {string} */
+            state: "see_why" | "waiting" | "ready" | "waiting_for_content";
+            /** @description Similar items served for it and missed. */
+            failedAttempts: number;
+            scenario: components["schemas"]["Scenario"];
+            answer: components["schemas"]["Verdict"];
+            redFlags: components["schemas"]["RedFlag"][];
+            explanation: string;
+        };
+        FixItList: {
+            items: components["schemas"]["FixIt"][];
+            /** @description Every open fix-it, listed or not. */
+            total: number;
+        };
+        LearnerRecords: {
+            /** @enum {integer} */
+            formatVersion: 1;
+            /** Format: date-time */
+            generatedAt: string;
+            /** @description What the records are and are not, to be kept with any copy of them. */
+            statement: string;
+            passMark: number;
+            rulesVersion: number;
+            modules: components["schemas"]["ModuleRecordExport"][];
+            /** @description Every answer recorded, in order (`seq`); never edited. */
+            answers: components["schemas"]["AnswerRecord"][];
+            /** @description Every module event recorded, in order (`seq`); never edited. */
+            moduleEvents: components["schemas"]["ModuleEventRecord"][];
+        };
+        ModuleRecordExport: {
+            module: components["schemas"]["ScenarioType"];
+            name: string;
+            score?: number;
+            status: components["schemas"]["ModuleStatus"];
+            passMark: number;
+            /** Format: date-time */
+            firstProficientAt?: string;
+            /** Format: date-time */
+            masteredAt?: string;
+            /** Format: date-time */
+            lastEvidenceAt?: string;
+            /** @description The module as an LMS reads it. SCORM 2004: cmi.score.raw, min, max and scaled, cmi.scaled_passing_score, cmi.success_status, cmi.completion_status. xAPI and cmi5: result.score (raw, min, max, scaled), result.success (passed), result.completion (completed), masteryScore. LTI AGS: scoreGiven, scoreMaximum, activityProgress (Completed when completed). Score fields are absent while the score is not shown. */
+            lms: {
+                scoreRaw?: number;
+                /** @enum {integer} */
+                scoreMin: 0;
+                /** @enum {integer} */
+                scoreMax: 100;
+                scoreScaled?: number;
+                scaledPassingScore: number;
+                /**
+                 * @description `passed` when proficient or mastered, `unknown` while no score is shown.
+                 * @enum {string}
+                 */
+                successStatus: "passed" | "failed" | "unknown";
+                /**
+                 * @description `completed` once the record holds 8 answers of each kind.
+                 * @enum {string}
+                 */
+                completionStatus: "completed" | "incomplete";
+            };
+        };
+        AnswerRecord: {
+            seq: number;
+            roundId?: components["schemas"]["RoundId"];
+            itemId: components["schemas"]["ScenarioId"];
+            templateId: string;
+            module: components["schemas"]["ScenarioType"];
+            kind: components["schemas"]["Verdict"];
+            tier: number;
+            /**
+             * @description `first`: the scored first answer in a round. `correction`: answered again in the round's correction phase (never scored). `unanswered`: left unanswered when the round closed (scored as wrong when new). `review`: a review of a past miss.
+             * @enum {string}
+             */
+            phase: "first" | "correction" | "unanswered" | "review";
+            verdict?: components["schemas"]["Verdict"];
+            correct: boolean;
+            /** @description The item was new to the learner when served. */
+            new: boolean;
+            /** @description The answer entered its module's record. */
+            counted: boolean;
+            /** @description For a correction, its attempt number. */
+            attempt?: number;
+            /** @description The open fix-it this item was served for. */
+            fixItId?: components["schemas"]["ScenarioId"];
+            /** Format: date-time */
+            at: string;
+            /** @description Measured by the server, for first answers. */
+            seconds?: number;
+            rulesVersion: number;
+        };
+        ModuleEventRecord: {
+            seq: number;
+            /** @enum {string} */
+            kind: "status_changed" | "fix_it_opened" | "fix_it_seen" | "fix_it_failed" | "fix_it_cleared";
+            module: components["schemas"]["ScenarioType"];
+            /** Format: date-time */
+            at: string;
+            /** @description The module's score after the event; absent while not shown. */
+            score?: number;
+            status: components["schemas"]["ModuleStatus"];
+            previousStatus?: components["schemas"]["ModuleStatus"];
+            passMark: number;
+            rulesVersion: number;
+            roundId?: components["schemas"]["RoundId"];
+            itemId?: components["schemas"]["ScenarioId"];
+            fixItId?: components["schemas"]["ScenarioId"];
         };
         Problem: {
             /** @description URN of the form urn:phishai:problem:<code>. */
@@ -678,7 +1022,7 @@ export interface components {
             title: string;
             status: number;
             /** @enum {string} */
-            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice";
+            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice" | "corrections_pending";
             detail?: string;
             requestId?: string;
             /** @description Present exactly when `code` is `quota_exceeded`: which daily limit refused the call. Nothing was counted. */
@@ -1100,6 +1444,48 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    answerRoundItemCorrection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roundId: components["parameters"]["RoundId"];
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Graded correction. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorrectionResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            /** @description `conflict`: the round has no correction phase, not every item has its first answer yet, the item's first answer was right, `attempt` skips a number, or the round expired or closed. Nothing was recorded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
     completeRound: {
         parameters: {
             query?: never;
@@ -1123,6 +1509,15 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["Problem"];
+            /** @description `corrections_pending`: items answered wrongly in this round must be answered right again first (the round's `corrections.pending`). Nothing was changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             429: components["responses"]["TooManyRequests"];
             503: components["responses"]["ServiceUnavailable"];
             default: components["responses"]["Problem"];
@@ -1283,6 +1678,80 @@ export interface operations {
             404: components["responses"]["Problem"];
             429: components["responses"]["TooManyRequests"];
             503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getFixIts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open fix-its, those waiting on the learner first, then the oldest. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FixItList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    acknowledgeFixIt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The fix-it after the acknowledgement. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FixIt"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getLearnerRecords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The records. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnerRecords"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Problem"];
         };
     };

@@ -667,6 +667,25 @@ which applies the older API first while the newer site is still live.
   has. The removed `pool` member of a problem and the `expired` value of
   `RoundStatus` changed only within the unreleased 1.6.0 work, before any
   site used them, so they need no compatibility step.
+- **1.7.0 (module scores, fix-its, the correction phase, records)** is
+  additive over 1.6.0: new members on `Progression`, `Round`, `RoundItem`,
+  `OpenRound` and the answer result, four new operations
+  (`answerRoundItemCorrection`, `getFixIts`, `acknowledgeFixIt`,
+  `getLearnerRecords`) and one new problem code, `corrections_pending`. The
+  correction phase is opt in: a round has it only when its start sends
+  `corrections: true`, so a 1.6.0 client, which cannot show the phase, gets
+  rounds that complete exactly as before and never receives
+  `corrections_pending` (only `completeRound` of a round started with the
+  flag returns it). A client that sends the flag knows the code. The site
+  will send it from the release that adds the screens; requiring the phase
+  of every round waits until no deployed client lacks it. Module scores and
+  fix-its are kept for every round, flagged or not, and the first answer is
+  scored either way, so a client gains nothing by leaving the flag out.
+  **Rollback:** the progression item and closed round records that 1.7.0
+  writes carry fields 1.6.0 refuses (its models forbid unknown fields), so
+  once 1.7.0 has served learners, rolling the API back below it breaks those
+  learners' progression requests until it is rolled forward again. Roll
+  forward instead.
 - **A new red flag category ships in two releases.** The first adds it to the
   contract, the site's labels and the backend enum, and emits nothing new;
   the second adds it to `EMITTED_CATEGORIES`. A site built with the open
@@ -714,7 +733,9 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | User daily quota | `USER#<sub>` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`). TTL a day after the UTC day ends. The scheduled filler counts under `USER#system:pool-filler` (no Cognito sub has that form), whose limit is the global one. |
 | Audio claim | `USER#<sub>` | `AUDIOCLAIM#<scenarioId>` | Held by the one request synthesizing that scenario's audio (`claimedBy` token). `expiresAt` is 30 s after the claim, checked in the condition expression because TTL deletion is lazy, and also the TTL attribute that cleans the item up. The winner looks for the clip again before counting anything (a claim taken over after expiry may follow a holder that saved it); released (expiry set to now) if the clip is there, the quota refuses or synthesis fails. |
 | Global daily quota | `GLOBAL` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`). TTL a day after the UTC day ends. |
-| Learner progression | `USER#<sub>` | `PROGRESSION` | One versioned item: total XP, the day's ledger, streak, hidden skill estimate (JSON text, so its float ratings survive), achievement stats, accuracy tallies, the last 40 (answer, verdict) pairs, time zone, served count, the open round with its answers, and up to 30 misses to review (item ids only). |
+| Learner progression | `USER#<sub>` | `PROGRESSION` | One versioned item: total XP, the day's ledger, streak, hidden skill estimate (JSON text, so its float ratings survive), achievement stats, accuracy tallies, the last 40 (answer, verdict) pairs, time zone, served count, the open round with its answers (and its corrections and fix-it places), up to 30 misses to review, per module the record (8 + 8 item ids with tier and right or wrong), history counts, status and dates, the open fix-its (item ids and days; one per template met at most, so the library bounds them) and the two log counts (ids only throughout). |
+| Answer log page | `USER#<sub>` | `ANSWERS#<n>` | Entries 100n to 100n + 99 of the learner's answer log, as a list of JSON text: every first answer, correction, item left unanswered and review, with ids, verdict, tier, module, flags, time and rules version; no scenario text. Appended in the event's transaction, conditioned on the page holding exactly the entries before (so none is written twice or over another), never edited, kept as long as the account. A full page is under 100 KB (`tests/adapters` pins it). |
+| Module event page | `USER#<sub>` | `MODULEEVENTS#<n>` | Entries 100n to 100n + 99 of the module event log, the same way: each status change and fix-it opened, seen, failed or cleared, with the score and status after it, the pass mark it was decided under and the rules version. |
 | Served set page | `USER#<sub>` | `SERVED#<n>` | String sets `ids` and `templates` of the learner's served items 2,000n to 2,000n + 1,999, forever, so an item is fresh exactly when neither set holds it, and `templateDays` (`<templateId>@<UTC date>` for each serving), kept for spaced revisits; nothing reads it yet. |
 | Closed round | `USER#<sub>` | `ROUND#<roundId>` | The round, its answers and its summary, so a retried completion or answer returns what was recorded. TTL 30 days after it closed. |
 | Pool index | `POOL#<use>` | `INDEX` | `count` of descriptors in the pool (`use` is `practice`; `assessment` is reserved for certificate forms), `rev`, advanced by every pool write, and `pending`, the fills in progress (template, cell, token, expiry) as JSON text. A fill reserves its template and cell here, conditioned on `rev`, before it is paid. |
@@ -742,7 +763,10 @@ together with what belongs to the event: the served set additions of a new
 round and the record of a round it closed. A concurrent event fails the
 condition and is retried on a fresh read, where it either finds itself
 already recorded (a double submit, a second device, a retried completion)
-and returns that, or applies to the newer state. A pool addition is one
+and returns that, or applies to the newer state. What the event logs (its
+answers and module events) is appended in that same transaction, to the log
+pages the state's counts select, so a log entry exists exactly when its event
+does. A pool addition is one
 transaction too: the scenario, the index count (conditioned on the count
 read) and the append to the page that count selects. Nothing queries or
 scans, so the function keeps only GetItem, PutItem and UpdateItem: the

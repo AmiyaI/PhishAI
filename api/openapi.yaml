@@ -1260,7 +1260,6 @@ components:
         totalXp: { type: integer, minimum: 0 }
         modules:
           type: array
-          minItems: 3
           maxItems: 3
           description: One per module (email, voice, web), in that order.
           items: { $ref: '#/components/schemas/ModuleScore' }
@@ -1574,7 +1573,7 @@ components:
           type: array
           maxItems: 10
           items: { $ref: '#/components/schemas/FixIt' }
-        total: { type: integer, minimum: 0, description: Every open fix-it, listed or not. }
+        total: { type: integer, minimum: 0, description: 'Every open fix-it, listed or not.' }
     LearnerRecords:
       type: object
       additionalProperties: false
@@ -1589,7 +1588,6 @@ components:
         rulesVersion: { type: integer, minimum: 1 }
         modules:
           type: array
-          minItems: 3
           maxItems: 3
           items: { $ref: '#/components/schemas/ModuleRecordExport' }
         answers:
@@ -1661,12 +1659,12 @@ components:
         correct: { type: boolean }
         new: { type: boolean, description: The item was new to the learner when served. }
         counted: { type: boolean, description: The answer entered its module's record. }
-        attempt: { type: integer, minimum: 1, description: For a correction, its attempt number. }
+        attempt: { type: integer, minimum: 1, description: 'For a correction, its attempt number.' }
         fixItId:
           $ref: '#/components/schemas/ScenarioId'
           description: The open fix-it this item was served for.
         at: { type: string, format: date-time }
-        seconds: { type: number, minimum: 0, description: Measured by the server, for first answers. }
+        seconds: { type: number, minimum: 0, description: 'Measured by the server, for first answers.' }
         rulesVersion: { type: integer, minimum: 1 }
     ModuleEventRecord:
       type: object

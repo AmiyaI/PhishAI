@@ -1,0 +1,306 @@
+"""Modules, fix-its, corrections and the logs through ProgressionService: exactly once
+under retries, double submits and two devices, and the logs agree with the state."""
+
+from datetime import timedelta
+from random import Random
+
+import pytest
+
+from phishai.domain.errors import ServiceBusyError
+from phishai.domain.models import ScenarioType, Verdict
+from phishai.domain.progression import fixits as fx
+from phishai.domain.progression import learner as ln
+from phishai.domain.progression import modules as md
+from phishai.domain.progression.items import ItemUse
+from phishai.domain.progression.pool import pool_item, template_catalog
+from phishai.domain.progression.records import AnswerPhase, ModuleEventKind
+from phishai.progression_service import MAX_WRITE_RETRIES, ProgressionService
+from tests.unit.progression_fakes import FakeProgressionStore
+from tests.unit.test_progression_service import NOW, USER, Clock
+from tests.unit.test_progression_service import SCENARIOS as DEMO
+from tests.unit.test_progression_service import _service as _demo_service
+
+ROUND = "round-0001"
+COPIES = 8
+# The demo pool copied, each copy its own template: room for many rounds.
+SCENARIOS = {
+    f"{s.id}-{n}": s.model_copy(update={"id": f"{s.id}-{n}"})
+    for s in DEMO.values()
+    for n in range(COPIES)
+}
+
+
+def _service(store: FakeProgressionStore, clock: Clock) -> ProgressionService:
+    service = _demo_service(store, clock)
+    store.pool[ItemUse.PRACTICE] = []
+    for scenario in SCENARIOS.values():
+        store.add(
+            ItemUse.PRACTICE, scenario, pool_item(scenario, f"tpl-{scenario.id}", ItemUse.PRACTICE)
+        )
+    return service
+
+
+def _wrong(item_id: str) -> Verdict:
+    truth = SCENARIOS[item_id].answer
+    return Verdict.LEGITIMATE if truth is Verdict.PHISHING else Verdict.PHISHING
+
+
+def _ids(service: object) -> list[str]:
+    return [i.scenario.id for i in service.current_round(USER).items]  # type: ignore[attr-defined]
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def store() -> FakeProgressionStore:
+    return FakeProgressionStore()
+
+
+def _log_matches_state(store: FakeProgressionStore) -> None:
+    """The answer log alone reproduces every module record, and the logs are as long as
+    the state says."""
+    state = store.get_learner(USER)
+    answers = store.get_answer_log(USER, state.answer_log_count)
+    assert len(answers) == state.answer_log_count == len(store.answer_logs[USER])
+    assert len(store.event_logs[USER]) == state.module_event_count
+    for module in ScenarioType:
+        counted = [a for a in answers if a.counted and a.module is module]
+        for kind, window in (
+            (Verdict.PHISHING, state.module(module).phishing),
+            (Verdict.LEGITIMATE, state.module(module).genuine),
+        ):
+            recent = [a for a in counted if a.kind is kind][-md.RECORD_SIZE :]
+            assert [(a.item_id, a.correct) for a in recent] == [
+                (r.item_id, r.correct) for r in window
+            ]
+
+
+def test_a_double_submitted_correction_is_recorded_once(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    service = _service(store, clock)
+    service.start_round(USER, ROUND, "UTC", corrections=True)
+    ids = _ids(service)
+    service.answer(USER, ROUND, ids[0], _wrong(ids[0]))
+    for item_id in ids[1:]:
+        service.answer(USER, ROUND, item_id, SCENARIOS[item_id].answer)
+    truth = SCENARIOS[ids[0]].answer
+    # Device B's identical attempt lands between device A's read and write.
+    store.before_save.append(lambda: service.correct(USER, ROUND, ids[0], truth, 1))
+    result = service.correct(USER, ROUND, ids[0], truth, 1)
+    assert result.correct
+    corrections = [a for a in store.answer_logs[USER] if a.phase is AnswerPhase.CORRECTION]
+    assert len(corrections) == 1
+    open_ = store.get_learner(USER).open_round
+    assert open_ is not None
+    assert store.get_learner(USER).total_xp == sum(a.xp for a in open_.answers.values())
+    _log_matches_state(store)
+
+
+def test_a_completion_refused_for_corrections_writes_nothing(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    service = _service(store, clock)
+    service.start_round(USER, ROUND, "UTC", corrections=True)
+    ids = _ids(service)
+    service.answer(USER, ROUND, ids[0], _wrong(ids[0]))
+    for item_id in ids[1:]:
+        service.answer(USER, ROUND, item_id, SCENARIOS[item_id].answer)
+    writes = len(store.writes)
+    with pytest.raises(ln.CorrectionsPendingError):
+        service.complete(USER, ROUND)
+    assert len(store.writes) == writes
+    service.correct(USER, ROUND, ids[0], SCENARIOS[ids[0]].answer, 1)
+    summary = service.complete(USER, ROUND)
+    assert summary.status.value == "counts"
+    assert service.complete(USER, ROUND) == summary  # a retry returns what was recorded
+    _log_matches_state(store)
+
+
+def test_two_devices_answering_and_acknowledging_both_count_once(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    service = _service(store, clock)
+    service.start_round(USER, ROUND, "UTC")
+    ids = _ids(service)
+    service.answer(USER, ROUND, ids[0], _wrong(ids[0]))
+    store.before_save.append(lambda: service.acknowledge_fix_it(USER, ids[0]))
+    service.answer(USER, ROUND, ids[1], _wrong(ids[1]))
+    state = store.get_learner(USER)
+    assert {f.id for f in state.fix_its} == {ids[0], ids[1]}
+    assert next(f for f in state.fix_its if f.id == ids[0]).seen
+    seen = [e for e in store.event_logs[USER] if e.kind is ModuleEventKind.FIX_IT_SEEN]
+    assert len(seen) == 1
+    again = service.acknowledge_fix_it(USER, ids[0])
+    assert again.seen_at == next(f for f in state.fix_its if f.id == ids[0]).seen_at
+    assert len([e for e in store.event_logs[USER] if e.kind is ModuleEventKind.FIX_IT_SEEN]) == 1
+    _log_matches_state(store)
+
+
+def test_contention_that_outlasts_the_retries_logs_nothing(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    service = _service(store, clock)
+    service.start_round(USER, ROUND, "UTC")
+    item_id = _ids(service)[0]
+    logged = len(store.answer_logs[USER])
+    store.conflicts = MAX_WRITE_RETRIES
+    with pytest.raises(ServiceBusyError):
+        service.answer(USER, ROUND, item_id, _wrong(item_id))
+    assert len(store.answer_logs[USER]) == logged
+    assert store.get_learner(USER).fix_its == ()
+
+
+def test_a_fix_it_is_proved_by_a_similar_item_a_later_round_serves(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    service = _service(store, clock)
+    service.start_round(USER, ROUND, "UTC")
+    ids = _ids(service)
+    service.answer(USER, ROUND, ids[0], _wrong(ids[0]))
+    for item_id in ids[1:]:
+        service.answer(USER, ROUND, item_id, SCENARIOS[item_id].answer)
+    service.complete(USER, ROUND)
+    service.acknowledge_fix_it(USER, ids[0])
+    # Later the same day: no place for it yet.
+    clock.now += timedelta(hours=1)
+    service.start_round(USER, "round-0002", "UTC")
+    assert store.get_learner(USER).open_round.fix_it_slots == {}  # type: ignore[union-attr]
+    # The next day a round serves a new item of its module and kind for it.
+    clock.now = NOW + timedelta(days=1)
+    service.start_round(USER, "round-0003", "UTC")
+    slots = store.get_learner(USER).open_round.fix_it_slots  # type: ignore[union-attr]
+    assert list(slots.values()) == [ids[0]]
+    (served_for,) = slots
+    missed = SCENARIOS[ids[0]]
+    assert SCENARIOS[served_for].type is missed.type
+    assert SCENARIOS[served_for].answer is missed.answer
+    result = service.answer(USER, "round-0003", served_for, SCENARIOS[served_for].answer)
+    assert result.module is not None
+    assert result.module.fix_it_cleared
+    assert all(f.id != ids[0] for f in store.get_learner(USER).fix_its)
+    _log_matches_state(store)
+
+
+def test_a_state_from_before_modules_is_migrated_on_read_and_stored_on_the_next_write(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    service = _service(store, clock)
+    service.start_round(USER, ROUND, "UTC")
+    ids = _ids(service)
+    service.answer(USER, ROUND, ids[0], _wrong(ids[0]))
+    # As 1.6.0 stored it: a pending review, no fix-its, never migrated.
+    stored = store.learners[USER]
+    store.learners[USER] = stored.model_copy(
+        update={"fix_its": (), "modules": {}, "modules_migrated": False}
+    )
+    view = service.fix_its(USER)
+    assert [f.id for f in view.items] == [ids[0]]
+    assert view.items[0].cause.value == "review"
+    assert view.items[0].state.value == "waiting"  # its first step is done
+    assert not store.learners[USER].modules_migrated  # a read writes nothing
+    service.answer(USER, ROUND, ids[1], SCENARIOS[ids[1]].answer)
+    migrated = store.learners[USER]
+    assert migrated.modules_migrated
+    assert [f.id for f in migrated.fix_its] == [ids[0]]
+    opened = [e for e in store.event_logs[USER] if e.kind is ModuleEventKind.FIX_IT_OPENED]
+    assert [e.fix_it_id for e in opened] == [ids[0], ids[0]]  # 1.7.0's answer, then migration
+    service.answer(USER, ROUND, ids[2], SCENARIOS[ids[2]].answer)
+    assert store.learners[USER].fix_its == migrated.fix_its  # not migrated twice
+
+
+def test_property_logs_agree_with_the_state_under_random_retries_and_devices(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    service = _service(store, clock)
+    rng = Random(20261125)
+    rounds = 0
+    for _ in range(160):
+        clock.now += timedelta(minutes=rng.choice([1, 3, 40, 60 * 20]))
+        state = store.get_learner(USER)
+        event = rng.random()
+        try:
+            if state.open_round is None or event < 0.12:
+                rounds += 1
+                service.start_round(
+                    USER, f"round-{rounds:04d}", "UTC", corrections=rng.random() < 0.5
+                )
+            elif event < 0.7:
+                target = rng.choice(_ids(service))
+                verdict = rng.choice(list(Verdict))
+                round_id = state.open_round.round.id
+                if rng.random() < 0.3:  # a second device answers too
+
+                    def other_device(
+                        r: str = round_id, t: str = target, v: Verdict = verdict
+                    ) -> None:
+                        service.answer(USER, r, t, v)
+
+                    store.before_save.append(other_device)
+                service.answer(USER, round_id, target, verdict)
+            elif event < 0.85:
+                open_ = state.open_round
+                pending = [i for i, c in (open_.corrections or {}).items() if not c.corrected_at]
+                if pending:
+                    target = rng.choice(pending)
+                    attempt = open_.corrections[target].attempts + rng.choice([0, 1, 1])  # type: ignore[index]
+                    service.correct(
+                        USER, open_.round.id, target, rng.choice(list(Verdict)), max(1, attempt)
+                    )
+            elif event < 0.93 and state.fix_its:
+                service.acknowledge_fix_it(USER, rng.choice(state.fix_its).id)
+            else:
+                service.complete(USER, state.open_round.round.id)
+        except (
+            ln.RoundExpiredError,
+            ln.RoundClosedError,
+            ln.CorrectionNotOpenError,
+            ln.CorrectionsPendingError,
+            ln.RoundNotOpenError,
+        ):
+            pass
+        except Exception as error:  # out of practice once the demo pool is used up
+            if type(error).__name__ not in {"OutOfPracticeError", "PoolExhaustedError"}:
+                raise
+        _log_matches_state(store)
+    state = store.get_learner(USER)
+    assert state.answer_log_count > 30
+    opened = {
+        e.fix_it_id for e in store.event_logs[USER] if e.kind is ModuleEventKind.FIX_IT_OPENED
+    }
+    assert {f.id for f in state.fix_its} <= opened
+
+
+def test_the_state_stays_small_with_a_fix_it_for_every_template() -> None:
+    """Fix-its are never dropped, so the library bounds them: one per template met. The
+    stored state with every template's fix-it open stays far inside DynamoDB's 400 KB."""
+    state = ln.LearnerState()
+    fix_its = []
+    for verdict in Verdict:
+        for channel in ScenarioType:
+            for n, template in enumerate(template_catalog(verdict, channel)):
+                scenario = next(iter(SCENARIOS.values()))
+                descriptor = pool_item(scenario, template, ItemUse.PRACTICE).model_copy(
+                    update={
+                        "id": f"{template}-item-{n:04d}-0000-0000",
+                        "answer": verdict,
+                        "channel": channel,
+                    }
+                )
+                fix_its.append(
+                    fx.open_fix_it(
+                        descriptor,
+                        cause=fx.FixItCause.WRONG,
+                        at=NOW,
+                        zone=state.zone,
+                        round_id="0d5e1a2b-0000-4000-8000-000000000001",
+                        verdict=verdict,
+                    )
+                )
+    full = state.model_copy(update={"fix_its": tuple(fix_its)})
+    size = len(full.model_dump_json().encode())
+    assert len(fix_its) >= 150
+    assert size < 150_000, size
