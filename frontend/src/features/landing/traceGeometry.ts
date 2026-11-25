@@ -6,7 +6,9 @@
  * which comes down at `lineX` and ends at `lineEnd`, where the hook hangs.
  * Drawn as it ends: the hook has come all the way down and caught the seal,
  * its point through the seal's lower left, and the envelope has been tugged
- * up by `tug`. `drop` is how far above that the hook starts. sections.css
+ * up by `tug`. `drop` is how far above that the hook starts. The bite hides
+ * the hook inside the left half of a disc of `biteRadius` round the seal, so
+ * the seal shows over the point without being drawn twice. sections.css
  * moves the hook and the envelope by these same amounts.
  */
 export const TRACE = {
@@ -15,6 +17,8 @@ export const TRACE = {
   envelope: { left: 318, right: 858, top: 346, bottom: 706, radius: 18, flapTip: 548, fold: 516 },
   seal: { x: 588, y: 548 },
   sealRadius: 50,
+  /** The bite: once the point has gone in, the hook is hidden inside the left half of a disc this big round the seal. */
+  biteRadius: 58,
   ring: 104,
   lineX: 630,
   lineEnd: 447,

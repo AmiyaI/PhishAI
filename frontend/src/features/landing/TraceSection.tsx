@@ -21,7 +21,7 @@ function TraceArt() {
   const id = useId()
   // Every resource gets its own id, so no reference can resolve to another kind of element.
   const ref = (name: string) => `url(#${id}${name})`
-  const { width, height, envelope, seal, sealRadius, ring, lineX, lineEnd, drop, tug } = TRACE
+  const { width, height, envelope, seal, sealRadius, biteRadius, ring, lineX, lineEnd, drop, tug } = TRACE
   const { left, right, top, bottom, radius, flapTip, fold } = envelope
   const cx = seal.x
   const topLeft: Point = [left, top]
@@ -75,10 +75,20 @@ function TraceArt() {
         <clipPath id={`${id}bodyclip`}>
           <path d={bodyPath} />
         </clipPath>
-        {/* The seal's left half, where the hook's point has gone in: the seal is drawn again over the point there. */}
-        <clipPath id={`${id}biteclip`}>
-          <rect x={seal.x - sealRadius - 12} y={seal.y - sealRadius - 12} width={sealRadius + 12} height={2 * sealRadius + 24} />
-        </clipPath>
+        {/*
+          The bite: once the point has gone in, the hook is cut away inside the seal's left half, so the seal
+          shows there, drawn once, with no copy over it and so no edge. The cut is in the hook's own
+          coordinates, which match the envelope's whenever it shows (both move by the tug together). Its one
+          straight side runs down the seal's middle, where no part of the hook is.
+        */}
+        <mask id={`${id}bite`} maskUnits="userSpaceOnUse" x="0" y={-(drop + tug + 60)} width={width} height={height + drop + tug + 60}>
+          <rect x="0" y={-(drop + tug + 60)} width={width} height={height + drop + tug + 60} fill="white" />
+          <path
+            className="trace-bite"
+            d={`M${String(seal.x)} ${String(seal.y - biteRadius)} A${String(biteRadius)} ${String(biteRadius)} 0 0 0 ${String(seal.x)} ${String(seal.y + biteRadius)} Z`}
+            fill="black"
+          />
+        </mask>
         <clipPath id={`${id}flapclip`}>
           <polygon points={flapPoints} />
         </clipPath>
@@ -139,19 +149,13 @@ function TraceArt() {
         <circle className="ta-hook-shadow ta-hook-eye-shadow" cx={lineX} cy={lineEnd + 9} r="8" />
         <circle className="ta-hook-eye" cx={lineX} cy={lineEnd + 9} r="8" stroke={ref('steel')} />
         <path className="trace-hook-wrap" d={`M${String(lineX - 6)} ${String(lineEnd - 14)} h12 M${String(lineX - 6)} ${String(lineEnd - 6)} h12`} strokeWidth="3" />
-        <path className="ta-hook-shadow" d={hook} />
-        <path className="trace-hook-metal" d={hook} stroke={ref('steel')} />
-        <path className="ta-hook-shine" d={hook} transform="translate(-2.5 -1)" />
-        <path className="ta-hook-rim" d={hook} transform="translate(3 0)" />
-        <polygon className="ta-hook-barb" points={points([lineX - 88.5, lineEnd + 106], [lineX - 84, lineEnd + 80], [lineX - 79.5, lineEnd + 100], [lineX - 72, lineEnd + 114], [lineX - 79.5, lineEnd + 110])} />
-      </g>
-
-      {/* Caught: the point has gone in through the seal's left side, so the seal covers it there. It closes over the point as the hook bites. */}
-      <g className="trace-envelope">
-        <g className="trace-bite" clipPath={ref('biteclip')}>
-          <circle className="ta-seal-base" cx={seal.x} cy={seal.y} r={sealRadius + 10} />
-          <circle cx={seal.x} cy={seal.y} r={sealRadius} fill={ref('dome')} />
-          <circle className="ta-seal-edge" cx={seal.x} cy={seal.y} r={sealRadius} />
+        {/* Caught: the point has gone in through the seal's left side, so the seal shows over it there (the bite mask). */}
+        <g mask={`url(#${id}bite)`}>
+          <path className="ta-hook-shadow" d={hook} />
+          <path className="trace-hook-metal" d={hook} stroke={ref('steel')} />
+          <path className="ta-hook-shine" d={hook} transform="translate(-2.5 -1)" />
+          <path className="ta-hook-rim" d={hook} transform="translate(3 0)" />
+          <polygon className="ta-hook-barb" points={points([lineX - 88.5, lineEnd + 106], [lineX - 84, lineEnd + 80], [lineX - 79.5, lineEnd + 100], [lineX - 72, lineEnd + 114], [lineX - 79.5, lineEnd + 110])} />
         </g>
       </g>
     </svg>
