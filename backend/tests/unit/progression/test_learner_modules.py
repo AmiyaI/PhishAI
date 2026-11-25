@@ -420,6 +420,36 @@ def test_mastered_waits_while_the_open_round_holds_items_of_the_module() -> None
     assert ln.settle(state, week + timedelta(days=30))[0] == settled  # whenever it is read
 
 
+def test_settling_an_abandoned_round_never_stamps_a_milestone_on_the_way_down() -> None:
+    """The second review's case: six right of each kind (75, no milestone), then an
+    all-email round with two of each answered right (100, pending) and four left. Settled,
+    the module is 50. Penalties entered one at a time passed through 87 and stamped a
+    permanent first Proficient that no settled state ever earned."""
+    state = ln.LearnerState()
+    seed = _round_items("w", phishing=6, genuine=6)
+    for n in range(2):
+        part = seed[n * 6 : (n + 1) * 6]
+        state = _start(state, part, round_id=f"seed-w{n}", at=T0 + timedelta(hours=n))
+        state = _play(state, part, set(), at=T0 + timedelta(hours=n))
+        state, _ = ln.close_open_round(state, T0 + timedelta(hours=n, minutes=5))
+    assert ln.module_view(state, EMAIL).score == 75
+    items = _round_items("x")
+    state = _start(state, items, round_id="round-x", at=LATER)
+    for n, target in enumerate([items[0], items[1], items[4], items[5]]):
+        state = _answer(state, target, right=True, at=LATER + timedelta(seconds=n))
+    view = ln.module_view(state, EMAIL)
+    assert (view.score, view.first_proficient_at) == (100, None)
+    settled, _ = ln.settle(state, LATER + timedelta(hours=2))
+    view = ln.module_view(settled, EMAIL)
+    assert (view.score, view.status) == (50, md.ModuleStatus.IN_PROGRESS)
+    assert view.first_proficient_at is None
+    assert view.mastered_at is None
+    changes = [e for e in settled.outbox.events if e.kind is ModuleEventKind.STATUS_CHANGED]
+    assert [(e.previous_status, e.status) for e in changes][-1:] == [
+        (md.ModuleStatus.PROFICIENT, md.ModuleStatus.IN_PROGRESS)
+    ]
+
+
 def test_answering_the_last_pending_item_right_grants_mastered() -> None:
     state = _seven_and_seven()
     items = _round_items("u", phishing=2, genuine=1)
@@ -559,3 +589,97 @@ def test_property_a_right_answer_never_lowers_a_module_and_a_wrong_one_never_rai
                     state, _ = ln.acknowledge_fix_it(state, fix_it.id, now + timedelta(minutes=6))
             state = state.drained()[0]
     assert checked > 2000  # 2,125 first answers with this seed: the run is not vacuous
+
+
+def _milestones_earned_on_settled_state(before: ln.LearnerState, after: ln.LearnerState) -> int:
+    """Every milestone a transition stamped was met by the state it left, and that state
+    was fully settled for the module (no item of it pending). Returns how many it stamped."""
+    stamped = 0
+    for m in md.MODULES:
+        was, now = before.module(m), after.module(m)
+        new_proficient = was.first_proficient_at is None and now.first_proficient_at is not None
+        new_mastered = was.mastered_at is None and now.mastered_at is not None
+        if not (new_proficient or new_mastered):
+            continue
+        assert ln.pending_answers(after, m) == 0, m
+        status = md.assess(now, after.open_fix_its(m)).status_now
+        if new_proficient:
+            assert status in {md.ModuleStatus.PROFICIENT, md.ModuleStatus.MASTERED}, m
+        if new_mastered:
+            assert status is md.ModuleStatus.MASTERED, m
+        stamped += new_proficient + new_mastered
+    return stamped
+
+
+def test_property_a_milestone_is_stamped_only_on_a_settled_state_that_meets_it() -> None:
+    """Random play, mostly of one module so milestones are often in reach: rounds answered
+    in part or in full, left to expire, completed, replaced by the next start, fix-it
+    checks, explanations seen late or never. After every transition, a first Proficient or
+    a Mastered it stamped was earned by the state it left, with nothing of the module
+    pending: no intermediate state of a transition (one penalty of several) ever awards a
+    permanent milestone."""
+    rng = Random(20261126)
+    stamped = 0
+    for learner in range(60):
+        state = ln.LearnerState()
+        now = T0
+        accuracy = rng.choice([0.85, 0.95, 1.0])
+        for n in range(30):
+            now += timedelta(hours=rng.choice([1, 9, 30]))
+            before = state  # a round left open is closed by the next start, as the service does
+            state, _ = ln.prepare_start(state, None, now)
+            stamped += _milestones_earned_on_settled_state(before, state)
+            ready = [f for f in state.fix_its if fx.is_ready(f, now, state.zone)]
+            if ready and rng.random() < 0.5:
+                fix_it = ready[0]
+                pair = [
+                    item(f"M{learner}c{n}s", answer=fix_it.kind, channel=fix_it.module),
+                    item(f"M{learner}c{n}c", answer=other(fix_it.kind), channel=fix_it.module),
+                ]
+                check = ln.FixItCheckOf(
+                    fix_it_id=fix_it.id, similar_id=pair[0].id, contrast_id=pair[1].id
+                )
+                rng.shuffle(pair)
+                items = pair
+            else:
+                check = None
+                items = [
+                    item(
+                        f"M{learner}r{n}i{k}",
+                        answer=rng.choice(list(Verdict)),
+                        channel=EMAIL if rng.random() < 0.9 else rng.choice(list(ScenarioType)),
+                        tier=rng.choice([1, 2, 3]),
+                    )
+                    for k in range(8)
+                ]
+            before = state
+            state, _ = ln.start(
+                state,
+                ln.serve(items, set(), set()),
+                round_id=f"M{learner}-{n}",
+                now=now,
+                check=check,
+            )
+            stamped += _milestones_earned_on_settled_state(before, state)
+            answered = len(items) if rng.random() < 0.6 else rng.randrange(len(items))
+            for k, target in enumerate(items[:answered]):
+                before = state
+                state = _answer(
+                    state, target, right=rng.random() < accuracy, at=now + timedelta(seconds=k)
+                )
+                stamped += _milestones_earned_on_settled_state(before, state)
+            before = state
+            ending = rng.random()
+            if ending < 0.4:
+                state, _ = ln.settle(state, now + timedelta(hours=1))
+            elif ending < 0.8:
+                state, _ = ln.close_open_round(state, now + timedelta(minutes=5))
+            # else: left open, closed by the next start
+            stamped += _milestones_earned_on_settled_state(before, state)
+            for fix_it in state.fix_its:
+                if not fix_it.seen and rng.random() < 0.5:
+                    before = state
+                    state, _ = ln.acknowledge_fix_it(state, fix_it.id, now + timedelta(minutes=6))
+                    stamped += _milestones_earned_on_settled_state(before, state)
+            state = state.drained()[0]
+    assert stamped >= 30  # 40 with this seed: milestones were reached often enough to mean something

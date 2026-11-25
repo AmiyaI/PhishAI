@@ -484,8 +484,6 @@ def _decided(
     state: LearnerState,
     module: ScenarioType,
     *,
-    record: md.ModuleRecord,
-    fix_its: Sequence[fx.FixIt],
     at: datetime,
     fix_it_events: Sequence[tuple[ModuleEventKind, str]],
     round_id: str | None,
@@ -493,11 +491,18 @@ def _decided(
     exclude: str | None = None,
     contrast_item_id: str | None = None,
 ) -> tuple[LearnerState, md.Decision]:
-    """The state with the module decided again after a change to its record or fix-its,
-    and the events: the fix-it events given, then a status change if there was one."""
+    """The state with the module decided again, and the events: the fix-it events given,
+    then a status change if there was one. The only place a module is decided, and so the
+    only place a permanent milestone (the first Proficient, Mastered) can be stamped: the
+    caller enters every change its transition makes to the module's record and fix-its in
+    `state` first (`_enter`), so a decision only ever sees the state the transition leaves,
+    never one step of several (settling a round enters all its unanswered items, then
+    decides each module once). `md.decide` stamps nothing while an item of the module is
+    pending in the open round (`pending_answers`, but `exclude`, the item being answered)."""
+    record = state.module(module)
     decision = md.decide(
         record,
-        sum(f.module is module for f in fix_its),
+        state.open_fix_its(module),
         at,
         pending=pending_answers(state, module, exclude),
     )
@@ -508,7 +513,7 @@ def _decided(
             module,
             at,
             round_id=round_id,
-            item_id=item_id,
+            item_id=item_id or f,
             fix_it_id=f,
             contrast_item_id=contrast_item_id,
         )
@@ -529,43 +534,58 @@ def _decided(
     return state.model_copy(
         update={
             "modules": {**state.modules, module: decision.record},
-            "fix_its": tuple(fix_its),
             "outbox": state.outbox.with_events(*events),
         }
     ), decision
 
 
-def _score(
+def _enter(
     state: LearnerState,
     item: PoolItem,
     *,
     verdict: Verdict | None,
     at: datetime,
     round_id: str,
-) -> tuple[LearnerState, ModuleChange]:
+) -> tuple[LearnerState, bool]:
     """A first answer that counts (None: left unanswered, scored as wrong) entered in its
-    module's record, and a fix-it opened when it is wrong."""
-    module, zone, correct = item.channel, state.zone, verdict is item.answer
+    module's record, and a fix-it opened when it is wrong. Decides nothing: the caller
+    decides the module once its transition has entered everything (`_decided`). Returns
+    the state and whether a fix-it was opened."""
+    correct = verdict is item.answer
+    record = md.record_answer(state.module(item.channel), item, correct=correct, at=at)
+    fix_its = state.fix_its
+    opened = not correct and all(f.id != item.id for f in fix_its)
+    if opened:
+        cause = fx.FixItCause.WRONG if verdict is not None else fx.FixItCause.UNANSWERED
+        fix_its = (
+            *fix_its,
+            fx.open_fix_it(
+                item, cause=cause, at=at, zone=state.zone, round_id=round_id, verdict=verdict
+            ),
+        )
+    return state.model_copy(
+        update={"modules": {**state.modules, item.channel: record}, "fix_its": fix_its}
+    ), opened
+
+
+def _score(
+    state: LearnerState,
+    item: PoolItem,
+    *,
+    verdict: Verdict,
+    at: datetime,
+    round_id: str,
+) -> tuple[LearnerState, ModuleChange]:
+    """One answered item that counts, entered and its module decided."""
+    module = item.channel
     before_record = state.module(module)
     before = md.assess(before_record, state.open_fix_its(module))
-    record = md.record_answer(before_record, item, correct=correct, at=at)
-    fix_its = list(state.fix_its)
-    events: list[tuple[ModuleEventKind, str]] = []
-    opened = False
-    if not correct and all(f.id != item.id for f in fix_its):
-        cause = fx.FixItCause.WRONG if verdict is not None else fx.FixItCause.UNANSWERED
-        fix_its.append(
-            fx.open_fix_it(item, cause=cause, at=at, zone=zone, round_id=round_id, verdict=verdict)
-        )
-        events.append((ModuleEventKind.FIX_IT_OPENED, item.id))
-        opened = True
+    state, opened = _enter(state, item, verdict=verdict, at=at, round_id=round_id)
     state, decision = _decided(
         state,
         module,
-        record=record,
-        fix_its=fix_its,
         at=at,
-        fix_it_events=events,
+        fix_it_events=[(ModuleEventKind.FIX_IT_OPENED, item.id)] if opened else [],
         round_id=round_id,
         item_id=item.id,
         exclude=item.id,
@@ -599,16 +619,16 @@ def _resolve_check(
     )
     cleared = both_right and fx.is_ready(found, at, state.zone)
     if cleared:
-        fix_its = [f for f in state.fix_its if f.id != found.id]
+        fix_its = tuple(f for f in state.fix_its if f.id != found.id)
         kind = ModuleEventKind.FIX_IT_CLEARED
     else:
-        fix_its = [fx.failed(f, at, state.zone) if f.id == found.id else f for f in state.fix_its]
+        fix_its = tuple(
+            fx.failed(f, at, state.zone) if f.id == found.id else f for f in state.fix_its
+        )
         kind = ModuleEventKind.FIX_IT_FAILED
     state, _ = _decided(
-        state,
+        state.model_copy(update={"fix_its": fix_its}),
         found.module,
-        record=state.module(found.module),
-        fix_its=fix_its,
         at=at,
         fix_it_events=[(kind, found.id)],
         round_id=open_.round.id,
@@ -640,10 +660,8 @@ def _seen(state: LearnerState, item_id: str, at: datetime, by: fx.SeenBy) -> Lea
     seen = fx.acknowledge(found, at, by)
     fix_its = tuple(seen if f.id == item_id else f for f in state.fix_its)
     state, _ = _decided(
-        state,
+        state.model_copy(update={"fix_its": fix_its}),
         found.module,
-        record=state.module(found.module),
-        fix_its=fix_its,
         at=at,
         fix_it_events=[(ModuleEventKind.FIX_IT_SEEN, item_id)],
         round_id=found.round_id,
@@ -684,10 +702,8 @@ def migrate(state: LearnerState, items: Mapping[str, PoolItem]) -> LearnerState:
         )
         fix_its.append(fix_it)
         state, _ = _decided(
-            state,
+            state.model_copy(update={"fix_its": tuple(fix_its)}),
             item.channel,
-            record=state.module(item.channel),
-            fix_its=fix_its,
             at=entry.missed_at,
             fix_it_events=[
                 (ModuleEventKind.FIX_IT_OPENED, item.id),
@@ -726,14 +742,20 @@ def _finished_at(open_: OpenRound, *, corrections_required: bool = True) -> date
 
 def _score_unanswered(state: LearnerState, open_: OpenRound, at: datetime) -> LearnerState:
     """Every item of a closing round left unanswered: logged, and when it counts, scored as
-    wrong in its module (it opens a fix-it). A check left unfinished fails its fix-it."""
+    wrong in its module (it opens a fix-it). A check left unfinished fails its fix-it. All
+    of them are entered before any module is decided, so the decision (and any milestone)
+    is taken on the settled state, never on the way through the penalties."""
     round_id = open_.round.id
+    opened: dict[ScenarioType, list[tuple[ModuleEventKind, str]]] = {}
     for served in open_.round.items:
         if served.item.id in open_.answers:
             continue
         counts = open_.counts(served)
         if counts:
-            state, _ = _score(state, served.item, verdict=None, at=at, round_id=round_id)
+            state, new_fix_it = _enter(state, served.item, verdict=None, at=at, round_id=round_id)
+            events = opened.setdefault(served.item.channel, [])
+            if new_fix_it:
+                events.append((ModuleEventKind.FIX_IT_OPENED, served.item.id))
         state = _log(
             state,
             _entry(
@@ -745,6 +767,10 @@ def _score_unanswered(state: LearnerState, open_: OpenRound, at: datetime) -> Le
                 counted=counts,
                 fix_it_id=open_.check.fix_it_id if open_.check else None,
             ),
+        )
+    for module, events in opened.items():
+        state, _ = _decided(
+            state, module, at=at, fix_it_events=events, round_id=round_id, item_id=None
         )
     if open_.check is not None and len(open_.answers) < len(open_.round.items):
         state, _ = _resolve_check(state, open_, at)
