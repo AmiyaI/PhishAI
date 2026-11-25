@@ -1,5 +1,5 @@
 /*
- * The luminous sections after the hero: why this matters, benefits, how it
+ * The luminous sections after the hero: why this matters, key features, how it
  * works, the tagline's envelope, the prism and the final call to action.
  *
  * They arrive with the chunk after the hero (BelowTheFold.tsx imports this
@@ -114,7 +114,8 @@
   .stakes-stage {
     position: relative;
     isolation: isolate;
-    /* Clip, not hidden: a hidden overflow would stop the pinned stage from sticking. */
+    /* Clip, not hidden: a hidden overflow would stop the pinned stage from sticking. A browser without clip has no scroll timelines either, so it lays the facts out static and hidden is right there. */
+    overflow: hidden;
     overflow: clip;
 
     &::before {
