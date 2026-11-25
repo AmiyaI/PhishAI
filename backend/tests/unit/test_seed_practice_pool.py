@@ -33,15 +33,19 @@ from phishai.domain.progression.pool import (
     FillTarget,
     ItemState,
     cell_templates,
+    current_premise,
     item_state,
     plan_fill,
     pool_item,
+    premise_changed,
     template_catalog,
     template_companies,
     template_id,
     withdrawn,
 )
+from phishai.domain.progression.seeded import SEEDED_PREMISES
 from phishai.progression_service import ProgressionService
+from tests.unit.progression.test_seeded import CHANGED_SINCE_SEED
 from tests.unit.progression_fakes import FakeAudio, FakeProgressionStore
 from tests.unit.test_progression_service import SCENARIOS, Generator
 
@@ -114,11 +118,13 @@ def _dev_shaped(store: FakeProgressionStore, *, legacy: bool) -> tuple[set[str],
     """The dev pool as seeded from dev's sector library: one item for each of the 158
     stored templates. Retired and alias entries' items are about any company; every third
     live template's item is about a company the current facts reject (when one exists),
-    the rest about one they admit. With `legacy` no descriptor records its company (as
-    published before PoolItem.organization). Returns the templates withdrawn for their
-    company and the retired or alias ones."""
+    the rest about one they admit. Each records the premise its entry had when dev was
+    seeded (seeded.SEEDED_PREMISES), as the backfill stamps it. With `legacy` no descriptor
+    records its company or premise (as published before PoolItem.organization). Returns the
+    catalog templates withdrawn (for their company or a premise changed since the seed) and
+    the retired or alias ones."""
     by_template = {template_id(p): p for p in PRETEXTS}
-    withdrawn_for_company, gone = set(), set()
+    withdrawn_now, gone = set(), set()
     for n, template in enumerate(STORED):
         entry = by_template[template]
         assert entry.scenario_type is not None
@@ -134,20 +140,24 @@ def _dev_shaped(store: FakeProgressionStore, *, legacy: bool) -> tuple[set[str],
             gone.add(template)
         elif n % 3 == 0 and rejected:
             company = rejected[0]
-            withdrawn_for_company.add(template)
+            withdrawn_now.add(template)
         else:
             company = min(admitted)
+        if admitted is not None and current_premise(template) != SEEDED_PREMISES[template]:
+            withdrawn_now.add(template)
         scenario = base.model_copy(
             update={
                 "id": f"dev-{n:03d}",
                 "organization": ScenarioOrganization.of(ORGANIZATIONS_BY_ID[company]),
             }
         )
-        item = pool_item(scenario, template, ItemUse.PRACTICE)
+        item = pool_item(scenario, template, ItemUse.PRACTICE).model_copy(
+            update={"premise": SEEDED_PREMISES[template]}
+        )
         if legacy:
-            item = item.model_copy(update={"organization": None, "checked": None})
+            item = item.model_copy(update={"organization": None, "checked": None, "premise": None})
         store.add(ItemUse.PRACTICE, scenario, item)
-    return withdrawn_for_company, gone
+    return withdrawn_now, gone
 
 
 def test_a_top_up_of_a_dev_shaped_pool_publishes_new_entries_and_replacements_once(
@@ -214,9 +224,11 @@ def test_old_descriptors_are_judged_again_for_free_before_a_paid_run(
     assert f"Revalidation: {len(STORED)} pool items judged" in out
     items = [e.item for e in store.pool[ItemUse.PRACTICE]]
     assert all(i.checked == CONTENT_RULES for i in items)
-    failed = sum(i.rejected is not None for i in items)
-    assert f"{failed} withdrawn (by rule: " in out
     catalog = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
+    gone = sum(withdrawn(i) for i in items)
+    changed = sum(premise_changed(i) for i in items)
+    assert {i.template_id for i in items if premise_changed(i)} & catalog == CHANGED_SINCE_SEED
+    assert f"{gone} withdrawn ({changed} written from an earlier version of their entry;" in out
     freed = {i.template_id for i in items if withdrawn(i)} & catalog
     assert replaced <= freed
     assert f"({len(freed)} of them replacements of withdrawn items)" in out

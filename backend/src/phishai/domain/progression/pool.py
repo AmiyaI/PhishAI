@@ -101,11 +101,12 @@ from phishai.domain.models import (
     Text,
     Verdict,
 )
-from phishai.domain.pretext_model import MAX_DIFFICULTY
+from phishai.domain.pretext_model import MAX_DIFFICULTY, premise_fingerprint
 from phishai.domain.pretexts import PRETEXTS, Pretext
 from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import ItemUse, PoolItem, Tier, tier_for_difficulty
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundRules
+from phishai.domain.progression.seeded import SEEDED_PREMISES, UNKNOWN_PREMISE
 
 if TYPE_CHECKING:
     from phishai.domain.progression.views import PracticeView
@@ -219,6 +220,10 @@ def template_companies(verdict: Verdict, channel: ScenarioType) -> Mapping[str, 
 # store these ids (docs/progression.md, Templates), so an entry's id is never reused.
 _LIBRARY_TEMPLATES: Mapping[str, Pretext] = MappingProxyType({template_id(p): p for p in PRETEXTS})
 _ENTRIES: Mapping[str, Pretext] = MappingProxyType({p.id: p for p in PRETEXTS})
+# Each entry's premise as the library states it now (PoolItem.premise).
+_PREMISES: Mapping[str, str] = MappingProxyType(
+    {t: premise_fingerprint(p) for t, p in _LIBRARY_TEMPLATES.items()}
+)
 
 
 class ItemState(StrEnum):
@@ -227,11 +232,13 @@ class ItemState(StrEnum):
     LIVE = "live"  # served to learners who have not met it
     # Never served again to a learner who has not met it, and replaceable: its entry was
     # retired or made an alias, no company that plays its channel fits it any more, the
-    # entry no longer admits the item's company, or its stored scenario failed the content
+    # entry no longer admits the item's company, the entry's premise changed since the item
+    # was written from it (PoolItem.premise), or its stored scenario failed the content
     # rules when it was judged again (PoolItem.rejected).
     WITHDRAWN = "withdrawn"
-    # Not judged under the content rules in force (PoolItem.checked is not CONTENT_RULES):
-    # published under earlier rules or facts, or before descriptors recorded their company.
+    # Not judged under the content rules in force (PoolItem.checked is not CONTENT_RULES), or
+    # with no premise recorded: published under earlier rules or facts, or before
+    # descriptors recorded their company and premise.
     # Not served, since nothing shows its content passes today's rules, and not replaced,
     # since nothing shows it fails them (a replacement would be paid for nothing). The
     # service logs these so the owner's alarm fires until the revalidation
@@ -239,11 +246,14 @@ class ItemState(StrEnum):
     UNVERIFIED = "unverified"
 
 
-def item_state(item: PoolItem) -> ItemState:
+def item_state(item: PoolItem) -> ItemState:  # noqa: PLR0911 (one return per state reason)
     """Whether the library stands behind this pooled item: by its template, company and the
     current facts (template_companies), and by the content rules its stored scenario was
-    judged under (PoolItem.checked, PoolItem.rejected). A template that names no library
-    entry is opaque here (live): only template_id makes them, so the pool never holds one.
+    judged under (PoolItem.checked, PoolItem.rejected), and by the version of its entry it
+    was written from (PoolItem.premise): an entry whose premise changed since withdraws it,
+    whatever its content, since no rule can tell whether the text follows the correction.
+    A template that names no library entry is opaque here (live): only template_id makes
+    them, so the pool never holds one.
     The item's tier is not judged: it is the difficulty the scenario was written at, which
     stays true when the entry's windows later reach other tiers (cells only say where new
     fills write)."""
@@ -254,7 +264,9 @@ def item_state(item: PoolItem) -> ItemState:
         return ItemState.WITHDRAWN
     if item.organization is not None and item.organization not in companies:
         return ItemState.WITHDRAWN  # whatever its content: the entry no longer admits it
-    if item.checked != CONTENT_RULES:
+    if item.premise is not None and item.premise != _PREMISES[item.template_id]:
+        return ItemState.WITHDRAWN  # written from another version of the entry
+    if item.checked != CONTENT_RULES or item.premise is None:
         return ItemState.UNVERIFIED
     if item.rejected is not None or item.organization is None:
         return ItemState.WITHDRAWN
@@ -267,15 +279,46 @@ def revalidated(item: PoolItem, scenario: Scenario | None) -> PoolItem:
     company from the scenario, CONTENT_RULES as the rules it was checked under, and the
     rule it broke, if any, which withdraws it (item_state) and frees its template for a
     replacement. A scenario that is gone, is another item's, or names no company fails
-    too, so no descriptor holds its template for good. Free: no model is called."""
+    too, so no descriptor holds its template for good. A descriptor with no premise
+    (published before it was recorded) gets its entry's premise when dev's pool was seeded
+    (seeded_premise), so item_state withdraws it when the entry changed since. Free: no
+    model is called."""
     stored = scenario.organization.id if scenario and scenario.organization else None
     return item.model_copy(
         update={
             "organization": stored or item.organization,
             "checked": CONTENT_RULES,
             "rejected": _rejection(item, scenario),
+            "premise": item.premise or seeded_premise(item.template_id),
         }
     )
+
+
+def seeded_premise(template: str) -> str:
+    """The premise a descriptor published before premises were recorded was written from:
+    its entry's at the commit dev's pool was seeded from (seeded.SEEDED_PREMISES), the only
+    library such items were ever generated from, or UNKNOWN_PREMISE, which matches no entry
+    (withdrawn), for a template that library did not have. A template that names no library
+    entry today is opaque (item_state), so its premise is whatever the table says."""
+    return SEEDED_PREMISES.get(template, UNKNOWN_PREMISE)
+
+
+def current_premise(template: str) -> str | None:
+    """The premise fingerprint of the template's entry as the library states it now (what a
+    fill records, PoolItem.premise); None for a template that names no library entry."""
+    return _PREMISES.get(template)
+
+
+def needs_judgement(item: PoolItem) -> bool:
+    """The owner's revalidation judges it: not judged under the content rules in force, or
+    with no premise recorded (published before premises were)."""
+    return item.checked != CONTENT_RULES or item.premise is None
+
+
+def premise_changed(item: PoolItem) -> bool:
+    """Its recorded premise is not its entry's now (item_state withdraws it)."""
+    current = _PREMISES.get(item.template_id)
+    return item.premise is not None and current is not None and item.premise != current
 
 
 def _rejection(item: PoolItem, scenario: Scenario | None) -> str | None:
@@ -341,6 +384,7 @@ def pool_item(scenario: Scenario, template: str, use: ItemUse, generation: int =
         organization=scenario.organization.id if scenario.organization else None,
         generation=generation,
         checked=CONTENT_RULES,  # it passed build_scenario under these rules
+        premise=current_premise(template),  # the entry it was planned from, as it is now
     )
 
 

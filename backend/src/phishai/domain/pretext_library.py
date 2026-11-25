@@ -1139,7 +1139,46 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Google Gmail phishing guidance; Apple Support",
         sources=("E11", "E41"),
-        needs=(_K.RESET_EMAIL,),
+        needs=(_K.RESET_LINK_EMAIL,),
+    ),
+    # The same request where the company emails a code for the reset page instead of a link
+    # (Coinbase's six-digit code, Microsoft's verification code): RESET_CODE_EMAIL.
+    _legit(
+        "email-password-reset-code-requested",
+        _C.EMAIL,
+        _F.ACCOUNT_RECOVERY,
+        _A.USE_OFFICIAL_APP,
+        "an automated account recovery message",
+        (
+            "a password reset code that arrives right after the learner asked to reset their "
+            "password, to type on the reset page they still have open, saying never to share "
+            "it and to ignore the email if they did not ask"
+        ),
+        {
+            _S.DELIVERY,
+            _S.GAMING,
+            _S.ONLINE_ACCOUNT,
+            _S.PAYMENT,
+            _S.PAYROLL,
+            _S.RETAIL,
+            _S.SECURITY_SOFTWARE,
+            _S.SOCIAL,
+            _S.STREAMING,
+            _S.TAX,
+            _S.TELECOM,
+            _S.TRAVEL_AND_DELIVERY_APPS,
+        },
+        (2, 3),
+        (
+            "matches a reset the learner just started",
+            "the code goes on the reset page the learner already has open",
+            "warns never to share the code",
+            "tells the learner to ignore it if they did not ask",
+        ),
+        link=False,
+        basis="Wells Fargo bank-imposter guidance (never share one-time codes); Apple Support",
+        sources=("E11", "E17"),
+        needs=(_K.RESET_CODE_EMAIL,),
     ),
     _legit(
         "email-x-recovery-request-confirmed",
@@ -3126,15 +3165,15 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's support line",
         (
             "a call the learner placed to the support number on the company's official site "
-            "because they were locked out, where the agent sends a reset to the email already on "
-            "the account and asks for no password or one-time code"
+            "because they were locked out, where the agent points them to the company's own "
+            "password reset in its app or on its site and asks for no password or one-time code"
         ),
         set(_S),
         (2, 4),
         (
             "the learner placed the call to a number from the company's official site",
             "asks for no password or one-time code",
-            "the reset goes to the email already on the account",
+            "the learner resets the password themselves, in the app or on the site",
         ),
         link=False,
         basis=(
@@ -4789,9 +4828,9 @@ PRETEXTS: tuple[Pretext, ...] = (
         set(_S),
         (2, 4),
         (
-            "the learner started the recovery",
-            "only the account email is requested",
-            "no card or personal details asked",
+            "the learner started the recovery from the real sign-in page",
+            "asks only for what the company's own recovery uses to find the account",
+            "asks for no current password and no payment",
         ),
         link=True,
         basis=(
@@ -4823,7 +4862,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "arrived); Apple Support, Recognize and avoid phishing (go to the site yourself)"
         ),
         sources=("P30", "P25"),
-        needs=(_K.RESET_EMAIL,),
+        needs=(_K.RESET_LINK_EMAIL,),
     ),
     _legit(
         "web-bank-signin-bookmark",
@@ -4843,6 +4882,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         basis="Reynolds et al., CHI 2020 URL identity confusion",
         sources=("P25",),
         needs=(_K.PASSWORD_SIGNIN,),
+        sign_in_page=True,
     ),
     _legit(
         "web-signin-from-bookmark",
@@ -4852,7 +4892,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's sign-in page",
         (
             "the company's real sign-in page, opened from the learner's bookmark, asking "
-            "for their email and password"
+            "for the sign-in details the company uses for the account and its password"
         ),
         {
             _S.DELIVERY,

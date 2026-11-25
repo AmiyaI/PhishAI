@@ -74,6 +74,13 @@ class PoolItem(DomainModel):
     # recorded), is unverified until the owner's revalidation (seed_practice_pool.py
     # --backfill) judges it again (phishai.domain.progression.pool.item_state).
     checked: Text | None = None
+    # The fingerprint of the library entry its scenario was written from
+    # (phishai.domain.pretext_model.premise_fingerprint): an item whose entry's premise has
+    # changed since is withdrawn, since no validator can tell whether its text follows the
+    # corrected premise. Descriptors published before it was recorded lack it until the
+    # owner's backfill stamps the entry's premise at the commit dev's pool was seeded from
+    # (phishai.domain.progression.seeded); until then such an item is unverified.
+    premise: Text | None = None
     # The rule its stored scenario broke when it was judged (a GenerationRejectedError
     # code), which withdraws it and frees its template for a replacement; None when it
     # passed.

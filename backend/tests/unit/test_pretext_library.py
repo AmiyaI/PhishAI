@@ -1101,9 +1101,9 @@ def _guess_from(key: Any, channel: ScenarioType) -> float:
     return _best_guess(mass, BALANCED)
 
 
-# Measured over templates, each counted once: from the link alone 53.5 (email; before, every
+# Measured over templates, each counted once: from the link alone 54.0 (email; before, every
 # genuine email was link-free and the link alone guessed 76.4), 50 (calls never have one,
-# pages always do); with the family too, 60.4, 57.4 and 55.8. Many families hold two or
+# pages always do); with the family too, 60.5, 57.4 and 55.8. Many families hold two or
 # three entries per answer, so the finer split by link adds a little by chance; the bounds
 # leave 1.6 to 4 points. What a learner's plans see is measured below.
 MAX_LINK_GUESS_ACCURACY = 0.57
@@ -1150,10 +1150,10 @@ def _cohorts(channel: ScenarioType, key: Any = None) -> list[dict[Verdict, dict[
     ]
 
 
-# Measured with the kind of story and the link observed: worst cohort at 50/50 71.7 (email;
+# Measured with the kind of story and the link observed: worst cohort at 50/50 70.5 (email;
 # the difficulty 5 cohort with code and remote access targets was 80.0 before the link-free
 # phishing code email and the wider recovery ranges), 68.1 (voice) and 63.4 (web); means
-# 61.9, 61.4 and 56.9; at 70/30 the story and link add at most 7.4 points over always
+# 62.1, 61.4 and 56.9; at 70/30 the story and link add at most 6.5 points over always
 # guessing phishing. A targeted cohort narrows the stories to those that teach its targets,
 # so it is the worst case the library has; these bounds hold it there with 0.6 to 3.3
 # points to spare.

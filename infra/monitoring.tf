@@ -117,7 +117,7 @@ resource "aws_cloudwatch_metric_alarm" "upstream_model_failures" {
 }
 
 # Pool items not judged under the content rules in force (published under earlier
-# rules or facts, or before descriptors recorded their company) are never served or
+# rules or facts, or before descriptors recorded their company and premise) are never served or
 # replaced until the owner's free revalidation (backend/scripts/seed_practice_pool.py
 # --backfill) judges their stored scenarios. Every pool read that finds any writes one
 # "pool items unverified" record with their count (function-contract.json,

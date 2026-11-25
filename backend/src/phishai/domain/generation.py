@@ -709,10 +709,17 @@ def _web_lines(plan: GenerationPlan) -> list[str]:
         where = f"is on {org.primary_domain}"
     if ask in FORMLESS_ASKS:
         fields = "This page has no input fields: formFields is an empty list."
-    elif attacker or plan.pretext.sign_in_page:
+    elif attacker:
         fields = (
             "formFields are the labels of the input fields, such as Email or "
             "Password, and may be empty for a page that asks for nothing."
+        )
+    elif plan.pretext.sign_in_page:
+        # Companies name the account differently (an account name, a user ID, an email), and
+        # no fact says which, so the prompt prescribes none.
+        fields = (
+            f"formFields are the labels of {org.name}'s own sign-in fields: the account "
+            "identifier it asks for, under the name it uses, and the password."
         )
     else:
         fields = (

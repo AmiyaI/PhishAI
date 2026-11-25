@@ -554,8 +554,8 @@ item.
   practice with no count to update. The catalog is what the generator can
   plan (`generation.plannable`, below), so a retired or alias entry, or one
   no company that plays its channel fits, is not in it. With the library
-  today that is 234 templates: 123 phishing (51 email, 35 voice, 37 web) and
-  111 legitimate (48, 30, 33); text message entries are data only.
+  today that is 235 templates: 123 phishing (51 email, 35 voice, 37 web) and
+  112 legitimate (49, 30, 33); text message entries are data only.
 - **Template ids are stored, so the id rules are binding.** Since the pool
   reached dev, template ids live in its database: each pool item's
   descriptor and its permanent `TEMPLATE#<id>` claims, and every learner's
@@ -567,7 +567,7 @@ item.
   becomes an alias of the entry it repeats. A renamed entry would be a new
   template that learners who met it could be served again.
 - **What that means for one learner.** A learner meets each template at most
-  once in rounds that count, so the legitimate class (111) is the limit: at
+  once in rounds that count, so the legitimate class (112) is the limit: at
   most 29 full rounds of 8 (232 items), 25 to 29 with the drawn 3 to 5
   splits (27.5 on average and 200 to 232 items over 200 simulated learners
   on a full pool), after which starting answers `out_of_practice` until
@@ -718,7 +718,7 @@ item.
 ### Known limits today
 
 - **Fresh rounds per learner.** A template is served to a learner once, ever.
-  With the current library (234 templates: 123 phishing, 111 genuine) that is
+  With the current library (235 templates: 123 phishing, 112 genuine) that is
   at most 29 full rounds, and 25 to 29 with the drawn 3 to 5 splits, after
   which the learner is `out_of_practice` until entries are added.
   `freshRoundsLeft` shows the bound as it shrinks; withdrawn items (below)
@@ -726,8 +726,10 @@ item.
 - **Withdrawn pool items.** The library can stop standing behind an item it
   once published: its entry was retired (its premise was found wrong or no
   company was confirmed to do it), made an alias of another entry, no longer
-  fits any company that plays its channel, or no longer admits the item's
-  company (a capability that a company's own page did not confirm). Such an
+  fits any company that plays its channel, no longer admits the item's
+  company (a capability that a company's own page did not confirm), its
+  premise changed since the item was written from it (below), or its stored
+  scenario fails today's content rules when judged again. Such an
   item is withdrawn (`pool.item_state`): never served to a learner who has
   not met it, left out of `itemsNeeded`, `freshRoundsLeft`, readiness and the
   filler's counts, and its clip is not rendered by the filler. Served
@@ -747,15 +749,37 @@ item.
   the replacement. A retired or alias entry is not in the catalog, so it is
   never replaced; an alias the learner met counts as the entry it repeats
   (`pool.canonical_seen`), since it is the same story.
-- **Descriptors without a company.** Each descriptor records its company
-  (`PoolItem.organization`). Those published before it was recorded are
-  unverified: not served (the company is unknown) and not replaced (nothing
-  shows they are wrong, so a replacement would be paid for nothing), and
-  every pool read that finds any logs `pool items unverified` with
-  their count, which the stack's alarm counts. The owner's free, idempotent
-  backfill (`seed_practice_pool.py --backfill`) writes each one's company
-  from its stored scenario; a paid seed run refuses until it has. The
-  function never reads stored scenarios for this.
+- **What a descriptor records, and what it is judged by.** Each descriptor
+  records three things a fill knows when it publishes: its company
+  (`PoolItem.organization`), the content rules its scenario passed
+  (`PoolItem.checked`, the pinned fingerprint `CONTENT_RULES` of everything
+  validation reads, phishai's modules, data and the dependencies they import),
+  and the premise it was written from (`PoolItem.premise`, the fingerprint of
+  what the prompt reads from its entry, `pretext_model.premise_fingerprint`).
+  The three are judged differently:
+  - *Premise: withdrawn.* An item whose entry's premise has changed since is
+    withdrawn whatever its content, and its template replaced: no rule can
+    tell whether a stored text follows a corrected premise (a Netflix call
+    about a "yearly renewal" passes every check after the premise says
+    "regular renewal"). Changed means regenerate; wording is not exempt.
+  - *Rules: unverified until judged.* An item judged under other rules (a
+    `CONTENT_RULES` bump), or with no company or premise recorded, is
+    unverified: not served (nothing shows its content passes today's rules)
+    and not replaced (nothing shows it fails them, so a replacement would be
+    paid for nothing). Every pool read that finds any logs
+    `pool items unverified` with their count, which the stack's alarm
+    counts, and a paid seed run refuses.
+  - *The backfill decides.* The owner's free, idempotent backfill
+    (`seed_practice_pool.py --backfill`) judges each unverified item's stored
+    scenario under today's rules (withdrawn when it fails), writes its
+    company, and stamps a descriptor that has no premise with its entry's
+    premise when dev's pool was seeded (`progression/seeded.py`, every entry
+    of the library at commit 053ed12, the only library such items came
+    from; a template it lacks is stamped unknown, which matches no entry),
+    so the comparison above withdraws those whose entry changed since. Of
+    dev's 145 seeded templates still in the catalog, 24 changed premise (13
+    emails, 6 pages, 5 calls). The function never reads stored scenarios
+    for any of this.
 - **Tiers.** An item keeps the tier it was published at, also when new
   entries later narrow its entry's windows so that its cell at that tier no
   longer holds the template: the tier is the difficulty the scenario was

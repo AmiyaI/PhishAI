@@ -145,7 +145,7 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   decision, 2026-11-23: generated once, served to many, two learners may see
   the same scenario), so starting, answering and completing a round never
   call a model. The pool's target is the catalog: every template (pretext
-  library entry the generator can plan, 234 today) published once, since a learner meets each
+  library entry the generator can plan, 235 today) published once, since a learner meets each
   template once and items are never used up. The one-time seed
   (`backend/scripts/seed_practice_pool.py`) publishes all of it and renders
   the clip of every voice item (65 today), under its own call cap, never the
@@ -192,21 +192,25 @@ month adds a thirtieth). The quotas cap paid model and speech calls only:
 
 Both environments together: about 91 US dollars a month, against the one
 account wide 10 dollar budget alert. The one-time seed of an environment
-costs at most 234 fills x 2.5 cents (5.85, at most 468 Converse calls) plus
-65 clips x 8.4 cents (5.46): **about 11.31 US dollars**, typically under half (most fills need one call). That estimate pays for each
+costs at most 235 fills x 2.5 cents (5.88, at most 470 Converse calls) plus
+65 clips x 8.4 cents (5.46): **about 11.34 US dollars**, typically under half (most fills need one call). That estimate pays for each
 item once: a paid call that fails (and a call that timed out may still be
 billed) stops the seed's run, so no item is paid for twice in one run. The
 hard ceiling the seed also prints is its `--max-calls` cap with every call
-billed as a clip, failed ones included: 25.12 US dollars for 299 calls. A
+billed as a clip, failed ones included: 25.20 US dollars for 300 calls. A
 top-up on a pool seeded from an earlier library pays only for the templates
 it has no live item of: dev, seeded with 158 templates and 49 clips before
-the company capability model, needs 89 new templates and 28 clips plus one
-replacement for each seeded item whose company the facts now reject or whose
-stored content today's rules refuse (the 145 seeded templates still in the
-catalog; about 43 expected for the company alone, 17 of them voice): about
-7.08 US dollars expected (132 fills, 45 clips; hard ceiling 14.87 for 177
-calls). Content revalidation can withdraw more, so the worst case is the full
-seed, 11.31 (234 fills, 65 clips; hard ceiling 25.12 for 299 calls). The dry run,
+the company capability model, needs 90 new templates and 28 clips plus one
+replacement for each seeded item whose company the facts now reject, whose
+entry's premise changed since the seed, or whose stored content today's
+rules refuse (the 145 seeded templates still in the catalog: 24 changed
+premise, 5 of them voice, and about 39 are expected to name a company the
+facts reject, 15 of them voice; about 55 together, 17 or 18 voice): about
+7.49 US dollars expected (145 fills, 46 clips; hard ceiling 16.04 for 191
+calls), at most 8.34 over the sampled company draws (159 fills, 52 clips;
+hard ceiling 17.72 for 211 calls). Content revalidation can withdraw more,
+so the worst case is the full seed, 11.34 (235 fills, 65 clips; hard ceiling
+25.20 for 300 calls). The dry run,
 after the free `--backfill`, gives the exact figures. The 13 dev templates
 no longer in the catalog (11 retired, 1 alias, 1 live entry no company that
 plays voice fits) are never published or voiced again (`docs/progression.md`,
@@ -382,8 +386,8 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   nothing, not even a keypress (the FTC warns that pressing a key on a
   robocall brings more calls), except the bank's fraud alert, which has a
   researched genuine form. Text message entries (19) are library data only
-  until that channel exists. Of the others, 234 are live templates, 123
-  phishing and 111 genuine (email 51 and 48, calls 35 and 30, pages 37 and
+  until that channel exists. Of the others, 235 are live templates, 123
+  phishing and 112 genuine (email 51 and 49, calls 35 and 30, pages 37 and
   33); 16 more keep their ids but are no longer served (an alias of the entry
   they duplicate, or retired because no company here was confirmed to do what
   they describe, or because the premise was rewritten into a different story,
@@ -466,9 +470,9 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   phishing" (fake support callbacks, for one, sit beside real support calls).
   Knowing only the channel and the family, the best guess is right at most 60
   percent of the time for a round that is half phishing, over the channel's
-  templates (email 56.4, calls 57.4, pages 55.8; 71, 78 and 75 before the
+  templates (email 56.5, calls 57.4, pages 55.8; 71, 78 and 75 before the
   balancing) and over generated plans with every company that plays the
-  channel drawn alike and no targets (55.3, 57.5 and 54.6). For the 70/30 mix,
+  channel drawn alike and no targets (55.5, 57.5 and 54.6). For the 70/30 mix,
   always guessing phishing is already right 70 percent of the time, so the
   bound there is that the family adds at most one point to it (it adds at
   most 0.6). A family may only be one-sided with the reason the real world has
@@ -484,7 +488,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   (/login, /signin, /auth and the like); only a genuine sign-in page the
   learner opened on their own has a field for the account's password. Over
   templates, "it has a link" alone guesses a half phishing email round right
-  53.5 percent of the time (76 before genuine emails had links), 60.4 with the
+  54.0 percent of the time (76 before genuine emails had links), 60.5 with the
   family too.
 - **What a learner's plans see.** The measures above average over templates
   or over companies drawn alike. What is measured here is the distribution of
@@ -493,11 +497,11 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   (never-calls lane included) and the story as `choose_pretext` draws it, and
   the learner observing the kind of story and whether there is a link.
   Targeting narrows the stories to those that teach the targets, so a cohort
-  is the worst case: the guess is right at most 71.7 (email), 68.1 (calls) and
+  is the worst case: the guess is right at most 70.5 (email), 68.1 (calls) and
   63.4 (pages) percent of the time in a half phishing round (the reviewed
   email cohort, difficulty 5 with code and remote access targets, was 80.0:
   phishing code emails always had a link and genuine ones never), 57 to 62 on
-  average, and at 70/30 the story and link add at most 7.4 points. The tests
+  average, and at 70/30 the story and link add at most 6.5 points. The tests
   hold the worst cohort to 75, the average to 64 and the 70/30 lift to 8, and
   with the company observed too (a learner who remembers each company's
   phishing stories) the worst cohort to 82 (measured 78.7). Rounds draw from
@@ -913,10 +917,16 @@ the account exists; served sets are what keeps practice fresh.
 
 CloudWatch alarms notify the owner by email (SNS) on function errors, function
 throttles, API 5xx responses, failed model calls, failed pool filler
-invocations and practice pool descriptors without a company (published
-before descriptors recorded it: not served until the owner's free backfill,
-`seed_practice_pool.py --backfill`; one `pool items unverified`
-record per pool read that finds any). The backend writes one
+invocations and unverified practice pool items: descriptors not judged
+under the content rules in force (`CONTENT_RULES`, which a rule, fact or
+validation dependency change bumps), or published before descriptors
+recorded their company and premise. Those are not served or replaced until
+the owner's free backfill, `seed_practice_pool.py --backfill`, judges them
+(one `pool items unverified` record per pool read that finds any). An item
+written from an earlier version of its entry (`PoolItem.premise`) is not
+unverified but withdrawn, at once and without an alarm, and its template
+replaced; the backfill stamps the premise of dev's older items from the
+library they were seeded from (`docs/progression.md`, Withdrawn pool items). The backend writes one
 structured `upstream model failure` record for every failed Converse call,
 whether it surfaced as a 502 (throttling, timeout, unusable output) or a 500
 (access denied, an invalid or retired model id), and for every generation

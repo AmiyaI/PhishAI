@@ -33,11 +33,16 @@ scheduled filler off).
 
 --backfill (free, idempotent, no paid call; the same target checks) judges again every
 pool descriptor not judged under the content rules in force
-(phishai.domain.content_rules.CONTENT_RULES): its stored scenario goes through the checks a
-newly generated one of its entry and company passes (planned and service hosts, link and
-sign-in rules, the planned ask, the teaching point, no calendar dates), its company is
-written from the scenario, and one that fails is withdrawn, its template free for a
-replacement (the next paid run). It prints how many failed, by rule. Until it has run after
+(phishai.domain.content_rules.CONTENT_RULES), or with no premise recorded: its stored
+scenario goes through the checks a newly generated one of its entry and company passes
+(planned and service hosts, link and sign-in rules, the planned ask, the teaching point, no
+calendar dates), its company is written from the scenario, and one that fails is withdrawn,
+its template free for a replacement (the next paid run). A descriptor published before
+premises were recorded is stamped with its entry's premise at the commit dev's pool was
+seeded from (phishai.domain.progression.seeded), so one whose entry changed since is
+withdrawn too, whatever its content: no check can tell whether its text follows the
+corrected premise. It prints how many were withdrawn, how many of them for a changed
+premise, and the rules that failed. Until it has run after
 a deploy that changes the rules, such items are not served or replaced, the function logs
 them as "pool items unverified" (the stack's alarm counts it), and a paid run refuses, since
 what is left is not known.
@@ -52,7 +57,7 @@ Usage:
     uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> \
         --all-templates --max-calls <FILLS + CLIPS FROM THE DRY RUN> --confirm-cost
     uv run python scripts/seed_practice_pool.py --environment prod --account <ACCOUNT_ID> \
-        --confirm-production --all-templates --max-calls 299 --confirm-cost
+        --confirm-production --all-templates --max-calls 300 --confirm-cost
 """
 
 import argparse
@@ -427,7 +432,8 @@ def main(argv: list[str]) -> int:
         "--backfill",
         action="store_true",
         help="judge every pool item not checked under the rules in force again, from its stored"
-        " scenario, withdrawing those that fail (free, idempotent)",
+        " scenario, and record the premise it was written from, withdrawing those that fail or"
+        " whose entry changed (free, idempotent)",
     )
     args = parser.parse_args(argv)
     try:
@@ -444,7 +450,8 @@ def main(argv: list[str]) -> int:
         failed = ", ".join(f"{rule} {n}" for rule, n in done.rejected.items()) or "none"
         sys.stdout.write(
             f"Revalidation: {done.checked} pool items judged under the content rules in force,"
-            f" {done.withdrawn} withdrawn (by rule: {failed}), {done.adopted} parked adopted,"
+            f" {done.withdrawn} withdrawn ({done.premise_changed} written from an earlier"
+            f" version of their entry; failed rules: {failed}), {done.adopted} parked adopted,"
             f" {done.still_parked} still parked (rerun to finish).\n"
         )
     clip_usd = usd_per_clip(target.engine)

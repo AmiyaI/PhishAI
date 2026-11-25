@@ -12,8 +12,10 @@ Entries are checked when the library loads, so a broken entry fails the import a
 tests, never a learner's lesson.
 """
 
+import hashlib
+import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import MISSING, dataclass, fields
 from enum import StrEnum
 from types import MappingProxyType
 
@@ -156,7 +158,8 @@ _ACCOUNT_CAPABILITIES: frozenset[Capability] = frozenset(
         Capability.EMAIL_VERIFICATION_CODES,
         Capability.NEW_SIGNIN_EMAIL,
         Capability.BLOCKED_SIGNIN_EMAIL,
-        Capability.RESET_EMAIL,
+        Capability.RESET_LINK_EMAIL,
+        Capability.RESET_CODE_EMAIL,
         Capability.CHANGE_EMAIL,
         Capability.DEVICE_LIST,
         Capability.DEVICE_CODE_SIGNIN,
@@ -276,7 +279,7 @@ class Pretext:
         return max(low - difficulty, 0, difficulty - high)
 
 
-def _problems(p: Pretext) -> list[str]:  # noqa: PLR0912 (one flat list of entry rules)
+def _problems(p: Pretext) -> list[str]:  # noqa: PLR0912, PLR0915 (one flat list of entry rules)
     problems = []
     if not p.id.startswith(f"{p.channel.value}-"):
         problems.append(f"the id starts with {p.channel.value}-")
@@ -297,6 +300,25 @@ def _problems(p: Pretext) -> list[str]:  # noqa: PLR0912 (one flat list of entry
         problems.append("only a call is one the learner placed")
     if p.sign_in_page and (p.channel is not Channel.WEB or p.verdict is Verdict.PHISHING):
         problems.append("only a genuine page is the company's sign-in form")
+    # Password sign-in, both ways: the sign-in form is the account-security page of a company
+    # that signs in with a password, and a genuine account-security page that needs password
+    # sign-in is that form, the one page validation lets ask for the password
+    # (generation.asks_to_sign_in). Pages beside it (the second step, recovery) need the
+    # capability too but never ask for the password. An attacker's page asks for a password
+    # whatever the company does, so a phishing premise never needs it.
+    password = Capability.PASSWORD_SIGNIN in p.requires
+    if p.sign_in_page and not (password and p.family is Family.ACCOUNT_SECURITY):
+        problems.append("the sign-in form is an account-security page that needs password sign-in")
+    if (
+        password
+        and not p.sign_in_page
+        and p.verdict is Verdict.LEGITIMATE
+        and p.channel is Channel.WEB
+        and p.family is Family.ACCOUNT_SECURITY
+    ):
+        problems.append("a genuine account-security page that needs password sign-in is the form")
+    if password and p.verdict is Verdict.PHISHING:
+        problems.append("a phishing premise never needs the company's password sign-in")
     if p.document_secret and (
         p.channel is not Channel.WEB or p.verdict is Verdict.PHISHING or p.sign_in_page
     ):
@@ -331,3 +353,71 @@ def _problems(p: Pretext) -> list[str]:  # noqa: PLR0912 (one flat list of entry
         if not p.genuine_markers:
             problems.append("a genuine pretext says what makes it genuine")
     return problems
+
+
+# The version of an entry a scenario was written from. A pooled item is served for months
+# (phishai.domain.progression.pool), and an entry's premise may be corrected after its item
+# was published: a validator checks a stored scenario's structure and hosts, never whether
+# its text follows the corrected premise (a stored Netflix call about a yearly renewal
+# passes every check after the premise says "regular renewal"). So every pool item records
+# the fingerprint of the entry it was generated from, and an item whose entry's fingerprint
+# has changed since is withdrawn and its template replaced: changed means regenerate, with
+# no exemption for wording.
+#
+# PREMISE_ATTRIBUTES are what the plan (generation.plan_for, with the teaching point) and
+# the prompt (generation.build_generation_prompt) read from an entry, by name: fields, and
+# properties as their value (purpose, not the family and capabilities it derives from).
+# tests/unit/test_premise.py records what those functions read for every pairing a plan
+# can make and fails when this tuple differs. What selection reads (sectors, requires,
+# forbids, the difficulty window) is not here: which company an item may be about is judged
+# from the current facts (pool.template_companies), and an item's tier is the difficulty it
+# was written at. An attribute at its default value is left out of the hash, so a new
+# attribute the prompt starts reading moves only the entries that set it.
+PREMISE_ATTRIBUTES: tuple[str, ...] = (
+    "ask",
+    "channel",
+    "family",
+    "follows_request",
+    "genuine_markers",
+    "has_link",
+    "learner_calls",
+    "purpose",
+    "red_flags",
+    "sender_role",
+    "sign_in_page",
+    "story",
+)
+_PREMISE_DEFAULTS: Mapping[str, object] = MappingProxyType(
+    {f.name: f.default for f in fields(Pretext) if f.default is not MISSING} | {"purpose": None}
+)
+
+
+def _canonical(value: object) -> object:
+    if isinstance(value, StrEnum):
+        return value.value
+    if isinstance(value, frozenset | set):
+        return sorted(str(_canonical(v)) for v in value)
+    if isinstance(value, tuple | list):
+        return [_canonical(v) for v in value]
+    if value is None or isinstance(value, str | bool | int):
+        return value
+    raise TypeError(f"{type(value).__name__} has no canonical form")
+
+
+def premise_view(entry: object) -> dict[str, object]:
+    """The attributes of an entry the prompt reads (PREMISE_ATTRIBUTES), in canonical form,
+    leaving out those at their default. `entry` is a Pretext, or an object with the same
+    attribute names (the library at an earlier commit, read for the pinned seed table)."""
+    view: dict[str, object] = {}
+    for name in PREMISE_ATTRIBUTES:
+        value = getattr(entry, name)
+        if name in _PREMISE_DEFAULTS and value == _PREMISE_DEFAULTS[name]:
+            continue
+        view[name] = _canonical(value)
+    return view
+
+
+def premise_fingerprint(entry: object) -> str:
+    """A stable hash of premise_view: equal exactly when the prompt reads the same premise."""
+    text = json.dumps(premise_view(entry), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()[:16]

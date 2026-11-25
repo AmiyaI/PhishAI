@@ -7,7 +7,7 @@ from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.progression.days import utc
 from phishai.domain.progression.items import AnsweredItem, ItemUse, PoolItem
-from phishai.domain.progression.pool import template_companies
+from phishai.domain.progression.pool import current_premise, template_companies
 from phishai.domain.progression.rounds import ClosedRound
 
 PHISHING = Verdict.PHISHING
@@ -32,9 +32,9 @@ def item(
     use: ItemUse = ItemUse.PRACTICE,
     organization: str | None = None,
 ) -> PoolItem:
-    """A descriptor as a fill writes it: judged under the content rules in force, and for a
-    library template with no company given, about the first company its entry admits
-    (pool.item_state)."""
+    """A descriptor as a fill writes it: judged under the content rules in force, written
+    from its entry as the library states it now, and for a library template with no company
+    given, about the first company its entry admits (pool.item_state)."""
     template_id = template or f"t-{item_id}"
     if organization is None:
         admitted = template_companies(answer, channel).get(template_id)
@@ -49,6 +49,7 @@ def item(
         use=use,
         organization=organization,
         checked=CONTENT_RULES,
+        premise=current_premise(template_id),
     )
 
 

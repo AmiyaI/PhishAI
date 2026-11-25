@@ -1,16 +1,19 @@
 """An in-memory ProgressionStore with the adapter's semantics, for service tests."""
 
-from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
 
 from phishai.adapters.dynamodb import PoolRevalidation
-from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import Scenario
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
-from phishai.domain.progression.pool import Reservation, live_reservations, revalidated
+from phishai.domain.progression.pool import (
+    Reservation,
+    live_reservations,
+    needs_judgement,
+    revalidated,
+)
 from phishai.ports import (
     LearnerWrite,
     PoolAddOutcome,
@@ -155,23 +158,17 @@ class FakeProgressionStore:
             del self.audio_claims[(use, item_id)]
 
     def revalidate_pool(self, use: ItemUse) -> PoolRevalidation:
-        """As DynamoRepository: each descriptor not judged under the content rules in force
+        """As DynamoRepository: each descriptor the revalidation judges (pool.needs_judgement)
         is judged again from its stored scenario; parked ones are then adopted."""
-        reasons: Counter[str] = Counter()
-        checked = 0
+        judged: list[PoolItem] = []
         for entries in (self.pool[use], self.parked[use]):
             for n, entry in enumerate(entries):
-                if entry.item.checked == CONTENT_RULES:
+                if not needs_judgement(entry.item):
                     continue
                 item = revalidated(entry.item, entry.scenario)
                 entries[n] = PoolEntry(scenario=entry.scenario, item=item)
-                checked += 1
-                if item.rejected is not None:
-                    reasons[item.rejected] += 1
-        adopted = self.adopt_parked(use)
-        return PoolRevalidation(
-            checked=checked, rejected=dict(reasons), adopted=adopted, still_parked=0
-        )
+                judged.append(item)
+        return PoolRevalidation.of(judged, adopted=self.adopt_parked(use), still_parked=0)
 
     def add(self, use: ItemUse, scenario: Scenario, item: PoolItem) -> None:
         """Test setup: publish an item directly."""

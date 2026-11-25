@@ -9,10 +9,10 @@ count, so every read is a GetItem.
 import secrets
 import time
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID, uuid5
 
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
@@ -27,7 +27,15 @@ from phishai.domain.models import Scenario
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.learner import ClosedRecord, LearnerState
-from phishai.domain.progression.pool import Reservation, live_reservations, revalidated
+from phishai.domain.progression.pool import (
+    ItemState,
+    Reservation,
+    item_state,
+    live_reservations,
+    needs_judgement,
+    premise_changed,
+    revalidated,
+)
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
 from phishai.ports import (
     AttemptAlreadyRecordedError,
@@ -169,16 +177,28 @@ class PoolRevalidation:
     """What revalidate_pool did: how many descriptors it judged under the content rules in
     force, and how many of those failed, by the rule they broke (those are withdrawn, their
     templates free for a replacement); parked descriptors adopted, and any the busy index
-    kept from adoption, which a rerun finishes."""
+    kept from adoption, which a rerun finishes. premise_changed counts those of the judged
+    whose recorded premise is not their entry's now (withdrawn whatever their content; a
+    rejected one may be among them)."""
 
     checked: int
     rejected: Mapping[str, int]
     adopted: int
     still_parked: int
+    premise_changed: int = 0
+    withdrawn: int = 0  # of the judged, those item_state now withdraws, for any reason
 
-    @property
-    def withdrawn(self) -> int:
-        return sum(self.rejected.values())
+    @classmethod
+    def of(cls, judged: Sequence[PoolItem], adopted: int, still_parked: int) -> Self:
+        """The summary of the descriptors one revalidation judged (pool.revalidated)."""
+        return cls(
+            checked=len(judged),
+            rejected=dict(sorted(Counter(i.rejected for i in judged if i.rejected).items())),
+            adopted=adopted,
+            still_parked=still_parked,
+            premise_changed=sum(premise_changed(i) for i in judged),
+            withdrawn=sum(item_state(i) is ItemState.WITHDRAWN for i in judged),
+        )
 
 
 class DynamoRepository:
@@ -820,19 +840,19 @@ class DynamoRepository:
 
     def revalidate_pool(self, use: ItemUse) -> PoolRevalidation:
         """The owner's free, idempotent revalidation (seed_practice_pool.py --backfill):
-        every descriptor not judged under the content rules in force has its stored
-        scenario judged again (phishai.domain.progression.pool.revalidated: its company,
-        CONTENT_RULES, and the rule it broke, if any), written to its own record and to its
+        every descriptor not judged under the content rules in force, or with no premise
+        recorded, has its stored scenario judged again
+        (phishai.domain.progression.pool.revalidated: its company, CONTENT_RULES, the rule it
+        broke, if any, and the premise it was written from), written to its own record and to its
         index page entry (conditioned on that entry still naming the item; pages are append
         only). Parked descriptors are judged in their record and then adopted, which indexes
         the record's descriptor. No model is called; rerunning writes nothing new."""
-        reasons: Counter[str] = Counter()
-        checked = 0
+        judged_items: list[PoolItem] = []
         for page in range(-(-self._index(use).count // POOL_PAGE)):
             values = self._get(pool_pk(use), pool_page_sort_key(page)) or {}
             for position, raw in enumerate(values.get("items", [])):
                 item = PoolItem.model_validate(raw)
-                if item.checked == CONTENT_RULES:
+                if not needs_judgement(item):
                     continue
                 judged = self._judge_record(use, item)
                 self._client.update_item(
@@ -844,21 +864,14 @@ class DynamoRepository:
                     ),
                     ExpressionAttributeValues=_judgement_values(judged) | {":id": {"S": item.id}},
                 )
-                checked += 1
-                if judged.rejected is not None:
-                    reasons[judged.rejected] += 1
-        parked = [i for i in self._parked(use) if i.checked != CONTENT_RULES]
-        for item in parked:
-            judged = self._judge_record(use, item)
-            checked += 1
-            if judged.rejected is not None:
-                reasons[judged.rejected] += 1
+                judged_items.append(judged)
+        parked = [i for i in self._parked(use) if needs_judgement(i)]
+        judged_items += [self._judge_record(use, item) for item in parked]
         adopted = self.adopt_parked(use) if parked else 0
-        return PoolRevalidation(
-            checked=checked,
-            rejected=dict(sorted(reasons.items())),
+        return PoolRevalidation.of(
+            judged_items,
             adopted=adopted,
-            still_parked=sum(i.checked != CONTENT_RULES for i in self._parked(use)),
+            still_parked=sum(needs_judgement(i) for i in self._parked(use)),
         )
 
     def _judge_record(self, use: ItemUse, item: PoolItem) -> PoolItem:
@@ -879,9 +892,10 @@ class DynamoRepository:
 
 def _judgement_update(judged: PoolItem, path: str, names: dict[str, str]) -> dict[str, Any]:
     """The update expression that records a judgement at `path` (a descriptor in a page's
-    list, or a record's own): its company, the rules, and the rule broken, removed when it
-    passed (a rerun under newer rules may pass what older ones refused)."""
-    sets = [f"{path}#checked = :checked"]
+    list, or a record's own): its company, the rules, the premise it was written from, and
+    the rule broken, removed when it passed (a rerun under newer rules may pass what older
+    ones refused)."""
+    sets = [f"{path}#checked = :checked", f"{path}#premise = :premise"]
     if judged.organization is not None:
         sets.append(f"{path}#org = :org")
     expression = "SET " + ", ".join(sets)
@@ -892,13 +906,15 @@ def _judgement_update(judged: PoolItem, path: str, names: dict[str, str]) -> dic
     return {
         "UpdateExpression": expression,
         "ExpressionAttributeNames": names
-        | {"#checked": "checked", "#rejected": "rejected"}
+        | {"#checked": "checked", "#rejected": "rejected", "#premise": "premise"}
         | ({"#org": "organization"} if judged.organization is not None else {}),
     }
 
 
 def _judgement_values(judged: PoolItem) -> Item:
-    values: Item = {":checked": {"S": CONTENT_RULES}}
+    if judged.premise is None:
+        raise ValueError("a judged descriptor records its premise")
+    values: Item = {":checked": {"S": CONTENT_RULES}, ":premise": {"S": judged.premise}}
     if judged.organization is not None:
         values[":org"] = {"S": judged.organization}
     if judged.rejected is not None:

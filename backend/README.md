@@ -255,7 +255,7 @@ it; the Terraform tests check the stack against the same file.
 - **Generation** plans in code what the scenario is (channel, difficulty,
   answer, target indicators, a real company from `domain/organizations.py`, a
   researched pretext from `domain/pretext_library.py` with its premise, its ask
-  and whether it has a link (234 live templates, 123 phishing and 111 genuine,
+  and whether it has a link (235 live templates, 123 phishing and 112 genuine,
   every kind of story on both sides, so the channel and the kind of story
   alone guess the answer of a half phishing round at most 58 percent of the
   time; each premise is paired only with a company that really offers what it

@@ -35,6 +35,7 @@ from phishai.domain.progression.pool import (
     canonical_seen,
     cell_templates,
     claim_generation,
+    current_premise,
     fill_target,
     fresh_rounds_left,
     generatable,
@@ -57,6 +58,7 @@ from phishai.domain.progression.pool import (
     TIERS as POOL_TIERS,
 )
 from phishai.domain.progression.rounds import compose_round
+from phishai.domain.progression.seeded import SEEDED_PREMISES
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, T0, item
 from tests.unit.test_pretext_library import MAX_COHORT_BALANCED_ACCURACY
 
@@ -801,9 +803,10 @@ def test_every_stored_template_id_still_names_a_library_entry() -> None:
 
 def test_a_dev_shaped_pool_leaves_new_entries_and_replacements_to_fill() -> None:
     """The 158 templates dev was seeded with, every third live one about a company the
-    facts reject: what a fill may write is exactly the new entries plus those withdrawn
-    templates, never the 13 out of the catalog, and an unverified descriptor (not yet
-    backfilled) holds its template."""
+    facts reject, each stamped with its entry's premise at the seed (as the backfill does):
+    what a fill may write is exactly the new entries plus those withdrawn for their company
+    or a premise changed since, never the 13 out of the catalog, and an unverified
+    descriptor (not yet backfilled) holds its template."""
     library = {template_id(p): p for p in PRETEXTS}
     stored = [line for line in STORED_TEMPLATES.read_text().split() if line.startswith("tpl-")]
     pool, replaced, gone = [], set(), set()
@@ -820,6 +823,8 @@ def test_a_dev_shaped_pool_leaves_new_entries_and_replacements_to_fill() -> None
             company = rejected[0]
         else:
             company = min(admitted)
+        if admitted is not None and current_premise(t) != SEEDED_PREMISES[t]:
+            replaced.add(t)
         pool.append(
             item(
                 f"dev{n}",
@@ -827,16 +832,16 @@ def test_a_dev_shaped_pool_leaves_new_entries_and_replacements_to_fill() -> None
                 channel=entry.scenario_type,
                 template=t,
                 organization=company,
-            )
+            ).model_copy(update={"premise": SEEDED_PREMISES[t]})
         )
     assert len(gone) == 13
     unavailable = unavailable_templates(pool, [])
     left = {t for v in Verdict for c in ScenarioType for t in generatable(v, c, unavailable)}
     catalog = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
     assert left == (catalog - set(stored)) | replaced
-    assert len(catalog - set(stored)) == 89
+    assert len(catalog - set(stored)) == 90
     assert all(claim_generation(pool, t) == 1 for t in replaced)
     unknown = pool[stored.index(sorted(replaced)[0])].model_copy(
-        update={"organization": None, "checked": None}
+        update={"organization": None, "checked": None, "premise": None}
     )
     assert unknown.template_id in unavailable_templates([unknown], [])

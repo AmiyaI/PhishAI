@@ -91,7 +91,11 @@ class Capability(StrEnum):
     EMAIL_VERIFICATION_CODES = "email_verification_codes"  # verifies an address it was given
     NEW_SIGNIN_EMAIL = "new_signin_email"  # an email about a sign-in on a new device
     BLOCKED_SIGNIN_EMAIL = "blocked_signin_email"  # an email about a blocked attempt
-    RESET_EMAIL = "reset_email"  # a password reset email the customer asked for
+    # A password reset email the customer asked for: one whose link opens the reset page, or
+    # one that carries a code typed on the reset page already open (Coinbase emails a
+    # six-digit code). A premise names one of them, so each needs its own page.
+    RESET_LINK_EMAIL = "reset_link_email"
+    RESET_CODE_EMAIL = "reset_code_email"
     CHANGE_EMAIL = "change_email"  # an email confirming the password was changed
     DEVICE_LIST = "device_list"  # settings list signed-in devices and sign them out
     DEVICE_CODE_SIGNIN = "device_code_signin"  # a TV or CLI shows a code typed on its site
@@ -242,7 +246,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PASSKEYS: _COINBASE_2SV,
             _K.PASSWORD_SIGNIN: _COINBASE_RESET,
             _K.PHONE_SUPPORT: "https://www.coinbase.com/security",
-            _K.RESET_EMAIL: _COINBASE_RESET,
+            _K.RESET_CODE_EMAIL: _COINBASE_RESET,
             _K.TWO_STEP: "https://www.coinbase.com/security",
         },
         "robinhood": {
@@ -304,14 +308,15 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             # read 2026-11-25 (node/126425, cited before, says neither).
             _K.PASSWORD_SIGNIN: "https://help.netflix.com/en/node/365",
             _K.PHONE_SUPPORT: "https://help.netflix.com/en/node/33335",
-            _K.RESET_EMAIL: "https://help.netflix.com/en/node/115009",
+            # read 2026-11-25: "Open the email and click the Reset your password button."
+            _K.RESET_LINK_EMAIL: "https://help.netflix.com/en/node/365",
             _K.SAVED_CARD: "https://help.netflix.com/en/node/41049",
             _K.SUBSCRIPTION: OWN_BUSINESS,
         },
         "spotify": {
             _K.FREE_TRIAL: "https://www.spotify.com/us/premium/",
             _K.PASSWORD_SIGNIN: "https://support.spotify.com/us/article/reset-password/",
-            _K.RESET_EMAIL: "https://support.spotify.com/us/article/reset-password/",
+            _K.RESET_LINK_EMAIL: "https://support.spotify.com/us/article/reset-password/",
             _K.SAVED_CARD: "https://support.spotify.com/us/article/change-payment-details/",
             _K.SUBSCRIPTION: OWN_BUSINESS,
         },
@@ -367,7 +372,8 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PHONE_SERVICE: (
                 "https://learn.microsoft.com/en-us/microsoftteams/here-s-what-you-get-with-phone-system"
             ),
-            _K.RESET_EMAIL: (
+            # a verification code sent to the email or phone the customer selects
+            _K.RESET_CODE_EMAIL: (
                 "https://support.microsoft.com/en-us/accounts-billing/manage/reset-a-forgotten-microsoft-account-password"
             ),
             _K.SAVED_CARD: (
@@ -396,7 +402,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PASSKEYS: "https://support.google.com/accounts/answer/185839",
             _K.PASSWORD_SIGNIN: "https://support.google.com/accounts/answer/7299973",
             _K.PHONE_SERVICE: "https://support.google.com/voice/answer/115061",
-            _K.RESET_EMAIL: "https://support.google.com/accounts/answer/7299973",
+            # No RESET_*_EMAIL: its cited page is account recovery, not a reset email.
             _K.SAVED_CARD: "https://support.google.com/accounts/answer/9244912",
             _K.STATUS_PAGE: "https://www.google.com/appsstatus/dashboard/",
             _K.SUBSCRIPTION: "https://one.google.com/about/plans",
@@ -426,7 +432,8 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PASSWORD_SIGNIN: "https://support.apple.com/en-us/102409",
             # read 2026-11-25: United States, 1-800-275-2273.
             _K.PHONE_SUPPORT: "https://support.apple.com/en-us/106932",
-            _K.RESET_EMAIL: "https://support.apple.com/en-us/102409",
+            # No RESET_*_EMAIL: 102409 says an email is sent, not whether it holds a link or
+            # a code.
             _K.STATUS_PAGE: "https://www.apple.com/support/systemstatus/",
             _K.STORE_APPOINTMENTS: "https://www.apple.com/retail/geniusbar/",
             _K.SUBSCRIPTION: "https://www.apple.com/apple-one/",
@@ -450,7 +457,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.FILE_SHARING: "https://help.dropbox.com/files-folders/share/share-with-others",
             _K.PASSKEYS: "https://help.dropbox.com/account-access/passkey-log-in",
             _K.PASSWORD_SIGNIN: "https://help.dropbox.com/security/password-reset",
-            _K.RESET_EMAIL: "https://help.dropbox.com/security/password-reset",
+            _K.RESET_LINK_EMAIL: "https://help.dropbox.com/security/password-reset",
             _K.SAVED_CARD: (
                 "https://help.dropbox.com/accounts-billing/payments-billing/change-information"
             ),
@@ -503,7 +510,12 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
                 "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0062436"
             ),
             _K.PHONE_SERVICE: "https://www.zoom.com/en/products/voip-phone/",
-            _K.RESET_EMAIL: (
+            # "You will receive a verification code in an email"; "reset-password links stay
+            # valid for 24 hours"
+            _K.RESET_CODE_EMAIL: (
+                "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0062436"
+            ),
+            _K.RESET_LINK_EMAIL: (
                 "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0062436"
             ),
             _K.SUBSCRIPTION: (
@@ -564,7 +576,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PASSWORD_SIGNIN: (
                 "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/updating-your-github-access-credentials"
             ),
-            _K.RESET_EMAIL: (
+            _K.RESET_LINK_EMAIL: (
                 "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/updating-your-github-access-credentials"
             ),
             _K.SUBSCRIPTION: "https://docs.github.com/en/copilot/concepts/billing/individual-plans",
@@ -586,7 +598,10 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.NEW_SIGNIN_EMAIL: "https://www.facebook.com/help/1200773850272982",
             _K.PASSKEYS: "https://www.facebook.com/help/148233965247823",
             _K.PASSWORD_SIGNIN: "https://www.facebook.com/help/213395615347144",
-            _K.RESET_EMAIL: "https://www.facebook.com/help/213395615347144",
+            # "get a reset link sent to your email"; "the confirmation code that was sent to
+            # your email"
+            _K.RESET_CODE_EMAIL: "https://www.facebook.com/help/213395615347144",
+            _K.RESET_LINK_EMAIL: "https://www.facebook.com/help/213395615347144",
             _K.TWO_STEP: "https://www.facebook.com/help/148233965247823",
         },
         "instagram": {
@@ -595,7 +610,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.AUTHENTICATOR_APP: "https://help.instagram.com/1582474155197965",
             _K.PASSKEYS: "https://www.meta.com/help/meta-account/1991801474748071/",
             _K.PASSWORD_SIGNIN: "https://help.instagram.com/231141655544451/",
-            _K.RESET_EMAIL: "https://help.instagram.com/231141655544451/",
+            # No RESET_*_EMAIL: its page renders no text to read whether a link or a code.
             _K.TWO_STEP: "https://help.instagram.com/1124604297705184/",
         },
         "whatsapp": {
@@ -650,7 +665,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PASSWORD_SIGNIN: (
                 "https://help.snapchat.com/hc/en-us/articles/7012348977684-I-forgot-my-password-How-do-I-reset-it"
             ),
-            _K.RESET_EMAIL: (
+            _K.RESET_LINK_EMAIL: (
                 "https://help.snapchat.com/hc/en-us/articles/7012348977684-I-forgot-my-password-How-do-I-reset-it"
             ),
             _K.SUPPORT_TICKETS: (
@@ -676,7 +691,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.NEW_SIGNIN_EMAIL: "https://www.linkedin.com/help/linkedin/answer/a1375117",
             _K.PASSKEYS: "https://www.linkedin.com/help/linkedin/answer/a1621596",
             _K.PASSWORD_SIGNIN: "https://www.linkedin.com/help/linkedin/answer/a1382101",
-            _K.RESET_EMAIL: "https://www.linkedin.com/help/linkedin/answer/a1382101",
+            _K.RESET_CODE_EMAIL: "https://www.linkedin.com/help/linkedin/answer/a1382101",
             _K.SUPPORT_TICKETS: "https://www.linkedin.com/help/linkedin/answer/a554153",
             _K.TWO_STEP: "https://www.linkedin.com/help/linkedin/answer/a1358878",
         },
@@ -757,9 +772,8 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
             _K.PHONE_SERVICE: OWN_BUSINESS,
             _K.PHONE_SUPPORT: OWN_BUSINESS,
-            _K.RESET_EMAIL: (
-                "https://www.verizon.com/about/news/how-secure-your-my-verizon-account-and-device"
-            ),
+            # No RESET_*_EMAIL: its page says "follow the prompts in the email", not whether
+            # they are a link or a code.
             _K.STATEMENTS: OWN_BUSINESS,
             _K.STORE_APPOINTMENTS: (
                 "https://verizon.com/articles/make-your-in-store-appointments-with-my-verizon"
@@ -798,9 +812,8 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PASSWORD_SIGNIN: (
                 "https://support.gusto.com/employees-contractors/employee-accounts/employee-account-settings/1000096421/Reset-your-password-or-recover-your-email-address.htm"
             ),
-            _K.RESET_EMAIL: (
-                "https://support.gusto.com/employees-contractors/employee-accounts/employee-account-settings/1000096421/Reset-your-password-or-recover-your-email-address.htm"
-            ),
+            # No RESET_*_EMAIL: its reset page refuses automated reading, so whether the email
+            # holds a link or a code is unconfirmed.
             _K.SUPPORT_CALLBACK: (
                 "https://support.gusto.com/article/115266364100000/contact-gusto-support"
             ),
@@ -849,7 +862,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.ORDERS: OWN_BUSINESS,
             _K.PASSKEYS: "https://www.playstation.com/en-us/support/account/2sv-login/",
             _K.PASSWORD_SIGNIN: "https://www.playstation.com/en-us/support/account/",
-            _K.RESET_EMAIL: "https://www.playstation.com/en-us/support/account/",
+            _K.RESET_LINK_EMAIL: "https://www.playstation.com/en-us/support/account/",
             _K.SUBSCRIPTION: "https://www.playstation.com/en-us/ps-plus/",
             _K.TWO_STEP: "https://www.playstation.com/en-us/support/account/2sv-login/",
         },
@@ -859,7 +872,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.ORDERS: OWN_BUSINESS,
             _K.PASSKEYS: _ROBLOX_2SV,
             _K.PASSWORD_SIGNIN: _ROBLOX_RESET,
-            _K.RESET_EMAIL: _ROBLOX_RESET,
+            _K.RESET_LINK_EMAIL: _ROBLOX_RESET,
             _K.TWO_STEP: _ROBLOX_2SV,
         },
         "norton": {
@@ -933,7 +946,8 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PASSWORD_SIGNIN: (
                 "https://help.ticketmaster.com/hc/en-us/articles/9611941002641-How-do-I-reset-my-account-password"
             ),
-            _K.RESET_EMAIL: (
+            # a one-time code by text or email, entered on the site
+            _K.RESET_CODE_EMAIL: (
                 "https://help.ticketmaster.com/hc/en-us/articles/9611941002641-How-do-I-reset-my-account-password"
             ),
             # No TWO_STEP: its texted code is "for certain actions in your account"

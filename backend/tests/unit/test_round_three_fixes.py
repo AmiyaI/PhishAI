@@ -3,12 +3,17 @@ fix (a premise stated beyond what its capability establishes, a statement quoted
 call it does not describe, a document's password read as a sign-in)."""
 
 import re
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from phishai.domain.call_statements import CALL_STATEMENTS, statement_for
-from phishai.domain.generation import GenerationRejectedError, build_scenario
+from phishai.domain.generation import (
+    GenerationRejectedError,
+    build_generation_prompt,
+    build_scenario,
+)
 from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.organization_facts import FACTS
 from phishai.domain.organizations import (
@@ -17,6 +22,7 @@ from phishai.domain.organizations import (
     Capability,
     Purpose,
 )
+from phishai.domain.pretext_model import Channel, Family
 from phishai.domain.pretexts import channel_organizations, never_calls_organizations, profile
 from tests.plans import PRETEXTS_BY_ID, generated, plan
 
@@ -45,23 +51,134 @@ def test_no_genuine_entry_states_a_billing_period_no_capability_establishes() ->
 
 
 def test_a_password_premise_needs_a_company_that_signs_in_with_a_password() -> None:
-    needing = [
-        "web-signin-from-bookmark",
-        "web-bank-signin-bookmark",
-        "web-account-recovery-requested",
-        "web-second-step-after-bookmark-signin",
-        "web-authenticator-code-prompt",
-        "voice-learner-calls-official-number-locked-out",
-        "voice-learner-calls-after-number-change-alert",
+    """Over every entry, not a list: a premise about the password (its sign-in form, the
+    page after it, its recovery, a call about being locked out of it) is never about a
+    company that signs in with a code alone, and every claim of the capability cites a page."""
+    password = re.compile(
+        r"password[- ]re(set|covery)|reset[a-z ]* password|(typed|after) (their|the) password"
+        r"|and its password",
+        re.I,
+    )
+    about_the_password = [
+        p
+        for p in _GENUINE
+        if p.sign_in_page or Capability.PASSWORD_SIGNIN in p.requires or password.search(p.story)
     ]
-    for entry_id in needing:
-        assert Capability.PASSWORD_SIGNIN in PRETEXTS_BY_ID[entry_id].requires, entry_id
-        assert "cashapp" not in _fitting(entry_id), entry_id  # signs in with a code
-        assert "whatsapp" not in _fitting(entry_id), entry_id
-    # Every claim of the capability cites a page.
+    assert len(about_the_password) >= 9
+    resets = {Capability.RESET_LINK_EMAIL, Capability.RESET_CODE_EMAIL, Capability.CHANGE_EMAIL}
+    for p in about_the_password:
+        assert p.requires & ({Capability.PASSWORD_SIGNIN} | resets), p.id
+        assert "cashapp" not in _fitting(p.id), p.id  # signs in with a code
+        assert "whatsapp" not in _fitting(p.id), p.id
     for org_id, facts in FACTS.items():
         if Capability.PASSWORD_SIGNIN in facts:
             assert facts[Capability.PASSWORD_SIGNIN].startswith("http"), org_id
+        if facts.keys() & resets:  # a reset or change email implies a password
+            assert Capability.PASSWORD_SIGNIN in facts, org_id
+
+
+def test_the_sign_in_form_and_password_sign_in_go_together_in_every_entry() -> None:
+    """The model's invariant (pretext_model._problems), checked over the whole library and
+    on construction: the sign-in form is an account-security page that needs password
+    sign-in, and a genuine account-security page that needs it is the form."""
+    for p in PRETEXTS_BY_ID.values():
+        if p.sign_in_page:
+            assert Capability.PASSWORD_SIGNIN in p.requires, p.id
+            assert p.family is Family.ACCOUNT_SECURITY, p.id
+        if (
+            Capability.PASSWORD_SIGNIN in p.requires
+            and p.verdict is Verdict.LEGITIMATE
+            and p.channel is Channel.WEB
+            and p.family is Family.ACCOUNT_SECURITY
+        ):
+            assert p.sign_in_page, p.id
+    form = PRETEXTS_BY_ID["web-signin-from-bookmark"]
+    bank = PRETEXTS_BY_ID["web-bank-signin-bookmark"]
+    with pytest.raises(ValueError, match="needs password sign-in"):
+        replace(form, requires=frozenset())
+    with pytest.raises(ValueError, match="is the form"):
+        replace(bank, sign_in_page=False)
+    with pytest.raises(ValueError, match="never needs the company's password sign-in"):
+        replace(
+            PRETEXTS_BY_ID["web-signin-copy-unusual-activity"],
+            requires=frozenset({Capability.PASSWORD_SIGNIN}),
+        )
+
+
+@pytest.mark.parametrize(
+    "org_id", ["chase", "bankofamerica", "wellsfargo", "americanexpress", "discover"]
+)
+def test_a_genuine_bank_sign_in_page_asks_for_its_password(org_id: str) -> None:
+    """Codex's finding: the bank's own sign-in page, with User ID and Password, was refused
+    as genuine_sign_in for every bank it fits."""
+    assert org_id in _fitting("web-bank-signin-bookmark")
+    bank = ORGANIZATIONS_BY_ID[org_id]
+    signin = plan(
+        ScenarioType.WEB,
+        Verdict.LEGITIMATE,
+        organization=org_id,
+        pretext_id="web-bank-signin-bookmark",
+    )
+    page = {
+        "content": {
+            "url": f"https://www.{bank.primary_domain}/signin",
+            "pageTitle": f"Sign in to {bank.name}",
+            "brandName": bank.name,
+            "formFields": ["User ID", "Password"],
+            "submitLabel": "Sign in",
+            "notice": "Opened from your bookmark.",
+        },
+        "redFlags": [],
+        "explanation": f"You opened {bank.primary_domain} yourself, from your own bookmark.",
+    }
+    scenario = build_scenario(generated(page), signin, ID)
+    assert scenario.answer is Verdict.LEGITIMATE
+
+
+def test_no_sign_in_premise_prescribes_the_account_identifier() -> None:
+    """Steam signs in with an account name, Twitch with a username, a bank with a user ID:
+    no fact says which a company uses, so neither the premises nor the prompt name one."""
+    identifiers = re.compile(r"\b(email and password|user ?name|user id|account name)\b", re.I)
+    for p in _GENUINE:
+        if p.sign_in_page or Capability.PASSWORD_SIGNIN in p.requires:
+            assert not identifiers.search(_text(p)), p.id
+    steam = plan(
+        ScenarioType.WEB,
+        Verdict.LEGITIMATE,
+        organization="steam",
+        pretext_id="web-signin-from-bookmark",
+    )
+    prompt = build_generation_prompt(steam)
+    assert "such as Email or Password" not in prompt
+    assert "the account identifier it asks for, under the name it uses" in prompt
+
+
+def test_account_recovery_asks_for_what_the_companys_own_recovery_uses() -> None:
+    """Bank of America's recovery asks for card or account digits and an SSN, UPS's for a
+    username and email: the premise neither says "only the email" nor rules them out."""
+    recovery = PRETEXTS_BY_ID["web-account-recovery-requested"]
+    assert {"bankofamerica", "ups"} <= set(_fitting(recovery.id))
+    assert not re.search(r"only the account email|no card", _text(recovery), re.I)
+    locked_out = PRETEXTS_BY_ID["voice-learner-calls-official-number-locked-out"]
+    assert "email already on the account" not in _text(locked_out)
+
+
+def test_a_reset_email_is_a_link_or_a_code_as_the_company_sends_it() -> None:
+    """Coinbase emails a six-digit code for the reset page it has open, so it gets the code
+    email, never the link email; each capability cites its own page."""
+    link = "email-password-reset-requested"
+    code = "email-password-reset-code-requested"
+    assert "coinbase" not in _fitting(link)
+    assert "coinbase" in _fitting(code)
+    assert not PRETEXTS_BY_ID[code].has_link
+    assert PRETEXTS_BY_ID[link].has_link
+    for org_id in _fitting(link):
+        assert Capability.RESET_LINK_EMAIL in FACTS[org_id], org_id
+    for org_id in _fitting(code):
+        assert Capability.RESET_CODE_EMAIL in FACTS[org_id], org_id
+    assert "web-password-reset-requested" in {
+        p.id for p in _GENUINE if Capability.RESET_LINK_EMAIL in p.requires
+    }
 
 
 def test_a_phishing_page_or_email_never_needs_a_genuine_company_fact_for_a_password() -> None:
@@ -191,10 +308,10 @@ def test_apple_and_ticketmaster_hold_only_what_their_cited_pages_say() -> None:
 def test_a_careers_site_on_another_host_plans_no_genuine_job_email() -> None:
     careers = PRETEXTS_BY_ID["email-job-application-received"]
     assert careers.purpose is Purpose.CAREERS
-    for org_id in ("youtube", "twitch", "instagram_placeholder"):
-        org = ORGANIZATIONS_BY_ID.get(org_id)
-        if org is not None:
-            assert not careers.fits(org), org_id
+    elsewhere = {o.id for o in ORGANIZATIONS if o.service(Purpose.CAREERS) is not None}
+    assert {"youtube", "twitch", "whatsapp"} <= elsewhere  # each must exist and qualify
+    for org_id in sorted(elsewhere):
+        assert not careers.fits(ORGANIZATIONS_BY_ID[org_id]), org_id
     youtube = ORGANIZATIONS_BY_ID["youtube"]
     assert youtube.service(Purpose.CAREERS).host == "www.google.com"  # type: ignore[union-attr]
     assert ORGANIZATIONS_BY_ID["paypal"].service(Purpose.CAREERS) is None
