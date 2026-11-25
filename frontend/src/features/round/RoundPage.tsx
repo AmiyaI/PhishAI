@@ -346,6 +346,8 @@ export function RoundPage() {
             onAnswer={(verdict) => {
               // One answer at a time; the API also keeps only the first per item.
               if (answer.isPending) return
+              // Hold this item on screen: once graded, its feedback stays until the learner moves on.
+              setPosition(view.index)
               answer.mutate({ roundId: playing.id, itemId, verdict })
             }}
             onNext={() => {

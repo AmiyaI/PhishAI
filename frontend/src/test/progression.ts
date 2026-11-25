@@ -23,8 +23,9 @@ import { levelStart, levelStep, titleFor } from '../progression/levels.ts'
 import { adp, chase, emailScenario, voiceScenario, webScenario } from './fixtures.ts'
 
 export const ROUND_ID = 'round-7c1e2f4a-0b9d-4c55-9e1a-3f6d8a2b4c10'
-export const OPENED_AT = '2026-11-24T14:00:00.000Z'
-export const EXPIRES_AT = '2026-11-24T14:30:00.000Z'
+/** The test round opened 4 minutes before the tests began, so it has 26 minutes left while they run. */
+export const OPENED_AT = new Date(Math.floor(Date.now() / 1000) * 1000 - 4 * 60_000).toISOString()
+export const EXPIRES_AT = new Date(Date.parse(OPENED_AT) + 30 * 60_000).toISOString()
 export const TIME_ZONE = 'America/New_York'
 
 /** The level a total XP is at, exactly as the API reports it (levels.py). */
@@ -336,4 +337,12 @@ export function reviewResult(planned: 'call' | 'web', verdict: Verdict, { xpBefo
     level: levelAt(xpBefore + xpAwarded),
     levelsGained: [],
   }
+}
+
+/** An answer that crosses into level 4: a regular learner 5 XP short of it answering the first item right. */
+export const withLevelUp: RoundAnswerResult = gradedAnswer(phishingEmail, 'phishing', levelStart(4) - 5)
+
+/** An answer as a round's items carry it (getCurrentRound): the result without the level, which only the answer response has. */
+export function asItemResult({ verdict, correct, answer, redFlags, explanation, xpAwarded }: RoundAnswerResult): RoundAnswerResult {
+  return { verdict, correct, answer, redFlags, explanation, xpAwarded }
 }

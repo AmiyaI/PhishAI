@@ -27,6 +27,7 @@ import {
   reviewResult,
   roundWith,
   summaryOf,
+  withLevelUp,
 } from '../test/progression.ts'
 import { graded, organizationsById, served, type StoredScenario } from '../test/served.ts'
 import { responseViolation, violation } from './contract.ts'
@@ -77,6 +78,7 @@ describe('the response contract', () => {
     ok('get', '/v1/me/progression', 200, newLearner)
     ok('get', '/v1/me/progression', 200, { ...regularLearner, openRound })
     ok('get', '/v1/me/progression', 200, { ...regularLearner, openRound: { ...openRound, status: 'expired' }, achievements: achievements(['comeback', 'first_catch']) })
+    ok('post', '/v1/rounds/{roundId}/items/{itemId}/answer', 200, withLevelUp)
     ok('post', '/v1/practice-pool/items', 201, { itemsNeeded: 2 })
     ok('get', '/v1/me/reviews', 200, { items: reviewItems })
     for (const verdict of ['phishing', 'legitimate'] as const) ok('post', '/v1/me/reviews/{itemId}/answer', 200, reviewResult('call', verdict))

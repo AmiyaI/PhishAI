@@ -61,6 +61,7 @@ running app shows a configuration error page instead of a half working site.
 | `VITE_API_URL` | Yes | Base URL of the API, no trailing slash. Must be https unless it points at localhost. |
 | `VITE_SITE_URL` | Yes | Public origin of the site, for example `https://phishai.co`, with no path. Builds the absolute `og:image` and canonical URLs. |
 | `VITE_AUDIO_MEDIA_ORIGINS` | Yes | Origins the presigned call audio URLs can have, separated by spaces: Terraform's `audio_media_origins` output. The build writes a Content-Security-Policy meta element that limits media to the site and exactly these origins. |
+| `VITE_ENVIRONMENT` | Yes | Environment name: lower case letters, digits and hyphens, 2 to 11 characters, starting with a letter. `prod` is the real site; any other value (`dev`, `local`) shows a badge next to the logo so a preview is never mistaken for it. |
 | `VITE_COGNITO_USER_POOL_ID` | No | Cognito user pool id, for example `us-east-1_AbC123`. |
 | `VITE_COGNITO_CLIENT_ID` | No | App client id. The client must have no secret and allow `USER_SRP_AUTH` and refresh tokens. |
 | `VITE_AWS_REGION` | No | Region of the user pool. Must match the region in the pool id. |
@@ -72,7 +73,10 @@ and every sign in entry point says sign in is not available.
 
 Amplify Hosting builds this folder with `../amplify.yml` (monorepo app root
 `frontend`, Node 24, pnpm from `packageManager`). The Amplify app needs
-`AMPLIFY_MONOREPO_APP_ROOT=frontend` and the variables above.
+`AMPLIFY_MONOREPO_APP_ROOT=frontend` and the variables above. Terraform sets
+them on each branch, including `VITE_ENVIRONMENT` (`dev` or `prod`), so the
+hosting build settings carry the environment and no code change is needed per
+site.
 
 Response headers come from `../customHttp.yml`: HSTS, `nosniff`, a strict
 referrer policy, a Permissions-Policy that turns off unused device APIs, and a

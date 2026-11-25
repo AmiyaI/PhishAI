@@ -1,4 +1,5 @@
 import {
+  ArrowUpIcon,
   ChatTextIcon,
   CheckCircleIcon,
   EnvelopeSimpleIcon,
@@ -11,10 +12,12 @@ import { useId, useRef, useState, type SubmitEvent } from 'react'
 import { useApi } from '../../api/useApi.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
-import type { Analysis, AnalysisKind, AnalysisRequest } from '../../api/types.ts'
+import type { Analysis, AnalysisKind, AnalysisProgression, AnalysisRequest } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { SegmentedRadio, type SegmentOption } from '../../components/SegmentedRadio.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
+import { formatAward, levelsGainedLine } from '../../progression/levels.ts'
+import { useProgressionChanged } from '../../progression/queries.ts'
 import { ANALYSIS_KIND_LABELS, indicatorLabel } from '../../scenario/labels.ts'
 
 const MAX_LENGTH = 20_000
@@ -52,6 +55,33 @@ const VERDICTS = {
 } as const
 
 const LEVELS = { low: 'Low', medium: 'Medium', high: 'High' } as const
+
+/**
+ * What checking this message earned, kept quiet so the verdict stays the point. Nothing when
+ * the award was not recorded or the day's analysis XP was already earned.
+ */
+function Earned({ progression }: { progression: AnalysisProgression }) {
+  const gained = levelsGainedLine(progression.levelsGained)
+  if (progression.xpAwarded <= 0 && progression.achievementsEarned.length === 0 && !gained) return null
+  return (
+    <div className="flex flex-col gap-2 caption-1 text-ink-muted">
+      {progression.xpAwarded > 0 && (
+        <p>
+          <span className="text-accent-ink tabular-nums">{formatAward(progression.xpAwarded)}</span> for checking a message.
+        </p>
+      )}
+      {progression.achievementsEarned.map((achievement) => (
+        <p key={achievement.id}>Achievement earned: {achievement.name}.</p>
+      ))}
+      {gained && (
+        <p className="flex items-center gap-2">
+          <ArrowUpIcon aria-hidden size={16} weight="bold" className="text-accent-ink" />
+          {gained} reached.
+        </p>
+      )}
+    </div>
+  )
+}
 
 function Result({ analysis }: { analysis: Analysis }) {
   const id = useId()
@@ -113,12 +143,15 @@ function Result({ analysis }: { analysis: Analysis }) {
           </ul>
         </div>
       )}
+
+      {analysis.progression && <Earned progression={analysis.progression} />}
     </section>
   )
 }
 
 export function AnalyzePage() {
   const api = useApi()
+  const progressionChanged = useProgressionChanged()
   const fieldId = useId()
   const [kind, setKind] = useState<AnalysisKind>('email')
   const [content, setContent] = useState('')
@@ -129,6 +162,9 @@ export function AnalyzePage() {
   const analyze = useScopedMutation({
     mutationFn: (request: AnalysisRequest) => api.analyzeMessage(request),
     scope: JSON.stringify([kind, content]),
+    onSuccess: (data) => {
+      if (data.progression) progressionChanged()
+    },
   })
 
   function onSubmit(event: SubmitEvent<HTMLFormElement>) {

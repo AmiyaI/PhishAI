@@ -1,0 +1,353 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { HttpResponse, http } from 'msw/http'
+import { describe, expect, it } from 'vitest'
+import type { Round, RoundSummary, Verdict } from '../../api/types.ts'
+import { deferred } from '../../test/deferred.ts'
+import { createFakeAuth } from '../../test/fakeAuth.ts'
+import { API_URL } from '../../test/fixtures.ts'
+import { FIRST_PLANNED, PLANNED, asItemResult, gradedAnswer, outOfPractice, preparingPractice, regularLearner, roundWith, summaryOf, withLevelUp } from '../../test/progression.ts'
+import { renderApp } from '../../test/render.tsx'
+import { gatewayError, problem, quotaExceeded, server } from '../../test/server.ts'
+
+type Calls = { starts: { roundId: string; timeZone: string }[]; answers: { itemId: string; verdict: Verdict }[]; completions: number; fills: number; audio: string[] }
+
+/**
+ * A round on the server for one test: getCurrentRound, startRound, answerRoundItem and
+ * completeRound share it, so answers persist and a reload resumes where it stood.
+ */
+function roundServer({ open = null, summary = summaryOf({ xpBefore: regularLearner.totalXp }) }: { open?: Round | null; summary?: RoundSummary } = {}) {
+  let round = open
+  const calls: Calls = { starts: [], answers: [], completions: 0, fills: 0, audio: [] }
+  server.use(
+    http.get(`${API_URL}/v1/rounds/current`, () => (round ? HttpResponse.json(round) : problem(404, 'not_found'))),
+    http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+      const body = (await request.json()) as { roundId: string; timeZone: string }
+      calls.starts.push(body)
+      round = { ...roundWith(), id: body.roundId }
+      return HttpResponse.json({ round }, { status: 201 })
+    }),
+    http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, async ({ params, request }) => {
+      const { verdict } = (await request.json()) as { verdict: Verdict }
+      const itemId = String(params['itemId'])
+      calls.answers.push({ itemId, verdict })
+      const index = round?.items.findIndex((item) => item.scenario.id === itemId) ?? -1
+      const planned = PLANNED[index]
+      if (!round || !planned) return problem(404, 'not_found')
+      const result = gradedAnswer(planned, verdict, regularLearner.totalXp)
+      round = { ...round, items: round.items.map((item, at) => (at === index ? { ...item, result: asItemResult(result) } : item)) }
+      return HttpResponse.json(result)
+    }),
+    http.post(`${API_URL}/v1/rounds/:roundId/completion`, ({ params }) => {
+      calls.completions += 1
+      round = null
+      return HttpResponse.json({ ...summary, roundId: String(params['roundId']) })
+    }),
+    http.post(`${API_URL}/v1/practice-pool/items/:itemId/audio`, ({ params }) => {
+      calls.audio.push(String(params['itemId']))
+      return HttpResponse.json({ url: 'https://audio.phishai.test/pool.mp3', expiresInSeconds: 300 })
+    }),
+  )
+  return calls
+}
+
+function renderRound(state?: unknown) {
+  return renderApp('/app/round', { auth: createFakeAuth({ signedIn: true }), state })
+}
+
+const heading = (name: string | RegExp, options?: { timeout: number }) => screen.findByRole('heading', { level: 1, name }, options)
+
+describe('a round', () => {
+  it('starts when Home asked for one, sending a fresh round id and the time zone, and forgets the request after', async () => {
+    const calls = roundServer()
+    const { router } = renderRound({ start: true })
+    expect(await heading('Message 1 of 8')).toBeInTheDocument()
+    expect(calls.starts).toHaveLength(1)
+    expect(calls.starts[0]?.roundId).toMatch(/^[a-z0-9-]{8,64}$/)
+    expect(calls.starts[0]?.timeZone).toMatch(/^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+)*$/)
+    // A reload must resume, never start another round.
+    expect(router.state.location.state).toBeNull()
+  })
+
+  it('resumes the open round at its first unanswered item, without starting another', async () => {
+    const calls = roundServer({ open: roundWith({ answered: 3 }) })
+    renderRound({ start: true })
+    expect(await heading('Message 4 of 8')).toBeInTheDocument()
+    expect(calls.starts).toEqual([])
+  })
+
+  it('grades on the server: a decisive pending state, then the result with the red flags and the XP', async () => {
+    const calls = roundServer({ open: roundWith() })
+    const hold = deferred()
+    server.use(
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, async ({ request }) => {
+        const { verdict } = (await request.json()) as { verdict: Verdict }
+        calls.answers.push({ itemId: PLANNED[0]?.scenario.id ?? '', verdict })
+        await hold.promise
+        return HttpResponse.json(gradedAnswer(FIRST_PLANNED, verdict, regularLearner.totalXp))
+      }),
+    )
+    renderRound()
+    await heading('Message 1 of 8')
+    const answers = screen.getByRole('group', { name: 'Your answer' })
+    const phishing = within(answers).getByRole('button', { name: 'Phishing' })
+    await userEvent.click(phishing)
+    // Until the server answers: both buttons locked, the chosen one busy, and no result guessed.
+    expect(phishing).toHaveAttribute('aria-busy', 'true')
+    expect(within(answers).getByRole('button', { name: 'Legitimate' })).toBeDisabled()
+    expect(screen.queryByRole('heading', { name: 'Correct' })).toBeNull()
+    hold.release()
+    const result = await screen.findByRole('heading', { name: 'Correct' })
+    expect(result).toHaveFocus()
+    expect(screen.getByText('+10 XP')).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Red flags' }).querySelectorAll('li')).toHaveLength(2)
+    expect(document.querySelectorAll('article mark').length).toBeGreaterThan(0)
+    expect(await screen.findByText('+10 XP. 1 of 8 answered.')).toBeInTheDocument()
+    expect(calls.answers).toEqual([{ itemId: PLANNED[0]?.scenario.id, verdict: 'phishing' }])
+    expect(screen.getByText('10 XP')).toBeInTheDocument()
+  })
+
+  it('sends one answer however many times the button is pressed', async () => {
+    const calls = roundServer({ open: roundWith() })
+    renderRound()
+    await heading('Message 1 of 8')
+    const phishing = screen.getByRole('button', { name: 'Phishing' })
+    await userEvent.dblClick(phishing)
+    await screen.findByRole('heading', { name: 'Correct' })
+    expect(calls.answers).toHaveLength(1)
+  })
+
+  it('earns nothing for a miss and says so without shaming', async () => {
+    roundServer({ open: roundWith() })
+    renderRound()
+    await heading('Message 1 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
+    expect(await screen.findByRole('heading', { name: 'Not quite' })).toBeInTheDocument()
+    expect(screen.queryByText('+10 XP')).toBeNull()
+    expect(await screen.findByText('No XP for this one. 1 of 8 answered.')).toBeInTheDocument()
+  })
+
+  it('moves on with the keyboard and puts focus on the next message', async () => {
+    roundServer({ open: roundWith() })
+    renderRound()
+    await heading('Message 1 of 8')
+    screen.getByRole('button', { name: 'Phishing' }).focus()
+    await userEvent.keyboard('{Enter}')
+    await screen.findByRole('heading', { name: 'Correct' })
+    screen.getByRole('button', { name: 'Next message' }).focus()
+    await userEvent.keyboard('{Enter}')
+    expect(await heading('Message 2 of 8')).toHaveFocus()
+  })
+
+  it('finishes with the summary: score, XP with its bonuses, the level reached, the streak and achievements', async () => {
+    const summary = summaryOf({ xpBefore: 170, streak: { change: 'extended', days: 3, longest: 3, milestone: 3 }, earned: ['first_catch', 'steady'] })
+    const calls = roundServer({ open: roundWith({ answered: 7 }), summary })
+    renderRound()
+    await heading('Message 8 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    expect(await heading('Round complete')).toHaveFocus()
+    expect(calls.completions).toBe(1)
+    const stage = screen.getByRole('region', { name: 'Round complete' })
+    expect(stage).toHaveTextContent('8 of 8right')
+    expect(stage).toHaveTextContent(`+${String(summary.xp.total)} XP`)
+    const xp = within(stage).getByRole('region', { name: 'XP' })
+    expect(xp).toHaveTextContent('Round finished+10 XP')
+    expect(xp).toHaveTextContent('First round today+10 XP')
+    expect(within(stage).getByRole('note', { name: 'Level reached' })).toHaveTextContent(`Level ${String(summary.level.level)} reached`)
+    expect(within(stage).getByRole('region', { name: 'Streak' })).toHaveTextContent('Day 3 of your streak.Milestone: a 3 day streak.')
+    expect(within(stage).getByRole('region', { name: 'Achievements earned' })).toHaveTextContent('Steady')
+    expect(within(stage).getByRole('region', { name: 'How you called it' })).toHaveTextContent('Phishing caught: 4 of 4')
+    expect(screen.getByRole('button', { name: 'Next round' })).toBeEnabled()
+  })
+
+  it('explains a round that did not count', async () => {
+    roundServer({ open: roundWith({ answered: 8 }), summary: summaryOf({ status: 'too_few_fresh', right: 6 }) })
+    renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    expect(await screen.findByText(/earned XP for its answers but no round bonus or streak day/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Review what you missed' })).toHaveAttribute('href', '/app/review')
+  })
+
+  it('handles an expired round gracefully and starts a new one on request', async () => {
+    const calls = roundServer({ open: roundWith({ answered: 2, status: 'expired' }) })
+    renderRound()
+    expect(await heading('This round timed out')).toBeInTheDocument()
+    expect(screen.getByText(/You answered 2 of 8, and those answers kept their XP\./)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Start a new round' }))
+    expect(await heading('Message 1 of 8')).toBeInTheDocument()
+    expect(calls.starts).toHaveLength(1)
+  })
+
+  it('switches to the expired state when an answer is refused because the round closed', async () => {
+    let expired = false
+    roundServer({ open: roundWith() })
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, () => HttpResponse.json(roundWith({ status: expired ? 'expired' : 'open' }))),
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, () => {
+        expired = true
+        return problem(409, 'conflict')
+      }),
+    )
+    renderRound()
+    await heading('Message 1 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    expect(await heading('This round timed out')).toBeInTheDocument()
+  })
+
+  it('keeps the learner on the item with a retry when the service is busy', async () => {
+    roundServer({ open: roundWith() })
+    server.use(http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, () => problem(503, 'service_unavailable', {}, { 'Retry-After': '2' })))
+    renderRound()
+    await heading('Message 1 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('PhishAI is busy right now and nothing was saved. Try again in 2 seconds.')
+    expect(screen.getByRole('button', { name: 'Phishing' })).toBeEnabled()
+  })
+
+  it('sends the learner to sign in when the session ends mid round, to come back to it', async () => {
+    roundServer({ open: roundWith({ answered: 1 }) })
+    server.use(http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, () => gatewayError(401, 'Unauthorized')))
+    const { router } = renderRound()
+    await heading('Message 2 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/sign-in')
+    })
+    expect(router.state.location.state).toMatchObject({ from: '/app/round', expired: true })
+  })
+
+  it('loads a call’s recording only when asked, for the pooled item', async () => {
+    const calls = roundServer({ open: roundWith({ answered: 1 }) })
+    renderRound()
+    await heading('Message 2 of 8')
+    expect(calls.audio).toEqual([])
+    await userEvent.click(screen.getByRole('button', { name: 'Play the call' }))
+    expect(await screen.findByLabelText('Recording of the call')).toHaveAttribute('src', 'https://audio.phishai.test/pool.mp3')
+    expect(calls.audio).toEqual([PLANNED[1]?.scenario.id])
+  })
+
+  it('offers to start when no round is open and nothing asked for one', async () => {
+    const calls = roundServer()
+    renderRound()
+    expect(await heading('No round in progress')).toBeInTheDocument()
+    expect(calls.starts).toEqual([])
+    await userEvent.click(screen.getByRole('button', { name: 'Start a round' }))
+    expect(await heading('Message 1 of 8')).toBeInTheDocument()
+  })
+
+  it('shows out of practice as its own state, with what still earns XP', async () => {
+    roundServer()
+    server.use(http.post(`${API_URL}/v1/rounds`, () => problem(409, 'out_of_practice', { practice: outOfPractice })))
+    renderRound({ start: true })
+    expect(await heading('You have seen every message we have for now')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Review past misses' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Check a real message' })).toBeInTheDocument()
+  })
+})
+
+describe('preparing a round', () => {
+  it('writes the missing scenarios one at a time with honest progress, then starts the round with the same id', async () => {
+    const calls = roundServer()
+    let needed = 3
+    const starts: string[] = []
+    server.use(
+      http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+        const { roundId } = (await request.json()) as { roundId: string }
+        starts.push(roundId)
+        if (needed > 0) return problem(409, 'pool_exhausted', { practice: { ...preparingPractice, itemsNeeded: needed } })
+        return HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 201 })
+      }),
+      http.post(`${API_URL}/v1/practice-pool/items`, () => {
+        calls.fills += 1
+        needed -= 1
+        return HttpResponse.json({ itemsNeeded: needed }, { status: 201 })
+      }),
+    )
+    renderRound({ start: true })
+    expect(await heading('Preparing your round')).toBeInTheDocument()
+    expect(await heading('Message 1 of 8')).toBeInTheDocument()
+    expect(calls.fills).toBe(3)
+    expect(starts).toHaveLength(2)
+    expect(starts[0]).toBe(starts[1])
+  })
+
+  it('stops on the daily limit with when it resets, and never keeps asking', async () => {
+    roundServer()
+    let fills = 0
+    server.use(
+      http.post(`${API_URL}/v1/rounds`, () => problem(409, 'pool_exhausted', { practice: preparingPractice })),
+      http.post(`${API_URL}/v1/practice-pool/items`, () => {
+        fills += 1
+        return quotaExceeded('req-pool', { kind: 'pool', scope: 'user' })
+      }),
+    )
+    renderRound({ start: true })
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Today’s limit for writing new messages is reached\. It resets in 3 hours and 12 minutes/)
+    expect(screen.getByRole('link', { name: 'Review past misses' })).toBeInTheDocument()
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)))
+    expect(fills).toBe(1)
+  })
+
+  it('waits out a busy answer for its Retry-After, then carries on', async () => {
+    roundServer()
+    let fills = 0
+    let ready = false
+    server.use(
+      http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+        const { roundId } = (await request.json()) as { roundId: string }
+        return ready ? HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 201 }) : problem(409, 'pool_exhausted', { practice: { ...preparingPractice, itemsNeeded: 1 } })
+      }),
+      http.post(`${API_URL}/v1/practice-pool/items`, () => {
+        fills += 1
+        if (fills === 1) return problem(503, 'service_unavailable', {}, { 'Retry-After': '1' })
+        ready = true
+        return HttpResponse.json({ itemsNeeded: 0 }, { status: 201 })
+      }),
+    )
+    renderRound({ start: true })
+    expect(await screen.findByText('0 of 1 ready. PhishAI is busy, so it tries again in a moment.')).toBeInTheDocument()
+    expect(await heading('Message 1 of 8', { timeout: 4000 })).toBeInTheDocument()
+    expect(fills).toBe(2)
+  })
+
+  it('starts at once when the pool turns out to be ready', async () => {
+    roundServer()
+    let first = true
+    server.use(
+      http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+        const { roundId } = (await request.json()) as { roundId: string }
+        if (first) {
+          first = false
+          return problem(409, 'pool_exhausted', { practice: preparingPractice })
+        }
+        return HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 201 })
+      }),
+      http.post(`${API_URL}/v1/practice-pool/items`, () => problem(409, 'conflict')),
+    )
+    renderRound({ start: true })
+    expect(await heading('Message 1 of 8')).toBeInTheDocument()
+  })
+
+  it('says nothing new is left when a fill answers out of practice', async () => {
+    roundServer()
+    server.use(
+      http.post(`${API_URL}/v1/rounds`, () => problem(409, 'pool_exhausted', { practice: preparingPractice })),
+      http.post(`${API_URL}/v1/practice-pool/items`, () => problem(409, 'out_of_practice')),
+    )
+    renderRound({ start: true })
+    expect(await heading('You have seen every message we have for now')).toBeInTheDocument()
+  })
+})
+
+// Keeps the helper's level up fixture honest: a level reached mid round is said quietly in the feedback.
+describe('a level reached by an answer', () => {
+  it('is mentioned in the feedback and kept for the summary', async () => {
+    roundServer({ open: roundWith() })
+    server.use(http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, () => HttpResponse.json(withLevelUp)))
+    renderRound()
+    await heading('Message 1 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    expect(await screen.findByText('Level 4 reached. The round summary has the details.')).toBeInTheDocument()
+  })
+})

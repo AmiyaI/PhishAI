@@ -12,7 +12,7 @@ function server(port: number, outDir: string, env: Record<string, string>) {
     url: origin,
     reuseExistingServer: false,
     timeout: 120_000,
-    env: { VITE_API_URL: E2E_API_URL, VITE_SITE_URL: origin, VITE_AUDIO_MEDIA_ORIGINS: E2E_AUDIO_ORIGIN, ...env },
+    env: { VITE_API_URL: E2E_API_URL, VITE_SITE_URL: origin, VITE_AUDIO_MEDIA_ORIGINS: E2E_AUDIO_ORIGIN, VITE_ENVIRONMENT: 'prod', ...env },
   }
 }
 

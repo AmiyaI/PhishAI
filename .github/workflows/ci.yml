@@ -228,6 +228,7 @@ jobs:
           VITE_API_URL: https://api.phishai.test
           VITE_SITE_URL: https://phishai.test
           VITE_AUDIO_MEDIA_ORIGINS: https://audio.phishai.test
+          VITE_ENVIRONMENT: prod
           VITE_COGNITO_USER_POOL_ID: us-east-1_CItest000
           VITE_COGNITO_CLIENT_ID: citestclient00000000000000
           VITE_AWS_REGION: us-east-1

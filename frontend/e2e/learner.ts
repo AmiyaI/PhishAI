@@ -17,10 +17,21 @@ import type {
   Scenario,
   Verdict,
 } from '../src/api/types.ts'
-import { achievement, achievements, levelAt, newLearner, regularLearner, readyPractice, tierXp } from '../src/test/progression.ts'
+import { achievement, achievements, asItemResult, levelAt, newLearner, regularLearner, readyPractice, tierXp } from '../src/test/progression.ts'
 import { graded, served, type StoredScenario } from '../src/test/served.ts'
 
 export type Planned = { stored: StoredScenario; scenario: Scenario }
+
+/** The element at an index that must exist; a test fixture that lacks it is a bug in the test. */
+function at<T>(list: readonly T[], index: number): T {
+  const value = list[index]
+  if (value === undefined) throw new Error(`No element ${String(index)}`)
+  return value
+}
+
+function group(match: RegExpExecArray, index: number): string {
+  return decodeURIComponent(at(match, index))
+}
 
 /** Four phishing and four legitimate, across email, calls and sign in pages. */
 const ROUND_ITEMS = ['demo-email-01', 'demo-voice-04', 'demo-web-01', 'demo-email-04', 'demo-voice-01', 'demo-web-03', 'demo-email-02', 'demo-email-05']
@@ -80,7 +91,7 @@ export class FakeLearner {
       .map((planned, index) => ({ scenario: planned.scenario, missedAt: new Date(Date.now() - (index + 1) * 86_400_000).toISOString() }))
     if (setup.openAnswered !== undefined && setup.openAnswered !== null) {
       this.open(`round-e2e-${String(Date.now())}`)
-      for (let index = 0; index < setup.openAnswered; index++) this.answer(this.planned[index]!.scenario.id, this.planned[index]!.stored.answer)
+      for (let index = 0; index < setup.openAnswered; index++) this.answer(at(this.planned, index).scenario.id, at(this.planned, index).stored.answer)
       if (setup.expired && this.round) this.round = { ...this.round, status: 'expired', expiresAt: new Date(Date.now() - 60_000).toISOString() }
     }
   }
@@ -134,11 +145,11 @@ export class FakeLearner {
   answer(itemId: string, verdict: Verdict): { status: number; body: unknown } {
     const round = this.round
     const index = round?.items.findIndex((item) => item.scenario.id === itemId) ?? -1
-    if (!round || index === -1) return { status: 404, body: { code: 'not_found' } }
-    const existing = round.items[index]!.result
+    if (round === null || index === -1) return { status: 404, body: { code: 'not_found' } }
+    const existing = at(round.items, index).result
     if (existing) return { status: 200, body: existing }
     if (round.status !== 'open' || Date.now() >= Date.parse(round.expiresAt)) return { status: 409, body: { code: 'conflict' } }
-    const planned = this.planned[index]!
+    const planned = at(this.planned, index)
     const grade = graded(planned.stored, verdict)
     const xpAwarded = grade.correct ? tierXp(planned.scenario.difficulty) : 0
     const before = levelAt(this.totalXp).level
@@ -150,15 +161,15 @@ export class FakeLearner {
       level,
       levelsGained: Array.from({ length: level.level - before }, (_, at) => before + at + 1),
     }
-    const { level: _level, levelsGained: _gained, ...stored } = result
-    round.items[index] = { scenario: planned.scenario, result: stored }
+    round.items[index] = { scenario: planned.scenario, result: asItemResult(result) }
     if (!grade.correct) this.reviews = [{ scenario: planned.scenario, missedAt: new Date().toISOString() }, ...this.reviews].slice(0, 10)
     return { status: 200, body: result }
   }
 
   /** completeRound, and a start that supersedes the open round. */
   close(): RoundSummary {
-    const round = this.round!
+    const round = this.round
+    if (!round) throw new Error('No round is open to close.')
     const results = round.items.map((item) => item.result)
     const all = results.every(Boolean)
     const answers = results.reduce((total, result) => total + (result?.xpAwarded ?? 0), 0)
@@ -169,7 +180,7 @@ export class FakeLearner {
     const before = levelAt(this.xpAtOpen).level
     const level = levelAt(this.totalXp)
     const tally = (answer: Verdict, correct: boolean) =>
-      results.filter((result) => result && result.answer === answer && result.correct === correct).length
+      results.filter((result) => result?.answer === answer && result.correct === correct).length
     const hits = tally('phishing', true)
     const misses = tally('phishing', false)
     const correctRejections = tally('legitimate', true)
@@ -230,7 +241,7 @@ export class FakeLearner {
 
   /** The answer a planned item expects, for tests that play a round right or wrong on purpose. */
   answerOf(index: number): Verdict {
-    return this.planned[index]!.stored.answer
+    return at(this.planned, index).stored.answer
   }
 
   route(route: Route): { status: number; body: unknown } | null {
@@ -245,17 +256,17 @@ export class FakeLearner {
     }
     if (method === 'POST' && path === '/v1/rounds') return this.start((body as { roundId: string }).roundId)
     let match = /^\/v1\/rounds\/([^/]+)\/items\/([^/]+)\/answer$/.exec(path)
-    if (method === 'POST' && match) return this.answer(decodeURIComponent(match[2]!), (body as { verdict: Verdict }).verdict)
+    if (method === 'POST' && match) return this.answer(group(match, 2), (body as { verdict: Verdict }).verdict)
     match = /^\/v1\/rounds\/([^/]+)\/completion$/.exec(path)
     if (method === 'POST' && match) {
-      if (!this.round || this.round.id !== decodeURIComponent(match[1]!)) return { status: 404, body: { code: 'not_found' } }
+      if (this.round?.id !== group(match, 1)) return { status: 404, body: { code: 'not_found' } }
       return { status: 200, body: this.close() }
     }
     if (method === 'POST' && path === '/v1/practice-pool/items') return this.fill()
     if (method === 'POST' && /^\/v1\/practice-pool\/items\/[^/]+\/audio$/.test(path)) return { status: 200, body: { url: POOL_AUDIO_URL, expiresInSeconds: 300 } }
     if (method === 'GET' && path === '/v1/me/reviews') return { status: 200, body: { items: this.reviews } }
     match = /^\/v1\/me\/reviews\/([^/]+)\/answer$/.exec(path)
-    if (method === 'POST' && match) return this.reviewAnswer(decodeURIComponent(match[1]!), (body as { verdict: Verdict }).verdict)
+    if (method === 'POST' && match) return this.reviewAnswer(group(match, 1), (body as { verdict: Verdict }).verdict)
     return null
   }
 }

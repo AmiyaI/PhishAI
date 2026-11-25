@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Link, NavLink, useLocation } from 'react-router'
 import { useFocusTrap } from '../components/useFocusTrap.ts'
 import { ThemeToggle } from '../theme/theme.tsx'
+import { EnvironmentBadge } from './EnvironmentBadge.tsx'
 import { Logo } from './Logo.tsx'
 
 /** Where header actions render: small in the bar, full size in the mobile menu. */
@@ -93,6 +94,7 @@ export function SiteHeader({ label, items, actions, onMenuChange }: Props) {
           className="flex w-full items-center gap-2 rounded-full border border-line bg-canvas/70 p-2 ps-3 backdrop-blur-md md:w-auto"
         >
           <Logo onNavigate={close} />
+          <EnvironmentBadge />
           <ul className="hidden items-center gap-1 md:flex">
             {items.map((item) => (
               <li key={item.to}>
