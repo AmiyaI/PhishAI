@@ -564,8 +564,17 @@ describe('focus never falls to the page', () => {
 
   it('moves to the heading when preparing begins', async () => {
     roundServer()
-    server.use(http.post(`${API_URL}/v1/rounds`, () => problem(409, 'pool_exhausted', { practice: preparingPractice })))
+    // The first scenario takes its time, so this page stays the one on screen.
+    const gate = deferred()
+    server.use(
+      http.post(`${API_URL}/v1/rounds`, () => problem(409, 'pool_exhausted', { practice: preparingPractice })),
+      http.post(`${API_URL}/v1/practice-pool/items`, async () => {
+        await gate.promise
+        return HttpResponse.json({ itemsNeeded: 2 }, { status: 201 })
+      }),
+    )
     renderRound({ start: true })
     expect(await heading('Preparing your round')).toHaveFocus()
+    gate.release()
   })
 })
