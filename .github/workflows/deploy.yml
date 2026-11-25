@@ -162,6 +162,19 @@ jobs:
       # workflow a writer runs on any branch can read a repository secret;
       # it guards only the preview, never production.
       TF_VAR_site_basic_auth_password: ${{ needs.config.outputs.environment == 'dev' && secrets.SITE_BASIC_AUTH_PASSWORD_DEV || '' }}
+      # Social sign-in credentials (infra/README.md, Social sign-in), read
+      # only while the environment's tfvars enables the provider. Each
+      # environment has its own repository variables and secrets, and this
+      # workflow passes each environment's to its own jobs only. Plan and
+      # apply must see the same values, and the plan job runs in no GitHub
+      # environment, so they cannot be environment secrets; any workflow a
+      # writer runs can read a repository secret (infra/README.md weighs this).
+      TF_VAR_google_client_id: ${{ needs.config.outputs.environment == 'dev' && vars.GOOGLE_CLIENT_ID_DEV || needs.config.outputs.environment == 'prod' && vars.GOOGLE_CLIENT_ID_PROD || '' }}
+      TF_VAR_google_client_secret: ${{ needs.config.outputs.environment == 'dev' && secrets.GOOGLE_CLIENT_SECRET_DEV || needs.config.outputs.environment == 'prod' && secrets.GOOGLE_CLIENT_SECRET_PROD || '' }}
+      TF_VAR_apple_services_id: ${{ needs.config.outputs.environment == 'dev' && vars.APPLE_SERVICES_ID_DEV || needs.config.outputs.environment == 'prod' && vars.APPLE_SERVICES_ID_PROD || '' }}
+      TF_VAR_apple_team_id: ${{ vars.APPLE_TEAM_ID }}
+      TF_VAR_apple_key_id: ${{ needs.config.outputs.environment == 'dev' && vars.APPLE_KEY_ID_DEV || needs.config.outputs.environment == 'prod' && vars.APPLE_KEY_ID_PROD || '' }}
+      TF_VAR_apple_private_key: ${{ needs.config.outputs.environment == 'dev' && secrets.APPLE_PRIVATE_KEY_DEV || needs.config.outputs.environment == 'prod' && secrets.APPLE_PRIVATE_KEY_PROD || '' }}
       TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
       ROLE_ARN: ${{ needs.config.outputs.plan_role_arn }}
     steps:
@@ -257,6 +270,19 @@ jobs:
       # workflow a writer runs on any branch can read a repository secret;
       # it guards only the preview, never production.
       TF_VAR_site_basic_auth_password: ${{ needs.config.outputs.environment == 'dev' && secrets.SITE_BASIC_AUTH_PASSWORD_DEV || '' }}
+      # Social sign-in credentials (infra/README.md, Social sign-in), read
+      # only while the environment's tfvars enables the provider. Each
+      # environment has its own repository variables and secrets, and this
+      # workflow passes each environment's to its own jobs only. Plan and
+      # apply must see the same values, and the plan job runs in no GitHub
+      # environment, so they cannot be environment secrets; any workflow a
+      # writer runs can read a repository secret (infra/README.md weighs this).
+      TF_VAR_google_client_id: ${{ needs.config.outputs.environment == 'dev' && vars.GOOGLE_CLIENT_ID_DEV || needs.config.outputs.environment == 'prod' && vars.GOOGLE_CLIENT_ID_PROD || '' }}
+      TF_VAR_google_client_secret: ${{ needs.config.outputs.environment == 'dev' && secrets.GOOGLE_CLIENT_SECRET_DEV || needs.config.outputs.environment == 'prod' && secrets.GOOGLE_CLIENT_SECRET_PROD || '' }}
+      TF_VAR_apple_services_id: ${{ needs.config.outputs.environment == 'dev' && vars.APPLE_SERVICES_ID_DEV || needs.config.outputs.environment == 'prod' && vars.APPLE_SERVICES_ID_PROD || '' }}
+      TF_VAR_apple_team_id: ${{ vars.APPLE_TEAM_ID }}
+      TF_VAR_apple_key_id: ${{ needs.config.outputs.environment == 'dev' && vars.APPLE_KEY_ID_DEV || needs.config.outputs.environment == 'prod' && vars.APPLE_KEY_ID_PROD || '' }}
+      TF_VAR_apple_private_key: ${{ needs.config.outputs.environment == 'dev' && secrets.APPLE_PRIVATE_KEY_DEV || needs.config.outputs.environment == 'prod' && secrets.APPLE_PRIVATE_KEY_PROD || '' }}
       TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
       ROLE_ARN: ${{ needs.config.outputs.apply_role_arn }}
     steps:
