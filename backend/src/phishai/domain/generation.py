@@ -325,7 +325,11 @@ def target_indicators(
 TARGET_SECTOR_WEIGHT = 3
 # The share of phishing calls about a company that has no genuine call but says it never
 # phones about this (phishai.domain.pretexts.never_calls_organizations): Google, which never
-# calls about account security, Spotify, which has no phone support. Such a call is always
+# calls about account security, Spotify, which has no phone support, Coinbase, which says it
+# will never call. This is a weight on each plan's draw of a company, not a cap: nothing
+# limits how many of one pooled round's calls the lane has (a fill restricted to few
+# templates can draw more of it), and a pooled round is only as balanced as the pool's
+# items. Such a call is always
 # phishing, so a learner who calls every call from these companies phishing gains at most
 # half this share over a balanced round, and is right for the real-world reason the
 # explanation quotes. Measured in tests/unit/test_pretext_library.py.
@@ -1484,12 +1488,21 @@ _PASSWORD_FIELD = re.compile(r"password|passcode|passphrase", re.IGNORECASE)
 _NEW_PASSWORD = re.compile(r"\b(new|confirm|re-?enter|repeat|choose|create)\b", re.IGNORECASE)
 
 
-def asks_to_sign_in(content: Content) -> str | None:
+# A password field that names the account it opens: never a document's secret.
+_ACCOUNT_WORDS = re.compile(r"\b(account|sign[\s-]?in|log[\s-]?in|login|user(name)?)\b", re.I)
+
+
+def asks_to_sign_in(content: Content, *, document_secret: Organization | None = None) -> str | None:
     """How a scenario asks the learner to sign in through what it shows them, or None:
     an email whose link text asks to sign in or whose link opens a sign-in path, or a page
     with a field for the account's password. A genuine message never does (a reset form
     the learner asked for sets a new password and is not this); only a genuine sign-in page
-    the learner opened on their own has a password field (Pretext.sign_in_page)."""
+    the learner opened on their own has a password field (Pretext.sign_in_page).
+
+    `document_secret` is the company of a page whose purpose is a document's secret
+    (Pretext.document_secret: the password or access code a document's sender set and
+    gave the learner separately): there a password field is that secret, unless it names
+    the account (an account, sign-in or user word, or the company)."""
     match content:
         case EmailContent():
             if content.link_text and _SIGN_IN_WORDS.search(content.link_text):
@@ -1499,8 +1512,14 @@ def asks_to_sign_in(content: Content) -> str | None:
                 return f"its link {content.link_url} opens a sign-in page"
         case WebContent():
             for label in content.form_fields:
-                if _PASSWORD_FIELD.search(label) and not _NEW_PASSWORD.search(label):
-                    return f"its field {label!r} asks for the account's password"
+                if not _PASSWORD_FIELD.search(label) or _NEW_PASSWORD.search(label):
+                    continue
+                if document_secret is not None and not (
+                    _ACCOUNT_WORDS.search(label)
+                    or any(_mentions(label, name) for name in document_secret.names)
+                ):
+                    continue  # the document's password the sender set
+                return f"its field {label!r} asks for the account's password"
         case _:
             pass
     return None
@@ -1509,7 +1528,9 @@ def asks_to_sign_in(content: Content) -> str | None:
 def _check_no_sign_in(content: Content, plan: GenerationPlan) -> None:
     if plan.verdict is Verdict.PHISHING or plan.pretext.sign_in_page:
         return
-    found = asks_to_sign_in(content)
+    found = asks_to_sign_in(
+        content, document_secret=plan.organization if plan.pretext.document_secret else None
+    )
     if found is not None:
         raise GenerationRejectedError(
             "genuine_sign_in",

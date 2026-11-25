@@ -201,10 +201,12 @@ billed as a clip, failed ones included: 25.12 US dollars for 299 calls. A
 top-up on a pool seeded from an earlier library pays only for the templates
 it has no live item of: dev, seeded with 158 templates and 49 clips before
 the company capability model, needs 89 new templates and 28 clips plus one
-replacement for each seeded item whose company the facts now reject (at most
-77 templates, 27 of them voice; about 40 expected): about 7.01 US dollars
-expected (129 fills, 45 clips; hard ceiling 14.62 for 174 calls), at most
-8.77 (166 fills, 55 clips; hard ceiling 18.56 for 221 calls). The dry run,
+replacement for each seeded item whose company the facts now reject or whose
+stored content today's rules refuse (the 145 seeded templates still in the
+catalog; about 43 expected for the company alone, 17 of them voice): about
+7.08 US dollars expected (132 fills, 45 clips; hard ceiling 14.87 for 177
+calls). Content revalidation can withdraw more, so the worst case is the full
+seed, 11.31 (234 fills, 65 clips; hard ceiling 25.12 for 299 calls). The dry run,
 after the free `--backfill`, gives the exact figures. The 13 dev templates
 no longer in the catalog (11 retired, 1 alias, 1 live entry no company that
 plays voice fits) are never published or voiced again (`docs/progression.md`,
@@ -363,7 +365,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   mailbox domains (gmail.com, outlook.com, live.com, icloud.com) are never
   listed, because an address there is anyone's.
 - **Researched pretexts** (`pretext_library.py`, rules in
-  `pretext_model.py`). 247 entries, each a pattern from the project's
+  `pretext_model.py`). 270 entries, each a pattern from the project's
   research on email phishing, phone and text scams and phishing pages. Each
   names its public source in words (`basis`) and by key (`sources`) in
   `pretext_sources.py`, the controlled list of the sources the research
@@ -435,22 +437,27 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   about account security, so the only unprompted genuine call is a bank's
   fraud alert; every other genuine call is one the learner placed to the
   number the company publishes (card, bill, site or app), booked, or chose (a
-  code read out). Calls are about the 22 companies confirmed to take or place
-  calls (the banks, PayPal, Cash App, Coinbase, Robinhood, FedEx, USPS,
+  code read out). Calls are about the 21 companies confirmed to take or place
+  calls (the banks, PayPal, Cash App, Robinhood, FedEx, USPS,
   Netflix, Apple, Microsoft, Amazon, Etsy, the carriers, Gusto, Intuit,
   Airbnb, DoorDash); before this revision 13. Some companies say in their own
   words that they never phone about something (`call_statements.py`: Google
   never calls about account security, Coinbase never calls, Spotify has no
-  phone support). A capped share of phishing calls, `NEVER_CALLS_SHARE` (20
-  percent), is about such a company that plays no voice channel (today Google
-  and Spotify), with the calls its statement covers, never a call the learner
-  placed. Such a call is always phishing, which is what the company says, and
+  phone support). A share of phishing calls, `NEVER_CALLS_SHARE` (20
+  percent of a plan's draw: a generation weight, not a cap on any one pooled
+  round), is about such a company that plays no voice channel (today Google,
+  Spotify and Coinbase, which plays no genuine call it would start), with
+  the calls its statement covers, never a call the learner placed. Such a call is always phishing, which is what the company says, and
   every phishing call a statement covers carries the company's sentence into
   the plan; the explanation must quote it exactly (validation rejects one
   that does not), so the learner is taught the real-world reason. Knowing a
   never-calls company is calling adds at most half the share (10 points) to a
   balanced guess, measured 6.8 at most. Pages and emails have no such lane:
-  every company here has genuine pages and emails, and all 52 play both.
+  every company has genuine pages and emails, but a company plays a channel
+  only with both answers there: a genuine page with a password field needs a
+  sourced `PASSWORD_SIGNIN` (Cash App and WhatsApp sign in with codes, and
+  seven more have no first-party page read yet), and YouTube and Twitch,
+  whose careers sites are on other hosts, have no genuine email.
 - **Balanced kinds of story.** Every family a channel uses holds both answers,
   in shares no more than 8 points apart (one entry moves a share about 3
   points; measured at most 5.2), so no kind of story teaches "this is always
@@ -484,14 +491,14 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   (never-calls lane included) and the story as `choose_pretext` draws it, and
   the learner observing the kind of story and whether there is a link.
   Targeting narrows the stories to those that teach the targets, so a cohort
-  is the worst case: the guess is right at most 71.9 (email), 67.7 (calls) and
-  63.4 (pages) percent of the time in a half phishing round (the reviewed
+  is the worst case: the guess is right at most 71.5 (email), 68.1 (calls) and
+  63.8 (pages) percent of the time in a half phishing round (the reviewed
   email cohort, difficulty 5 with code and remote access targets, was 80.0:
   phishing code emails always had a link and genuine ones never), 57 to 62 on
   average, and at 70/30 the story and link add at most 6.5 points. The tests
   hold the worst cohort to 75, the average to 64 and the 70/30 lift to 8, and
   with the company observed too (a learner who remembers each company's
-  phishing stories) the worst cohort to 82 (measured 78.9). Rounds draw from
+  phishing stories) the worst cohort to 82 (measured 78.4). Rounds draw from
   the shared practice pool these plans fill, one item per template, about
   half of each class: over each pool cell's templates (a channel at a tier)
   at 50/50 the story and link guess 58 to 67 percent (`test_pool.py` holds

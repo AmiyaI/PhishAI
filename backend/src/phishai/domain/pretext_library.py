@@ -48,6 +48,8 @@ def _phish(  # noqa: PLR0917 (one call per entry, read as a row)
     retired: str | None = None,
     learner_calls: bool = False,
     sign_in_page: bool = False,
+    document_secret: bool = False,
+    follows_request: bool = False,
 ) -> Pretext:
     return Pretext(
         id,
@@ -70,6 +72,8 @@ def _phish(  # noqa: PLR0917 (one call per entry, read as a row)
         retired=retired,
         learner_calls=learner_calls,
         sign_in_page=sign_in_page,
+        document_secret=document_secret,
+        follows_request=follows_request,
     )
 
 
@@ -93,6 +97,8 @@ def _legit(  # noqa: PLR0917 (one call per entry, read as a row)
     retired: str | None = None,
     learner_calls: bool = False,
     sign_in_page: bool = False,
+    document_secret: bool = False,
+    follows_request: bool = False,
 ) -> Pretext:
     return Pretext(
         id,
@@ -115,6 +121,8 @@ def _legit(  # noqa: PLR0917 (one call per entry, read as a row)
         retired=retired,
         learner_calls=learner_calls,
         sign_in_page=sign_in_page,
+        document_secret=document_secret,
+        follows_request=follows_request,
     )
 
 
@@ -1787,8 +1795,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.NOTHING,
         "an automated renewal receipt",
         (
-            "a receipt for the annual renewal of a security-software plan the learner already "
-            "holds, with no phone number to call and nothing to do"
+            "a receipt for the renewal of a security-software plan the learner already holds, "
+            "with no phone number to call and nothing to do"
         ),
         {_S.SECURITY_SOFTWARE},
         (2, 3),
@@ -1810,8 +1818,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.USE_OFFICIAL_APP,
         "an automated subscription notice",
         (
-            "a reminder that a free trial the learner started ends in three days, with"
-            " how to manage it in account settings"
+            "a reminder that a free trial the learner started ends soon, with how to manage it"
+            " in account settings"
         ),
         {_S.STREAMING},
         (2, 3),
@@ -2002,8 +2010,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         "an automated account activity notice",
         (
             "a confirmation that a crypto withdrawal the learner just made was sent, with "
-            "the amount, and a note to lock the account from the app if it was not them, with one "
-            "link to a help article about securing the account"
+            "the amount, and a note to secure the account from the app if it was not them, with "
+            "one link to a help article about securing the account"
         ),
         {_S.PAYMENT},
         (3, 4),
@@ -2509,8 +2517,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.CALL_BACK,
         "an automated renewal notice",
         (
-            "a recording saying a large security-software renewal charge will post today and "
-            "telling the learner to press 1 or call a number to cancel"
+            "a recording saying a large renewal charge for the learner's plan will post today "
+            "and telling the learner to press 1 or call a number to cancel"
         ),
         {_S.RETAIL, _S.SECURITY_SOFTWARE},
         (2, 3),
@@ -2518,6 +2526,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="FTC Data Spotlight Apr 2024",
         sources=("V4",),
+        needs=(_K.SUBSCRIPTION,),
     ),
     _phish(
         "voice-recruiter-task-deposit",
@@ -2745,10 +2754,10 @@ PRETEXTS: tuple[Pretext, ...] = (
         _C.VOICE,
         _F.REFUND_OR_OVERPAYMENT,
         _A.REMOTE_ACCESS,
-        "a software brand's refund desk",
+        "the company's refund desk",
         (
-            "a call about an unexpected renewal charge where the agent says they need to see "
-            "the learner's screen to process the refund"
+            "a call about an unexpected renewal charge for the learner's plan where the agent "
+            "says they need to see the learner's screen to process the refund"
         ),
         {_S.RETAIL, _S.SECURITY_SOFTWARE},
         (3, 4),
@@ -2756,13 +2765,14 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=False,
         basis="FTC Data Spotlight Apr 2024; FTC tech support scams page",
         sources=("V4", "V38"),
+        needs=(_K.SUBSCRIPTION,),
     ),
     _phish(
         "voice-refund-overpayment-giftcards",
         _C.VOICE,
         _F.REFUND_OR_OVERPAYMENT,
         _A.PAY,
-        "a software or repair brand's refund desk",
+        "the company's refund desk",
         (
             "a call offering a subscription refund, then claiming the learner was refunded too "
             "much and must repay the difference with gift cards"
@@ -2923,6 +2933,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "information); scam-baiting call study (support calls among the common kinds)"
         ),
         sources=("V48", "V33"),
+        follows_request=True,
     ),
     _phish(
         "voice-support-callback-screen-share",
@@ -2973,6 +2984,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "prevention"
         ),
         sources=("V30", "V18"),
+        follows_request=True,
     ),
     _phish(
         "voice-order-flagged-card-confirm",
@@ -3130,7 +3142,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "Fargo bank imposter page (real contact never asks for codes or passwords)"
         ),
         sources=("V6", "V15"),
-        needs=(_K.PHONE_SUPPORT,),
+        needs=(_K.PASSWORD_SIGNIN, _K.PHONE_SUPPORT),
     ),
     _legit(
         "voice-learner-calls-carrier-number-delayed-parcel",
@@ -3210,7 +3222,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "imposter page (real contact never asks for codes, PINs or transfers)"
         ),
         sources=("V15", "V16", "V6"),
-        needs=(_K.PHONE_SUPPORT,),
+        needs=(_K.PASSWORD_SIGNIN, _K.PHONE_SUPPORT),
     ),
     _legit(
         "voice-bank-automated-declined-card-info",
@@ -3539,7 +3551,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the company's member support line",
         (
             "a call the learner placed to the support line listed on the company's site about a "
-            "plan charge they did not recognise, where the agent shows it is their yearly "
+            "plan charge they did not recognise, where the agent shows it is the plan's regular "
             "renewal and says they can cancel it in their account settings"
         ),
         {
@@ -4785,6 +4797,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         basis=(
             "Reynolds et al., CHI 2020 URL identity confusion: check the domain and how you arrived"
         ),
+        needs=(_K.PASSWORD_SIGNIN,),
         sources=("P25",),
     ),
     _legit(
@@ -4829,6 +4842,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Reynolds et al., CHI 2020 URL identity confusion",
         sources=("P25",),
+        needs=(_K.PASSWORD_SIGNIN,),
     ),
     _legit(
         "web-signin-from-bookmark",
@@ -4863,6 +4877,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="Microsoft 365 endpoints documentation",
         sources=("P29",),
+        needs=(_K.PASSWORD_SIGNIN,),
         sign_in_page=True,
     ),
     _legit(
@@ -4974,7 +4989,7 @@ PRETEXTS: tuple[Pretext, ...] = (
             "and avoid phishing (go to the site yourself)"
         ),
         sources=("P46", "P30"),
-        needs=(_K.TWO_STEP,),
+        needs=(_K.PASSWORD_SIGNIN, _K.TWO_STEP),
     ),
     _legit(
         "web-authenticator-code-prompt",
@@ -4997,7 +5012,7 @@ PRETEXTS: tuple[Pretext, ...] = (
         link=True,
         basis="CISA fact sheet, Implementing phishing-resistant MFA",
         sources=("P46",),
-        needs=(_K.AUTHENTICATOR_APP,),
+        needs=(_K.AUTHENTICATOR_APP, _K.PASSWORD_SIGNIN),
     ),
     _legit(
         "web-device-login-self-started",
@@ -5331,24 +5346,26 @@ PRETEXTS: tuple[Pretext, ...] = (
         "the e-signature service's own site",
         (
             "the e-signature service's page for a signature request the learner was told to "
-            "expect asks for the access code the sender gave them separately before it shows "
-            "the document"
+            "expect asks for the access code or document password the sender gave them "
+            "separately before the document opens for signing"
         ),
         {_S.ONLINE_ACCOUNT},
         (3, 4),
         (
             "the page is on the company's own domain",
             "the document is one the learner was expecting",
-            "the code came from the sender separately, not in the request",
-            "asks for no password",
+            "the code or password came from the sender separately, not in the request",
+            "asks for no sign-in and no account password",
         ),
         link=True,
         basis=(
             "Dropbox Sign help on signer access codes (the sender sets a code the signer "
-            "enters before viewing); Box Sign help on password-protected documents"
+            "enters before viewing); Box Sign help on recipient authentication (the recipient "
+            "enters the password the sender provides before signing)"
         ),
         sources=("E60", "E61"),
         needs=(_K.E_SIGNATURE, _K.E_SIGNATURE_ACCESS_CODE),
+        document_secret=True,
     ),
     _legit(
         "web-money-app-new-recipient-warning",

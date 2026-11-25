@@ -464,7 +464,9 @@ def test_a_class_short_of_starting_falls_back_to_the_nearest_tier_left() -> None
     ]
     seen_ids = {i.id for i in used}
     seen = {i.template_id for i in used}
-    pool = [*used, *_pool(5, 0)]
+    # One fresh legitimate item, so practice is left however few legitimate templates lie
+    # outside tier 3's cells (the library decides how many), and the class is still short.
+    pool = [*used, *_pool(5, 1)]
     for tier in POOL_TIERS:
         pool += [item(f"p3-{tier}-{n}", answer=PHISHING, tier=3) for n in range(5)]
     target = fill_target(

@@ -98,9 +98,10 @@ SUPPORTED = [p for p in PRETEXTS if _reachable(p)]
 WAITING_FOR_A_COMPANY = {
     "voice-gaming-payment-failed-card",  # no game company confirmed to take or place calls
 }
-# One company per selection profile (sector and capabilities): companies alike in both
-# have the same windows, so measuring one measures them all.
-PROFILES: dict[tuple[Sector, frozenset[Any]], Organization] = {}
+# One company per selection profile (sector, capabilities, whether it says it never calls,
+# and the purposes whose host sends none of its email): companies alike in all four have
+# the same windows, so measuring one measures them all.
+PROFILES: dict[tuple[Sector, frozenset[Any], bool, frozenset[Any]], Organization] = {}
 for _org in ORGANIZATIONS:
     PROFILES.setdefault(profile(_org), _org)
 STAND_INS = list(PROFILES.values())
@@ -1178,7 +1179,7 @@ def test_the_never_calls_lane_tells_at_most_half_its_share() -> None:
     every cohort; measured, at most 6.8 and on average 4.8 points (the kind of story already
     tells part of it)."""
     lane = {o.id for o in never_calls_organizations(ScenarioType.VOICE)}
-    assert lane == {"google", "spotify"}
+    assert lane == {"coinbase", "google", "spotify"}
     flagged = _cohorts(ScenarioType.VOICE, lambda org, p: (org.id in lane, p.family, p.has_link))
     plain = _cohorts(ScenarioType.VOICE)
     for with_company, without in zip(flagged, plain, strict=True):

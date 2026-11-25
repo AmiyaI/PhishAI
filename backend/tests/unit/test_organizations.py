@@ -3,7 +3,7 @@ import re
 import pytest
 
 from phishai.domain.analyzer.urls import registrable_domain
-from phishai.domain.call_statements import CALL_STATEMENTS
+from phishai.domain.call_statements import CALL_STATEMENTS, says_never_calls
 from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.organization_facts import FACTS, OWN_BUSINESS, OWN_BUSINESS_CAPABILITIES
 from phishai.domain.organizations import (
@@ -108,7 +108,10 @@ def test_every_company_that_takes_or_places_calls_plays_the_voice_channel() -> N
     have enough genuine calls to play the channel, and no other company may play it; so a
     fact or an entry lost by mistake fails here as well as against the pinned list
     (tests/unit/test_pretext_library.py, PLAYS)."""
-    calling = {o.id for o in ORGANIZATIONS if o.capabilities & _CALLS}
+    # A company whose own words say it never phones plays no genuine call, only the lane.
+    calling = {
+        o.id for o in ORGANIZATIONS if o.capabilities & _CALLS and not says_never_calls(o.id)
+    }
     assert {o.id for o in channel_organizations(ScenarioType.VOICE)} == calling
     for org_id in calling:
         genuine = [
@@ -217,8 +220,11 @@ def test_the_reviewed_company_facts() -> None:
     # WhatsApp email a code only to verify an address; Google's page was about recovery.
     for org_id in ("apple", "ups", "atandt", "whatsapp", "google", "doordash", "ticketmaster"):
         assert not has(org_id, Capability.EMAIL_SIGNIN_CODES), org_id
-    for org_id in ("apple", "ups", "atandt", "whatsapp", "doordash", "ticketmaster"):
+    for org_id in ("ups", "atandt", "whatsapp", "doordash", "ticketmaster"):
         assert has(org_id, Capability.EMAIL_VERIFICATION_CODES), org_id
+    # Apple verifies an address by an emailed link (its pages 102409 and 102529 mention no
+    # code), so no emailed address code.
+    assert not has("apple", Capability.EMAIL_VERIFICATION_CODES)
     # Spotify offers a message form, not a chat; Apple's call back page was about
     # accessibility only; Microsoft's devices rest on its device page, not its repairs page.
     assert not has("spotify", Capability.LIVE_CHAT)

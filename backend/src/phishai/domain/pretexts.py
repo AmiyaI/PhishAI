@@ -15,11 +15,11 @@ from dataclasses import dataclass
 from functools import cache
 from random import Random
 
-from phishai.domain.call_statements import statement_for
+from phishai.domain.call_statements import says_never_calls, statement_for
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
-from phishai.domain.organizations import ORGANIZATIONS, Capability, Organization, Sector
+from phishai.domain.organizations import ORGANIZATIONS, Capability, Organization, Purpose, Sector
 from phishai.domain.pretext_library import PRETEXTS
-from phishai.domain.pretext_model import MAX_DIFFICULTY, Family, Pretext
+from phishai.domain.pretext_model import MAX_DIFFICULTY, Channel, Family, Pretext
 
 __all__ = [
     "PRETEXTS",
@@ -123,13 +123,21 @@ MAX_AIMED_FAMILY_SHARE = 0.4
 TARGET_WEIGHT = 8.0
 DISTANCE_DECAY = 0.5  # each step of difficulty outside an entry's range halves its weight
 
-# What selection reads of a company: its sector and capabilities. Companies alike in both
+# What selection reads of a company: its sector, its capabilities, whether its own words
+# say it never phones (call_statements.says_never_calls: then no genuine call it would
+# start fits it), and the purposes whose service host sends none of its email (a genuine
+# email of such a purpose is not planned for it, Pretext.fits). Companies alike in all four
 # share every window, so the caches below are kept per profile, not per company.
-type Profile = tuple[Sector, frozenset[Capability]]
+type Profile = tuple[Sector, frozenset[Capability], bool, frozenset[Purpose]]
 
 
 def profile(organization: Organization) -> Profile:
-    return organization.sector, organization.capabilities
+    return (
+        organization.sector,
+        organization.capabilities,
+        says_never_calls(organization.id),
+        frozenset(s.purpose for s in organization.services if not s.sends_email),
+    )
 
 
 def _stand_in(key: Profile) -> Organization:
@@ -140,10 +148,20 @@ def _stand_in(key: Profile) -> Organization:
 @cache
 def _fitting_profile(key: Profile, channel: ScenarioType, verdict: Verdict) -> tuple[Pretext, ...]:
     org = _stand_in(key)
+    never_calls = key[2]
     return tuple(
         p
         for p in PRETEXTS
-        if p.live and p.scenario_type is channel and p.verdict is verdict and p.fits(org)
+        if p.live
+        and p.scenario_type is channel
+        and p.verdict is verdict
+        and p.fits(org)
+        and not (
+            never_calls
+            and p.verdict is Verdict.LEGITIMATE
+            and p.channel is Channel.VOICE
+            and not p.learner_calls
+        )
     )
 
 

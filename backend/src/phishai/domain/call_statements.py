@@ -14,7 +14,12 @@ Each statement is the company's own sentence, short and verbatim, on its own hel
 policy page (or its parent's), opened and read on 2026-11-24 for United States customers,
 in a browser where a site refuses automated reading. `families` are the kinds of call it
 speaks to: a statement about account security says nothing about a prize call. It never
-covers a call the learner placed (Pretext.learner_calls): the company did not call them.
+covers a call the learner placed (Pretext.learner_calls): the company did not call them. A
+statement about unsolicited calls (`unsolicited_only`) says nothing about a call that
+presents as the company answering the learner's own request (Pretext.follows_request): a
+company that calls back about a case may make that call. A statement that the company
+never calls at all (`never_calls`) also keeps every genuine call the company would start
+away from it (phishai.domain.pretexts), so no round shows the company calling.
 """
 
 from collections.abc import Mapping
@@ -24,7 +29,7 @@ from types import MappingProxyType
 from phishai.domain.organizations import ORGANIZATIONS_BY_ID
 from phishai.domain.pretext_model import Channel, Family, Pretext
 
-__all__ = ["CALL_STATEMENTS", "CallStatement", "statement_for"]
+__all__ = ["CALL_STATEMENTS", "CallStatement", "says_never_calls", "statement_for"]
 
 # Long enough to say something, short enough to quote whole in a two to four sentence
 # explanation.
@@ -36,6 +41,11 @@ class CallStatement:
     quote: str  # the company's own words, verbatim
     source: str  # the page they are on
     families: frozenset[Family]  # the kinds of call they speak to
+    # The words are about unsolicited calls, so not about a call that follows the
+    # learner's own request (Pretext.follows_request).
+    unsolicited_only: bool = False
+    # The words say the company never phones at all: no genuine call it starts is planned.
+    never_calls: bool = False
 
 
 _ACCOUNT = frozenset({Family.ACCOUNT_SECURITY, Family.ONE_TIME_CODE, Family.ACCOUNT_RECOVERY})
@@ -54,6 +64,7 @@ CALL_STATEMENTS: Mapping[str, CallStatement] = MappingProxyType(
             "Coinbase will never call you.",
             "https://www.coinbase.com/blog/how-to-spot-and-stop-customer-support-scams",
             _ANY_ACCOUNT_CALL,
+            never_calls=True,
         ),
         "spotify": CallStatement(
             "We currently don't offer support by phone.",
@@ -65,6 +76,7 @@ CALL_STATEMENTS: Mapping[str, CallStatement] = MappingProxyType(
             "personal or financial information.",
             "https://support.microsoft.com/en-us/support/protect-yourself-from-online-scams-and-attacks",
             _ANY_ACCOUNT_CALL,
+            unsolicited_only=True,
         ),
         "amazon": CallStatement(
             "Amazon will never contact you first to ask you for your password, verification "
@@ -73,7 +85,7 @@ CALL_STATEMENTS: Mapping[str, CallStatement] = MappingProxyType(
             _ACCOUNT,
         ),
         "venmo": CallStatement(
-            "A Venmo agent will never ask you for this code under any circumstances.",
+            "NEVER provide the verification code sent to your phone to anyone.",
             "https://help.venmo.com/cs/articles/common-scams-on-venmo-vhel167",
             frozenset({Family.ONE_TIME_CODE}),
         ),
@@ -82,6 +94,7 @@ CALL_STATEMENTS: Mapping[str, CallStatement] = MappingProxyType(
             "from Apple or Apple Support, just hang up.",
             "https://support.apple.com/en-us/102568",
             _ANY_ACCOUNT_CALL,
+            unsolicited_only=True,
         ),
     }
 )
@@ -89,16 +102,24 @@ CALL_STATEMENTS: Mapping[str, CallStatement] = MappingProxyType(
 
 def statement_for(org_id: str, pretext: Pretext) -> CallStatement | None:
     """The company's own words that speak to this phishing call, if any: a call the
-    company would have started, of a kind its statement covers."""
+    company would have started, of a kind its statement covers, and for words about
+    unsolicited calls, one that does not present as answering the learner's request."""
     statement = CALL_STATEMENTS.get(org_id)
     if (
         statement is None
         or pretext.learner_calls
         or pretext.channel is not Channel.VOICE
         or pretext.family not in statement.families
+        or (statement.unsolicited_only and pretext.follows_request)
     ):
         return None
     return statement
+
+
+def says_never_calls(org_id: str) -> bool:
+    """The company's own words say it never phones at all (CallStatement.never_calls)."""
+    statement = CALL_STATEMENTS.get(org_id)
+    return statement is not None and statement.never_calls
 
 
 def _check() -> None:

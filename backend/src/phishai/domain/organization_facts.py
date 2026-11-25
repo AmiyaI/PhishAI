@@ -71,14 +71,16 @@ class Capability(StrEnum):
     LIVE_CHAT = "live_chat"  # a support chat with its agents, opened from its own app or site
     SUPPORT_TICKETS = "support_tickets"  # support requests opened and followed online
     # Contact by phone
-    # a support line the customer calls: a number it publishes on its card, bill or site,
-    # or a call the customer starts from its own app
+    # a support line the customer calls, where an agent helps with the caller's own account:
+    # a number it publishes on its card, bill or site, or a call the customer starts from its
+    # own app (not a line for general information only)
     PHONE_SUPPORT = "phone_support"
     SUPPORT_CALLBACK = "support_callback"  # support phones back when the customer asks it to
     FRAUD_ALERT_CALLS = "fraud_alert_calls"  # unasked calls about suspicious activity
     VOICE_CODE_CALLS = "voice_code_calls"  # a sign-in code read out by a call one chose
     # Account security
-    TWO_STEP = "two_step"  # a second step after the password
+    TWO_STEP = "two_step"  # a second step at sign-in, after the password
+    PASSWORD_SIGNIN = "password_signin"  # noqa: S105 (a name) customers sign in with a password
     AUTHENTICATOR_APP = "authenticator_app"  # codes from a third-party authenticator app
     PASSKEYS = "passkeys"
     # A one-time code sent by email to sign in (two-step or a new device), not one that only
@@ -132,6 +134,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
                 "https://www.chase.com/digital/resources/privacy-security/security/how-we-protect-you"
             ),
             _K.P2P_PAYMENTS: "https://www.chase.com/personal/zelle",
+            _K.PASSWORD_SIGNIN: "https://www.chase.com/business/support/banking/online-banking",
             _K.PHONE_SUPPORT: OWN_BUSINESS,
             _K.REWARDS_POINTS: (
                 "https://www.chase.com/personal/credit-cards/education/basics/how-chase-ultimate-rewards-works"
@@ -147,6 +150,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
             _K.FRAUD_ALERT_CALLS: "https://web.bankofamerica.com/en/security/fraud-protection",
             _K.P2P_PAYMENTS: "https://info.bankofamerica.com/en/digital-banking/zelle",
+            _K.PASSWORD_SIGNIN: (
+                "https://www.bankofamerica.com/customer-service/contact-us/bank-of-america-login-issues/"
+            ),
             _K.PHONE_SUPPORT: OWN_BUSINESS,
             _K.STATEMENTS: OWN_BUSINESS,
         },
@@ -158,6 +164,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
                 "https://www.wellsfargo.com/help/credit-cards/credit-card-alerts-faqs/"
             ),
             _K.P2P_PAYMENTS: "https://www.wellsfargo.com/mobile-online-banking/zelle/",
+            _K.PASSWORD_SIGNIN: "https://www.wellsfargo.com/help/online-banking/",
             _K.PHONE_SUPPORT: OWN_BUSINESS,
             _K.STATEMENTS: OWN_BUSINESS,
             _K.VOICE_CODE_CALLS: (
@@ -165,10 +172,14 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
         },
         "americanexpress": {
+            _K.PASSWORD_SIGNIN: "https://www.americanexpress.com/en-us/account/password/recover",
             _K.PHONE_SUPPORT: OWN_BUSINESS,
             _K.STATEMENTS: OWN_BUSINESS,
         },
         "discover": {
+            _K.PASSWORD_SIGNIN: (
+                "https://www.discover.com/credit-cards/card-smarts/change-password-and-recover-user-id/"
+            ),
             _K.PHONE_SUPPORT: OWN_BUSINESS,
             _K.STATEMENTS: OWN_BUSINESS,
         },
@@ -179,6 +190,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
             _K.P2P_PAYMENTS: OWN_BUSINESS,
             _K.PASSKEYS: "https://www.paypal.com/us/security",
+            _K.PASSWORD_SIGNIN: (
+                "https://www.paypal.com/us/cshelp/article/i-forgot-my-password-how-do-i-reset-it-help143"
+            ),
             _K.PHONE_SUPPORT: "https://www.paypal.com/us/cshelp/contact-us",
             _K.TWO_STEP: (
                 "https://history.paypal.com/us/cshelp/article/what-is-multi-factor-authentication-and-a-remembered-device-help1156"
@@ -193,13 +207,15 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.LIVE_CHAT: "https://help.venmo.com/cs/articles/contact-us-vhel282",
             _K.NEW_SIGNIN_EMAIL: "https://help.venmo.com/cs/articles/login-security-vhel151",
             _K.P2P_PAYMENTS: OWN_BUSINESS,
+            _K.PASSWORD_SIGNIN: "https://help.venmo.com/cs/articles/signing-in-faq-vhel229",
             _K.TWO_STEP: "https://help.venmo.com/cs/articles/login-security-vhel151",
         },
         "cashapp": {
             _K.MERCHANT_PAYMENTS: OWN_BUSINESS,
             _K.CRYPTO: "https://cash.app/bitcoin",
             _K.P2P_PAYMENTS: OWN_BUSINESS,
-            _K.PHONE_SUPPORT: "https://cash.app/help/us/en-us/6482-recognize-scams",
+            _K.PHONE_SUPPORT: "https://cash.app/security",
+            # No PASSWORD_SIGNIN: it signs in with a code sent to the phone or email.
         },
         "coinbase": {
             _K.CRYPTO: OWN_BUSINESS,
@@ -209,9 +225,10 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
         "robinhood": {
             _K.CRYPTO: OWN_BUSINESS,
             _K.PASSKEYS: "https://robinhood.com/us/en/support/articles/passkeys",
-            _K.PHONE_SUPPORT: (
-                "https://robinhood.com/us/en/support/articles/how-to-contact-support/"
-            ),
+            _K.PASSWORD_SIGNIN: "https://robinhood.com/us/en/support/articles/change-your-password/",
+            # No PHONE_SUPPORT: its published line "is for general information only and
+            # account-specific questions must be addressed through in-app support"; account
+            # help by phone is a call back the customer requests (same page).
             _K.SUPPORT_CALLBACK: (
                 "https://robinhood.com/us/en/support/articles/how-to-contact-support/"
             ),
@@ -223,6 +240,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
         },
         "fedex": {
+            _K.PASSWORD_SIGNIN: "https://www.fedex.com/en-us/report-fraud.html",
             _K.SHIPS_PARCELS: OWN_BUSINESS,
             _K.DELIVERY_PHOTO: "https://www.fedex.com/en-us/tracking/picture-proof-delivery.html",
             _K.EMAIL_SIGNIN_CODES: "https://www.fedex.com/en-us/report-fraud.html",
@@ -234,6 +252,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.SHIPS_PARCELS: OWN_BUSINESS,
         },
         "usps": {
+            _K.PASSWORD_SIGNIN: (
+                "https://faq.usps.com/articles/Knowledge/Multifactor-Authentication-MFA"
+            ),
             _K.SHIPS_PARCELS: OWN_BUSINESS,
             _K.AUTHENTICATOR_APP: (
                 "https://faq.usps.com/articles/Knowledge/Multifactor-Authentication-MFA"
@@ -249,6 +270,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.DEVICE_LIST: "https://help.netflix.com/en/node/128339",
             _K.EMAIL_SIGNIN_CODES: "https://help.netflix.com/en/node/529303577956964",
             _K.NEW_SIGNIN_EMAIL: "https://help.netflix.com/en/node/100775",
+            _K.PASSWORD_SIGNIN: "https://help.netflix.com/en/node/126425",
             _K.PHONE_SUPPORT: "https://help.netflix.com/en/node/33335",
             _K.RESET_EMAIL: "https://help.netflix.com/en/node/126425",
             _K.SAVED_CARD: "https://help.netflix.com/en/node/41049",
@@ -256,6 +278,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
         },
         "spotify": {
             _K.FREE_TRIAL: "https://www.spotify.com/us/premium/",
+            _K.PASSWORD_SIGNIN: "https://support.spotify.com/us/article/reset-password/",
             _K.RESET_EMAIL: "https://support.spotify.com/us/article/reset-password/",
             _K.SAVED_CARD: "https://support.spotify.com/us/article/change-payment-details/",
             _K.SUBSCRIPTION: OWN_BUSINESS,
@@ -266,6 +289,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
         "youtube": {
             _K.AUTHENTICATOR_APP: "https://support.google.com/accounts/answer/185839",
             _K.NEW_SIGNIN_EMAIL: "https://support.google.com/accounts/answer/2590353",
+            _K.PASSWORD_SIGNIN: "https://support.google.com/accounts/answer/41078",
             _K.SUBSCRIPTION: "https://support.google.com/youtube/answer/6308116",
             _K.TWO_STEP: "https://support.google.com/accounts/answer/185839",
         },
@@ -301,6 +325,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
             _K.NEW_SIGNIN_EMAIL: "https://support.microsoft.com/en-us/help/13782",
             _K.PASSKEYS: "https://support.microsoft.com/en-us/help/12428",
+            _K.PASSWORD_SIGNIN: (
+                "https://support.microsoft.com/en-us/accounts-billing/manage/reset-a-forgotten-microsoft-account-password"
+            ),
             _K.PHONE_SERVICE: (
                 "https://learn.microsoft.com/en-us/microsoftteams/here-s-what-you-get-with-phone-system"
             ),
@@ -331,6 +358,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.MAILBOX: "https://support.google.com/mail/answer/56256",
             _K.NEW_SIGNIN_EMAIL: "https://support.google.com/accounts/answer/2590353",
             _K.PASSKEYS: "https://support.google.com/accounts/answer/185839",
+            _K.PASSWORD_SIGNIN: "https://support.google.com/accounts/answer/7299973",
             _K.PHONE_SERVICE: "https://support.google.com/voice/answer/115061",
             _K.RESET_EMAIL: "https://support.google.com/accounts/answer/7299973",
             _K.SAVED_CARD: "https://support.google.com/accounts/answer/9244912",
@@ -353,12 +381,14 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.DEVICE_MAKER: "https://www.apple.com/icloud/",
             _K.DEVICE_REPAIR: "https://www.apple.com/retail/geniusbar/",
             # Sign-in codes come from a trusted device, a text or a call, never email
-            # (support.apple.com/en-us/102606); email verifies the account's address.
-            _K.EMAIL_VERIFICATION_CODES: "https://support.apple.com/en-us/102409",
+            # (support.apple.com/en-us/102606). An address is verified by an emailed link
+            # (support.apple.com/en-us/102409, 102529), not a code: no
+            # EMAIL_VERIFICATION_CODES.
             _K.FILE_SHARING: "https://www.apple.com/icloud/",
             _K.MAILBOX: "https://www.apple.com/icloud/",
             _K.NEW_SIGNIN_EMAIL: "https://support.apple.com/en-us/102614",
-            _K.PHONE_SUPPORT: "https://support.apple.com/contact",
+            _K.PASSWORD_SIGNIN: "https://support.apple.com/en-us/102409",
+            _K.PHONE_SUPPORT: "https://support.apple.com/en-us/106932",
             _K.RESET_EMAIL: "https://support.apple.com/en-us/102409",
             _K.STATUS_PAGE: "https://www.apple.com/support/systemstatus/",
             _K.STORE_APPOINTMENTS: "https://www.apple.com/retail/geniusbar/",
@@ -382,6 +412,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.EMAIL_SIGNIN_CODES: "https://help.dropbox.com/account-access/one-time-code",
             _K.FILE_SHARING: "https://help.dropbox.com/files-folders/share/share-with-others",
             _K.PASSKEYS: "https://help.dropbox.com/account-access/passkey-log-in",
+            _K.PASSWORD_SIGNIN: "https://help.dropbox.com/security/password-reset",
             _K.RESET_EMAIL: "https://help.dropbox.com/security/password-reset",
             _K.SAVED_CARD: (
                 "https://help.dropbox.com/accounts-billing/payments-billing/change-information"
@@ -400,11 +431,14 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.CLOUD_STORAGE: "https://www.box.com/pricing",
             _K.E_SIGNATURE: "https://www.box.com/pricing",
             _K.E_SIGNATURE_ACCESS_CODE: (
-                "https://support.box.com/hc/en-us/articles/4408474871571-Security-options-in-Box-Sign-SMS-based-2-factor-authentication-for-signers-and-password-protection-for-documents"
+                "https://support.box.com/hc/en-us/articles/4406861109907-Additional-Recipient-Authentication"
             ),
             _K.FILE_SHARING: "https://support.box.com/hc/en-us/articles/360044195193",
             _K.NEW_SIGNIN_EMAIL: (
                 "https://support.box.com/hc/en-us/articles/50230917740051-Login-activity-email-repeatedly-sent"
+            ),
+            _K.PASSWORD_SIGNIN: (
+                "https://support.box.com/hc/en-us/articles/360043695174-Logging-in-to-Box"
             ),
             _K.STATUS_PAGE: "https://support.box.com/hc/en-us/articles/24153084493715-Box-Status",
             _K.SUBSCRIPTION: "https://www.box.com/pricing",
@@ -427,6 +461,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.MAILBOX: "https://www.zoom.com/en/products/email-calendar/",
             _K.PASSKEYS: (
                 "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0083521"
+            ),
+            _K.PASSWORD_SIGNIN: (
+                "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0062436"
             ),
             _K.PHONE_SERVICE: "https://www.zoom.com/en/products/voip-phone/",
             _K.RESET_EMAIL: (
@@ -458,6 +495,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.NEW_SIGNIN_EMAIL: (
                 "https://help.okta.com/en-us/content/topics/security/healthinsight/notifications-signon.htm"
             ),
+            _K.PASSWORD_SIGNIN: (
+                "https://help.okta.com/en-us/content/topics/security/healthinsight/notifications-changed-password.htm"
+            ),
             _K.STATUS_PAGE: "https://status.okta.com",
             _K.TWO_STEP: "https://help.okta.com/en-us/content/topics/security/mfa/mfa-factors.htm",
             _K.VOICE_CODE_CALLS: (
@@ -484,6 +524,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PASSKEYS: (
                 "https://docs.github.com/en/authentication/securing-your-account-with-two-factor-authentication-2fa/configuring-two-factor-authentication"
             ),
+            _K.PASSWORD_SIGNIN: (
+                "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/updating-your-github-access-credentials"
+            ),
             _K.RESET_EMAIL: (
                 "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/updating-your-github-access-credentials"
             ),
@@ -505,6 +548,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.DEVICE_LIST: "https://www.facebook.com/help/211990645501187",
             _K.NEW_SIGNIN_EMAIL: "https://www.facebook.com/help/1200773850272982",
             _K.PASSKEYS: "https://www.facebook.com/help/148233965247823",
+            _K.PASSWORD_SIGNIN: "https://www.facebook.com/help/213395615347144",
             _K.RESET_EMAIL: "https://www.facebook.com/help/213395615347144",
             _K.TWO_STEP: "https://www.facebook.com/help/148233965247823",
         },
@@ -513,6 +557,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.ACCOUNT_STATUS: "https://help.instagram.com/338481628002750/",
             _K.AUTHENTICATOR_APP: "https://help.instagram.com/1582474155197965",
             _K.PASSKEYS: "https://www.meta.com/help/meta-account/1991801474748071/",
+            _K.PASSWORD_SIGNIN: "https://help.instagram.com/231141655544451/",
             _K.RESET_EMAIL: "https://help.instagram.com/231141655544451/",
             _K.TWO_STEP: "https://help.instagram.com/1124604297705184/",
         },
@@ -522,7 +567,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.EMAIL_VERIFICATION_CODES: "https://faq.whatsapp.com/1082491466048496",
             _K.PASSKEYS: "https://faq.whatsapp.com/1095301557782068/?locale=en_US",
             _K.SUPPORT_TICKETS: "https://faq.whatsapp.com/854037192262196/?cms_platform=web",
-            _K.TWO_STEP: "https://faq.whatsapp.com/general/26000021",
+            # No TWO_STEP or PASSWORD_SIGNIN: it signs in with a code sent by SMS or a call
+            # (faq.whatsapp.com/1131652977717250), and its two-step verification is a PIN asked
+            # when the number is registered again, not a second step after a password.
             _K.VOICE_CODE_CALLS: "https://faq.whatsapp.com/1131652977717250",
         },
         "tiktok": {
@@ -559,6 +606,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PASSKEYS: (
                 "https://help.snapchat.com/hc/en-us/articles/7012304746644-What-steps-can-I-take-to-help-protect-my-security-and-safety-on-Snapchat"
             ),
+            _K.PASSWORD_SIGNIN: (
+                "https://help.snapchat.com/hc/en-us/articles/7012348977684-I-forgot-my-password-How-do-I-reset-it"
+            ),
             _K.RESET_EMAIL: (
                 "https://help.snapchat.com/hc/en-us/articles/7012348977684-I-forgot-my-password-How-do-I-reset-it"
             ),
@@ -581,6 +631,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
             _K.NEW_SIGNIN_EMAIL: "https://www.linkedin.com/help/linkedin/answer/a1375117",
             _K.PASSKEYS: "https://www.linkedin.com/help/linkedin/answer/a1621596",
+            _K.PASSWORD_SIGNIN: "https://www.linkedin.com/help/linkedin/answer/a1382101",
             _K.RESET_EMAIL: "https://www.linkedin.com/help/linkedin/answer/a1382101",
             _K.SUPPORT_TICKETS: "https://www.linkedin.com/help/linkedin/answer/a554153",
             _K.TWO_STEP: "https://www.linkedin.com/help/linkedin/answer/a1358878",
@@ -609,6 +660,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
         },
         "target": {
             _K.ORDERS: OWN_BUSINESS,
+            _K.PASSWORD_SIGNIN: (
+                "https://www.target.com/help/articles/target-account/reset-password"
+            ),
             _K.SUBSCRIPTION: "https://www.target.com/help/article/000200047",
         },
         "ebay": {
@@ -623,6 +677,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.PASSKEYS: (
                 "https://www.ebay.com/help/account/account-safety/protecting-account?id=4872"
             ),
+            _K.PASSWORD_SIGNIN: (
+                "https://www.ebay.com/help/account/account-safety/protecting-account?id=4872"
+            ),
             _K.TWO_STEP: (
                 "https://www.ebay.com/help/account/account-safety/protecting-account?id=4872"
             ),
@@ -633,6 +690,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
             _K.MARKETPLACE_SALES: OWN_BUSINESS,
             _K.ORDERS: OWN_BUSINESS,
+            _K.PASSWORD_SIGNIN: (
+                "https://help.etsy.com/hc/en-us/articles/115015569567-How-to-Make-Your-Account-More-Secure"
+            ),
             _K.SUPPORT_CALLBACK: (
                 "https://help.etsy.com/hc/en-us/articles/115013375488-How-to-Contact-Etsy-Support"
             ),
@@ -644,6 +704,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
         },
         "verizon": {
+            _K.PASSWORD_SIGNIN: (
+                "https://www.verizon.com/about/news/how-secure-your-my-verizon-account-and-device"
+            ),
             _K.PHONE_SERVICE: OWN_BUSINESS,
             _K.PHONE_SUPPORT: OWN_BUSINESS,
             _K.RESET_EMAIL: (
@@ -661,6 +724,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.EMAIL_VERIFICATION_CODES: (
                 "https://www.att.com/support/article/my-account/KM1011822/"
             ),
+            _K.PASSWORD_SIGNIN: "https://www.att.com/support/article/my-account/KM1008941/",
             _K.PHONE_SERVICE: OWN_BUSINESS,
             _K.PHONE_SUPPORT: OWN_BUSINESS,
             _K.STATEMENTS: OWN_BUSINESS,
@@ -671,6 +735,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.TWO_STEP: "https://www.att.com/support/article/my-account/KM1011822/",
         },
         "adp": {
+            _K.PASSWORD_SIGNIN: (
+                "https://www.adp.com/contact-us/support-for-employees/adp-login-help"
+            ),
             _K.WORK_ACCOUNTS: OWN_BUSINESS,
         },
         "gusto": {
@@ -679,6 +746,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
             _K.CHANGE_EMAIL: (
                 "https://support.gusto.com/article/102018295100000/manage-your-notification-settings-for-us-employees-or-contractors"
+            ),
+            _K.PASSWORD_SIGNIN: (
+                "https://support.gusto.com/employees-contractors/employee-accounts/employee-account-settings/1000096421/Reset-your-password-or-recover-your-email-address.htm"
             ),
             _K.RESET_EMAIL: (
                 "https://support.gusto.com/employees-contractors/employee-accounts/employee-account-settings/1000096421/Reset-your-password-or-recover-your-email-address.htm"
@@ -695,6 +765,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.WORK_ACCOUNTS: OWN_BUSINESS,
         },
         "paychex": {
+            _K.PASSWORD_SIGNIN: (
+                "https://www.paychex.com/support/paychex-flex-reset-login-credentials"
+            ),
             _K.TWO_STEP: "https://www.paychex.com/corporate/security",
             _K.WORK_ACCOUNTS: OWN_BUSINESS,
         },
@@ -703,6 +776,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
                 "https://quickbooks.intuit.com/learn-support/en-us/intuit-account-settings/turn-on-or-turn-off-two-step-verification/00/185808"
             ),
             _K.EMAIL_SIGNIN_CODES: (
+                "https://quickbooks.intuit.com/learn-support/en-us/intuit-account-settings/turn-on-or-turn-off-two-step-verification/00/185808"
+            ),
+            _K.PASSWORD_SIGNIN: (
                 "https://quickbooks.intuit.com/learn-support/en-us/intuit-account-settings/turn-on-or-turn-off-two-step-verification/00/185808"
             ),
             _K.SUPPORT_CALLBACK: (
@@ -716,6 +792,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
         "steam": {
             _K.EMAIL_SIGNIN_CODES: "https://help.steampowered.com/en/faqs/view/06B0-26E6-2CF8-254C",
             _K.ORDERS: OWN_BUSINESS,
+            _K.PASSWORD_SIGNIN: "https://help.steampowered.com/en/wizard/HelpWithLoginInfo",
             _K.REWARDS_POINTS: "https://help.steampowered.com/en/wizard/HelpWithPoints",
             _K.TWO_STEP: "https://help.steampowered.com/en/faqs/view/06B0-26E6-2CF8-254C",
         },
@@ -723,6 +800,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.AUTHENTICATOR_APP: "https://www.playstation.com/en-us/support/account/2sv-login/",
             _K.ORDERS: OWN_BUSINESS,
             _K.PASSKEYS: "https://www.playstation.com/en-us/support/account/2sv-login/",
+            _K.PASSWORD_SIGNIN: "https://www.playstation.com/en-us/support/account/",
             _K.RESET_EMAIL: "https://www.playstation.com/en-us/support/account/",
             _K.SUBSCRIPTION: "https://www.playstation.com/en-us/ps-plus/",
             _K.TWO_STEP: "https://www.playstation.com/en-us/support/account/2sv-login/",
@@ -738,6 +816,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.AUTHENTICATOR_APP: (
                 "https://support.norton.com/sp/en/us/uhd/all/solutions/v100023155"
             ),
+            _K.PASSWORD_SIGNIN: "https://support.norton.com/sp/en/us/uhd/all/solutions/v100023155",
             _K.SUBSCRIPTION: OWN_BUSINESS,
             _K.TWO_STEP: "https://support.norton.com/sp/en/us/uhd/all/solutions/v100023155",
         },
@@ -749,6 +828,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.BOOKINGS: "https://www.uber.com/us/en/ride/how-it-works/reserve/",
             _K.LOCAL_DELIVERY: OWN_BUSINESS,
             _K.ORDERS: OWN_BUSINESS,
+            _K.PASSWORD_SIGNIN: (
+                "https://help.uber.com/riders/article/i-forgot-my-password?nodeId=dab10e0a-37a8-41df-834f-30995d23a090"
+            ),
             _K.SUBSCRIPTION: "https://www.uber.com/us/en/u/uber-one/",
             _K.TWO_STEP: "https://help.uber.com/h/b8bb9152-8c91-4f49-83c4-35cf2e1dcf72",
             _K.WORK_ACCOUNTS: "https://www.uber.com/us/en/business/",
@@ -757,6 +839,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             _K.BOOKINGS: OWN_BUSINESS,
             _K.EMAIL_SIGNIN_CODES: "https://www.airbnb.com/help/article/3530",
             _K.LIVE_CHAT: "https://www.airbnb.com/help/article/4237",
+            _K.PASSWORD_SIGNIN: "https://www.airbnb.com/help/article/3530",
             _K.PHONE_SUPPORT: "https://www.airbnb.com/help/article/4237",
             _K.TWO_STEP: "https://www.airbnb.com/help/article/2842",
         },
@@ -769,6 +852,9 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
             ),
             _K.LOCAL_DELIVERY: OWN_BUSINESS,
             _K.ORDERS: OWN_BUSINESS,
+            _K.PASSWORD_SIGNIN: (
+                "https://help.doordash.com/en-us/consumers/article/received-a-password-reset-required-email-from-doordash"
+            ),
             _K.PHONE_SUPPORT: (
                 "https://help.doordash.com/consumers/s/article/How-do-I-contact-DoorDash-Support"
             ),
@@ -776,6 +862,7 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
         "instacart": {
             _K.LOCAL_DELIVERY: OWN_BUSINESS,
             _K.ORDERS: OWN_BUSINESS,
+            _K.PASSWORD_SIGNIN: "https://www.instacart.com/forgot-password",
             _K.SUBSCRIPTION: "https://www.instacart.com/instacart-plus",
         },
         "ticketmaster": {
@@ -784,10 +871,14 @@ FACTS: Mapping[str, Mapping[Capability, str]] = MappingProxyType(
                 "https://help.ticketmaster.com/hc/en-us/articles/9782182310545"
             ),
             _K.ORDERS: OWN_BUSINESS,
+            _K.PASSWORD_SIGNIN: (
+                "https://help.ticketmaster.com/hc/en-us/articles/9611941002641-How-do-I-reset-my-account-password"
+            ),
             _K.RESET_EMAIL: (
                 "https://help.ticketmaster.com/hc/en-us/articles/9611941002641-How-do-I-reset-my-account-password"
             ),
-            _K.TWO_STEP: "https://help.ticketmaster.com/hc/en-us/articles/29329747130641",
+            # No TWO_STEP: its texted code is "for certain actions in your account"
+            # (help.ticketmaster.com/hc/en-us/articles/29329747130641), not a step at sign-in.
         },
     }
 )

@@ -73,6 +73,10 @@ class Purpose(StrEnum):
 
     ACCOUNT = "account"  # signing in, two-step codes, security alerts and recovery
     FILES = "files"  # stored files opened and shared in a browser
+    # Job listings and applications, where a company hires through its parent's or another
+    # careers site (YouTube's jobs are on google.com); a genuine job email is then not
+    # planned for it, since its applications are not on its own domains.
+    CAREERS = "careers"
     # The company's own pages about itself (help, news) on its parent's or a corporate
     # domain, which organization_facts cites; no premise lives there.
     COMPANY_PAGES = "company_pages"
@@ -232,18 +236,45 @@ ORGANIZATIONS: tuple[Organization, ...] = (
         ("discover.com", "discovercard.com"),
         "FF6000",
         user_content=False,
+        services=(
+            ServiceHost(
+                Purpose.CAREERS,
+                "www.capitalonecareers.com",
+                "https://www.discover.com/company/careers/",
+            ),
+        ),
     ),
     # Payments and money apps: payment links, invoices and notes written by any seller
     # or person (paypal.me, PayPal invoices, cash.app/$name, Square invoices, Coinbase
     # Commerce pages), so all host user content. Robinhood serves only its own pages.
     _org("paypal", "PayPal", _S.PAYMENT, ("paypal.com", "paypal.me"), "002991"),
-    _org("venmo", "Venmo", _S.PAYMENT, ("venmo.com",), "008CFF"),
+    _org(
+        "venmo",
+        "Venmo",
+        _S.PAYMENT,
+        ("venmo.com",),
+        "008CFF",
+        services=(
+            ServiceHost(
+                Purpose.CAREERS,
+                "careers.pypl.com",
+                "https://venmo.com/about/jobs",
+            ),
+        ),
+    ),
     _org(
         "cashapp",
         "Cash App",
         _S.PAYMENT,
         ("cash.app", "cashapp.com", "square.com", "squareup.com"),
         "00C244",
+        services=(
+            ServiceHost(
+                Purpose.CAREERS,
+                "block.xyz",
+                "https://cash.app/careers",
+            ),
+        ),
     ),
     _org("coinbase", "Coinbase", _S.PAYMENT, ("coinbase.com",), "0052FF"),
     _org("robinhood", "Robinhood", _S.PAYMENT, ("robinhood.com",), "CCFF00", user_content=False),
@@ -284,9 +315,28 @@ ORGANIZATIONS: tuple[Organization, ...] = (
                 "support.google.com",
                 "https://support.google.com/youtube/answer/69961",
             ),
+            # youtube.com/jobs redirects to Google's careers site for YouTube.
+            ServiceHost(
+                Purpose.CAREERS,
+                "www.google.com",
+                "https://www.youtube.com/jobs/",
+            ),
         ),
     ),
-    _org("twitch", "Twitch", _S.STREAMING, ("twitch.tv",), "9146FF"),
+    _org(
+        "twitch",
+        "Twitch",
+        _S.STREAMING,
+        ("twitch.tv",),
+        "9146FF",
+        services=(
+            ServiceHost(
+                Purpose.CAREERS,
+                "careers.twitch.com",
+                "https://www.twitch.tv/jobs",
+            ),
+        ),
+    ),
     # Online accounts: cloud, email, documents, work software. All serve what their users
     # publish: shared files and forms (Google, Microsoft, Dropbox, Box), app, podcast and
     # community pages (Apple), meeting links anyone creates (Zoom), customer tenants on
@@ -352,7 +402,20 @@ ORGANIZATIONS: tuple[Organization, ...] = (
             ),
         ),
     ),
-    _org("whatsapp", "WhatsApp", _S.SOCIAL, ("whatsapp.com", "wa.me"), "25D366"),
+    _org(
+        "whatsapp",
+        "WhatsApp",
+        _S.SOCIAL,
+        ("whatsapp.com", "wa.me"),
+        "25D366",
+        services=(
+            ServiceHost(
+                Purpose.CAREERS,
+                "www.metacareers.com",
+                "https://www.whatsapp.com/",
+            ),
+        ),
+    ),
     _org("tiktok", "TikTok", _S.SOCIAL, ("tiktok.com",), "000000"),
     _org("snapchat", "Snapchat", _S.SOCIAL, ("snapchat.com", "snap.com"), "FFFC00"),
     _unlisted("linkedin", "LinkedIn", _S.SOCIAL, ("linkedin.com", "lnkd.in"), "0A66C2"),

@@ -40,11 +40,19 @@ DEFAULT_PRETEXTS = {
 # Which companies play which channel, pinned so an unintended loss (a fact removed, an
 # entry retired) fails the tests rather than shrinking the trainer silently. Calls: every company
 # confirmed to place a call (bank fraud alerts) or to take calls at a line it publishes or
-# a call back the customer asks for; Google and Spotify only in the never-calls lane.
+# a call back the customer asks for; Google, Spotify and Coinbase (whose own words say it
+# never calls) only in the never-calls lane.
 EVERY_COMPANY = frozenset(o.id for o in ORGANIZATIONS)
 PLAYS = {
-    ScenarioType.EMAIL: EVERY_COMPANY,
-    ScenarioType.WEB: EVERY_COMPANY,
+    # YouTube and Twitch hire through Google's and their own careers sites (not their email
+    # domains) and have no other genuine email premise.
+    ScenarioType.EMAIL: EVERY_COMPANY - {"twitch", "youtube"},
+    # A genuine page with a password field needs PASSWORD_SIGNIN, sourced to a page that
+    # says the company signs in with a password; Cash App and WhatsApp sign in with codes,
+    # and the others' pages could not be opened to read it (a fact is added only from a
+    # page that was read).
+    ScenarioType.WEB: EVERY_COMPANY
+    - {"cashapp", "coinbase", "dhl", "mcafee", "roblox", "tiktok", "twitch", "ups", "whatsapp"},
     ScenarioType.VOICE: frozenset(
         {
             "airbnb",
@@ -55,7 +63,6 @@ PLAYS = {
             "bankofamerica",
             "cashapp",
             "chase",
-            "coinbase",
             "discover",
             "doordash",
             "etsy",

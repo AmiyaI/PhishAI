@@ -200,6 +200,16 @@ class Pretext:
     # (typed or bookmarked). Only such a page asks for the account password; no genuine
     # email, call or other page does (phishai.domain.generation).
     sign_in_page: bool = False
+    # A genuine page that asks for a secret the sender of a document set and shared with
+    # the learner separately (an e-signature access code or document password), entered
+    # before the document opens: not the learner's account password, so a field for it is
+    # not a sign-in (phishai.domain.generation.asks_to_sign_in), as long as it does not
+    # name the account or the company.
+    document_secret: bool = False
+    # A call that presents itself as the company answering the learner's own request (an
+    # open ticket, a complaint, a case): not an unsolicited call, so a company's words about
+    # unsolicited calls say nothing about it (phishai.domain.call_statements).
+    follows_request: bool = False
     # An entry that is no longer served keeps its id valid, because learners may already
     # have been served it: alias_of names the live entry it duplicates, or retired says why
     # no real company fits its premise. Neither is ever newly served
@@ -226,11 +236,14 @@ class Pretext:
     def purpose(self) -> Purpose | None:
         """Where a genuine scenario of this premise lives when a company keeps that
         purpose on another host (Organization.services): signing in, codes, security
-        alerts and recovery live on its account host; shared files on its files host."""
+        alerts and recovery live on its account host; shared files on its files host; jobs
+        and applications on its careers host."""
         if self.family in _ACCOUNT_FAMILIES or self.requires & _ACCOUNT_CAPABILITIES:
             return Purpose.ACCOUNT
         if self.family is Family.DOCUMENT_SHARE and Capability.FILE_SHARING in self.requires:
             return Purpose.FILES
+        if self.family is Family.JOB_OFFER:
+            return Purpose.CAREERS
         return None
 
     @property
@@ -284,6 +297,14 @@ def _problems(p: Pretext) -> list[str]:  # noqa: PLR0912 (one flat list of entry
         problems.append("only a call is one the learner placed")
     if p.sign_in_page and (p.channel is not Channel.WEB or p.verdict is Verdict.PHISHING):
         problems.append("only a genuine page is the company's sign-in form")
+    if p.document_secret and (
+        p.channel is not Channel.WEB or p.verdict is Verdict.PHISHING or p.sign_in_page
+    ):
+        problems.append(
+            "only a genuine page other than the sign-in form asks for a document's secret"
+        )
+    if p.follows_request and (p.channel is not Channel.VOICE or p.learner_calls):
+        problems.append("only a call the company places follows the learner's request")
     if p.alias_of == p.id:
         problems.append("an alias names another entry")
     if p.alias_of is not None and p.retired is not None:
