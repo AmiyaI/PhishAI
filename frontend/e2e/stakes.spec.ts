@@ -4,7 +4,7 @@
 // reduced. The Firefox project without scroll timelines checks its static
 // fallback in scroll-fallback.spec.ts.
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoHorizontalOverflow, mockApi } from './support.ts'
+import { expectNoHorizontalOverflow, mockApi, revealAll } from './support.ts'
 
 const section = (page: Page) => page.locator('#why-it-matters')
 const beats = (page: Page) => section(page).locator('.stakes-beat')
@@ -377,6 +377,46 @@ for (const how of ['reduced motion', 'the pause control'] as const) {
     await expectNoHorizontalOverflow(page)
   })
 }
+
+test('the static grid keeps every figure whole under a text spacing override (WCAG 1.4.12)', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name.startsWith('phone'), 'The grid of cells is for wider screens.')
+  await page.addInitScript(() => {
+    window.localStorage.setItem('phishai-motion', 'paused')
+  })
+  for (const width of [1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/')
+    await expect(section(page)).toHaveAttribute('data-layout', 'static')
+    await page.addStyleTag({ content: '* { letter-spacing: 0.12em !important; word-spacing: 0.16em !important; line-height: 1.5 !important; }' })
+    const cut = await beats(page).evaluateAll((cells) =>
+      cells.flatMap((cell) => {
+        const figure = cell.querySelector<HTMLElement>('.stakes-figure')
+        const box = cell.getBoundingClientRect()
+        const text = figure?.getBoundingClientRect()
+        // The figure fits its own box and stays inside its cell's padding edge.
+        return figure && text && figure.scrollWidth <= figure.clientWidth + 1 && text.right <= box.right ? [] : [figure?.textContent ?? '']
+      }),
+    )
+    expect(cut, `at ${String(width)}px`).toEqual([])
+  }
+})
+
+test('the three stories end level while closed, and an open one grows on its own', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name.startsWith('phone'), 'Side by side from md.')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await revealAll(page)
+  const stories = section(page).locator('.stakes-story')
+  await stories.first().scrollIntoViewIfNeeded()
+  const bottoms = () => stories.evaluateAll((cards) => cards.map((card) => Math.round(card.getBoundingClientRect().bottom)))
+  const buttons = () => stories.evaluateAll((cards) => cards.map((card) => Math.round(card.querySelector('button')?.getBoundingClientRect().top ?? 0)))
+  expect(new Set(await bottoms()).size).toBe(1)
+  expect(new Set(await buttons()).size).toBe(1)
+  await stories.nth(1).getByRole('button', { name: 'Read the story' }).click()
+  const [first, open, third] = await bottoms()
+  expect(open).toBeGreaterThan(first ?? 0)
+  expect(first).toBe(third)
+})
 
 test('on a wide, short window the AI strip arrives once it is in plain view', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name.startsWith('phone'), 'A window wider than it is tall.')

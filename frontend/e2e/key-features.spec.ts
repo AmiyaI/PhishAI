@@ -52,6 +52,29 @@ for (const [width, columns] of [
   })
 }
 
+for (const width of [390, 768, 1366]) {
+  test(`lines up the figures, labels and details of a row of stats at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/')
+    await revealAll(page)
+    await section(page).locator('.key-stats').scrollIntoViewIfNeeded()
+    const misaligned = await section(page).evaluate((root) => {
+      const cells = [...root.querySelectorAll('.key-stat')]
+      const top = (cell: Element, part: string) => Math.round(cell.querySelector(part)?.getBoundingClientRect().top ?? Number.NaN)
+      // Cells on one row share their top; within a row each part starts at the same height in every cell.
+      const rows = new Map<number, Element[]>()
+      for (const cell of cells) {
+        const key = Math.round(cell.getBoundingClientRect().top)
+        rows.set(key, [...(rows.get(key) ?? []), cell])
+      }
+      return [...rows.values()].flatMap((row) =>
+        ['.key-stat-value', '.key-stat-label', '.key-stat-detail'].filter((part) => new Set(row.map((cell) => top(cell, part))).size !== 1),
+      )
+    })
+    expect(misaligned).toEqual([])
+  })
+}
+
 test('the key features section is accessible', async ({ page }) => {
   await page.goto('/')
   await expectAccessible(page)

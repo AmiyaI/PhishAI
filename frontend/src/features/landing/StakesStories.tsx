@@ -48,7 +48,7 @@ export function StakesStories() {
           {stakes.stories.heading}
         </h3>
       </Reveal>
-      <ul className="stakes-stories mt-6 grid items-start gap-4 sm:mt-8 md:grid-cols-3">
+      <ul className="stakes-stories mt-6 grid gap-4 sm:mt-8 md:grid-cols-3">
         {stakes.stories.items.map((story, index) => (
           <StoryCard key={story.id} story={story} delay={index * 80} />
         ))}

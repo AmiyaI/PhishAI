@@ -337,6 +337,9 @@
     }
 
     /* The three cases: short cards that open in place. While all are closed they stretch to one height, each button on its bottom edge. */
+    .stakes-stories {
+      align-items: start;
+    }
     .stakes-stories:not(:has(.stakes-story[data-open='true'])) {
       align-items: stretch;
     }
@@ -368,8 +371,11 @@
     }
   }
 
-  /* Static: every fact at once, as one ledger of cells on the surface with hairlines between them. */
+  /* Static: every fact at once, as one ledger of cells on the surface with hairlines between them. Nothing arrives, so a figure's characters set as plain text, kerned. */
   .stakes-stage[data-layout='static'] {
+    .stakes-glyph {
+      display: inline;
+    }
     @media (min-width: 64rem) {
       .stakes-intro {
         grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
