@@ -7,7 +7,7 @@ import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import { queryKeys } from '../../api/queryKeys.ts'
 import type { Practice, Round, RoundSummary as Summary, Verdict } from '../../api/types.ts'
 import { useApi } from '../../api/useApi.ts'
-import { useAccountGuard, useAccountMutation } from '../../api/useAccountMutation.ts'
+import { useSessionGuard, useSessionMutation } from '../../api/useSessionMutation.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { useSignedInUser } from '../../auth/useAuth.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
@@ -83,7 +83,7 @@ export function RoundPage() {
   const wantsStart = (location.state as RoundIntent)?.start === true
   const roundKey = queryKeys.currentRound(userId)
 
-  const sameAccount = useAccountGuard()
+  const sameSession = useSessionGuard()
   const current = useCurrentRound()
   // What the server said when this page opened, never the cache from an earlier visit: another
   // device may have started or answered a round since, and a decision (resume, start) made on
@@ -100,7 +100,7 @@ export function RoundPage() {
   // the API returns that round instead of abandoning it for another.
   const startId = useRef<string | null>(null)
 
-  const start = useAccountMutation({
+  const start = useSessionMutation({
     mutationFn: async (roundId: string) => {
       // What an older read still on its way would say is about to be wrong.
       await queryClient.cancelQueries({ queryKey: roundKey })
@@ -190,7 +190,7 @@ export function RoundPage() {
         return await api.answerRoundItem(roundId, itemId, verdict)
       } catch (error) {
         // Closed or expired, or gone: the server's view of the round decides what to show next.
-        if (error instanceof ApiError && (error.status === 409 || error.status === 404) && sameAccount()) {
+        if (error instanceof ApiError && (error.status === 409 || error.status === 404) && sameSession()) {
           setNow(Date.now())
           void queryClient.invalidateQueries({ queryKey: roundKey })
         }
@@ -204,7 +204,7 @@ export function RoundPage() {
     },
   })
 
-  const complete = useAccountMutation({
+  const complete = useSessionMutation({
     mutationFn: (value: Round) => api.completeRound(value.id),
     onSuccess: (result, value) => {
       // The next start is a new one: it needs an id of its own.

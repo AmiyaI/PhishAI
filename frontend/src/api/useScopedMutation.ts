@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { useAccountMutation } from './useAccountMutation.ts'
+import { useSessionMutation } from './useSessionMutation.ts'
 
 type Submission<V> = { scope: string; input: V }
 
@@ -14,9 +14,9 @@ type Submission<V> = { scope: string; input: V }
  * and a response that arrives late is dropped instead of landing on something
  * it was never about. A newer submission supersedes an older one the same way.
  *
- * Two things hold whatever the scope: a response that arrives after the account changed
- * runs no callback (useAccountMutation), and `onRecorded` runs for every response of the
- * account, whether or not the screen still shows what it was about. What the server
+ * Two things hold whatever the scope: a response that arrives after the session changed
+ * runs no callback (useSessionMutation), and `onRecorded` runs for every response of the
+ * session, whether or not the screen still shows what it was about. What the server
  * recorded (XP, an answer) must reach the caches even when the verdict itself is dropped.
  */
 export function useScopedMutation<V, D>({
@@ -29,7 +29,7 @@ export function useScopedMutation<V, D>({
   scope: string
   /** Runs only for a response whose scope is still the current one. */
   onSuccess?: (data: D, input: V) => void
-  /** Runs for every response of this account, whatever the scope is by now: for what the server recorded. */
+  /** Runs for every response of this session, whatever the scope is by now: for what the server recorded. */
   onRecorded?: (data: D, input: V) => void
 }) {
   const current = useRef(scope)
@@ -37,7 +37,7 @@ export function useScopedMutation<V, D>({
     current.current = scope
   }, [scope])
 
-  const mutation = useAccountMutation({
+  const mutation = useSessionMutation({
     mutationFn: (submission: Submission<V>) => mutationFn(submission.input),
     onSuccess: (data, submission) => {
       onRecorded?.(data, submission.input)

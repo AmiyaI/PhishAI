@@ -105,6 +105,16 @@ export class NetworkError extends Error {
   override name = 'NetworkError'
 }
 
+/**
+ * A signed in call whose session ended while it was on its way (a sign out, another account,
+ * or signing out and back in as the same one). Whatever it brought back belongs to the
+ * earlier session, so it is dropped here, before any caller can write it anywhere. What the
+ * server did with the request is unknown to the caller.
+ */
+export class SessionChangedError extends Error {
+  override name = 'SessionChangedError'
+}
+
 export type ApiClientOptions = {
   baseUrl: string
   /**
@@ -114,11 +124,12 @@ export type ApiClientOptions = {
    */
   getAccessToken: () => Promise<string>
   /**
-   * Who is signed in right now (the user id), or null. Read when a request
-   * starts and again when it fails, so a failure that belongs to a previous
-   * session is never held against the current one.
+   * The signed in session right now, or null. Compared by identity: read when
+   * a signed in request starts and again when it ends, so neither its result
+   * nor its failure (a 401 ending the session) is applied to a later session,
+   * even one of the same account.
    */
-  sessionId: () => string | null
+  currentSession: () => unknown
   /**
    * Called when the session is over: a signed in call got 401, or the token
    * could not be read. Only called when the session that sent the request is
@@ -243,7 +254,7 @@ export function createApiClient(options: ApiClientOptions) {
   }
 
   /** The bearer token. A session that has ended is reported like a 401, so the app signs the visitor out. */
-  async function accessToken(sentUnder: string | null): Promise<string> {
+  async function accessToken(sentUnder: unknown): Promise<string> {
     try {
       return await options.getAccessToken()
     } catch (error) {
@@ -252,9 +263,9 @@ export function createApiClient(options: ApiClientOptions) {
     }
   }
 
-  /** Ends the current session, unless the failing request was sent under an earlier one (another account). */
-  function endSession(sentUnder: string | null) {
-    if (options.sessionId() === sentUnder) options.onUnauthorized()
+  /** Ends the current session, unless the failing request was sent under an earlier one. */
+  function endSession(sentUnder: unknown) {
+    if (options.currentSession() === sentUnder) options.onUnauthorized()
   }
 
   async function request<M extends Method, P extends PathsWith<M>>(
@@ -262,13 +273,33 @@ export function createApiClient(options: ApiClientOptions) {
     template: P,
     opts: RequestOptions<Operation<P, M>>,
   ): Promise<SuccessBody<Operation<P, M>>> {
+    const { auth } = opts as { auth: boolean }
+    if (!auth) return exchange(method, template, opts, null)
+    const sentUnder = options.currentSession()
+    const stale = () => options.currentSession() !== sentUnder
+    let result: SuccessBody<Operation<P, M>>
+    try {
+      result = await exchange(method, template, opts, sentUnder)
+    } catch (error) {
+      if (stale()) throw new SessionChangedError('The session changed while the request was on its way.', { cause: error })
+      throw error
+    }
+    if (stale()) throw new SessionChangedError('The session changed while the request was on its way.')
+    return result
+  }
+
+  async function exchange<M extends Method, P extends PathsWith<M>>(
+    method: M,
+    template: P,
+    opts: RequestOptions<Operation<P, M>>,
+    sentUnder: unknown,
+  ): Promise<SuccessBody<Operation<P, M>>> {
     const { auth, path, query, body } = opts as {
       auth: boolean
       path?: Record<string, string>
       query?: Record<string, string>
       body?: unknown
     }
-    const sentUnder = options.sessionId()
     const headers = new Headers({ Accept: 'application/json' })
     if (auth) headers.set('Authorization', `Bearer ${await accessToken(sentUnder)}`)
     if (body !== undefined) headers.set('Content-Type', 'application/json')

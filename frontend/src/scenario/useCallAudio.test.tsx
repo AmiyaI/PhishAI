@@ -17,6 +17,8 @@ import { API_URL, callScenario, scenarioAudio } from '../test/fixtures.ts'
 import { gatewayError, problem, quotaExceeded, server } from '../test/server.ts'
 import { CallAudioButton } from './CallAudioButton.tsx'
 import { ScenarioView } from './ScenarioView.tsx'
+
+const SESSION = { userId: TEST_USER.userId }
 import { useCallAudio } from './useCallAudio.ts'
 
 type Fetch = (scenarioId: string) => Promise<ScenarioAudio>
@@ -33,7 +35,7 @@ const ownScenarioAudio: Fetch = async (scenarioId) => {
 }
 
 const pooledItemAudio: Fetch = (itemId) =>
-  createApiClient({ baseUrl: API_URL, getAccessToken: () => Promise.resolve('test-access-token'), sessionId: () => TEST_USER.userId, onUnauthorized: () => undefined }).createPoolItemAudio(itemId)
+  createApiClient({ baseUrl: API_URL, getAccessToken: () => Promise.resolve('test-access-token'), currentSession: () => TEST_USER.userId, onUnauthorized: () => undefined }).createPoolItemAudio(itemId)
 
 const SOURCES = [
   { name: 'a learner’s own scenario', fetchAudio: ownScenarioAudio, id: 'gen-voice-41c9e2', route: '/v1/scenarios/:id/audio' },
@@ -52,7 +54,7 @@ function Harness({ scenario, fetchAudio }: { scenario: Scenario; fetchAudio: Fet
 
 function renderCall(scenario: Scenario, fetchAudio: Fetch) {
   const auth = createFakeAuth({ signedIn: true })
-  const value = { state: { status: 'signed-in' as const, user: TEST_USER }, service: auth, refresh: () => Promise.resolve(), signOut: () => Promise.resolve(), expireSession: () => undefined, currentUserId: () => TEST_USER.userId }
+  const value = { state: { status: 'signed-in' as const, user: TEST_USER }, service: auth, refresh: () => Promise.resolve(), signOut: () => Promise.resolve(), expireSession: () => undefined, session: SESSION, currentSession: () => SESSION }
   const queryClient = createQueryClient({ retry: false })
   const tree = (current: Scenario) => (
     <QueryClientProvider client={queryClient}>

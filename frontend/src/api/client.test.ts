@@ -15,14 +15,14 @@ import {
 import { FIRST_PLANNED, ROUND_ID, gradedAnswer, preparingPractice, regularLearner, reviewItems, reviewResult, roundWith, summaryOf } from '../test/progression.ts'
 import { TEST_ACCESS_TOKEN, gatewayError, problem, quotaExceeded, server } from '../test/server.ts'
 import { AuthError } from '../auth/errors.ts'
-import { ApiError, ContractError, NetworkError, createApiClient } from './client.ts'
+import { ApiError, ContractError, NetworkError, SessionChangedError, createApiClient } from './client.ts'
 
 function makeClient(overrides: Partial<Parameters<typeof createApiClient>[0]> = {}) {
   return createApiClient({
     baseUrl: API_URL,
     getAccessToken: () => Promise.resolve(TEST_ACCESS_TOKEN),
     onUnauthorized: vi.fn(),
-    sessionId: () => 'user-a',
+    currentSession: () => 'user-a',
     ...overrides,
   })
 }
@@ -195,8 +195,10 @@ describe('a response that belongs to a previous session', () => {
         return gatewayError(401, 'Unauthorized')
       }),
     )
-    const error = (await makeClient({ onUnauthorized, sessionId: () => current }).getProgression().catch((e: unknown) => e)) as ApiError
-    expect(error.status).toBe(401)
+    const error = (await makeClient({ onUnauthorized, currentSession: () => current }).getProgression().catch((e: unknown) => e)) as SessionChangedError
+    // Dropped as the earlier session's: the 401 is only its cause.
+    expect(error).toBeInstanceOf(SessionChangedError)
+    expect((error.cause as ApiError).status).toBe(401)
     expect(onUnauthorized).not.toHaveBeenCalled()
   })
 
@@ -207,16 +209,56 @@ describe('a response that belongs to a previous session', () => {
       current = 'user-b'
       return Promise.reject(new AuthError('signed-out', 'Your session has ended. Sign in again.'))
     }
-    await expect(makeClient({ getAccessToken, onUnauthorized, sessionId: () => current }).getProgression()).rejects.toMatchObject({
-      code: 'signed-out',
-    })
+    const error = await makeClient({ getAccessToken, onUnauthorized, currentSession: () => current }).getProgression().catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(SessionChangedError)
+    expect((error as Error).cause).toMatchObject({ code: 'signed-out' })
     expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  // Sessions are compared by identity: the same account signed out and back in is another session.
+  it.each([
+    ['the same account signed out and back in', (a: object) => [null, { userId: (a as { userId: string }).userId }]],
+    ['another account, then the first one again', (a: object) => [{ userId: 'user-b' }, { userId: (a as { userId: string }).userId }]],
+  ])('drops a success that arrives after %s, before anyone can write it', async (_, later) => {
+    const first = { userId: 'user-a' }
+    let current: object | null = first
+    server.use(
+      http.get(`${API_URL}/v1/me/progression`, () => {
+        for (const next of later(first)) current = next
+        return HttpResponse.json(regularLearner)
+      }),
+    )
+    await expect(makeClient({ currentSession: () => current }).getProgression()).rejects.toBeInstanceOf(SessionChangedError)
+  })
+
+  it('drops a 401 of a session that ended and came back as the same account, without ending the new one', async () => {
+    const onUnauthorized = vi.fn()
+    let current: object = { userId: 'user-a' }
+    server.use(
+      http.get(`${API_URL}/v1/me/progression`, () => {
+        current = { userId: 'user-a' }
+        return gatewayError(401, 'Unauthorized')
+      }),
+    )
+    await expect(makeClient({ onUnauthorized, currentSession: () => current }).getProgression()).rejects.toBeInstanceOf(SessionChangedError)
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('answers public calls whatever the session does meanwhile', async () => {
+    let current: object = { userId: 'user-a' }
+    server.use(
+      http.get(`${API_URL}/v1/demo/scenarios`, () => {
+        current = {}
+        return HttpResponse.json({ scenarios: [] })
+      }),
+    )
+    await expect(makeClient({ currentSession: () => current }).listDemoScenarios('email')).resolves.toEqual([])
   })
 
   it('still ends the session when the 401 answers a request sent under the current one', async () => {
     const onUnauthorized = vi.fn()
     server.use(http.get(`${API_URL}/v1/me/progression`, () => gatewayError(401, 'Unauthorized')))
-    await makeClient({ onUnauthorized, sessionId: () => 'user-b' }).getProgression().catch(() => undefined)
+    await makeClient({ onUnauthorized, currentSession: () => 'user-b' }).getProgression().catch(() => undefined)
     expect(onUnauthorized).toHaveBeenCalledOnce()
   })
 })

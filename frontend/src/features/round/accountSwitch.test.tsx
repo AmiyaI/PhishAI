@@ -1,6 +1,7 @@
-// A response that arrives after the account changed (sign out, or another account signing in)
-// must not be written anywhere: clearing the caches on the change cannot stop a request that
-// is already on its way, so every late result is checked against the account that sent it.
+// A response that arrives after the session changed (a sign out, another account signing in,
+// or signing out and back in as the same account) must not be written anywhere: clearing the
+// caches on the change cannot stop a request that is already on its way, so every late result
+// is checked against the session that sent it, not only its account.
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
@@ -248,5 +249,91 @@ describe('a late result after the account changed', () => {
     gate.release()
     await expectGoneAndQuiet(queryClient)
     expect(queryClient.getQueryData<Round | null>(queryKeys.currentRound(TEST_USER.userId))).toBeUndefined()
+  })
+})
+
+/** Back in as Dana after the steps between: each one heard as another tab's sign in or out, then settled. */
+async function andBack(
+  { auth, queryClient, router }: { auth: ReturnType<typeof createFakeAuth>; queryClient: Parameters<typeof dana>[0]; router: { navigate: (to: string) => Promise<void> } },
+  between: (AuthUser | null)[],
+) {
+  for (const user of between) {
+    switchTo(auth, user)
+    await waitFor(() => {
+      expect(dana(queryClient)).toHaveLength(0)
+    })
+  }
+  switchTo(auth, TEST_USER)
+  await waitFor(() => {
+    expect(auth.getCurrentUser).toHaveBeenCalledTimes(between.length + 2)
+  })
+  // A sign out went home: the learner opens the round again.
+  await act(() => router.navigate('/app/round'))
+}
+
+describe.each([
+  ['signing out and back in as the same account', [null]],
+  ['another account, then the first one again', [BOB]],
+] as const)('a late result after %s', (_, between) => {
+  it('start: does not overwrite what the new session read', async () => {
+    anyAccount()
+    const gate = deferred()
+    let sessions = 0
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')),
+      http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+        sessions += 1
+        await gate.promise
+        const { roundId } = (await request.json()) as { roundId: string }
+        return HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 201 })
+      }),
+    )
+    const auth = createFakeAuth({ signedIn: true })
+    const { queryClient, router } = renderApp('/app/round', { auth })
+    await userEvent.click(await screen.findByRole('button', { name: 'Start a round' }))
+    await screen.findByRole('status', { name: 'Starting your round' })
+
+    await andBack({ auth, queryClient, router }, [...between])
+    // The new session read for itself: nothing open.
+    expect(await screen.findByRole('heading', { level: 1, name: 'No round in progress' }, { timeout: 3000 })).toBeInTheDocument()
+    expect(queryClient.getQueryData(queryKeys.currentRound(TEST_USER.userId))).toBeNull()
+
+    gate.release()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(sessions).toBe(1)
+    expect(queryClient.getQueryData(queryKeys.currentRound(TEST_USER.userId))).toBeNull()
+    expect(screen.getByRole('heading', { level: 1, name: 'No round in progress' })).toBeInTheDocument()
+  })
+
+  it('answer: writes nothing into the new session’s cache, and refreshes nothing for it', async () => {
+    anyAccount()
+    const gate = deferred()
+    let answered = false
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, () => HttpResponse.json(roundWith())),
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, async () => {
+        answered = true
+        await gate.promise
+        // Refused: the handler that would refresh the round runs a write of its own.
+        return problem(409, 'conflict')
+      }),
+    )
+    const auth = createFakeAuth({ signedIn: true })
+    const { queryClient, router } = renderApp('/app/round', { auth })
+    await screen.findByRole('heading', { level: 1, name: 'Message 1 of 8' })
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await waitFor(() => {
+      expect(answered).toBe(true)
+    })
+
+    await andBack({ auth, queryClient, router }, [...between])
+    expect(await screen.findByRole('heading', { level: 1, name: 'Message 1 of 8' }, { timeout: 3000 })).toBeInTheDocument()
+    const spy = vi.spyOn(queryClient, 'invalidateQueries')
+    const setData = vi.spyOn(queryClient, 'setQueryData')
+
+    gate.release()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(spy).not.toHaveBeenCalled()
+    expect(setData).not.toHaveBeenCalled()
   })
 })

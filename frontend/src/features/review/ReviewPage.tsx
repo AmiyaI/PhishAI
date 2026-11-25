@@ -5,7 +5,7 @@ import { ApiError } from '../../api/client.ts'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import type { ReviewItem, ReviewResult, Verdict } from '../../api/types.ts'
 import { useApi } from '../../api/useApi.ts'
-import { useAccountGuard } from '../../api/useAccountMutation.ts'
+import { useSessionGuard } from '../../api/useSessionMutation.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
@@ -52,7 +52,7 @@ export function ReviewPage() {
   const [tried, setTried] = useState<ReadonlySet<string>>(new Set())
   const [answered, setAnswered] = useState<Answered | null>(null)
   const [gone, setGone] = useState(false)
-  const sameAccount = useAccountGuard()
+  const sameSession = useSessionGuard()
   // What the learner is looking at changed under their hands (Next message, Done, a message that left the list): focus follows to its heading.
   const heading = useRef<HTMLHeadingElement>(null)
   const [handoffs, setHandoffs] = useState(0)
@@ -77,7 +77,7 @@ export function ReviewPage() {
         return await api.answerReviewItem(id, verdict)
       } catch (error) {
         // 404: it already left the list (answered right on another device). Refresh the list and move on.
-        if (error instanceof ApiError && error.status === 404 && sameAccount()) {
+        if (error instanceof ApiError && error.status === 404 && sameSession()) {
           setGone(true)
           setTried((previous) => new Set(previous).add(id))
           setHandoffs((count) => count + 1)
