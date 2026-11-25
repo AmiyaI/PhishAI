@@ -1,7 +1,9 @@
 import { ArrowCounterClockwiseIcon, ArrowRightIcon, ArrowUpIcon, CalendarCheckIcon } from '@phosphor-icons/react'
 import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import type { ErrorDescription } from '../../api/errorMessage.ts'
 import type { RoundSummary as Summary } from '../../api/types.ts'
+import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
 import { AchievementMark } from '../../progression/AchievementMark.tsx'
 import { calibrationLine, roundStatusNote, score, streakChangeLine } from '../../progression/copy.ts'
@@ -37,6 +39,8 @@ type Props = {
   itemCount: number
   onNextRound: () => void
   starting: boolean
+  /** The last try at the next round failed. */
+  startError: ErrorDescription | null
 }
 
 /**
@@ -46,7 +50,7 @@ type Props = {
  * gone when the visitor pauses animations or prefers reduced motion. Focus lands on the
  * heading, and the next round is one press away from the first moment.
  */
-export function RoundSummary({ summary, itemCount, onNextRound, starting }: Props) {
+export function RoundSummary({ summary, itemCount, onNextRound, starting, startError }: Props) {
   const stage = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const motion = useSectionMotion(stage)
@@ -173,6 +177,8 @@ export function RoundSummary({ summary, itemCount, onNextRound, starting }: Prop
           <p className="body-6 text-ink-muted">{calibrationLine(summary.calibration)}</p>
         </Block>
       </Rise>
+
+      {startError && <ErrorMessage error={startError} />}
 
       <Rise order={5} className="flex flex-wrap gap-3">
         <button type="button" className="btn btn-primary btn-lg" onClick={onNextRound} disabled={starting} aria-busy={starting}>

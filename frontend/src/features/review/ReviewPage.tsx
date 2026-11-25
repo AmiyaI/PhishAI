@@ -1,10 +1,11 @@
 import { ArrowUpIcon } from '@phosphor-icons/react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { ApiError } from '../../api/client.ts'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import type { ReviewItem, ReviewResult, Verdict } from '../../api/types.ts'
 import { useApi } from '../../api/useApi.ts'
+import { useAccountGuard } from '../../api/useAccountMutation.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
@@ -57,6 +58,13 @@ export function ReviewPage() {
   const [tried, setTried] = useState<ReadonlySet<string>>(new Set())
   const [answered, setAnswered] = useState<Answered | null>(null)
   const [gone, setGone] = useState(false)
+  const sameAccount = useAccountGuard()
+  // What the learner is looking at changed under their hands (Next message, Done, a message that left the list): focus follows to its heading.
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [handoffs, setHandoffs] = useState(0)
+  useEffect(() => {
+    if (handoffs > 0) heading.current?.focus()
+  }, [handoffs])
 
   const queue = useMemo(
     () => [...(reviews.data ?? [])].sort((a, b) => b.missedAt.localeCompare(a.missedAt)),
@@ -75,9 +83,10 @@ export function ReviewPage() {
         return await api.answerReviewItem(id, verdict)
       } catch (error) {
         // 404: it already left the list (answered right on another device). Refresh the list and move on.
-        if (error instanceof ApiError && error.status === 404) {
+        if (error instanceof ApiError && error.status === 404 && sameAccount()) {
           setGone(true)
           setTried((previous) => new Set(previous).add(id))
+          setHandoffs((count) => count + 1)
           void reviews.refetch()
         }
         throw error
@@ -85,6 +94,9 @@ export function ReviewPage() {
     },
     onSuccess: (result, { verdict }) => {
       if (current) setAnswered({ item: current, verdict, result })
+    },
+    // The XP was paid and the message left the list, whatever is on screen now.
+    onRecorded: () => {
       progressionChanged({ reviews: true })
     },
   })
@@ -93,6 +105,7 @@ export function ReviewPage() {
     if (answered) setTried((previous) => new Set(previous).add(answered.item.scenario.id))
     setAnswered(null)
     setGone(false)
+    setHandoffs((count) => count + 1)
   }
 
   const timeZone = progression.data?.timeZone
@@ -122,14 +135,18 @@ export function ReviewPage() {
     body =
       queue.length === 0 ? (
         <div className="flex flex-col items-start gap-4 rounded-2xl bg-surface p-4 sm:p-6">
-          <p className="body-3">Nothing to review. Messages you miss in a round come back here.</p>
+          <h2 ref={heading} tabIndex={-1} className="body-3 font-normal focus:outline-none">
+            Nothing to review. Messages you miss in a round come back here.
+          </h2>
           <Link to="/app" className="btn btn-secondary btn-sm">
             Back to Home
           </Link>
         </div>
       ) : (
         <div className="flex flex-col items-start gap-4 rounded-2xl bg-surface p-4 sm:p-6">
-          <p className="body-3">You went through your list. The ones you missed stay here for next time.</p>
+          <h2 ref={heading} tabIndex={-1} className="body-3 font-normal focus:outline-none">
+            You went through your list. The ones you missed stay here for next time.
+          </h2>
           <div className="flex flex-wrap gap-3">
             <Link to="/app" className="btn btn-secondary btn-sm">
               Back to Home
@@ -147,7 +164,9 @@ export function ReviewPage() {
     body = (
       <div className="flex flex-col gap-4">
         {gone && <p className="caption-1 text-ink-muted">The message before this one is no longer in your list.</p>}
-        <p className="caption-1 text-ink-muted">{missedOn(current.missedAt, timeZone)}</p>
+        <h2 ref={heading} tabIndex={-1} className="caption-1 font-normal text-ink-muted focus:outline-none">
+          {missedOn(current.missedAt, timeZone) || 'A message you missed'}
+        </h2>
         <div key={scenario.id} className="enter">
           <ScenarioView
             scenario={scenario}

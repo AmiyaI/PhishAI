@@ -1,3 +1,4 @@
+import { ApiError } from '../../api/client.ts'
 import type { Round, RoundAnswerResult, RoundSummary } from '../../api/types.ts'
 
 /** The index of the first item without an answer, or -1 when every item has one. */
@@ -84,4 +85,17 @@ export function browserTimeZone(): string {
 /** A new round id: a lowercase UUID, as the contract asks, chosen once per start so a retry returns the same round. */
 export function newRoundId(): string {
   return crypto.randomUUID().toLowerCase()
+}
+
+/**
+ * Whether the id of a start that failed is kept for the next try. A refusal (a 4xx) is a
+ * definite outcome: nothing was started, so the next start is a new one. `pool_exhausted` is
+ * the exception, the same start resumes after preparing. Anything else (the network, a
+ * timeout, a 5xx, a response that could not be read) leaves it unknown whether the server
+ * started the round, so the retry must send the same id: the API then returns that round
+ * instead of abandoning an unseen one for another.
+ */
+export function startIdOutlives(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true
+  return error.status >= 500 || error.code === 'pool_exhausted'
 }

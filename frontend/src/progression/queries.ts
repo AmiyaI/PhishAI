@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
+import { ApiError } from '../api/client.ts'
+import type { Round } from '../api/types.ts'
 import { queryKeys } from '../api/queryKeys.ts'
 import { useApi } from '../api/useApi.ts'
 import { useSignedInUser } from '../auth/useAuth.ts'
@@ -33,4 +35,40 @@ export function useProgressionChanged() {
     },
     [queryClient, userId],
   )
+}
+
+/** The open round, or null when none is open (the API answers 404). */
+async function currentRoundOrNone(load: () => Promise<Round>): Promise<Round | null> {
+  try {
+    return await load()
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null
+    throw error
+  }
+}
+
+/**
+ * The open round, read from the server every time a screen opens (another device may have
+ * answered, or started a round). A result that was written while the read was in flight, by
+ * starting a round or recording an answer, is newer than what the read saw, so the read
+ * never replaces it. Callers that act on the answer (start a round only if none is open)
+ * wait for `isFetchedAfterMount`, so a cached value is never taken for the server's view.
+ */
+export function useCurrentRound() {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  const { userId } = useSignedInUser()
+  const key = queryKeys.currentRound(userId)
+  return useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const writes = queryClient.getQueryState(key)?.dataUpdateCount ?? 0
+      const read = await currentRoundOrNone(() => api.getCurrentRound())
+      const state = queryClient.getQueryState<Round | null>(key)
+      // Only a write (setQueryData) can move the count while this read runs: reads of one key never overlap.
+      return state && state.dataUpdateCount !== writes && state.data !== undefined ? state.data : read
+    },
+    refetchOnMount: 'always',
+    staleTime: 0,
+  })
 }

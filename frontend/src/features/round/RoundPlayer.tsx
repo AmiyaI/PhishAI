@@ -43,21 +43,22 @@ type Props = {
   onNext: () => void
   completing: boolean
   completeError: unknown
-  /** The learner moved here with "next": take focus to the new item's heading. */
-  moved: boolean
 }
 
 /** One item of a round: the message in its frame, the two answers, then the server's feedback. */
-export function RoundPlayer({ round, index, last, pending, submitted, answerError, onAnswer, onNext, completing, completeError, moved }: Props) {
+export function RoundPlayer({ round, index, last, pending, submitted, answerError, onAnswer, onNext, completing, completeError }: Props) {
   const api = useApi()
   const item = round.items[index]
   const headingRef = useRef<HTMLHeadingElement>(null)
   const scenario = item?.scenario
   const audio = useCallAudio(scenario, (id) => api.createPoolItemAudio(id))
 
+  // On entering the round and on every move to another message, focus goes to its heading: the
+  // control that led here (Start, Next message) is gone, and the heading is what a screen reader
+  // reads out. The same heading is not focused again for its own feedback.
   useEffect(() => {
-    if (moved) headingRef.current?.focus()
-  }, [moved, index])
+    headingRef.current?.focus()
+  }, [round.id, index])
 
   if (!item || !scenario) return null
   const result = item.result

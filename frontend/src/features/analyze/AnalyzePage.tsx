@@ -162,7 +162,8 @@ export function AnalyzePage() {
   const analyze = useScopedMutation({
     mutationFn: (request: AnalysisRequest) => api.analyzeMessage(request),
     scope: JSON.stringify([kind, content]),
-    onSuccess: (data) => {
+    // XP was paid whether or not this verdict is still on screen: Home and Progress must refetch either way.
+    onRecorded: (data) => {
       if (data.progression) progressionChanged()
     },
   })

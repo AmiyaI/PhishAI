@@ -49,6 +49,12 @@ export function PreparingRound({ practice, onReady, onOutOfPractice }: Props) {
   const [state, dispatch] = useReducer(fillReducer, practice, (initial) => startFilling(initial.itemsNeeded, initial.fillsAvailable))
   const inFlight = useRef(false)
   const alive = useRef(true)
+  const heading = useRef<HTMLHeadingElement>(null)
+
+  // Whatever led here is gone: focus the screen's heading.
+  useEffect(() => {
+    heading.current?.focus()
+  }, [])
 
   useEffect(() => {
     alive.current = true
@@ -112,7 +118,7 @@ export function PreparingRound({ practice, onReady, onOutOfPractice }: Props) {
     <section aria-labelledby="preparing-heading" className="flex flex-col items-start gap-6 rounded-2xl border border-line bg-surface p-6 sm:p-8">
       <title>Preparing your round · PhishAI</title>
       <div className="flex flex-col gap-3">
-        <h1 id="preparing-heading" className="heading-5">
+        <h1 id="preparing-heading" ref={heading} tabIndex={-1} className="heading-5 focus:outline-none">
           {working ? 'Preparing your round' : 'Your round is not ready yet'}
         </h1>
         <p className="body-3 max-w-[680px] text-pretty text-ink-muted">
