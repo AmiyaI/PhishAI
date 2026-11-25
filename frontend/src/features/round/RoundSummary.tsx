@@ -70,10 +70,11 @@ export function RoundSummary({ summary, itemCount, onNextRound, starting }: Prop
   return (
     <section ref={stage} aria-labelledby="summary-heading" className="moment-stage flex flex-col gap-4" data-motion={motion}>
       <title>Round complete · PhishAI</title>
-      <div aria-hidden className="moment-light">
-        <div className="moment-grain" />
-      </div>
-      <div className="flex flex-col gap-6 px-4 pb-2 pt-8 sm:px-8 sm:pt-12">
+      {/* The lit panel: light behind the heading, the score and a level reached, nowhere else. */}
+      <div className="relative isolate flex flex-col gap-6 overflow-hidden rounded-3xl px-4 pb-6 pt-8 sm:px-8 sm:pb-8 sm:pt-12">
+        <div aria-hidden className="moment-light">
+          <div className="moment-grain" />
+        </div>
         <Rise order={0}>
           <h1 id="summary-heading" ref={heading} tabIndex={-1} className="heading-4 sm:heading-3 focus:outline-none">
             Round complete
@@ -125,6 +126,7 @@ export function RoundSummary({ summary, itemCount, onNextRound, starting }: Prop
           <p className="caption-2 text-ink-muted">{levelName(summary.level)}</p>
         </Block>
 
+        <div className="flex flex-col gap-4">
         <Block title="Streak">
           <p className="flex items-start gap-2 body-6">
             <CalendarCheckIcon aria-hidden size={18} weight="bold" className="mt-0.5 shrink-0 text-accent-ink" />
@@ -135,10 +137,7 @@ export function RoundSummary({ summary, itemCount, onNextRound, starting }: Prop
           )}
           {summary.streak.longest > 0 && <p className="caption-2 text-ink-muted tabular-nums">Longest: {summary.streak.longest} {summary.streak.longest === 1 ? 'day' : 'days'}</p>}
         </Block>
-      </Rise>
-
       {summary.achievementsEarned.length > 0 && (
-        <Rise order={3}>
           <Block title={summary.achievementsEarned.length === 1 ? 'Achievement earned' : 'Achievements earned'}>
             <ul className="flex flex-col gap-3">
               {summary.achievementsEarned.map((achievement) => (
@@ -152,8 +151,10 @@ export function RoundSummary({ summary, itemCount, onNextRound, starting }: Prop
               ))}
             </ul>
           </Block>
-        </Rise>
       )}
+
+        </div>
+      </Rise>
 
       <Rise order={4}>
         <Block title="How you called it">

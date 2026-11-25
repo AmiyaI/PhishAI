@@ -68,7 +68,7 @@ function LevelSection({ progression }: { progression: Progression }) {
                 aria-current={state === 'current' ? 'step' : undefined}
                 className={`flex items-center gap-3 rounded-xl p-3 ${state === 'current' ? 'bg-surface-3' : ''}`}
               >
-                <Mark aria-hidden size={24} weight={state === 'ahead' ? 'regular' : 'fill'} className={state === 'ahead' ? 'shrink-0 text-ink-muted' : 'shrink-0 text-accent'} />
+                <Mark aria-hidden size={24} weight={state === 'ahead' ? 'regular' : 'fill'} className={state === 'ahead' ? 'shrink-0 text-ink-muted' : 'shrink-0 text-accent-ink'} />
                 <div className="flex min-w-0 flex-1 flex-col">
                   <p className={state === 'ahead' ? 'body-4 text-ink-muted' : 'body-4'}>{band.title}</p>
                   <p className="caption-2 text-ink-muted tabular-nums">
@@ -210,7 +210,7 @@ function AchievementSection({ achievements }: { achievements: Progression['achie
                 {!achievement.earned && <span className="sr-only"> (not earned yet)</span>}
               </p>
               <p className="caption-2 text-ink-muted">{achievement.criterion}</p>
-              {achievement.earned && <p className="caption-2 text-accent">Earned</p>}
+              {achievement.earned && <p className="caption-2 text-accent-ink">Earned</p>}
             </div>
           </li>
         ))}

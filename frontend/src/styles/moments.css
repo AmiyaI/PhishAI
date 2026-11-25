@@ -16,15 +16,11 @@
     position: relative;
     isolation: isolate;
 
-    /* The light behind the heading only (the blocks below sit on flat surfaces): violet over most of it, blue toward one corner. */
+    /* The light of the lit panel only (the blocks below sit on flat surfaces): violet over most of it, blue toward one corner. */
     .moment-light {
       position: absolute;
-      inset-inline: 0;
-      top: 0;
-      height: calc(var(--spacing) * 96);
+      inset: 0;
       z-index: -1;
-      overflow: hidden;
-      border-radius: var(--radius-3xl);
       pointer-events: none;
       background:
         radial-gradient(70% 90% at 22% 0%, color-mix(in srgb, var(--glow-violet) var(--tone-glow), transparent), transparent 72%),

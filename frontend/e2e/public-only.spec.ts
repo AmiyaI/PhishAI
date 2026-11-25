@@ -16,7 +16,7 @@ test('the demo works without accounts', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
-for (const path of ['/sign-in', '/sign-up', '/app/train']) {
+for (const path of ['/sign-in', '/sign-up', '/app', '/app/round']) {
   test(`${path} says sign in is not available`, async ({ page }) => {
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in is not available' })).toBeVisible()

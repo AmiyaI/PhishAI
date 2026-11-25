@@ -1,11 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import type { EmailScenario, Scenario, VoiceScenario, WebScenario } from '../src/api/types.ts'
+import type { Scenario, VoiceScenario, WebScenario } from '../src/api/types.ts'
 import { emailScenario, voiceScenario, webScenario } from '../src/test/fixtures.ts'
-import { expectAccessible, generatedScenario, json, mockApi, showDemoScenario, signIn } from './support.ts'
+import { expectAccessible, learner, mockApi, showDemoScenario, signIn } from './support.ts'
 
 /*
  * The height cap that keeps the demo's answer buttons on a laptop screen belongs to the
- * demo alone. The hero's example and the signed in Train page show the whole message, and
+ * demo alone. The hero's example shows the whole message, the signed in round fits it to the screen until the answer, and
  * inside the demo a long subject, sender or address never squeezes the message out.
  */
 
@@ -61,27 +61,43 @@ test.describe('the hero example', () => {
   }
 })
 
-test('the Train page shows the whole scenario, uncapped', async ({ page }) => {
+test('the round fits its frame to the screen while a message is open, and shows it whole once answered', async ({ page }) => {
   await signIn(page)
-  const long: EmailScenario = {
-    ...(generatedScenario as EmailScenario),
-    content: { ...(generatedScenario as EmailScenario).content, body: Array.from({ length: 12 }, () => (generatedScenario as EmailScenario).content.body).join('\n\n') },
-  }
-  await mockApi(page, { generate: (route) => json(route, long, 201) })
+  const fake = learner({ openAnswered: 0 })
+  // A long first email, in the planned item so the answer's graded copy is the same message.
+  const first = fake.planned[0]?.scenario
+  if (first?.type !== 'email') throw new Error('The first round item is not an email.')
+  first.content.body = Array.from({ length: 12 }, () => first.content.body).join('\n\n')
+  await mockApi(page, { learner: fake })
   await page.setViewportSize({ width: 1366, height: 657 })
-  await page.goto('/app/train')
-  await page.getByRole('button', { name: 'Generate scenario' }).click()
+  await page.goto('/app/round')
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeVisible()
   const article = page.getByRole('article', { name: /^Email:/ })
   await expect(article).toBeVisible()
+  const answer = page.getByRole('group', { name: 'Your answer' })
+
+  // Unanswered: the frame is capped, the long message scrolls inside it, and the answer is on screen.
+  await expect.poll(async () => (await frameState(article)).maxHeight).not.toBe('none')
+  const open = await frameState(article)
+  expect(open.bodyOverflows || open.frameOverflows).toBe(true)
+  await expect
+    .poll(async () => {
+      const box = await answer.boundingBox()
+      return box !== null && box.y >= 0 && box.y + box.height <= 657 && box.x >= 0 && box.x + box.width <= 1366
+    })
+    .toBe(true)
+  await expectAccessible(page)
+
+  // Answered: nothing is capped, so the page scrolls instead and the red flag marks are inside the frame.
+  await answer.getByRole('button', { name: 'Phishing' }).click()
+  await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
+  await expect.poll(async () => (await frameState(article)).maxHeight).toBe('none')
   const state = await frameState(article)
-  expect(state.maxHeight).toBe('none')
   expect(state.bodyOverflows).toBe(false)
   expect(state.frameOverflows).toBe(false)
-  // The page scrolls instead, as for any long page.
   expect(state.bodyHeight).toBeGreaterThan(657)
-  await page.getByRole('button', { name: 'Phishing' }).click()
-  await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
-  expect((await frameState(article)).marksInside).toBe(true)
+  expect(state.marks).toBeGreaterThan(0)
+  expect(state.marksInside).toBe(true)
 })
 
 /*

@@ -24,7 +24,7 @@ function nextUtcMidnight(now = new Date()): string {
 function Card({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   const headingId = useId()
   return (
-    <section id={id} aria-labelledby={headingId} className="flex flex-col gap-4 rounded-2xl bg-surface p-4 sm:p-6">
+    <section id={id} aria-labelledby={headingId} className="flex h-full flex-col gap-4 rounded-2xl bg-surface p-4 sm:p-6">
       <h2 id={headingId} className="title-2">
         {title}
       </h2>
@@ -216,7 +216,7 @@ function AchievementsCard({ achievements }: { achievements: readonly Achievement
       <p className="caption-2 text-ink-muted tabular-nums">
         {earned.length} of {shown.length} earned
       </p>
-      <ul className="flex flex-col gap-3">
+      <ul className="grid gap-3 sm:grid-cols-3">
         {highlight.map((achievement) => (
           <li key={achievement.id} className="flex items-center gap-3">
             <AchievementMark achievement={achievement} />
@@ -279,10 +279,12 @@ function HomeSkeleton() {
         <div className="skeleton h-4 w-48" />
       </div>
       <div aria-hidden className="skeleton h-56 w-full rounded-2xl" />
-      <div aria-hidden className="grid gap-4 sm:grid-cols-2">
+      <div aria-hidden className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="skeleton h-44 rounded-2xl" />
         <div className="skeleton h-44 rounded-2xl" />
+        <div className="skeleton h-44 rounded-2xl sm:col-span-2 lg:col-span-1" />
       </div>
+      <div aria-hidden className="skeleton h-36 w-full rounded-2xl" />
     </div>
   )
 }
@@ -303,12 +305,14 @@ export function HomePage() {
           </header>
           <MigrationNote />
           <NextStepCard progression={progression.data} reviews={reviews.data?.length ?? 0} />
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <StreakCard streak={progression.data.streak} />
             <ReviewCard items={reviews.data} xpLeft={progression.data.today.reviewXpLeft} failed={reviews.isError} />
-            <AchievementsCard achievements={progression.data.achievements} />
-            <LeanCard calibration={progression.data.calibration} />
+            <div className="sm:col-span-2 lg:col-span-1">
+              <LeanCard calibration={progression.data.calibration} />
+            </div>
           </div>
+          <AchievementsCard achievements={progression.data.achievements} />
         </>
       ) : progression.isError ? (
         <>

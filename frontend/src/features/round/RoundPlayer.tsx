@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ArrowUpIcon } from '@phosphor-icons/react'
+import { ArrowUpIcon, XIcon } from '@phosphor-icons/react'
 import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import { describeError } from '../../api/errorMessage.ts'
@@ -67,20 +67,24 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
 
   return (
     <div className="flex flex-col gap-4">
+      {/* One row above the message, so on a laptop the frame and both answers fit the first screen. */}
       <header className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-3">
-          <Link to="/app" className="btn btn-ghost btn-sm -ms-3">
-            <ArrowLeftIcon aria-hidden size={16} weight="bold" />
-            Save and leave
-          </Link>
-          <p className="caption-1 text-ink-muted tabular-nums">
-            {formatXp(earned)} <span className="sr-only">earned in this round so far</span>
-            <span aria-hidden>this round</span>
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <h1 ref={headingRef} tabIndex={-1} className="heading-6 focus:outline-none">
+            Message {index + 1} of {round.items.length}
+          </h1>
+          <div className="flex items-center gap-1">
+            <p className="caption-1 text-ink-muted tabular-nums">
+              {formatXp(earned)} <span className="sr-only">earned in this round so far</span>
+              <span aria-hidden>this round</span>
+            </p>
+            <Link to="/app" className="btn btn-ghost btn-sm -me-3">
+              <span className="sr-only">Save and leave</span>
+              <span aria-hidden className="hidden sm:inline">Save and leave</span>
+              <XIcon aria-hidden size={16} weight="bold" />
+            </Link>
+          </div>
         </div>
-        <h1 ref={headingRef} tabIndex={-1} className="heading-6 focus:outline-none">
-          Message {index + 1} of {round.items.length}
-        </h1>
         <RoundTrack round={round} index={index} />
       </header>
 
