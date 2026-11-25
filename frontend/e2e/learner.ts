@@ -16,6 +16,7 @@ import type {
   RoundAnswerResult,
   RoundSummary,
   Scenario,
+  ScenarioType,
   Verdict,
 } from '../src/api/types.ts'
 import { analysisWithXp } from '../src/test/fixtures.ts'
@@ -23,6 +24,37 @@ import { achievement, achievements, asItemResult, levelAt, newLearner, regularLe
 import { graded, served, type StoredScenario } from '../src/test/served.ts'
 
 export type Planned = { stored: StoredScenario; scenario: Scenario }
+
+/** One graded round answer, as progression's statistics count it. */
+type Counted = { answer: Verdict; verdict: Verdict; channel: ScenarioType; categories: readonly string[] }
+
+/** The calibration window: progression's lean is over the learner's last 40 round answers (api/openapi.yaml). */
+const CALIBRATION_WINDOW = 40
+
+/** Answers in signal detection terms, by the backend's rule (domain/progression/rounds.py, calibration_of_calls). */
+function calibrationOf(calls: readonly Pick<Counted, 'answer' | 'verdict'>[]): Progression['calibration'] {
+  const phishing = calls.filter((call) => call.answer === 'phishing')
+  const legitimate = calls.filter((call) => call.answer === 'legitimate')
+  const hits = phishing.filter((call) => call.verdict === 'phishing').length
+  const falseAlarms = legitimate.filter((call) => call.verdict === 'phishing').length
+  const misses = phishing.length - hits
+  const correctRejections = legitimate.length - falseAlarms
+  const calibration: Progression['calibration'] = { hits, misses, falseAlarms, correctRejections }
+  if (phishing.length > 0) calibration.hitRate = hits / phishing.length
+  if (legitimate.length > 0) calibration.falseAlarmRate = falseAlarms / legitimate.length
+  if (phishing.length > 0 && legitimate.length > 0) {
+    // Flags genuine messages more often than it misses phishing, or the reverse, by more than a third.
+    const lean = falseAlarms / legitimate.length - misses / phishing.length
+    calibration.bias = lean > 1 / 3 ? 'cautious' : lean < -1 / 3 ? 'trusting' : 'balanced'
+  }
+  return calibration
+}
+
+/** The answers a calibration counts, oldest first, as (true answer, verdict) pairs: for a fixture that only gives the counts. */
+function callsOf({ hits, misses, falseAlarms, correctRejections }: Progression['calibration']): Pick<Counted, 'answer' | 'verdict'>[] {
+  const repeat = (count: number, answer: Verdict, verdict: Verdict) => Array.from({ length: count }, () => ({ answer, verdict }))
+  return [...repeat(hits, 'phishing', 'phishing'), ...repeat(misses, 'phishing', 'legitimate'), ...repeat(falseAlarms, 'legitimate', 'phishing'), ...repeat(correctRejections, 'legitimate', 'legitimate')]
+}
 
 /** The element at an index that must exist; a test fixture that lacks it is a bug in the test. */
 function at<T>(list: readonly T[], index: number): T {
@@ -97,6 +129,10 @@ export class FakeLearner {
   readonly summaries = new Map<string, RoundSummary>()
   /** The graded answers as the answer endpoint returned them, for repeats of an answer. */
   readonly answers = new Map<string, RoundAnswerResult>()
+  /** Correct reviews as answerReviewItem recorded them: a repeat returns the recorded result and pays nothing more. */
+  readonly reviewed = new Map<string, Record<string, unknown>>()
+  /** Every round answer graded here, oldest first: progression's accuracy and lean move with them. */
+  readonly counted: Counted[] = []
   /** Every request the site made to the API, in order, including ones nothing here knows how to answer. */
   readonly calls: ApiCall[] = []
   /** Requests no route answers: a test that makes one fails (see mockApi). */
@@ -145,10 +181,33 @@ export class FakeLearner {
     })
   }
 
+  /** Accuracy by channel and by red flag category, and the lean, as the fixture began plus every answer since. */
+  private statistics(): Pick<Progression, 'byChannel' | 'byCategory' | 'calibration'> {
+    const byChannel = structuredClone(this.base.byChannel)
+    const byCategory = new Map(this.base.byCategory.map((entry) => [entry.category, { ...entry }]))
+    for (const call of this.counted) {
+      byChannel[call.channel].answered += 1
+      if (call.verdict === call.answer) byChannel[call.channel].correct += 1
+      // Phishing items only: a category counts the items carrying it that were seen, and caught.
+      if (call.answer !== 'phishing') continue
+      for (const category of call.categories) {
+        const entry = byCategory.get(category) ?? { category, seen: 0, caught: 0 }
+        entry.seen += 1
+        if (call.verdict === 'phishing') entry.caught += 1
+        byCategory.set(category, entry)
+      }
+    }
+    // Weakest first.
+    const categories = [...byCategory.values()].sort((a, b) => a.caught / a.seen - b.caught / b.seen)
+    const calibration = calibrationOf([...callsOf(this.base.calibration), ...this.counted].slice(-CALIBRATION_WINDOW))
+    return { byChannel, byCategory: categories, calibration }
+  }
+
   progression(): Progression {
     const round = this.round
     return {
       ...this.base,
+      ...this.statistics(),
       totalXp: this.totalXp,
       level: levelAt(this.totalXp),
       practice: this.practice,
@@ -210,6 +269,7 @@ export class FakeLearner {
       levelsGained: Array.from({ length: level.level - before }, (_, at) => before + at + 1),
     }
     this.answers.set(`${roundId}/${itemId}`, result)
+    this.counted.push({ answer: planned.stored.answer, verdict, channel: planned.scenario.type, categories: [...new Set(planned.stored.redFlags.map((flag) => flag.category))] })
     round.items[index] = { scenario: planned.scenario, result: asItemResult(result) }
     if (!grade.correct) this.reviews = [{ scenario: planned.scenario, missedAt: new Date().toISOString() }, ...this.reviews].slice(0, 10)
     return { status: 200, body: result }
@@ -315,7 +375,10 @@ export class FakeLearner {
     }
   }
 
+  /** answerReviewItem: a correct review is recorded once, and a repeat returns it and pays nothing more; a wrong one leaves the item to review again. */
   reviewAnswer(itemId: string, verdict: Verdict): Answer {
+    const recorded = this.reviewed.get(itemId)
+    if (recorded) return { status: 200, body: { ...recorded, level: levelAt(this.totalXp), levelsGained: [] } }
     const item = this.reviews.find((candidate) => candidate.scenario.id === itemId)
     const planned = this.planned.find((candidate) => candidate.scenario.id === itemId)
     if (!item || !planned) return { status: 404, body: { code: 'not_found' } }
@@ -324,8 +387,12 @@ export class FakeLearner {
     const xpAwarded = grade.correct && left > 0 ? 5 : 0
     if (xpAwarded > 0) this.base = { ...this.base, today: { ...this.base.today, reviewXpLeft: left - 1 } }
     this.totalXp += xpAwarded
-    if (grade.correct) this.reviews = this.reviews.filter((candidate) => candidate !== item)
-    return { status: 200, body: { ...grade, xpAwarded, level: levelAt(this.totalXp), levelsGained: [] } }
+    const result = { ...grade, xpAwarded, level: levelAt(this.totalXp), levelsGained: [] }
+    if (grade.correct) {
+      this.reviews = this.reviews.filter((candidate) => candidate !== item)
+      this.reviewed.set(itemId, result)
+    }
+    return { status: 200, body: result }
   }
 
   /** The answer a planned item expects, for tests that play a round right or wrong on purpose. */

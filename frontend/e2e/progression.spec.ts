@@ -231,6 +231,91 @@ test('a review earns XP for a right answer and leaves the list', async ({ page }
   expect(fake.reviews).toHaveLength(1)
 })
 
+test('a right review whose answer was lost is repeated, and returns the result recorded', async ({ page }) => {
+  let lost = true
+  const fake = learner({ reviews: 2 })
+  await mockApi(page, {
+    learner: fake,
+    reviewAnswer: async (route) => {
+      const itemId = /\/v1\/me\/reviews\/([^/]+)\/answer/.exec(route.request().url())?.[1] ?? ''
+      const { verdict } = route.request().postDataJSON() as { verdict: 'phishing' | 'legitimate' }
+      const answer = fake.reviewAnswer(decodeURIComponent(itemId), verdict)
+      // The server recorded the review and paid its XP; the answer never arrived.
+      if (lost) {
+        lost = false
+        await route.abort('failed')
+        return
+      }
+      await json(route, answer.body, answer.status)
+    },
+  })
+  await page.goto('/app/review')
+  const item = fake.reviews[0]
+  const answer = fake.planned.find((planned) => planned.scenario.id === item?.scenario.id)?.stored.answer ?? 'phishing'
+  const choose = () => page.getByRole('group', { name: 'Your answer' }).getByRole('button', { name: VERDICT_LABEL[answer] }).click()
+  await choose()
+  await expect(page.getByRole('alert')).toBeVisible()
+  const paid = fake.totalXp
+  await choose()
+  // The repeat returns the recorded result, not a 404 for an item that left the list, and pays nothing more.
+  await expect(page.getByRole('heading', { name: 'Correct' })).toBeFocused()
+  expect(fake.totalXp).toBe(paid)
+  expect(fake.reviews).toHaveLength(1)
+})
+
+test('accuracy and the lean refresh after a round, from the server’s own counts', async ({ page }) => {
+  const fake = await mockApi(page, { learner: learner({ start: 'new' }) })
+  await page.goto('/app/progress')
+  const channels = page.getByRole('region', { name: 'Accuracy by channel' })
+  const lean = page.getByRole('region', { name: 'How your calls lean' })
+  await expect(channels).toContainText('Not practised yet')
+  await expect(lean).toContainText('Answer both phishing and real messages to see how your calls lean.')
+  await expect(page.getByRole('region', { name: 'Red flags' })).toContainText('Red flags show up here after your first round.')
+
+  // A round with one real message flagged as phishing, so the lean has something to say.
+  await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+  await page.getByRole('link', { name: 'Start your first round' }).click()
+  const flagged = fake.planned.findIndex((planned) => planned.stored.answer === 'legitimate')
+  for (let index = 0; index < 8; index++) {
+    await expect(page.getByRole('heading', { level: 1, name: `Message ${String(index + 1)} of 8` })).toBeVisible()
+    const verdict = index === flagged ? 'phishing' : fake.answerOf(index)
+    await page.getByRole('group', { name: 'Your answer' }).getByRole('button', { name: VERDICT_LABEL[verdict] }).click()
+    await page.getByRole('button', { name: index === 7 ? 'See your results' : 'Next message' }).click()
+  }
+  await expect(page.getByRole('heading', { level: 1, name: 'Round complete' })).toBeVisible()
+
+  const stats = fake.progression()
+  expect(stats.calibration).toMatchObject({ falseAlarms: 1, misses: 0 })
+  expect(stats.byChannel.email.answered + stats.byChannel.voice.answered + stats.byChannel.web.answered).toBe(8)
+  await page.getByRole('link', { name: 'Progress', exact: true }).first().click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeVisible()
+  for (const channel of ['email', 'voice', 'web'] as const) {
+    const { answered, correct } = stats.byChannel[channel]
+    if (answered > 0) await expect(channels).toContainText(`${String(correct)} of ${String(answered)} right`)
+  }
+  await expect(lean).toContainText('Based on your last 8 answers.')
+  await expect(lean).toContainText(`${String(Math.round((stats.calibration.hitRate ?? 0) * 100))}%`)
+  await expect(page.getByRole('region', { name: 'Red flags' })).toContainText('The ones you miss most come first.')
+  // Home's card reads the same refreshed lean.
+  await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+  const homeLean = page.getByRole('region', { name: 'How your calls lean' })
+  await expect(homeLean).toContainText(/Phishing caught: \d+ of \d+/)
+  await expectAccessible(page)
+})
+
+test('the fake answers a repeated right review with the result it recorded, as the contract says', () => {
+  const fake = learner({ reviews: 1 })
+  const item = fake.reviews[0]
+  const planned = fake.planned.find((candidate) => candidate.scenario.id === item?.scenario.id)
+  if (!item || !planned) throw new Error('No review item.')
+  const first = fake.reviewAnswer(item.scenario.id, planned.stored.answer)
+  const paid = fake.totalXp
+  const again = fake.reviewAnswer(item.scenario.id, planned.stored.answer)
+  expect(again.status).toBe(200)
+  expect(again.body).toMatchObject({ correct: true, xpAwarded: (first.body as { xpAwarded: number }).xpAwarded })
+  expect(fake.totalXp).toBe(paid)
+})
+
 test('the analyzer shows the XP a check earned, out of the way of the verdict', async ({ page }) => {
   await mockApi(page)
   await page.goto('/app/analyze')
