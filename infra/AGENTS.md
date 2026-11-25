@@ -62,7 +62,10 @@ Keep each of these intact; a change to one needs the owner's review.
   and it sets Cognito self sign up, the function and the site build together.
   Switching it is the owner's call (`README.md`, Waitlist).
 - `function-contract.json` is what the stack provides to the function. Change
-  it together with the backend and its contract test.
+  it together with the backend and its contract test. Its `settings` are the
+  values the function accepts (bounds, choices and the rules between them):
+  the plan refuses any other (`lambda.tf`, a precondition), so a new setting
+  or limit goes there first.
 - Every checkov suppression is an inline `#checkov:skip=<id>:<reason>` on
   the resource it applies to.
 - No secrets, account ids, app ids or email addresses in `.tf` or `.tfvars`

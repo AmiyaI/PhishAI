@@ -448,9 +448,10 @@ prod's values; `environments/dev.tfvars` lowers them for dev.
 | `demo_throttling_burst_limit`, `demo_throttling_rate_limit` | `10`, `5` (dev `5`, `2`) | Each public demo route. |
 | `waitlist_throttling_burst_limit`, `waitlist_throttling_rate_limit` | `5`, `1` | The public waitlist route, on its own bucket. |
 | `signup_mode` | none (required; dev `open`, prod `open`) | `open` (Cognito self sign up) or `waitlist` (self sign up disabled at the user pool, the site shows the waitlist). Reaches the user pool, the function (`SIGNUP_MODE`) and the site build (`VITE_SIGNUP_MODE`) ([Waitlist](#waitlist)). |
-| `waitlist_ip_daily_quota` | `5` (dev `5`) | Waitlist requests per network address (IPv4 address or IPv6 /64) per UTC day. |
-| `waitlist_global_daily_quota` | `500` (dev `100`) | Waitlist requests across everyone per UTC day. At least `waitlist_ip_daily_quota`. |
-| `waitlist_max_entries` | `10000` (dev `1000`) | The most entries the waitlist may add; then every join is 409 `waitlist_full`. From 90 percent the waitlist near capacity alarm fires. |
+| `waitlist_ip_daily_quota` | `5` (dev `5`) | Waitlist requests per network (IPv4 address or IPv6 /48) per UTC day. |
+| `waitlist_global_daily_quota` | `500` (dev `100`) | Waitlist requests across everyone per UTC day. At least `waitlist_ip_daily_quota`. When used up, the daily limit alarm fires. |
+| `waitlist_max_entries` | `10000` (dev `1000`) | The most joins the waitlist admits (repeats count, so no answer says whether an address is listed); then every join is 409 `waitlist_full`. From 90 percent the waitlist near capacity alarm fires. |
+| `waitlist_network_key_generation` | `1` | Raise to rotate the waitlist's network hashing key. |
 | `log_level`, `log_retention_days` | `INFO`, `30` (dev `14`) | |
 | `lambda_zip_path`, `openapi_spec_path` | `../backend/dist/lambda.zip`, `../api/openapi.yaml` | Relative to `infra/`. |
 | `amplify_app_id` | none (required) | The existing hosting app; account specific, so the deploy passes the `AMPLIFY_APP_ID` repository variable. |
@@ -616,23 +617,53 @@ behaviour from before the waitlist. The design is in
 
 **Before the first deploy that carries the waitlist** (this change, once per
 environment the bootstrap provisions): the owner re-applies bootstrap, as in
-[Bootstrap](#bootstrap-once-by-the-owner). The stack gains one alarm,
-`<project>-<env>-waitlist-near-capacity`, and the deploy roles name every
-alarm by its exact ARN (`infra/modules/names`), so until bootstrap is applied
-the plan role cannot read it and the apply role cannot create it, and the
-deploy stops with AccessDenied. Nothing else in bootstrap changes. The same
-deploy carries a new content rules pin (`CONTENT_RULES`, because the quota
-kinds it reads gained `waitlist`), so after it the owner runs the free
-`seed_practice_pool.py --backfill` there ([Practice pool](#practice-pool));
-until then the pool items unverified alarm fires and pooled items are not
-served.
+[Bootstrap](#bootstrap-once-by-the-owner). The stack gains two alarms,
+`<project>-<env>-waitlist-near-capacity` and
+`<project>-<env>-waitlist-daily-limit-reached`, and the deploy roles name
+every alarm by its exact ARN (`infra/modules/names`), so until bootstrap is
+applied the plan role cannot read them and the apply role cannot create them.
+Nothing else in bootstrap changes.
+
+What happens if this step is missed: Terraform does not read a resource it
+has not created yet, so the plan alone would succeed, and the apply would stop
+at `PutMetricAlarm` with AccessDenied part way through, after independent
+changes (the function, the user pool, the routes) were already applied, which
+Terraform does not roll back, and before the site build, which the workflow
+then skips. The deploy now checks first: after planning, both the plan and the
+apply job read every alarm the plan manages with their own role ("Require
+bootstrap to cover every alarm in the plan", `.github/workflows/deploy.yml`),
+which is refused exactly when bootstrap is behind, and stop before anything is
+applied, naming bootstrap as the fix. Re-apply bootstrap and run the deploy
+again.
+
+The same deploy carries a new content rules pin (`CONTENT_RULES`: the
+fingerprint's closure was narrowed to content modules, so the pin moves once),
+so after it the owner runs the free `seed_practice_pool.py --backfill` there
+([Practice pool](#practice-pool)); until then the pool items unverified alarm
+fires and pooled items are not served. Later quota kinds and errors no longer
+move it.
+
+**Before ads run or production's cutover with the waitlist on**:
+
+- The public contact mailbox, `admin@phishai.co`, must exist and be read: the
+  privacy page, the terms, the consent text and `SECURITY.md` send removal
+  requests, data questions and security reports there
+  (`frontend/src/site/contact.ts`).
+- Decide the limits with the trade off in mind: a network is an IPv4 address
+  or an IPv6 /48, so people who share one (carrier NAT, an office, a
+  carrier's /48) share `waitlist_ip_daily_quota`; once
+  `waitlist_global_daily_quota` is used up every visitor gets 429 until
+  midnight UTC, and the daily limit alarm emails you; repeats count against
+  `waitlist_max_entries` like new addresses.
 
 **To switch an environment to waitlist mode**, in a pull request into `dev`
 (and for prod, the promotion to `main`):
 
 1. Set `signup_mode = "waitlist"` in `environments/<env>.tfvars`. Adjust
    `waitlist_ip_daily_quota`, `waitlist_global_daily_quota` and
-   `waitlist_max_entries` there if the defaults do not fit.
+   `waitlist_max_entries` there if the defaults do not fit (each from 1 to
+   1,000,000, the bounds in `function-contract.json`, which the plan
+   enforces).
 2. Merge. The deploy plans and applies, which updates three things together:
    the user pool's `allow_admin_create_user_only` becomes `true` (in place;
    Cognito then refuses SignUp), the function's `SIGNUP_MODE` becomes
@@ -641,13 +672,20 @@ served.
    or destroyed by the switch itself.
 3. Check: the site's `/sign-up` opens the waitlist form; a sign up attempt
    through Cognito fails with "SignUp is not permitted for this user pool";
-   an existing account still signs in; joining the waitlist answers 202.
+   an existing account still signs in; an account created before the switch
+   but not yet confirmed can still confirm, resend its code and reset its
+   password (untested against real Cognito until this check); joining the
+   waitlist answers 202.
 
-During the minutes between the apply and the new site build, the old site
-still shows sign up, and Cognito refuses it with a generic error: the
-switch is enforced at the pool first. Switching back is the same change with
-`open`; entries already on the list are kept until they expire or the owner
-purges them.
+During the minutes between the apply and the new site build, and in tabs
+opened before it, the old build is still running. It does not mislead: when
+Cognito refuses sign up, the site says sign up is closed and offers the
+waitlist; when the waitlist answers `signup_open`, its "Create an account"
+reaches the sign up form; and while the pool and the function still
+disagree, both pages say accounts are being switched over and offer a
+reload (`docs/architecture.md`, Waitlist). Switching back is the same change
+with `open`; entries already on the list are kept until they expire or the
+owner purges them.
 
 **Export, count and delete** (the owner's own credentials, never the
 function's role, which cannot Query; `--account` is the environment's account
@@ -659,17 +697,53 @@ uv run python scripts/waitlist.py --environment dev --account "$EXPECTED_ACCOUNT
 uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production export --out waitlist-prod.csv
 printf '%s\n' 'someone@example.com' | uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production delete
 uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production recount --confirm
-uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production purge --confirm-delete-all
+uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production purge --export waitlist-prod.csv --confirm-delete-exported
 ```
 
 The export is a new file only its owner can read (it refuses to overwrite);
-keep it out of the repository and delete it once used. `delete` reads the
-address from standard input so it stays out of shell history. Retention: every
-entry expires 365 days after it joined (DynamoDB TTL); the consent text also
-promises deletion after the launch email, so once that has been sent, run
-`purge`. A removal request (the privacy page) is one `delete`. When the near
-capacity alarm fires: export, then raise `waitlist_max_entries`, `recount`
-after deletes, or switch back to `open`.
+keep it out of the repository and delete it once used. A cell a spreadsheet
+would read as a formula is written with a leading apostrophe (the stored
+address is unchanged), so an address that starts with `=`, `+`, `-` or an
+apostrophe appears with one; check such rows by hand before mailing. `delete`
+reads the address from standard input so it stays out of shell history; a
+removal request (by email to the public contact) is one `delete`.
+
+**The launch email, in this order**, so nobody is deleted without the email
+the consent text promises:
+
+1. Switch the environment to `open` (above, with `"open"`), and wait for the
+   deploy to finish: from then on the function refuses joins, so the list
+   stops changing.
+2. `export --out <file>`.
+3. Send the email to the addresses in that file, from your own mail account
+   (the product sends none).
+4. `purge --export <file> --confirm-delete-exported`. It deletes exactly that
+   file's entries, each only as it was exported: an address that joined
+   again after the export, or that was already deleted, is kept and counted
+   in the output. It never removes anyone the file does not list, so even a
+   join that slipped in before step 1 took effect is kept for the next
+   export.
+5. Delete the export file.
+
+Retention: every entry stops being used 365 days after it last joined (the
+export skips it) and DynamoDB TTL deletes it shortly after, usually within a
+few days; the consent text says exactly that.
+
+**Maintenance runs safely beside live joins.** Every change to the count is a
+transaction or is conditioned on the count's version, which every join moves:
+`delete` and `purge` take one off per entry deleted, in the same
+transaction; `recount` sets the count to the entries stored (past their
+expiry included, until TTL deletes them) only if no join or delete came in
+between, and otherwise reads again, then refuses after five tries. When the
+near capacity alarm fires: export, then raise `waitlist_max_entries`, run
+`recount` (it frees the slots of repeats and of entries TTL deleted), or
+switch back to `open`. When the daily limit alarm fires, every visitor is
+refused until midnight UTC: look at the traffic, then raise
+`waitlist_global_daily_quota` or wait.
+
+**Rotating the network key** (the HMAC key behind each network's daily
+count): raise `waitlist_network_key_generation` in `environments/<env>.tfvars`
+in a pull request. Today's per network counts restart; nothing else changes.
 
 ## Bootstrap (once, by the owner)
 

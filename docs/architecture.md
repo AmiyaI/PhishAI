@@ -75,7 +75,7 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   package and are graded in memory, so the demo touches no other service.
   The other public route, the waitlist (Waitlist, below), writes at most one
   small item a request, bounded per network and per day by its own quota
-  kind and in all by its maximum size.
+  kind and in all by its cap of admitted joins.
 - Every model or speech call requires a signed in user. Cognito only issues
   tokens to accounts with a confirmed email address.
 - Quotas are counted per kind: `model` (a learner's own scenario generation
@@ -770,49 +770,116 @@ the plan instead of quietly opening or closing sign up. Both environments are
   `backend/src/phishai/domain/waitlist.py` (ASCII dot-atom local part, a
   domain of two or more labels, at most 254 characters, compared and stored
   in lower case); the error never repeats it.
-- **No enumeration.** A new address, one already listed and a request whose
-  hidden field was filled all get the same 202 `{"status": "received"}`.
-  Joining twice is a no-op: one transaction puts the entry only if its
-  address is not listed and adds one to the list's count only while it is
-  below the maximum, both or neither. A full list is 409 `waitlist_full` for
-  every address, listed or not, so even that answer says nothing about an
-  address.
+- **No answer says whether an address is listed.** The invariant: no
+  sequence of answers, at any list size, depends on whether any address is
+  listed, or on whether a request filled the hidden field. Every request in
+  `waitlist` mode takes one path: the network's and the global daily quota,
+  then one admission under the list's cap, then a write. The cap counts
+  admitted joins, not addresses: one transaction adds one to the count while
+  it is below `waitlist_max_entries` and, in the same transaction, writes the
+  entry, rewriting a listed address's entry (when it last joined, its consent
+  and source, and its expiry). A listed address therefore moves the count
+  exactly as a new one does, so the answer to the next request cannot tell
+  them apart. The first version counted addresses: with one slot left, a
+  listed address left it free and a new one took it, so the next answer (202
+  or 409) told whether the probed address had been listed. Counting
+  addresses cannot avoid that, since the count itself would depend on
+  membership; the cost of counting joins is that a repeated address uses a
+  slot, which the daily limits bound as they bound any flood. Answers: 202
+  `{"status": "received"}` while admitted, 409 `waitlist_full` once full,
+  429 at a daily limit, alike for every address. Each request makes the same
+  storage calls in the same order whatever is listed
+  (`backend/tests/api/test_join_waitlist_privacy.py`, property tests over
+  seeded request sequences near the cap). The owner's maintenance (below)
+  changes the count by the entries it removes; that is the owner's act, not
+  an answer to a request.
 - **Limits.** Requests are counted through the same daily counters as paid
-  calls (quota kind `waitlist`), per network (an IPv4 address or an IPv6 /64,
-  under a truncated SHA-256 of it, never the address) and for everyone:
+  calls (quota kind `waitlist`), per network and for everyone:
   `waitlist_ip_daily_quota` (5) and `waitlist_global_daily_quota` (500; dev
   100). A refusal is 429 `quota_exceeded` with `Retry-After`. The counters
   expire a day after their UTC day. The source address is API Gateway's
-  `sourceIp`, which no request header can set.
-- **Bounded size.** `waitlist_max_entries` (10,000; dev 1,000) caps the
-  entries ever added, so a flood cannot grow storage or cost without bound.
-  From 90 percent of it every join writes one `waitlist near capacity`
-  record (counts only) and the `<env>-waitlist-near-capacity` alarm emails
-  the owner. Deletes by the owner's script lower the count; TTL expiry does
-  not until the owner recounts.
+  `sourceIp`, which no request header can set. A network is an IPv4 address
+  or an IPv6 /48: one customer is commonly given a /56 (RIPE-690's
+  recommendation for homes) or a /48 (businesses, free tunnel brokers), so
+  counting per /64 let one person hold up to 65,536 networks and use up
+  everyone's daily limit in minutes. The cost is the same as for IPv4 carrier
+  NAT: people who share a /48 share its allowance. When the global limit is
+  used up every visitor is refused until midnight UTC, so each such refusal
+  logs one `waitlist daily limit reached` record and the
+  `<env>-waitlist-daily-limit-reached` alarm emails the owner the same day.
+- **The network is a keyed hash.** The counter's principal is an
+  HMAC-SHA256 of the network under a per environment key, never the
+  address. An unkeyed hash of an IPv4 address is reversed by trying all of
+  them (the reviewer recovered one from a /16 in 0.04 seconds). The key is 32
+  random bytes Terraform generates (`random_bytes`, `infra/lambda.tf`), kept
+  in the environment's state like the other secrets and passed to the
+  function as `WAITLIST_NETWORK_KEY`; no code, output or log carries it, and
+  the table never holds it. Raising `waitlist_network_key_generation`
+  rotates it: today's per network counts restart, nothing else changes.
+- **Bounded size.** The cap of admitted joins, `waitlist_max_entries`
+  (10,000; dev 1,000), also bounds the entries stored, since every entry was
+  written by one, so a flood cannot grow
+  storage or cost without bound. From 90 percent of it every join writes one
+  `waitlist near capacity` record (counts only) and the
+  `<env>-waitlist-near-capacity` alarm emails the owner. Request bodies are
+  bounded before they are parsed, on every route, by the largest body each
+  request model can accept (`max_body_bytes`, `backend/src/phishai/api/requests.py`):
+  a valid join behind 5 MB of whitespace was accepted before.
 - **Bot defence.** A hidden field (`website` in the contract) that people
   never see or reach: it is visually hidden, inert, out of the tab order and
-  hidden from assistive technology. A request that fills it is answered like
-  any other and stored nowhere, before anything is counted. The limits above
+  hidden from assistive technology. A request that fills it takes the very
+  same path, limits and cap included, and is answered exactly alike; it
+  stores no address (its transaction adds one to a count of discarded joins
+  instead of writing an entry, the same shape and cost). So a program cannot
+  tell it was caught, nor use the field to get around the limits. The limits
   are the real defence; no CAPTCHA, which would add a third party origin.
 - **What is stored, and for how long.** The normalised address (the sort
-  key), the time it joined, the consent text version the visitor agreed to
+  key), when it last joined, the consent text version the visitor agreed to
   (`WaitlistConsentVersion`; each text is kept in
   `frontend/src/features/waitlist/consent.ts`) and, when the arrival address
   had a `utm_medium`, a coarse source from a fixed list (`WaitlistSource`).
   Nothing else: no name, no network address, no referrer, no campaign. Each
-  entry carries `expiresAt` 365 days after it joined, so DynamoDB TTL deletes
-  it even if nobody acts; an expired entry that TTL has not reached yet is
-  treated as absent. The owner deletes the whole list once the launch email
-  has gone out, as the consent text says. The address is never logged: logs
-  carry the outcome, the coarse source and counts
+  entry carries `expiresAt` 365 days after it was last written. TTL only
+  makes an item eligible for deletion (DynamoDB deletes it some time later,
+  usually within a few days), so nothing reads an entry past its expiry: the
+  export and the count of kept entries skip it. The consent text and the
+  privacy page say exactly that: it stops being used 365 days after the
+  visitor last joined and is deleted shortly after, usually within a few
+  days; the network count stops being used when its UTC day ends and is
+  deleted after that, usually within a few days
+  (`frontend/src/features/waitlist/consent.test.ts` ties the words to the
+  backend's periods). The owner deletes the exported entries once the launch
+  email has gone out, as the consent text says. The address is never logged:
+  logs carry the outcome, the coarse source and counts
   (`backend/tests/api/test_join_waitlist_routes.py` proves it).
 - **Export and removal** are the owner's, with the owner's own credentials,
   by `backend/scripts/waitlist.py` (`count`, `export`, `delete`, `recount`,
   `purge`). The function keeps GetItem, PutItem and UpdateItem only: it never
   needs to list the waitlist, and the script's Query and DeleteItem are the
-  operator's. A visitor asks to be removed through the privacy page's
-  contact route; the product sends no email itself.
+  operator's. Maintenance is atomic with respect to joins: one definition
+  says which entries count (every entry stored, past its expiry included,
+  until TTL deletes it), every change to the count is a transaction or a
+  write conditioned on the count's version, which every join moves, and
+  nothing sets the count from a stale read. `delete` and `purge` take one off
+  the count per entry they delete, in the same transaction; `recount` sets
+  the count to the entries stored only if no join or delete came in between,
+  and otherwise reads again. `purge` deletes exactly the entries of one
+  export file, each only as it was exported (an address that joined again
+  since is kept), so it never removes anyone the launch email did not reach.
+  The export writes a cell a spreadsheet would read as a formula (starting
+  with `=`, `+`, `-`, `@`, a tab or a carriage return) with a leading
+  apostrophe, and the stored address is never changed. A visitor asks to be
+  removed by email to `admin@phishai.co`, the one public contact
+  (`frontend/src/site/contact.ts`); the product sends no email itself.
+- **Switching while a deploy runs.** The user pool, the function and the
+  site do not switch at the same instant, and a tab keeps the build it
+  loaded. The site therefore learns the live mode from the server's answers:
+  Cognito refusing SignUp means sign up is closed, and `signup_open` from the
+  waitlist means it is open, and every entry point follows what it learned
+  (`frontend/src/site/signupMode.ts`). When the two contradict each other
+  (the minutes in which the pool and the function disagree), both pages say
+  accounts are being switched over and offer a reload, the last resort, which
+  loads the newly published build.
 
 ## Branded scenarios
 
@@ -988,9 +1055,10 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Pool scenario | `POOL#<use>` | `ITEM#<scenarioId>` | The full scenario with its answer and its descriptor. Shared by every learner; no TTL. |
 | Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>`, then `TEMPLATE#<templateId>#<n>` | One per generation of the template (`PoolItem.generation`: 0 for the first item, n for the replacement published after n items of it were withdrawn): `itemId` of the one item that may have that generation, and `indexed` once it is in the index; put with `attribute_not_exists` when the item is published or parked (publishing a parked item requires the claim to name it), so each generation is published once. |
 | Parked pool items | `POOL#<use>` | `PARKED` | String set `items` of the descriptors of paid items stored but not yet indexed because the index stayed contended. Parking is one transaction with the scenario and its template claim, so a parked item is part of the pool as read and its template stays claimed; the next fill or filler run indexes it. |
-| Waitlist entry | `WAITLIST` | `ENTRY#<normalised email>` | `joinedAt`, `consentVersion`, optional `source`, and `expiresAt` 365 days after it joined (TTL). Put only if absent or expired, in one transaction with the count. |
-| Waitlist count | `WAITLIST` | `COUNT` | `count` of entries added, conditioned below `WAITLIST_MAX_ENTRIES`; lowered by the owner's deletes, reset by a recount or purge (`backend/scripts/waitlist.py`). No TTL. |
-| Waitlist network counter | `USER#waitlist:<hash>` | `QUOTA#waitlist#<yyyy-mm-dd>` | A daily quota counter (above) whose principal is a truncated SHA-256 of the caller's IPv4 address or IPv6 /64, never the address. |
+| Waitlist entry | `WAITLIST` | `ENTRY#<normalised email>` | `joinedAt` (when it last joined), `consentVersion`, optional `source`, and `expiresAt` 365 days after it was last written (TTL). Written by every admitted join of its address, in one transaction with the count. |
+| Waitlist count | `WAITLIST` | `COUNT` | `count` of admitted joins, conditioned below `WAITLIST_MAX_ENTRIES`, and `version`, which every change to it increments; lowered by the owner's deletes and purges in the same transaction, rebased by a recount conditioned on the version (`backend/scripts/waitlist.py`). Never below the entries stored. No TTL. |
+| Waitlist discarded count | `WAITLIST` | `DISCARDED` | `count` of admitted joins whose hidden field was filled. A number only. No TTL. |
+| Waitlist network counter | `USER#waitlist:<hmac>` | `QUOTA#waitlist#<yyyy-mm-dd>` | A daily quota counter (above) whose principal is a truncated HMAC-SHA256, under the environment's `WAITLIST_NETWORK_KEY`, of the caller's IPv4 address or IPv6 /48, never the address. |
 | Pool audio claim | `POOL#<use>` | `AUDIOCLAIM#<itemId>` | As the learner's audio claim, one per pool item whoever asks; the clip is `pool-audio/<use>/<itemId>.mp3`, which no lifecycle rule expires (a learner's own clips under `audio/` expire after 30 days). |
 
 Recording an attempt is one DynamoDB transaction: put the attempt if it does
@@ -1027,8 +1095,8 @@ the account exists; served sets are what keeps practice fresh.
 
 CloudWatch alarms notify the owner by email (SNS) on function errors, function
 throttles, API 5xx responses, failed model calls, failed pool filler
-invocations, a waitlist at 90 percent of its maximum size (Waitlist, above)
-and unverified practice pool items: descriptors not judged
+invocations, a waitlist at 90 percent of its maximum size or at its global
+daily limit (Waitlist, above) and unverified practice pool items: descriptors not judged
 under the content rules in force (`CONTENT_RULES`, which a rule, fact or
 validation dependency change bumps), or published before descriptors
 recorded their company and premise. Those are not served or replaced until
@@ -1095,11 +1163,11 @@ level things exist once: the state bucket, the GitHub OIDC provider and the
 monthly budget are in `infra/bootstrap` (owner only), and the hosting app's
 app level settings belong to prod, whose first apply is the production
 cutover. Idle cost of dev is near zero: every component scales to zero;
-the only standing items are its seven CloudWatch alarms (the account's
+the only standing items are its eight CloudWatch alarms (the account's
 first ten alarms are free and each one after costs 0.10 US dollars a month;
-the waitlist's alarm added one per environment, so with both environments
-live the two cost about 0.20 US dollars a month more, and the account's
-other alarms count too) and
+the waitlist's two alarms added two per environment, so with both
+environments live the four cost about 0.40 US dollars a month more, and the
+account's other alarms count too) and
 point in time recovery on an almost empty table. The full
 ownership table and the first deploy are in
 [infra/README.md](../infra/README.md#environments).
