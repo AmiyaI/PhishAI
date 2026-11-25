@@ -1,7 +1,7 @@
 """Library templates for the pool items the tests stock.
 
 A pooled item is live only when its template names a catalog entry that admits its
-company (pool.item_state): one that names no library entry is withdrawn. So tests that
+company (standing.item_state): one that names no library entry is withdrawn. So tests that
 serve stocked items give each a real template, distinct within a pool, as a fill would.
 """
 

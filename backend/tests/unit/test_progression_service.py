@@ -429,7 +429,7 @@ class Generator:
             for s in SCENARIOS.values()
             if s.type is plan.scenario_type and s.answer is plan.verdict
         )
-        # About the planned company, as a real generation is (pool.withdrawn reads it).
+        # About the planned company, as a real generation is (standing.withdrawn reads it).
         return base.model_copy(
             update={
                 "id": scenario_id,

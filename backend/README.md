@@ -49,6 +49,8 @@ Requires [uv](https://docs.astral.sh/uv/) 0.13.9 or newer. uv installs Python
 | Tests with coverage (fails under 90 percent) | `uv run pytest` |
 | Build the Lambda zip | `./scripts/build_lambda.sh` |
 | Look up every constructable attacker domain in RDAP registration data, before each release (free; needs `dig` only for an ending without RDAP) | `uv run python scripts/check_attacker_domains.py` |
+| Simulate how far learners get in each module on today's library (free and local; `docs/progression.md`, Known limits today) | `uv run python scripts/simulate_module_reach.py --learners 300 --seed 1` |
+| Reset one learner's progression in an environment (the owner's run: it deletes every `USER#<sub>` item; lists only, until `--confirm-delete`; anything but dev also needs `--confirm-not-dev`) | `uv run python scripts/reset_learner.py --environment dev --account <ACCOUNT_ID> --user <COGNITO_SUB>` |
 
 Full check suite, as CI should run it:
 

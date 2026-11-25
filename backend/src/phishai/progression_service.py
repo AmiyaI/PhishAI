@@ -117,7 +117,7 @@ from phishai.ports import (
 from phishai.quota_gate import QuotaGate
 
 # Logged (with the count only) on every pool read that finds items not judged under the
-# content rules in force (pool.ItemState.UNVERIFIED); infra/function-contract.json
+# content rules in force (standing.ItemState.UNVERIFIED); infra/function-contract.json
 # (logMetrics) names it for the alarm.
 POOL_ITEMS_UNVERIFIED = "pool items unverified"
 MAX_WRITE_RETRIES = 4
@@ -356,7 +356,7 @@ class ProgressionService:
 
     def _pool(self) -> PoolSnapshot:
         """The practice pool as read. Items not judged under the content rules in force are
-        never served or replaced (pool.ItemState.UNVERIFIED); each read that finds any logs
+        never served or replaced (standing.ItemState.UNVERIFIED); each read that finds any logs
         POOL_ITEMS_UNVERIFIED with their count, which the stack's alarm counts
         (infra/function-contract.json, logMetrics), until the owner's revalidation
         (seed_practice_pool.py --backfill) has judged them."""

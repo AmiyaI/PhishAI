@@ -204,7 +204,7 @@ class PoolRevalidation:
 
     @classmethod
     def of(cls, judged: Sequence[PoolItem], adopted: int, still_parked: int) -> Self:
-        """The summary of the descriptors one revalidation judged (pool.revalidated)."""
+        """The summary of the descriptors one revalidation judged (standing.revalidated)."""
         return cls(
             checked=len(judged),
             rejected=dict(sorted(Counter(i.rejected for i in judged if i.rejected).items())),
@@ -933,7 +933,7 @@ class DynamoRepository:
         """The owner's free, idempotent revalidation (seed_practice_pool.py --backfill):
         every descriptor not judged under the content rules in force, or with no premise
         recorded, has its stored scenario judged again
-        (phishai.domain.progression.pool.revalidated: its company, CONTENT_RULES, the rule it
+        (phishai.domain.progression.standing.revalidated: its company, CONTENT_RULES, the rule it
         broke, if any, and the premise it was written from), written to its own record and to its
         index page entry (conditioned on that entry still naming the item; pages are append
         only). Parked descriptors are judged in their record and then adopted, which indexes

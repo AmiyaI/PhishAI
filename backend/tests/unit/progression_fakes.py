@@ -169,7 +169,7 @@ class FakeProgressionStore:
             del self.audio_claims[(use, item_id)]
 
     def revalidate_pool(self, use: ItemUse) -> PoolRevalidation:
-        """As DynamoRepository: each descriptor the revalidation judges (pool.needs_judgement)
+        """As DynamoRepository: each descriptor the revalidation judges (standing.needs_judgement)
         is judged again from its stored scenario; parked ones are then adopted."""
         judged: list[PoolItem] = []
         for entries in (self.pool[use], self.parked[use]):

@@ -1246,11 +1246,15 @@ components:
           type: boolean
           description: >
             Whether the answer entered the module's record. Only the first answer to an
-            item new to the learner does.
+            item new to the learner does, and in a fix-it check only the first of its two
+            items answered (the other's answer follows from it).
         fixItOpened: { type: boolean, description: A wrong answer to a new item opened a fix-it for it. }
         fixItCleared:
           type: boolean
-          description: This item was served for an open fix-it, and answering it right on a later day closed that fix-it.
+          description: >
+            This answer completed a fix-it check with both of its items answered right, which
+            closed the check's fix-it. False on the first of the two, whatever its answer, so
+            nothing is told before both are graded.
     RoundStatus:
       type: string
       enum: [counts, too_few_fresh, too_small, abandoned]

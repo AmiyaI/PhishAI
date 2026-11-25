@@ -1,6 +1,6 @@
 """A stored pool scenario is held to the rules a new one of its entry and company passes
 today (generation.check_stored_scenario), and the pool serves only what passed them under
-the rules in force (pool.revalidated, pool.item_state). The two reviewed cases: content
+the rules in force (standing.revalidated, standing.item_state). The two reviewed cases: content
 the old generator allowed that the current rules refuse must not become servable."""
 
 from typing import Any
