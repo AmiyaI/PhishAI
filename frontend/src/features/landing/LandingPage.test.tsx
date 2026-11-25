@@ -27,12 +27,12 @@ describe('landing page', () => {
     expect(document.head.querySelector('link[rel="canonical"]')).toHaveAttribute('href', `${SITE_URL}/`)
   })
 
-  it('has why this matters, the demo, benefits, how it works, FAQ and a final call to action', async () => {
+  it('has why this matters, the demo, key features, how it works, FAQ and a final call to action', async () => {
     renderApp('/', { auth: createFakeAuth() })
     for (const name of [
       stakes.heading,
       'Phishing or legitimate?',
-      'Training that shows its work',
+      'Key features',
       'How it works',
       'One message in. Its red flags out.',
       'Questions, answered',
@@ -96,6 +96,8 @@ describe('landing page', () => {
     await screen.findByRole('heading', { level: 2, name: stakes.heading }, LOADED)
     const outside = document.body.cloneNode(true) as HTMLElement
     outside.querySelector('#why-it-matters')?.remove()
+    // The key features figures are derived from their sources and held by scripts/key-features.test.ts.
+    for (const figure of outside.querySelectorAll('.key-stat-value')) figure.remove()
     expect(outside.textContent).not.toMatch(/\d+\s*%|\d+\+|testimonial|upgrade|sagemaker|stable diffusion/i)
     expect(document.querySelector('img[src*="facebook"]')).toBeNull()
     expect(document.querySelector('video')).toBeNull()

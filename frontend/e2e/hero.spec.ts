@@ -320,7 +320,7 @@ test('paused, nothing moves anywhere: no hover lift, no reveal, no tagline fade,
   await expect(words.first()).toHaveAttribute('data-active', 'true')
   expect(await words.evaluateAll((elements) => elements.every((element) => getComputedStyle(element).opacity === '1'))).toBe(true)
   // Hovering a card does not lift it.
-  const card = page.getByRole('region', { name: 'Training that shows its work' }).locator('.benefit-card').first()
+  const card = page.getByRole('region', { name: 'Key features' }).locator('.benefit-card').first()
   await card.scrollIntoViewIfNeeded()
   await card.hover()
   await page.waitForTimeout(150)
@@ -475,7 +475,7 @@ test('nothing in the lit sections is cut off at the edge of the screen', async (
   // A section clips what spills out of it, so a scroll width check alone would not see text
   // cut off at its edge: every visible piece of text must end inside the screen.
   await page.goto('/')
-  for (const name of ['Training that shows its work', 'How it works', 'What PhishAI teaches', 'One message in. Its red flags out.', 'Ready to test your instincts?']) {
+  for (const name of ['Key features', 'How it works', 'What PhishAI teaches', 'One message in. Its red flags out.', 'Ready to test your instincts?']) {
     const section = page.getByRole('region', { name })
     await section.scrollIntoViewIfNeeded()
     const cut = await section.evaluate((element) => {
@@ -657,7 +657,7 @@ test('the text on the light keeps WCAG AA contrast against what is painted under
   expect(await worstContrast(page, flag, [await colourOf(flag)])).toBeGreaterThanOrEqual(4.5)
 
   // The lit cards and the steps on the conic sweep.
-  const card = page.getByRole('region', { name: 'Training that shows its work' }).getByText('Scams arrive by email', { exact: false })
+  const card = page.getByRole('region', { name: 'Key features' }).getByText('Scams arrive by email', { exact: false })
   await card.evaluate((element) => {
     element.scrollIntoView({ block: 'center', behavior: 'instant' })
   })

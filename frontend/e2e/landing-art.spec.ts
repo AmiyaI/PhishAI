@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 for (const [id, section, panelSelector] of [
-  ['channels', 'Training that shows its work', '[data-art="channels"]'],
+  ['channels', 'Key features', '[data-art="channels"]'],
 ] as const) {
   test(`the ${id} illustration loads in the "${section}" section`, async ({ page, baseURL }) => {
     await page.goto('/')

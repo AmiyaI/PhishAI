@@ -10,9 +10,10 @@
  */
 @layer components {
   /*
-   * Benefits: the three channels in the fish's glass on a black panel, and
-   * four cards, each with its own light: a coloured glow in its corner behind
-   * an obsidian icon tile, and an edge that lights up on hover.
+   * Key features: the three channels in the fish's glass on a black panel, a
+   * row of four figures on flat surfaces, and six cards, each with its own
+   * light: a coloured glow in its corner behind an obsidian icon tile, and an
+   * edge that lights up on hover.
    */
   .benefits-stage {
     position: relative;
@@ -22,6 +23,14 @@
       overflow: hidden;
       border-radius: var(--radius-3xl);
       background-color: var(--color-art);
+    }
+    /* The figures sit on flat cells; the gap shows the edge colour as hairlines between them. */
+    .key-stats {
+      border: 1px solid var(--glass-edge);
+      background-color: var(--glass-edge);
+    }
+    .key-stat {
+      background-color: var(--surface);
     }
     .benefit-card {
       --tone: var(--glow-violet);

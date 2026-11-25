@@ -90,7 +90,7 @@ test('public pages', async ({ page }, testInfo) => {
 /**
  * The landing page's luminous sections, each on its own: the hero as the
  * first screen shows it (and at 1440 wide, and on a short laptop screen, on
- * desktop), why this matters, the benefits, how it works, the tagline's envelope once its
+ * desktop), why this matters, the key features, how it works, the tagline's envelope once its
  * scroll sequence has played, the prism, and the final call to action.
  */
 test('landing moments', async ({ page }, testInfo) => {
@@ -112,7 +112,7 @@ test('landing moments', async ({ page }, testInfo) => {
   await revealAll(page)
   for (const [region, name] of [
     [stakes.heading, 'why-it-matters'],
-    ['Training that shows its work', 'benefits'],
+    ['Key features', 'benefits'],
     ['How it works', 'how-it-works'],
     ['What PhishAI teaches', 'trace'],
     ['One message in. Its red flags out.', 'prism'],

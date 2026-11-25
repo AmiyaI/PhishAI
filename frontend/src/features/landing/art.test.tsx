@@ -5,7 +5,7 @@ import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { renderApp } from '../../test/render.tsx'
 import { channelsArt, gridSizes, heroConduitsArt, heroFishArt } from './art.ts'
 import { HERO_NARROW, HERO_PICTURES, HERO_ROUTE } from './heroPictures.ts'
-import { benefits } from './content.ts'
+import { keyFeatures } from './content.ts'
 
 type Format = 'avif' | 'webp' | 'jpg' | 'png'
 
@@ -186,10 +186,10 @@ describe('landing pictures', () => {
     expect(() => gridSizes(4, 400)).toThrow(/narrower than the content/)
   })
 
-  it('places the channels art beside the benefits as a lazy, decorative picture', async () => {
+  it('places the channels art beside the key features as a lazy, decorative picture', async () => {
     renderApp('/', { auth: createFakeAuth() })
     // Below the demo, in the landing page's second chunk.
-    const section = await screen.findByRole('region', { name: benefits.heading }, { timeout: 5000 })
+    const section = await screen.findByRole('region', { name: keyFeatures.heading }, { timeout: 5000 })
     const panel = section.querySelector(`[data-art="${channelsArt.id}"]`)
     if (!(panel instanceof HTMLElement)) throw new Error('No channels illustration.')
 
