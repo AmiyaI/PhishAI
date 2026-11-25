@@ -24,10 +24,6 @@ import fish480Png from './art/hero-fish-480.png'
 import fish480Webp from './art/hero-fish-480.webp'
 import fish800Avif from './art/hero-fish-800.avif'
 import fish800Webp from './art/hero-fish-800.webp'
-import prismFish430Avif from './art/prism-fish-430.avif'
-import prismFish430Png from './art/prism-fish-430.png'
-import prismFish430Webp from './art/prism-fish-430.webp'
-import prismFish860Avif from './art/prism-fish-860.avif'
 import { HERO_CONDUITS_SIZES, HERO_FISH_SIZES } from './heroPictures.ts'
 
 /**
@@ -109,28 +105,5 @@ export const channelsArt: Art = {
   renditions: [
     { width: 720, height: 405, avif: channels720Avif, webp: channels720Webp, fallback: channels720Jpg },
     { width: 1440, height: 810, avif: channels1440Avif, webp: channels1440Webp, fallback: channels1440Jpg },
-  ],
-}
-
-
-/** The prism fish's width in CSS pixels at each breakpoint (sections.css, .prism-object). */
-export const PRISM_FISH_WIDTHS = { base: 280, sm: 340, lg: 360, xl: 400 } as const
-
-/**
- * The PhishAI fish as a thick glass crystal, the prism the message's light
- * passes through (PrismSection.tsx). Its black became transparency, so the
- * same file is the render over the black panel and clear glass over the
- * light one. It shows at most 400px wide (280px on phones), so 860px covers
- * desktops at 2x and phones at 3x. Its alpha carries the glass's light, and
- * lossy alpha bands, so the WebP keeps full quality alpha and ships at 430
- * only: at 860 it would weigh 160 KB for the few browsers with WebP and no
- * AVIF, which take the 430 instead.
- */
-export const prismFishArt: Art = {
-  id: 'prism-fish',
-  sizes: `(min-width: 1280px) ${String(PRISM_FISH_WIDTHS.xl)}px, (min-width: 1024px) ${String(PRISM_FISH_WIDTHS.lg)}px, (min-width: 640px) ${String(PRISM_FISH_WIDTHS.sm)}px, ${String(PRISM_FISH_WIDTHS.base)}px`,
-  renditions: [
-    { width: 430, height: 327, avif: prismFish430Avif, webp: prismFish430Webp, fallback: prismFish430Png },
-    { width: 860, height: 655, avif: prismFish860Avif },
   ],
 }

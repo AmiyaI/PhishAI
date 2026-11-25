@@ -7,7 +7,7 @@ import type { ScriptedAnimation } from '../../motion/useScriptedMotion.ts'
 type Point = readonly [x: number, y: number]
 
 /**
- * Where light enters and leaves the glass fish (art.ts, prismFishArt), as
+ * Where light enters and leaves the glass fish (prismArt.ts), as
  * shares of its picture, measured on the render's own edges
  * (scripts/process-art.py crops it; the art README records how). Side by
  * side the light crosses it: in at the tip of the nose, out at the notch

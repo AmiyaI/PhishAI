@@ -3,7 +3,7 @@ import { Picture } from '../../components/Artwork.tsx'
 import { Reveal } from '../../components/Reveal.tsx'
 import { useScriptedMotion } from '../../motion/useScriptedMotion.ts'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
-import { prismFishArt } from './art.ts'
+import { prismFishArt } from './prismArt.ts'
 import { prism } from './content.ts'
 import { measurePrism, pathOf, prismAnimations, sameGeometry, type PrismGeometry } from './prismGeometry.ts'
 import { prismFlags, prismMessage } from './prismSample.ts'
@@ -118,7 +118,7 @@ function usePrismGeometry(panel: RefObject<HTMLDivElement | null>): PrismGeometr
  * One message in, its red flags out: the idea of the product at a glance.
  * A suspicious email sits on the left, its red flags marked; its light runs
  * into the prism, the PhishAI fish as a thick glass crystal (a render,
- * art.ts), and splits into one ray per red flag, each landing on a large
+ * prismArt.ts), and splits into one ray per red flag, each landing on a large
  * label with the words from the message that show it. The beam and rays are
  * drawn behind the glass from the measured layout, so they show through it,
  * meet its real edges (PRISM_PORTS) and land on the labels at every width,

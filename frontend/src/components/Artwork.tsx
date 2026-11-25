@@ -5,7 +5,7 @@ import { Reveal } from './Reveal.tsx'
  * fallback (JPEG, or PNG where the picture has transparency) where one ships
  * at that width. The first rendition always has a WebP and a fallback; a
  * wider one may leave out its WebP when that file would cost far more than
- * the few browsers that need it justify (the prism fish, art.ts).
+ * the few browsers that need it justify (the prism fish, prismArt.ts).
  */
 export type Rendition = { width: number; height: number; avif: string; webp?: string; fallback?: string }
 
