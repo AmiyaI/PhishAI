@@ -481,7 +481,8 @@ Then the round is a small state machine (`learner.corrections_of`):
   refused; once an item is corrected every attempt returns the right one.
   Corrections need no more storage than a count per item: every attempt
   before the right one was wrong, and with two verdicts a wrong one is the
-  other.
+  other. At most 20 tries per item (each shows the answer), which bounds
+  what one round can log.
 - `completeRound` answers 409 `corrections_pending` while the round is open,
   not expired, every item has its first answer and some are pending; nothing
   changes. Completing earlier abandons the round as before.
@@ -938,8 +939,9 @@ item.
   100 is reachable in every module, but the library limits it: when practice
   runs out, every module short of Mastered still holds a mistake in its
   record (8 newer answers of that kind are needed to push it out, and none
-  are left), and for a third to a half of them a fix-it is open too, waiting
-  for a similar new item that is not there. Sign-in pages (18 genuine
+  are left), and for 9 to 63 percent of them at 85 to 95 percent right (95
+  percent at 75) a fix-it is open too, waiting for a similar new item that is
+  not there. Sign-in pages (18 genuine
   templates) and Phone calls (21) run out first. More genuine web and phone
   entries are what raises these figures; the next release's proving zone
   (items aimed at 90 percent right once a module is proficient) helps too.

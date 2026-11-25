@@ -597,7 +597,7 @@ export interface components {
         };
         CorrectionRequest: {
             verdict: components["schemas"]["Verdict"];
-            /** @description The client's count of its tries at correcting this item, from 1. A repeat of a recorded attempt returns what was recorded. */
+            /** @description The client's count of its tries at correcting this item, from 1. A repeat of a recorded attempt returns what was recorded. Each try shows the answer, so 20 bound what one round can log; past them the round can only expire or be replaced by a new one. */
             attempt: number;
         };
         CorrectionResult: {

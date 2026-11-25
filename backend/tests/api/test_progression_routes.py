@@ -849,3 +849,12 @@ def test_contention_on_corrections_and_fix_its_is_a_503(
     else:
         response = _correct(seeded, ids[0], SCENARIOS[ids[0]].answer.value, 1)
     assert response.status == 503
+
+
+def test_corrections_are_bounded_per_item(seeded: Api) -> None:
+    ids = _item_ids(_start_correcting(seeded))
+    _play(seeded, ids[:1], correct=False)
+    _play(seeded, ids[1:])
+    too_many = _correct(seeded, ids[0], SCENARIOS[ids[0]].answer.value, 21)
+    assert too_many.status == 400
+    assert _correct(seeded, ids[0], SCENARIOS[ids[0]].answer.value, 20).status == 409  # skips

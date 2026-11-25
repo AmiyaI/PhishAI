@@ -83,7 +83,8 @@ class StartRoundRequest(RequestBody):
     corrections: StrictBool = False
 
 
-MAX_CORRECTION_ATTEMPT = 1000
+# Tries at correcting one item, each shown the answer: a bound on what one round can log.
+MAX_CORRECTION_ATTEMPT = 20
 
 
 class CorrectionRequest(RequestBody):
