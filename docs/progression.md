@@ -1304,6 +1304,8 @@ item.
   Holding a pair for every fix-it is what lets a learner who sees why late
   clear their fix-its at all (any module at 100 from 62 to 91 percent at 95
   percent right), and it changes nothing for learners who see why at once.
+  The pairs it holds leave the late learner fewer ordinary rounds before
+  they see why (all three at 80, 85 percent right: 71 to 58 percent).
   It costs learners whose client never acknowledges: their pairs are held
   for good, so they have fewer rounds and fewer reach 80 (85 percent right:
   all three at 80 from 70 to 46 percent). No such client reaches `main`
