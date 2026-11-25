@@ -9,18 +9,21 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
  * - `unknown`: nothing was asked yet and nothing is on its way. It never lasts: the screen
  *   then asks the server itself.
  * - `loading`: this visit's read is on its way (also a retry after a failure).
- * - `failed`: this visit's read failed and none succeeded before it. Cached data, if any, is
- *   not an answer: it may be from before another device changed things.
- * - `read`: the server answered during this visit (a read, or a write this visit made from a
- *   server response). A later background read that fails keeps this: it was still read here.
+ * - `failed`: the latest read failed, whatever earlier reads of this visit said. Data from
+ *   before it, cached or read here, is not an answer: another device may have changed things
+ *   since, and the failure is what the server said last.
+ * - `read`: the latest read (or a write this visit made from a server response) succeeded
+ *   during this visit. A background read on its way after it keeps showing it; an action that
+ *   must not act on old data (a start) still asks the server again itself (RoundPage).
  */
 export type VisitRead<T> = { kind: 'unknown' } | { kind: 'loading' } | { kind: 'failed'; error: unknown } | { kind: 'read'; data: T }
 
 /**
  * The visit's read of `query` (whose key is `queryKey`). A query that did not ask the server
  * when the screen opened (fresh cached data, or a read that was cancelled) is asked now.
- * Counted on the query's own data updates since this component mounted, so neither data cached
- * before the visit nor a failed fresh read can pass for an answer.
+ * Counted on the query's own data updates since this component mounted, so data cached before
+ * the visit cannot pass for an answer, and only while the latest attempt is not a failure, so
+ * an earlier success never outranks a later failed read.
  */
 export function useVisitRead<T>(query: UseQueryResult<T>, queryKey: QueryKey): VisitRead<T> {
   const cache = useQueryClient().getQueryCache()
@@ -45,8 +48,9 @@ export function useVisitRead<T>(query: UseQueryResult<T>, queryKey: QueryKey): V
     return now.state.dataUpdateCount > before
   })
 
+  // `isError` is the latest attempt's outcome: set by a failed read, cleared only by a later success or write.
   const read: VisitRead<T> =
-    answered && query.data !== undefined
+    answered && query.data !== undefined && !query.isError
       ? { kind: 'read', data: query.data }
       : query.fetchStatus !== 'idle'
         ? { kind: 'loading' }

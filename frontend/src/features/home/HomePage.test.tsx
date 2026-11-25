@@ -2,9 +2,10 @@ import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it } from 'vitest'
+import { queryKeys } from '../../api/queryKeys.ts'
 import type { Progression } from '../../api/types.ts'
 import { deferred } from '../../test/deferred.ts'
-import { createFakeAuth } from '../../test/fakeAuth.ts'
+import { createFakeAuth, TEST_USER } from '../../test/fakeAuth.ts'
 import { API_URL } from '../../test/fixtures.ts'
 import {
   achievements,
@@ -272,6 +273,27 @@ describe('Home’s next step on a later visit', () => {
   it('shows the error with a retry, and no start, when this visit’s read fails', async () => {
     let fail = true
     await backToHome(() => (fail ? problem(503, 'service_unavailable') : HttpResponse.json({ ...regularLearner, openRound })))
+    const card = await screen.findByRole('region', { name: 'Your next round' })
+    const alert = await within(card).findByRole('alert', {}, { timeout: 3000 })
+    expect(alert).toHaveTextContent('PhishAI is busy right now')
+    expect(screen.queryByRole('link', { name: /Start/ })).toBeNull()
+
+    fail = false
+    await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('region', { name: 'Your round is waiting' })).toBeInTheDocument()
+  })
+})
+
+describe('Home’s next step after a later read fails', () => {
+  it('takes the start away, with the error and a retry, when a read after one that succeeded fails', async () => {
+    const view = renderHome()
+    const ready = await screen.findByRole('region', { name: 'Your next round is ready' })
+    expect(within(ready).getByRole('link', { name: /Start/ })).toBeInTheDocument()
+
+    let fail = true
+    server.use(http.get(`${API_URL}/v1/me/progression`, () => (fail ? problem(503, 'service_unavailable') : HttpResponse.json({ ...regularLearner, openRound }))))
+    // What any award elsewhere does (useProgressionChanged), and a reconnect does to a stale read.
+    await act(() => view.queryClient.invalidateQueries({ queryKey: queryKeys.progression(TEST_USER.userId) }))
     const card = await screen.findByRole('region', { name: 'Your next round' })
     const alert = await within(card).findByRole('alert', {}, { timeout: 3000 })
     expect(alert).toHaveTextContent('PhishAI is busy right now')

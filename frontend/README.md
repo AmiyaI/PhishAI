@@ -197,8 +197,11 @@ e2e/            Playwright specs and API mocks
   the first unanswered item (`features/round/roundState.ts`). Home and the round
   decide on one round entry (`src/progression/roundEntry.ts`: unknown, loading,
   failed, none, open, finished, expired) that only a read which succeeded during
-  this visit settles (`src/api/useVisitRead.ts`): cached data or a failed read
-  never offers a start, only loading or an error with a retry. A start sends a
+  this visit, and was not followed by one that failed, settles
+  (`src/api/useVisitRead.ts`): cached data or a failed latest read never offers a
+  start, only loading or an error with a retry. Every start also reads the round
+  again just before it is sent, and goes to the round instead when one is open
+  or finished (`features/round/RoundPage.tsx`). A start sends a
   client chosen round id and the browser's time zone; the id is kept until the
   outcome is definite (`src/api/outcome.ts`, `provesNothingRecorded`: only a
   refusal the contract says leaves nothing recorded), so a retry after the
@@ -209,7 +212,8 @@ e2e/            Playwright specs and API mocks
   (`src/api/useSessionMutation.ts`). The id of the round completed last is kept
   in session storage, for the signed in account only, to redraw its summary
   after a reload. Focus that moves after a wait does so only if the learner left
-  it where it was (`src/components/focusHandoff.ts`). When the pool is short (`pool_exhausted`) the round is prepared with
+  it where it was: on the page, on the control pressed, or exactly where the app
+  last placed it itself (`src/components/focusHandoff.ts`, `placeFocus`). When the pool is short (`pool_exhausted`) the round is prepared with
   one `addPracticePoolItem` at a time, within the fills today's limits allowed,
   waiting out a busy answer for its `Retry-After` and stopping after three, on a
   quota refusal or on `out_of_practice` (`features/round/poolFill.ts`), so it

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { useLocation } from 'react-router'
-import { focusIsUnclaimed } from '../components/focusHandoff.ts'
+import { focusIsUnclaimed, placeFocus } from '../components/focusHandoff.ts'
 
 /**
  * Moves focus to the new page when the path changes, once. The link that was pressed is gone
@@ -23,18 +23,19 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>) {
     const focusHeading = (heading: HTMLElement) => {
       // Headings of the signed in pages carry tabIndex -1 and no outline; any other still takes focus.
       if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1
-      heading.focus()
+      placeFocus(heading)
     }
     const heading = region.querySelector<HTMLElement>('h1')
     if (heading) {
       focusHeading(heading)
       return
     }
-    // Still loading: main holds focus for now (a focus holder), and the heading takes it once the
-    // page has one, only if focus is still where this left it (focusHandoff.ts): a learner who moved on keeps it.
-    region.focus()
+    // Still loading: main holds focus for now, placed there by the app, and the heading takes it
+    // once the page has one, only if focus is still where this left it (focusHandoff.ts): a
+    // learner who moved on keeps it, also one who went back to main with Skip to content.
+    placeFocus(region)
     const watch = new MutationObserver(() => {
-      if (!focusIsUnclaimed(region)) {
+      if (!focusIsUnclaimed()) {
         watch.disconnect()
         return
       }

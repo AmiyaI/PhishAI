@@ -85,4 +85,26 @@ describe('focus on a route change in the app', () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(document.activeElement).toBe(moved)
   })
+
+  it('leaves focus on the main region when the learner went there with Skip to content while the page loaded', async () => {
+    const gate = deferred()
+    server.use(
+      http.get(`${API_URL}/v1/me/progression`, async () => {
+        await gate.promise
+        return HttpResponse.json(regularLearner)
+      }),
+    )
+    const { router } = openApp('/app/review')
+    await screen.findByRole('heading', { level: 1, name: 'Review' })
+    await act(() => router.navigate('/app'))
+    const main = document.getElementById('main')
+    expect(document.activeElement).toBe(main)
+    // The skip link, then where it leads (the browser focuses the target of #main).
+    screen.getByRole('link', { name: 'Skip to content' }).focus()
+    main?.focus()
+    gate.release()
+    await screen.findByRole('heading', { level: 1, name: 'Level 3 · Observer' })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.activeElement).toBe(main)
+  })
 })

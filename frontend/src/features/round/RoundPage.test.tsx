@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { onlineManager } from '@tanstack/react-query'
 import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it } from 'vitest'
 import { queryKeys } from '../../api/queryKeys.ts'
@@ -587,6 +588,50 @@ describe('focus never falls to the page', () => {
     expect(document.activeElement).toBe(moved)
   })
 
+  it('is not taken back when the learner went to the main region (Skip to content) while the round started', async () => {
+    roundServer()
+    const gate = deferred()
+    server.use(
+      http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+        await gate.promise
+        const { roundId } = (await request.json()) as { roundId: string }
+        return HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 201 })
+      }),
+    )
+    renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'Start a round' }))
+    await screen.findByRole('status', { name: 'Starting your round' })
+    // The skip link, then where it leads (the browser focuses the target of #main).
+    screen.getByRole('link', { name: 'Skip to content' }).focus()
+    const main = screen.getByRole('main')
+    main.focus()
+    gate.release()
+    await heading('Message 1 of 8')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.activeElement).toBe(main)
+  })
+
+  it('is not taken back when the learner focused the main region directly while the round started', async () => {
+    roundServer()
+    const gate = deferred()
+    server.use(
+      http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+        await gate.promise
+        const { roundId } = (await request.json()) as { roundId: string }
+        return HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 201 })
+      }),
+    )
+    renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'Start a round' }))
+    await screen.findByRole('status', { name: 'Starting your round' })
+    const main = screen.getByRole('main')
+    main.focus()
+    gate.release()
+    await heading('Message 1 of 8')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.activeElement).toBe(main)
+  })
+
   it('is not taken back when the learner moved on while an answer was graded, and is handed over when they did not', async () => {
     roundServer({ open: roundWith() })
     const gate = deferred()
@@ -849,6 +894,72 @@ describe('a read of the round that failed', () => {
     expect(screen.queryByRole('button', { name: /Start/ })).toBeNull()
     gate.release()
     expect(await heading('Message 6 of 8')).toBeInTheDocument()
+    expect(calls.starts).toEqual([])
+  })
+})
+
+describe('a later read of the round that fails after one that succeeded', () => {
+  /** This visit read "no round"; every read after that fails. */
+  async function noneThenFailing() {
+    const calls = roundServer()
+    const view = renderRound()
+    await heading('No round in progress')
+    server.use(http.get(`${API_URL}/v1/rounds/current`, () => problem(503, 'service_unavailable')))
+    return { calls, view }
+  }
+
+  function expectFailedWithoutStart(calls: Calls) {
+    expect(screen.queryByRole('heading', { level: 1, name: 'No round in progress' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Start/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(calls.starts).toEqual([])
+  }
+
+  it('shows the error with a retry, and no start, when the read on reconnecting fails', async () => {
+    const { calls } = await noneThenFailing()
+    act(() => {
+      onlineManager.setOnline(false)
+    })
+    act(() => {
+      onlineManager.setOnline(true)
+    })
+    expect(await heading('Your round did not load', { timeout: 3000 })).toBeInTheDocument()
+    expectFailedWithoutStart(calls)
+  })
+
+  it('shows the error with a retry, and no start, when a refetch fails', async () => {
+    const { calls, view } = await noneThenFailing()
+    await act(() => view.queryClient.refetchQueries({ queryKey: queryKeys.currentRound(TEST_USER.userId) }))
+    expect(await heading('Your round did not load', { timeout: 3000 })).toBeInTheDocument()
+    expectFailedWithoutStart(calls)
+  })
+
+  it('reads the round again before starting: a start pressed during a refetch that then fails sends nothing', async () => {
+    const calls = roundServer()
+    const { queryClient } = renderRound()
+    await heading('No round in progress')
+    const gate = deferred()
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, async () => {
+        await gate.promise
+        return problem(503, 'service_unavailable')
+      }),
+    )
+    void queryClient.refetchQueries({ queryKey: queryKeys.currentRound(TEST_USER.userId) })
+    // The last good read is still shown while the refetch is on its way.
+    await userEvent.click(screen.getByRole('button', { name: 'Start a round' }))
+    gate.release()
+    expect(await heading('Your round did not load', { timeout: 3000 })).toBeInTheDocument()
+    expectFailedWithoutStart(calls)
+  })
+
+  it('reads the round again before starting: a round another device opened since this screen read is resumed, not abandoned', async () => {
+    const calls = roundServer()
+    renderRound()
+    await heading('No round in progress')
+    server.use(http.get(`${API_URL}/v1/rounds/current`, () => HttpResponse.json(roundWith({ answered: 3 }))))
+    await userEvent.click(screen.getByRole('button', { name: 'Start a round' }))
+    expect(await heading('Message 4 of 8')).toBeInTheDocument()
     expect(calls.starts).toEqual([])
   })
 })

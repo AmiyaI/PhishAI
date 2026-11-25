@@ -1,6 +1,6 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
-import { ApiError } from '../api/client.ts'
+import { ApiError, type ApiClient } from '../api/client.ts'
 import type { Round } from '../api/types.ts'
 import { queryKeys } from '../api/queryKeys.ts'
 import { useApi } from '../api/useApi.ts'
@@ -60,8 +60,13 @@ export function useCurrentRound() {
   const api = useApi()
   const queryClient = useQueryClient()
   const { userId } = useSignedInUser()
+  return useQuery(currentRoundQuery(api, queryClient, userId))
+}
+
+/** The current round's query (key and read), for useCurrentRound and for a start that asks the server again first (RoundPage). */
+export function currentRoundQuery(api: ApiClient, queryClient: QueryClient, userId: string) {
   const key = queryKeys.currentRound(userId)
-  return useQuery({
+  return queryOptions({
     queryKey: key,
     queryFn: async () => {
       const writes = queryClient.getQueryState(key)?.dataUpdateCount ?? 0

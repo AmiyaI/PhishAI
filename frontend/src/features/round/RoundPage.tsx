@@ -13,12 +13,12 @@ import { useVisitRead } from '../../api/useVisitRead.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { useSignedInUser } from '../../auth/useAuth.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
-import { focusHolder, handOffFocus } from '../../components/focusHandoff.ts'
+import { handOffFocus } from '../../components/focusHandoff.ts'
 import { roundClosesLine, roundLengthLine } from '../../progression/copy.ts'
 import { forgetCompletedRound, recallCompletedRound, rememberCompletedRound } from '../../progression/lastRound.ts'
 import { ROUND_ITEMS } from '../../progression/rules.ts'
-import { useCurrentRound, useProgressionChanged } from '../../progression/queries.ts'
-import { isSettled, roundEntry } from '../../progression/roundEntry.ts'
+import { currentRoundQuery, useCurrentRound, useProgressionChanged } from '../../progression/queries.ts'
+import { isSettled, roundEntry, settleRound } from '../../progression/roundEntry.ts'
 import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
 import { OtherWays } from './OtherWays.tsx'
 import { PreparingRound } from './PreparingRound.tsx'
@@ -58,12 +58,12 @@ function Panel({ title, children, icon }: { title: string; children: ReactNode; 
 
 function RoundSkeleton({ label }: { label: string }) {
   const stage = useRef<HTMLDivElement>(null)
-  // Whatever was pressed to get here (Next round, Start) is gone: keep focus on the page, not the body. It holds focus for what loads next.
+  // Whatever was pressed to get here (Next round, Start) is gone: keep focus on the page, not the body. Focus placed here is the app's, so what loads next may take it (focusHandoff.ts).
   useEffect(() => {
     handOffFocus(stage.current)
   }, [])
   return (
-    <div ref={stage} tabIndex={-1} {...focusHolder} className="flex flex-col gap-4 focus:outline-none">
+    <div ref={stage} tabIndex={-1} className="flex flex-col gap-4 focus:outline-none">
       <title>Round · PhishAI</title>
       <div aria-hidden className="flex flex-col gap-3">
         <div className="skeleton h-8 w-36 rounded-full" />
@@ -79,7 +79,8 @@ function RoundSkeleton({ label }: { label: string }) {
  * A practice round: 8 items one at a time, graded by the server, then the summary. The
  * open round lives on the server, so it survives a reload and another device: this page
  * always asks for it first and resumes at its first unanswered item. Every start (asked for
- * by Home, the Start buttons, Next round) waits for that read to succeed (roundEntry.ts).
+ * by Home, the Start buttons, Next round, preparing) waits for that read to succeed
+ * (roundEntry.ts), then reads the round again right before it is sent.
  */
 export function RoundPage() {
   const api = useApi()
@@ -111,12 +112,28 @@ export function RoundPage() {
 
   const start = useSessionMutation({
     mutationFn: async (roundId: string) => {
-      // What an older read still on its way would say is about to be wrong.
+      // A start is decided on a read made now, never on what this screen read before: a read
+      // since may have failed, or another device opened a round. An older read still on its way
+      // is dropped and the server asked again; a failure stops the start (nothing is sent), and
+      // an open or finished round is gone to instead.
       await queryClient.cancelQueries({ queryKey: roundKey })
+      const fresh = await queryClient.query({ ...currentRoundQuery(api, queryClient, userId), staleTime: 0 })
+      const found = settleRound(fresh, roundFacts, Date.now())
+      if (found.kind === 'open' || found.kind === 'finished') return null
       return api.startRound(roundId, browserTimeZone())
     },
-    onSuccess: ({ round: started, closedRound }) => {
+    onSuccess: (result) => {
       startId.current = null
+      if (result === null) {
+        // Nothing was started: the round the server has open (resumed, or completed first) is shown.
+        forgetCompletedRound(userId)
+        setShown(null)
+        setPosition(null)
+        setPrepares(0)
+        setNow(Date.now())
+        return
+      }
+      const { round: started, closedRound } = result
       forgetCompletedRound(userId)
       queryClient.setQueryData(roundKey, started)
       // Starting closed a round that had been finished (answered on another device after this page read it): its rewards come first, then Next round goes to the round now open.

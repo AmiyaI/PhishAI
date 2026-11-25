@@ -405,19 +405,21 @@ test('a completion whose answer was lost is repeated, and returns the summary re
   expect(fake.progression().totalXp).toBe(fake.summaries.values().next().value?.totalXp)
 })
 
-test('a start whose answer was lost is retried with the same id and finds that round', async ({ page }) => {
+/** Home's start, whose first answer is lost on the way back (`reached`: whether the server recorded it), then Try again. */
+async function lostStartRetried(page: Page, reached: boolean) {
   let lost = true
   const fake = learner()
   await mockApi(page, {
     learner: fake,
     start: async (route) => {
       const { roundId } = route.request().postDataJSON() as { roundId: string }
-      const answer = fake.start(roundId)
       if (lost) {
         lost = false
+        if (reached) fake.start(roundId)
         await route.abort('failed')
         return
       }
+      const answer = fake.start(roundId)
       await json(route, answer.body, answer.status)
     },
   })
@@ -428,11 +430,22 @@ test('a start whose answer was lost is retried with the same id and finds that r
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeFocused()
   const starts = fake.calls.filter((call) => call.method === 'POST' && call.path === '/v1/rounds').map((call) => (call.body as { roundId: string }).roundId)
-  expect(starts).toHaveLength(2)
-  expect(starts[1]).toBe(starts[0])
   // One round on the server, never an abandoned one.
   expect(fake.served.size).toBe(1)
   expect(fake.summaries.size).toBe(0)
+  return starts
+}
+
+test('a start whose answer was lost after it started finds that round on the retry, by reading before starting again', async ({ page }) => {
+  // The retry reads the round first: it is open, so it is resumed and no second start is sent.
+  expect(await lostStartRetried(page, true)).toHaveLength(1)
+})
+
+test('a start whose answer was lost before it started is retried with the same id', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-light', 'The id sent does not depend on the look; the case above runs in every look.')
+  const starts = await lostStartRetried(page, false)
+  expect(starts).toHaveLength(2)
+  expect(starts[1]).toBe(starts[0])
 })
 
 test('an answer after the round expired is refused, and nothing is recorded', async ({ page }) => {
