@@ -234,7 +234,7 @@ up a tier):
 | Right 60 percent | 68 | day 2 | day 7 | day 22 | day 73 |
 
 These paces assume a fresh round every day. With today's library a learner
-has at most 19 fresh rounds (Known limits, below), so the level 20 column is
+has at most 29 fresh rounds (Known limits, below), so the level 20 column is
 not reachable from fresh rounds alone until spaced revisits or more library
 entries land.
 
@@ -551,15 +551,26 @@ item.
   skill being trained. Entries belong to one answer, so a template never spans
   both classes. `pool.template_id` and `pool.template_catalog` are the only
   places that say what a template is and which exist, so new entries extend
-  practice with no count to update. An entry's id is therefore permanent:
-  served sets keep template ids forever, and a renamed entry would be a new
-  template that learners who met it could be served again. With the library today that is 158
-  templates: 92 phishing (37 email, 28 voice, 27 web) and 66 legitimate (27,
-  21, 18); text message entries are data only.
+  practice with no count to update. The catalog is what the generator can
+  plan (`generation.plannable`, below), so a retired or alias entry, or one
+  no company that plays its channel fits, is not in it. With the library
+  today that is 234 templates: 123 phishing (51 email, 35 voice, 37 web) and
+  111 legitimate (48, 30, 33); text message entries are data only.
+- **Template ids are stored, so the id rules are binding.** Since the pool
+  reached dev, template ids live in its database: each pool item's
+  descriptor and its permanent `TEMPLATE#<id>` claim, and every learner's
+  served sets, which keep them forever. The rules in `pretext_model.py`
+  (beside `alias_of`) and `backend/AGENTS.md` therefore bind every change to
+  the library from here on: an id is never reused or deleted, wording that
+  keeps the story keeps the id, a premise rewritten to tell a different story
+  gets a new id and the old entry is retired naming it, and a duplicate
+  becomes an alias of the entry it repeats. A renamed entry would be a new
+  template that learners who met it could be served again.
 - **What that means for one learner.** A learner meets each template at most
-  once in rounds that count, so the legitimate class (66) is the limit: at
-  most 19 full rounds of 8 (152 items), about 15 to 18 with the drawn 3 to 5
-  splits (simulated), after which starting answers `out_of_practice` until
+  once in rounds that count, so the legitimate class (111) is the limit: at
+  most 29 full rounds of 8 (232 items), 25 to 29 with the drawn 3 to 5
+  splits (27.5 on average and 200 to 232 items over 200 simulated learners
+  on a full pool), after which starting answers `out_of_practice` until
   entries are added. This is the price of never serving a story whose answer
   the learner already knows; a wider identity (entry and company) would allow
   hundreds of rounds by repeating stories.
@@ -581,14 +592,21 @@ item.
   Clients show a category they do not know as "Other warning sign" (the
   contract's open enum).
 - **Cells.** A cell is a class, a channel and a tier. A template belongs to a
-  cell when some company's window (`pretexts.pretexts_for`, which widens
-  until it holds four families and shares two with the other answer) holds
-  its entry at a difficulty of that tier (`pool.cell_templates`). Windows
-  overlap, so most templates belong to two or three cells: phishing email 33,
-  33 and 34 templates for tiers 1 to 3, voice 21, 20 and 24, web 22, 27 and
-  27; legitimate email 25, 23 and 23, voice 17, 21 and 21, web 17, 18 and 18.
-  An item is published once, in one cell. The pool is stocked, read and
-  filled by cell.
+  cell when `make_plan` can plan its entry, for some company, at a difficulty
+  of that tier (`pool.cell_templates`, from `generation.plannable`: the
+  companies `organization_weights` draws, those that play the channel and,
+  for a phishing call, the never-calls lane, and the entries
+  `pretext_weights` gives each, so what an entry requires or forbids, the
+  channel-plays rule, the lane and the family caps all hold; the window
+  widens until it holds four families and shares two with the other
+  answer). Windows overlap, so most templates belong to two or three cells:
+  phishing email 35, 45 and 45 templates for tiers 1 to 3, voice 15, 26 and
+  26, web 29, 37 and 36; legitimate email 43, 47 and 47, voice 24, 24 and
+  28, web 30, 33 and 33. An item is published once, in one cell. The pool is
+  stocked, read and filled by cell. Over each cell's templates at 50/50, the
+  kind of story and whether there is a link guess the answer 58 to 67
+  percent of the time, within the bound on generation plans (75;
+  `test_pool.py`).
 - **Can start.** A start whose plan has at least 3 items of each class is
   served (fewer than 8 counts too). `pool.items_needed` counts the new items
   missing before that is true, and is what `pool_exhausted` and a fill's
@@ -646,8 +664,12 @@ item.
   learner's tier; for phishing, the learner's weakest categories the channel
   can teach as the plan's targets. The plan is made by the generator's own
   `make_plan`, restricted to the cell's templates still available: the
-  company, the family and the entry are drawn with the library's weights
-  (shared families, targets, sectors), and the reply passes the same
+  company is drawn with `organization_weights` among those whose window holds
+  one of them, and the family and the entry with the library's weights
+  (shared families, targets, family caps), so a pooled item is always about a
+  company its entry admits, and a phishing call about a never-calls company
+  carries the company's own words, which validation makes the explanation
+  quote and the pool stores and serves with the scenario. The reply passes the same
   validation as any generated scenario (the planned ask flagged with its
   category, one corrective regeneration, also for a reply that breaks the
   schema). A refusal always means none is left.
@@ -694,15 +716,34 @@ item.
 ### Known limits today
 
 - **Fresh rounds per learner.** A template is served to a learner once, ever.
-  With the current library (158 templates: 92 phishing, 66 genuine) that is
-  at most 19 full rounds, and about 15 to 19 with the drawn 3 to 5 splits,
-  after which the learner is `out_of_practice` until entries are added.
-  `freshRoundsLeft` shows the bound as it shrinks.
+  With the current library (234 templates: 123 phishing, 111 genuine) that is
+  at most 29 full rounds, and 25 to 29 with the drawn 3 to 5 splits, after
+  which the learner is `out_of_practice` until entries are added.
+  `freshRoundsLeft` shows the bound as it shrinks; withdrawn items (below)
+  are not in it.
+- **Withdrawn pool items.** The library can stop standing behind an item it
+  once published: its entry was retired (its premise was found wrong or no
+  company was confirmed to do it), made an alias of another entry, no longer
+  fits any company that plays its channel, or no longer admits the item's
+  company (a capability that a company's own page did not confirm). Such an
+  item is withdrawn (`pool.withdrawn`): never served to a learner who has
+  not met it, left out of `itemsNeeded`, `freshRoundsLeft`, readiness and the
+  filler's counts, and its clip is not rendered by the filler. Served history
+  stays valid: a round that already served it, its review and its clip
+  still open, and its answers still count where they counted. Its template
+  stays claimed, so no fill pays for a template the store would refuse as a
+  duplicate: until the claim can be released, the replacement of a retired
+  entry is a new template, while a live entry whose item was withdrawn for
+  its company is not generated again. An alias the learner met counts as
+  the entry it repeats (`pool.canonical_seen`), since it is the same story.
+  Each descriptor records its company (`PoolItem.organization`); the store
+  reads it from the stored scenario, once per function instance, for the
+  items seeded before it was recorded.
 - **The level ladder.** Fresh rounds alone do not reach the later levels:
-  152 items at about 85 percent, mostly tiers 1 and 2, earn roughly 1,400 to
-  1,900 XP (levels 10 to 12 of 20), and even every item right at tier 3 with
-  every round bonus stops short of level 20. Reviews and analyses add a
-  little. The ladder becomes reachable as spaced revisits or more library
+  232 items at about 85 percent, mostly tiers 1 and 2, earn roughly 2,200 to
+  3,000 XP (levels 12 to 15 of 20); only a learner right on every item at
+  tier 3 with every round bonus (about 5,200 XP) reaches level 20. Reviews
+  and analyses add a little. The ladder becomes reachable as spaced revisits or more library
   entries land; neither is in this release.
 - **The streak** extends only on a round that counts, so it stops at
   `out_of_practice` too.

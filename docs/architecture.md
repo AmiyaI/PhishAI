@@ -145,10 +145,10 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   decision, 2026-11-23: generated once, served to many, two learners may see
   the same scenario), so starting, answering and completing a round never
   call a model. The pool's target is the catalog: every template (pretext
-  library entry, 158 today) published once, since a learner meets each
+  library entry the generator can plan, 234 today) published once, since a learner meets each
   template once and items are never used up. The one-time seed
   (`backend/scripts/seed_practice_pool.py`) publishes all of it and renders
-  the clip of every voice item (49 today), under its own call cap, never the
+  the clip of every voice item (65 today), under its own call cap, never the
   daily quota. After that, a scheduled filler (owner's decision, 2026-11-24;
   an EventBridge schedule invokes the function with a fixed internal event,
   not an HTTP route, every 4 hours) makes at most one paid call a run: the
@@ -170,7 +170,7 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   `audio` quota (`createPoolItemAudio`).
 - Unit costs at list prices. A fill is one generation unit, at worst two
   Converse calls: the first request (system prompt, output schema with its
-  field rules, prompt) is at most about 6,800 characters in the requests the
+  field rules, prompt) is at most about 6,900 characters in the requests the
   seed test samples from the library, about 2,300 input tokens counting 3
   characters a token (an estimate, not a measurement); the corrective call
   adds the first reply and a reason that may quote it, at most about 4,700;
@@ -192,13 +192,18 @@ month adds a thirtieth). The quotas cap paid model and speech calls only:
 
 Both environments together: about 91 US dollars a month, against the one
 account wide 10 dollar budget alert. The one-time seed of an environment
-costs at most 158 fills x 2.5 cents (3.95, at most 316 Converse calls) plus
-49 clips x 8.4 cents (4.12): **about 8.07 US dollars** (16.14 for both),
-typically under half (most fills need one call). That estimate pays for each
+costs at most 234 fills x 2.5 cents (5.85, at most 468 Converse calls) plus
+65 clips x 8.4 cents (5.46): **about 11.31 US dollars**, typically under half (most fills need one call). That estimate pays for each
 item once: a paid call that fails (and a call that timed out may still be
 billed) stops the seed's run, so no item is paid for twice in one run. The
 hard ceiling the seed also prints is its `--max-calls` cap with every call
-billed as a clip, failed ones included: 17.39 US dollars for 207 calls. After the seed the pool
+billed as a clip, failed ones included: 25.12 US dollars for 299 calls. A
+top-up on a pool seeded from an earlier library pays only for the templates
+it does not hold: dev, seeded with 158 templates and 49 clips before the
+company capability model, needs 89 fills and 28 clips, about 4.58 US dollars
+(hard ceiling 9.83 for 117 calls); the 12 dev templates retired or made
+aliases since are withdrawn, never regenerated or voiced
+(`docs/progression.md`, Withdrawn pool items). After the seed the pool
 spends only on templates added to the library, on learners who are ahead of
 the pool, and on clips of voice items a learner's fill published; with no
 new entries the filler idles and pays nothing.
@@ -482,8 +487,17 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   hold the worst cohort to 75, the average to 64 and the 70/30 lift to 8, and
   with the company observed too (a learner who remembers each company's
   phishing stories) the worst cohort to 82 (measured 78.9). Rounds draw from
-  the shared practice pool these plans fill, and a constructed history can
-  exhaust a pool unevenly, so these are not guarantees about rounds.
+  the shared practice pool these plans fill, one item per template, about
+  half of each class: over each pool cell's templates (a channel at a tier)
+  at 50/50 the story and link guess 58 to 67 percent (`test_pool.py` holds
+  it to the same 75), and over all a learner is served until out of new
+  practice (a simulation of the filler and 400 learners, 50.4 percent
+  phishing) 60.5, 57.5 and 55.7, the template measure. Phishing calls about a
+  never-calls company are 3 to 14 percent of the pooled phishing calls (7.6
+  on average over 20 simulated pools), below the 20 percent of plans, since
+  only the calls its statement covers are planned for it. A constructed
+  history can still exhaust a pool unevenly, so these are not guarantees
+  about rounds.
 - **Choosing a pretext** (`pretexts.py`, `pretext_weights`). The entries that
   fit the company (its sector and capabilities), the channel and the answer
   form a window around the learner's difficulty, widened step by step until it

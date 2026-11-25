@@ -45,13 +45,21 @@ are different stories: reading the ask out of a new premise is the skill being t
 template_id and template_catalog are the only places that say what a template is and which
 exist; entries belong to one answer, so a template never spans both classes.
 
-Cells. A cell is a class, a channel and a tier. A template belongs to a cell when the
-plan's window (phishai.domain.pretexts.pretexts_for) holds its entry, for some company's
-sector, at a difficulty of that tier (cell_templates), so a fill never writes a premise at
-a difficulty its entry does not reach. Fills plan through phishai.domain.generation
-make_plan restricted to the templates still left, so the library's family and target
-weighting and the plan's validation (the planned ask flagged, one corrective regeneration,
-no calendar dates in a pooled item) apply to pool items as to any other.
+Cells. A cell is a class, a channel and a tier. A template belongs to a cell when
+make_plan can plan its entry, for some company, at a difficulty of that tier
+(cell_templates, from phishai.domain.generation.plannable: the companies
+organization_weights draws and the entries pretext_weights gives each, so what an entry
+requires or forbids, the channel-plays rule and the never-calls lane hold), so a fill never
+writes a premise at a difficulty its entry does not reach or about a company it does not
+fit. Fills plan through make_plan restricted to the templates still left, so the library's
+family and target weighting and the plan's validation (the planned ask flagged, one
+corrective regeneration, the never-calls teaching point quoted, no calendar dates in a
+pooled item) apply to pool items as to any other.
+
+Withdrawn items. Template ids are stored (pool claims, learners' served sets), so an entry
+retired, made an alias or narrowed after its item was published leaves that item in the
+pool; withdrawn says which items the library no longer stands behind, and readiness, the
+bound, the filler and rounds (servable) ignore them while their templates stay claimed.
 
 Legitimate items carry no categories: the library says what makes a genuine message
 genuine, not which warning signs it resembles, and inventing them would make the composer's
@@ -556,7 +564,7 @@ def plan_fill(
     company, family and entry are drawn with the library's weights. `weak_categories` is
     weakest first; for phishing the plan targets those the channel can teach, which weighs
     the entries that show them (and the genuine entries of their families) as any plan
-    does. The difficulty is one of the tier's that some company's window reaches with a
+    does. The difficulty is one of the tier's at which make_plan can plan a
     template left. Pool items pass `today` None, so the message names no calendar date and
     never looks out of date. Raises OutOfPracticeError when no template is left in the
     cell."""

@@ -81,7 +81,11 @@ Put each test where its layer is tested. No test reaches AWS.
   company says about calls it never makes goes in
   `src/phishai/domain/call_statements.py`, quoted verbatim from its own page.
 - A premise rewritten to tell a different story gets a new id, and the old
-  entry is retired naming the new one.
+  entry is retired naming the new one. These id rules are binding: template
+  ids are stored in the practice pool's claims and in every learner's served
+  sets (`docs/progression.md`, Templates), so an id is never reused or
+  deleted, and a pooled item of a retired or alias entry is withdrawn
+  (`src/phishai/domain/progression/pool.py`).
 - After changing `src/phishai/domain/organizations.py`, regenerate the
   fixture the site reads with
   `UPDATE_FIXTURES=1 uv run pytest tests/unit/test_organization_view.py --no-cov`,

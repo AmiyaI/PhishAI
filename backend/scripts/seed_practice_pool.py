@@ -81,7 +81,7 @@ PROJECT = "phishai"
 
 # Estimated most one fill costs at list prices: two Converse calls (a rejected or
 # schema-invalid reply is sent back once). The first sends the system prompt, the
-# channel's output schema and the prompt, at most about 6,800 characters in the requests
+# channel's output schema and the prompt, at most about 6,900 characters in the requests
 # tests/unit/test_seed_practice_pool.py samples from the library; the second adds the
 # first reply (at most GENERATION_MAX_TOKENS) and the corrective message, whose reason may
 # quote at most all of that reply. Counting CHARS_PER_TOKEN characters a token (an upper

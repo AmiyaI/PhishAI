@@ -4,6 +4,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import timedelta
+from pathlib import Path
 from random import Random
 
 import pytest
@@ -710,3 +711,21 @@ def test_in_a_pooled_round_the_kind_of_story_and_link_tell_little_per_tier() -> 
                 for v in Verdict
             }
             assert _balanced_guess(cell) <= MAX_COHORT_BALANCED_ACCURACY, (channel, tier)
+
+
+STORED_TEMPLATES = Path(__file__).with_name("stored_templates.txt")
+
+
+def test_every_stored_template_id_still_names_a_library_entry() -> None:
+    """Template ids already stored (the dev pool's claims, learners' served sets) keep
+    naming their entry, served or withdrawn: an id is never deleted or reused."""
+    stored = [
+        line
+        for line in STORED_TEMPLATES.read_text().splitlines()
+        if line and not line.startswith("#")
+    ]
+    assert len(stored) == 158
+    library = {template_id(p): p for p in PRETEXTS}
+    assert set(stored) <= set(library)
+    withdrawn_ids = sorted(t for t in stored if not library[t].live)
+    assert len(withdrawn_ids) == 12  # 11 retired, 1 alias, by this change

@@ -467,7 +467,7 @@ environment come from `environments.json`.
 ### Practice pool
 
 The pool's target is every template of the scenario library published once
-(158 today, 49 of them voice). The owner stocks an environment with the seed,
+(234 today, 65 of them voice). The owner stocks an environment with the seed,
 and the scheduled filler then publishes templates added to the library later.
 
 Seed (`backend/scripts/seed_practice_pool.py`, owner only, paid). It takes
@@ -483,19 +483,24 @@ and clips together), never the daily quota. From `backend/`:
 
 ```sh
 uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --dry-run
-uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --all-templates --max-calls 207 --confirm-cost
+uv run python scripts/seed_practice_pool.py --environment dev --account <ACCOUNT_ID> --all-templates --max-calls 299 --confirm-cost
 ```
 
 The dry run prints what is left, the estimate and the hard ceiling, for
 free. The estimate is the work left within the cap, each item paid for
-once: on an empty pool, 158 fills and 49 clips, at most about 8.07 US
+once: on an empty pool, 234 fills and 65 clips, at most about 11.31 US
 dollars at list prices (`docs/architecture.md`, Cost controls). The hard
 ceiling is what the cap alone allows, every one of `--max-calls` calls
 billed at the dearer kind's most (a clip, 8.4 cents), failed calls included
-since a call that timed out may still be billed: 17.39 US dollars for 207. A
+since a call that timed out may still be billed: 25.12 US dollars for 299. A
 paid call that fails stops the run, so no item is paid for twice in one run;
 run it again to retry. Run it again after library entries are added (dev's
-filler stays off).
+filler stays off): it publishes only the templates the pool does not hold,
+and never regenerates or voices an item the library has withdrawn (a
+retired or alias entry's, or one whose company its entry no longer admits;
+`docs/progression.md`). On dev, seeded with 158 templates before the company
+capability model, that top-up is 89 fills and 28 clips, about 4.58 US
+dollars, with `--max-calls 117` (hard ceiling 9.83).
 
 Filler. `scheduler.tf` creates an EventBridge rule
 (`<project>-<environment>-pool-filler`) that invokes the API function every
