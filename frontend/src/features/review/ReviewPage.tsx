@@ -135,7 +135,7 @@ export function ReviewPage() {
     body =
       queue.length === 0 ? (
         <div className="flex flex-col items-start gap-4 rounded-2xl bg-surface p-4 sm:p-6">
-          <h2 ref={heading} tabIndex={-1} className="body-3 font-normal focus:outline-none">
+          <h2 ref={heading} tabIndex={-1} className="body-3 focus:outline-none">
             Nothing to review. Messages you miss in a round come back here.
           </h2>
           <Link to="/app" className="btn btn-secondary btn-sm">
@@ -144,7 +144,7 @@ export function ReviewPage() {
         </div>
       ) : (
         <div className="flex flex-col items-start gap-4 rounded-2xl bg-surface p-4 sm:p-6">
-          <h2 ref={heading} tabIndex={-1} className="body-3 font-normal focus:outline-none">
+          <h2 ref={heading} tabIndex={-1} className="body-3 focus:outline-none">
             You went through your list. The ones you missed stay here for next time.
           </h2>
           <div className="flex flex-wrap gap-3">
@@ -164,7 +164,7 @@ export function ReviewPage() {
     body = (
       <div className="flex flex-col gap-4">
         {gone && <p className="caption-1 text-ink-muted">The message before this one is no longer in your list.</p>}
-        <h2 ref={heading} tabIndex={-1} className="caption-1 font-normal text-ink-muted focus:outline-none">
+        <h2 ref={heading} tabIndex={-1} className="caption-1 text-ink-muted focus:outline-none">
           {missedOn(current.missedAt, timeZone) || 'A message you missed'}
         </h2>
         <div key={scenario.id} className="enter">
