@@ -513,6 +513,37 @@ def test_an_expired_claim_is_taken_over() -> None:
     assert _audio_quota(h) == 1
 
 
+def test_taking_over_an_expired_claim_after_the_clip_landed_pays_nothing() -> None:
+    """A first request claims at second 0; a second finds no clip at second 28; the first
+    saves the clip and finishes; at second 30 the second takes over the expired claim. It
+    must find the clip, synthesize nothing, count nothing and free the claim."""
+    h = Harness()
+    scenario = _with_generated(h)
+    h.repo.claims[(USER, scenario.id)] = ("first", NOW + timedelta(seconds=AUDIO_CLAIM_SECONDS))
+    h.now = NOW + timedelta(seconds=28)
+    claim, synthesize = h.repo.claim_audio, h.audio.synthesize
+    syntheses: list[str] = []
+
+    def first_finishes_then_claim(
+        user_id: str, scenario_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        synthesize(user_id, scenario_id, "the first request's clip")
+        h.now = NOW + timedelta(seconds=AUDIO_CLAIM_SECONDS)
+        return claim(user_id, scenario_id, token, h.now, h.now + (expires_at - now))
+
+    def counted(owner: str, scenario_id: str, text: str) -> None:
+        syntheses.append(scenario_id)
+        synthesize(owner, scenario_id, text)
+
+    h.repo.claim_audio = first_finishes_then_claim  # type: ignore[method-assign]
+    h.audio.synthesize = counted  # type: ignore[method-assign]
+    link = h.service.audio(USER, scenario.id)
+    assert link.url == f"https://bucket.example/{USER}/{scenario.id}?sig=1"
+    assert syntheses == []
+    assert _audio_quota(h) == 0
+    assert h.repo.claims[(USER, scenario.id)][1] <= h.now  # freed, not held for 30 s
+
+
 def test_quota_refusal_releases_the_claim() -> None:
     h = Harness(quota=1, audio_quota=1)
     scenario = _with_generated(h)

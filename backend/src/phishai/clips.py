@@ -62,16 +62,25 @@ class ClipRenderer:
                 return False
             # Another request is synthesizing it right now; nothing was counted.
             raise ServiceBusyError(AUDIO_RETRY_AFTER_SECONDS)
-        # Counting comes after the claim, so only the winner is charged. If either step
-        # fails the claim is released so a retry is not blocked; after a success it stays
-        # until it expires and the clip exists.
+        # Counting comes after the claim, so only the winner is charged. If any step fails
+        # the claim is released so a retry is not blocked; after a success it stays until it
+        # expires and the clip exists.
         try:
+            # The look above can be older than the claim: a claim taken over once it
+            # expired may follow a holder that saved the clip in between. Look again
+            # under the claim, before anything is counted or paid.
+            if self._audio.exists(owner, scenario.id):
+                self._release(release, token)
+                return False
             charge()
             self._audio.synthesize(owner, scenario.id, scenario.content.transcript)
         except BaseException:
-            try:
-                release(token, self._clock())
-            except Exception as error:  # noqa: BLE001 - best effort: the claim expires; keep the real error
-                logger.warning("audio claim release failed", extra=error_fields(error))
+            self._release(release, token)
             raise
         return True
+
+    def _release(self, release: Release, token: str) -> None:
+        try:
+            release(token, self._clock())
+        except Exception as error:  # noqa: BLE001 - best effort: the claim expires; keep the real error
+            logger.warning("audio claim release failed", extra=error_fields(error))

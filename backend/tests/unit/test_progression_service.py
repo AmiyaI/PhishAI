@@ -1,6 +1,7 @@
 """ProgressionService under concurrency and retries: double submits, two devices, a round
 completed twice, writes that keep conflicting."""
 
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from random import Random
@@ -573,6 +574,61 @@ def test_the_filler_voices_a_learners_voice_item_under_its_own_budget(
     assert quota.charged == [(POOL_FILLER, QuotaKind.POOL)]
     assert generator.calls == 0
     assert len(audio.objects) == 1
+
+
+def test_a_learner_taking_over_an_expired_clip_claim_after_the_filler_saved_pays_nothing(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    """The filler claims a pooled clip at second 0. At second 28 a learner looks and finds
+    no clip. The filler saves it and finishes. At second 30 the learner takes over the
+    claim, which has just expired. The learner must find the clip, synthesize nothing and
+    count nothing: one synthesis and one charge in all, the filler's."""
+    quota, generator, audio = Quota(), Generator(), FakeAudio()
+    service = _filling(store, clock, quota, generator, audio)
+    voice = next(s for s in SCENARIOS.values() if s.type is ScenarioType.VOICE)
+    item = pool_item(voice, f"tpl-{voice.id}", ItemUse.PRACTICE)
+    store.add(ItemUse.PRACTICE, voice, item)
+    store.served[USER] = ({item.id}, {item.template_id})
+    learner_missed, filler_done = threading.Event(), threading.Event()
+    learner_errors: list[BaseException] = []
+    syntheses: list[str] = []
+    save, claim = audio.synthesize, store.claim_pool_audio
+
+    def learner() -> None:
+        try:
+            service.pool_clip(USER, item.id)
+        except BaseException as error:  # noqa: BLE001 - reported to the test thread
+            learner_errors.append(error)
+
+    learner_thread = threading.Thread(target=learner)
+
+    def learner_claims_late(
+        use: ItemUse, item_id: str, token: str, now: datetime, expires_at: datetime
+    ) -> bool:
+        if threading.current_thread() is learner_thread:
+            learner_missed.set()  # its look found nothing
+            assert filler_done.wait(10)
+            clock.now = NOW + timedelta(seconds=30)
+            now, expires_at = clock.now, clock.now + (expires_at - now)
+        return claim(use, item_id, token, now, expires_at)
+
+    def filler_synthesizes(owner: str, scenario_id: str, text: str) -> None:
+        syntheses.append(scenario_id)
+        if threading.current_thread() is not learner_thread:
+            clock.now = NOW + timedelta(seconds=28)
+            learner_thread.start()
+            assert learner_missed.wait(10)
+        save(owner, scenario_id, text)
+
+    store.claim_pool_audio = learner_claims_late  # type: ignore[method-assign]
+    audio.synthesize = filler_synthesizes  # type: ignore[method-assign]
+    assert service.stock_pool().outcome is StockOutcome.VOICED
+    filler_done.set()
+    learner_thread.join(10)
+    assert not learner_thread.is_alive()
+    assert learner_errors == []
+    assert syntheses == [item.id]
+    assert quota.charged == [(POOL_FILLER, QuotaKind.POOL)]
 
 
 def test_the_filler_stops_at_the_pool_quota_without_calling_the_model(
