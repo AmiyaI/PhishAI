@@ -1372,7 +1372,8 @@ deploy, Run workflow) on either branch; on any other ref it stops at its first
 job. One workflow serves both, so the reviewed plan check, the invocation
 logging guard and the release guard are written once:
 
-1. **Select environment** (`config`) looks the branch up in
+1. **Select environment** (`config`) first runs the release gates (below),
+   then looks the branch up in
    `environments.json` and outputs the environment, its GitHub environment
    and its two role ARNs (`AWS_PLAN_ROLE_ARN_<ENV>`,
    `AWS_APPLY_ROLE_ARN_<ENV>`); a missing variable fails here, never falls
@@ -1431,6 +1432,39 @@ After deploying, check that a missing cached clip reads as 404 for the
 function role (the backend fails the request on any other answer): request
 audio for a voice scenario that has not been synthesized yet and confirm a
 200 with an audio URL, not a 500.
+
+### Release gates
+
+Some contract versions may reach a branch only once an earlier release is
+live there. `api/release-gates.json` lists them: the branch, the first
+contract version held back (`fromContract`), what must be true first
+(`requires`) and the release that met it (`metBy`, empty until then).
+`.github/scripts/release_gates.py` reads the contract version from
+`api/openapi.yaml` and fails, with what to do, any change headed to that
+branch at `fromContract` or later while `metBy` is empty. CI runs it on every
+pull request and push (the `Release gates` job, which `ci-ok` needs, so a
+pull request into `main` cannot merge), and the deploy's first job runs it
+before it selects an environment, so a push to `main` that bypassed a pull
+request deploys nothing either. `dev` is never held back.
+
+The one gate today holds contract 1.7.0 back from `main` until a 1.6.x
+compatibility release is on `main` (`docs/architecture.md`, Deploys and
+versions). To satisfy it, the owner:
+
+1. merges and deploys that compatibility release to `main` (its own pull
+   requests, from `dev`, reviewed as usual), and confirms prod serves it;
+2. in the pull request that promotes 1.7.0, sets `metBy` to that release's
+   contract version and the full id of its commit on `main`, for example
+   `"metBy": {"contract": "1.6.1", "commit": "<40 hex characters>"}`.
+
+The gate checks the record rather than trusting it: the commit must already
+be on `main` (an ancestor of the commit the change is headed to) and its
+`api/openapi.yaml` must carry the recorded version, below the gate's. To see
+what a promotion would meet, from the repository root with `main` fetched:
+
+```sh
+python3 .github/scripts/release_gates.py --branch main --base origin/main
+```
 
 ## Hosting
 

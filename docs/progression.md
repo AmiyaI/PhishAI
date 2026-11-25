@@ -383,6 +383,7 @@ until 8 newer answers of its kind push it out.
 | Proficient | the score is at least the pass mark, 80. The score also needs the whole history to beat guessing: over every new item ever answered in the module, caught share minus flagged share at least 0.5. Until it does, the score shows at most 79 (`capped`, `history_below_bar`), so 80 or more always means Proficient |
 | Mastered | the module reached 100 while proficient; the status stays for the module's cycle even if a later slip lowers the number (refresh cycles arrive with the next release, so for now the cycle is the module's life, and Mastered does not expire). The number is always the live record's |
 | Pending answers | Mastered, and the first time Proficient, are never granted while the learner's open round still holds items of the module that would count as wrong if it expired: the status shows Proficient with `answers_pending` until they are answered (Rounds left open, below) |
+| Settled state | a permanent milestone (the first Proficient, Mastered, and any added later) is decided only on the state a transition leaves, with nothing of the module pending: a transition enters every change to the module's record and fix-its first, then decides the module once (`learner._decided`, the only place a milestone is stamped) |
 | Time | the score never changes with time; nothing decays while the learner is away |
 | Direction | a right first answer never lowers the displayed score or status, and a wrong one never raises them (property tests in `test_modules.py` and `test_learner_modules.py`, through the caps, the history bar, settlement and fix-it checks) |
 
@@ -429,17 +430,20 @@ item. It closes in two steps:
    (`acknowledgeFixIt`), or answers the item right in the round's correction
    phase, which they can only do having been shown it. Recorded once, on the
    server.
-2. **Pass a fix-it check, on a later day.** From a learner day after the
-   mistake (`days.day_step`, so no choice of time zone makes the same day
-   count as a later one: a fix-it opened at 23:00 UTC is not ready at 23:30
-   UTC in Kiritimati, where it is already the next date) and at least 8
-   hours after it (so a mistake at 23:59 is not ready at 00:00), the learner
-   can start a check (`startRound` with `fixItCheck`, optionally naming the
+2. **Pass a fix-it check, on a later day.** From the end of the learner day
+   of the mistake, in the zone the learner had then, and at least 8 hours
+   after it (so a mistake at 23:59 is not ready at 00:00), the learner can
+   start a check (`startRound` with `fixItCheck`, optionally naming the
    fix-it): a round of two new items of the fix-it's module, one similar to
    the mistake and one of the other kind, in random order. The fix-it closes
    when both are answered right. Otherwise it stays, one more failed try is
-   recorded, and the next check waits for another later day and 8 more
-   hours.
+   recorded, and the next check waits for the end of that day and 8 more
+   hours. When a check can open is one instant (`fixits.ready_at`), fixed
+   when the fix-it opens or fails, so no zone the learner sends later moves
+   it, and every view of it agrees: the progress page, the fix-its list, a
+   start that also changes the zone (which an independent review found could
+   be refused while the progress page said ready) and the check's
+   resolution.
 
 **Why a pair.** The learner knows a fix-it's kind (it is the answer they were
 shown), so a check of one similar item would be answered by that alone (an
@@ -447,10 +451,10 @@ independent review reproduced it: the old design let a known fix-it item be
 picked out of its round and answered blind). A pair holds one item of each
 kind in random order, and nothing says which place holds which:
 
-- Only the first of the two answered counts in the module's record (and
-  pays XP and enters the tallies): once it is graded, the other's answer
-  follows from the rule. If neither is answered, the similar one counts, as
-  wrong.
+- Neither answer of a check enters the module's record, its history or its
+  harder evidence, pays XP, or moves the tallies, the skill estimate or
+  achievements, and a wrong one opens no fix-it: a check proves its fix-it
+  and nothing else (below).
 - Nothing about the check is told before both items are graded
   (`fixItCleared` is false on the first answer, whatever it was).
 - So a learner who answers without reading the items clears at most half of
@@ -465,19 +469,41 @@ kind in random order, and nothing says which place holds which:
   after 30 minutes, is settled and replayed the same way), with the round
   status `too_small`: it earns no round bonus or streak day.
 
-**Holding back.** Ordinary rounds never serve the items held for open fix-its
-whose first step is done (`fixits.holds`): for each, oldest first, the most
-similar new item and the nearest contrast, each of its own template. So a
-learner who plays the whole library in one day, seeing why after each
-mistake, still finds a check for each the next day, and a learner who has
-used up every round still has a way forward: practice says `out_of_practice`
-beside `fixItChecksReady`, and the check starts (no full round is needed).
-A fix-it not yet seen holds nothing (a client that never acknowledges, or
-rounds abandoned with items unanswered, would otherwise use up practice for
-checks that cannot start); its pair is held from what is left once it is
-seen. Holds are computed from the state and the pool on every read, so they
-never move between two reads and never point at an item that can no longer
-be served.
+**Why a check counts for nothing else** (an independent review, S2). Both
+items are shown at once and exactly one is phishing, so an answer in a check
+is a forced choice between two items: in signal detection terms a learner
+right on 75 percent of single items is right on about 83 percent of pairs.
+When the first answered counted, the learner also chose which item entered
+the record, answering the one they were surer of, or the kind that would
+push an old mistake out. Two ways were weighed:
+
+| Option | The learner chooses what counts | Score evidence from the pair's structure | Blind clearance |
+|---|---|---|---|
+| (i) check answers never enter the record | no | none | at most about half (unchanged) |
+| (ii) the server fixes in advance, hidden, which item counts, no feedback until both are answered | no | yes: the counted answer is still made with the other item in view | at most about half |
+
+Only (i) meets both, so it is built. It costs reach (each check uses two new
+items of its module that no longer enter the record; Known limits, below).
+
+**Holding back.** Ordinary rounds never serve the items held for open
+fix-its, seen or not (`fixits.holds`): for each, oldest first, the most
+similar new item and the nearest contrast, each of its own template, held
+from the moment the fix-it opens. So when the learner presses "see why" (at
+once, late, or from a client that acknowledges later) never decides whether
+a check is left for them: an independent review found that a fix-it seen
+only after the rounds had used up its items was stranded for good, its
+module stuck at 87. A learner who plays the whole library in one day still
+finds a check for each mistake the next day, and a learner who has used up
+every round still has a way forward: practice says `out_of_practice` beside
+`fixItChecksReady`, and the check starts (no full round is needed). Every
+fix-it needs exactly one new template of each kind in its module, so holding
+a particular pair costs ordinary rounds no more than reserving that count
+would, and it keeps the most similar item for the check. The cost is real: a
+round left with items unanswered holds a pair for each, and a client that
+never acknowledges (every client before 1.7.0) holds them for good (Known
+limits, below). Holds are computed from the state and the pool on every
+read, so they never move between two reads and never point at an item that
+can no longer be served.
 
 **Similar** is a new item of the same module and kind, never of the same
 template. Preferred, in order: the same ask (for phishing, the request red
@@ -503,7 +529,7 @@ graded, or closed unanswered and can never be answered for credit) and a
 | State | Meaning |
 |---|---|
 | `see_why` | the first step is not done |
-| `waiting` | a check pair is held; the check opens on a later learner day, 8 hours or more after the mistake or the last failed try |
+| `waiting` | a check pair is held; the check opens at the end of the learner day of the mistake or the last failed try, and 8 hours or more after it |
 | `ready` | a check can start now |
 | `waiting_for_content` | seen, but no pair is left for the learner in the pool (no new item of its module and kind, or none of the other kind); it waits for the library to grow |
 
@@ -540,6 +566,16 @@ above), and the score already shown is the record's, which settlement can
 only lower by the unanswered items (an independent review's case, 100 and
 Mastered kept by leaving the last round unfinished, now reads on every read
 exactly as an explicit completion would leave it).
+
+Settlement enters every unanswered item first and only then decides each
+module, once. A second review found the earlier order, one penalty and one
+decision at a time, could stamp a permanent first Proficient on the way
+down: a record at 100 with four items pending settled to 50, but its first
+penalty left 87 and stamped the milestone. A property test plays random
+sequences (rounds answered in part or in full, left to expire, completed,
+replaced, checks, explanations seen late or never) and checks after every
+transition that any milestone it stamped was met by the state it left, with
+nothing of the module pending.
 
 **The presented-item rule (required before the site turns corrections on;
 not built).** Today every item of a round is served when the round opens, so
@@ -590,13 +626,18 @@ Then the round is a small state machine (`learner.corrections_of`):
   requirement only (the learner has just been shown the answer).
 - A wrong correction shows the explanation again and the item stays
   pending; a right one clears it and records the fix-it's first step.
-- Each correction names its `attempt` (1, 2, ...). A retry of a recorded
-  attempt returns what was recorded; an attempt that skips a number is
-  refused; once an item is corrected every attempt returns the right one.
-  Corrections need no more storage than a count per item: every attempt
-  before the right one was wrong, and with two verdicts a wrong one is the
-  other. At most 20 tries per item (each shows the answer), which bounds
-  what one round can log.
+- Each correction names its `attempt` (1, 2, ...; the round's items show
+  `correction.attempts`, so another device resumes from there). A request is
+  a retry exactly when it names a recorded attempt with the verdict recorded
+  for it, and it returns what was recorded; one that names a recorded
+  attempt with the other verdict (another device answered it first), or
+  skips a number, is 409 `attempt_out_of_step` with `attempts`, so a second
+  device's answer is never answered as a retry of one it did not give. Once
+  an item is corrected a later attempt returns the right one. Corrections
+  need no more storage than a count per item: every attempt before the right
+  one was wrong, and with two verdicts a wrong one is the other
+  (`learner._recorded_attempt`, the rule reviews share). At most 20 tries
+  per item (each shows the answer), which bounds what one round can log.
 - `completeRound` answers 409 `corrections_pending` while the round is open,
   not expired, every item has its first answer and some are pending; nothing
   changes. Completing earlier abandons the round as before.
@@ -636,12 +677,18 @@ is appended to the learner's answer log or module event log, in order, and
 never edited. Logs are stored in pages of 25 entries (about 9 KB each), so an
 append costs little and a page never nears DynamoDB's item limit.
 
-**Reviews** name an `attempt` (1, 2, ...), as corrections do: a retry of a
-recorded attempt returns what was recorded and writes nothing, so a lost
-response or a double submit is logged once. A wrong review is logged at most
-once per item per learner day (`ReviewEntry.wrong_logged_on`); a right one is
-logged once, when it clears the review. So a learner cannot grow their logs
-without limit by repeating wrong reviews. Each answer carries the round, item and template ids, module,
+**Reviews** name an `attempt` (1, 2, ...; the review list shows `attempts`
+recorded so far), by the same rule as corrections: a retry (a recorded
+attempt with the verdict recorded for it) returns what was recorded and
+writes nothing, so a lost response or a double submit is logged once, and a
+recorded attempt with the other verdict, or a skipped number, is 409
+`attempt_out_of_step`. **Every numbered attempt is logged exactly once**, at
+most 20 per item. A request without a number (a client before 1.7.0) cannot
+be told from its own retry, so it has a weaker guarantee: it is graded as the
+next attempt, and a wrong one is logged at most once per item per learner day
+(`ReviewEntry.wrong_logged_on`), so a retry the same day is not logged twice
+and one on a later day is logged as another attempt; a right one is logged
+once, when it clears the review. Each answer carries the round, item and template ids, module,
 kind, tier, verdict, whether it was right, new and counted, the fix-it it was
 served for, the time and the rules version; each module event the score and
 status after it, the pass mark it was decided under (80) and the rules
@@ -655,8 +702,11 @@ log counts, so an entry is written exactly when its event is.
 
 `getLearnerRecords` returns the learner's own logs and each module's score in
 a documented JSON shape (`LearnerRecords`), a page at a time: at most 200
-entries of each log, then `nextCursor`, an opaque cursor the next request
-sends back (one this service did not return is a 400). So a response stays
+entries of each log, then `nextCursor`, which the next request sends back as
+it came. It is the two offsets the next page starts at, answers then module
+events, and is not signed: any offsets within the learner's own logs are
+accepted and read from there (a client only ever reads its own entries), and
+one not of that form, or past the end of either log, is a 400. So a response stays
 far below the 6 MB a Lambda response may carry, however long a learner has
 practised. Entries a pending settlement or migration would write are
 included, so the export and the progress page never disagree. What an LMS
@@ -666,6 +716,7 @@ reads:
 |---|---|---|---|
 | `lms.scoreRaw`, `scoreMin` 0, `scoreMax` 100, `scoreScaled` = score / 100 | `cmi.score.raw`, `min`, `max`, `scaled` | `result.score` raw, min, max, scaled | `scoreGiven`, `scoreMaximum` 100 |
 | `lms.successStatus` (`passed` exactly when the score is at least the pass mark, `failed` below it, `unknown` while no score shows) and `scaledPassingScore` (pass mark / 100) | `cmi.success_status`, `cmi.scaled_passing_score` | `result.success`; cmi5 `masteryScore` | (score only) |
+| `status`, PhishAI's own: `not_shown` goes with `unknown`, `in_progress` with `failed`, `proficient` with `passed`, and `mastered` with either, because Mastered is kept through a later slip while `successStatus` follows the live score (`test_learner_modules.py` pins the relation) | (none: read `lms`) | (none) | (none) |
 | `mastered` (the module reached 100 this cycle: a badge, kept after a later slip) | (an extension or a separate objective) | a result extension | (none) |
 | `lms.completionStatus` (`completed` once the record holds 8 of each kind) | `cmi.completion_status` | `result.completion` | `activityProgress` Completed |
 | an answer: `itemId`, `roundId`, `verdict`, `correct`, `at`, `seq` | interactions | statement object, context registration, `result.response`, `result.success`, timestamp | `timestamp`, `gradingProgress` FullyGraded |
@@ -673,10 +724,15 @@ reads:
 The export says what the numbers are: recognition scores on PhishAI's
 practice items, not a measure of how anyone handles real messages.
 
-**Resetting a learner.** A learner's progression is every item under
-`USER#<sub>`: the state, the served pages, the closed rounds and the pages of
-both logs. A reset deletes all of them (`backend/scripts/reset_learner.py`,
-the owner's run). Deleting only the state leaves log pages the fresh state
+**Resetting a learner.** A learner's progression is these items under
+`USER#<sub>`: the state (`PROGRESSION`), the served pages, the closed rounds
+and the pages of both logs, as `phishai.adapters.dynamodb` defines it once
+(`is_progression_sort_key`). A reset deletes exactly those
+(`backend/scripts/reset_learner.py`, the owner's run) and keeps the
+learner's other items: the profile, analyzer and demo attempts, generated
+scenarios and the daily quota counters (deleting a counter mid-day would hand
+back that day's paid allowance). A test fails when the adapter gains a sort
+key nobody has classified as progression or not. Deleting only the state leaves log pages the fresh state
 does not count: the next write that logs then fails with a named error,
 `progression log out of step` (a 500, logged, counted by the API's 5xx
 alarm, never retried), instead of retrying forever as contention. Dev test
@@ -808,14 +864,21 @@ days early). Revocation is stored with the certificate, not computed.
   (its floored, clamped displayed score averages about 9.7); time changes
   nothing.
 - Fix-its and corrections: a fix-it closes only by its check, both items new
-  and answered right, on a later learner day and 8 hours on, in any zone; a
-  blind learner clears at most about half; rounds never serve held items;
-  every pair is servable; corrections earn nothing and count nowhere; every
-  answer, correction, review and module decision is logged exactly once
-  under retries, double submits and a second device, and a wrong review at
-  most once a learner day.
-- Settlement: an expired round reads, and is stored, as it stood at its
-  expiry; Mastered waits while answers of the module are pending.
+  and answered right, after the end of the mistake's learner day and 8 hours
+  on, one instant whatever zone is sent later; a blind learner clears at most
+  about half; a check's answers enter no record; every open fix-it holds a
+  pair, seen or not; rounds never serve held items; every pair is servable;
+  corrections earn nothing and count nowhere; every answer, correction,
+  numbered review and module decision is logged exactly once under retries,
+  double submits and a second device, a second device's attempt is never
+  answered as a retry, and an unnumbered wrong review is logged at most once
+  a learner day.
+- Settlement and milestones: an expired round reads, and is stored, as it
+  stood at its expiry; Mastered waits while answers of the module are
+  pending; a milestone is stamped only by a state that meets it with nothing
+  pending.
+- Starts: a start with `ifOpenRound` never closes a round the client did not
+  name, under a second device's start between its read and its write.
 - Items: every path that picks an item for a learner reads it through
   `standing.new_to_learner` (the composer and the holds take only its type).
 
@@ -892,6 +955,9 @@ What the approved proposal has that this release does not build, and why:
 - **The presented-item rule** (Rounds left open, above): required before the
   site turns corrections on, since it needs the site to present items one at
   a time.
+- **Learners who exhaust the library below 80** stay there (Known limits,
+  above, has the figures). Spaced revisits, counted as fresh evidence, are
+  the planned way out.
 - **XP changes, focus rounds, the proving zone and refresh cycles** (the next
   release). Mastered does not expire until refresh cycles land; learners who
   reach 80 or 100 before milestone XP exists are not paid it later ("no
@@ -1192,44 +1258,80 @@ item.
   `out_of_practice` too.
 - **Reaching 100 in a module.** `backend/scripts/simulate_module_reach.py`
   (free and local) plays simulated learners through the real rules (rounds
-  that never serve held items, fix-it checks, settlement) on a pool of every
-  template of today's library (235: Email 51 phishing / 49 genuine, Phone
-  calls 35 / 30, Sign-in pages 37 / 33), every explanation acknowledged and
-  every correction made. Each learner day starts with a check for every ready
-  fix-it, then plays rounds, until no round can be made and no fix-it can
-  ever be checked. Each first answer is right with a fixed chance; 300
-  learners each, seed 1. Share reaching 80 / 100 in each module, all three
-  and any:
+  that never serve held items, fix-it checks whose answers count for the
+  fix-it only, settlement) on a pool of every template of today's library
+  (235: Email 51 phishing / 49 genuine, Phone calls 35 / 30, Sign-in pages
+  37 / 33). Each learner day starts with a check for every ready fix-it,
+  then plays rounds, until no round can be made and no fix-it can ever be
+  checked. Each first answer is right with a fixed chance; 300 learners
+  each, seed 1. Five ways to play: one round a day, every explanation seen at
+  once and every correction made; every round on day 1; one round a day with
+  1 in 20 left halfway; one round a day with no explanation seen until no
+  round can be made (late); and one round a day with none ever seen (a client
+  before 1.7.0, which cannot start a check). Share reaching 80 / 100 in each
+  module, all three and any; checks cleared; learners left with a fix-it
+  that can never be cleared:
 
-  | Play | Right | Email | Phone calls | Sign-in pages | All 80 | All 100 | Any 100 |
-  |---|---|---|---|---|---|---|---|
-  | one round a day | 85 percent | 90 / 36% | 74 / 30% | 77 / 31% | 52% | 4% | 70% |
-  | one round a day | 90 percent | 99 / 68% | 95 / 62% | 96 / 63% | 90% | 24% | 97% |
-  | one round a day | 95 percent | 100 / 98% | 100 / 94% | 99 / 90% | 99% | 82% | 100% |
-  | all rounds on day 1 | 85 percent | 92 / 2% | 75 / 4% | 84 / 5% | 57% | 0% | 11% |
-  | all rounds on day 1 | 90 percent | 99 / 10% | 95 / 18% | 94 / 15% | 88% | 0% | 36% |
-  | all rounds on day 1 | 95 percent | 100 / 51% | 100 / 60% | 100 / 60% | 100% | 16% | 94% |
-  | a day, 1 in 20 left halfway | 85 percent | 85 / 29% | 70 / 25% | 71 / 22% | 45% | 4% | 56% |
-  | a day, 1 in 20 left halfway | 90 percent | 96 / 66% | 89 / 49% | 91 / 52% | 78% | 18% | 90% |
-  | a day, 1 in 20 left halfway | 95 percent | 100 / 90% | 99 / 83% | 98 / 83% | 97% | 63% | 99% |
+  | Play | Right | Email | Phone calls | Sign-in pages | All 80 | All 100 | Any 100 | Checks cleared | Fix-it left |
+  |---|---|---|---|---|---|---|---|---|---|
+  | one round a day | 85 percent | 87 / 30% | 66 / 24% | 70 / 28% | 39% | 2% | 61% | 73% | 88% |
+  | one round a day | 90 percent | 98 / 74% | 91 / 51% | 94 / 56% | 84% | 22% | 96% | 81% | 68% |
+  | one round a day | 95 percent | 100 / 93% | 99 / 88% | 100 / 87% | 99% | 71% | 100% | 91% | 39% |
+  | all rounds on day 1 | 85 percent | 87 / 1% | 70 / 4% | 74 / 3% | 42% | 0% | 8% | 72% | 100% |
+  | all rounds on day 1 | 90 percent | 99 / 13% | 93 / 19% | 93 / 14% | 85% | 0% | 40% | 81% | 99% |
+  | all rounds on day 1 | 95 percent | 100 / 42% | 100 / 57% | 100 / 51% | 100% | 13% | 90% | 90% | 71% |
+  | a day, 1 in 20 left halfway | 85 percent | 77 / 25% | 59 / 19% | 61 / 21% | 30% | 1% | 53% | 73% | 88% |
+  | a day, 1 in 20 left halfway | 90 percent | 94 / 60% | 81 / 46% | 85 / 43% | 66% | 13% | 87% | 82% | 68% |
+  | a day, 1 in 20 left halfway | 95 percent | 99 / 92% | 96 / 80% | 97 / 78% | 93% | 58% | 100% | 90% | 50% |
+  | a day, "see why" late | 85 percent | 88 / 2% | 73 / 4% | 70 / 3% | 44% | 0% | 9% | 73% | 100% |
+  | a day, "see why" late | 90 percent | 99 / 10% | 93 / 18% | 92 / 15% | 86% | 0% | 37% | 81% | 98% |
+  | a day, "see why" late | 95 percent | 100 / 46% | 100 / 52% | 99 / 51% | 99% | 10% | 88% | 90% | 71% |
+  | a day, "see why" never | 85 percent | 85 / 1% | 73 / 1% | 71 / 0% | 46% | 0% | 2% | none | 100% |
+  | a day, "see why" never | 90 percent | 98 / 5% | 93 / 10% | 94 / 5% | 85% | 0% | 19% | none | 100% |
+  | a day, "see why" never | 95 percent | 100 / 24% | 100 / 39% | 100 / 26% | 99% | 2% | 66% | none | 100% |
 
-  Checks clear 72, 81 and 91 percent of the time at 85, 90 and 95 percent
-  right (both answers right). 100 is reachable in every module, and the
-  library limits it: when a learner stops, every module short of Mastered
-  still holds a mistake in its record (8 newer answers of that kind are
-  needed to push it out, and none are left), and for 11 to 58 percent of
+  What moved it in the second review round (all three at 80 / all three at
+  100 / any 100, before then after):
+
+  | Change | Play | 85 percent | 90 percent | 95 percent |
+  |---|---|---|---|---|
+  | a pair held for every open fix-it, seen or not (S1) | "see why" late | 71 / 0 / 4 then 58 / 0 / 13 | 93 / 0 / 22 then 90 / 0 / 40 | 100 / 2 / 62 then 100 / 14 / 91 |
+  | the same | "see why" never | 70 / 0 / 5 then 46 / 0 / 3 | 93 / 0 / 22 then 83 / 0 / 20 | 100 / 2 / 64 then 100 / 2 / 64 |
+  | check answers out of the record (S2) | one round a day | 52 / 4 / 70 then 39 / 2 / 61 | 90 / 24 / 97 then 84 / 22 / 96 | 99 / 82 / 100 then 99 / 71 / 100 |
+  | the same | all rounds on day 1 | 57 / 0 / 11 then 42 / 0 / 8 | 88 / 0 / 36 then 85 / 0 / 40 | 100 / 16 / 94 then 100 / 13 / 90 |
+  | the same | a day, 1 in 20 left halfway | 45 / 4 / 56 then 30 / 1 / 53 | 78 / 18 / 90 then 66 / 13 / 87 | 97 / 63 / 99 then 93 / 58 / 100 |
+
+  Holding a pair for every fix-it is what lets a learner who sees why late
+  clear their fix-its at all (any module at 100 from 62 to 91 percent at 95
+  percent right), and it changes nothing for learners who see why at once.
+  It costs learners whose client never acknowledges: their pairs are held
+  for good, so they have fewer rounds and fewer reach 80 (85 percent right:
+  all three at 80 from 70 to 46 percent). No such client reaches `main`
+  (Deploys and versions, `docs/architecture.md`). Keeping check answers out
+  of the record costs every learner some reach, most at 85 percent right
+  (all three at 80 from 52 to 39 percent), because each check uses two new
+  items of its module that no longer count; it is the price of a record the
+  learner cannot steer. Checks clear 73, 81 and 91 percent of the time at 85,
+  90 and 95 percent right (both answers right), unchanged.
+
+  The library limits the rest: when a learner stops, every module short of
+  Mastered still holds a mistake in its record (8 newer answers of that kind
+  are needed to push it out, and none are left), and for 11 to 52 percent of
   them a fix-it is open too, its pair used by a failed check with no other
-  left. A learner who plays everything in one sitting has nothing left on
-  later days to push late mistakes out or to replace a failed check's pair,
-  so 100 there needs very few mistakes: practising on several days is what
-  the product should tell learners. On the 158 templates the library held
-  before the pretext library grew (#19), the same rules gave all three 100
-  to 0, 5 and 48 percent of one-round-a-day learners at 85, 90 and 95
-  percent (any module 46, 79 and 99 percent): the larger library makes 100
-  far more reachable (all three at 90 percent right from 5 to 24 percent, at
-  95 percent from 48 to 82). More genuine phone and sign-in entries
-  are what raises it further, and the next release's proving zone (items
-  aimed at 90 percent right once a module is proficient) helps too.
+  left. A learner who runs out of library below 80 stays there: at 85
+  percent right, one round a day, 13 percent of learners never reach 80 in
+  Email, 34 percent in Phone calls and 30 percent in Sign-in pages (at 90
+  percent: 2, 9 and 6). Spaced revisits counted as fresh evidence are the
+  planned way out (Left for later). A learner who plays everything in one
+  sitting has nothing left on later days to push late mistakes out or to
+  replace a failed check's pair, so 100 there needs very few mistakes:
+  practising on several days is what the product should tell learners. On
+  the 158 templates the library held before the pretext library grew (#19),
+  the rules before this round gave all three 100 to 0, 5 and 48 percent of
+  one-round-a-day learners at 85, 90 and 95 percent: the larger library makes
+  100 far more reachable. More genuine phone and sign-in entries are what
+  raises it further, and the next release's proving zone (items aimed at 90
+  percent right once a module is proficient) helps too.
 
 ## How it is wired (`learner.py`)
 
@@ -1264,7 +1366,17 @@ missed. It is deterministic, so reads use it in memory and the next write
 stores it; no batch job runs.
 
 **Events.**
-- **Start** (`startRound`): retry safe by a client chosen round id. Closes
+- **Start** (`startRound`): retry safe by a client chosen round id. With
+  `ifOpenRound` (`none`, or the id of the round the client believes is open)
+  it is conditional: when that does not hold, nothing changes and the answer
+  is 409 `open_round_mismatch` with the open round, so a start never
+  abandons a round another device opened a moment earlier (an abandoned round
+  costs score). The condition is checked on the state the start's write is
+  conditioned on, after any expired round is settled, so a round opened
+  between the read and the write fails the write, and the retry reads it and
+  refuses; a start whose id was already used returns that round whatever it
+  believes. Without the field (every client before 1.7.0) a start closes
+  the open round as before. Closes
   the open round first, under the zone and state it was played in (recorded
   as below and returned as `closedRound`), then takes the new zone, then
   composes from the pool with the weakest categories and preferred tiers of
@@ -1293,7 +1405,8 @@ stores it; no batch job runs.
   fix-its and are logged; with a correction phase it is finished only once
   its corrections are made. The record is kept 30 days for retries.
 - **Review** (`answerReviewItem`): `review_xp`; a correct review is recorded
-  once and leaves the list, a wrong one stays to review again.
+  once and leaves the list, a wrong one stays to review again. Attempts are
+  numbered and replayed as corrections are (Records).
 - **Analysis**: `analysis_xp`, `record_analysis`, `award`, returned as the
   analysis response's `progression`. When storage stays busy the paid
   analysis is still returned, without `progression`, and the award is not

@@ -1628,6 +1628,10 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "missedAt": {
         "type": "string"
+      },
+      "attempts": {
+        "type": "integer",
+        "minimum": 0
       }
     }
   },

@@ -1804,7 +1804,15 @@ components:
         module: { $ref: '#/components/schemas/ScenarioType' }
         name: { type: string }
         score: { type: integer, minimum: 0, maximum: 100 }
-        status: { $ref: '#/components/schemas/ModuleStatus' }
+        status:
+          $ref: '#/components/schemas/ModuleStatus'
+          description: >
+            The status as getProgression shows it. With `lms.successStatus` it has one
+            exact relation: `not_shown` goes with `unknown`, `in_progress` with `failed`,
+            `proficient` with `passed`, and `mastered` with either, because Mastered is a
+            badge kept through a later slip while `successStatus` follows the live score
+            (passed at the pass mark or above). An LMS reads `lms`; `mastered` is true
+            exactly when `status` is `mastered`.
         passMark: { type: integer, minimum: 1, maximum: 100 }
         mastered:
           type: boolean

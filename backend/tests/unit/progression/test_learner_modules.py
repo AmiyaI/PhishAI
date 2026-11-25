@@ -13,6 +13,7 @@ from phishai.domain.progression import modules as md
 from phishai.domain.progression.items import PoolItem
 from phishai.domain.progression.records import AnswerPhase, ModuleEventKind
 from phishai.domain.progression.rounds import RoundStatus
+from phishai.domain.progression.views import LmsView, SuccessStatus
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, T0, item, other
 
 EMAIL = ScenarioType.EMAIL
@@ -635,9 +636,37 @@ def test_property_a_right_answer_never_lowers_a_module_and_a_wrong_one_never_rai
     assert checked > 2000  # 2,125 first answers with this seed: the run is not vacuous
 
 
+_LMS_BY_STATUS = {
+    md.ModuleStatus.NOT_SHOWN: {SuccessStatus.UNKNOWN},
+    md.ModuleStatus.IN_PROGRESS: {SuccessStatus.FAILED},
+    md.ModuleStatus.PROFICIENT: {SuccessStatus.PASSED},
+    md.ModuleStatus.MASTERED: {SuccessStatus.PASSED, SuccessStatus.FAILED},
+}
+
+
+def _export_agrees_with_itself(state: ln.LearnerState) -> None:
+    """Review nit: the export's `status` and `lms.successStatus` are two views with one
+    exact relation. successStatus follows the score alone (passed at 80 or more, failed
+    below, unknown while none shows); status is the recorded one, so it agrees with it,
+    except that Mastered is a badge kept through a later slip: then successStatus says
+    what the score says now. `mastered` is exactly status Mastered."""
+    for m in md.MODULES:
+        view = ln.module_view(state, m)
+        lms = LmsView.of(view)
+        assert lms.success_status in _LMS_BY_STATUS[view.status], (view.status, view.score)
+        if view.score is None:
+            assert lms.success_status is SuccessStatus.UNKNOWN
+        else:
+            passed = view.score >= md.DEFAULT_MODULE_RULES.pass_mark
+            assert (lms.success_status is SuccessStatus.PASSED) is passed
+        assert (view.mastered_at is not None) is (view.status is md.ModuleStatus.MASTERED)
+
+
 def _milestones_earned_on_settled_state(before: ln.LearnerState, after: ln.LearnerState) -> int:
     """Every milestone a transition stamped was met by the state it left, and that state
-    was fully settled for the module (no item of it pending). Returns how many it stamped."""
+    was fully settled for the module (no item of it pending). Returns how many it stamped.
+    Also checks the export's status and LMS verdict agree as documented."""
+    _export_agrees_with_itself(after)
     stamped = 0
     for m in md.MODULES:
         was, now = before.module(m), after.module(m)
@@ -802,3 +831,21 @@ def test_a_second_device_s_answer_is_never_taken_for_a_retry() -> None:
         state, round_id="round-1", item_id=target.id, verdict=target.answer, attempt=2, now=T0
     )
     assert right.correct
+
+
+def test_a_mastered_module_that_slips_below_80_exports_mastered_and_failed() -> None:
+    """The one case where the export's two views differ, pinned: Mastered stays (the
+    badge), and the LMS verdict follows the live score."""
+    state = _seven_and_seven()
+    items = _round_items("z", phishing=1, genuine=1)
+    state = _start(state, items, round_id="round-z", at=LATER)
+    state = _play(state, items, set(), at=LATER)
+    state, _ = ln.close_open_round(state, LATER + timedelta(minutes=1))
+    assert ln.module_view(state, EMAIL).status is md.ModuleStatus.MASTERED
+    slips = _round_items("zz", phishing=2, genuine=0)
+    state = _start(state, slips, round_id="round-zz", at=LATER + timedelta(hours=1))
+    state = _play(state, slips, {i.id for i in slips}, at=LATER + timedelta(hours=1))
+    view = ln.module_view(state, EMAIL)
+    assert (view.status, view.score) == (md.ModuleStatus.MASTERED, 75)
+    assert LmsView.of(view).success_status is SuccessStatus.FAILED
+    _export_agrees_with_itself(state)

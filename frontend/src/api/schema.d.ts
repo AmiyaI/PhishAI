@@ -202,7 +202,7 @@ export interface paths {
         put?: never;
         /**
          * Answer again an item of the round that was answered wrongly (the correction phase).
-         * @description Only for a round started with `corrections: true`, once every item has its first answer, and only for an item whose first answer was wrong. The learner has already been shown why, so a correction earns nothing and counts nowhere: not in a module's record, accuracy, the skill estimate or achievements. A wrong correction shows the explanation again and the item stays pending; a right one clears it. `attempt` numbers the client's tries at this item from 1, so a retried request returns what was recorded for that attempt instead of grading again; once the item is corrected, every attempt returns the right one. Answers after the round expired are refused (409).
+         * @description Only for a round started with `corrections: true`, once every item has its first answer, and only for an item whose first answer was wrong. The learner has already been shown why, so a correction earns nothing and counts nowhere: not in a module's record, accuracy, the skill estimate or achievements. A wrong correction shows the explanation again and the item stays pending; a right one clears it. `attempt` numbers the tries at this item from 1 (the item's `correction.attempts` + 1), so a retry (a recorded attempt with the verdict recorded for it) returns what was recorded instead of grading again; a recorded attempt with the other verdict (another device answered it first) or a skipped number is 409 `attempt_out_of_step`. Once the item is corrected, a later attempt returns the right one. Answers after the round expired are refused (409).
          */
         post: operations["answerRoundItemCorrection"];
         delete?: never;
@@ -316,7 +316,7 @@ export interface paths {
         put?: never;
         /**
          * Grade a review of a past miss. A correct review earns XP for the first 3 a day.
-         * @description A correct review is recorded once; a repeat returns it and pays nothing more. A wrong review leaves the item to review again. Each review of an item names its `attempt` (1, 2, ...), as corrections do: a retry of a recorded attempt returns what was recorded and changes nothing, so a lost response can be retried safely, and an attempt that skips a number is refused (409 `conflict`). A request without `attempt` (a client before 1.7.0) makes the next attempt. A wrong review is recorded in the learner's records at most once a day per item. A review never closes a fix-it: its answer was shown.
+         * @description A correct review is recorded once; a repeat returns it and pays nothing more. A wrong review leaves the item to review again. Each review of an item names its `attempt` (1, 2, ...; listReviewItems says how many are recorded), as corrections do: a retry (a recorded attempt with the verdict recorded for it) returns what was recorded and changes nothing, so a lost response can be retried safely. An attempt that names a recorded attempt with the other verdict (another device answered it first) or skips a number is refused (409 `attempt_out_of_step`, with `attempts`), so a second device's answer is never answered as a retry. Every numbered attempt is logged exactly once. A request without `attempt` (a client before 1.7.0) makes the next attempt; it cannot be told from its own retry, so a wrong one is logged at most once per item per learner day (a retry on a later day is logged as another attempt). A review never closes a fix-it: its answer was shown.
          */
         post: operations["answerReviewItem"];
         delete?: never;
@@ -374,7 +374,7 @@ export interface paths {
         };
         /**
          * The learner's own records, for download.
-         * @description Every answer the learner gave in rounds and reviews (append-only, in order), every module event (status changes and fix-its, each with the pass mark and rules version it was decided under) and each module's score, with the fields an LMS reads (SCORM 2004, xAPI, cmi5, LTI AGS; docs/progression.md). Ids only: no scenario text. Recognition scores on PhishAI's practice items, not a measure of how anyone handles real messages. Paged: each response holds the modules and at most 200 entries of each log, from `cursor` (none: the start); `nextCursor` names the next page until both logs are read. A page stays well under 200 KB however long the learner's history.
+         * @description Every answer the learner gave in rounds and reviews (append-only, in order), every module event (status changes and fix-its, each with the pass mark and rules version it was decided under) and each module's score, with the fields an LMS reads (SCORM 2004, xAPI, cmi5, LTI AGS; docs/progression.md). Ids only: no scenario text. Recognition scores on PhishAI's practice items, not a measure of how anyone handles real messages. Paged: each response holds the modules and at most 200 entries of each log, from `cursor` (none: the start); `nextCursor` names the next page until both logs are read (RecordsCursor says what a cursor is). A page stays well under 200 KB however long the learner's history.
          */
         get: operations["getLearnerRecords"];
         put?: never;
@@ -558,6 +558,8 @@ export interface components {
             fixItCheck: boolean;
             /** @description With `fixItCheck`, the fix-it to check (the id of the item it was opened for). */
             fixItId?: components["schemas"]["ScenarioId"];
+            /** @description What the client believes is open (1.7.0): `none`, or the id of the round it believes is open. When that is not so (another device started or finished a round, or the round expired and was settled), nothing is changed and the answer is 409 `open_round_mismatch` with the round that is open in `openRound` (absent when none is), so the client can resume it instead of abandoning it. Checked in the start's own conditional write, so a round another device opens a moment earlier is never closed by this start. A start whose `roundId` was already used returns that round (200) whatever this says, so a retried start is never refused. Absent: no condition, the open round is closed as before 1.7.0. */
+            ifOpenRound?: string;
         };
         CompleteRoundRequest: {
             /**
@@ -571,11 +573,11 @@ export interface components {
          * @enum {string}
          */
         RoundKind: ("practice" | "fix_it_check") | (string & Record<never, never>);
-        /** @description Where the next page of the records starts (opaque to clients). */
+        /** @description Where the next page starts: send back `nextCursor` as it came. It is the two offsets the page starts at, answers then module events, and is not signed: any offsets within the learner's own logs are accepted and read from there (a client only ever reads its own entries), and offsets past the end of either log are a 400. */
         RecordsCursor: string;
         ReviewRequest: {
             verdict: components["schemas"]["Verdict"];
-            /** @description This review's number for the item (1, 2, ...). A retry of a recorded attempt returns what was recorded. Absent: the next attempt. */
+            /** @description This review's number for the item (1, 2, ...; the review list's `attempts` + 1). A retry (a recorded attempt with the verdict recorded for it) returns what was recorded; a recorded attempt with the other verdict, or a skipped number, is 409 `attempt_out_of_step`. Each numbered attempt is logged exactly once. Each try shows the answer, so 20 bound what one item can log. Absent (a client before 1.7.0): the next attempt, which cannot be told from its own retry, so a wrong one is logged at most once per item per learner day. */
             attempt?: number;
         };
         RoundStart: {
@@ -628,7 +630,7 @@ export interface components {
         };
         CorrectionRequest: {
             verdict: components["schemas"]["Verdict"];
-            /** @description The client's count of its tries at correcting this item, from 1. A repeat of a recorded attempt returns what was recorded. Each try shows the answer, so 20 bound what one round can log; past them the round can only expire or be replaced by a new one. */
+            /** @description The try at correcting this item, from 1 (the item's `correction.attempts` + 1). A retry (a recorded attempt with the verdict recorded for it) returns what was recorded; a recorded attempt with the other verdict, or a skipped number, is 409 `attempt_out_of_step`. Each try shows the answer, so 20 bound what one item can log; past them the round can only expire or be replaced by a new one. */
             attempt: number;
         };
         CorrectionResult: {
@@ -808,6 +810,8 @@ export interface components {
             scenario: components["schemas"]["Scenario"];
             /** Format: date-time */
             missedAt: string;
+            /** @description Attempts at this review recorded so far (1.7.0): the next is `attempts` + 1, so a second device resumes from here instead of reusing a number. */
+            attempts?: number;
         };
         ReviewResult: {
             /** @description The verdict graded (for a repeat of a correct review, the recorded one). */
@@ -991,6 +995,7 @@ export interface components {
             module: components["schemas"]["ScenarioType"];
             name: string;
             score?: number;
+            /** @description The status as getProgression shows it. With `lms.successStatus` it has one exact relation: `not_shown` goes with `unknown`, `in_progress` with `failed`, `proficient` with `passed`, and `mastered` with either, because Mastered is a badge kept through a later slip while `successStatus` follows the live score (passed at the pass mark or above). An LMS reads `lms`; `mastered` is true exactly when `status` is `mastered`. */
             status: components["schemas"]["ModuleStatus"];
             passMark: number;
             /** @description The Mastered badge: the module reached 100 this cycle. It stays when a later slip lowers the score, so it is an achievement beside the score, never a pass or fail (`lms.successStatus` follows the score alone). */
@@ -1082,7 +1087,7 @@ export interface components {
             title: string;
             status: number;
             /** @enum {string} */
-            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice" | "corrections_pending";
+            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice" | "corrections_pending" | "attempt_out_of_step" | "open_round_mismatch";
             detail?: string;
             requestId?: string;
             /** @description Present exactly when `code` is `quota_exceeded`: which daily limit refused the call. Nothing was counted. */
@@ -1100,6 +1105,10 @@ export interface components {
             };
             /** @description Present exactly when `code` is `pool_exhausted` (status `preparing`: how many new scenarios are needed and how many fills today's limits allow) or `out_of_practice` (status `out_of_practice`), as getProgression reports it. */
             practice?: components["schemas"]["Practice"];
+            /** @description Present exactly when `code` is `attempt_out_of_step`: how many attempts at the review or correction are recorded, so the next is `attempts` + 1. */
+            attempts?: number;
+            /** @description Present when `code` is `open_round_mismatch` and a round is open: the round to resume (getCurrentRound), or to name in `ifOpenRound` to replace it. */
+            openRound?: components["schemas"]["OpenRound"];
         };
         GatewayError: {
             message: string;
@@ -1416,7 +1425,7 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthorized"];
-            /** @description `pool_exhausted`: the pool holds too few scenarios this learner has not seen yet. The `practice` member says how many new scenarios are needed before a round can start and how many fills today's limits allow. `out_of_practice`: the learner has met every scenario that can be made for one of the classes a round needs, so no fill can help until new premises are added to the scenario library; show it as its own state, not an error (`practice.fixItChecksReady` says how many fix-it checks can still start). `conflict`: `fixItCheck` was asked and no check can start. Nothing was changed. */
+            /** @description `pool_exhausted`: the pool holds too few scenarios this learner has not seen yet. The `practice` member says how many new scenarios are needed before a round can start and how many fills today's limits allow. `out_of_practice`: the learner has met every scenario that can be made for one of the classes a round needs, so no fill can help until new premises are added to the scenario library; show it as its own state, not an error (`practice.fixItChecksReady` says how many fix-it checks can still start). `conflict`: `fixItCheck` was asked and no check can start. `open_round_mismatch`: `ifOpenRound` did not hold; `openRound` is the round that is open. Nothing was changed. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1532,7 +1541,7 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["Problem"];
-            /** @description `conflict`: the round has no correction phase, not every item has its first answer yet, the item's first answer was right, `attempt` skips a number, or the round expired or closed. Nothing was recorded. */
+            /** @description `conflict`: the round has no correction phase, not every item has its first answer yet, the item's first answer was right, or the round expired or closed. `attempt_out_of_step`: `attempt` names a recorded attempt with the other verdict, or skips a number; `attempts` says how many are recorded. Nothing was recorded. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1740,7 +1749,7 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["Problem"];
-            /** @description `conflict`: the attempt skips a number. Nothing was recorded. */
+            /** @description `attempt_out_of_step`: the attempt names a recorded one with the other verdict, or skips a number; `attempts` says how many are recorded. Nothing was recorded. */
             409: {
                 headers: {
                     [name: string]: unknown;
