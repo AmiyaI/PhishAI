@@ -5,10 +5,11 @@
 // served under pool ids as rounds serve them. Every body has the contract's shape: the
 // fixtures it starts from are checked by src/api/contract.test.ts, and the client checks
 // every response at run time, so a wrong shape fails the test that receives it.
-import type { Route } from '@playwright/test'
 import type {
+  Analysis,
   AchievementId,
   Practice,
+  Problem,
   Progression,
   ReviewItem,
   Round,
@@ -17,6 +18,7 @@ import type {
   Scenario,
   Verdict,
 } from '../src/api/types.ts'
+import { analysisWithXp } from '../src/test/fixtures.ts'
 import { achievement, achievements, asItemResult, levelAt, newLearner, regularLearner, readyPractice, tierXp } from '../src/test/progression.ts'
 import { graded, served, type StoredScenario } from '../src/test/served.ts'
 
@@ -63,7 +65,15 @@ export type LearnerSetup = {
   /** How many past misses wait for review: the round's phishing items, newest first. */
   reviews?: number
   earned?: AchievementId[]
+  /** The first fills answer 503 with a Retry-After, as when another request is generating what the learner needs. */
+  busyFills?: number
 }
+
+/** What the fake answers: the status and body, with the problem's quota when the contract names one (a 503 carries its Retry-After in support.ts). */
+export type Answer = { status: number; body: unknown; quota?: NonNullable<Problem['quota']> }
+
+/** One request the site made, recorded as it arrived and before anything answered it. */
+export type ApiCall = { method: string; path: string; body: unknown }
 
 const OPENED = () => new Date(Date.now() - 4 * 60_000)
 
@@ -76,14 +86,29 @@ export class FakeLearner {
   xpAtOpen = 0
   earned: Set<AchievementId>
   reviews: ReviewItem[]
+  /** Real rounds finished today (the first one earns the first round bonus). */
   rounds = 0
-  readonly calls: { method: string; path: string; body: unknown }[] = []
+  /** Whether a round has already counted for today's streak. */
+  countedToday: boolean
+  busyFills: number
+  /** Every round the learner was served, by id: a repeated start or answer finds it, open or closed. */
+  readonly served = new Map<string, Round>()
+  /** The summary recorded when each round closed: a repeated completion returns it. */
+  readonly summaries = new Map<string, RoundSummary>()
+  /** The graded answers as the answer endpoint returned them, for repeats of an answer. */
+  readonly answers = new Map<string, RoundAnswerResult>()
+  /** Every request the site made to the API, in order, including ones nothing here knows how to answer. */
+  readonly calls: ApiCall[] = []
+  /** Requests no route answers: a test that makes one fails (see mockApi). */
+  readonly unrecognised: ApiCall[] = []
 
   constructor(planned: Planned[], setup: LearnerSetup = {}) {
     this.planned = planned
     this.base = setup.start === 'new' ? newLearner : regularLearner
     this.totalXp = setup.totalXp ?? this.base.totalXp
     this.practice = setup.practice ?? readyPractice
+    this.busyFills = setup.busyFills ?? 0
+    this.countedToday = this.base.streak.status === 'done_today'
     this.earned = new Set(setup.earned ?? this.base.achievements.filter((entry) => entry.earned).map((entry) => entry.id))
     this.reviews = this.planned
       .filter((planned) => planned.stored.answer === 'phishing')
@@ -91,22 +116,33 @@ export class FakeLearner {
       .map((planned, index) => ({ scenario: planned.scenario, missedAt: new Date(Date.now() - (index + 1) * 86_400_000).toISOString() }))
     if (setup.openAnswered !== undefined && setup.openAnswered !== null) {
       this.open(`round-e2e-${String(Date.now())}`)
-      for (let index = 0; index < setup.openAnswered; index++) this.answer(at(this.planned, index).scenario.id, at(this.planned, index).stored.answer)
-      if (setup.expired && this.round) this.round = { ...this.round, status: 'expired', expiresAt: new Date(Date.now() - 60_000).toISOString() }
+      for (let index = 0; index < setup.openAnswered; index++) this.answer(this.round?.id ?? '', at(this.planned, index).scenario.id, at(this.planned, index).stored.answer)
+      if (setup.expired && this.round) this.put({ ...this.round, status: 'expired', expiresAt: new Date(Date.now() - 60_000).toISOString() })
     }
+  }
+
+  /** Records a request as it arrives. */
+  record(call: ApiCall) {
+    this.calls.push(call)
+  }
+
+  /** Makes this the open round, keeping it findable by id. */
+  private put(round: Round) {
+    this.round = round
+    this.served.set(round.id, round)
   }
 
   private open(id: string) {
     const opened = OPENED()
     this.xpAtOpen = this.totalXp
-    this.round = {
+    this.put({
       id,
       status: 'open',
       openedAt: opened.toISOString(),
       expiresAt: new Date(opened.getTime() + 30 * 60_000).toISOString(),
       timeZone: 'America/New_York',
       items: this.planned.map(({ scenario }) => ({ scenario })),
-    }
+    })
   }
 
   progression(): Progression {
@@ -132,22 +168,34 @@ export class FakeLearner {
     }
   }
 
+  /** The round runs past its expiry on the server, while a page that has it open does not know yet. */
+  expire() {
+    if (this.round) this.put({ ...this.round, status: 'expired', expiresAt: new Date(Date.now() - 60_000).toISOString() })
+  }
+
   /** startRound: closes any open round, then serves the planned items (or says why it cannot). */
-  start(id: string): { status: number; body: unknown } {
-    if (this.round?.id === id) return { status: 200, body: { round: this.round } }
+  start(id: string): Answer {
+    // Safe to retry: an id the learner already used returns that round, whatever became of it, and changes nothing.
+    const known = this.served.get(id)
+    if (known) return { status: 200, body: { round: known } }
     if (this.practice.status === 'preparing') return { status: 409, body: { code: 'pool_exhausted', practice: this.practice } }
     if (this.practice.status === 'out_of_practice') return { status: 409, body: { code: 'out_of_practice', practice: this.practice } }
     const closed = this.round ? this.close() : undefined
     this.open(id)
+    // The round used up what the pool had for this learner: the next start may find nothing new left.
+    const left = Math.max(0, this.practice.freshRoundsLeft - 1)
+    this.practice = left === 0 ? { ...this.practice, status: 'out_of_practice', itemsNeeded: 0, freshRoundsLeft: 0 } : { ...this.practice, freshRoundsLeft: left }
     return { status: 201, body: { round: this.round, ...(closed ? { closedRound: closed } : {}) } }
   }
 
-  answer(itemId: string, verdict: Verdict): { status: number; body: unknown } {
-    const round = this.round
+  /** answerRoundItem: the first verdict per item is recorded and paid; a repeat returns it, also after the round closed. */
+  answer(roundId: string, itemId: string, verdict: Verdict): Answer {
+    const round = this.served.get(roundId)
     const index = round?.items.findIndex((item) => item.scenario.id === itemId) ?? -1
-    if (round === null || index === -1) return { status: 404, body: { code: 'not_found' } }
-    const existing = at(round.items, index).result
-    if (existing) return { status: 200, body: existing }
+    if (round === undefined || index === -1) return { status: 404, body: { code: 'not_found' } }
+    const recorded = this.answers.get(`${roundId}/${itemId}`)
+    if (recorded) return { status: 200, body: { ...recorded, level: levelAt(this.totalXp), levelsGained: [] } }
+    // Expired or closed before this item was answered: nothing is recorded.
     if (round.status !== 'open' || Date.now() >= Date.parse(round.expiresAt)) return { status: 409, body: { code: 'conflict' } }
     const planned = at(this.planned, index)
     const grade = graded(planned.stored, verdict)
@@ -161,6 +209,7 @@ export class FakeLearner {
       level,
       levelsGained: Array.from({ length: level.level - before }, (_, at) => before + at + 1),
     }
+    this.answers.set(`${roundId}/${itemId}`, result)
     round.items[index] = { scenario: planned.scenario, result: asItemResult(result) }
     if (!grade.correct) this.reviews = [{ scenario: planned.scenario, missedAt: new Date().toISOString() }, ...this.reviews].slice(0, 10)
     return { status: 200, body: result }
@@ -174,7 +223,8 @@ export class FakeLearner {
     const all = results.every(Boolean)
     const answers = results.reduce((total, result) => total + (result?.xpAwarded ?? 0), 0)
     const counts = all && round.status === 'open'
-    const first = counts && this.rounds === 0
+    // The streak counts one round a day; the first real round of the day pays 10 more.
+    const first = counts && !this.countedToday
     const bonus = (counts ? 10 : 0) + (first ? 10 : 0)
     this.totalXp += bonus
     const before = levelAt(this.xpAtOpen).level
@@ -189,10 +239,18 @@ export class FakeLearner {
     if (counts && hits > 0 && !this.earned.has('first_catch')) newly.push('first_catch')
     if (counts && results.every((result) => result?.correct) && !this.earned.has('clean_round')) newly.push('clean_round')
     for (const id of newly) this.earned.add(id)
-    const days = this.base.streak.days + (counts ? 1 : 0)
+    const days = this.base.streak.days + (first ? 1 : 0)
+    const longest = Math.max(days, this.base.streak.longest)
     if (counts) this.rounds += 1
+    if (first) {
+      // What the next progression read must show: the streak moved and today counts.
+      this.base = { ...this.base, streak: { ...this.base.streak, days, longest, status: 'done_today' } }
+      this.countedToday = true
+    }
+    // Closed, but still findable by id: a repeated answer or completion gets the recorded outcome.
+    this.served.set(round.id, { ...round, status: 'closed' })
     this.round = null
-    return {
+    const summary: RoundSummary = {
       roundId: round.id,
       status: counts ? 'counts' : 'abandoned',
       closedAt: new Date().toISOString(),
@@ -209,24 +267,54 @@ export class FakeLearner {
         ...(falseAlarms + correctRejections > 0 ? { falseAlarmRate: falseAlarms / (falseAlarms + correctRejections) } : {}),
         ...(hits + misses > 0 && falseAlarms + correctRejections > 0 ? { bias: 'balanced' as const } : {}),
       },
-      streak: counts
-        ? { change: 'extended', days, longest: Math.max(days, this.base.streak.longest), ...(days === 3 || days === 7 ? { milestone: days } : {}) }
-        : { change: 'not_counted', days: this.base.streak.days, longest: this.base.streak.longest },
+      streak: first
+        ? { change: 'extended', days, longest, ...(days === 3 || days === 7 ? { milestone: days } : {}) }
+        : { change: counts ? 'already_counted' : 'not_counted', days, longest },
       achievementsEarned: newly.map(achievement),
     }
+    this.summaries.set(round.id, summary)
+    return summary
   }
 
-  /** addPracticePoolItem: one more scenario; ready once none are needed. */
-  fill(): { status: number; body: unknown } {
+  /** completeRound: closes the open round now, or returns the summary recorded when it closed. */
+  complete(roundId: string): Answer {
+    if (this.round?.id === roundId) return { status: 200, body: this.close() }
+    const recorded = this.summaries.get(roundId)
+    return recorded ? { status: 200, body: recorded } : { status: 404, body: { code: 'not_found' } }
+  }
+
+  /** addPracticePoolItem: one more scenario; ready once none are needed. Refused as the contract says before anything is counted. */
+  fill(): Answer {
     if (this.practice.status === 'out_of_practice') return { status: 409, body: { code: 'out_of_practice' } }
     if (this.practice.status === 'ready') return { status: 409, body: { code: 'conflict' } }
+    // Today's limits allow no more fills, for this learner or for everyone.
+    if (this.practice.fillsAvailable <= 0) return { status: 429, body: { code: 'quota_exceeded' }, quota: { kind: 'pool', scope: 'user' } }
+    // Another request is generating what the learner needs.
+    if (this.busyFills > 0) {
+      this.busyFills -= 1
+      return { status: 503, body: { code: 'service_unavailable' } }
+    }
     const itemsNeeded = Math.max(0, this.practice.itemsNeeded - 1)
-    const fillsAvailable = Math.max(0, this.practice.fillsAvailable - 1)
-    this.practice = itemsNeeded === 0 ? { ...readyPractice, fillsAvailable } : { ...this.practice, itemsNeeded, fillsAvailable }
+    const fillsAvailable = this.practice.fillsAvailable - 1
+    this.practice = itemsNeeded === 0 ? { ...readyPractice, fillsAvailable, freshRoundsLeft: this.practice.freshRoundsLeft } : { ...this.practice, itemsNeeded, fillsAvailable }
     return { status: 201, body: { itemsNeeded } }
   }
 
-  reviewAnswer(itemId: string, verdict: Verdict): { status: number; body: unknown } {
+  /** analyzeMessage: pays the day's first analyses, and the next progression read shows it. */
+  analyze(): Analysis {
+    const left = this.base.today.analysisXpLeft
+    const xpAwarded = left > 0 ? 10 : 0
+    const before = levelAt(this.totalXp).level
+    this.totalXp += xpAwarded
+    if (xpAwarded > 0) this.base = { ...this.base, today: { ...this.base.today, analysisXpLeft: left - 1 } }
+    const level = levelAt(this.totalXp)
+    return {
+      ...analysisWithXp,
+      progression: { xpAwarded, achievementsEarned: [], level, levelsGained: Array.from({ length: level.level - before }, (_, index) => before + index + 1) },
+    }
+  }
+
+  reviewAnswer(itemId: string, verdict: Verdict): Answer {
     const item = this.reviews.find((candidate) => candidate.scenario.id === itemId)
     const planned = this.planned.find((candidate) => candidate.scenario.id === itemId)
     if (!item || !planned) return { status: 404, body: { code: 'not_found' } }
@@ -244,24 +332,18 @@ export class FakeLearner {
     return at(this.planned, index).stored.answer
   }
 
-  route(route: Route): { status: number; body: unknown } | null {
-    const request = route.request()
-    const path = new URL(request.url()).pathname
-    const method = request.method()
-    const body: unknown = method === 'POST' ? request.postDataJSON() : null
-    this.calls.push({ method, path, body })
+  /** The answer for a progression request, or null when this is not one the fake knows. */
+  route(call: ApiCall): Answer | null {
+    const { method, path, body } = call
     if (method === 'GET' && path === '/v1/me/progression') return { status: 200, body: this.progression() }
     if (method === 'GET' && path === '/v1/rounds/current') {
       return this.round ? { status: 200, body: this.round } : { status: 404, body: { code: 'not_found' } }
     }
     if (method === 'POST' && path === '/v1/rounds') return this.start((body as { roundId: string }).roundId)
     let match = /^\/v1\/rounds\/([^/]+)\/items\/([^/]+)\/answer$/.exec(path)
-    if (method === 'POST' && match) return this.answer(group(match, 2), (body as { verdict: Verdict }).verdict)
+    if (method === 'POST' && match) return this.answer(group(match, 1), group(match, 2), (body as { verdict: Verdict }).verdict)
     match = /^\/v1\/rounds\/([^/]+)\/completion$/.exec(path)
-    if (method === 'POST' && match) {
-      if (this.round?.id !== group(match, 1)) return { status: 404, body: { code: 'not_found' } }
-      return { status: 200, body: this.close() }
-    }
+    if (method === 'POST' && match) return this.complete(group(match, 1))
     if (method === 'POST' && path === '/v1/practice-pool/items') return this.fill()
     if (method === 'POST' && /^\/v1\/practice-pool\/items\/[^/]+\/audio$/.test(path)) return { status: 200, body: { url: POOL_AUDIO_URL, expiresInSeconds: 300 } }
     if (method === 'GET' && path === '/v1/me/reviews') return { status: 200, body: { items: this.reviews } }

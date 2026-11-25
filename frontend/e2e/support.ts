@@ -9,13 +9,12 @@ import {
   demoScenarios,
   emailScenario,
   gatewayBody,
-  analysisWithXp,
   legitimateResult,
   missedResult,
   phishingResult,
   problemBody,
 } from '../src/test/fixtures.ts'
-import { FakeLearner, plannedRound, type LearnerSetup } from './learner.ts'
+import { FakeLearner, plannedRound, type Answer, type LearnerSetup } from './learner.ts'
 import { graded, organizationsById, served, type OrganizationsFixture, type StoredScenario } from '../src/test/served.ts'
 import { E2E_API_URL, E2E_COGNITO } from './env.ts'
 
@@ -59,6 +58,8 @@ export type ApiOverrides = Partial<{
   poolAudio: Handler
   reviews: Handler
   reviewAnswer: Handler
+  /** Fail the test on a request nothing serves (the default). Only a test of that very check turns it off. */
+  strict: boolean
 }>
 
 /** A learner for mockApi, playing the shipped demo scenarios as a round. */
@@ -131,11 +132,43 @@ export function gatewayError(route: Route, status: number, message: string) {
   return json(route, gatewayBody(message), status)
 }
 
+/** Sends what the fake answered: a body, or the problem the contract names (with its quota or Retry-After). */
+export function respond(route: Route, answer: Answer) {
+  if (answer.status < 400) return json(route, answer.body, answer.status)
+  const { code, practice } = answer.body as { code: ProblemCode; practice?: Practice }
+  if (answer.quota) return quotaExceeded(route, 'req-e2e', answer.quota)
+  if (answer.status === 503) return serviceUnavailable(route)
+  return problem(route, answer.status, code, 'req-e2e', {}, practice)
+}
+
+/** A request nothing serves: answered 404, and the test that made it fails. */
+function unrecognised(route: Route, fake: FakeLearner, strict = true) {
+  const request = route.request()
+  const call = { method: request.method(), path: new URL(request.url()).pathname, body: bodyOf(route) }
+  fake.unrecognised.push(call)
+  if (strict) expect.soft(call, `the site made an API request nothing serves: ${call.method} ${call.path}`).toBeUndefined()
+  return problem(route, 404, 'not_found')
+}
+
 const DEMO_RESULTS: AttemptResult[] = [phishingResult, missedResult, legitimateResult, phishingResult, phishingResult]
+
+/** The request body as JSON, or null when there is none (a completion carries no body). */
+function bodyOf(route: Route): unknown {
+  try {
+    return route.request().postDataJSON() as unknown
+  } catch {
+    return null
+  }
+}
 
 /**
  * Serves the contract's responses for every API route, and fails the test if
  * the app calls Cognito: signed in tests use a stored session instead.
+ *
+ * Every request is recorded in `learner.calls` before anything decides how to answer it,
+ * so a test can assert on what the site called, including routes nothing here serves
+ * (a call to an endpoint the contract retired must show up there). A request no route
+ * serves fails the test that made it, with the request in the message, and is answered 404.
  */
 export async function mockApi(page: Page, overrides: ApiOverrides = {}): Promise<FakeLearner> {
   let demoCall = 0
@@ -144,6 +177,7 @@ export async function mockApi(page: Page, overrides: ApiOverrides = {}): Promise
     const url = new URL(route.request().url())
     const method = route.request().method()
     const path = url.pathname
+    fake.record({ method, path, body: bodyOf(route) })
 
     if (overrides.demo === 'shipped' && path.startsWith('/v1/demo/scenarios')) {
       return shippedDemo(route, method, path, url)
@@ -159,16 +193,14 @@ export async function mockApi(page: Page, overrides: ApiOverrides = {}): Promise
     if (operation) {
       const override = overrides[operation] as Handler | undefined
       if (override) return override(route)
-      const answer = fake.route(route)
-      if (!answer) return problem(route, 404, 'not_found')
-      if (answer.status < 400) return json(route, answer.body, answer.status)
-      const { code, practice } = answer.body as { code: ProblemCode; practice?: Practice }
-      return problem(route, answer.status, code, 'req-e2e', {}, practice)
+      const answer = fake.route({ method, path, body: bodyOf(route) })
+      if (!answer) return unrecognised(route, fake, overrides.strict)
+      return respond(route, answer)
     }
     if (method === 'POST' && path === '/v1/analyses') {
-      return overrides.analyze ? overrides.analyze(route) : json(route, analysisWithXp)
+      return overrides.analyze ? overrides.analyze(route) : json(route, fake.analyze())
     }
-    return problem(route, 404, 'not_found')
+    return unrecognised(route, fake, overrides.strict)
   })
   await page.route(/cognito-idp\..*\.amazonaws\.com/, (route) =>
     route.fulfill({ status: 400, contentType: 'application/json', body: '{"__type":"UnexpectedCall"}' }),

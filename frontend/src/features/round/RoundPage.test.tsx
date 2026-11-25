@@ -342,6 +342,32 @@ describe('preparing a round', () => {
 })
 
 // Keeps the helper's level up fixture honest: a level reached mid round is said quietly in the feedback.
+describe('what preparing changes', () => {
+  it('marks Home’s view of the next round stale after each scenario written, even once the page was left', async () => {
+    roundServer()
+    let reads = 0
+    server.use(
+      http.get(`${API_URL}/v1/me/progression`, () => {
+        reads += 1
+        return HttpResponse.json({ ...regularLearner, practice: preparingPractice })
+      }),
+      http.post(`${API_URL}/v1/rounds`, () => problem(409, 'pool_exhausted', { practice: { ...preparingPractice, itemsNeeded: 2 } })),
+      http.post(`${API_URL}/v1/practice-pool/items`, async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        return HttpResponse.json({ itemsNeeded: 1 }, { status: 201 })
+      }),
+    )
+    const { router } = renderRound({ start: true })
+    await heading('Preparing your round')
+    await act(() => router.navigate('/app'))
+    await screen.findByRole('region', { name: 'Your next round needs a moment' })
+    const before = reads
+    await waitFor(() => {
+      expect(reads).toBeGreaterThan(before)
+    })
+  })
+})
+
 describe('a level reached by an answer', () => {
   it('is mentioned in the feedback and kept for the summary', async () => {
     roundServer({ open: roundWith() })

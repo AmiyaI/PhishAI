@@ -6,6 +6,7 @@ import { describeError, quotaResetMessage, type ErrorCopy } from '../../api/erro
 import type { Practice } from '../../api/types.ts'
 import { useApi } from '../../api/useApi.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
+import { useProgressionChanged } from '../../progression/queries.ts'
 import { fillEvent, fillProgress, fillReducer, startFilling } from './poolFill.ts'
 
 const FILL_ERRORS: ErrorCopy = {
@@ -46,6 +47,7 @@ type Props = {
  */
 export function PreparingRound({ practice, onReady, onOutOfPractice }: Props) {
   const api = useApi()
+  const changed = useProgressionChanged()
   const [state, dispatch] = useReducer(fillReducer, practice, (initial) => startFilling(initial.itemsNeeded, initial.fillsAvailable))
   const inFlight = useRef(false)
   const alive = useRef(true)
@@ -72,6 +74,8 @@ export function PreparingRound({ practice, onReady, onOutOfPractice }: Props) {
       .then(
         (result) => {
           inFlight.current = false
+          // Written to the shared pool whether or not this page is still open: what Home says about the next round (scenarios needed, fills left) is now old.
+          changed()
           if (alive.current) dispatch({ type: 'filled', itemsNeeded: result.itemsNeeded })
         },
         (error: unknown) => {
@@ -79,7 +83,7 @@ export function PreparingRound({ practice, onReady, onOutOfPractice }: Props) {
           if (alive.current) dispatch(fillEvent(error, Date.now()))
         },
       )
-  }, [api, state.status, state.made, state.busy])
+  }, [api, changed, state.status, state.made, state.busy])
 
   // A busy answer is waited out for its Retry-After.
   useEffect(() => {

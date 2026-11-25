@@ -3,8 +3,29 @@
 // reload and on another device, an expired round, a round that must be prepared first,
 // out of practice, a review and the analyzer's XP. axe runs at every state.
 import { expect, test, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { parse } from 'yaml'
 import { deferred } from '../src/test/deferred.ts'
-import { expectAccessible, expectNoHorizontalOverflow, json, learner, mockApi, signIn } from './support.ts'
+import { E2E_API_URL } from './env.ts'
+import type { FakeLearner } from './learner.ts'
+import { expectAccessible, expectNoHorizontalOverflow, json, learner, mockApi, respond, signIn } from './support.ts'
+
+type Contract = { paths: Record<string, Record<string, { deprecated?: boolean }>> }
+
+/** Matches the paths of the operations the contract marks deprecated, plus the retired trainer's other routes under /v1/scenarios. */
+function deprecatedPaths(): RegExp[] {
+  const contract = parse(readFileSync(new URL('../../api/openapi.yaml', import.meta.url), 'utf8')) as Contract
+  const retired = Object.entries(contract.paths)
+    .filter(([, operations]) => Object.values(operations).some((operation) => operation.deprecated === true))
+    .map(([path]) => new RegExp(`^${path.replace(/\{[^}]+\}/g, '[^/]+')}$`))
+  return [...retired, /^\/v1\/scenarios(\/|$)/]
+}
+
+/** What the site asked the API for that the contract has retired. Read from the log of every request, whatever answered it. */
+function retiredCalls(fake: FakeLearner) {
+  const retired = deprecatedPaths()
+  return fake.calls.filter((call) => retired.some((pattern) => pattern.test(call.path)))
+}
 
 test.beforeEach(async ({ page }) => {
   await signIn(page)
@@ -64,11 +85,29 @@ test('a whole round from Home by keyboard, to a summary with a level reached', a
   await expectAccessible(page)
   await expectNoHorizontalOverflow(page)
   expect(fake.calls.filter((call) => call.path.endsWith('/answer'))).toHaveLength(8)
-  expect(fake.calls.filter((call) => call.path.startsWith('/v1/scenarios') || call.path === '/v1/me/progress')).toEqual([])
+  expect(retiredCalls(fake)).toEqual([])
+  expect(fake.unrecognised).toEqual([])
 
-  // Home now says so: the new level and today counted.
+  // Home now says so, from the server's own state: the new level, today counted, the streak at 5.
   await page.getByRole('link', { name: 'Home', exact: true }).last().click()
   await expect(page.getByRole('heading', { level: 1, name: 'Level 4 · Observer' })).toBeVisible()
+  await expect(page.getByText('Today counts. Come back tomorrow to keep it going.')).toBeVisible()
+  expect(fake.progression().streak).toMatchObject({ days: 5, longest: 6, status: 'done_today' })
+  expect(fake.progression().totalXp).toBe(fake.totalXp)
+  expect(fake.progression().openRound).toBeUndefined()
+  // The round used up some of what the pool had for this learner.
+  expect(fake.progression().practice.freshRoundsLeft).toBe(16)
+})
+
+test('the retired endpoints are seen, and an unknown route fails loudly', async ({ page }) => {
+  const fake = await mockApi(page, { strict: false })
+  await page.goto('/app')
+  await expect(page.getByRole('heading', { level: 1, name: 'Level 3 · Observer' })).toBeVisible()
+  expect(retiredCalls(fake)).toEqual([])
+  // A call the site should not make, to a route nothing here serves: recorded before anything answers it.
+  await page.evaluate((base) => fetch(`${base}/v1/me/progress`).then((response) => response.status), E2E_API_URL)
+  expect(retiredCalls(fake).map((call) => call.path)).toEqual(['/v1/me/progress'])
+  expect(fake.unrecognised.map((call) => call.path)).toEqual(['/v1/me/progress'])
 })
 
 test('the summary is complete with animations paused, and nothing waits on motion', async ({ page }) => {
@@ -202,4 +241,160 @@ test('the analyzer shows the XP a check earned, out of the way of the verdict', 
   await expect(result).toContainText('+10 XP for checking a message.')
   await expectAccessible(page)
   await expectNoHorizontalOverflow(page)
+})
+
+test('a completion whose answer was lost is repeated, and returns the summary recorded', async ({ page }) => {
+  let lost = true
+  const fake = learner({ openAnswered: 8 })
+  await mockApi(page, {
+    learner: fake,
+    complete: async (route) => {
+      const roundId = /\/v1\/rounds\/([^/]+)\/completion/.exec(route.request().url())?.[1] ?? ''
+      const answer = fake.complete(roundId)
+      // The server closed the round; the answer never arrived.
+      if (lost) {
+        lost = false
+        await route.abort('failed')
+        return
+      }
+      await json(route, answer.body, answer.status)
+    },
+  })
+  await page.goto('/app/round')
+  await page.getByRole('button', { name: 'See your results' }).click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await page.getByRole('button', { name: 'See your results' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Round complete' })).toBeFocused()
+  // One round closed once: its XP was paid once, and the repeat returned the same record.
+  expect(fake.summaries.size).toBe(1)
+  expect(fake.progression().totalXp).toBe(fake.summaries.values().next().value?.totalXp)
+})
+
+test('a start whose answer was lost is retried with the same id and finds that round', async ({ page }) => {
+  let lost = true
+  const fake = learner()
+  await mockApi(page, {
+    learner: fake,
+    start: async (route) => {
+      const { roundId } = route.request().postDataJSON() as { roundId: string }
+      const answer = fake.start(roundId)
+      if (lost) {
+        lost = false
+        await route.abort('failed')
+        return
+      }
+      await json(route, answer.body, answer.status)
+    },
+  })
+  await page.goto('/app')
+  await page.getByRole('link', { name: 'Start a round' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'No round in progress' })).toBeVisible()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeFocused()
+  const starts = fake.calls.filter((call) => call.method === 'POST' && call.path === '/v1/rounds').map((call) => (call.body as { roundId: string }).roundId)
+  expect(starts).toHaveLength(2)
+  expect(starts[1]).toBe(starts[0])
+  // One round on the server, never an abandoned one.
+  expect(fake.served.size).toBe(1)
+  expect(fake.summaries.size).toBe(0)
+})
+
+test('an answer after the round expired is refused, and nothing is recorded', async ({ page }) => {
+  const fake = await mockApi(page, { learner: learner({ openAnswered: 2 }) })
+  await page.goto('/app/round')
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 3 of 8' })).toBeVisible()
+  const xp = fake.totalXp
+  // The round runs out on the server while the page still shows it open.
+  fake.expire()
+  await page.getByRole('button', { name: VERDICT_LABEL[fake.answerOf(2)] }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'This round timed out' })).toBeFocused()
+  await expect(page.getByText(/You answered 2 of 8, and those answers kept their XP\./)).toBeVisible()
+  expect(fake.totalXp).toBe(xp)
+  expect(fake.round?.items[2]?.result).toBeUndefined()
+  await expectAccessible(page)
+})
+
+test('an answer already recorded on another device is kept, and pays nothing twice', async ({ page }) => {
+  const fake = await mockApi(page, { learner: learner({ openAnswered: 0 }) })
+  await page.goto('/app/round')
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeVisible()
+  const right = fake.answerOf(0)
+  const wrong = right === 'phishing' ? 'legitimate' : 'phishing'
+  // The other device got there first, with the right answer.
+  const firstId = fake.round?.items[0]?.scenario.id ?? ''
+  fake.answer(fake.round?.id ?? '', firstId, right)
+  const xp = fake.totalXp
+  await page.getByRole('button', { name: VERDICT_LABEL[wrong] }).click()
+  await expect(page.getByRole('heading', { name: 'Correct' })).toBeFocused()
+  await expect(page.getByText('You already answered this scenario. Only your first answer counts')).toBeVisible()
+  expect(fake.totalXp).toBe(xp)
+})
+
+test('a second round the same day earns the round bonus but not another streak day', async ({ page }) => {
+  const fake = learner()
+  // The first round of the day was played on another device.
+  fake.start('round-played-earlier')
+  for (let index = 0; index < 8; index++) fake.answer('round-played-earlier', fake.planned[index]?.scenario.id ?? '', fake.answerOf(index))
+  fake.complete('round-played-earlier')
+  expect(fake.progression().streak).toMatchObject({ days: 5, status: 'done_today' })
+  await mockApi(page, { learner: fake })
+  await page.goto('/app')
+  await page.getByRole('link', { name: 'Start a round' }).click()
+  for (let index = 0; index < 8; index++) {
+    await page.getByRole('button', { name: VERDICT_LABEL[fake.answerOf(index)] }).click()
+    await page.getByRole('button', { name: index === 7 ? 'See your results' : 'Next message' }).click()
+  }
+  const summary = page.getByRole('region', { name: 'Round complete' })
+  await expect(summary).toBeVisible()
+  await expect(summary.getByRole('region', { name: 'XP' })).toContainText('Round finished')
+  await expect(summary.getByRole('region', { name: 'XP' })).not.toContainText('First round today')
+  expect(fake.progression().streak.days).toBe(5)
+})
+
+test('preparing stops on the daily limit when the fills were used up elsewhere, and starts nothing', async ({ page }) => {
+  const fake = learner({ practice: { status: 'preparing', itemsNeeded: 2, fillsAvailable: 2, freshRoundsLeft: 17 } })
+  await mockApi(page, {
+    learner: fake,
+    // Another tab used the last fills after this page read its allowance: the fill is refused as the contract says.
+    fill: async (route) => {
+      fake.practice = { ...fake.practice, fillsAvailable: 0 }
+      await respond(route, fake.fill())
+    },
+  })
+  await page.goto('/app')
+  await page.getByRole('region', { name: 'Your next round needs a moment' }).getByRole('link', { name: 'Prepare my round' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Your round is not ready yet' })).toBeFocused()
+  await expect(page.getByRole('alert')).toContainText('Today’s limit for writing new messages is reached.')
+  await expect(page.getByRole('link', { name: 'Review past misses' })).toBeVisible()
+  await expectAccessible(page)
+  expect(fake.practice.itemsNeeded).toBe(2)
+  expect(fake.calls.filter((call) => call.path === '/v1/practice-pool/items')).toHaveLength(1)
+  expect(fake.served.size).toBe(0)
+})
+
+test('the fake refuses a fill with none left, as the contract says', () => {
+  const fake = learner({ practice: { status: 'preparing', itemsNeeded: 2, fillsAvailable: 0, freshRoundsLeft: 17 } })
+  expect(fake.fill()).toMatchObject({ status: 429, body: { code: 'quota_exceeded' }, quota: { kind: 'pool' } })
+  expect(fake.practice.itemsNeeded).toBe(2)
+})
+
+test('preparing waits out a busy answer for its Retry-After, then carries on', async ({ page }) => {
+  const fake = learner({ practice: { status: 'preparing', itemsNeeded: 1, fillsAvailable: 4, freshRoundsLeft: 17 }, busyFills: 1 })
+  await mockApi(page, { learner: fake })
+  await page.goto('/app')
+  await page.getByRole('link', { name: 'Prepare my round' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'ready' })).toContainText('PhishAI is busy', { timeout: 10_000 })
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeVisible({ timeout: 15_000 })
+  expect(fake.calls.filter((call) => call.path === '/v1/practice-pool/items')).toHaveLength(2)
+})
+
+test('Home reflects the XP a check earned, from the server’s own state', async ({ page }) => {
+  const fake = await mockApi(page)
+  await page.goto('/app/analyze')
+  await page.getByLabel('Message or link').fill('Your payroll account is locked. Sign in at https://adp-payroll-session.test today only.')
+  await page.getByRole('button', { name: 'Check it' }).click()
+  await expect(page.getByRole('region', { name: 'Likely phishing' })).toContainText('+10 XP for checking a message.')
+  expect(fake.progression().totalXp).toBe(272)
+  expect(fake.progression().today.analysisXpLeft).toBe(1)
 })
