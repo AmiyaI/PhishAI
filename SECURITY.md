@@ -11,9 +11,9 @@ Report vulnerabilities privately through GitHub:
 
 Only the maintainers see the report. Please do not open a public issue, pull
 request or discussion about an unfixed vulnerability. If the **Report a
-vulnerability** button is not shown, email the report to admin@phishai.co,
-PhishAI's one public contact (the site's privacy and terms pages give the same
-address).
+vulnerability** button is not shown, email the report to PhishAI's one public
+contact, the address under "Questions" on the
+[privacy page](https://phishai.co/privacy).
 
 There is no bug bounty. Reports are read and answered on a best effort basis,
 and you will be credited in the advisory unless you ask not to be.
