@@ -255,6 +255,45 @@ def _check(
     return state, similar, contrast
 
 
+@pytest.mark.parametrize("order", ["similar_first", "contrast_first"])
+@pytest.mark.parametrize("finish", ["both_right", "one_wrong", "left"])
+def test_a_check_s_answers_never_enter_the_record_whatever_the_learner_chooses(
+    order: str, finish: str
+) -> None:
+    """Review S2: both items of a check are shown and exactly one is phishing, so the
+    learner could answer first the one they are surer of (a forced choice, better than an
+    answer on its own), or steer which kind enters the record. A check's answers therefore
+    count nowhere but for its fix-it: no record, history, harder evidence, XP, tally, skill
+    or achievement, and a wrong one opens no fix-it of its own."""
+    state, missed = _with_fix_it()
+    before = state.model_copy()
+    state, similar, contrast = _check(state, missed)
+    first, second = (similar, contrast) if order == "similar_first" else (contrast, similar)
+    if finish != "left":
+        state = _answer(state, first, right=finish == "both_right", at=LATER)
+        state = _answer(state, second, right=True, at=LATER + timedelta(seconds=5))
+        assert state.open_round is not None
+        for answered in state.open_round.answers.values():
+            assert answered.xp == 0
+            assert answered.module is not None
+            assert not answered.module.counted
+    state, closed = ln.close_open_round(state, LATER + timedelta(minutes=1))
+    assert closed is not None
+    assert closed.summary.xp.total == 0
+    assert state.modules == before.modules
+    assert (state.by_channel, state.by_category, state.recent_calls) == (
+        before.by_channel,
+        before.by_category,
+        before.recent_calls,
+    )
+    assert state.skill == before.skill
+    assert state.achievements == before.achievements
+    assert {f.id for f in state.fix_its} <= {missed.id}  # no fix-it of a check item
+    assert not any(a.counted for a in state.outbox.answers if a.round_id == "check-1")
+    cleared = all(f.id != missed.id for f in state.fix_its)
+    assert cleared is (finish == "both_right")
+
+
 def test_a_check_closes_its_fix_it_when_both_items_are_answered_right() -> None:
     state, missed = _with_fix_it()
     state, similar, contrast = _check(state, missed)
@@ -263,7 +302,7 @@ def test_a_check_closes_its_fix_it_when_both_items_are_answered_right() -> None:
     state = _answer(state, contrast, right=True, at=LATER)
     first = state.open_round.answers[contrast.id].module  # type: ignore[union-attr]
     assert first is not None
-    assert (first.counted, first.fix_it_cleared) == (True, False)  # nothing told yet
+    assert (first.counted, first.fix_it_cleared) == (False, False)  # nothing told yet
     assert any(f.id == missed.id for f in state.fix_its)
     state = _answer(state, similar, right=True, at=LATER + timedelta(seconds=5))
     second = state.open_round.answers[similar.id].module  # type: ignore[union-attr]
@@ -274,20 +313,20 @@ def test_a_check_closes_its_fix_it_when_both_items_are_answered_right() -> None:
     assert (cleared.item_id, cleared.contrast_item_id) == (similar.id, contrast.id)
     logged = state.outbox.answers[-2:]
     assert [(a.item_id, a.counted, a.fix_it_id) for a in logged] == [
-        (contrast.id, True, missed.id),
+        (contrast.id, False, missed.id),
         (similar.id, False, missed.id),
     ]
-    # The first answered entered the record; the second, whose answer followed, did not.
+    # Neither entered the record (S2) and neither pays.
     record = state.module(EMAIL)
-    assert [a.item_id for a in record.genuine][-1] == contrast.id
-    assert similar.id not in {a.item_id for a in record.phishing}
+    assert {contrast.id, similar.id}.isdisjoint(
+        {a.item_id for a in (*record.genuine, *record.phishing)}
+    )
     paid = {i: a.xp for i, a in state.open_round.answers.items()}  # type: ignore[union-attr]
-    assert paid[contrast.id] > 0
-    assert paid[similar.id] == 0  # only the counted answer pays
+    assert set(paid.values()) == {0}
     state, closed = ln.close_open_round(state, LATER + timedelta(minutes=1))
     assert closed is not None
     assert closed.summary.status is RoundStatus.TOO_SMALL  # no bonus, no streak day
-    assert closed.summary.xp.total == paid[contrast.id]
+    assert closed.summary.xp.total == 0
 
 
 @pytest.mark.parametrize("wrong_first", [True, False])
@@ -301,11 +340,11 @@ def test_a_check_with_a_wrong_answer_fails_its_fix_it(wrong_first: bool) -> None
     assert kept.failed_attempts == 1
     assert not fx.is_ready(kept, LATER + timedelta(hours=9))  # another day
     assert ModuleEventKind.FIX_IT_FAILED in [e.kind for e in state.outbox.events]
-    # Only a wrong answer that counted opens a fix-it of its own.
-    assert any(f.id == similar.id for f in state.fix_its) is wrong_first
+    # A check's answers count nowhere, so a wrong one opens no fix-it of its own.
+    assert [f.id for f in state.fix_its] == [missed.id]
 
 
-def test_a_check_left_unanswered_fails_and_its_similar_item_counts_as_wrong() -> None:
+def test_a_check_left_unanswered_fails_and_counts_nowhere() -> None:
     state, missed = _with_fix_it()
     state, similar, contrast = _check(state, missed)
     state, closed = ln.settle(state, LATER + timedelta(hours=1))
@@ -314,9 +353,10 @@ def test_a_check_left_unanswered_fails_and_its_similar_item_counts_as_wrong() ->
     assert next(f for f in state.fix_its if f.id == missed.id).failed_attempts == 1
     unanswered = [a for a in state.outbox.answers if a.phase is AnswerPhase.UNANSWERED]
     assert {(a.item_id, a.counted) for a in unanswered} == {
-        (similar.id, True),
+        (similar.id, False),
         (contrast.id, False),
     }
+    assert [f.id for f in state.fix_its] == [missed.id]
 
 
 def test_rounds_never_close_a_fix_it_and_a_check_needs_its_fix_it_ready() -> None:

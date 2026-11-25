@@ -32,9 +32,8 @@ from phishai.ports import PoolEntry
 from phishai.progression_service import MAX_WRITE_RETRIES, ProgressionService
 from tests.pool_templates import library_templates
 from tests.unit.progression_fakes import FakeProgressionStore
-from tests.unit.test_progression_service import NOW, USER, Clock
+from tests.unit.test_progression_service import NOW, USER, Clock, _big_pool
 from tests.unit.test_progression_service import SCENARIOS as DEMO
-from tests.unit.test_progression_service import _big_pool
 from tests.unit.test_progression_service import _service as _demo_service
 
 ROUND = "round-0001"

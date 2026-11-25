@@ -12,11 +12,11 @@ answer). A fix-it has two steps:
 2. Prove it, in a fix-it check. From the end of the learner day of the mistake (in the
    zone the learner had then, fixed as one instant, `ready_at`, so no zone sent later can
    move it) and at least `min_wait` (8 hours) after it, the learner can start a check: a
-   short round of two new items of the fix-it's module, one similar to the mistake (`similarity`) and one of the
-   other kind (`contrast_rank`), in random order. Only the first of the two answered
-   counts in the module's record: once it is graded, the other's answer follows from the
-   rule. The fix-it closes when both are answered right; otherwise it stays (one more
-   failed try, and the next waits for another day and another 8 hours).
+   short round of two new items of the fix-it's module, one similar to the mistake
+   (`similarity`) and one of the other kind (`contrast_rank`), in random order. The fix-it
+   closes when both are answered right; otherwise it stays (one more failed try, and the
+   next waits for the end of that day and another 8 hours). A check's answers count for
+   the fix-it only: never in the module's record, XP, tallies, skill or achievements.
 
 Why a pair. The learner knows the kind of a fix-it (it is the answer they were shown), so a
 check of one similar item would be answered by that alone. A pair holds one of each kind in
@@ -25,13 +25,23 @@ their checks (the best blind play, opposite verdicts, is right exactly when its 
 the order is), and answering both with the fix-it's kind clears none. Rounds never serve a
 fix-it's item: a check is the only way to close one, and it is served on its own.
 
-Holding back. Ordinary rounds never serve the items held for open fix-its whose first step
-is done (`holds`): for each, oldest first, the most similar new item and the nearest
-contrast, each of its own template. So a learner who plays the whole library in one day,
-seeing why after each mistake, still finds a check for each the next day. A fix-it not yet
-seen holds nothing (a client that never acknowledges, or rounds abandoned with items
-unanswered, would otherwise use up practice for checks that cannot start); its pair is held
-from what is left once it is seen. A fix-it with no pair left waits for content.
+Why its answers count nowhere else (second review, S2). Both items are shown at once and
+exactly one is phishing, so an answer in a check is a forced choice between two items, more
+often right than an answer on its own, and a learner free to answer either first could
+choose the one they are surer of, or the kind they want in the record. Fixing in advance
+which item counts would still leave that answer informed by the pair. So a check proves
+its fix-it and nothing else; the module's record holds only answers to items met on their
+own, in ordinary rounds.
+
+Holding back. Ordinary rounds never serve the items held for open fix-its (`holds`): for
+each, seen or not, oldest first, the most similar new item and the nearest contrast, each
+of its own template, held from the moment the fix-it opens. So when the learner sees why
+(at once, late, or from a client that acknowledges later) never decides whether a check is
+left for them, and a learner who plays the whole library in one day still finds a check
+for each mistake the next day. Every fix-it needs exactly one new template of each kind in
+its module, so holding a particular pair costs ordinary rounds no more than reserving that
+count would, and keeps the most similar item for the check. A fix-it with no pair left
+waits for content.
 
 Similar. A new item of the same module and kind, never of the same template (the learner
 has met it, and an entry fixes the answer). Preferred, in order: the same ask (for

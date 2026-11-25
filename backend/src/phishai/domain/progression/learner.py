@@ -207,23 +207,21 @@ class RoundKind(StrEnum):
 
 
 class FixItCheckOf(DomainModel):
-    """What makes a round a fix-it check: the fix-it, its similar item and its contrast,
-    and which of the two was answered first (the one that counts in the module's record:
-    once it is graded the other's answer follows from the rule, one of each kind)."""
+    """What makes a round a fix-it check: the fix-it, its similar item and its contrast.
+
+    A check's answers count for its fix-it only, never in the module's record (nor XP, the
+    tallies, the skill estimate or achievements). Both items are shown and exactly one is
+    phishing, so an answer in a check is a forced choice between two, better informed than
+    an answer on its own, and a learner free to answer either first could pick the one
+    they are surer of or the kind they want in the record (second review, S2)."""
 
     fix_it_id: Text
     similar_id: Text
     contrast_id: Text
-    counted_id: Text | None = None
 
     @property
     def ids(self) -> tuple[str, str]:
         return (self.similar_id, self.contrast_id)
-
-    def counts(self, item_id: str) -> bool:
-        """Whether this item's first answer (or its absence when the round closes) counts:
-        the first answered, or the similar item when neither was answered."""
-        return item_id == (self.counted_id or self.similar_id)
 
 
 class OpenRound(DomainModel):
@@ -241,8 +239,9 @@ class OpenRound(DomainModel):
 
     def counts(self, served: ServedItem) -> bool:
         """Whether this item's first answer enters its module's record (and pays, tallies
-        and moves the skill estimate): a new item, and in a check only the one that counts."""
-        return served.fresh and (self.check is None or self.check.counts(served.item.id))
+        and moves the skill estimate): a new item of an ordinary round; a check's never do
+        (FixItCheckOf)."""
+        return served.fresh and self.check is None
 
 
 class ReviewOutcome(DomainModel):
@@ -476,7 +475,6 @@ def pending_answers(state: LearnerState, module: ScenarioType, exclude: str | No
         and served.item.id not in open_.answers
         and served.item.id != exclude
         and open_.counts(served)
-        and not (open_.check is not None and exclude in open_.check.ids)
     )
 
 
@@ -923,7 +921,6 @@ def start(
         if (
             {s.item.id for s in items} != set(check.ids)
             or not all(s.fresh for s in items)
-            or check.counted_id is not None
             or fix_it is None
             or not fx.is_ready(fix_it, now)
         ):
@@ -1012,8 +1009,7 @@ def answer(
     started = max([open_.round.opened_at, *(a.answered_at for a in open_.answers.values())])
     seconds = max(0.0, (at - started).total_seconds())
     check = open_.check
-    # In a check, the first of its two items answered is the one that counts.
-    counts = served.fresh and (check is None or check.counted_id is None)
+    counts = open_.counts(served)  # never in a check
     answered = AnsweredItem(item=served.item, fresh=counts, verdict=verdict, seconds_taken=seconds)
     if counts:
         state, change = _score(state, served.item, verdict=verdict, at=at, round_id=round_id)
@@ -1042,14 +1038,8 @@ def answer(
     corrections = open_.corrections
     if corrections is not None and not answered.correct:
         corrections = {**corrections, item_id: Correction()}
-    if check is not None and check.counted_id is None:
-        check = check.model_copy(update={"counted_id": item_id})
     open_ = open_.model_copy(
-        update={
-            "answers": {**open_.answers, item_id: recorded},
-            "corrections": corrections,
-            "check": check,
-        }
+        update={"answers": {**open_.answers, item_id: recorded}, "corrections": corrections}
     )
     update: dict[str, object] = {"open_round": open_, "total_xp": state.total_xp + recorded.xp}
     if counts:
