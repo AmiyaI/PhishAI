@@ -345,6 +345,7 @@ describe('preparing a round', () => {
 describe('what preparing changes', () => {
   it('marks Home’s view of the next round stale after each scenario written, even once the page was left', async () => {
     roundServer()
+    const gate = deferred()
     let reads = 0
     server.use(
       http.get(`${API_URL}/v1/me/progression`, () => {
@@ -353,7 +354,7 @@ describe('what preparing changes', () => {
       }),
       http.post(`${API_URL}/v1/rounds`, () => problem(409, 'pool_exhausted', { practice: { ...preparingPractice, itemsNeeded: 2 } })),
       http.post(`${API_URL}/v1/practice-pool/items`, async () => {
-        await new Promise((resolve) => setTimeout(resolve, 100))
+        await gate.promise
         return HttpResponse.json({ itemsNeeded: 1 }, { status: 201 })
       }),
     )
@@ -362,6 +363,7 @@ describe('what preparing changes', () => {
     await act(() => router.navigate('/app'))
     await screen.findByRole('region', { name: 'Your next round needs a moment' })
     const before = reads
+    gate.release()
     await waitFor(() => {
       expect(reads).toBeGreaterThan(before)
     })
