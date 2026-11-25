@@ -366,7 +366,9 @@ test('preparing stops on the daily limit when the fills were used up elsewhere, 
   await page.getByRole('region', { name: 'Your next round needs a moment' }).getByRole('link', { name: 'Prepare my round' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Your round is not ready yet' })).toBeFocused()
   await expect(page.getByRole('alert')).toContainText('Today’s limit for writing new messages is reached.')
-  await expect(page.getByRole('link', { name: 'Review past misses' })).toBeVisible()
+  // No misses to review, so only what can be done is offered.
+  await expect(page.getByRole('link', { name: 'Check a real message' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Review past misses' })).toHaveCount(0)
   await expectAccessible(page)
   expect(fake.practice.itemsNeeded).toBe(2)
   expect(fake.calls.filter((call) => call.path === '/v1/practice-pool/items')).toHaveLength(1)
@@ -399,11 +401,98 @@ test('Home reflects the XP a check earned, from the server’s own state', async
   expect(fake.progression().today.analysisXpLeft).toBe(1)
 })
 
+// Message 4 is a Spotify receipt: a light email, which the dark theme's translucent header sat over and failed contrast on.
 test('the header keeps its contrast over a light simulated message, in either theme', async ({ page }) => {
-  const fake = await mockApi(page, { learner: learner({ openAnswered: 0 }) })
+  const fake = await mockApi(page, { learner: learner({ openAnswered: 3 }) })
   await page.goto('/app/round')
-  await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeVisible()
-  await page.getByRole('button', { name: VERDICT_LABEL[fake.answerOf(0)] }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 4 of 8' })).toBeVisible()
+  await page.getByRole('button', { name: VERDICT_LABEL[fake.answerOf(3)] }).click()
   await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
   await expectHeaderContrastOverContent(page)
+})
+
+test('a finished round is offered as finished, never as timed out, and its summary survives a reload', async ({ page }) => {
+  const fake = await mockApi(page, { learner: learner({ openAnswered: 8, expired: true }) })
+  await page.goto('/app')
+  // Every item was answered before the round ran out: the server counted it.
+  const card = page.getByRole('region', { name: 'Your round is finished' })
+  await expect(card).toContainText('All 8 answered. See what it earned.')
+  await expect(page.getByRole('region', { name: 'Your last round timed out' })).toHaveCount(0)
+  await expectAccessible(page)
+  await card.getByRole('link', { name: 'See your results' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'All 8 answered' })).toBeFocused()
+  await page.getByRole('button', { name: 'See your results' }).click()
+  const summary = page.getByRole('region', { name: 'Round complete' })
+  await expect(summary).toContainText('First round today')
+  expect(fake.summaries.size).toBe(1)
+  // No round was started over it.
+  expect(fake.calls.filter((call) => call.method === 'POST' && call.path === '/v1/rounds')).toEqual([])
+
+  // After a reload nothing is open, and the summary is drawn again from the recorded completion.
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1, name: 'Round complete' })).toBeFocused()
+  await expect(summary).toContainText('First round today')
+  expect(fake.summaries.size).toBe(1)
+  expect(fake.calls.filter((call) => call.path.endsWith('/completion'))).toHaveLength(2)
+
+  // Leaving it for Home ends it: the next visit to the round page offers a new round.
+  await page.getByRole('link', { name: 'Home', exact: true }).last().click()
+  await page.goto('/app/round')
+  await expect(page.getByRole('heading', { level: 1, name: 'No round in progress' })).toBeVisible()
+})
+
+test('the next step is in view with the score on the summary, on a phone and on a laptop', async ({ page }) => {
+  const fake = await mockApi(page, { learner: learner({ openAnswered: 7 }) })
+  await page.goto('/app/round')
+  await page.getByRole('button', { name: VERDICT_LABEL[fake.answerOf(7)] }).click()
+  await page.getByRole('button', { name: 'See your results' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Round complete' })).toBeVisible()
+  for (const size of [{ width: 390, height: 844 }, { width: 1366, height: 657 }]) {
+    await page.setViewportSize(size)
+    await page.evaluate(() => {
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    })
+    for (const target of [page.getByRole('heading', { level: 1, name: 'Round complete' }), page.getByText('earned this round'), page.getByRole('button', { name: 'Next round' })]) {
+      const box = await target.boundingBox()
+      expect(box, `${size.width}x${size.height}`).not.toBeNull()
+      expect((box?.y ?? 0) + (box?.height ?? 0), `${size.width}x${size.height} bottom edge`).toBeLessThanOrEqual(size.height)
+    }
+    await expectNoHorizontalOverflow(page)
+    await expectAccessible(page)
+  }
+})
+
+test('keyboard focus is never lost: playing a call, grading an answer, and changing page', async ({ page }) => {
+  const hold = deferred()
+  const fake = learner({ openAnswered: 1 })
+  await mockApi(page, {
+    learner: fake,
+    answer: async (route) => {
+      await hold.promise
+      const [, , , roundId, , itemId] = new URL(route.request().url()).pathname.split('/')
+      const { verdict } = route.request().postDataJSON() as { verdict: 'phishing' | 'legitimate' }
+      await respond(route, fake.answer(roundId ?? '', itemId ?? '', verdict))
+    },
+  })
+  await page.goto('/app/round')
+  // Message 2 is a call: its recording is fetched on request, and the button that asked is replaced by the player.
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 2 of 8' })).toBeFocused()
+  await page.getByRole('button', { name: 'Play the call' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('group', { name: 'Call recording' })).toBeFocused()
+
+  // The chosen answer keeps focus while the server grades it.
+  const answer = page.getByRole('button', { name: VERDICT_LABEL[fake.answerOf(1)] })
+  await answer.focus()
+  await page.keyboard.press('Enter')
+  await expect(answer).toHaveAttribute('aria-busy', 'true')
+  await expect(answer).toBeFocused()
+  hold.release()
+  await expect(page.getByRole('heading', { name: 'Correct' })).toBeFocused()
+
+  // Leaving by a link: the new page's heading takes focus.
+  await page.getByRole('link', { name: 'Save and leave' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: /^Level \d/ })).toBeFocused()
+  await page.getByRole('link', { name: 'See all achievements' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Progress' })).toBeFocused()
 })

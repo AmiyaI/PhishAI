@@ -19,13 +19,36 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>) {
     if (!region) return
     const active = document.activeElement
     if (active && active !== region && region.contains(active)) return
-    const heading = region.querySelector<HTMLElement>('h1')
-    if (heading) {
+    const focusHeading = (heading: HTMLElement) => {
       // Headings of the signed in pages carry tabIndex -1 and no outline; any other still takes focus.
       if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1
       heading.focus()
-    } else {
-      region.focus()
+    }
+    const heading = region.querySelector<HTMLElement>('h1')
+    if (heading) {
+      focusHeading(heading)
+      return
+    }
+    // Still loading: main holds focus for now, and the heading takes it once the page has one, if the learner has not moved on.
+    region.focus()
+    const watch = new MutationObserver(() => {
+      if (document.activeElement !== region) {
+        watch.disconnect()
+        return
+      }
+      const late = region.querySelector<HTMLElement>('h1')
+      if (late) {
+        watch.disconnect()
+        focusHeading(late)
+      }
+    })
+    watch.observe(region, { childList: true, subtree: true })
+    const stop = setTimeout(() => {
+      watch.disconnect()
+    }, 10_000)
+    return () => {
+      clearTimeout(stop)
+      watch.disconnect()
     }
   }, [pathname, main])
 }

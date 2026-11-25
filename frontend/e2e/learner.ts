@@ -222,7 +222,8 @@ export class FakeLearner {
     const results = round.items.map((item) => item.result)
     const all = results.every(Boolean)
     const answers = results.reduce((total, result) => total + (result?.xpAwarded ?? 0), 0)
-    const counts = all && round.status === 'open'
+    // Every item answered counts whenever the completion arrives: the answers were all taken before the expiry.
+    const counts = all
     // The streak counts one round a day; the first real round of the day pays 10 more.
     const first = counts && !this.countedToday
     const bonus = (counts ? 10 : 0) + (first ? 10 : 0)
