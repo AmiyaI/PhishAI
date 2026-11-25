@@ -13,7 +13,7 @@ import { useVisitRead } from '../../api/useVisitRead.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { useSignedInUser } from '../../auth/useAuth.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
-import { handOffFocus } from '../../components/focusHandoff.ts'
+import { handOffFocus, placeFocus } from '../../components/focusHandoff.ts'
 import { roundClosesLine, roundLengthLine } from '../../progression/copy.ts'
 import { forgetCompletedRound, recallCompletedRound, rememberCompletedRound } from '../../progression/lastRound.ts'
 import { ROUND_ITEMS } from '../../progression/rules.ts'
@@ -25,7 +25,7 @@ import { PreparingRound } from './PreparingRound.tsx'
 import { COMPLETE_ERRORS } from './copy.ts'
 import { RoundPlayer } from './RoundPlayer.tsx'
 import { RoundSummary } from './RoundSummary.tsx'
-import { answeredCount, browserTimeZone, newRoundId, nextPosition, roundFacts, roundView, startIdOutlives, withResult } from './roundState.ts'
+import { answeredCount, browserTimeZone, newRoundId, nextPosition, roundFacts, roundView, startIdOutlives, withResult, type RoundView } from './roundState.ts'
 
 const LOAD_ERRORS: ErrorCopy = { fallback: 'Your round did not load. Your answers are saved, so try again.' }
 const START_ERRORS: ErrorCopy = { fallback: 'Your round did not start. Try again in a moment.' }
@@ -76,6 +76,37 @@ function RoundSkeleton({ label }: { label: string }) {
 }
 
 /**
+ * The round being played, kept mounted while a later read of it failed: the error and its retry
+ * show instead, and the player waits out of sight (hidden, inert, its recording paused), so the
+ * recording it loaded and the place in it survive the retry. Focus that was in the player goes
+ * to the error; after the retry it goes back to the message, unless the learner moved it.
+ */
+function RoundStage({ failure, children }: { failure: ReactNode; children: ReactNode }) {
+  const stage = useRef<HTMLDivElement>(null)
+  const notice = useRef<HTMLDivElement>(null)
+  const failed = failure !== null
+  useEffect(() => {
+    const region = stage.current
+    if (!region) return
+    if (failed) {
+      for (const audio of region.querySelectorAll('audio')) audio.pause()
+      const heading = notice.current?.querySelector<HTMLElement>('h1')
+      if (heading && region.contains(document.activeElement)) placeFocus(heading)
+    } else {
+      handOffFocus(region.querySelector<HTMLElement>('h1'))
+    }
+  }, [failed])
+  return (
+    <>
+      {failed && <div ref={notice}>{failure}</div>}
+      <div ref={stage} hidden={failed} inert={failed}>
+        {children}
+      </div>
+    </>
+  )
+}
+
+/**
  * A practice round: 8 items one at a time, graded by the server, then the summary. The
  * open round lives on the server, so it survives a reload and another device: this page
  * always asks for it first and resumes at its first unanswered item. Every start (asked for
@@ -111,16 +142,20 @@ export function RoundPage() {
   const startId = useRef<string | null>(null)
 
   const start = useSessionMutation({
-    mutationFn: async (roundId: string) => {
+    mutationFn: async (roundId: string, session) => {
       // A start is decided on a read made now, never on what this screen read before: a read
       // since may have failed, or another device opened a round. An older read still on its way
-      // is dropped and the server asked again; a failure stops the start (nothing is sent), and
-      // an open or finished round is gone to instead.
-      await queryClient.cancelQueries({ queryKey: roundKey })
-      const fresh = await queryClient.query({ ...currentRoundQuery(api, queryClient, userId), staleTime: 0 })
+      // is dropped and the server asked again; a failure, or a read cancelled on its way (a sign
+      // out, another account), stops the start with nothing sent, and an open or finished round
+      // is gone to instead. Both steps are bound to the session the start began under.
+      // What it does not close: a round another device opens after this read answered and
+      // before the start arrives is still closed by the API, which closes an open round when a
+      // start with another id arrives. The server-side precondition on the start (contract
+      // 1.7.0, a tracked follow-up) closes that; RoundPage.test.tsx pins today's behaviour.
+      const fresh = await session.read(currentRoundQuery(session.api, queryClient, userId))
       const found = settleRound(fresh, roundFacts, Date.now())
       if (found.kind === 'open' || found.kind === 'finished') return null
-      return api.startRound(roundId, browserTimeZone())
+      return session.api.startRound(roundId, browserTimeZone())
     },
     onSuccess: (result) => {
       startId.current = null
@@ -214,9 +249,9 @@ export function RoundPage() {
 
   const answer = useScopedMutation({
     scope: item ? `${view.kind === 'item' ? view.round.id : ''}:${item.scenario.id}` : '',
-    mutationFn: async ({ roundId, itemId, verdict }: { roundId: string; itemId: string; verdict: Verdict }) => {
+    mutationFn: async ({ roundId, itemId, verdict }: { roundId: string; itemId: string; verdict: Verdict }, session) => {
       try {
-        return await api.answerRoundItem(roundId, itemId, verdict)
+        return await session.api.answerRoundItem(roundId, itemId, verdict)
       } catch (error) {
         // Closed or expired, or gone: the server's view of the round decides what to show next.
         if (error instanceof ApiError && (error.status === 409 || error.status === 404) && sameSession()) {
@@ -234,7 +269,7 @@ export function RoundPage() {
   })
 
   const complete = useSessionMutation({
-    mutationFn: (value: Round) => api.completeRound(value.id),
+    mutationFn: (value: Round, session) => session.api.completeRound(value.id),
     onSuccess: (result, value) => {
       // The next start is a new one: it needs an id of its own.
       startId.current = null
@@ -262,6 +297,37 @@ export function RoundPage() {
   // From the start's own error (one state with it, so no render shows anything in between), or from preparing.
   const noPracticeLeft = outOfPractice || (startError instanceof ApiError && startError.code === 'out_of_practice')
   const retryRead = () => void current.refetch()
+
+  /** The player for an item, shown, or held out of sight under `failure` (RoundStage). */
+  function player(at: Extract<RoundView, { kind: 'item' }>, failure: ReactNode) {
+    const playing = at.round
+    const itemId = playing.items[at.index]?.scenario.id ?? ''
+    return (
+      <RoundStage failure={failure}>
+        {failure === null && <title>{`Message ${String(at.index + 1)} of ${String(playing.items.length)} · PhishAI`}</title>}
+        <RoundPlayer
+          round={playing}
+          index={at.index}
+          last={at.last}
+          pending={answer.isPending ? (answer.input?.verdict ?? null) : null}
+          submitted={answer.data ? answer.input?.verdict : undefined}
+          answerError={answer.isError ? answer.error : null}
+          completing={complete.isPending}
+          completeError={complete.isError ? complete.error : null}
+          onAnswer={(verdict) => {
+            // One answer at a time; the API also keeps only the first per item.
+            if (answer.isPending) return
+            // Hold this item on screen: once graded, its feedback stays until the learner moves on.
+            setPosition(at.index)
+            answer.mutate({ roundId: playing.id, itemId, verdict })
+          }}
+          onNext={() => {
+            next(round ?? playing, at.index)
+          }}
+        />
+      </RoundStage>
+    )
+  }
 
   if (start.isPending) return <RoundSkeleton label="Starting your round" />
 
@@ -329,11 +395,17 @@ export function RoundPage() {
     )
   }
 
+  // The round being played when a later read of it failed, also while the retry is on its way:
+  // it stays mounted out of sight (RoundStage) and offers nothing while hidden; only a read
+  // that succeeds decides what is shown next.
+  const heldView = current.isError && current.data && (view.kind === 'failed' || view.kind === 'loading') ? roundView({ entry: settleRound(current.data, roundFacts, now), summary, position, now }) : null
+  const held = heldView?.kind === 'item' ? heldView : null
+
   switch (view.kind) {
     case 'loading':
-      return <RoundSkeleton label="Loading your round" />
-    case 'failed':
-      return (
+      return held ? player(held, <RoundSkeleton label="Loading your round" />) : <RoundSkeleton label="Loading your round" />
+    case 'failed': {
+      const failure = (
         <Panel title="Your round did not load">
           <ErrorMessage
             error={describeError(view.error, LOAD_ERRORS)}
@@ -345,6 +417,8 @@ export function RoundPage() {
           />
         </Panel>
       )
+      return held ? player(held, failure) : failure
+    }
     case 'summary':
       return (
         <RoundSummary
@@ -426,34 +500,7 @@ export function RoundPage() {
           </button>
         </Panel>
       )
-    case 'item': {
-      const playing = view.round
-      const itemId = playing.items[view.index]?.scenario.id ?? ''
-      return (
-        <>
-          <title>{`Message ${String(view.index + 1)} of ${String(playing.items.length)} · PhishAI`}</title>
-          <RoundPlayer
-            round={playing}
-            index={view.index}
-            last={view.last}
-            pending={answer.isPending ? (answer.input?.verdict ?? null) : null}
-            submitted={answer.data ? answer.input?.verdict : undefined}
-            answerError={answer.isError ? answer.error : null}
-            completing={complete.isPending}
-            completeError={complete.isError ? complete.error : null}
-            onAnswer={(verdict) => {
-              // One answer at a time; the API also keeps only the first per item.
-              if (answer.isPending) return
-              // Hold this item on screen: once graded, its feedback stays until the learner moves on.
-              setPosition(view.index)
-              answer.mutate({ roundId: playing.id, itemId, verdict })
-            }}
-            onNext={() => {
-              next(round ?? playing, view.index)
-            }}
-          />
-        </>
-      )
-    }
+    case 'item':
+      return player(view, null)
   }
 }

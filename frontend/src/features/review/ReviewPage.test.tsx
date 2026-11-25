@@ -183,6 +183,28 @@ describe('review page', () => {
     })
   })
 
+  it('is not taken by a refusal when the learner tabbed away and back to the button they pressed', async () => {
+    const gate = deferred()
+    server.use(
+      http.post(`${API_URL}/v1/me/reviews/:itemId/answer`, async () => {
+        await gate.promise
+        return problem(404, 'not_found')
+      }),
+    )
+    openReview()
+    await answer('Phishing')
+    const pressed = screen.getByRole('button', { name: 'Phishing' })
+    await userEvent.tab()
+    await userEvent.tab({ shift: true })
+    expect(document.activeElement).toBe(pressed)
+    gate.release()
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Phishing', busy: true })).toBeNull()
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.activeElement).toBe(pressed)
+  })
+
   it('says the verdict once, from the outcome’s heading, and keeps the live region for the award', async () => {
     openReview()
     await answer('Phishing')

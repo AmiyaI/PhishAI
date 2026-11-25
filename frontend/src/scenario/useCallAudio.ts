@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Scenario, ScenarioAudio } from '../api/types.ts'
-import { handOffFocus } from '../components/focusHandoff.ts'
+import { claimFocus, handOffFocus, type FocusClaim } from '../components/focusHandoff.ts'
 import { useScopedMutation } from '../api/useScopedMutation.ts'
+import type { SessionScope } from '../api/useSessionMutation.ts'
 
 /** A presigned recording link, and whether it can still be played. */
 type Clip = {
@@ -35,20 +36,21 @@ export type CallAudio = {
  * or when the player cannot load it, a fresh one is offered rather than a player that fails.
  * Everything belongs to the scenario on screen; a response for another one is dropped.
  */
-export function useCallAudio(scenario: Scenario | undefined, fetchAudio: (scenarioId: string) => Promise<ScenarioAudio>): CallAudio {
+export function useCallAudio(scenario: Scenario | undefined, fetchAudio: (scenarioId: string, session: SessionScope) => Promise<ScenarioAudio>): CallAudio {
   const [clip, setClip] = useState<Clip | null>(null)
   const playerRef = useRef<HTMLDivElement>(null)
   /**
-   * Where focus was when the learner pressed the button (undefined: nothing asked). The player
-   * that replaces it takes focus when the link arrives, unless the learner moved focus elsewhere meanwhile.
+   * When the learner asked for the recording (undefined: nothing asked). The player that
+   * replaces the button takes focus when the link arrives, unless the learner made any focus
+   * change meanwhile, even one back to where they were.
    */
-  const asked = useRef<Element | null | undefined>(undefined)
+  const asked = useRef<FocusClaim | undefined>(undefined)
   const scenarioId = scenario?.id ?? ''
   const current = clip?.scenarioId === scenarioId ? clip : null
 
   const request = useScopedMutation({
     scope: scenarioId,
-    mutationFn: (id: string) => fetchAudio(id),
+    mutationFn: (id: string, session) => fetchAudio(id, session),
     onSuccess: ({ url, expiresInSeconds }, id) => {
       setClip({ scenarioId: id, url, expiresAt: Date.now() + expiresInSeconds * 1000, stale: null })
     },
@@ -58,9 +60,9 @@ export function useCallAudio(scenario: Scenario | undefined, fetchAudio: (scenar
   const liveUrl = live?.url
   useEffect(() => {
     if (liveUrl && asked.current !== undefined) {
-      const origin = asked.current
+      const claim = asked.current
       asked.current = undefined
-      handOffFocus(playerRef.current, origin)
+      handOffFocus(playerRef.current, claim)
     }
   }, [liveUrl])
   useEffect(() => {
@@ -86,7 +88,7 @@ export function useCallAudio(scenario: Scenario | undefined, fetchAudio: (scenar
     error: request.isError ? request.error : null,
     load: () => {
       if (scenarioId && !request.isPending) {
-        asked.current = document.activeElement
+        asked.current = claimFocus()
         request.mutate(scenarioId)
       }
     },

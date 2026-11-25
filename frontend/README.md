@@ -200,8 +200,14 @@ e2e/            Playwright specs and API mocks
   this visit, and was not followed by one that failed, settles
   (`src/api/useVisitRead.ts`): cached data or a failed latest read never offers a
   start, only loading or an error with a retry. Every start also reads the round
-  again just before it is sent, and goes to the round instead when one is open
-  or finished (`features/round/RoundPage.tsx`). A start sends a
+  again just before it is sent, bound to the session it began under (a read
+  cancelled by a sign out or another account sends nothing), and goes to the
+  round instead when one is open or finished (`features/round/RoundPage.tsx`).
+  That narrows, but does not close, the window in which a round opened on
+  another device is replaced: the API closes an open round when a start with
+  another id arrives, so a round opened between that read and the start is
+  still closed. The start's server-side precondition (contract 1.7.0) is the
+  tracked follow-up that closes it. A start sends a
   client chosen round id and the browser's time zone; the id is kept until the
   outcome is definite (`src/api/outcome.ts`, `provesNothingRecorded`: only a
   refusal the contract says leaves nothing recorded), so a retry after the
@@ -211,9 +217,10 @@ e2e/            Playwright specs and API mocks
   again) is dropped by the API client and runs no mutation callback
   (`src/api/useSessionMutation.ts`). The id of the round completed last is kept
   in session storage, for the signed in account only, to redraw its summary
-  after a reload. Focus that moves after a wait does so only if the learner left
-  it where it was: on the page, on the control pressed, or exactly where the app
-  last placed it itself (`src/components/focusHandoff.ts`, `placeFocus`). When the pool is short (`pool_exhausted`) the round is prepared with
+  after a reload. Focus that moves after a wait does so only if the learner made
+  no focus change since the action began (`src/components/focusHandoff.ts`:
+  `claimFocus` when a control is pressed; otherwise from the page, or exactly
+  where the app last placed it with `placeFocus`). When the pool is short (`pool_exhausted`) the round is prepared with
   one `addPracticePoolItem` at a time, within the fills today's limits allowed,
   waiting out a busy answer for its `Retry-After` and stopping after three, on a
   quota refusal or on `out_of_practice` (`features/round/poolFill.ts`), so it

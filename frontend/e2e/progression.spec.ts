@@ -405,9 +405,15 @@ test('a completion whose answer was lost is repeated, and returns the summary re
   expect(fake.progression().totalXp).toBe(fake.summaries.values().next().value?.totalXp)
 })
 
-/** Home's start, whose first answer is lost on the way back (`reached`: whether the server recorded it), then Try again. */
-async function lostStartRetried(page: Page, reached: boolean) {
+/**
+ * Home's start, whose first answer is lost on the way back, then Try again. `recorded` is when
+ * the server recorded that first start: at once, only after the retry's read answered (the
+ * request was slow to arrive), or never. Returns the ids sent and the status of each answer.
+ */
+async function lostStartRetried(page: Page, recorded: 'at once' | 'after the retry read' | 'never') {
   let lost = true
+  let late: string | null = null
+  const statuses: number[] = []
   const fake = learner()
   await mockApi(page, {
     learner: fake,
@@ -415,11 +421,16 @@ async function lostStartRetried(page: Page, reached: boolean) {
       const { roundId } = route.request().postDataJSON() as { roundId: string }
       if (lost) {
         lost = false
-        if (reached) fake.start(roundId)
+        if (recorded === 'at once') fake.start(roundId)
+        if (recorded === 'after the retry read') late = roundId
         await route.abort('failed')
         return
       }
+      // The first start reaches the server now, after the retry's read saw no round.
+      if (late !== null) fake.start(late)
+      late = null
       const answer = fake.start(roundId)
+      statuses.push(answer.status)
       await json(route, answer.body, answer.status)
     },
   })
@@ -430,22 +441,32 @@ async function lostStartRetried(page: Page, reached: boolean) {
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeFocused()
   const starts = fake.calls.filter((call) => call.method === 'POST' && call.path === '/v1/rounds').map((call) => (call.body as { roundId: string }).roundId)
-  // One round on the server, never an abandoned one.
+  // One round on the server, and none closed for another: nothing abandoned.
   expect(fake.served.size).toBe(1)
   expect(fake.summaries.size).toBe(0)
-  return starts
+  return { starts, statuses }
 }
 
 test('a start whose answer was lost after it started finds that round on the retry, by reading before starting again', async ({ page }) => {
   // The retry reads the round first: it is open, so it is resumed and no second start is sent.
-  expect(await lostStartRetried(page, true)).toHaveLength(1)
+  expect((await lostStartRetried(page, 'at once')).starts).toHaveLength(1)
 })
 
 test('a start whose answer was lost before it started is retried with the same id', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop-light', 'The id sent does not depend on the look; the case above runs in every look.')
-  const starts = await lostStartRetried(page, false)
+  const { starts, statuses } = await lostStartRetried(page, 'never')
   expect(starts).toHaveLength(2)
   expect(starts[1]).toBe(starts[0])
+  expect(statuses).toEqual([201])
+})
+
+test('a lost start recorded only after the retry read is replayed by the retry’s same id, not abandoned', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-light', 'The id sent does not depend on the look; the first case runs in every look.')
+  const { starts, statuses } = await lostStartRetried(page, 'after the retry read')
+  expect(starts).toHaveLength(2)
+  expect(starts[1]).toBe(starts[0])
+  // The server already held a round for that id: the retry replayed it (200), it did not start another.
+  expect(statuses).toEqual([200])
 })
 
 test('an answer after the round expired is refused, and nothing is recorded', async ({ page }) => {

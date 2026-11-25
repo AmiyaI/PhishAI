@@ -337,3 +337,93 @@ describe.each([
     expect(setData).not.toHaveBeenCalled()
   })
 })
+
+describe('a start whose read before starting is on its way when the session changes', () => {
+  /** The round page read "no round"; the read a start makes first is held until `release`. Every start sent is recorded with its token. */
+  async function startHeldAtItsRead(auth: ReturnType<typeof createFakeAuth>) {
+    anyAccount()
+    const gate = deferred()
+    let hold = false
+    const posts: string[] = []
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, async () => {
+        if (hold) await gate.promise
+        return problem(404, 'not_found')
+      }),
+      http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+        posts.push(request.headers.get('Authorization') ?? '')
+        const { roundId } = (await request.json()) as { roundId: string }
+        return HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 201 })
+      }),
+    )
+    const view = renderApp('/app/round', { auth })
+    await screen.findByRole('heading', { level: 1, name: 'No round in progress' })
+    hold = true
+    return { ...view, posts, release: gate.release }
+  }
+
+  it('sends no start for the account that took over, whatever the cancelled read resolved with', async () => {
+    const auth = createFakeAuth({ signedIn: true })
+    // The first read passes; the start's own read is held.
+    const held = await startHeldAtItsRead(auth)
+    await userEvent.click(screen.getByRole('button', { name: 'Start a round' }))
+    await screen.findByRole('status', { name: 'Starting your round' })
+    switchTo(auth, BOB)
+    // The switch is applied (the caches cleared, which cancels the held read) before its answer comes.
+    await waitFor(() => {
+      expect(dana(held.queryClient)).toHaveLength(0)
+    })
+    held.release()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(held.posts).toEqual([])
+  })
+
+  it('signing out meanwhile is an ordinary sign out: the landing page, never sign in as expired', async () => {
+    const auth = createFakeAuth({ signedIn: true })
+    const held = await startHeldAtItsRead(auth)
+    await userEvent.click(screen.getByRole('button', { name: 'Start a round' }))
+    await screen.findByRole('status', { name: 'Starting your round' })
+    const [signOut] = screen.getAllByRole('button', { name: 'Sign out' })
+    if (!signOut) throw new Error('No sign out button.')
+    await userEvent.click(signOut)
+    await waitFor(() => {
+      expect(held.router.state.location.pathname).toBe('/')
+    })
+    held.release()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(held.posts).toEqual([])
+    expect(held.router.state.location.pathname).toBe('/')
+    expect(held.router.state.location.state).not.toMatchObject({ expired: true })
+  })
+})
+
+describe('preparing a round when the session changes', () => {
+  it('sends no further fill and no start for the account that took over', async () => {
+    anyAccount()
+    const sent: string[] = []
+    let fills = 0
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')),
+      http.post(`${API_URL}/v1/rounds`, ({ request }) => {
+        sent.push(`start ${request.headers.get('Authorization') ?? ''}`)
+        return problem(409, 'pool_exhausted', { practice: { ...preparingPractice, itemsNeeded: 1 } })
+      }),
+      http.post(`${API_URL}/v1/practice-pool/items`, ({ request }) => {
+        sent.push(`fill ${request.headers.get('Authorization') ?? ''}`)
+        fills += 1
+        // Busy at first: the screen waits out the Retry-After, then asks again.
+        return fills === 1 ? problem(503, 'service_unavailable', {}, { 'Retry-After': '1' }) : HttpResponse.json({ itemsNeeded: 0 }, { status: 201 })
+      }),
+    )
+    const auth = createFakeAuth({ signedIn: true })
+    renderApp('/app/round', { auth })
+    await userEvent.click(await screen.findByRole('button', { name: 'Start a round' }))
+    await screen.findByRole('heading', { level: 1, name: 'Preparing your round' })
+    await waitFor(() => {
+      expect(fills).toBe(1)
+    })
+    switchTo(auth, BOB)
+    await new Promise((resolve) => setTimeout(resolve, 1600))
+    expect(sent.filter((line) => line.includes('bob'))).toEqual([])
+  })
+})

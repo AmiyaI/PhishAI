@@ -9,7 +9,6 @@ import {
   WarningOctagonIcon,
 } from '@phosphor-icons/react'
 import { useId, useRef, useState, type SubmitEvent } from 'react'
-import { useApi } from '../../api/useApi.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import type { Analysis, AnalysisKind, AnalysisProgression, AnalysisRequest } from '../../api/types.ts'
@@ -150,7 +149,6 @@ function Result({ analysis }: { analysis: Analysis }) {
 }
 
 export function AnalyzePage() {
-  const api = useApi()
   const progressionChanged = useProgressionChanged()
   const fieldId = useId()
   const [kind, setKind] = useState<AnalysisKind>('email')
@@ -160,7 +158,7 @@ export function AnalyzePage() {
 
   // A verdict is about the exact text that was sent: editing it, or changing its kind, clears the verdict.
   const analyze = useScopedMutation({
-    mutationFn: (request: AnalysisRequest) => api.analyzeMessage(request),
+    mutationFn: (request: AnalysisRequest, session) => session.api.analyzeMessage(request),
     scope: JSON.stringify([kind, content]),
     // XP was paid whether or not this verdict is still on screen: Home and Progress must refetch either way.
     onRecorded: (data) => {

@@ -135,6 +135,35 @@ describe.each(SOURCES)('call audio for $name', ({ fetchAudio, id, route }) => {
     expect(document.activeElement).toBe(elsewhere)
   })
 
+  it('leaves focus where it was when the learner left it and came back while the recording loaded', async () => {
+    const gate = deferred()
+    server.use(
+      http.post(`${API_URL}${route}`, async () => {
+        await gate.promise
+        return HttpResponse.json(scenarioAudio)
+      }),
+    )
+    const { container } = renderCall(callScenario(id), fetchAudio)
+    const button = await screen.findByRole('button', { name: 'Play the call' })
+    // Asked for without moving focus (a switch or a screen reader's activation): focus stays where it was.
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' })
+    elsewhere.focus()
+    button.click()
+    await screen.findByRole('button', { name: 'Loading the call' })
+    // The learner goes somewhere else (as to Skip to content) and comes back.
+    const away = document.createElement('button')
+    document.body.append(away)
+    away.focus()
+    elsewhere.focus()
+    gate.release()
+    await waitFor(() => {
+      expect(audioElement(container)).not.toBeNull()
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.activeElement).toBe(elsewhere)
+    away.remove()
+  })
+
   it('offers a fresh link once the presigned URL has expired', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const urls = audioUrls()

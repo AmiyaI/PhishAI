@@ -233,6 +233,34 @@ describe('a round', () => {
     expect(calls.audio).toEqual([PLANNED[1]?.scenario.id])
   })
 
+  it('keeps the loaded recording through a read that failed mid round, so the retry needs no new link', async () => {
+    const calls = roundServer({ open: roundWith({ answered: 1 }) })
+    const { queryClient } = renderRound()
+    await heading('Message 2 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Play the call' }))
+    const recording = await screen.findByLabelText('Recording of the call')
+    // A later read fails: the error and a retry, the round held out of sight.
+    server.use(http.get(`${API_URL}/v1/rounds/current`, () => problem(503, 'service_unavailable')))
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.currentRound(TEST_USER.userId) }))
+    const failed = await heading('Your round did not load', { timeout: 3000 })
+    expect(failed).toHaveFocus()
+    expect(screen.queryByRole('heading', { level: 1, name: 'Message 2 of 8' })).toBeNull()
+    // The retry finds the round: the same player, with its recording, and focus on its message.
+    const gate = deferred()
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, async () => {
+        await gate.promise
+        return HttpResponse.json(roundWith({ answered: 1 }))
+      }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('status', { name: 'Loading your round' })).toBeInTheDocument()
+    gate.release()
+    expect(await heading('Message 2 of 8')).toHaveFocus()
+    expect(screen.getByLabelText('Recording of the call')).toBe(recording)
+    expect(calls.audio).toHaveLength(1)
+  })
+
   it('offers to start when no round is open and nothing asked for one', async () => {
     const calls = roundServer()
     renderRound()
@@ -961,6 +989,43 @@ describe('a later read of the round that fails after one that succeeded', () => 
     await userEvent.click(screen.getByRole('button', { name: 'Start a round' }))
     expect(await heading('Message 4 of 8')).toBeInTheDocument()
     expect(calls.starts).toEqual([])
+  })
+})
+
+describe('known gap, closed by the server-side start precondition (tracked follow-up, contract 1.7.0)', () => {
+  // The read before a start narrows the window to one request, but cannot close it: the API
+  // closes an open round when a start with another id arrives. When the site sends the
+  // precondition, this test must change to expect the round kept and resumed.
+  it('TODAY: a round another device opens between the start’s read and its POST is replaced by the new start', async () => {
+    roundServer()
+    renderRound()
+    await heading('No round in progress')
+    // The server's round, as the API keeps it: a start with another id closes it.
+    let open: Round | null = null
+    const replaced: string[] = []
+    const snapshot = deferred()
+    const held = deferred()
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, async () => {
+        // The read has seen "none"; its answer is held while another device opens a round.
+        snapshot.release()
+        await held.promise
+        return problem(404, 'not_found')
+      }),
+      http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+        const { roundId } = (await request.json()) as { roundId: string }
+        if (open && open.id !== roundId) replaced.push(open.id)
+        open = { ...roundWith(), id: roundId }
+        return HttpResponse.json({ round: open }, { status: 201 })
+      }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Start a round' }))
+    await snapshot.promise
+    const otherDevice = { ...roundWith({ answered: 3 }), id: 'round-other-device' }
+    open = otherDevice
+    held.release()
+    expect(await heading('Message 1 of 8')).toBeInTheDocument()
+    expect(replaced).toEqual([otherDevice.id])
   })
 })
 

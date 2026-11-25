@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { useSessionMutation } from './useSessionMutation.ts'
+import { useSessionMutation, type SessionScope } from './useSessionMutation.ts'
 
 type Submission<V> = { scope: string; input: V }
 
@@ -25,7 +25,8 @@ export function useScopedMutation<V, D>({
   onSuccess,
   onRecorded,
 }: {
-  mutationFn: (input: V) => Promise<D>
+  /** Its requests go through `session.api`, bound to the session the submission began under (useSessionMutation). */
+  mutationFn: (input: V, session: SessionScope) => Promise<D>
   scope: string
   /** Runs only for a response whose scope is still the current one. */
   onSuccess?: (data: D, input: V) => void
@@ -38,7 +39,7 @@ export function useScopedMutation<V, D>({
   }, [scope])
 
   const mutation = useSessionMutation({
-    mutationFn: (submission: Submission<V>) => mutationFn(submission.input),
+    mutationFn: (submission: Submission<V>, session) => mutationFn(submission.input, session),
     onSuccess: (data, submission) => {
       onRecorded?.(data, submission.input)
       if (submission.scope === current.current) onSuccess?.(data, submission.input)

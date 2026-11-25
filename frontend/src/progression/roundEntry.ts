@@ -16,9 +16,12 @@ export type RoundFacts = { status: 'open' | 'expired' | 'closed'; answered: numb
  * - `failed`: the latest read failed, whatever an earlier one said. Show the error with a
  *   retry, and no start: a cached or earlier "no round" is not an answer, and a start would
  *   abandon a round another device opened.
- * - `none`: nothing is open; a start is safe. `expired`: past its time with items unanswered;
- *   a start closes it. `open`: resume it. `finished`: every item answered (also after its
- *   expiry), only its completion is left, so its rewards come before any new round.
+ * - `none`: nothing was open at this read; a start is offered. The start reads again just before
+ *   it is sent (RoundPage); a round another device opens after that read is still closed by the
+ *   API until the start carries its server-side precondition (tracked follow-up, contract 1.7.0).
+ * - `expired`: past its time with items unanswered; a start closes it. `open`: resume it.
+ *   `finished`: every item answered (also after its expiry), only its completion is left, so
+ *   its rewards come before any new round.
  */
 export type RoundEntry<R> =
   | { kind: 'unknown' }

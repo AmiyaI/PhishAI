@@ -4,11 +4,10 @@ import { Link } from 'react-router'
 import { ApiError } from '../../api/client.ts'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import type { ReviewItem, ReviewResult, Verdict } from '../../api/types.ts'
-import { useApi } from '../../api/useApi.ts'
 import { useSessionGuard } from '../../api/useSessionMutation.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
-import { handOffFocus } from '../../components/focusHandoff.ts'
+import { claimFocus, handOffFocus, type FocusClaim } from '../../components/focusHandoff.ts'
 import { PageHeader } from '../../layout/PageHeader.tsx'
 import { reviewXpLine } from '../../progression/copy.ts'
 import { formatAward, levelsGainedLine } from '../../progression/levels.ts'
@@ -45,7 +44,6 @@ function QueueLine({ count, xpLeft }: { count: number; xpLeft: number | undefine
 }
 
 export function ReviewPage() {
-  const api = useApi()
   const reviews = useReviews()
   const progression = useProgression()
   const progressionChanged = useProgressionChanged()
@@ -57,8 +55,8 @@ export function ReviewPage() {
   // What the learner is looking at changed under their hands (Next message, Done, a message that left the list): focus follows to its heading.
   const heading = useRef<HTMLHeadingElement>(null)
   const [handoffs, setHandoffs] = useState(0)
-  /** Where focus was when the learner did what leads to the handoff (an answer, Next): the control they pressed. */
-  const handoffFrom = useRef<Element | null>(null)
+  /** When the learner did what leads to the handoff (an answer, Next): any focus change of theirs since keeps focus where they put it. */
+  const handoffFrom = useRef<FocusClaim | undefined>(undefined)
   useEffect(() => {
     // Also after a refused answer came back: only if focus is still where the learner left it (focusHandoff.ts).
     if (handoffs > 0) handOffFocus(heading.current, handoffFrom.current)
@@ -72,13 +70,13 @@ export function ReviewPage() {
   // The answered message stays on screen with its feedback even after it has left the list.
   const current = answered?.item ?? untried[0]
   const scenario = current?.scenario
-  const audio = useCallAudio(scenario, (id) => api.createPoolItemAudio(id))
+  const audio = useCallAudio(scenario, (id, session) => session.api.createPoolItemAudio(id))
 
   const answer = useScopedMutation({
     scope: scenario?.id ?? '',
-    mutationFn: async ({ id, verdict }: { id: string; verdict: Verdict }) => {
+    mutationFn: async ({ id, verdict }: { id: string; verdict: Verdict }, session) => {
       try {
-        return await api.answerReviewItem(id, verdict)
+        return await session.api.answerReviewItem(id, verdict)
       } catch (error) {
         // 404: it already left the list (answered right on another device). Refresh the list and move on.
         if (error instanceof ApiError && error.status === 404 && sameSession()) {
@@ -100,7 +98,7 @@ export function ReviewPage() {
   })
 
   function next() {
-    handoffFrom.current = document.activeElement
+    handoffFrom.current = claimFocus()
     if (answered) setTried((previous) => new Set(previous).add(answered.item.scenario.id))
     setAnswered(null)
     setGone(false)
@@ -207,7 +205,7 @@ export function ReviewPage() {
             <VerdictButtons
               pending={answer.isPending ? (answer.input?.verdict ?? null) : null}
               onAnswer={(verdict) => {
-                handoffFrom.current = document.activeElement
+                handoffFrom.current = claimFocus()
                 answer.mutate({ id: scenario.id, verdict })
               }}
             />

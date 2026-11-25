@@ -3,7 +3,6 @@ import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import { describeError } from '../../api/errorMessage.ts'
 import type { Round, Verdict } from '../../api/types.ts'
-import { useApi } from '../../api/useApi.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { handOffFocus } from '../../components/focusHandoff.ts'
 import { formatAward, formatXp, levelsGainedLine } from '../../progression/levels.ts'
@@ -48,11 +47,10 @@ type Props = {
 
 /** One item of a round: the message in its frame, the two answers, then the server's feedback. */
 export function RoundPlayer({ round, index, last, pending, submitted, answerError, onAnswer, onNext, completing, completeError }: Props) {
-  const api = useApi()
   const item = round.items[index]
   const headingRef = useRef<HTMLHeadingElement>(null)
   const scenario = item?.scenario
-  const audio = useCallAudio(scenario, (id) => api.createPoolItemAudio(id))
+  const audio = useCallAudio(scenario, (id, session) => session.api.createPoolItemAudio(id))
 
   // On entering the round and on every move to another message, focus goes to its heading: the
   // control that led here (Start, Next message) is gone, and the heading is what a screen reader

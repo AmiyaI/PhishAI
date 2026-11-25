@@ -263,29 +263,41 @@ export function createApiClient(options: ApiClientOptions) {
     }
   }
 
-  /** Ends the current session, unless the failing request was sent under an earlier one. */
+  /**
+   * Ends the current session, unless the failing request was sent under an earlier one, or
+   * under none: a signed in call made while signed out has no session to expire, so a sign
+   * out stays an ordinary sign out.
+   */
   function endSession(sentUnder: unknown) {
-    if (options.currentSession() === sentUnder) options.onUnauthorized()
+    if (sentUnder !== null && sentUnder !== undefined && options.currentSession() === sentUnder) options.onUnauthorized()
   }
 
-  async function request<M extends Method, P extends PathsWith<M>>(
-    method: M,
-    template: P,
-    opts: RequestOptions<Operation<P, M>>,
-  ): Promise<SuccessBody<Operation<P, M>>> {
-    const { auth } = opts as { auth: boolean }
-    if (!auth) return exchange(method, template, opts, null)
-    const sentUnder = options.currentSession()
-    const stale = () => options.currentSession() !== sentUnder
-    let result: SuccessBody<Operation<P, M>>
-    try {
-      result = await exchange(method, template, opts, sentUnder)
-    } catch (error) {
-      if (stale()) throw new SessionChangedError('The session changed while the request was on its way.', { cause: error })
-      throw error
+  /**
+   * Signed in requests under the session current when each starts (`bound` null), or only under
+   * `bound.session`: a later step of an action that began under it (useSessionMutation) is
+   * never sent once that session has ended, not even to fetch a token.
+   */
+  function requester(bound: { session: unknown } | null) {
+    return async function request<M extends Method, P extends PathsWith<M>>(
+      method: M,
+      template: P,
+      opts: RequestOptions<Operation<P, M>>,
+    ): Promise<SuccessBody<Operation<P, M>>> {
+      const { auth } = opts as { auth: boolean }
+      if (!auth) return exchange(method, template, opts, null)
+      const sentUnder = bound ? bound.session : options.currentSession()
+      const stale = () => options.currentSession() !== sentUnder
+      if (bound && stale()) throw new SessionChangedError('The session this action began under ended before this request was sent.')
+      let result: SuccessBody<Operation<P, M>>
+      try {
+        result = await exchange(method, template, opts, sentUnder)
+      } catch (error) {
+        if (stale()) throw new SessionChangedError('The session changed while the request was on its way.', { cause: error })
+        throw error
+      }
+      if (stale()) throw new SessionChangedError('The session changed while the request was on its way.')
+      return result
     }
-    if (stale()) throw new SessionChangedError('The session changed while the request was on its way.')
-    return result
   }
 
   async function exchange<M extends Method, P extends PathsWith<M>>(
@@ -328,55 +340,66 @@ export function createApiClient(options: ApiClientOptions) {
     return parsed as SuccessBody<Operation<P, M>>
   }
 
+  /** The calls, each sent through `request`. */
+  function calls(request: ReturnType<typeof requester>) {
+    return {
+      async listDemoScenarios(type: ScenarioType) {
+        const result = await request('get', '/v1/demo/scenarios', { auth: false, query: { type } })
+        return result.scenarios
+      },
+      async submitDemoAttempt(scenarioId: string, verdict: Verdict) {
+        return request('post', '/v1/demo/scenarios/{scenarioId}/attempts', {
+          auth: false,
+          path: scenarioPath(scenarioId),
+          body: { verdict },
+        })
+      },
+      async analyzeMessage(body: AnalysisRequest) {
+        return request('post', '/v1/analyses', { auth: true, body })
+      },
+      /** Starts a round, or returns the round this id already started (a retried start). */
+      async startRound(roundId: string, timeZone: string) {
+        return request('post', '/v1/rounds', { auth: true, body: { roundId: roundPath(roundId).roundId, timeZone } })
+      },
+      async getCurrentRound() {
+        return request('get', '/v1/rounds/current', { auth: true })
+      },
+      async answerRoundItem(roundId: string, itemId: string, verdict: Verdict) {
+        return request('post', '/v1/rounds/{roundId}/items/{itemId}/answer', {
+          auth: true,
+          path: { ...roundPath(roundId), ...itemPath(itemId) },
+          body: { verdict },
+        })
+      },
+      async completeRound(roundId: string) {
+        return request('post', '/v1/rounds/{roundId}/completion', { auth: true, path: roundPath(roundId) })
+      },
+      async addPracticePoolItem() {
+        return request('post', '/v1/practice-pool/items', { auth: true })
+      },
+      async createPoolItemAudio(itemId: string) {
+        return request('post', '/v1/practice-pool/items/{itemId}/audio', { auth: true, path: itemPath(itemId) })
+      },
+      async getProgression() {
+        return request('get', '/v1/me/progression', { auth: true })
+      },
+      async listReviewItems() {
+        const result = await request('get', '/v1/me/reviews', { auth: true })
+        return result.items
+      },
+      async answerReviewItem(itemId: string, verdict: Verdict) {
+        return request('post', '/v1/me/reviews/{itemId}/answer', { auth: true, path: itemPath(itemId), body: { verdict } })
+      },
+    }
+  }
+
   return {
-    async listDemoScenarios(type: ScenarioType) {
-      const result = await request('get', '/v1/demo/scenarios', { auth: false, query: { type } })
-      return result.scenarios
-    },
-    async submitDemoAttempt(scenarioId: string, verdict: Verdict) {
-      return request('post', '/v1/demo/scenarios/{scenarioId}/attempts', {
-        auth: false,
-        path: scenarioPath(scenarioId),
-        body: { verdict },
-      })
-    },
-    async analyzeMessage(body: AnalysisRequest) {
-      return request('post', '/v1/analyses', { auth: true, body })
-    },
-    /** Starts a round, or returns the round this id already started (a retried start). */
-    async startRound(roundId: string, timeZone: string) {
-      return request('post', '/v1/rounds', { auth: true, body: { roundId: roundPath(roundId).roundId, timeZone } })
-    },
-    async getCurrentRound() {
-      return request('get', '/v1/rounds/current', { auth: true })
-    },
-    async answerRoundItem(roundId: string, itemId: string, verdict: Verdict) {
-      return request('post', '/v1/rounds/{roundId}/items/{itemId}/answer', {
-        auth: true,
-        path: { ...roundPath(roundId), ...itemPath(itemId) },
-        body: { verdict },
-      })
-    },
-    async completeRound(roundId: string) {
-      return request('post', '/v1/rounds/{roundId}/completion', { auth: true, path: roundPath(roundId) })
-    },
-    async addPracticePoolItem() {
-      return request('post', '/v1/practice-pool/items', { auth: true })
-    },
-    async createPoolItemAudio(itemId: string) {
-      return request('post', '/v1/practice-pool/items/{itemId}/audio', { auth: true, path: itemPath(itemId) })
-    },
-    async getProgression() {
-      return request('get', '/v1/me/progression', { auth: true })
-    },
-    async listReviewItems() {
-      const result = await request('get', '/v1/me/reviews', { auth: true })
-      return result.items
-    },
-    async answerReviewItem(itemId: string, verdict: Verdict) {
-      return request('post', '/v1/me/reviews/{itemId}/answer', { auth: true, path: itemPath(itemId), body: { verdict } })
-    },
+    ...calls(requester(null)),
+    /** The same calls, sent only while `session` is the current one (SessionChangedError otherwise, with nothing sent). */
+    bindTo: (session: unknown) => calls(requester({ session })),
   }
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>
+/** The calls of the client, without the binding (what a bound client is). */
+export type ApiCalls = Omit<ApiClient, 'bindTo'>
