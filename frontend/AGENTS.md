@@ -33,7 +33,7 @@ site is put together are in `frontend/README.md`. Paths below are relative to
 - Check every UI change in both themes at 390 and 1280 pixels wide. The end to
   end projects cover those four looks and run axe on every page. Refresh the
   review screenshots with
-  `SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts`.
+  `SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts e2e/waitlist-screenshots.spec.ts`.
 
 ## Safety
 
