@@ -1054,8 +1054,11 @@ REWRITTEN = {
 # change or a reset "in the app" reached 17 companies with no capability saying so; the
 # same pattern ran through other calls (a number lock turned on, a refund, a card locked
 # and replaced, points redeemed, a confirmation or credit shown in an app).
+# Its sixth review: an agent booking a store appointment, where the carriers' pages only
+# describe booking online, in the app or in store.
 UNSOURCED_CALL_PROMISES = re.compile(
-    r"\balert\b|\brevers|\brefund|\blocks\b|replacement|turns it on|number lock|does it\b"
+    r"\balert\b|\brevers|\brefund|\blocks\b|\bbooks\b|replacement|turns it on|number lock"
+    r"|does it\b"
     r"|opens the dispute|in the (?:bank's|carrier's|company's) app|in the app\b"
 )
 

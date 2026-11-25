@@ -3567,8 +3567,9 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.NOTHING,
         "a carrier's support line",
         (
-            "a call the learner placed to the carrier's number on its official site to book a "
-            "store appointment, where the agent books it and asks for nothing sensitive"
+            "a call the learner placed to the carrier's number on its official site about "
+            "booking a store appointment, where the agent explains how to book one with the "
+            "carrier and asks for nothing sensitive"
         ),
         {_S.TELECOM},
         (1, 2),
