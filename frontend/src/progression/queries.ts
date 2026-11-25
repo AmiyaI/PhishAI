@@ -5,6 +5,7 @@ import type { Round } from '../api/types.ts'
 import { queryKeys } from '../api/queryKeys.ts'
 import { useApi } from '../api/useApi.ts'
 import { useSignedInUser } from '../auth/useAuth.ts'
+import { otherXpLine } from './copy.ts'
 
 /** XP, level, streak, achievements, practice and the open round's outline, for the signed in learner. */
 export function useProgression() {
@@ -71,4 +72,12 @@ export function useCurrentRound() {
     refetchOnMount: 'always',
     staleTime: 0,
   })
+}
+
+/** What else earns XP today, as a sentence that is true right now, or null (also while it is still loading). */
+export function useOtherXpLine(): string | null {
+  const progression = useProgression()
+  const reviews = useReviews()
+  if (!progression.data) return null
+  return otherXpLine({ reviewItems: reviews.data?.length ?? 0, reviewXpLeft: progression.data.today.reviewXpLeft, analysisXpLeft: progression.data.today.analysisXpLeft })
 }

@@ -7,12 +7,13 @@ import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
 import { shownAchievements } from '../../progression/achievements.ts'
 import { AchievementMark } from '../../progression/AchievementMark.tsx'
-import { BIAS_LABELS, calibrationLine, freezeLine, percent, streakStatusLine } from '../../progression/copy.ts'
+import { BIAS_LABELS, calibrationLine, calibrationSample, freezeLine, percent, streakStatusLine } from '../../progression/copy.ts'
 import { LevelBar } from '../../progression/LevelMeter.tsx'
 import { MAX_LEVEL, TITLE_BANDS, formatXp, levelName, type TitleBand } from '../../progression/levels.ts'
+import { roundAvailability, type RoundAvailability } from '../../progression/practice.ts'
 import { useProgression } from '../../progression/queries.ts'
 import { ROUND_ITEMS } from '../../progression/rules.ts'
-import { CHANNEL_LABELS, indicatorRows } from '../../scenario/labels.ts'
+import { CHANNEL_LABELS, indicatorRows, otherInPlace } from '../../scenario/labels.ts'
 
 const ERRORS: ErrorCopy = { fallback: 'Your progress did not load. Try again in a moment.' }
 const CHANNELS: readonly ScenarioType[] = ['email', 'voice', 'web']
@@ -86,7 +87,7 @@ function LevelSection({ progression }: { progression: Progression }) {
   )
 }
 
-function StreakSection({ streak }: { streak: Progression['streak'] }) {
+function StreakSection({ streak, availability }: { streak: Progression['streak']; availability: RoundAvailability }) {
   return (
     <Section title="Daily streak">
       <dl className="grid grid-cols-2 gap-4">
@@ -99,8 +100,8 @@ function StreakSection({ streak }: { streak: Progression['streak'] }) {
           <dd className="heading-6 tabular-nums">{days(streak.longest)}</dd>
         </div>
       </dl>
-      <p className="body-6">{streakStatusLine(streak)}</p>
-      <p className="body-6 text-ink-muted">{freezeLine(streak)}</p>
+      <p className="body-6">{streakStatusLine(streak, availability)}</p>
+      {streak.days > 0 && <p className="body-6 text-ink-muted">{freezeLine(streak)}</p>}
     </Section>
   )
 }
@@ -130,7 +131,7 @@ function ChannelSection({ byChannel }: { byChannel: Progression['byChannel'] }) 
 }
 
 function RedFlagSection({ byCategory }: { byCategory: Progression['byCategory'] }) {
-  const rows = indicatorRows(byCategory.map(({ category, seen, caught }) => ({ category, seen, missed: seen - caught })))
+  const rows = otherInPlace(indicatorRows(byCategory.map(({ category, seen, caught }) => ({ category, seen, missed: seen - caught }))))
   return (
     <Section title="Red flags">
       {rows.length === 0 ? (
@@ -167,9 +168,10 @@ function rate(value: number | undefined): string | null {
 function LeanSection({ calibration }: { calibration: Progression['calibration'] }) {
   const hit = rate(calibration.hitRate)
   const alarm = rate(calibration.falseAlarmRate)
+  const sample = calibrationSample(calibration)
   return (
     <Section title="How your calls lean">
-      <p className="caption-2 text-ink-muted">Based on your last 40 answers.</p>
+      {sample > 0 && <p className="caption-2 text-ink-muted tabular-nums">Based on your last {sample === 1 ? 'answer' : `${String(sample)} answers`}.</p>}
       {(hit !== null || alarm !== null) && (
         <dl className="grid grid-cols-2 gap-4">
           {hit !== null && (
@@ -253,7 +255,7 @@ export function ProgressPage() {
           )}
           <LevelSection progression={data} />
           <div className="grid gap-6 lg:grid-cols-2">
-            <StreakSection streak={data.streak} />
+            <StreakSection streak={data.streak} availability={roundAvailability(data)} />
             <ChannelSection byChannel={data.byChannel} />
             <RedFlagSection byCategory={data.byCategory} />
             <LeanSection calibration={data.calibration} />

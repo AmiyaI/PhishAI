@@ -1,4 +1,4 @@
-import { ArrowCounterClockwiseIcon, ArrowRightIcon, MagnifyingGlassIcon, TimerIcon } from '@phosphor-icons/react'
+import { ArrowRightIcon, TimerIcon } from '@phosphor-icons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
@@ -14,6 +14,7 @@ import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { roundClosesLine, roundLengthLine } from '../../progression/copy.ts'
 import { useCurrentRound, useProgressionChanged } from '../../progression/queries.ts'
 import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
+import { OtherWays } from './OtherWays.tsx'
 import { PreparingRound } from './PreparingRound.tsx'
 import { COMPLETE_ERRORS } from './copy.ts'
 import { RoundPlayer } from './RoundPlayer.tsx'
@@ -61,21 +62,6 @@ function RoundSkeleton({ label }: { label: string }) {
         <div className="skeleton h-1.5 w-full rounded-full" />
       </div>
       <ScenarioSkeleton label={label} />
-    </div>
-  )
-}
-
-function OtherWays() {
-  return (
-    <div className="flex flex-wrap gap-3">
-      <Link to="/app/review" className="btn btn-secondary">
-        <ArrowCounterClockwiseIcon aria-hidden size={18} weight="bold" />
-        Review past misses
-      </Link>
-      <Link to="/app/analyze" className="btn btn-secondary">
-        <MagnifyingGlassIcon aria-hidden size={18} weight="bold" />
-        Check a real message
-      </Link>
     </div>
   )
 }
@@ -229,7 +215,7 @@ export function RoundPage() {
     return (
       <Panel title="You have seen every message we have for now">
         <p className="body-3 max-w-[680px] text-ink-muted">
-          Rounds only use messages that are new to you, and you have met them all. More rounds open up when new messages are added. Until then, reviews and the analyzer still earn XP.
+          Rounds only use messages that are new to you, and you have met them all. More rounds open up when new messages are added.
         </p>
         <OtherWays />
       </Panel>

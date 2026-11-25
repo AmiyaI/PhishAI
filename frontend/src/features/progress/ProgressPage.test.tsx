@@ -56,6 +56,7 @@ describe('progress page', () => {
     expect(lean.getByText('27%')).toBeInTheDocument()
     expect(lean.getByText('Cautious')).toBeInTheDocument()
     expect(lean.getByText(/You lean cautious/)).toBeInTheDocument()
+    expect(lean.getByText('Based on your last 32 answers.')).toBeInTheDocument()
 
     const earned = await region('Achievements')
     expect(earned.getByText('3 of 13 earned')).toBeInTheDocument()
@@ -92,8 +93,10 @@ describe('progress page', () => {
     openProgress()
     const rows = (await region('Red flags')).getAllByRole('listitem')
     expect(rows).toHaveLength(2)
-    expect(rows[0]).toHaveTextContent('Other warning sign')
-    expect(rows[0]).toHaveTextContent('Caught 4 of 5')
+    // Ordered by what was missed: 3 for code requests, then the 1 across the unknown ones.
+    expect(rows[0]).toHaveTextContent('Caught 2 of 5')
+    expect(rows[1]).toHaveTextContent('Other warning sign')
+    expect(rows[1]).toHaveTextContent('Caught 4 of 5')
   })
 
   it('hides the certificate achievement and shows Comeback only once earned', async () => {

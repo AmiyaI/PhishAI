@@ -2,6 +2,7 @@
 // screen, the round summary and the progress page say the same thing the same way. Plain,
 // short and calm (docs/design-rules.md, copy rules): no exclamation marks, nothing that
 // shames a miss.
+import type { RoundAvailability } from './practice.ts'
 import { REVIEW_XP, ROUND_ABOUT_MINUTES, ROUND_ITEMS, ROUND_MINUTES } from './rules.ts'
 import type { Calibration, CalibrationBias, ProgressionStreak, RoundStatus, RoundSummary, StreakStatus } from '../api/types.ts'
 
@@ -14,10 +15,20 @@ function streakOf(count: number): string {
   return `${String(count)} day streak`
 }
 
-/** The streak on the home screen: where it stands today and what keeps it. */
-export function streakStatusLine(streak: ProgressionStreak): string {
+/**
+ * The streak on the home screen: where it stands today and what keeps it. A streak counts
+ * one finished round a day, so when no round can be played today (the limit for writing new
+ * messages is used up, or every message has been met) the line says that plainly and asks
+ * for nothing.
+ */
+export function streakStatusLine(streak: ProgressionStreak, availability: RoundAvailability = 'available'): string {
+  if (availability !== 'available' && streak.status !== 'done_today' && streak.status !== 'not_started') {
+    const why = availability === 'limit' ? 'No round can be started today.' : 'No new round is available right now.'
+    const held = streak.status === 'paused' ? 'Your streak is paused.' : `You have a ${streakOf(streak.days)}.`
+    return `${held} A streak counts one finished round a day. ${why}`
+  }
   const lines: Record<StreakStatus, string> = {
-    not_started: 'Finish a round to start a streak.',
+    not_started: availability === 'available' ? 'Finish a round to start a streak.' : 'A streak counts one finished round a day. No round is available right now.',
     done_today: 'Today counts. Come back tomorrow to keep it going.',
     due_today: `Finish a round today to keep your ${streakOf(streak.days)}.`,
     freeze_pending: `You missed a day. Finish a round today and your weekly freeze keeps your ${streakOf(streak.days)}.`,
@@ -74,15 +85,33 @@ export function roundStatusNote(status: RoundStatus): string | null {
   }
 }
 
-/** One plain sentence on how the learner's calls lean, or how to see it. */
+/**
+ * One plain sentence on which way the learner's mistakes tilt, or how to see it. It says only
+ * what the lean means, never how accurate the learner is: a learner who catches half the
+ * phishing and clears half the real messages leans balanced and is not doing well.
+ */
 export function calibrationLine(calibration: Calibration): string {
   if (!calibration.bias) return 'Answer both phishing and real messages to see how your calls lean.'
   const lines: Record<CalibrationBias, string> = {
-    cautious: 'You lean cautious: you flag real messages as phishing more often than you miss phishing.',
-    balanced: 'You are balanced: you catch phishing without flagging many real messages.',
-    trusting: 'You lean trusting: more phishing gets past you than real messages get flagged.',
+    cautious: 'You lean cautious: you are more likely to flag a real message as phishing than to let phishing through.',
+    balanced: 'You lean neither way: you flag real messages as phishing about as often as you let phishing through.',
+    trusting: 'You lean trusting: you are more likely to let phishing through than to flag a real message as phishing.',
   }
   return lines[calibration.bias]
+}
+
+/** The two rates the lean comes from, in words, or null before there is a pair of them. */
+export function calibrationRatesLine(calibration: Calibration): string | null {
+  const phishing = calibration.hits + calibration.misses
+  const real = calibration.correctRejections + calibration.falseAlarms
+  if (phishing === 0 || real === 0) return null
+  const share = (part: number, whole: number) => `${String(Math.round((part / whole) * 100))}%`
+  return `Phishing caught: ${String(calibration.hits)} of ${String(phishing)} (${share(calibration.hits, phishing)}). Real messages flagged as phishing: ${String(calibration.falseAlarms)} of ${String(real)} (${share(calibration.falseAlarms, real)}).`
+}
+
+/** How many answers the lean is drawn from (the API counts the recent ones), for "Based on your last N answers". */
+export function calibrationSample(calibration: Calibration): number {
+  return calibration.hits + calibration.misses + calibration.falseAlarms + calibration.correctRejections
 }
 
 export const BIAS_LABELS: Record<CalibrationBias, string> = {
@@ -117,4 +146,17 @@ export function roundLengthLine(): string {
 /** When a round closes. */
 export function roundClosesLine(): string {
   return `Rounds close ${String(ROUND_MINUTES)} minutes after they start.`
+}
+
+/**
+ * What else earns XP today, said only where it is true: reviews while there are messages to
+ * review and review XP is left, the analyzer while its XP is left. Null when neither is.
+ */
+export function otherXpLine({ reviewItems, reviewXpLeft, analysisXpLeft }: { reviewItems: number; reviewXpLeft: number; analysisXpLeft: number }): string | null {
+  const reviews = reviewItems > 0 && reviewXpLeft > 0
+  const analyzer = analysisXpLeft > 0
+  if (reviews && analyzer) return 'Reviews and the analyzer still earn XP today.'
+  if (reviews) return 'Reviews still earn XP today.'
+  if (analyzer) return 'The analyzer still earns XP today.'
+  return null
 }

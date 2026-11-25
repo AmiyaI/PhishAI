@@ -35,3 +35,18 @@ export function practiceStep(practice: Practice): Exclude<NextStep, { kind: 'res
       return { kind: 'out-of-practice' }
   }
 }
+
+/**
+ * Whether the learner can play a round at all right now: an open round or practice that is
+ * ready or can be prepared today; `limit` when today's limit for writing new messages is used
+ * up (it resets at midnight UTC); `none` when every message has been met. What a streak
+ * asks of the learner depends on it.
+ */
+export type RoundAvailability = 'available' | 'limit' | 'none'
+
+export function roundAvailability(progression: Pick<Progression, 'openRound' | 'practice'>): RoundAvailability {
+  if (progression.openRound?.status === 'open') return 'available'
+  const step = practiceStep(progression.practice)
+  if (step.kind === 'wait') return 'limit'
+  return step.kind === 'out-of-practice' ? 'none' : 'available'
+}

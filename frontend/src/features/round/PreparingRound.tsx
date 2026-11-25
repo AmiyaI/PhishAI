@@ -1,12 +1,13 @@
-import { ArrowCounterClockwiseIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { useEffect, useReducer, useRef } from 'react'
 import { Link } from 'react-router'
+import { describeDailyReset } from '../../api/resetTime.ts'
 import { ApiError } from '../../api/client.ts'
 import { describeError, quotaResetMessage, type ErrorCopy } from '../../api/errorMessage.ts'
 import type { Practice } from '../../api/types.ts'
 import { useApi } from '../../api/useApi.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { useProgressionChanged } from '../../progression/queries.ts'
+import { OtherWays } from './OtherWays.tsx'
 import { fillEvent, fillProgress, fillReducer, startFilling } from './poolFill.ts'
 
 const FILL_ERRORS: ErrorCopy = {
@@ -15,21 +16,6 @@ const FILL_ERRORS: ErrorCopy = {
     content_blocked: 'The safety filter stopped a message while it was written.',
   },
   fallback: 'A new message could not be written this time.',
-}
-
-function Alternatives() {
-  return (
-    <div className="flex flex-wrap gap-3">
-      <Link to="/app/review" className="btn btn-secondary">
-        <ArrowCounterClockwiseIcon aria-hidden size={18} weight="bold" />
-        Review past misses
-      </Link>
-      <Link to="/app/analyze" className="btn btn-secondary">
-        <MagnifyingGlassIcon aria-hidden size={18} weight="bold" />
-        Check a real message
-      </Link>
-    </div>
-  )
 }
 
 type Props = {
@@ -153,17 +139,17 @@ export function PreparingRound({ practice, onReady, onOutOfPractice }: Props) {
         <>
           <ErrorMessage
             error={{
-              message: `Today’s limit for writing new messages is reached. ${quotaResetMessage(state.error) ?? 'It resets at midnight UTC.'} Reviews and the analyzer still earn XP.`,
+              message: `Today’s limit for writing new messages is reached. ${quotaResetMessage(state.error) ?? describeDailyReset()}`,
               reference: state.error instanceof ApiError ? (state.error.requestId ?? null) : null,
             }}
           />
-          <Alternatives />
+          <OtherWays />
         </>
       )}
       {state.stop === 'limit' && (
         <>
-          <p className="body-5">Today’s limit for writing new messages is used up. It resets at midnight UTC. Reviews and the analyzer still earn XP.</p>
-          <Alternatives />
+          <p className="body-5">Today’s limit for writing new messages is used up. {describeDailyReset()}</p>
+          <OtherWays />
         </>
       )}
       {state.stop === 'busy' && (

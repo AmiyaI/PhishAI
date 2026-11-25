@@ -13,6 +13,7 @@ import {
   outOfPractice,
   preparingPractice,
   regularLearner,
+  reviewItems,
 } from '../../test/progression.ts'
 import { renderApp } from '../../test/render.tsx'
 import { problem, server } from '../../test/server.ts'
@@ -89,8 +90,42 @@ describe('Home', () => {
     serve({ ...regularLearner, practice: noFillsPractice }, [])
     renderHome()
     const card = await screen.findByRole('region', { name: 'New rounds are paused for today' })
-    expect(card).toHaveTextContent(/It resets at \d{1,2}:\d{2}\s(AM|PM)\. Reviews and the analyzer still earn XP\./)
-    expect(within(card).getByRole('link', { name: 'Check a real message' })).toHaveAttribute('href', '/app/analyze')
+    expect(card).toHaveTextContent(/It resets in .+, at \d{1,2}:\d{2}\s(AM|PM)/)
+    // Nothing to review, so the review is not offered and the analyzer says what is true.
+    expect(card).toHaveTextContent('The analyzer still earns XP today.')
+    expect(card).not.toHaveTextContent('Reviews')
+    expect(within(card).queryByRole('link', { name: 'Review past misses' })).toBeNull()
+    expect(within(card).getByRole('link', { name: 'Check a real message' })).toHaveClass('btn-primary')
+  })
+
+  it('does not claim XP that is used up for the day', async () => {
+    serve({ ...regularLearner, practice: noFillsPractice, today: { reviewXpLeft: 0, analysisXpLeft: 0 } }, [])
+    renderHome()
+    const card = await screen.findByRole('region', { name: 'New rounds are paused for today' })
+    expect(card).not.toHaveTextContent(/earn(s)? XP/)
+  })
+
+  it('puts the review first and primary when there are misses to review and XP to earn', async () => {
+    serve({ ...regularLearner, practice: noFillsPractice }, [{ scenario: reviewItems[0]?.scenario, missedAt: '2026-11-23T18:12:40.000Z' }])
+    renderHome()
+    const card = await screen.findByRole('region', { name: 'New rounds are paused for today' })
+    expect(await within(card).findByRole('link', { name: 'Review past misses' })).toHaveClass('btn-primary')
+    expect(card).toHaveTextContent('Reviews and the analyzer still earn XP today.')
+  })
+
+  it('does not ask for a round the learner cannot play, and does not push a streak at them', async () => {
+    serve({ ...regularLearner, practice: noFillsPractice }, [])
+    renderHome()
+    const streak = await screen.findByRole('region', { name: 'Streak' })
+    expect(streak).not.toHaveTextContent('Finish a round today')
+    expect(streak).toHaveTextContent('A streak counts one finished round a day. No round can be started today.')
+  })
+
+  it('does not explain the weekly freeze to a learner with no streak', async () => {
+    serve(newLearner, [])
+    renderHome()
+    const streak = await screen.findByRole('region', { name: 'Streak' })
+    expect(streak).not.toHaveTextContent(/freeze/i)
   })
 
   it('shows out of practice as its own state with honest next steps', async () => {
@@ -149,7 +184,8 @@ describe('Home', () => {
     renderHome()
     const lean = await screen.findByRole('region', { name: 'How your calls lean' })
     expect(lean).toHaveTextContent('Cautious')
-    expect(lean).toHaveTextContent('You lean cautious: you flag real messages as phishing more often than you miss phishing.')
+    expect(lean).toHaveTextContent('You lean cautious: you are more likely to flag a real message as phishing than to let phishing through.')
+    expect(lean).toHaveTextContent('Phishing caught: 15 of 17 (88%). Real messages flagged as phishing: 4 of 15 (27%).')
   })
 
   it('says once that progress starts fresh, and remembers the dismissal', async () => {

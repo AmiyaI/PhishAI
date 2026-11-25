@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Calibration } from '../api/types.ts'
-import { calibrationLine, formatDay, freezeLine, percent, roundStatusNote, score, streakChangeLine, streakStatusLine } from './copy.ts'
+import { calibrationLine, calibrationRatesLine, calibrationSample, otherXpLine, formatDay, freezeLine, percent, roundStatusNote, score, streakChangeLine, streakStatusLine } from './copy.ts'
 
 const calibration = (over: Partial<Calibration> = {}): Calibration => ({ hits: 3, misses: 1, falseAlarms: 0, correctRejections: 4, ...over })
 
@@ -43,8 +43,44 @@ describe('progression copy', () => {
   it('puts the lean in one sentence, and says how to see it before there is one', () => {
     expect(calibrationLine(calibration())).toMatch(/Answer both/)
     expect(calibrationLine(calibration({ bias: 'cautious' }))).toMatch(/^You lean cautious/)
-    expect(calibrationLine(calibration({ bias: 'balanced' }))).toMatch(/^You are balanced/)
+    expect(calibrationLine(calibration({ bias: 'balanced' }))).toMatch(/^You lean neither way/)
     expect(calibrationLine(calibration({ bias: 'trusting' }))).toMatch(/^You lean trusting/)
+  })
+
+  it('says nothing about accuracy in the lean, so poor but symmetric results are not praised', () => {
+    // Catches 2 of 4 phishing and clears 2 of 4 real messages: balanced, and not doing well.
+    const poor = calibration({ hits: 2, misses: 2, falseAlarms: 2, correctRejections: 2, bias: 'balanced' })
+    const line = calibrationLine(poor)
+    expect(line).not.toMatch(/catch|without|well|good|great|accurate/i)
+    expect(calibrationRatesLine(poor)).toBe('Phishing caught: 2 of 4 (50%). Real messages flagged as phishing: 2 of 4 (50%).')
+    for (const bias of ['cautious', 'balanced', 'trusting'] as const) {
+      expect(calibrationLine(calibration({ bias }))).not.toMatch(/catch|without|well|good|great|accurate/i)
+    }
+  })
+
+  it('shows the two rates only when both kinds of message were answered', () => {
+    expect(calibrationRatesLine(calibration({ hits: 0, misses: 0 }))).toBeNull()
+    expect(calibrationRatesLine(calibration({ correctRejections: 0, falseAlarms: 0 }))).toBeNull()
+    expect(calibrationSample(calibration({ hits: 2, misses: 1, falseAlarms: 0, correctRejections: 1 }))).toBe(4)
+  })
+
+  it('says what else earns XP only when it is true', () => {
+    const base = { reviewItems: 2, reviewXpLeft: 3, analysisXpLeft: 2 }
+    expect(otherXpLine(base)).toBe('Reviews and the analyzer still earn XP today.')
+    expect(otherXpLine({ ...base, reviewItems: 0 })).toBe('The analyzer still earns XP today.')
+    expect(otherXpLine({ ...base, reviewXpLeft: 0 })).toBe('The analyzer still earns XP today.')
+    expect(otherXpLine({ ...base, analysisXpLeft: 0 })).toBe('Reviews still earn XP today.')
+    expect(otherXpLine({ reviewItems: 0, reviewXpLeft: 3, analysisXpLeft: 0 })).toBeNull()
+  })
+
+  it('does not ask for a round that cannot be played', () => {
+    const streak = { days: 4, longest: 6, freezeAvailableThisWeek: true }
+    expect(streakStatusLine({ ...streak, status: 'due_today' }, 'limit')).toBe('You have a 4 day streak. A streak counts one finished round a day. No round can be started today.')
+    expect(streakStatusLine({ ...streak, status: 'freeze_pending' }, 'none')).toMatch(/No new round is available right now\.$/)
+    expect(streakStatusLine({ ...streak, days: 0, status: 'paused' }, 'limit')).toMatch(/^Your streak is paused\./)
+    for (const status of ['due_today', 'freeze_pending', 'paused'] as const) {
+      expect(streakStatusLine({ ...streak, status }, 'limit')).not.toMatch(/Finish a round/)
+    }
   })
 
   it('scores right answers from the calibration counts', () => {

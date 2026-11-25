@@ -2,25 +2,21 @@ import { ArrowRightIcon, ArrowCounterClockwiseIcon, MagnifyingGlassIcon, PlayIco
 import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
+import { describeDailyReset } from '../../api/resetTime.ts'
 import type { Achievement, OpenRound, Progression, ReviewItem } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { shownAchievements } from '../../progression/achievements.ts'
 import { AchievementMark } from '../../progression/AchievementMark.tsx'
-import { BIAS_LABELS, calibrationLine, freezeLine, reviewXpLine, roundClosesLine, roundLengthLine, streakStatusLine } from '../../progression/copy.ts'
+import { BIAS_LABELS, calibrationLine, calibrationRatesLine, freezeLine, otherXpLine, reviewXpLine, roundClosesLine, roundLengthLine, streakStatusLine } from '../../progression/copy.ts'
 import { LevelBar } from '../../progression/LevelMeter.tsx'
 import { levelName } from '../../progression/levels.ts'
-import { nextStep, type NextStep } from '../../progression/practice.ts'
+import { nextStep, roundAvailability, type NextStep, type RoundAvailability } from '../../progression/practice.ts'
 import { ROUND_ABOUT_MINUTES, ROUND_ITEMS } from '../../progression/rules.ts'
 import { useProgression, useReviews } from '../../progression/queries.ts'
 import { readNoteSeen, storeNoteSeen } from './migrationNote.ts'
 
 const ERRORS: ErrorCopy = { fallback: 'Your progress did not load. Try again in a moment.' }
 const TIME = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
-
-/** The next midnight UTC, when the daily limits reset (api/openapi.yaml, Practice.fillsAvailable), in the learner's time. */
-function nextUtcMidnight(now = new Date()): string {
-  return TIME.format(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)))
-}
 
 function Card({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   const headingId = useId()
@@ -50,15 +46,17 @@ type StepCopy = { title: string; body: string; action: ReactNode; extra?: ReactN
 const START = { pathname: '/app/round' }
 
 function stepCopy(step: NextStep, progression: Progression, reviews: number): StepCopy {
+  // With no round to play, the best thing left is first and primary: a review when there is one to do, else the analyzer.
+  const otherXp = otherXpLine({ reviewItems: reviews, reviewXpLeft: progression.today.reviewXpLeft, analysisXpLeft: progression.today.analysisXpLeft })
   const reviewLink =
     reviews > 0 ? (
-      <Link to="/app/review" className="btn btn-secondary">
+      <Link to="/app/review" className="btn btn-primary btn-lg">
         <ArrowCounterClockwiseIcon aria-hidden size={18} weight="bold" />
         Review past misses
       </Link>
     ) : null
   const analyzeLink = (
-    <Link to="/app/analyze" className="btn btn-secondary">
+    <Link to="/app/analyze" className={`btn btn-lg ${reviewLink ? 'btn-secondary' : 'btn-primary'}`}>
       <MagnifyingGlassIcon aria-hidden size={18} weight="bold" />
       Check a real message
     </Link>
@@ -123,16 +121,14 @@ function stepCopy(step: NextStep, progression: Progression, reviews: number): St
     case 'wait':
       return {
         title: 'New rounds are paused for today',
-        body: `Your next round needs ${String(step.itemsNeeded)} new ${step.itemsNeeded === 1 ? 'message' : 'messages'}, and today’s limit for writing them is used up. It resets at ${nextUtcMidnight()}. Reviews and the analyzer still earn XP.`,
-        action: reviewLink ?? analyzeLink,
-        extra: reviewLink ? <div>{analyzeLink}</div> : undefined,
+        body: `Your next round needs ${String(step.itemsNeeded)} new ${step.itemsNeeded === 1 ? 'message' : 'messages'}, and today’s limit for writing them is used up. ${describeDailyReset()}${otherXp ? ` ${otherXp}` : ''}`,
+        action: reviewLink ? <>{reviewLink}{analyzeLink}</> : analyzeLink,
       }
     case 'out-of-practice':
       return {
         title: 'You have seen every message we have for now',
-        body: 'Rounds only use messages that are new to you, and you have met them all. More rounds open up when new messages are added. Until then, reviews and the analyzer still earn XP.',
-        action: reviewLink ?? analyzeLink,
-        extra: reviewLink ? <div>{analyzeLink}</div> : undefined,
+        body: `Rounds only use messages that are new to you, and you have met them all. More rounds open up when new messages are added.${otherXp ? ` Until then: ${otherXp.charAt(0).toLowerCase()}${otherXp.slice(1)}` : ''}`,
+        action: reviewLink ? <>{reviewLink}{analyzeLink}</> : analyzeLink,
       }
   }
 }
@@ -153,18 +149,20 @@ function NextStepCard({ progression, reviews }: { progression: Progression; revi
   )
 }
 
-function StreakCard({ streak }: { streak: Progression['streak'] }) {
+function StreakCard({ streak, availability }: { streak: Progression['streak']; availability: RoundAvailability }) {
   return (
     <Card title="Streak">
       <p className="flex items-baseline gap-2">
         <span className="heading-3 tabular-nums">{streak.days}</span>
         <span className="title-3 text-ink-muted">{streak.days === 1 ? 'day' : 'days'}</span>
       </p>
-      <p className="body-6">{streakStatusLine(streak)}</p>
-      <p className="flex items-start gap-2 caption-2 text-ink-muted">
-        <SnowflakeIcon aria-hidden size={16} weight="bold" className="mt-0.5 shrink-0" />
-        {freezeLine(streak)}
-      </p>
+      <p className="body-6">{streakStatusLine(streak, availability)}</p>
+      {streak.days > 0 && (
+        <p className="flex items-start gap-2 caption-2 text-ink-muted">
+          <SnowflakeIcon aria-hidden size={16} weight="bold" className="mt-0.5 shrink-0" />
+          {freezeLine(streak)}
+        </p>
+      )}
       {streak.longest > 0 && <p className="caption-2 text-ink-muted tabular-nums">Longest: {streak.longest === 1 ? '1 day' : `${String(streak.longest)} days`}</p>}
     </Card>
   )
@@ -243,6 +241,7 @@ function LeanCard({ calibration }: { calibration: Progression['calibration'] }) 
     <Card title="How your calls lean">
       {calibration.bias && <p className="title-3">{BIAS_LABELS[calibration.bias]}</p>}
       <p className="body-6 text-ink-muted">{calibrationLine(calibration)}</p>
+      {calibrationRatesLine(calibration) && <p className="caption-2 text-ink-muted tabular-nums">{calibrationRatesLine(calibration)}</p>}
     </Card>
   )
 }
@@ -305,7 +304,7 @@ export function HomePage() {
           <MigrationNote />
           <NextStepCard progression={progression.data} reviews={reviews.data?.length ?? 0} />
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <StreakCard streak={progression.data.streak} />
+            <StreakCard streak={progression.data.streak} availability={roundAvailability(progression.data)} />
             <ReviewCard items={reviews.data} xpLeft={progression.data.today.reviewXpLeft} failed={reviews.isError} />
             <div className="sm:col-span-2 lg:col-span-1">
               <LeanCard calibration={progression.data.calibration} />
