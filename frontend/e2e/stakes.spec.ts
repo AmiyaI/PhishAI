@@ -47,13 +47,14 @@ function stageBox(page: Page) {
   })
 }
 
-type Frame = { texts: (string | null)[]; lowest: number }
+type Frame = { texts: (string | null)[]; lowest: number; glyphLowest: number; rising: boolean }
 /** The page's window, holding the sampling in progress. */
 type Sampled = { stakesSampling?: Promise<Frame[]> }
 
 /**
  * Samples, on every frame for `ms` while `act` runs and after, the text every
- * figure in `selector` shows and the lowest opacity any of its characters has.
+ * figure in `selector` shows, how faded the figure and its faintest character are,
+ * and whether any character is still rising.
  */
 async function sampleFigures(page: Page, selector: string, ms: number, act: () => Promise<unknown>): Promise<Frame[]> {
   await page.evaluate(
@@ -65,7 +66,10 @@ async function sampleFigures(page: Page, selector: string, ms: number, act: () =
           const shown = [...document.querySelectorAll(figures)]
           frames.push({
             texts: shown.map((node) => node.textContent),
-            lowest: Math.min(1, ...shown.flatMap((node) => [...node.querySelectorAll('.stakes-glyph')].map((glyph) => Number(getComputedStyle(glyph).opacity)))),
+            // The figure fades in whole; its characters only rise. Lowest opacity of the figure, and of any one character.
+            lowest: Math.min(1, ...shown.map((node) => Number(getComputedStyle(node).opacity))),
+            glyphLowest: Math.min(1, ...shown.flatMap((node) => [...node.querySelectorAll('.stakes-glyph')].map((glyph) => Number(getComputedStyle(glyph).opacity)))),
+            rising: shown.some((node) => [...node.querySelectorAll('.stakes-glyph')].some((glyph) => getComputedStyle(glyph).transform !== 'none' && getComputedStyle(glyph).transform !== 'matrix(1, 0, 0, 1, 0, 0)')),
           })
           await new Promise((resolve) => requestAnimationFrame(resolve))
         }
@@ -176,8 +180,10 @@ test.describe('wide screens', () => {
       const truth = await beats(page).nth(index).locator('.stakes-figure > .sr-only').textContent()
       expect(frames.length, 'frames sampled').toBeGreaterThan(10)
       for (const frame of frames) for (const text of frame.texts) expect(text).toBe(truth)
-      // It did arrive: its characters were moving in at the start.
+      // It did arrive: it faded in whole while its characters rose, and no character was ever fainter than the rest.
       expect(Math.min(...frames.map((frame) => frame.lowest))).toBeLessThan(0.5)
+      expect(frames.some((frame) => frame.rising)).toBe(true)
+      for (const frame of frames) expect(frame.glyphLowest).toBe(1)
       expect(frames.at(-1)?.lowest).toBe(1)
     }
     // The AI strip's three figures, arriving one after another.

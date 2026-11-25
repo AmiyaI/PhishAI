@@ -2,10 +2,10 @@ import type { CSSProperties } from 'react'
 import { figureGlyphs, glyphStep } from './stakeBeats.ts'
 
 /**
- * A sourced figure, large. It arrives by its characters rising into place one
- * after another (sections.css, .stakes-glyph), so it reads as its one true
- * value at every moment: nothing counts, nothing is shown that the source did
- * not say. The arrival is a CSS animation, so it follows the section's motion
+ * A sourced figure, large. It arrives by fading in whole while its
+ * characters rise into place one after another (sections.css, .stakes-glyph),
+ * so it reads as its one true value at every moment: nothing counts, and no
+ * part of it is ever legible without the rest. The arrival is a CSS animation, so it follows the section's motion
  * state and is gone under the footer pause and reduced motion. A screen
  * reader reads the figure once, whole.
  */

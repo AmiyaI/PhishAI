@@ -181,9 +181,10 @@
     /*
      * A figure arrives by its characters rising into place one after another
      * (StakesFigure.tsx): a fact taking the stage or its card coming into the
-     * row's view, and an AI figure taking its turn. The characters always
-     * spell the true figure; only their position and opacity move. A word
-     * never breaks across lines.
+     * row's view, and an AI figure taking its turn. The whole figure fades in
+     * at once, so no part of it is ever legible without the rest (a "7" for
+     * 73%); only the rise is staggered. The characters always spell the true
+     * figure. A word never breaks across lines.
      */
     .stakes-word {
       display: inline-block;
@@ -191,6 +192,11 @@
     }
     .stakes-glyph {
       display: inline-block;
+    }
+    .stakes-beat[data-state='active'] .stakes-glyphs,
+    .stakes-ai-figure[data-arrived='true'] .stakes-glyphs {
+      display: inline-block;
+      animation: stakes-arrive-fade 320ms var(--ease-base) var(--arrive-after, 0ms) both;
     }
     .stakes-beat[data-state='active'] .stakes-glyph,
     .stakes-ai-figure[data-arrived='true'] .stakes-glyph {
@@ -681,8 +687,12 @@
   }
   @keyframes stakes-arrive {
     from {
+      transform: translateY(0.3em);
+    }
+  }
+  @keyframes stakes-arrive-fade {
+    from {
       opacity: 0;
-      transform: translateY(0.4em);
     }
   }
   @keyframes stakes-swell {
