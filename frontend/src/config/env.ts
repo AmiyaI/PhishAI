@@ -122,7 +122,8 @@ function parseAuth(env: RawEnv): AuthConfig | null {
   return { userPoolId, userPoolClientId, region }
 }
 
-const SIGNUP_MODES: readonly SignupMode[] = ['open', 'waitlist']
+/** The modes the build accepts: the same list infra/function-contract.json states (settings.choices), checked by scripts/settings-parity.test.ts. */
+export const SIGNUP_MODES: readonly SignupMode[] = ['open', 'waitlist']
 
 /** Required, never defaulted: a site that cannot tell whether sign up is closed does not run. */
 function parseSignupMode(raw: string | undefined): SignupMode {

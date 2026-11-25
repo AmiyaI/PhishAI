@@ -871,15 +871,22 @@ the plan instead of quietly opening or closing sign up. Both environments are
   apostrophe, and the stored address is never changed. A visitor asks to be
   removed by email to `admin@phishai.co`, the one public contact
   (`frontend/src/site/contact.ts`); the product sends no email itself.
-- **Switching while a deploy runs.** The user pool, the function and the
-  site do not switch at the same instant, and a tab keeps the build it
-  loaded. The site therefore learns the live mode from the server's answers:
-  Cognito refusing SignUp means sign up is closed, and `signup_open` from the
-  waitlist means it is open, and every entry point follows what it learned
-  (`frontend/src/site/signupMode.ts`). When the two contradict each other
-  (the minutes in which the pool and the function disagree), both pages say
-  accounts are being switched over and offer a reload, the last resort, which
-  loads the newly published build.
+- **Switching while a deploy runs.** Switching `signup_mode` changes the
+  user pool and the function minutes before the new site is published, and a
+  tab keeps the build it loaded, so a running page can name the old mode. The
+  site keeps a live sign up mode (`frontend/src/site/signupMode.ts`) that
+  starts as the build's and follows the servers' answers, and every entry
+  point follows it. Cognito refusing SignUp (`NotAuthorizedException`, read
+  by operation, not by its wording, as sign up being closed) moves the page
+  to the waitlist with "Sign up is closed right now. Join the waitlist
+  instead."; the API's `signup_open` opens sign up in place, so "Create an
+  account" reaches the form. While the two disagree, both pages say
+  "Accounts are being switched over right now. Try again in a few minutes."
+  and offer a reload, the last resort, which loads the newly published build;
+  nothing sends the visitor back and forth. Accounts created before a switch
+  keep every Cognito step (confirm, resend the code, reset the password); the
+  site side is tested, the pool side is not yet verified against real
+  Cognito.
 
 ## Branded scenarios
 
