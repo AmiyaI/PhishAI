@@ -478,6 +478,16 @@
   .icon-button > * {
     grid-area: 1 / 1;
   }
+  /* A press area at least 44 px square around a smaller control (the round bar's speaker), without changing its size or the layout. */
+  .hit-target::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, calc(var(--spacing) * 11));
+    height: max(100%, calc(var(--spacing) * 11));
+    translate: -50% -50%;
+  }
   .icon-button:active {
     transform: scale(0.94);
   }

@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { E2E_API_URL, E2E_AUDIO_ORIGIN, E2E_COGNITO } from './e2e/env.ts'
+import { BADGE_SHEET_PORT, BADGE_SHEET_URL, E2E_API_URL, E2E_AUDIO_ORIGIN, E2E_COGNITO } from './e2e/env.ts'
 import { parseShard } from './e2e/shard.ts'
 
 const AUTH_PORT = 4173
@@ -92,5 +92,9 @@ export default defineConfig({
       VITE_AWS_REGION: E2E_COGNITO.region,
       VITE_SIGNUP_MODE: 'waitlist',
     }),
+    // The badge art's review sheet, from the dev server, only while the review screenshots are captured.
+    ...(process.env.SCREENSHOTS
+      ? [{ command: `pnpm exec vite --port ${String(BADGE_SHEET_PORT)} --strictPort`, url: BADGE_SHEET_URL, reuseExistingServer: false, timeout: 120_000 }]
+      : []),
   ],
 })

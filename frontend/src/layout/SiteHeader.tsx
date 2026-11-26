@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router'
+import { lockScroll } from '../components/scrollLock.ts'
 import { useFocusTrap } from '../components/useFocusTrap.ts'
 import { ThemeToggle } from '../theme/theme.tsx'
 import { EnvironmentBadge } from './EnvironmentBadge.tsx'
@@ -73,10 +74,8 @@ export function SiteHeader({ label, items, actions, onMenuChange }: Props) {
 
   useEffect(() => {
     onMenuChange(open)
-    document.body.style.overflow = open ? 'hidden' : ''
-    return () => {
-      document.body.style.overflow = ''
-    }
+    // The page behind holds still while the menu covers it (shared with the app's dialogs).
+    return open ? lockScroll() : undefined
   }, [open, onMenuChange])
 
   // A navigation closes the menu.

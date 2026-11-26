@@ -58,9 +58,35 @@ python3 ../.github/scripts/check_e2e_coverage.py expected-skips --ran test-resul
 review screenshots in `docs/screenshots/` for every page in both themes at
 390px and 1280px, and in `docs/screenshots/<look>/brands/` one shot of every
 shipped demo scenario plus the stress cases in `e2e/brands.ts` (very light and
-black brand colours, wordmark companies). The second spec runs on the waitlist
-mode build and adds `waitlist.png`, `waitlist-success.png` and
-`sign-in-waitlist.png`.
+black brand colours, wordmark companies). It also captures `badges.png` in the
+two desktop looks: every achievement's badge art in every state at 24, 40, 64
+and 128 pixels, the three tier materials, badges in place and the shelf. That sheet
+(`src/test/badgeSheet/`) is served by the dev server on port 4179, which the
+run starts only with `SCREENSHOTS=1`; it is never part of a build. The
+second spec runs on the waitlist mode build and adds `waitlist.png`,
+`waitlist-success.png` and `sign-in-waitlist.png`.
+
+## Badge art
+
+Achievements are drawn by one component, `src/progression/badges/BadgeArt.tsx`,
+from data in `catalogue.ts`: a shape per group (skill a triangle, mastery a
+hexagon, discovery a rhombus, consistency a ring), a Phosphor glyph per
+achievement, and a tier material (Clear, Prism, Spectrum). Earned, it is cut
+glass in the landing page's glass fish's family: a tinted body the page shows
+through, a lit bevel, a caustic, a specular highlight and a cyan and pink
+fringe where the light leaves, the glyph cut in. It draws locked, in progress
+(only from progress the API sends) and earned, designs each of the four sizes
+on its own (`shapes.ts`: 24 a silhouette, 40 the body, highlight and fringe, 64
+and 128 everything), and draws an id it does not know as a plain ring. A new
+achievement id fails the type check until it has a row in `BADGES`; which
+achievements are hidden or being retired is said once, in
+`src/progression/achievements.ts`. The art is SVG with no filter or mask and is
+still; a badge assembles only in the round summary's reveal
+(`styles/moments.css`). Its styles are in `styles/badges.css`, a luminous root
+under design rule B4. On Progress, `AchievementShelf.tsx` shows the earned ones
+as a grid of trophies and lists the rest by group with their rules; each opens
+its detail in the browser's modal dialog, which holds the page still
+(`src/components/scrollLock.ts`, shared with the menu).
 
 ## Toolchain notes
 
@@ -291,7 +317,21 @@ e2e/            Playwright specs and API mocks
   again) is dropped by the API client and runs no mutation callback
   (`src/api/useSessionMutation.ts`). The id of the round completed last is kept
   in session storage, for the signed in account only, to redraw its summary
-  after a reload. Focus that moves after a wait does so only for the claim of
+  after a reload; it is kept before the completion is sent, so a reload while
+  the request is on its way still finds the summary the server recorded. A
+  summary celebrates when this page's own answer finished the round and its own
+  completion request returned (`RoundPage.tsx`, decided at once and kept
+  nowhere): the answer was sent to the only unanswered message of the round as
+  the server last showed this page, and the server recorded this page's verdict.
+  It is never judged from a cache a later read may have filled with other
+  pages' answers; when in doubt, the summary is still. One restored after a
+  reload, reached again, or asked for with See your results on a round found
+  already answered is shown still, complete from its first frame. A second tab
+  or device that also saw the last message as the only one left, answered it
+  with the same verdict and sent the completion celebrates too (the amounts are
+  the same): the API answers a repeat like the first, so only a completion that
+  says whether this request closed the round can tell them apart (a contract
+  change, tracked; `RoundPage.test.tsx` pins today's behaviour). Focus that moves after a wait does so only for the claim of
   the action that started the wait, taken when that action happened and kept
   across it, and only while nothing newer happened and the page saw no focus
   change by the learner since (`src/components/focusHandoff.ts`). There is no
@@ -323,8 +363,8 @@ e2e/            Playwright specs and API mocks
   never spins. Answers show a pending state, never a guessed result, and one
   answer per item is sent however often it is pressed. Rewards are earned
   moments on one intensity ladder (`src/reward/ladder.ts`: Steady, Tick, Glint,
-  Glow, Refraction, Spectrum), the only table of their timing, with an empty
-  sound and vibration slot per step for later. `src/reward/moments.ts` decides
+  Glow, Refraction, Spectrum), the only table of their timing, their sound and
+  their vibration. `src/reward/moments.ts` decides
   each screen's one step from what the API returned and never pays anything
   itself: a right answer ticks (its segment of the round bar lights and the XP
   rises into the counter, `RoundBar.tsx`), a miss is Steady (no light, no red,
@@ -336,7 +376,28 @@ e2e/            Playwright specs and API mocks
   into the level bar and the biggest thing earned revealed last; Next round
   works from the first frame and any key shows the final state. The light
   lives in `styles/moments.css` under three roots (design rules B4), and all of
-  it follows the motion controller. The round page speaks through one polite
+  it follows the motion controller. A moment counts as played when it starts
+  (or is skipped), not when it mounts, so one the learner left before it ran
+  plays when shown again (`src/reward/playback.ts`). Sound and vibration
+  (`src/reward/sound/`, design rules B7) are off by default and have their own
+  settings, kept per learner on the device (removed on sign out with the
+  other per account entries): a speaker in the round bar, a Sound and motion
+  group in the footer of the signed in pages (with the motion pause, and
+  vibration only on a device that can: Chromium browsers on Android), and one
+  offer, after the learner's first right answer, above Next, counted as made
+  once it was presented (answered, focused, or in view for a moment). Every step's sound is synthesised in the page
+  with the Web Audio API (`synth.ts`: struck glass, built from the modes of a
+  glass with a short strike, a synthesised room and a balanced stereo width,
+  on one E major pentatonic scale; no audio files and no change to the
+  Content-Security-Policy); no AudioContext exists before a press, each moment
+  sounds once as it starts, by its playback, a skip stops it, and every output
+  reads the learner's stored setting as it plays (never a copy another tab's
+  change may not have reached yet; with storage unreadable, only a setting this
+  page turned on itself counts). `e2e/reward-sound.spec.ts` renders
+  every step offline and fails on a sound that clips, outlasts its step, breaks
+  the loudness ladder, turns harsh or leans to one side; with
+  `REWARD_SOUND_OUT=<folder>` it also writes the WAV files and their
+  measurements. The round page speaks through one polite
   live region (`components/Announcer.tsx`), which every screen and moment on it
   uses with the focus handoff: a heading that took focus is read out itself and
   the region says only the rest, once per moment. Review
