@@ -14,6 +14,7 @@ from pydantic import ConfigDict, Field
 from phishai.domain.analysis import Analysis
 from phishai.domain.grading import grade
 from phishai.domain.models import (
+    Difficulty,
     DomainModel,
     IndicatorCategory,
     RedFlag,
@@ -63,6 +64,9 @@ class GradedView(DomainModel):
     red_flags: tuple[RedFlag, ...]
     explanation: Text
     xp_awarded: Count
+    # The item's difficulty, told with its grade (1.9.0): a round's item not answered yet
+    # will stop carrying it, so a hard catch is told from here.
+    difficulty: Difficulty
     level: LevelProgress | None = None
     levels_gained: tuple[int, ...] | None = None
     module: ModuleChange | None = None  # in the answerRoundItem response only
@@ -87,6 +91,7 @@ class GradedView(DomainModel):
             red_flags=graded.red_flags,
             explanation=graded.explanation,
             xp_awarded=xp,
+            difficulty=scenario.difficulty,
             level=change.level if change else None,
             levels_gained=change.levels_gained if change else None,
             module=module,

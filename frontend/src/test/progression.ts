@@ -38,7 +38,8 @@ export function levelAt(totalXp: number): LevelProgress {
   return { level, title: titleFor(level), totalXp, xpIntoLevel: into, xpForNextLevel: step, xpToNextLevel: step - into, fraction: into / step }
 }
 
-type Planned = { scenario: Scenario; answer: Verdict; redFlags: RoundAnswerResult['redFlags']; explanation: string }
+/** `difficulty` stands in for the scenario's when the round serves it without one (contract 1.9.0, an item not answered yet). */
+type Planned = { scenario: Scenario; answer: Verdict; redFlags: RoundAnswerResult['redFlags']; explanation: string; difficulty?: number }
 
 const phishingEmail: Planned = {
   scenario: { ...emailScenario, id: 'pool-email-0001' },
@@ -170,11 +171,19 @@ export function tierXp(difficulty: number): number {
   return difficulty <= 2 ? 10 : difficulty === 3 ? 15 : 20
 }
 
+/** A planned item's difficulty: every test item has one, as the API stores it, on the item or on its scenario. */
+export function plannedDifficulty(planned: { scenario: { difficulty?: number }; difficulty?: number }): number {
+  const difficulty = planned.difficulty ?? planned.scenario.difficulty
+  if (difficulty === undefined) throw new Error('a planned test item has a difficulty')
+  return difficulty
+}
+
 /** What answerRoundItem returns for a verdict on a planned item, given the learner's XP before it. */
 export function gradedAnswer(planned: Planned, verdict: Verdict, xpBefore: number, { withLevel = true } = {}): RoundAnswerResult {
   const correct = verdict === planned.answer
-  const xpAwarded = correct ? tierXp(planned.scenario.difficulty) : 0
-  const base = { verdict, correct, answer: planned.answer, redFlags: planned.redFlags, explanation: planned.explanation, xpAwarded }
+  const difficulty = plannedDifficulty(planned)
+  const xpAwarded = correct ? tierXp(difficulty) : 0
+  const base = { verdict, correct, answer: planned.answer, redFlags: planned.redFlags, explanation: planned.explanation, xpAwarded, difficulty }
   if (!withLevel) return base
   const before = levelAt(xpBefore).level
   const after = levelAt(xpBefore + xpAwarded)
@@ -316,7 +325,7 @@ export function summaryOf({
   streak?: RoundSummary['streak']
   earned?: readonly AchievementId[]
 } = {}): RoundSummary {
-  const answers = PLANNED.slice(0, right).reduce((total, planned) => total + tierXp(planned.scenario.difficulty), 0)
+  const answers = PLANNED.slice(0, right).reduce((total, planned) => total + tierXp(plannedDifficulty(planned)), 0)
   const counts = status === 'counts'
   const completionBonus = counts ? 10 : 0
   const firstRoundBonus = counts && streak.change !== 'already_counted' ? 10 : 0
@@ -373,6 +382,6 @@ export function reviewResult(planned: 'call' | 'web', verdict: Verdict, { xpBefo
 export const withLevelUp: RoundAnswerResult = gradedAnswer(phishingEmail, 'phishing', levelStart(4) - 5)
 
 /** An answer as a round's items carry it (getCurrentRound): the result without the level, which only the answer response has. */
-export function asItemResult({ verdict, correct, answer, redFlags, explanation, xpAwarded }: RoundAnswerResult): RoundAnswerResult {
-  return { verdict, correct, answer, redFlags, explanation, xpAwarded }
+export function asItemResult({ verdict, correct, answer, redFlags, explanation, xpAwarded, difficulty }: RoundAnswerResult): RoundAnswerResult {
+  return { verdict, correct, answer, redFlags, explanation, xpAwarded, ...(difficulty === undefined ? {} : { difficulty }) }
 }

@@ -4,11 +4,11 @@ import { onlineManager } from '@tanstack/react-query'
 import { HttpResponse, http } from 'msw/http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryKeys } from '../../api/queryKeys.ts'
-import type { Round, RoundSummary, Verdict } from '../../api/types.ts'
+import type { Round, RoundSummary, Scenario, Verdict } from '../../api/types.ts'
 import { deferred } from '../../test/deferred.ts'
 import { createFakeAuth, TEST_USER } from '../../test/fakeAuth.ts'
 import { API_URL } from '../../test/fixtures.ts'
-import { FIRST_PLANNED, PLANNED, ROUND_ID, asItemResult, gradedAnswer, outOfPractice, preparingPractice, regularLearner, roundWith, summaryOf, withLevelUp } from '../../test/progression.ts'
+import { FIRST_PLANNED, PLANNED, ROUND_ID, asItemResult, gradedAnswer, outOfPractice, plannedDifficulty, preparingPractice, regularLearner, roundWith, summaryOf, withLevelUp } from '../../test/progression.ts'
 import { renderApp } from '../../test/render.tsx'
 import { formatAward, formatXp } from '../../progression/levels.ts'
 import { answersXp } from './roundState.ts'
@@ -25,7 +25,8 @@ type Calls = { starts: { roundId: string; timeZone: string }[]; answers: { itemI
  * A round on the server for one test: getCurrentRound, startRound, answerRoundItem and
  * completeRound share it, so answers persist and a reload resumes where it stood.
  */
-function roundServer({ open = null, summary = summaryOf({ xpBefore: regularLearner.totalXp }) }: { open?: Round | null; summary?: RoundSummary } = {}) {
+/** A fake API serving `open`; it grades each item as `planned` holds it (its answer, and its difficulty, which its answer tells). */
+function roundServer({ open = null, summary = summaryOf({ xpBefore: regularLearner.totalXp }), planned: plan = PLANNED }: { open?: Round | null; summary?: RoundSummary; planned?: typeof PLANNED } = {}) {
   let round = open
   const calls: Calls = { starts: [], answers: [], completions: 0, fills: 0, audio: [] }
   server.use(
@@ -41,7 +42,7 @@ function roundServer({ open = null, summary = summaryOf({ xpBefore: regularLearn
       const itemId = String(params['itemId'])
       calls.answers.push({ itemId, verdict })
       const index = round?.items.findIndex((item) => item.scenario.id === itemId) ?? -1
-      const planned = PLANNED[index]
+      const planned = plan[index]
       if (!round || !planned) return problem(404, 'not_found')
       const result = gradedAnswer(planned, verdict, regularLearner.totalXp)
       round = { ...round, items: round.items.map((item, at) => (at === index ? { ...item, result: asItemResult(result) } : item)) }
@@ -501,21 +502,45 @@ describe('a level reached by an answer', () => {
   })
 })
 
+/** A scenario as a round's item not answered yet comes from contract 1.9.0 on: without its difficulty. */
+function withoutDifficulty(scenario: Scenario): Scenario {
+  const copy = { ...scenario }
+  delete copy.difficulty
+  return copy
+}
+
 describe('reward moments', () => {
   /** The test round with these items at the hardest difficulty. */
   const hardItems = (...indexes: number[]) => PLANNED.map((planned, index) => (indexes.includes(index) ? { ...planned, scenario: { ...planned.scenario, difficulty: 5 } } : planned))
   const bar = () => document.querySelector<HTMLElement>('.moment-bar')
 
-  it('tags a hard item before the answer, and only a hard one', async () => {
-    roundServer({ open: roundWith({ items: hardItems(1), answered: 1 }) })
+  it('tags a hard item only once it is answered, and only a hard one', async () => {
+    roundServer({ open: roundWith({ items: hardItems(1), answered: 1 }), planned: hardItems(1) })
     renderRound()
-    // Said as words in the message's heading, before the answer: the difficulty, never the answer.
-    expect(await heading('Message 2 of 8, Hard')).toBeInTheDocument()
-    expect(screen.getByText('Hard')).toBeInTheDocument()
+    // Nothing before the answer says how hard it is, though this API still sends the difficulty.
+    expect(await heading('Message 2 of 8')).toBeInTheDocument()
+    expect(screen.queryByText('Hard')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Next message' }))
+    await screen.findByRole('button', { name: 'Next message' })
+    // Said as words in the message's heading once answered.
+    expect(screen.getByRole('heading', { level: 1, name: 'Message 2 of 8, Hard' })).toBeInTheDocument()
+    expect(screen.getByText('Hard')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
     await heading('Message 3 of 8')
     expect(screen.queryByText('Hard')).toBeNull()
+  })
+
+  it('tags and celebrates a hard catch from the answer alone, when the item no longer carries its difficulty', async () => {
+    // An API from 1.9.0 on (PR B): a round's item comes without its difficulty until answered.
+    const unrated = hardItems(0).map((planned) => ({ ...planned, scenario: withoutDifficulty(planned.scenario), difficulty: plannedDifficulty(planned) }))
+    roundServer({ open: roundWith({ items: unrated }), planned: unrated })
+    renderRound()
+    await heading('Message 1 of 8')
+    expect(screen.queryByText('Hard')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { level: 2, name: 'Correct' })
+    expect(screen.getByText('Hard one. You caught it.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Message 1 of 8, Hard' })).toBeInTheDocument()
   })
 
   it('keeps the round flat while the learner decides: no answer light, the bar without light', async () => {
@@ -531,14 +556,15 @@ describe('reward moments', () => {
   })
 
   it('leads a hard catch with its line, and plays a glint', async () => {
-    roundServer({ open: roundWith({ items: hardItems(0) }) })
+    roundServer({ open: roundWith({ items: hardItems(0) }), planned: hardItems(0) })
     renderRound()
-    await heading('Message 1 of 8, Hard')
+    await heading('Message 1 of 8')
     await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
     await screen.findByRole('heading', { level: 2, name: 'Correct' })
     expect(screen.getByText('Hard one. You caught it.')).toBeInTheDocument()
     expect(document.querySelector('.moment-answer')).toHaveAttribute('data-step', 'glint')
-    expect(await screen.findByText('+10 XP. Hard one. You caught it. 1 of 8 answered.')).toBeInTheDocument()
+    // A tier 3 item pays 20 for a right answer.
+    expect(await screen.findByText('+20 XP. Hard one. You caught it. 1 of 8 answered.')).toBeInTheDocument()
   })
 
   it('labels 3 right in a row beside the counter, from this round’s answers', async () => {
@@ -649,10 +675,10 @@ describe('a reward plays once per earned event', () => {
   it('a refreshed round with XP earned elsewhere moves the counter to the new total, never replaying the answer’s award', async () => {
     // Item 3 is hard, so its award is the biggest.
     const items = PLANNED.map((planned, index) => (index === 2 ? { ...planned, scenario: { ...planned.scenario, difficulty: 5 } } : planned))
-    roundServer({ open: roundWith({ items, answered: 2 }) })
+    roundServer({ open: roundWith({ items, answered: 2 }), planned: items })
     const { queryClient } = renderRound()
     const key = queryKeys.currentRound(TEST_USER.userId)
-    await heading('Message 3 of 8, Hard')
+    await heading('Message 3 of 8')
     await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
     await screen.findByRole('heading', { level: 2, name: 'Correct' })
     const now = queryClient.getQueryData<Round | null>(key)

@@ -13,6 +13,18 @@ open pull requests may take the same next version: whichever merges into
 its section here), so a merge that keeps both sections under one heading
 fails that test.
 
+## 1.9.0
+
+- A scenario's `difficulty` becomes optional: from the next release a round's
+  item not answered yet comes without it, so nothing a learner sees before
+  answering says how hard the item is (docs/progression.md, Rounds). The API
+  of this release still sends it everywhere. A round answer's result
+  (`RoundAnswerResult`) and a review's (`ReviewResult`) gain `difficulty`,
+  which the API sends. The first of two releases: a site built before 1.9.0
+  requires `difficulty` on every scenario, so the release that stops sending
+  it merges only after this one is deployed (docs/architecture.md, Deploys
+  and versions).
+
 ## 1.8.0
 
 - `joinWaitlist` (`POST /v1/waitlist`): public, no token. Joins the waitlist

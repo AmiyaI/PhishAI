@@ -534,7 +534,6 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
     "required": [
       "id",
       "type",
-      "difficulty",
       "organization",
       "content"
     ],
@@ -1679,6 +1678,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "levelsGained": {
         "$ref": "LevelsGained"
       },
+      "difficulty": {
+        "$ref": "Difficulty"
+      },
       "attempt": {
         "type": "integer",
         "minimum": 1
@@ -1763,6 +1765,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "xpAwarded": {
         "type": "integer",
         "minimum": 0
+      },
+      "difficulty": {
+        "$ref": "Difficulty"
       },
       "level": {
         "$ref": "LevelProgress"
@@ -2067,7 +2072,6 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
     "required": [
       "id",
       "type",
-      "difficulty",
       "organization",
       "content"
     ],
@@ -2141,7 +2145,6 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
     "required": [
       "id",
       "type",
-      "difficulty",
       "organization",
       "content"
     ],

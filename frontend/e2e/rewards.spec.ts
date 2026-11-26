@@ -1,5 +1,5 @@
 // The reward moments end to end (src/reward, design rules B4 and B7), in all four looks: the
-// right answer's tick, the miss without light, the "Hard" tag and the hard catch, a run of
+// right answer's tick, the miss without light, the "Hard" tag once answered and the hard catch, a run of
 // three, and the round summary as the peak. Each is checked for what it says, that it ends
 // within its ladder step's time, that nothing waits on it, that reduced motion shows the same
 // words at their final state, and with axe.
@@ -103,15 +103,18 @@ test('a miss meets no light and no red: what it was, the explanation first, a ho
   await expectAccessible(page)
 })
 
-test('a hard item is tagged before the answer, and a hard catch leads its feedback with one glint', async ({ page }) => {
+test('a hard item is tagged only once answered, and a hard catch leads its feedback with one glint', async ({ page }) => {
   const fake = await openRound(page, 2, HARD_ROUND_ITEMS)
-  await expect(page.getByText('Hard', { exact: true })).toBeVisible()
-  // Said as words in the heading a screen reader lands on, before the answer.
-  // (Browsers set the tag apart with a space before its comma; the words are the same.)
-  await expect(page.getByRole('heading', { level: 1, name: /^Message 3 of 8 ?, Hard$/ })).toBeFocused()
+  // Nothing before the answer says how hard the item is (docs/progression.md, Rounds).
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 3 of 8' })).toBeFocused()
+  await expect(page.getByText('Hard', { exact: true })).toHaveCount(0)
   await expectAccessible(page)
   await answer(page, fake.answerOf(2))
   await expect(page.getByText('Hard one. You caught it.', { exact: true })).toBeVisible()
+  // Then said as words in the message's heading.
+  // (Browsers set the tag apart with a space before its comma; the words are the same.)
+  await expect(page.getByText('Hard', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: /^Message 3 of 8 ?, Hard$/ })).toBeVisible()
   await expect(page.locator('.moment-answer')).toHaveAttribute('data-step', 'glint')
   await expectWithinStep(page, '.moment-bar', 'glint')
   await expectWithinStep(page, '.moment-answer', 'glint')

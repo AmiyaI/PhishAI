@@ -432,7 +432,8 @@ export interface components {
              * @enum {string}
              */
             type: "email";
-            difficulty: components["schemas"]["Difficulty"];
+            /** @description Optional from 1.9.0: a round's item not answered yet will come without it, so nothing shown before an answer says how hard the item is (its answer's `difficulty` says it after). Present everywhere else. */
+            difficulty?: components["schemas"]["Difficulty"];
             organization: components["schemas"]["Organization"];
             content: components["schemas"]["EmailContent"];
         };
@@ -443,7 +444,8 @@ export interface components {
              * @enum {string}
              */
             type: "voice";
-            difficulty: components["schemas"]["Difficulty"];
+            /** @description Optional from 1.9.0: a round's item not answered yet will come without it, so nothing shown before an answer says how hard the item is (its answer's `difficulty` says it after). Present everywhere else. */
+            difficulty?: components["schemas"]["Difficulty"];
             organization: components["schemas"]["Organization"];
             content: components["schemas"]["VoiceContent"];
         };
@@ -454,7 +456,8 @@ export interface components {
              * @enum {string}
              */
             type: "web";
-            difficulty: components["schemas"]["Difficulty"];
+            /** @description Optional from 1.9.0: a round's item not answered yet will come without it, so nothing shown before an answer says how hard the item is (its answer's `difficulty` says it after). Present everywhere else. */
+            difficulty?: components["schemas"]["Difficulty"];
             organization: components["schemas"]["Organization"];
             content: components["schemas"]["WebContent"];
         };
@@ -677,6 +680,8 @@ export interface components {
             explanation: string;
             /** @description XP this answer earned when it was recorded (10, 15 or 20 for a right answer by tier, else 0). */
             xpAwarded: number;
+            /** @description The item's difficulty, told once it is answered (1.9.0), so a client can say a hard one was caught when the item itself no longer carries it. */
+            difficulty?: components["schemas"]["Difficulty"];
             /** @description The learner's level now, after this answer's XP. Present in the answerRoundItem response; absent on the answered items of a round (getCurrentRound, startRound). */
             level?: components["schemas"]["LevelProgress"];
             /** @description Present exactly when `level` is. */
@@ -846,6 +851,8 @@ export interface components {
             /** @description The learner's level now, after this review's XP. */
             level: components["schemas"]["LevelProgress"];
             levelsGained: components["schemas"]["LevelsGained"];
+            /** @description The item's difficulty (1.9.0), as on a round's answer. */
+            difficulty?: components["schemas"]["Difficulty"];
             /** @description The attempt this result was recorded as (1.7.0). */
             attempt?: number;
         };
