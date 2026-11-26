@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 import { E2E_API_URL, E2E_AUDIO_ORIGIN, E2E_COGNITO } from './e2e/env.ts'
+import { parseShard } from './e2e/shard.ts'
 
 const AUTH_PORT = 4173
 const PUBLIC_PORT = 4174
@@ -19,6 +20,10 @@ function server(port: number, outDir: string, env: Record<string, string>) {
 const desktop = { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } }
 const phone = { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
 
+// In CI each shard writes a blob report, and the frontend-e2e-report job merges them into
+// one HTML report (.github/workflows/ci.yml); unsharded CI writes the HTML report itself.
+const shard = parseShard(process.env.E2E_SHARD)
+
 const looks = [
   { name: 'desktop-dark', use: { ...desktop, colorScheme: 'dark' as const } },
   { name: 'desktop-light', use: { ...desktop, colorScheme: 'light' as const } },
@@ -31,7 +36,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list']],
+  shard,
+  reporter: process.env.CI ? [['github'], shard ? ['blob'] : ['html', { open: 'never' }]] : [['list']],
   use: {
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
