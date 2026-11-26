@@ -56,9 +56,14 @@ _MODELS = """import json
 class LearnerState:
     FIELDS = ("version", "totalXp")
     MODE = "{mode}"
+    model_fields = dict.fromkeys(FIELDS)
 
     def __init__(self, data):
         self.data = data
+        self.__pydantic_extra__ = {{k: v for k, v in data.items() if k not in self.FIELDS}}
+
+    def __getattr__(self, name):
+        return self.__dict__["data"][name]
 
     @classmethod
     def model_validate_json(cls, text):
@@ -76,9 +81,9 @@ class LearnerState:
 """
 
 # What a later release writes: a field the release under test does not know, nested.
-_RECORDS = {"records": [{"model": "stored.models:LearnerState", "what": "t", "stored": {"version": 3, "totalXp": 10, "openRound": {"check": {"fixItId": "x"}}}}]}
+_RECORDS = {"expect": "kept", "records": [{"model": "stored.models:LearnerState", "what": "t", "stored": {"version": 3, "totalXp": 10, "openRound": {"check": {"fixItId": "x"}}}}]}
 # A second records file, as a later release adds one to api/compatibility/.
-_MORE = {"records": [{"model": "stored.models:LearnerState", "what": "more", "stored": {"version": 4, "revisits": [1]}}]}
+_MORE = {"expect": "kept", "records": [{"model": "stored.models:LearnerState", "what": "more", "stored": {"version": 4, "revisits": [1]}}]}
 
 
 def _local_python(_backend: Path) -> list[str]:
@@ -209,6 +214,67 @@ def test_the_probe_gate_spares_dev_and_contracts_below_it(repo: Path) -> None:
     assert gates.problems(repo, "dev", head, _local_python) == []  # the gate is for main only
 
 
+def test_a_field_the_release_before_does_not_know_holds_the_change_back(repo: Path) -> None:
+    """The two-step rule: what the change can store (a "known" records file) must be known
+    to the release a rollback returns to, which keeping it as an unknown field is not."""
+    gates = _gates()
+    base = _commit(repo, "1.7.0", probe_gate=True)
+    shapes = {"expect": "known", "records": [{"model": "stored.models:LearnerState", "what": "every field set", "stored": {"version": 1, "totalXp": 2, "streakFreezes": 1}}]}
+    (repo / "api" / "compatibility" / "shapes.json").write_text(json.dumps(shapes))
+    subprocess.run([*GIT, "-C", str(repo), "add", "."], check=True)
+    subprocess.run([*GIT, "-C", str(repo), "commit", "-q", "-m", "1.8.0"], check=True)
+    found = gates.problems(repo, "main", base, _local_python)
+    assert any("does not know /streakFreezes" in p for p in found)
+    assert any("ships in two releases" in p for p in found)
+
+
+def test_the_probe_environment_is_installed_as_the_lambda_package_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pinned and hash checked from the release's own lockfile, binary wheels only, no
+    resolution, the project itself from source; and a setup that fails fails closed."""
+    gates = _gates()
+    backend = tmp_path / "backend"
+    backend.mkdir()
+    (backend / "pyproject.toml").write_text('[project]\nname = "x"\nrequires-python = ">=3.14,<3.15"\n')
+    ran: list[list[str]] = []
+
+    def fake(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        ran.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(gates.subprocess, "run", fake)
+    python = gates.release_python(backend)
+    export, venv, install = ran
+    assert export[:2] == ["uv", "export"]
+    assert {"--frozen", "--no-dev", "--no-emit-project"} <= set(export)
+    assert venv[:2] == ["uv", "venv"] and ">=3.14,<3.15" in venv
+    assert install[:3] == ["uv", "pip", "install"]
+    assert {"--require-hashes", "--no-deps"} <= set(install)
+    assert install[install.index("--only-binary") + 1] == ":all:"
+    assert python == [str(tmp_path / "probe-environment" / "bin" / "python"), "-I"]
+
+    def failing(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(command, 2, "", "error: hash mismatch")
+
+    monkeypatch.setattr(gates.subprocess, "run", failing)
+    with pytest.raises(gates.ProbeSetupError, match="hash mismatch"):
+        gates.release_python(backend)
+
+
+def test_a_probe_environment_that_cannot_be_set_up_fails_closed(repo: Path) -> None:
+    gates = _gates()
+    base = _commit(repo, "1.7.0", probe_gate=True)
+    _commit(repo, "1.8.0", probe_gate=True)
+
+    def refuse(_backend: Path) -> list[str]:
+        raise gates.ProbeSetupError("uv pip install failed (exit 2): error: hash mismatch")
+
+    (found,) = gates.problems(repo, "main", base, refuse)
+    assert "could not set up" in found
+    assert "hash mismatch" in found
+
+
 def test_without_uv_the_probe_gate_fails_closed(repo: Path) -> None:
     gates = _gates()
     base = _commit(repo, "1.7.0", probe_gate=True)
@@ -334,7 +400,13 @@ def test_this_repository_holds_main_to_the_probe_of_every_records_file(monkeypat
     assert gate.compatibility_contract is None
     assert gate.probe == Path("api/compatibility")
     files = gates.records_files(REPO_ROOT, gate.probe)
-    assert {f.name for f in files} == {"progression-1.7.0.json", "future-records.json"}
+    assert {f.name for f in files} == {
+        "progression-1.7.0.json",
+        "stored-shapes.json",
+        "future-records.json",
+    }
+    expect = {f.name: json.loads(f.read_text())["expect"] for f in files}
+    assert expect == {"progression-1.7.0.json": "known", "stored-shapes.json": "known", "future-records.json": "kept"}
     future = json.loads((REPO_ROOT / "api" / "compatibility" / "future-records.json").read_text())
     assert {r["model"].rpartition(":")[2] for r in future["records"]} >= {"LearnerState", "ClosedRecord", "PoolItem"}
     assert gates.problems(REPO_ROOT, "dev", "HEAD") == []
@@ -370,14 +442,21 @@ def test_ci_runs_the_gate_on_every_change_and_ci_ok_needs_it() -> None:
 
 
 def test_the_deploy_runs_the_gate_before_it_selects_an_environment() -> None:
-    config = _jobs("deploy.yml")["config"]
-    names = [s.get("name") for s in config["steps"]]
-    assert names.index("Release gates") < names.index("Select the environment of this branch")
-    (checkout,) = [s for s in config["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
+    """In a job of its own that reads the repository only, which the environment's job
+    (and through it every deploy job) needs."""
+    jobs = _jobs("deploy.yml")
+    gate = jobs["release-gates"]
+    assert "needs" not in gate and "if" not in gate
+    assert gate["permissions"] == {"contents": "read"}
+    assert "outputs" not in gate and "environment" not in gate
+    assert jobs["config"]["needs"] == ["release-gates"]
+    assert not [s for s in jobs["config"]["steps"] if "release_gates.py" in str(s.get("run", ""))]
+    (checkout,) = [s for s in gate["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
     assert checkout["with"]["fetch-depth"] == 0
-    (step,) = [s for s in config["steps"] if s.get("name") == "Release gates"]
+    assert checkout["with"]["persist-credentials"] is False
+    (step,) = [s for s in gate["steps"] if s.get("name") == "Release gates"]
     assert step["run"] == 'python3 .github/scripts/release_gates.py --branch "$GITHUB_REF_NAME" --base "$GITHUB_SHA"'
-    _uv_before(config["steps"], step)
+    _uv_before(gate["steps"], step)
 
 
 def _uv_before(steps: list[dict], gate: dict) -> None:

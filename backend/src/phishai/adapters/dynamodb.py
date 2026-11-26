@@ -18,13 +18,20 @@ from uuid import UUID, uuid5
 
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 from botocore.exceptions import ClientError
-from pydantic import TypeAdapter
 
 from phishai.backoff import full_jitter
 from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario
+from phishai.domain.persisted import (
+    read_document,
+    read_json,
+    read_json_list,
+    storage_document,
+    storage_json,
+    storage_json_list,
+)
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.learner import ClosedRecord, LearnerState
@@ -38,12 +45,6 @@ from phishai.domain.progression.standing import (
     revalidated,
 )
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
-from phishai.domain.stored import (
-    STORAGE_CONTEXT,
-    require_actionable,
-    storage_document,
-    storage_json,
-)
 from phishai.observability import logger
 from phishai.ports import (
     AttemptAlreadyRecordedError,
@@ -174,7 +175,6 @@ def pool_template_sort_key(template_id: str, generation: int = 0) -> str:
 POOL_PARKED_SK = "PARKED"
 # Namespace of the idempotency tokens of parking transactions (any fixed UUID).
 _PARK_TOKENS = UUID("4f1d1c52-6b1e-4f7a-9a52-0c9e8d6a1b37")
-_RESERVATIONS = TypeAdapter(list[Reservation])
 
 
 def _key(pk: str, sk: str) -> Item:
@@ -183,11 +183,17 @@ def _key(pk: str, sk: str) -> Item:
 
 def _number(value: Any) -> Any:
     """A document value with JSON numbers where DynamoDB holds them: a stored model's
-    document is a JSON document (stored.storage_document), and a number read back is a
+    document is a JSON document (persisted.storage_document), and a number read back is a
     Decimal, which a dump would turn into a string. So an integral number reads as an int
-    and any other as a float, and _dynamo writes a float back as the number it was."""
+    (DynamoDB stores 1.0 as 1: they are one number) and any other as the float that is
+    exactly that number, which _dynamo writes back as the same digits. A number no float
+    holds exactly stays a Decimal, which no release writes in a document and which
+    persisted.read_document refuses rather than alter."""
     if isinstance(value, Decimal):
-        return int(value) if value == value.to_integral_value() else float(value)
+        if value == value.to_integral_value():
+            return int(value)
+        exact = float(value)
+        return exact if Decimal(repr(exact)) == value else value
     if isinstance(value, dict):
         return {k: _number(v) for k, v in value.items()}
     if isinstance(value, list):
@@ -217,7 +223,7 @@ def _deserialize(item: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _json(model: Scenario | Attempt | LearnerProfile) -> dict[str, Any]:
-    """A record stored as a map, unknown fields included (phishai.domain.stored)."""
+    """A record stored as a map, unknown fields included (phishai.domain.persisted)."""
     return storage_document(model, exclude_none=True)
 
 
@@ -292,7 +298,7 @@ class DynamoRepository:
             return None
         values = _deserialize(item)
         return StoredScenario(
-            scenario=Scenario.model_validate(values["scenario"]),
+            scenario=read_document(Scenario, values["scenario"]),
             expires_at=datetime.fromtimestamp(int(values[TTL_ATTRIBUTE]), UTC),
         )
 
@@ -312,7 +318,7 @@ class DynamoRepository:
             ConsistentRead=True,
         )
         item = response.get("Item")
-        return Attempt.model_validate(_deserialize(item)["attempt"]) if item else None
+        return read_document(Attempt, _deserialize(item)["attempt"]) if item else None
 
     def get_profile(self, user_id: str) -> LearnerProfile:
         response = self._client.get_item(
@@ -320,7 +326,7 @@ class DynamoRepository:
         )
         item = response.get("Item")
         return (
-            LearnerProfile.model_validate(_deserialize(item)["profile"])
+            read_document(LearnerProfile, _deserialize(item)["profile"])
             if item
             else LearnerProfile()
         )
@@ -534,7 +540,7 @@ class DynamoRepository:
         if values is None:
             return LearnerState()
         # Stored as JSON text: the skill ratings are floats, which DynamoDB numbers reject.
-        return LearnerState.model_validate_json(values["state"])
+        return read_json(LearnerState, values["state"])
 
     def get_served(self, user_id: str, served_count: int) -> ServedSets:
         ids: set[str] = set()
@@ -547,9 +553,6 @@ class DynamoRepository:
         return ServedSets(ids=frozenset(ids), templates=frozenset(templates))
 
     def save_learner(self, user_id: str, write: LearnerWrite) -> None:
-        # A learner a newer release marked with meaning this release does not know is
-        # never written by this one (fail closed: StoredRecordTooNewError, a 503).
-        require_actionable(write.state, "learner")
         state_write = self._versioned(
             _key(_user(user_id), PROGRESSION_SK),
             {"state": storage_json(write.state)},
@@ -675,19 +678,18 @@ class DynamoRepository:
 
     def get_answer_log(self, user_id: str, start: int, stop: int) -> tuple[AnswerEntry, ...]:
         return tuple(
-            AnswerEntry.model_validate_json(t)
-            for t in self._log(user_id, answer_log_sort_key, start, stop)
+            read_json(AnswerEntry, t) for t in self._log(user_id, answer_log_sort_key, start, stop)
         )
 
     def get_module_events(self, user_id: str, start: int, stop: int) -> tuple[ModuleEvent, ...]:
         return tuple(
-            ModuleEvent.model_validate_json(t)
+            read_json(ModuleEvent, t)
             for t in self._log(user_id, module_events_sort_key, start, stop)
         )
 
     def get_closed_round(self, user_id: str, round_id: str) -> ClosedRecord | None:
         values = self._get(_user(user_id), round_sort_key(round_id))
-        return ClosedRecord.model_validate_json(values["record"]) if values else None
+        return read_json(ClosedRecord, values["record"]) if values else None
 
     # The shared pool
 
@@ -695,7 +697,7 @@ class DynamoRepository:
         """The index item alone: the reservations and revision, items left empty."""
         meta = self._get(pool_pk(use), POOL_INDEX_SK) or {}
         return PoolSnapshot(
-            reserved=tuple(_RESERVATIONS.validate_json(meta.get("pending", "[]"))),
+            reserved=read_json_list(Reservation, meta.get("pending", "[]")),
             revision=int(meta.get("rev", 0)),
             count=int(meta.get("count", 0)),
         )
@@ -705,7 +707,7 @@ class DynamoRepository:
         items: list[PoolItem] = []
         for page in range(-(-index.count // POOL_PAGE)):
             values = self._get(pool_pk(use), pool_page_sort_key(page)) or {}
-            items += [PoolItem.model_validate(d) for d in values.get("items", [])]
+            items += [read_document(PoolItem, d) for d in values.get("items", [])]
         # Read after the index: an item adopted in between is in the pages or still listed
         # here, and a reservation planned from this read fails on the revision it moved.
         indexed = {i.id for i in items}
@@ -719,8 +721,8 @@ class DynamoRepository:
         if values is None:
             return None
         return PoolEntry(
-            scenario=Scenario.model_validate(values["scenario"]),
-            item=PoolItem.model_validate(values["item"]),
+            scenario=read_document(Scenario, values["scenario"]),
+            item=read_document(PoolItem, values["item"]),
         )
 
     def _index_update(
@@ -740,9 +742,7 @@ class DynamoRepository:
         names = {"#rev": "rev", "#pending": "pending"}
         values: Item = {
             ":next": {"N": str(revision + 1)},
-            ":pending": {
-                "S": _RESERVATIONS.dump_json(reserved, context=dict(STORAGE_CONTEXT)).decode()
-            },
+            ":pending": {"S": storage_json_list(reserved)},
         }
         if revision:
             values[":rev"] = {"N": str(revision)}
@@ -905,7 +905,7 @@ class DynamoRepository:
         it from the set must name (a descriptor parked before a field was added re-dumps
         differently)."""
         listed = (self._get(pool_pk(use), POOL_PARKED_SK) or {}).get("items", set())
-        parsed = [(d, PoolItem.model_validate_json(d)) for d in listed]
+        parsed = [(d, read_json(PoolItem, d)) for d in listed]
         return sorted(parsed, key=lambda pair: pair[1].id)
 
     def _park(self, use: ItemUse, put: TransactWriteItemTypeDef, item: PoolItem) -> PoolAddOutcome:
@@ -1005,7 +1005,7 @@ class DynamoRepository:
         for page in range(-(-self._index(use).count // POOL_PAGE)):
             values = self._get(pool_pk(use), pool_page_sort_key(page)) or {}
             for position, raw in enumerate(values.get("items", [])):
-                item = PoolItem.model_validate(raw)
+                item = read_document(PoolItem, raw)
                 if not needs_judgement(item):
                     continue
                 judged = self._judge_record(use, item)

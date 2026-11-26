@@ -1,64 +1,93 @@
 """Stored records survive a rollback: readers tolerate, and writers preserve, fields they do
 not know (docs/architecture.md, Stored records).
 
-The table outlives every release. A release that adds a field to a stored record writes it
-at once, and a rollback hands those records to the release before it. So every model the
-DynamoDB adapter persists derives from StoredModel, which
+The table outlives every release, and a rollback hands the records a newer release stored
+to the release before it. Two rules together keep that safe:
 
-- reads a record with fields it does not know (extra="allow"), still validating every field
-  it knows exactly as before;
-- writes those fields back, at every depth, when it rewrites a record it read: they ride on
-  the model (model_copy keeps them) and storage_json / storage_document put them back in
-  what is stored;
-- never shows them to anyone else: every other dump, an API response above all, leaves
-  them out, so nothing a release does not know reaches a client.
+- **Tolerant readers.** Every model the DynamoDB adapter persists derives from StoredModel
+  (phishai.domain.persisted registers them). It reads a record with fields it does not
+  know, at every depth, still validating every field it knows exactly as before, and it
+  writes those fields back when it rewrites what it read.
+- **Two-step changes.** A change that stores something new (a field, an enum value, a
+  model) ships in two releases: the first reads, keeps and correctly handles it but never
+  writes it (a field it declares as Staged until then); only the second writes it. So the
+  release a rollback returns to always understands what it finds. The release gate holds
+  `main` to this (api/release-gates.json): the release before a change must know every
+  field and value the change can store.
 
-What this makes an older release is safe, not correct: it neither refuses nor destroys what
-a newer one wrote, but it acts without the meaning of the fields it carries. When acting
-without that meaning would be wrong (serving an item a newer release holds back, scoring a
-learner by rules it does not know), the newer release raises the record's min_reader
-(StoredRecord) to the READER_LEVEL that introduced the meaning, and an older release fails
-closed for that record: it refuses to write a learner (StoredRecordTooNewError, a 503 it
-logs) and never serves or judges a pool item (standing.ItemState.HELD).
-
-backend/tests/unit/test_stored_records.py enumerates every model the adapter persists and
-fails if one does not derive from StoredModel or loses an unknown field on the way back.
+Unknown fields live in their own namespace, end to end: pydantic's extra fields
+(`__pydantic_extra__`), never the fields this release declares. They come only from
+storage: a read in the storage context (phishai.domain.persisted, by stored name only, so
+an unknown `harder_correct` never becomes the known `harderCorrect`); a constructor or a
+validation outside it refuses a name the model does not declare, as before. They leave only
+through the storage dump (the same context); every other dump, an API response above all,
+leaves them out. A change to a stored object names fields this release declares
+(`revised`, or `model_copy(update=...)`, which is the same thing): an unknown name is a
+programming error and raises, and the new values are validated as a new object's would be.
 """
 
 from collections.abc import Mapping
+from dataclasses import dataclass
+from functools import cache
 from types import MappingProxyType
-from typing import Annotated, Any
+from typing import Any, Self
 
 from pydantic import (
     BaseModel,
     ConfigDict,
-    Field,
+    ModelWrapValidatorHandler,
     SerializationInfo,
     SerializerFunctionWrapHandler,
+    ValidationInfo,
     model_serializer,
+    model_validator,
 )
 
-from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import DomainModel
 
-# The serialization context of a write to the table: the only dump that carries unknown
-# fields. A stable name: .github/scripts/compat_probe.py passes it to the release it probes.
+# The context of every read from and write to the table: the only validation that accepts,
+# and the only dump that carries, fields a model does not declare. A stable name:
+# .github/scripts/compat_probe.py passes it to the release it probes.
 STORAGE_CONTEXT: Mapping[str, object] = MappingProxyType({"phishai.storage": True})
 
-# The stored meaning this release understands. A release that gives a stored record meaning
-# an older release must not act on raises it by one and sets min_reader on exactly the
-# records that carry that meaning (docs/architecture.md, Stored records). 1 is the first
-# release that reads min_reader at all.
-READER_LEVEL = 1
 
-# How long a client is asked to wait when a newer release wrote the learner: a rollback is
-# undone by rolling forward, in minutes, not milliseconds.
-TOO_NEW_RETRY_AFTER_SECONDS = 60
-
-
-def _for_storage(info: SerializationInfo) -> bool:
-    context = info.context
+def in_storage(context: object) -> bool:
+    """Whether a validation or dump is a read from or a write to the table."""
     return isinstance(context, Mapping) and context.get("phishai.storage") is True
+
+
+@dataclass(frozen=True, slots=True)
+class Staged:
+    """Step one of a two-step change, on a stored field (docs/architecture.md, Stored
+    records): this release reads the field, keeps it and handles it correctly, but never
+    stores a value of its own in it, so the release before it, which does not know the
+    field, is never handed one. A staged field nobody set (neither read from storage nor
+    given) is left out of every dump, so this release stores records exactly as the one
+    before it did; whatever a newer release stored there, a null included, is written
+    back. The next release removes the Staged mark and starts writing the field. The
+    records the release gate probes leave a staged field unset
+    (backend/tests/stored_shapes.py), and tests/unit/test_stored_records.py checks that
+    no event of this release sets one.
+
+        revisit: Annotated[Revisit | None, Staged("spaced revisits, step 1")] = None
+    """
+
+    change: str
+
+
+@cache
+def _staged(model: type[BaseModel]) -> tuple[tuple[str, str], ...]:
+    """Each Staged field of a model: its Python name and stored name."""
+    return tuple(
+        (name, field.alias or name)
+        for name, field in model.model_fields.items()
+        if any(isinstance(m, Staged) for m in field.metadata)
+    )
+
+
+def stored_names(model: type[BaseModel]) -> frozenset[str]:
+    """The names a model's declared fields are stored under (their aliases)."""
+    return frozenset(field.alias or name for name, field in model.model_fields.items())
 
 
 class StoredModel(DomainModel):
@@ -66,15 +95,35 @@ class StoredModel(DomainModel):
 
     model_config = ConfigDict(extra="allow")
 
+    @model_validator(mode="wrap")
+    @classmethod
+    def _unknown_fields_only_from_storage(
+        cls, data: Any, handler: ModelWrapValidatorHandler[Self], info: ValidationInfo
+    ) -> Self:
+        model = handler(data)
+        # An object passed in already built (an event's change holding a nested object it
+        # read) carries what it was built with; only new input is checked.
+        unknown = None if isinstance(data, StoredModel) else model.__pydantic_extra__
+        if unknown and not in_storage(info.context):
+            names = ", ".join(sorted(unknown))
+            raise ValueError(
+                f"{cls.__name__} has no field {names}: fields a model does not declare come"
+                " only from storage (phishai.domain.stored)"
+            )
+        return model
+
     @model_serializer(mode="wrap")
     def _unknown_fields_only_to_storage(
         self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
     ) -> dict[str, Any]:
         dumped: dict[str, Any] = handler(self)
+        for name, stored in _staged(type(self)):
+            if name not in self.model_fields_set:
+                dumped.pop(stored, None)
         unknown = self.__pydantic_extra__
         if not unknown:
             return dumped
-        if not _for_storage(info):
+        if not in_storage(info.context):
             for name in unknown:
                 dumped.pop(name, None)
             return dumped
@@ -84,56 +133,55 @@ class StoredModel(DomainModel):
                 dumped.setdefault(name, None)
         return dumped
 
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Self:
+        """A copy, keeping every unknown field; with `update`, exactly `revised`: the names
+        must be declared fields and the values are validated."""
+        copied = super().model_copy(deep=deep)
+        return revised(copied, **update) if update else copied
+
+
+def unknown_fields(model: BaseModel) -> Mapping[str, Any]:
+    """The fields a model read from storage but does not declare, as stored (read only)."""
+    return MappingProxyType(dict(model.__pydantic_extra__ or {}))
+
+
+def _with_unknown[M: StoredModel](model: M, unknown: Mapping[str, Any]) -> M:
+    """`model` carrying `unknown` in its own namespace: the extra fields, never the declared
+    ones (the caller has checked that no name is a declared field's stored name)."""
+    if unknown:
+        # A fresh object nobody holds yet: setting its extra fields cannot be observed as a
+        # change. Pydantic's own model_copy sets them the same way.
+        object.__setattr__(model, "__pydantic_extra__", dict(unknown))
+    return model
+
 
 def revised[M: StoredModel](model: M, /, **changes: object) -> M:
-    """The model with `changes` to fields it knows, validated as a new one would be, and with
-    every field it does not know kept: how an event changes a stored object it read. Building
-    a new object from the known fields instead would drop what a newer release recorded on
-    it (tests/unit/test_stored_records.py follows every event and names one that does)."""
-    unknown = model.__pydantic_extra__ or {}
-    return type(model).model_validate(model.__dict__ | unknown | changes)
+    """The model with `changes` to fields it declares (by their Python names), validated as
+    a new object's would be, and with every field it does not know kept as it was: how an
+    event changes a stored object it read. A name the model does not declare raises
+    TypeError: a misspelling would otherwise be stored forever, unseen."""
+    cls = type(model)
+    fields = cls.model_fields
+    undeclared = sorted(changes.keys() - fields.keys())
+    if undeclared:
+        raise TypeError(
+            f"{cls.__name__} has no field {', '.join(undeclared)}: a change names a field"
+            " the model declares, by its Python name"
+        )
+    # Only the fields the model was given (read or set), so one it was not given stays
+    # unset: a staged field this release never set is still not stored (Staged).
+    given = model.model_fields_set & fields.keys()  # the set includes unknown fields' names
+    declared = {name: model.__dict__[name] for name in given} | changes
+    return _with_unknown(
+        cls.model_validate(declared, by_alias=False, by_name=True), unknown_fields(model)
+    )
 
 
-def _unset(level: int) -> bool:
-    return level == 0
-
-
-class StoredRecord(StoredModel):
-    """A stored record an older release must not act on once it carries meaning newer than
-    that release: the record's min_reader is the lowest READER_LEVEL that may write it (or,
-    for a pool item, serve it). 0, which any reader may act on, is left out of what is
-    stored, so this release writes records exactly as the one before it did."""
-
-    min_reader: Annotated[int, Field(ge=0, exclude_if=_unset)] = 0
-
-    @property
-    def actionable(self) -> bool:
-        """Whether this release understands everything the record means."""
-        return self.min_reader <= READER_LEVEL
-
-
-class StoredRecordTooNewError(ServiceBusyError):
-    """A newer release wrote this record with meaning this release does not know
-    (StoredRecord.min_reader), so this release refuses to change it. Nothing was written;
-    the request succeeds again once the newer release is back (a 503 with Retry-After)."""
-
-    def __init__(self, kind: str, min_reader: int) -> None:
-        super().__init__(TOO_NEW_RETRY_AFTER_SECONDS)
-        self.kind = kind
-        self.min_reader = min_reader
-
-
-def require_actionable(record: StoredRecord, kind: str) -> None:
-    """Fail closed before changing a record whose meaning is newer than this release."""
-    if not record.actionable:
-        raise StoredRecordTooNewError(kind, record.min_reader)
-
-
-def storage_json(model: BaseModel) -> str:
-    """The JSON text the table stores for a model: every field, unknown ones included."""
-    return model.model_dump_json(context=dict(STORAGE_CONTEXT))
-
-
-def storage_document(model: BaseModel, *, exclude_none: bool = False) -> dict[str, Any]:
-    """The JSON document the table stores as a map: every field, unknown ones included."""
-    return model.model_dump(mode="json", exclude_none=exclude_none, context=dict(STORAGE_CONTEXT))
+def carried[M: StoredModel](target: M, source: StoredModel) -> M:
+    """`target`, a new object made from `source` (a closed round from the open round it
+    closes), with the fields `source` read from storage but does not know: a newer release
+    recorded them on the object `target` continues. A name `target` declares as a stored
+    name of its own is left out: carried over, it would be read back as that field."""
+    taken = stored_names(type(target))
+    unknown = {k: v for k, v in unknown_fields(source).items() if k not in taken}
+    return _with_unknown(target, dict(unknown_fields(target)) | unknown)

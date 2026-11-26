@@ -114,7 +114,9 @@ gitleaks on every pull request and push (allowlist and reasons in
   types. The contract only adds fields within a minor version, and values
   only to an enum marked `x-open-enum`; a removal waits one release, because
   the site and the API deploy minutes apart. A new red flag category ships
-  in two releases (`docs/architecture.md`, Deploys and versions).
+  in two releases (`docs/architecture.md`, Deploys and versions), and so
+  does anything new in a stored record: the first release reads it, the
+  next writes it (`docs/architecture.md`, Stored records).
 - Write the failing test first. For a bug, reproduce it in a test that fails
   before the fix.
 - Fix the root cause in the shared layer, then look for the same bug in

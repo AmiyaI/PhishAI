@@ -3,7 +3,6 @@ fields put at every depth of a stored document: shared by the stored-record test
 (tests/unit/test_stored_records.py, tests/adapters/test_stored_round_trip.py)."""
 
 import random
-import typing
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -12,13 +11,14 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from phishai.adapters import dynamodb
+from phishai.domain import persisted
 from phishai.domain.grading import Attempt
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.persisted import read_document, storage_document
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import PoolItem
 from phishai.domain.progression.pool import Reservation
-from phishai.domain.stored import StoredModel, storage_document
+from phishai.domain.stored import StoredModel
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, T0, item, other
 from tests.unit.test_content_rules import closure
 
@@ -26,41 +26,14 @@ type Json = Any
 
 
 def persisted_roots() -> frozenset[type[BaseModel]]:
-    """Every pydantic model the DynamoDB adapter's module holds: it reads and writes only
-    those (a record needs its model imported there), so a new stored model joins this set
-    the moment the adapter stores it."""
-    return frozenset(
-        value
-        for value in vars(dynamodb).values()
-        if isinstance(value, type) and issubclass(value, BaseModel) and value is not BaseModel
-    )
-
-
-def _models_in(annotation: object) -> Iterator[type[BaseModel]]:
-    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        yield annotation
-        return
-    if isinstance(annotation, typing.TypeAliasType):  # `type Window = ...`
-        yield from _models_in(annotation.__value__)
-        return
-    for argument in typing.get_args(annotation):
-        yield from _models_in(argument)
+    """The roots the table stores: phishai.domain.persisted's registry, which the
+    adapter's every read and write checks."""
+    return frozenset(persisted.roots())
 
 
 def persisted_models() -> frozenset[type[BaseModel]]:
-    """The persisted roots and every model nested in a field they store (an excluded field,
-    such as LearnerState.outbox, is never stored)."""
-    found: set[type[BaseModel]] = set()
-    todo = list(persisted_roots())
-    while todo:
-        model = todo.pop()
-        if model in found:
-            continue
-        found.add(model)
-        for field in model.model_fields.values():
-            if not field.exclude:
-                todo += _models_in(field.annotation)
-    return frozenset(found)
+    """The persisted roots and every model nested in a field they store."""
+    return persisted.persisted_models()
 
 
 def pin_closure_models() -> frozenset[type[BaseModel]]:
@@ -73,7 +46,7 @@ def pin_closure_models() -> frozenset[type[BaseModel]]:
 
 
 def tolerant_models() -> frozenset[type[BaseModel]]:
-    return persisted_models() - pin_closure_models()
+    return persisted_models() - persisted.strict_models()
 
 
 # Sample records
@@ -270,21 +243,6 @@ def sample_records() -> list[BaseModel]:
     return records
 
 
-def instances(value: object) -> Iterator[BaseModel]:
-    """Every model instance inside a value, the value itself included."""
-    if isinstance(value, BaseModel):
-        yield value
-        for name, field in type(value).model_fields.items():
-            if not field.exclude:
-                yield from instances(getattr(value, name))
-    elif isinstance(value, Mapping):
-        for inner in value.values():
-            yield from instances(inner)
-    elif isinstance(value, tuple | list):
-        for inner in value:
-            yield from instances(inner)
-
-
 # Unknown fields
 
 
@@ -325,6 +283,14 @@ _SCALARS: tuple[Json, ...] = (
     0.25,
     -3.5,
     1041.4057359610226,
+    # The extremes of what a release stores in any document: an integer past 64 bits, the
+    # smallest double in DynamoDB's number range (from 1E-130), which a document stored as
+    # a map must keep to, and the largest double with a fraction (persisted: JSON values,
+    # numbers as ints and doubles; a larger double is a whole number, and a whole number in
+    # a map comes back as an int).
+    2**64 + 1,
+    1e-130,
+    2**52 - 0.5,
 )
 
 
@@ -363,3 +329,21 @@ def marked(model: BaseModel) -> dict[str, Json]:
 
 def is_stored_model(model: type[BaseModel]) -> bool:
     return issubclass(model, StoredModel)
+
+
+def from_storage[M: BaseModel](model: M, document: dict[str, Json]) -> M:
+    """`document` read as the table's reader reads it: the model's type, from storage."""
+    return read_document(type(model), document)
+
+
+def with_python_names(model: BaseModel) -> dict[str, Json]:
+    """The model's stored document with, on every model object, an unknown field under
+    the Python name of each declared field whose stored name differs (`harder_correct`
+    beside `harderCorrect`): a newer release's field that a reader matching by Python name
+    would take for the known one, or overwrite it with."""
+    document = storage_document(model)
+    for n, (node_model, node) in enumerate(model_nodes(model, document)):
+        for name, f in type(node_model).model_fields.items():
+            if f.alias and f.alias != name and not f.exclude:
+                node[name] = {"newer": f"{name}-{n}"}
+    return document

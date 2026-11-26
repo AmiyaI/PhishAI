@@ -564,8 +564,9 @@ jobs:
   # Contract versions held back from a branch until a precondition is met
   # (api/release-gates.json, .github/scripts/release_gates.py): from contract
   # 1.7.0 a change reaches main only when the release a rollback returns to
-  # (main's commit before it, and a recorded metBy) keeps every stored record
-  # in api/compatibility/, probed with that release's own backend.
+  # (main's commit before it, and a recorded metBy) knows everything the change
+  # can store and keeps every stored record in api/compatibility/, probed with
+  # that release's own backend (two-step changes, docs/architecture.md).
   # Every pull request and push, whatever changed, so no change headed to main
   # skips it (infra/README.md, Release gates).
   release-gates:
@@ -579,7 +580,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # A recorded release is probed with its own locked backend (uv run --frozen).
+      # The release a rollback returns to is probed with its own locked
+      # backend: hash checked, binary wheels only (release_gates.py).
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}

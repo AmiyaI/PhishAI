@@ -78,6 +78,11 @@ steps 1 to 5.
   generated types match it; fields are added before they are removed; the
   backend, the site, `infra/function-contract.json`, the organizations
   fixture and the Content-Security-Policy still agree.
+- **Stored records.** A new stored field, enum value or model ships in two
+  releases: this pull request either reads it without writing it (staged) or
+  writes what a release already on `main` reads; `api/compatibility/` is
+  regenerated, and the description says which step it is
+  (`docs/architecture.md`, Stored records, Two-step changes).
 - **Tests.** New tests fail without the change; no test, guard or gate was
   weakened; coverage holds.
 - **Product honesty.** Claims match what the code does; scenarios stay

@@ -73,12 +73,6 @@ class ItemState(StrEnum):
     # service logs these so the owner's alarm fires until the revalidation
     # (seed_practice_pool.py --backfill) judges them (revalidated).
     UNVERIFIED = "unverified"
-    # Marked by a newer release with meaning this one does not know (PoolItem.min_reader
-    # above phishai.domain.stored.READER_LEVEL: held back or withdrawn by a rule this release
-    # lacks, say). Not served, not judged and not replaced, its template still held: this
-    # release leaves it exactly as the newer one wrote it (docs/architecture.md, Stored
-    # records). The service logs these, counts only.
-    HELD = "held"
 
 
 def item_state(item: PoolItem) -> ItemState:  # noqa: PLR0911 (one return per state reason)
@@ -92,10 +86,7 @@ def item_state(item: PoolItem) -> ItemState:  # noqa: PLR0911 (one return per st
     entry there is nothing to replace it with (the catalog never lists it).
     The item's tier is not judged: it is the difficulty the scenario was written at, which
     stays true when the entry's windows later reach other tiers (cells only say where new
-    fills write). An item a newer release marked beyond this release (PoolItem.min_reader)
-    is held, before anything else: this release cannot judge what the mark means."""
-    if not item.actionable:
-        return ItemState.HELD
+    fills write)."""
     if item.template_id not in _LIBRARY_TEMPLATES:
         return ItemState.WITHDRAWN
     companies = template_companies(item.answer, item.channel).get(item.template_id)
@@ -150,10 +141,8 @@ def current_premise(template: str) -> str | None:
 
 def needs_judgement(item: PoolItem) -> bool:
     """The owner's revalidation judges it: not judged under the content rules in force, or
-    with no premise recorded (published before premises were). Never an item a newer
-    release marked beyond this one (ItemState.HELD): judging it would overwrite that
-    release's judgement with this one's."""
-    return item.actionable and (item.checked != CONTENT_RULES or item.premise is None)
+    with no premise recorded (published before premises were)."""
+    return item.checked != CONTENT_RULES or item.premise is None
 
 
 def premise_changed(item: PoolItem) -> bool:
@@ -182,7 +171,7 @@ def _rejection(item: PoolItem, scenario: Scenario | None) -> str | None:
 
 
 def withdrawn(item: PoolItem) -> bool:
-    """The item is never served to a learner who has not met it (withdrawn, held or
+    """The item is never served to a learner who has not met it (withdrawn or
     unverified). Served history stays valid: a round that served it, its review and its
     clip still open, and a learner who met it has met its template."""
     return item_state(item) is not ItemState.LIVE

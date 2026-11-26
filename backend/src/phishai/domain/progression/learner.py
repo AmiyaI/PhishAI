@@ -107,7 +107,7 @@ from phishai.domain.progression.xp import (
     review_xp,
     round_bonus,
 )
-from phishai.domain.stored import StoredModel, StoredRecord, revised
+from phishai.domain.stored import StoredModel, carried, revised
 
 RECENT_CALLS = 40  # the progress page's lean is over the last 40 round answers
 MAX_REVIEWS = 30  # misses kept for review, newest first; older ones drop off
@@ -277,7 +277,7 @@ class ReviewEntry(StoredModel):
         return self.outcome is None
 
 
-class LearnerState(StoredRecord):
+class LearnerState(StoredModel):
     version: Count = 0
     total_xp: Count = 0
     ledger: DayLedger = DayLedger()
@@ -863,13 +863,16 @@ def close_open_round(
             "streak": streak.state,
         }
     )
-    return new_state, ClosedRecord(
+    # The closed record continues the open round: what a newer release recorded on the
+    # open round itself goes with it (phishai.domain.stored.carried).
+    record = ClosedRecord(
         round=open_.round,
         answers=open_.answers,
         summary=summary,
         corrections=open_.corrections,
         check=open_.check,
     )
+    return new_state, carried(record, open_)
 
 
 def needs_settling(state: LearnerState, now: datetime) -> bool:

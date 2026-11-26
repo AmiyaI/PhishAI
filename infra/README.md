@@ -1623,20 +1623,34 @@ deploy's first job runs it before it selects an environment, so a push to
 held back.
 
 The one gate today holds `main`, from contract 1.7.0, to this: the release a
-rollback returns to keeps every record the change stores (`docs/architecture.md`,
-Stored records). It is checked by what that release does, not by its
-version: the probe (`.github/scripts/compat_probe.py`) extracts the
-release's own `backend/`, installs its locked dependencies (`uv run --frozen
---no-dev`; nothing touches AWS) and has its stored models read every record
-in every file under `api/compatibility/` and write each back, as the adapter
-writes it, with every field unchanged at every depth. The files are
-`progression-1.7.0.json` (records exactly as 1.7.0 stores them) and
-`future-records.json` (every stored model the adapter persists with fields no
-release knows on every object, and the fields of spaced revisits and content
-quality); `backend/tests/unit/test_compatibility_probe.py` builds and checks
-both, and a release that adds a stored field adds its own file. A release
-that refuses a record, or reads it and drops what it does not know, fails
-with the file, the record and the fields it lost.
+rollback returns to knows everything the change can store and keeps every
+record (`docs/architecture.md`, Stored records). It is checked by what that
+release does, not by its version: the probe (`.github/scripts/compat_probe.py`)
+extracts the release's own `backend/`, installs its locked runtime
+dependencies the way the Lambda package is built (exported from its own
+`uv.lock`, hash checked, binary wheels only, into a fresh environment; its own
+source is imported, never built; nothing touches AWS) and has its stored models
+read every record in every file under `api/compatibility/`, through its own
+storage boundary, and write each back. Each file says what it expects:
+
+- `stored-shapes.json` and `progression-1.7.0.json` expect the records to be
+  *known*: the release must know every field and value in them, at every
+  depth, and write each back unchanged. `stored-shapes.json` is every shape
+  the change can store, generated from its models (every persisted model with
+  every field set, with only what it requires, and with every other value of
+  every enum, literal or union field). A change that adds a stored field, enum
+  value or model in one step fails here, with a line explaining the two-step
+  rule: the release before must ship the reading half first.
+- `future-records.json` expects fields no release knows to be *kept*: every
+  tolerant stored model with unknown fields at every depth, also under
+  declared fields' Python names, and the fields of spaced revisits and content
+  quality. The release must write each back with every field unchanged and
+  nothing added.
+
+`backend/tests/unit/test_compatibility_probe.py` builds all three and fails
+when one is stale. A release that refuses a record, does not know a field or
+value of a known record, or reads one and drops or adds something, fails with
+the file, the record and the paths.
 
 Which release is probed:
 
@@ -1666,15 +1680,20 @@ commit (above), and no later prod deploy failed or was rolled back. If it
 does not, record the release it does serve as `metBy` (above) before merging.
 After a rollback, remove `metBy` once prod again serves `main`'s commit.
 
-**What the gate proves:** the release a rollback returns to reads and keeps
-every record in `api/compatibility/`. **What it cannot prove:** which release
-is deployed and serving on every instance (GitHub's history is all it can
-see, so that is the owner's check above); that an older release acts
-correctly on what it keeps (that is the stored-record marker's job,
-`docs/architecture.md`, Stored records); or anything about records no file
-under `api/compatibility/` shows. The probe tests the models' round trip; the
-backend's tests cover every write path of the adapter
-(`backend/tests/adapters/test_stored_round_trip.py`).
+**What the gate proves:** the release a rollback returns to can read, and
+re-save unchanged, every shape the change can store, and keeps fields it does
+not know. **What it cannot prove:** which release is deployed and serving on
+every instance (GitHub's history is all it can see, so that is the owner's
+check above); that the older release behaves correctly on what it reads (that
+is step one's own tests and review); anything more than one release back; or
+anything a file under `api/compatibility/` does not show. The probe tests the
+models' round trip; the backend's tests cover every write path of the adapter
+(`backend/tests/adapters/test_stored_round_trip.py`,
+`backend/tests/adapters/test_stored_journey.py`).
+
+In the deploy workflow the gate is its own job (`Release gates`, which reads
+the repository only and holds no deploy role), and the job that selects the
+environment needs it, so nothing deploys when it fails.
 
 `release_gates.py` still supports a gate that waits for a recorded
 compatibility release of an exact version (`compatibilityContract`): such a

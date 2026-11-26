@@ -96,15 +96,23 @@ Put each test where its layer is tested. No test reaches AWS.
   run that needs the owner's approval.
 - Stored records survive a rollback (`../docs/architecture.md`, Stored
   records). Every model the table stores derives from `StoredModel`
-  (`src/phishai/domain/stored.py`): it keeps fields it does not know, and only
-  the storage dump (`storage_json`, `storage_document`) writes them. An event
-  changes an object it read through `stored.revised` or `model_copy`, never a
-  new object built from known fields; a rewrite of an item is an UpdateItem of
-  this release's attributes, a Put only creates. A new stored field gets a
-  default, a records file under `../api/compatibility/` for the release gate,
-  and, if an older release acting without it would be wrong, a `READER_LEVEL`
-  bump and `minReader` on the records that carry it.
-  `tests/unit/test_stored_records.py` enforces the rest.
+  (`src/phishai/domain/stored.py`) and its root is registered in
+  `src/phishai/domain/persisted.py`, the one boundary the adapter reads and
+  writes stored models through (it refuses anything else). An event changes an
+  object it read through `stored.revised` or `model_copy(update=...)`, which
+  name-check and validate the change, never a new object built from known
+  fields; a rewrite of an item is an UpdateItem of this release's attributes,
+  a Put only creates.
+- A new stored field, enum value or model ships in two releases. Step one
+  reads, keeps and correctly handles it but writes none (a field marked
+  `Staged`, a value in `persisted.STAGED_VALUES`, a model in
+  `persisted.STAGED_ROOTS`); step two, after step one is on `main`, writes
+  it. Regenerate the release gate's records with
+  `UPDATE_FIXTURES=1 uv run pytest tests/unit/test_compatibility_probe.py --no-cov`:
+  `../api/compatibility/stored-shapes.json` is generated from the models, and
+  the gate holds back from `main` a change whose release before does not know
+  every field and value in it. `tests/unit/test_stored_records.py` enforces
+  the rest.
 - A new environment variable or AWS call also needs
   `../infra/function-contract.json` and the Terraform that grants it, in the
   same pull request.

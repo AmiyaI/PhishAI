@@ -33,27 +33,17 @@ from phishai.domain.progression.pool import (
     PoolExhaustedError,
     pool_item,
     template_catalog,
-    unavailable_templates,
 )
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundStatus
 from phishai.domain.progression.skill import preferred_tiers
-from phishai.domain.progression.standing import (
-    ItemState,
-    item_state,
-    needs_judgement,
-    servable,
-    template_companies,
-    withdrawn,
-)
+from phishai.domain.progression.standing import template_companies, withdrawn
 from phishai.domain.progression.views import PracticeStatus, RoundState
 from phishai.domain.quota import QuotaKind, QuotaScope
-from phishai.domain.stored import READER_LEVEL
 from phishai.ports import pool_audio_owner
 from phishai.progression_service import (
     MAX_RESERVE_RETRIES,
     MAX_WRITE_RETRIES,
     POOL_FILLER,
-    POOL_ITEMS_HELD,
     POOL_ITEMS_UNVERIFIED,
     PoolItemMissingError,
     ProgressionService,
@@ -945,31 +935,6 @@ def test_a_pool_read_with_unverified_items_is_logged_for_the_alarm(
     store.revalidate_pool(ItemUse.PRACTICE)
     log_records.clear()
     service.practice(USER)
-    assert not [r for r in log_records if r.startswith(POOL_ITEMS_UNVERIFIED)]
-
-
-def test_a_pool_item_a_newer_release_marked_is_held_and_logged_not_served(
-    store: FakeProgressionStore, clock: Clock, log_records: list[str]
-) -> None:
-    """An item a newer release marked beyond this one (phishai.domain.stored) is held: not
-    served, not counted as unverified (the backfill cannot judge it), its template kept
-    from a replacement, and each pool read that finds any logs the count."""
-    voice = next(
-        s
-        for s in SCENARIOS.values()
-        if s.type is ScenarioType.VOICE and s.answer is Verdict.LEGITIMATE
-    )
-    item = pool_item(voice, "tpl-voice-support-case-callback", ItemUse.PRACTICE)
-    marked = item.model_copy(update={"min_reader": READER_LEVEL + 1})
-    store.add(ItemUse.PRACTICE, voice, marked)
-    assert item_state(marked) is ItemState.HELD
-    assert not needs_judgement(marked)
-    assert servable([marked]) == []
-    assert unavailable_templates([marked], []) == {marked.template_id}
-    service = _service(store, clock)
-    service.practice(USER)
-    [record] = [r for r in log_records if r.startswith(f"{POOL_ITEMS_HELD} ")]
-    assert "'pool_items': 1" in record
     assert not [r for r in log_records if r.startswith(POOL_ITEMS_UNVERIFIED)]
 
 

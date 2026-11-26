@@ -2,10 +2,11 @@
 stored, docs/architecture.md, Stored records), on moto: unknown fields at every depth of a
 record's document, and attributes this release does not write on the item itself, survive
 transactions, conditional updates and partial updates; numbers come back as the numbers
-they were; and a learner a newer release marked beyond this one is never written.
+they were; and a document holding a value no release writes there is refused, not altered.
 """
 
 import json
+import math
 import random
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -14,12 +15,16 @@ import pytest
 from mypy_boto3_dynamodb import DynamoDBClient
 
 from phishai.adapters.dynamodb import (
+    PARTITION_KEY,
     POOL_INDEX_SK,
     POOL_PAGE,
     POOL_PARKED_SK,
     PROGRESSION_SK,
+    SORT_KEY,
     DynamoRepository,
+    _dynamo,
     _key,
+    _serializer,
     answer_log_sort_key,
     audio_claim_sort_key,
     pool_item_sort_key,
@@ -31,17 +36,17 @@ from phishai.adapters.dynamodb import (
 from phishai.domain.demo import load_demo_pool
 from phishai.domain.grading import Attempt
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.persisted import (
+    UnsupportedStoredValueError,
+    read_document,
+    storage_document,
+    storage_json,
+)
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.pool import Reservation, pool_item
 from phishai.domain.progression.records import AnswerEntry, ModuleEvent
-from phishai.domain.stored import (
-    READER_LEVEL,
-    StoredRecordTooNewError,
-    storage_document,
-    storage_json,
-)
 from phishai.ports import LearnerWrite
 from tests.conftest import TABLE
 from tests.stored_records import sample_records, with_unknown_fields
@@ -80,7 +85,7 @@ def _first[M](kind: type[M]) -> M:
 def _future[M: Any](model: M, rng: random.Random) -> tuple[M, dict[str, Any]]:
     """The model as a newer release would store it, and its document."""
     _, future = with_unknown_fields(model, rng)
-    return type(model).model_validate(future), future
+    return read_document(type(model), future), future
 
 
 # The learner
@@ -129,28 +134,6 @@ def test_a_learner_keeps_what_a_newer_release_stored_through_every_rewrite(
     assert closed is not None
     assert json.loads(storage_json(closed)) == json.loads(storage_json(record))
     assert json.loads(storage_json(closed))["round"] == future["openRound"]["round"]
-
-
-def test_a_learner_a_newer_release_marked_is_never_written(
-    repo: DynamoRepository, dynamodb: DynamoDBClient
-) -> None:
-    """Fail closed: the write is refused before anything is sent, so the record stays as
-    the newer release wrote it."""
-    newer = ln.LearnerState.model_validate({"version": 1, "minReader": READER_LEVEL + 1})
-    dynamodb.put_item(  # as the newer release wrote it
-        TableName=TABLE,
-        Item=_key(f"USER#{USER}", PROGRESSION_SK)
-        | {"version": {"N": "1"}, "state": {"S": storage_json(newer)}},
-    )
-    before = _raw(dynamodb, f"USER#{USER}", PROGRESSION_SK)
-    read = repo.get_learner(USER)
-    assert read.min_reader == READER_LEVEL + 1
-    with pytest.raises(StoredRecordTooNewError):
-        repo.save_learner(
-            USER,
-            LearnerWrite(state=read.model_copy(update={"version": 2}), expected_version=1),
-        )
-    assert _raw(dynamodb, f"USER#{USER}", PROGRESSION_SK) == before
 
 
 def test_log_entries_and_closed_rounds_keep_unknown_fields(repo: DynamoRepository) -> None:
@@ -224,23 +207,98 @@ def _future_item(rng: random.Random, n: int = 0) -> tuple[PoolItem, dict[str, An
 def test_a_pool_item_keeps_unknown_fields_in_its_page_and_its_record(
     repo: DynamoRepository, dynamodb: DynamoDBClient
 ) -> None:
-    """Including numbers: an integer comes back an integer, a fraction the same fraction,
-    and a null and nested objects as they were."""
+    """Including numbers: an integer comes back an integer (of any size up to DynamoDB's
+    38 digits), a fraction the same fraction, a whole number as an int (DynamoDB keeps one
+    number for 3.0 and 3), and a null and nested objects as they were."""
     rng = random.Random(SEED)
     item, future = _future_item(rng)
-    item = item.model_copy(update={"min_reader": 0})
-    future |= {"reviewScore": 0.25, "big": 2**53, "held": None, "nested": {"a": [1, 2.5]}}
-    item = PoolItem.model_validate(future)
+    future |= {
+        "reviewScore": 0.25,
+        "tenth": 0.1,
+        "big": 2**53,
+        "huge": 2**64 + 1,
+        "tiny": 1e-130,
+        "fraction": 2**52 - 0.5,
+        "whole": 3.0,
+        "held": None,
+        "nested": {"a": [1, 2.5, -0.0]},
+    }
+    item = read_document(PoolItem, future)
     repo.add_pool_item(PRACTICE, SCENARIOS[0], item)
     (paged,) = repo.get_pool(PRACTICE).items
     entry = repo.get_pool_entry(PRACTICE, item.id)
     assert entry is not None
-    assert storage_document(paged) == future
-    assert storage_document(entry.item) == future
+    # A whole number reads back as an int: DynamoDB stores 3.0 as 3, one number.
+    future["whole"] = 3
+    for read in (paged, entry.item):
+        assert storage_document(read) == future
+        assert type(storage_document(read)["fraction"]) is float
     raw = _raw(dynamodb, pool_pk(PRACTICE), pool_item_sort_key(item.id))["item"]["M"]
     assert raw["reviewScore"] == {"N": "0.25"}
     assert raw["big"] == {"N": str(2**53)}
     assert raw["held"] == {"NULL": True}
+    assert raw["tenth"] == {"N": "0.1"}
+    assert raw["tiny"] == {"N": "1E-130"}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"SS": ["a", "b"]},
+        {"NS": ["1", "2"]},
+        {"B": b"\x00"},
+        {"N": "1.00000000000000000001"},
+    ],
+    ids=["string set", "number set", "binary", "a number no float holds"],
+)
+def test_a_document_holding_a_value_no_release_writes_is_refused_not_altered(
+    repo: DynamoRepository, dynamodb: DynamoDBClient, value: dict[str, Any]
+) -> None:
+    """Documents hold JSON values only, which is all any release's storage dump writes in
+    one (phishai.domain.persisted). A set, binary or a number no float holds exactly in a
+    descriptor, written by hand or by a release that broke that rule, is refused on read
+    rather than read as something else and written back changed."""
+    item, _ = _future_item(random.Random(SEED))
+    repo.add_pool_item(PRACTICE, SCENARIOS[0], item)
+    key = _key(pool_pk(PRACTICE), pool_item_sort_key(item.id))
+    dynamodb.update_item(
+        TableName=TABLE,
+        Key=key,
+        UpdateExpression="SET #item.#newer = :v",
+        ExpressionAttributeNames={"#item": "item", "#newer": "newer"},
+        ExpressionAttributeValues={":v": value},
+    )
+    before = _raw(dynamodb, pool_pk(PRACTICE), pool_item_sort_key(item.id))
+    with pytest.raises(UnsupportedStoredValueError):
+        repo.get_pool_entry(PRACTICE, item.id)
+    assert _raw(dynamodb, pool_pk(PRACTICE), pool_item_sort_key(item.id)) == before
+
+
+def test_an_item_attribute_of_any_type_beside_this_releases_survives_its_writes(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """Attributes on the item itself (not in a document) are never read into a model, so
+    they survive this release's updates exactly, whatever their DynamoDB type."""
+    newer: dict[str, Any] = {
+        "strings": {"SS": ["a", "b"]},
+        "numbers": {"NS": ["1", "2.5"]},
+        "blob": {"B": b"\x00\xff"},
+        "precise": {"N": "1.00000000000000000001"},
+    }
+    repo.save_learner(USER, LearnerWrite(state=ln.LearnerState(version=1), expected_version=0))
+    dynamodb.update_item(
+        TableName=TABLE,
+        Key=_key(f"USER#{USER}", PROGRESSION_SK),
+        UpdateExpression="SET " + ", ".join(f"#{n} = :{n}" for n in newer),
+        ExpressionAttributeNames={f"#{n}": n for n in newer},
+        ExpressionAttributeValues={f":{n}": v for n, v in newer.items()},
+    )
+    state = repo.get_learner(USER)
+    repo.save_learner(
+        USER, LearnerWrite(state=state.model_copy(update={"version": 2}), expected_version=1)
+    )
+    stored = _raw(dynamodb, f"USER#{USER}", PROGRESSION_SK)
+    assert {n: stored[n] for n in newer} == newer
 
 
 def test_parking_and_adoption_keep_unknown_fields_and_other_attributes(
@@ -283,24 +341,12 @@ def test_revalidation_writes_its_judgement_beside_unknown_fields(
     entry = repo.get_pool_entry(PRACTICE, item.id)
     assert entry is not None
     unknown = {k: v for k, v in future.items() if k not in PoolItem.model_fields}
-    unknown = {k: v for k, v in unknown.items() if k not in {"templateId", "minReader"}}
+    unknown = {k: v for k, v in unknown.items() if k != "templateId"}
     for judged in (paged, entry.item):
         document = storage_document(judged)
         assert {k: document[k] for k in unknown} == unknown
         assert judged.checked is not None
     assert "pageNote" in _raw(dynamodb, pool_pk(PRACTICE), pool_page_sort_key(0))
-
-
-def test_a_pool_item_a_newer_release_marked_is_never_judged(
-    repo: DynamoRepository, dynamodb: DynamoDBClient
-) -> None:
-    rng = random.Random(SEED)
-    item, _ = _future_item(rng, 3)
-    marked = item.model_copy(update={"checked": None, "min_reader": READER_LEVEL + 1})
-    repo.add_pool_item(PRACTICE, SCENARIOS[3], marked)
-    before = _raw(dynamodb, pool_pk(PRACTICE), pool_item_sort_key(item.id))
-    assert repo.revalidate_pool(PRACTICE).checked == 0
-    assert _raw(dynamodb, pool_pk(PRACTICE), pool_item_sort_key(item.id)) == before
 
 
 def test_reservations_keep_unknown_fields_through_reserve_publish_and_release(
@@ -352,16 +398,43 @@ def test_an_audio_claim_taken_over_keeps_other_attributes(
 # Size
 
 
-def test_tolerance_adds_nothing_to_what_this_release_stores() -> None:
+def _size(value: Any) -> int:
+    """An attribute value's size as DynamoDB counts it toward the 400 KB item limit
+    (Amazon DynamoDB Developer Guide, Item sizes): a string its UTF-8 bytes, a number
+    about one byte per two significant digits plus one, a boolean or null one byte, and a
+    list or map 3 bytes, plus 1 byte per element, plus its elements (a map's names too)."""
+    ((kind, inner),) = value.items()
+    size: int
+    match kind:
+        case "S":
+            size = len(inner.encode())
+        case "N":
+            digits = inner.lstrip("-").replace(".", "").lstrip("0") or "0"
+            size = math.ceil(len(digits) / 2) + 1 + inner.startswith("-")
+        case "BOOL" | "NULL":
+            size = 1
+        case "L":
+            size = 3 + sum(1 + _size(v) for v in inner)
+        case "M":
+            size = 3 + sum(1 + len(k.encode()) + _size(v) for k, v in inner.items())
+        case _:
+            raise AssertionError(kind)
+    return size
+
+
+ITEM_LIMIT = 400 * 1024
+
+
+def test_tolerance_adds_nothing_to_what_this_release_stores_and_the_page_has_room() -> None:
     """Keeping unknown fields costs no bytes of its own: a record without them is stored
-    exactly as before (the marker at 0 is left out), so every pinned worst case
-    (tests/adapters/test_progression_store.py) is unchanged. A release that adds a stored
-    field grows those cases itself and must keep them under DynamoDB's 400 KB item limit.
-    The tightest is a pool index page: a full page of the largest descriptors, every field
-    set, leaves about 40 bytes per descriptor, so a release that adds a descriptor field
-    longer than that needs a new page layout first: readers compute a page's key from the
-    count (count // POOL_PAGE), so the page size cannot change in place (docs/architecture.md,
-    Data model)."""
+    exactly as before, so every pinned worst case (tests/adapters/test_progression_store.py)
+    is unchanged. A release that adds a stored field grows those cases itself and must keep
+    them under DynamoDB's 400 KB (409,600 bytes) item limit. The tightest is a pool index
+    page: a full page of the largest descriptors, every field set, sized as DynamoDB sizes
+    it, leaves about 179 bytes per descriptor, so a release that adds descriptor fields
+    larger than that needs a new page layout first: readers compute a page's key from the
+    count (count // POOL_PAGE), so the page size cannot change in place
+    (docs/architecture.md, Data model)."""
     largest = PoolItem(
         id="x" * 64,
         template_id="tpl-" + "f" * 24,
@@ -371,12 +444,21 @@ def test_tolerance_adds_nothing_to_what_this_release_stores() -> None:
         categories=tuple(IndicatorCategory),
         use=ItemUse.ASSESSMENT,
         organization="o" * 32,
+        generation=99,
         checked="c" * 16,
         premise="p" * 16,
         rejected="r" * 32,
     )
     assert storage_json(largest) == largest.model_dump_json()
-    page = len(json.dumps([storage_document(largest)] * POOL_PAGE).encode())
-    assert page < 400_000
-    headroom_per_descriptor = (400_000 - page) // POOL_PAGE
-    assert 0 < headroom_per_descriptor < 64
+    entry = _serializer.serialize(_dynamo(storage_document(largest)))
+    page = (
+        len(PARTITION_KEY)
+        + _size({"S": pool_pk(ItemUse.ASSESSMENT)})
+        + len(SORT_KEY)
+        + _size({"S": pool_page_sort_key(999)})
+        + len("items")
+        + _size({"L": [entry] * POOL_PAGE})
+    )
+    assert page < ITEM_LIMIT
+    headroom_per_descriptor = (ITEM_LIMIT - page) // POOL_PAGE
+    assert 150 < headroom_per_descriptor < 200

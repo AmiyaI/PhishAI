@@ -1264,14 +1264,6 @@ item.
     dev's 145 seeded templates still in the catalog, 24 changed premise (13
     emails, 6 pages, 5 calls). The function never reads stored scenarios
     for any of this.
-  - *Held: newer than this release.* An item whose descriptor a newer release
-    marked with meaning this one does not know (`minReader` above this
-    release's `READER_LEVEL`, `docs/architecture.md`, Stored records) is held:
-    not served, not judged by the backfill (its judgement would overwrite the
-    newer release's) and not replaced, its template still taken. Only an older
-    release serving after a rollback meets one; every pool read that finds any
-    logs `pool items held` with their count (no alarm: the rollback is the
-    owner's own act).
 - **Tiers.** An item keeps the tier it was published at, also when new
   entries later narrow its entry's windows so that its cell at that tier no
   longer holds the template: the tier is the difficulty the scenario was

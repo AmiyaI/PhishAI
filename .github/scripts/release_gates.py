@@ -10,8 +10,13 @@ before it deploys anything (infra/README.md, Release gates).
 
 A gate with a probe (`probe`: a records file, or a directory of them, api/compatibility/)
 is checked by what the release a rollback returns to does, not by its version label: that
-release's own backend, with its locked dependencies (`uv run --frozen`), must read every
-record of the change under test and write it back whole (.github/scripts/compat_probe.py).
+release's own backend, with its locked dependencies, must read every record of the change
+under test, knowing every field the change can store (two steps: a release that stores
+something new reaches the branch only after one that knows it), and write it back whole
+(.github/scripts/compat_probe.py). The dependencies are installed as the Lambda package's
+are (backend/scripts/build_lambda.sh): exported from the release's own uv.lock, hash
+checked, binary wheels only, into a fresh environment; the release's own source is put on
+the path, never built.
 That release is the branch's commit before the change (`--base` for a pull request; its
 first parent when `--base` is the change itself, as in the deploy run), and also `metBy`
 when the owner records one: the release prod serves, when that is not the branch's
@@ -42,6 +47,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,7 +55,7 @@ from pathlib import Path
 GATES = Path("api/release-gates.json")
 CONTRACT = Path("api/openapi.yaml")
 PROBE = Path(".github/scripts/compat_probe.py")
-PROBE_SECONDS = 600  # installing the release's locked dependencies, then the probe
+PROBE_SECONDS = 600  # each step: installing the release's locked dependencies, then the probe
 _VERSION = re.compile(r"^info:\n(?:  .*\n)*?  version: ['\"]?(\d+)\.(\d+)\.(\d+)['\"]?$", re.MULTILINE)
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 
@@ -101,12 +107,48 @@ def records_files(repo: Path, probe: Path) -> list[Path]:
     return sorted(path.glob("*.json")) if path.is_dir() else [path]
 
 
-# The Python environment of a release's own backend: its locked dependencies, no dev group.
+# The Python environment of a release's own backend (its locked runtime dependencies), as
+# the command that runs a script in it.
 type PythonIn = Callable[[Path], list[str]]
 
 
+class ProbeSetupError(Exception):
+    """The release's environment could not be set up: the gate fails closed."""
+
+
+def _setup(command: list[str], cwd: Path) -> None:
+    ran = subprocess.run(command, capture_output=True, text=True, check=False, cwd=cwd, timeout=PROBE_SECONDS)
+    if ran.returncode != 0:
+        last = (ran.stderr.strip().splitlines() or [""])[-1]
+        raise ProbeSetupError(f"{' '.join(command[:3])} failed (exit {ran.returncode}): {last}")
+
+
 def release_python(backend: Path) -> list[str]:
-    return ["uv", "run", "--frozen", "--no-dev", "--project", str(backend), "python", "-I"]
+    """A fresh environment holding the release's locked runtime dependencies (no dev group,
+    not the project itself: the probe imports it from source), installed as the Lambda
+    package's are: exported from its uv.lock, hash checked, binary wheels only, no
+    dependency resolution. The Python is the one its pyproject.toml requires."""
+    work = backend.parent
+    requirements = work / "probe-requirements.txt"
+    environment = work / "probe-environment"
+    requires = tomllib.loads((backend / "pyproject.toml").read_text())["project"]["requires-python"]
+    _setup(
+        [
+            "uv", "export", "--frozen", "--no-dev", "--no-emit-project", "--format", "requirements.txt",
+            "--project", str(backend), "--output-file", str(requirements), "--quiet",
+        ],
+        work,
+    )
+    _setup(["uv", "venv", "--quiet", "--no-project", "--python", requires, str(environment)], work)
+    python = environment / "bin" / "python"
+    _setup(
+        [
+            "uv", "pip", "install", "--quiet", "--python", str(python), "--require-hashes",
+            "--no-deps", "--only-binary", ":all:", "--requirement", str(requirements),
+        ],
+        work,
+    )
+    return [str(python), "-I"]
 
 
 def run_probe(repo: Path, commit: str, records: Sequence[Path], python_in: PythonIn = release_python) -> list[str]:
@@ -122,13 +164,15 @@ def run_probe(repo: Path, commit: str, records: Sequence[Path], python_in: Pytho
             tar.extractall(tmp, filter="data")
         backend = Path(tmp) / "backend"
         files = [str((repo / r).resolve()) for r in records]
-        command = [*python_in(backend), str((repo / PROBE).resolve()), "--src", str(backend / "src"), *files]
         try:
+            command = [*python_in(backend), str((repo / PROBE).resolve()), "--src", str(backend / "src"), *files]
             ran = subprocess.run(command, capture_output=True, text=True, check=False, cwd=tmp, timeout=PROBE_SECONDS)
-        except FileNotFoundError:
-            return [f"the compatibility probe needs {command[0]}, which is not installed."]
+        except FileNotFoundError as error:
+            return [f"the compatibility probe needs {error.filename or 'uv'}, which is not installed."]
         except subprocess.TimeoutExpired:
             return [f"the compatibility probe did not finish in {PROBE_SECONDS} s."]
+        except ProbeSetupError as error:
+            return [f"the compatibility probe could not set up {commit}'s backend: {error}"]
     if ran.returncode == 0:
         return []
     lines = ran.stdout.strip().splitlines() or [f"exit {ran.returncode}: " + (ran.stderr.strip().splitlines() or [""])[-1]]
