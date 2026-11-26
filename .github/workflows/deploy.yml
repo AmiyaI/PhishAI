@@ -221,22 +221,35 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       # The deploy roles may touch only the alarms infra/bootstrap names by exact
       # ARN, so an alarm added to the stack needs bootstrap re-applied first.
-      # Without this check the apply would stop at PutMetricAlarm with
-      # AccessDenied after other changes were already made, and the site would
-      # not be published. Reading every alarm the plan manages is refused
-      # exactly when bootstrap is behind, so the deploy stops here, before
-      # anything changes. Only the error code is printed (the message names the
-      # role and the account).
-      - name: Require bootstrap to cover every alarm in the plan
+      # Without it the apply would stop at PutMetricAlarm with AccessDenied after
+      # other changes were already made, and the site would not be published.
+      # This reads every alarm the plan manages with the job's role, before
+      # anything changes. A refusal means the read grant both roles share does
+      # not name an alarm yet: bootstrap was not re-applied. It cannot prove the
+      # apply role may write them (a separate statement; a bootstrap apply that
+      # stopped part way can grant the read and not the write), because nothing
+      # checks a write without making one. An authorisation refusal and any
+      # other failure stop with different messages and exit codes; only the
+      # error code is printed (the message names the role and the account).
+      # Behaviour: .github/scripts/test_deploy_workflow.py.
+      - name: Stop if bootstrap does not grant the plan's alarms
         run: |
           set -euo pipefail
-          mapfile -t alarms < <(terraform show -json tfplan | jq -r '[.planned_values.root_module | .. | objects | select(.type? == "aws_cloudwatch_metric_alarm" and has("values")) | .values.alarm_name] | unique | .[]')
+          alarms=()
+          while IFS= read -r name; do alarms+=("$name"); done < <(terraform show -json tfplan | jq -r '[.planned_values.root_module | .. | objects | select(.type? == "aws_cloudwatch_metric_alarm" and has("values")) | .values.alarm_name] | unique | .[]')
           if [ "${#alarms[@]}" -eq 0 ]; then echo "::error::The plan manages no alarms, which this stack always has."; exit 1; fi
-          if ! aws cloudwatch describe-alarms --region "$TF_VAR_region" --alarm-names "${alarms[@]}" --query 'length(MetricAlarms)' --output text > /dev/null 2> "$RUNNER_TEMP/alarms.err"; then
-            code=$(grep -o 'An error occurred ([A-Za-z]*)' "$RUNNER_TEMP/alarms.err" | head -n 1 || true)
-            echo "::error::The deploy role cannot read every alarm this plan manages (${code:-unknown error}). Re-apply infra/bootstrap first (infra/README.md, Bootstrap); nothing was changed."
-            exit 1
-          fi
+          if aws cloudwatch describe-alarms --region "$TF_VAR_region" --alarm-names "${alarms[@]}" --query 'length(MetricAlarms)' --output text > /dev/null 2> "$RUNNER_TEMP/alarms.err"; then exit 0; fi
+          code=$(sed -n 's/.*An error occurred (\([A-Za-z]*\)).*/\1/p' "$RUNNER_TEMP/alarms.err" | head -n 1)
+          case "$code" in
+            AccessDenied | AccessDeniedException | UnauthorizedOperation)
+              echo "::error::The deploy role may not read every alarm this plan manages ($code), so bootstrap was not re-applied after alarms were added. Re-apply infra/bootstrap (infra/README.md, Bootstrap), then deploy again. Nothing was changed."
+              exit 3
+              ;;
+            *)
+              echo "::error::The alarms this plan manages could not be checked (${code:-no AWS error code}). This is not an authorisation refusal: deploy again. Nothing was changed."
+              exit 4
+              ;;
+          esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plan-changes
@@ -337,22 +350,35 @@ jobs:
           fi
       # The deploy roles may touch only the alarms infra/bootstrap names by exact
       # ARN, so an alarm added to the stack needs bootstrap re-applied first.
-      # Without this check the apply would stop at PutMetricAlarm with
-      # AccessDenied after other changes were already made, and the site would
-      # not be published. Reading every alarm the plan manages is refused
-      # exactly when bootstrap is behind, so the deploy stops here, before
-      # anything changes. Only the error code is printed (the message names the
-      # role and the account).
-      - name: Require bootstrap to cover every alarm in the plan
+      # Without it the apply would stop at PutMetricAlarm with AccessDenied after
+      # other changes were already made, and the site would not be published.
+      # This reads every alarm the plan manages with the job's role, before
+      # anything changes. A refusal means the read grant both roles share does
+      # not name an alarm yet: bootstrap was not re-applied. It cannot prove the
+      # apply role may write them (a separate statement; a bootstrap apply that
+      # stopped part way can grant the read and not the write), because nothing
+      # checks a write without making one. An authorisation refusal and any
+      # other failure stop with different messages and exit codes; only the
+      # error code is printed (the message names the role and the account).
+      # Behaviour: .github/scripts/test_deploy_workflow.py.
+      - name: Stop if bootstrap does not grant the plan's alarms
         run: |
           set -euo pipefail
-          mapfile -t alarms < <(terraform show -json tfplan | jq -r '[.planned_values.root_module | .. | objects | select(.type? == "aws_cloudwatch_metric_alarm" and has("values")) | .values.alarm_name] | unique | .[]')
+          alarms=()
+          while IFS= read -r name; do alarms+=("$name"); done < <(terraform show -json tfplan | jq -r '[.planned_values.root_module | .. | objects | select(.type? == "aws_cloudwatch_metric_alarm" and has("values")) | .values.alarm_name] | unique | .[]')
           if [ "${#alarms[@]}" -eq 0 ]; then echo "::error::The plan manages no alarms, which this stack always has."; exit 1; fi
-          if ! aws cloudwatch describe-alarms --region "$TF_VAR_region" --alarm-names "${alarms[@]}" --query 'length(MetricAlarms)' --output text > /dev/null 2> "$RUNNER_TEMP/alarms.err"; then
-            code=$(grep -o 'An error occurred ([A-Za-z]*)' "$RUNNER_TEMP/alarms.err" | head -n 1 || true)
-            echo "::error::The deploy role cannot read every alarm this plan manages (${code:-unknown error}). Re-apply infra/bootstrap first (infra/README.md, Bootstrap); nothing was changed."
-            exit 1
-          fi
+          if aws cloudwatch describe-alarms --region "$TF_VAR_region" --alarm-names "${alarms[@]}" --query 'length(MetricAlarms)' --output text > /dev/null 2> "$RUNNER_TEMP/alarms.err"; then exit 0; fi
+          code=$(sed -n 's/.*An error occurred (\([A-Za-z]*\)).*/\1/p' "$RUNNER_TEMP/alarms.err" | head -n 1)
+          case "$code" in
+            AccessDenied | AccessDeniedException | UnauthorizedOperation)
+              echo "::error::The deploy role may not read every alarm this plan manages ($code), so bootstrap was not re-applied after alarms were added. Re-apply infra/bootstrap (infra/README.md, Bootstrap), then deploy again. Nothing was changed."
+              exit 3
+              ;;
+            *)
+              echo "::error::The alarms this plan manages could not be checked (${code:-no AWS error code}). This is not an authorisation refusal: deploy again. Nothing was changed."
+              exit 4
+              ;;
+          esac
       - name: Apply
         run: terraform apply -lock-timeout=5m -no-color tfplan
       # Amplify does not build the site on push (enable_auto_build is off,
