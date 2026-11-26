@@ -77,6 +77,31 @@ describe('public demo', () => {
     expect(demo.querySelectorAll('mark')).toHaveLength(0)
   })
 
+  it.each([
+    ['left the window', false],
+    ['left the window and came back', true],
+  ])('leaves focus alone when the visitor %s while the answer was graded, and announces the outcome', async (_, cameBack) => {
+    const gate = deferred()
+    server.use(
+      http.post(`${API_URL}/v1/demo/scenarios/:id/attempts`, async () => {
+        await gate.promise
+        return HttpResponse.json(phishingResult)
+      }),
+    )
+    const demo = await openDemo()
+    await answer(demo, 'Phishing')
+    window.dispatchEvent(new FocusEvent('blur'))
+    if (cameBack) {
+      window.dispatchEvent(new FocusEvent('focus'))
+      document.body.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    }
+    gate.release()
+    const outcome = await within(demo).findByRole('heading', { name: 'Correct' })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(outcome).not.toHaveFocus()
+    expect(within(demo).getAllByRole('status').some((element) => element.textContent === 'Correct. This was phishing.')).toBe(true)
+  })
+
   it('sends the chosen verdict to the demo endpoint', async () => {
     let received: unknown
     server.use(
