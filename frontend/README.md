@@ -284,10 +284,17 @@ e2e/            Playwright specs and API mocks
   (`src/api/useSessionMutation.ts`). The id of the round completed last is kept
   in session storage, for the signed in account only, to redraw its summary
   after a reload; it is kept before the completion is sent, so a reload while
-  the request is on its way still finds the summary the server recorded. Only
-  the tab that asked first celebrates a completion, once (a claim on the device,
-  `src/progression/lastRound.ts`): another tab completing the same round, a
-  repeated request or a reload after the moment played shows it calmly. Focus that moves after a wait does so only for the claim of
+  the request is on its way still finds the summary the server recorded. A
+  summary celebrates only in the page that answered the round's last message
+  itself and whose own completion request returned (`RoundPage.tsx`, decided at
+  once and kept nowhere): one restored after a reload, reached again, or asked
+  for with See your results on a round found already answered is shown still,
+  complete from its first frame. A second tab or device that also answered the
+  last message and sent the completion celebrates too (the amounts are the
+  same): the API answers a repeated completion like the first, so only a
+  completion that says whether this request closed the round can tell them
+  apart (a contract change, tracked; `RoundPage.test.tsx` pins today's
+  behaviour). Focus that moves after a wait does so only for the claim of
   the action that started the wait, taken when that action happened and kept
   across it, and only while nothing newer happened and the page saw no focus
   change by the learner since (`src/components/focusHandoff.ts`). There is no
@@ -341,16 +348,15 @@ e2e/            Playwright specs and API mocks
   group in the footer of the signed in pages (with the motion pause, and
   vibration only on a device that can: Chromium browsers on Android), and one
   offer, after the learner's first right answer, above Next, counted as made
-  once it was seen or answered. Every step's sound is synthesised in the page
+  once it was presented (answered, focused, or in view for a moment). Every step's sound is synthesised in the page
   with the Web Audio API (`synth.ts`: struck glass, built from the modes of a
   glass with a short strike, a synthesised room and a balanced stereo width,
   on one E major pentatonic scale; no audio files and no change to the
   Content-Security-Policy); no AudioContext exists before a press, each moment
   sounds once as it starts, by its playback, a skip stops it, and every output
-  checks its setting as it plays. A round's celebration belongs to its round
-  id and plays in one page only, decided as it starts
-  (`src/progression/lastRound.ts`: Web Locks over a bounded ledger of
-  celebrated rounds in local storage). `e2e/reward-sound.spec.ts` renders
+  reads the learner's stored setting as it plays (never a copy another tab's
+  change may not have reached yet; with storage unreadable, only a setting this
+  page turned on itself counts). `e2e/reward-sound.spec.ts` renders
   every step offline and fails on a sound that clips, outlasts its step, breaks
   the loudness ladder, turns harsh or leans to one side; with
   `REWARD_SOUND_OUT=<folder>` it also writes the WAV files and their

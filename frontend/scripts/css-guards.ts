@@ -414,16 +414,18 @@ export function motionRulesPresent(rules: readonly FlatRule[]): { paused: boolea
 /** A custom property's value in each theme's root rule. */
 export function themeTokens(rules: readonly FlatRule[]): { dark: Map<string, string>; light: Map<string, string> } {
   // Each theme's value of each custom property, as the cascade picks it among the theme roots
-  // (themeRootOf): the higher specificity wins, then the later rule.
+  // (themeRootOf): an important declaration over a normal one, then the higher specificity, then
+  // the later declaration.
   const read = (wanted: Theme) => {
-    const won = new Map<string, { value: string; specificity: number }>()
+    const won = new Map<string, { value: string; important: boolean; specificity: number }>()
     for (const rule of rules) {
       const specificity = Math.max(0, ...(themeRootOf(rule) ?? []).filter((part) => part.theme === wanted).map((part) => part.specificity))
       if (specificity === 0) continue
-      for (const { property, value } of rule.declarations) {
+      for (const { property, value, important } of rule.declarations) {
         if (!property.startsWith('--')) continue
         const before = won.get(property)
-        if (!before || specificity >= before.specificity) won.set(property, { value, specificity })
+        const wins = !before || (important !== before.important ? important : specificity >= before.specificity)
+        if (wins) won.set(property, { value, important, specificity })
       }
     }
     return new Map([...won].map(([property, { value }]) => [property, value]))
@@ -458,7 +460,8 @@ export function badgePaintViolations(rules: readonly FlatRule[], capped: readonl
         continue
       }
       if (!BADGE_PAINTS.test(property)) continue
-      const bare = value.replace(/var\(--[\w-]+\)/g, ' ')
+      // A token is taken out, and its fallback, if any, is left to be read as a paint of its own.
+      const bare = value.replace(/var\(\s*--[\w-]+\s*,?/g, ' ').replace(/[()]/g, ' ')
       const literals = (bare.match(/#[0-9a-f]{3,8}\b/gi) ?? []).filter((hex) => !/^#(?:f{3}|f{6}|0{3,4}|0{6}|0{8})$/i.test(hex))
       const functions = bare.match(/\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/gi) ?? []
       const words = (bare.replace(/#[0-9a-f]{3,8}\b/gi, ' ').match(/[a-z]+/gi) ?? []).filter((word) => !BADGE_PAINT_WORDS.has(word.toLowerCase()))

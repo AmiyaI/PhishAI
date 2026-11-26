@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { MomentLedger } from './MomentLedger.tsx'
-import { momentMotion, useMomentPlayback, type Playback } from './playback.ts'
+import { LEDGER_LIMIT, momentMotion, playedEvents, useMomentPlayback, type Playback } from './playback.ts'
 
 function Moment({ event, celebrate = true }: { event: string | null; celebrate?: boolean }) {
   const playback = useMomentPlayback(event, { celebrate })
@@ -175,36 +175,13 @@ describe('a reward moment’s playback', () => {
     expect(screen.getByTestId('moment-answer:skipped')).toHaveAttribute('data-fresh', 'false')
   })
 
-  it('tells its owner once when the moment starts, and never for one shown again', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    try {
-      const started = vi.fn()
-      function Owned({ event }: { event: string }) {
-        const playback = useMomentPlayback(event, { onStart: started })
-        return <p data-testid="owned" data-motion={momentMotion('running', playback)} />
-      }
-      const { rerender } = render(
-        <MomentLedger>
-          <Owned event="summary:owned" />
-        </MomentLedger>,
-      )
-      expect(started).not.toHaveBeenCalled()
-      act(() => {
-        vi.advanceTimersByTime(200)
-      })
-      expect(started).toHaveBeenCalledTimes(1)
-      rerender(
-        <MomentLedger>
-          <Owned event="summary:owned" />
-        </MomentLedger>,
-      )
-      act(() => {
-        vi.advanceTimersByTime(200)
-      })
-      expect(started).toHaveBeenCalledTimes(1)
-    } finally {
-      vi.useRealTimers()
-    }
+  it('remembers a bounded number of played events, well above what a round shows (its answers and its summary)', () => {
+    const played = playedEvents()
+    for (let index = 0; index < LEDGER_LIMIT * 3; index++) played.add(`answer:${String(index)}`)
+    expect(played.size).toBe(LEDGER_LIMIT)
+    expect(played.has(`answer:${String(LEDGER_LIMIT * 3 - 1)}`)).toBe(true)
+    expect(played.has('answer:0')).toBe(false)
+    expect(LEDGER_LIMIT).toBeGreaterThanOrEqual(8 * 4)
   })
 
   it('forgets what it decided when its event goes: A, then none, then A again is not fresh twice', () => {

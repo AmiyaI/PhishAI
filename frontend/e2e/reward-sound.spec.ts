@@ -392,28 +392,33 @@ test.describe('the reward sounds', () => {
       writeFileSync(join(out, 'measurements-table.md'), `${report(all)}\n`)
     }
 
-    for (const measure of measures) {
-      const step = measure.step as Step
+    /** Every check a sound must pass, for a step as the ladder holds it and for each form a round plays it in (a run's lifted ticks, the milestones' harmonies). */
+    const comfortable = (measure: Measure, step: Step) => {
+      const name = measure.step
       const { sound } = LADDER[step]
       // Never clips: the true peak (between the samples too) stays under -1 dBTP, and the soft ceiling keeps it there.
-      expect(measure.truePeak, `${step} true peak`).toBeLessThan(-1)
+      expect(measure.truePeak, `${name} true peak`).toBeLessThan(-1)
       // Silent by the step's length: nothing above -60 dBFS after it, and the room's tail is cut there too.
-      expect(measure.audible, `${step} sounds for`).toBeLessThanOrEqual(sound.duration + 1)
-      expect(measure.afterEnd, `${step} after its length`).toBeLessThan(-60)
-      expect(Math.abs(measure.dc), `${step} DC`).toBeLessThan(0.001)
+      expect(measure.audible, `${name} sounds for`).toBeLessThanOrEqual(sound.duration + 1)
+      expect(measure.afterEnd, `${name} after its length`).toBeLessThan(-60)
+      expect(Math.abs(measure.dc), `${name} DC`).toBeLessThan(0.001)
       // In the centre: as loud in each ear (dB, left against right), so nothing pulls to one side or is lost in mono.
-      expect(Math.abs(measure.balance), `${step} balance`).toBeLessThan(0.5)
+      expect(Math.abs(measure.balance), `${name} balance`).toBeLessThan(0.5)
       // Crisp but never harsh (each number is explained in docs/design-rules.md, B7):
       // - the strike is defined: a phrase that opens with a struck note reaches its first peak within 6 ms (one that opens bowed, swelling in, is soft by design);
-      if ((sound.notes[0]?.swell ?? sound.swell) === 0) expect(measure.attack, `${step} attack`).toBeLessThanOrEqual(6)
+      if ((sound.notes[0]?.swell ?? sound.swell) === 0) expect(measure.attack, `${name} attack`).toBeLessThanOrEqual(6)
       // - its brightness is only the strike's: after the first 30 ms, under 4% of the energy is above 4 kHz;
-      expect(measure.highSustained, `${step} share above 4 kHz after the strike`).toBeLessThan(0.04)
+      expect(measure.highSustained, `${name} share above 4 kHz after the strike`).toBeLessThan(0.04)
       // - and in all, under 12% above 4 kHz and under 1% above 8 kHz (no hiss or sizzle);
-      expect(measure.high, `${step} share above 4 kHz`).toBeLessThan(0.12)
-      expect(measure.air, `${step} share above 8 kHz`).toBeLessThan(0.01)
+      expect(measure.high, `${name} share above 4 kHz`).toBeLessThan(0.12)
+      expect(measure.air, `${name} share above 8 kHz`).toBeLessThan(0.01)
       // - the ring stays in the band of the scale.
-      expect(measure.centroidRing, `${step} centroid of the ring`).toBeLessThan(2600)
+      expect(measure.centroidRing, `${name} centroid of the ring`).toBeLessThan(2600)
     }
+    for (const measure of measures) comfortable(measure, measure.step as Step)
+    // The forms a round plays: the tick at every step of a run (up to two octaves higher), and the run marks' glints with their harmonies.
+    for (const measure of climb) comfortable(measure, 'tick')
+    for (const measure of marks) comfortable(measure, 'glint')
     const by = Object.fromEntries(measures.map((measure) => [measure.step, measure]))
     // The miss is the lowest and darkest sound, and the quietest.
     for (const step of STEPS.filter((name) => name !== 'steady')) expect(by.steady?.centroidRing ?? Infinity, step).toBeLessThan(by[step]?.centroidRing ?? 0)

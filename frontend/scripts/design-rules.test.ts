@@ -163,6 +163,10 @@ describe('design rules', () => {
     expect(caught('.badge-art .ba-core-0 { stop-color: var(--glow-violet); stop-opacity: 0.9; }')).toEqual([])
     expect(caught('.badge-art .badge-svg { --ba-lilac: color-mix(in oklab, var(--glow-violet) 30%, white); --ba-tint-mid: 0.42; }')).toEqual([])
     expect(caught('.badge-art .ba-highlight { stroke: white; } .badge-art .x { fill: currentColor; stroke: transparent; }')).toEqual([])
+    // A token with a fallback is a token: the fallback is read as a paint of its own (Codex's verification of #33).
+    expect(caught('.badge-art .x { stop-color: var(--ink, white); fill: var(--glow-violet, var(--ink)); }')).toEqual([])
+    expect(caught('.badge-art .x { stop-color: var(--ink, red); }')).not.toEqual([])
+    expect(caught('.badge-art .x { stop-color: var(--ink, #ff0000); }')).not.toEqual([])
   })
 
   it('keeps the badge art still: it never animates itself, and a forming badge is the round summary’s moment (B4, B7)', () => {
@@ -359,6 +363,50 @@ describe('design rules', () => {
     expect(overCaps(weaker)).toEqual([])
     // A theme root inside an at-rule is not read as a theme's value, so it is not exempt either.
     expect(momentGlowViolations(parseRules('@media (min-width: 1px) { :root[data-theme="light"] { --moment-glow-a: 90%; } }'), MOMENT_TEXT_GLOW)).not.toEqual([])
+  })
+
+  it('resolves a capped strength by the whole cascade, importance first, so `!important` cannot slip one past the cap (Codex’s verification of #32)', () => {
+    // Codex's declaration: a bare `:root` loses to a theme's own selector on specificity, but an important declaration wins over every normal one.
+    const important = [...RULES, ...parseRules(':root { --moment-glow-a: 90% !important; }')]
+    expect(themeTokens(important).dark.get('--moment-glow-a')).toBe('90%')
+    expect(themeTokens(important).light.get('--moment-glow-a')).toBe('90%')
+    expect(overCaps(important)).toEqual(['--moment-glow-a dark', '--moment-glow-a light'])
+    // Among important declarations, specificity and then order decide again; a later normal one never overrides an important one.
+    const both = parseRules(':root[data-theme="light"] { --moment-glow-a: 12% !important; } :root { --moment-glow-a: 90% !important; }')
+    expect(themeTokens(both).light.get('--moment-glow-a')).toBe('12%')
+    expect(themeTokens(both).dark.get('--moment-glow-a')).toBe('90%')
+    expect(themeTokens(parseRules(':root { --moment-glow-a: 10% !important; } :root[data-theme="light"] { --moment-glow-a: 50%; }')).light.get('--moment-glow-a')).toBe('10%')
+    // Within one rule, the later declaration wins, unless the earlier is important.
+    expect(themeTokens(parseRules(':root[data-theme="light"] { --moment-glow-a: 10%; --moment-glow-a: 30%; }')).light.get('--moment-glow-a')).toBe('30%')
+    expect(themeTokens(parseRules(':root[data-theme="light"] { --moment-glow-a: 10% !important; --moment-glow-a: 30%; }')).light.get('--moment-glow-a')).toBe('10%')
+  })
+
+  it('holds the moments’ and the badge art’s light together: every probe from the reviews of #32 and #33 is caught by the combined guards, and the real stylesheet passes them all', () => {
+    /** Every light guard at once, as CI runs them over the one stylesheet, and the caps as the cascade resolves them. */
+    const guarded = (css: string) => {
+      const rules = [...RULES, ...parseRules(css)]
+      return [...momentGlowViolations(rules, MOMENT_TEXT_GLOW), ...badgePaintViolations(rules, MOMENT_TEXT_GLOW), ...gradientViolations(rules), ...lightColourViolations(rules), ...overCaps(rules)]
+    }
+    expect(guarded('')).toEqual([])
+    const probes = [
+      // #32: a selector list of theme roots, an important bare root, a flat colour and a light kept in a custom property behind text.
+      ':root, :root[data-theme="light"] { --moment-glow-a: 90%; }',
+      ':root { --moment-glow-a: 90% !important; }',
+      '.moment-stage .moment-light { background-color: color-mix(in srgb, var(--glow-violet) 90%, transparent); }',
+      '.moment-stage { --lit: color-mix(in srgb, var(--glow-violet) 90%, transparent); }',
+      '.moment-stage { --moment-glow-a: 90%; }',
+      // #33: a literal SVG paint, a capped strength raised for the badge alone, and the cast light at full strength, as a gradient or a flat colour.
+      '.badge-art .ba-core-0 { stop-color: #ff0000; }',
+      ':root[data-theme=light] .badge-art { --moment-glow-a: 100%; }',
+      '.badge-art .badge-cast { background: radial-gradient(var(--glow-blue), transparent); }',
+      '.badge-art .badge-cast { background-color: var(--glow-violet); }',
+      ":root[data-theme='light'] .badge-art .badge-cast { background-color: color-mix(in srgb, var(--glow-violet) 40%, transparent); }",
+      // A token's fallback is a paint too.
+      '.badge-art .x { stop-color: var(--ink, red); }',
+    ]
+    for (const probe of probes) expect(guarded(probe), probe).not.toEqual([])
+    // The badge-svg exemption still holds: its drawing may be at full strength, where no text sits.
+    expect(guarded('.badge-art .badge-svg { --ba-lit: var(--glow-violet); } .badge-art .ba-core-0 { stop-color: var(--glow-violet); }')).toEqual([])
   })
 
   it('takes the light behind text in the app’s moments only from the capped strengths, in both themes (B4)', () => {

@@ -496,11 +496,18 @@ describe('consent at the moment of output (Codex’s review of #32)', () => {
           } else if (roll < 0.9) {
             steps.push('a press')
             fireEvent.pointerUp(window)
-          } else {
+          } else if (roll < 0.95) {
             truth.sound = false
             steps.push('another tab turns sound off')
             window.localStorage.removeItem(SOUND_STORAGE_KEY)
             window.dispatchEvent(new StorageEvent('storage', { key: SOUND_STORAGE_KEY }))
+          } else {
+            // Its storage event is a task of its own, and an inactive page gets it late: none here.
+            truth.sound = false
+            truth.vibration = false
+            steps.push('another tab turns both off, its event not yet delivered')
+            window.localStorage.removeItem(SOUND_STORAGE_KEY)
+            window.localStorage.removeItem(VIBRATION_STORAGE_KEY)
           }
           for (let turn = 0; turn < Math.floor(random() * 4); turn++) await Promise.resolve()
         })
@@ -511,6 +518,127 @@ describe('consent at the moment of output (Codex’s review of #32)', () => {
       view.unmount()
       expect(violations, `run ${String(run)}`).toEqual([])
     }
+  })
+})
+
+describe('consent read from storage at the moment of output, across pages (Codex’s verification of #32)', () => {
+  function vibrationDevice() {
+    const vibrate = vi.fn<(pattern: number | number[]) => boolean>(() => true)
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate })
+    mockMatchMedia({ '(pointer: coarse)': true })
+    return vibrate
+  }
+  const felt = (vibrate: ReturnType<typeof vi.fn>) => vibrate.mock.calls.filter(([pattern]) => pattern !== 0 && !(Array.isArray(pattern) && pattern.every((part) => part === 0)))
+
+  /** Sound and vibration on, the audio running and the synthesiser loaded, as after a first press. */
+  async function bothOn() {
+    const vibrate = vibrationDevice()
+    renderSound()
+    await userEvent.click(speaker())
+    await userEvent.click(screen.getByRole('switch', { name: 'Vibration' }))
+    await waitFor(() => {
+      expect(made[0]?.state).toBe('running')
+    })
+    await settle()
+    engine.play.mockClear()
+    vibrate.mockClear()
+    return vibrate
+  }
+
+  it('plays nothing when another page turned both off and this one plays before the storage event arrives (Codex’s ordering)', async () => {
+    const vibrate = await bothOn()
+    // Another tab writes both off; this page's storage events are queued, not yet delivered.
+    window.localStorage.removeItem(SOUND_STORAGE_KEY)
+    window.localStorage.removeItem(VIBRATION_STORAGE_KEY)
+    act(() => {
+      probe.feedback?.play('glow', 0)
+    })
+    expect(engine.play).not.toHaveBeenCalled()
+    expect(felt(vibrate)).toEqual([])
+    // And this page follows at once: its switches say off, and the audio is suspended.
+    expect(probe.feedback?.sound).toBe(false)
+    expect(probe.feedback?.vibration).toBe(false)
+    expect(made[0]?.state).toBe('suspended')
+    // The late events change nothing more.
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: SOUND_STORAGE_KEY }))
+      window.dispatchEvent(new StorageEvent('storage', { key: VIBRATION_STORAGE_KEY }))
+      probe.feedback?.play('glow', 0)
+    })
+    expect(engine.play).not.toHaveBeenCalled()
+    expect(felt(vibrate)).toEqual([])
+  })
+
+  it('plays nothing on a confirmation whose setting another page turned off meanwhile, its event not delivered', async () => {
+    const vibrate = vibrationDevice()
+    const download = deferred()
+    fetching.gate = download.promise
+    renderSound()
+    act(() => {
+      probe.feedback?.setSound(true)
+      probe.feedback?.setVibration(true)
+    })
+    window.localStorage.removeItem(SOUND_STORAGE_KEY)
+    window.localStorage.removeItem(VIBRATION_STORAGE_KEY)
+    download.release()
+    await settle()
+    expect(engine.play).not.toHaveBeenCalled()
+    expect(felt(vibrate)).toEqual([])
+  })
+
+  it('follows the stored settings when the page is shown again (pageshow, or back from hidden), and suspends audio turned off meanwhile', async () => {
+    await bothOn()
+    window.localStorage.removeItem(SOUND_STORAGE_KEY)
+    // A page kept in the back/forward cache, or a hidden tab, may never get the event: it reads storage as it returns.
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    })
+    expect(probe.feedback?.sound).toBe(false)
+    expect(probe.feedback?.vibration).toBe(true)
+    expect(made[0]?.state).toBe('suspended')
+    window.localStorage.removeItem(VIBRATION_STORAGE_KEY)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    Reflect.deleteProperty(document, 'visibilityState')
+    expect(probe.feedback?.vibration).toBe(false)
+  })
+
+  it('treats a setting as off when storage cannot be read, unless this page turned it on itself in this visit', async () => {
+    const vibrate = vibrationDevice()
+    window.localStorage.setItem(SOUND_STORAGE_KEY, 'on')
+    window.localStorage.setItem(VIBRATION_STORAGE_KEY, 'on')
+    renderSound()
+    fireEvent.pointerUp(window)
+    await waitFor(() => {
+      expect(made[0]?.state).toBe('running')
+    })
+    await settle()
+    engine.play.mockClear()
+    vibrate.mockClear()
+    // Storage becomes unreadable (blocked for the site): another page may have turned them off, and this one cannot tell.
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    act(() => {
+      probe.feedback?.play('glow', 0)
+    })
+    expect(engine.play).not.toHaveBeenCalled()
+    expect(felt(vibrate)).toEqual([])
+    // The switches say so.
+    expect(speaker()).not.toBeChecked()
+    // Turned on by this page itself, now: its own choice holds for the visit.
+    await userEvent.click(speaker())
+    await settle()
+    engine.play.mockClear()
+    act(() => {
+      probe.feedback?.play('glow', 0)
+    })
+    expect(engine.play).toHaveBeenCalledWith('glow', 0, [])
   })
 })
 

@@ -29,14 +29,28 @@ export function SoundToggle({ className = '' }: { className?: string }) {
   )
 }
 
-/** The share of the offer that has to be on screen for it to count as seen. */
-const SEEN_SHARE = 0.6
+/** How long the offer has to stay in view to count as seen (ms): read, not glimpsed in passing. */
+export const OFFER_DWELL_MS = 600
+/** In view means half of it on screen, or, for a card taller than the window, half the window taken by it. */
+const SEEN_SHARE = 0.5
+/** Reported in small steps, so a card in a short window still reports when it fills half of it. */
+const SEEN_STEPS = Array.from({ length: 21 }, (_, step) => step / 20)
+
+function inView(entry: IntersectionObserverEntry): boolean {
+  if (!entry.isIntersecting) return false
+  if (entry.intersectionRatio >= SEEN_SHARE) return true
+  const window_ = entry.rootBounds?.height ?? window.innerHeight
+  return window_ > 0 && entry.intersectionRect.height >= window_ * SEEN_SHARE
+}
 
 /**
  * Sound, offered once: after the learner's first right answer here, between its feedback and
  * "Next message", so it is met before moving on (in reading, focus and screen reader order), as a
  * quiet card in the page (never a dialog, and it takes no focus). It counts as made only once it
- * was seen (most of it in view) or answered: a learner who moved on without it on screen is
+ * was presented: answered; focus entered it (a keyboard or screen reader user reached its
+ * buttons); or it stayed in view (half of it, or half the window) for OFFER_DWELL_MS. Where the
+ * browser cannot say what is in view (no IntersectionObserver), the learner's next press or key
+ * after it appeared counts, never its being drawn. A learner who moved on without it presented is
  * offered it with their next right answer. Either answer, or none once seen, and it is never
  * offered again. Everything a sound says is on screen in words already, so turning it down
  * loses nothing.
@@ -68,26 +82,46 @@ export function SoundOffer({ event, eligible }: { event: string | null; eligible
     }
   }, [eligible, event])
 
-  // Made once it is on screen (or answered, which the provider counts). Without an observer (an old browser), being drawn counts.
+  // Made once it was presented (answering it the provider counts itself).
   useEffect(() => {
     const element = card.current
     if (!asking || !element) return
-    if (!('IntersectionObserver' in window)) {
+    const presented = () => {
       seen(event)
-      return
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting && entry.intersectionRatio >= SEEN_SHARE)) {
-          seen(event)
-          observer.disconnect()
-        }
-      },
-      { threshold: [SEEN_SHARE] },
-    )
-    observer.observe(element)
+    element.addEventListener('focusin', presented)
+    let stop: () => void
+    if (typeof IntersectionObserver === 'undefined') {
+      // Nothing says what is in view: the learner's next press or key after it appeared counts.
+      window.addEventListener('pointerdown', presented, { capture: true })
+      window.addEventListener('keydown', presented, { capture: true })
+      stop = () => {
+        window.removeEventListener('pointerdown', presented, { capture: true })
+        window.removeEventListener('keydown', presented, { capture: true })
+      }
+    } else {
+      let dwell: ReturnType<typeof setTimeout> | undefined
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries.at(-1)
+          if (entry && inView(entry)) {
+            dwell ??= setTimeout(presented, OFFER_DWELL_MS)
+          } else {
+            clearTimeout(dwell)
+            dwell = undefined
+          }
+        },
+        { threshold: SEEN_STEPS },
+      )
+      observer.observe(element)
+      stop = () => {
+        clearTimeout(dwell)
+        observer.disconnect()
+      }
+    }
     return () => {
-      observer.disconnect()
+      element.removeEventListener('focusin', presented)
+      stop()
     }
   }, [asking, event])
 

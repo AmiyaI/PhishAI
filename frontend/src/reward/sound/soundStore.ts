@@ -25,20 +25,26 @@ export function soundKeys(owner: string): SoundKeys {
 }
 
 export function readSetting(key: string): boolean {
+  return readStoredSetting(key) === true
+}
+
+/** The setting as stored now, or null when storage cannot be read (blocked): then nobody can say what another page chose. */
+export function readStoredSetting(key: string): boolean | null {
   try {
     return window.localStorage.getItem(key) === 'on'
   } catch {
-    // Storage can be blocked: off, the default.
-    return false
+    return null
   }
 }
 
-export function storeSetting(key: string, on: boolean): void {
+/** Stores the setting; false when storage refused it (the choice then holds for this page's visit only). */
+export function storeSetting(key: string, on: boolean): boolean {
   try {
     if (on) window.localStorage.setItem(key, 'on')
     else window.localStorage.removeItem(key)
+    return true
   } catch {
-    // The choice still applies for this visit.
+    return false
   }
 }
 

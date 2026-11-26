@@ -1954,14 +1954,19 @@ describe('sound in a round', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
     await screen.findByRole('heading', { name: 'Correct' })
     expect(offer()).toBeInTheDocument()
-    // Now it is seen: made, once and for all.
+    // Now it is seen, for long enough to be read: made, once and for all.
     const element = offer()
     act(() => {
       for (const observer of observers) {
         if (element && observer.targets.includes(element)) observer.callback([{ isIntersecting: true, intersectionRatio: 1, target: element } as unknown as IntersectionObserverEntry], observer as unknown as IntersectionObserver)
       }
     })
-    expect(window.localStorage.getItem(soundKeys(TEST_USER.userId).offer)).toBe('made')
+    await waitFor(
+      () => {
+        expect(window.localStorage.getItem(soundKeys(TEST_USER.userId).offer)).toBe('made')
+      },
+      { timeout: 3000 },
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
     await heading('Message 3 of 8')
     await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
