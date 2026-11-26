@@ -231,3 +231,20 @@ def test_the_upstream_model_failure_record_is_the_one_the_alarm_counts() -> None
 def test_the_pool_items_without_a_company_record_is_the_one_the_alarm_counts() -> None:
     metric = contract()["logMetrics"]["poolItemsUnverified"]
     assert metric["message"] == POOL_ITEMS_UNVERIFIED
+
+
+def test_the_internal_tasks_are_the_ones_the_scheduled_rules_send() -> None:
+    """infra/scheduler.tf builds each rule's input from internalTasks. Read from the source:
+    importing the handler would validate a configuration this test does not have."""
+    tree = ast.parse((SOURCE / "handler.py").read_text())
+    constants = {
+        target.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    assert contract()["internalTasks"] == {
+        "stockPracticePool": constants["STOCK_POOL_TASK"],
+        "healthCheck": constants["HEALTH_CHECK_TASK"],
+    }

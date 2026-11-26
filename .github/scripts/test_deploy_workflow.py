@@ -24,6 +24,8 @@ from typing import Any
 import pytest
 import yaml
 
+import deploy_guards
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = REPO_ROOT / ".github" / "workflows" / "deploy.yml"
 ENVIRONMENTS = json.loads((REPO_ROOT / "infra" / "environments.json").read_text())["environments"]
@@ -103,6 +105,70 @@ def test_the_apply_still_requires_the_reviewed_plan_and_releases_through_the_gua
     assert "terraform output -raw site_branch_name" in release
     assert '"$branch" != "$GITHUB_REF_NAME"' in release
     assert "--job-type RELEASE" in release
+
+
+GUARDS = ["Require the apply to converge", "Require the live function to match the contract", "Smoke test the deployed API"]
+
+
+def test_the_site_is_published_only_after_every_post_apply_guard_passed() -> None:
+    """A backend that did not converge or does not answer never gets a new site: the
+    guards run after the apply, in this order, and the publish runs only if they pass
+    (no step may continue on error or run regardless of an earlier failure)."""
+    apply = _workflow()["jobs"]["apply"]
+    names = [s.get("name") for s in _steps(apply)]
+    order = ["Apply", *GUARDS, "Build and publish the site"]
+    assert [n for n in names if n in order] == order
+    assert names[-1] == "Build and publish the site"
+    for name in order:
+        step = _step(apply, name)
+        assert "if" not in step and "continue-on-error" not in step, name
+    assert "continue-on-error" not in apply
+
+
+def test_the_converge_check_fails_on_any_change_left_after_the_apply() -> None:
+    script = _step(_workflow()["jobs"]["apply"], "Require the apply to converge")["run"]
+    (plan,) = re.findall(r"terraform plan [^\n]*", script)
+    assert "-detailed-exitcode" in plan and "-out=converge.tfplan" in plan
+    assert "set +e" in script and "code=$?" in script and "set -e" in script
+    assert re.search(r"^\s*0\) echo", script, re.M)
+    assert 'terraform show -json converge.tfplan | python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" converge' in script
+    assert re.search(r"^\s*\*\)\n[^\n]*::error::[^\n]*\n\s*exit 1", script, re.M)
+
+
+def test_the_live_function_check_reads_names_only_from_the_contract() -> None:
+    script = _step(_workflow()["jobs"]["apply"], "Require the live function to match the contract")["run"]
+    assert "terraform output -raw function_name" in script
+    # Straight into the check: the configuration (values included) is never printed.
+    assert re.search(
+        r'aws lambda get-function-configuration --region "\$TF_VAR_region" --function-name "\$function_name" --output json \\\n\s*\| python3 "\$GITHUB_WORKSPACE/\$DEPLOY_GUARDS" function-config "\$GITHUB_WORKSPACE/infra/function-contract.json"',
+        script,
+    )
+
+
+def test_the_smoke_test_calls_the_api_terraform_deployed() -> None:
+    script = _step(_workflow()["jobs"]["apply"], "Smoke test the deployed API")["run"]
+    assert 'python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" smoke "$(terraform output -raw api_url)"' in script
+
+
+def test_the_smoke_test_s_time_limit_covers_its_worst_case_and_fits_the_job() -> None:
+    """Both routes exhausting their attempts take SMOKE_BUDGET_SECONDS (7 min 40 s);
+    the step's limit is above that with at most two minutes to spare, and the job's
+    limit leaves room for it, the three plans' lock waits and the site build."""
+    apply = _workflow()["jobs"]["apply"]
+    step_seconds = _step(apply, "Smoke test the deployed API")["timeout-minutes"] * 60
+    assert deploy_guards.SMOKE_BUDGET_SECONDS < step_seconds <= deploy_guards.SMOKE_BUDGET_SECONDS + 120
+    build_seconds = int(_step(apply, "Build and publish the site")["env"]["BUILD_DEADLINE_SECONDS"])
+    lock_waits = 3 * 5 * 60
+    assert step_seconds + build_seconds + lock_waits < apply["timeout-minutes"] * 60
+
+
+@pytest.mark.parametrize(("job", "step"), [("plan", "Plan"), ("apply", "Require the plan that was reviewed")])
+def test_both_jobs_list_changes_with_the_same_guard(job: str, step: str) -> None:
+    """The reviewed plan comparison only means something if both lists come from one filter."""
+    assert _workflow()["env"]["DEPLOY_GUARDS"] == ".github/scripts/deploy_guards.py"
+    assert (REPO_ROOT / _workflow()["env"]["DEPLOY_GUARDS"]).is_file()
+    script = _step(_workflow()["jobs"][job], step)["run"]
+    assert 'terraform show -json tfplan | python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" plan-changes > plan-changes.json' in script
 
 
 @pytest.mark.parametrize("job", ["plan", "apply"])
