@@ -389,7 +389,7 @@ def test_audio_claim_throttled_past_the_sdk_retries_is_a_busy_error(
     repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
     with Stubber(dynamodb) as stub:
         stub.add_client_error(
-            "put_item", service_error_code="ThrottlingException", http_status_code=400
+            "update_item", service_error_code="ThrottlingException", http_status_code=400
         )
         with pytest.raises(ServiceBusyError):
             _claim(repo, "a")
@@ -399,7 +399,7 @@ def test_audio_claim_propagates_other_storage_errors(dynamodb: DynamoDBClient) -
     repo = DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
     with Stubber(dynamodb) as stub:
         stub.add_client_error(
-            "put_item", service_error_code="InternalServerError", http_status_code=500
+            "update_item", service_error_code="InternalServerError", http_status_code=500
         )
         with pytest.raises(ClientError):
             _claim(repo, "a")

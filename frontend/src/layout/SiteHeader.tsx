@@ -87,7 +87,7 @@ export function SiteHeader({ label, items, actions, onMenuChange }: Props) {
 
   return (
     <div ref={containerRef}>
-      <header className="fixed inset-x-0 top-4 z-40 flex justify-center px-4">
+      <header className="scroll-lock-fixed fixed left-0 top-4 z-40 flex justify-center px-4">
         <nav
           aria-label={label}
           className="flex w-full items-center gap-2 rounded-full border border-line bg-canvas/95 p-2 ps-3 backdrop-blur-md md:w-auto"

@@ -80,6 +80,10 @@ test('a badge opens its detail: the art large, its rule and state read, the page
   await expect(art).toBeVisible()
   const box = await art.boundingBox()
   expect(box?.width).toBe(128)
+  // At 128 the glass has its volume, its filters over its own box, its ids its own.
+  await expect(art).toHaveAttribute('data-volume', '')
+  expect(await art.locator('filter').count()).toBeGreaterThan(0)
+  expect(await art.locator('.ba-v-light').count()).toBe(1)
   // Modal: focus is inside, the page behind is out of reach and does not scroll under the dialog.
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused()
   for (let press = 0; press < 3; press++) {
@@ -115,6 +119,32 @@ test('a badge opens its detail: the art large, its rule and state read, the page
   await locked.getByRole('button', { name: 'Close' }).click()
   await expect(locked).toBeHidden()
   await expect(shelf.getByRole('button', { name: 'Clean round' })).toBeFocused()
+})
+
+test('draws the large badge without its volume under forced colours: plain glass, no filters, and still all there', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' })
+  const shelf = await openShelf(page)
+  await shelf.getByRole('button', { name: 'Reporter' }).click()
+  const art = page.getByRole('dialog', { name: 'Reporter' }).locator('.badge-art[data-size="128"][data-state="earned"]')
+  await expect(art).toBeVisible()
+  await expect(art).not.toHaveAttribute('data-volume')
+  expect(await art.locator('filter, [filter], .ba-volume').count()).toBe(0)
+  expect(await art.locator('.ba-glass, .ba-glyph').count()).toBe(2)
+  await expectAccessible(page)
+})
+
+test('prints the large badge as plain glass: on paper there is no light behind it, so the volume’s filters go (Codex’s review of #38)', async ({ page }) => {
+  const shelf = await openShelf(page)
+  await shelf.getByRole('button', { name: 'Reporter' }).click()
+  const art = page.getByRole('dialog', { name: 'Reporter' }).locator('.badge-art[data-size="128"][data-state="earned"]')
+  await expect(art).toHaveAttribute('data-volume', '')
+  // Printing: followed live, as the print preview opens on the page as it is.
+  await page.emulateMedia({ media: 'print' })
+  await expect(art).not.toHaveAttribute('data-volume')
+  expect(await art.locator('filter, [filter], .ba-volume').count()).toBe(0)
+  expect(await art.locator('.ba-glass, .ba-glyph').count()).toBe(2)
+  await page.emulateMedia({ media: 'screen' })
+  await expect(art).toHaveAttribute('data-volume', '')
 })
 
 /** When the last animation declared on `selector` (and inside it) ends: its delay plus its duration, in ms, from the computed styles. */
@@ -154,14 +184,60 @@ test('an achievement earned in a round forms its badge in the summary, within th
   const card = stage.getByRole('note', { name: 'Achievement earned' })
   await expect(card).toContainText('Achievement earned: First catch.')
   const step = (await stage.getAttribute('data-step')) as keyof typeof LADDER
-  const badge = card.locator('.moment-reveal-badge .badge-art[data-size="64"][data-state="earned"][data-group="skill"]')
+  // The earned moment draws the badge large, with its volume (BadgeArt's VolumeInside): filters, inside its own box.
+  const badge = card.locator('.moment-reveal-badge .badge-art[data-size="128"][data-state="earned"][data-group="skill"][data-volume]')
   await expect(badge).toBeAttached()
-  // Its glass assembles within the summary's own step: it settles as the body gathers round its glyph, then the caustic, the highlight and the fringe light, and the band of light crosses it.
+  expect(await badge.locator('filter').count()).toBeGreaterThan(0)
+  // Its glass assembles within the summary's own step: it settles as the body and its volume's walls gather round its glyph, the
+  // light travels through the volume, the caustic, the highlight, the fringe and the hot spot light, the cut's shadow gathers with
+  // the glass, and the band of light crosses it.
   const { found, end } = await declaredEnd(page, '.moment-reveal-badge')
-  expect(found).toEqual(['moment-badge-settle', 'moment-badge-glass', 'moment-badge-caustic', 'moment-badge-light', 'moment-badge-light', 'moment-badge-sheen'])
+  expect(found).toEqual(['moment-badge-settle', 'moment-badge-glass', 'moment-badge-glass', 'moment-badge-volume', 'moment-badge-caustic', 'moment-badge-light', 'moment-badge-light', 'moment-badge-light', 'moment-badge-glass', 'moment-badge-sheen'])
   expect(end).toBeLessThanOrEqual(LADDER[step].motion.total)
-  // Its glyph never waits for the glass: it is drawn whole from the first frame, whatever arrives with it.
-  expect(await card.locator('.ba-glyph').evaluate((element) => getComputedStyle(element).opacity)).not.toBe('0')
+  // Its glyph never waits for the glass: at every moment it is exactly as visible as the words it arrives with (nothing
+  // between them fades it, and its own opacity never moves), so once the words are whole the glyph is whole while the
+  // glass is still forming. Sampled with every animation held at the same time: the start of the words' forming, its
+  // middle and its end (Codex's verification of #33: the glyph's own opacity alone said nothing of its ancestors).
+  const frames = await page.evaluate(() => {
+    const one = (selector: string) => {
+      const element = document.querySelector(selector)
+      if (!element) throw new Error(`No ${selector}.`)
+      return element
+    }
+    const words = one('.moment-reveal-words')
+    const glyph = one('.moment-reveal-badge .ba-glyph')
+    const fringe = one('.moment-reveal-badge .ba-fringe')
+    const effective = (element: Element) => {
+      let opacity = 1
+      for (let node: Element | null = element; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity)
+      return opacity
+    }
+    const between = (element: Element) => {
+      let opacity = 1
+      for (let node = element.parentElement; node && node !== words; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity)
+      return opacity
+    }
+    const animations = document.getAnimations()
+    const form = animations.find((animation) => (animation as CSSAnimation).animationName === 'moment-form')
+    const timing = form?.effect?.getComputedTiming()
+    if (!timing) throw new Error('The words do not form.')
+    const start = timing.delay ?? 0
+    const finish = Number(timing.endTime ?? 0)
+    const sampled = [start, (start + finish) / 2, finish].map((time) => {
+      for (const animation of animations) {
+        animation.pause()
+        animation.currentTime = time
+      }
+      return { words: effective(words), between: between(glyph), own: getComputedStyle(glyph).opacity, fringe: effective(fringe) }
+    })
+    for (const animation of animations) animation.finish()
+    return sampled
+  })
+  for (const frame of frames) expect(frame.between).toBe(1)
+  expect(new Set(frames.map((frame) => frame.own)).size).toBe(1)
+  expect(frames[0]?.words).toBeLessThan(1)
+  expect(frames.at(-1)?.words).toBe(1)
+  expect(frames.at(-1)?.fringe).toBeLessThan(1)
   // And then rests whole: full size and opacity, the sheen gone.
   await expect.poll(() => page.evaluate(() => document.getAnimations().filter((animation) => animation.playState === 'running').length)).toBe(0)
   const [opacity, transform] = await card.locator('.moment-reveal-badge').evaluate((element) => [getComputedStyle(element).opacity, getComputedStyle(element).transform])
@@ -169,7 +245,7 @@ test('an achievement earned in a round forms its badge in the summary, within th
   // The animation fills forward at its own end, the identity.
   expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(transform)
   expect(await card.locator('.ba-sheen').evaluate((element) => getComputedStyle(element).opacity)).toBe('0')
-  for (const part of ['.ba-glass', '.ba-highlight', '.ba-caustic', '.ba-fringe']) {
+  for (const part of ['.ba-glass', '.ba-highlight', '.ba-caustic', '.ba-fringe', '.ba-v-inside', '.ba-v-cut', '.ba-v-light', '.ba-v-glints']) {
     expect(await card.locator(part).evaluate((element) => getComputedStyle(element).opacity), part).toBe('1')
   }
   await expectAccessible(page)

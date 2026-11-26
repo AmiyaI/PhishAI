@@ -1,42 +1,21 @@
-import type { QueryClient } from '@tanstack/react-query'
-import { render, type RenderResult } from '@testing-library/react'
-import { createMemoryRouter } from 'react-router'
-import { RouterProvider } from 'react-router/dom'
-import { AppProviders } from '../app/AppProviders.tsx'
-import { createQueryClient } from '../app/queryClient.ts'
+import type { RouteObject } from 'react-router'
 import { routes } from '../app/routes.tsx'
-import type { AuthService } from '../auth/service.ts'
-import type { SignupMode } from '../config/env.ts'
-import { API_URL, SITE_URL } from './fixtures.ts'
-import { mockMatchMedia } from './media.ts'
 
-type Options = {
-  /** Null renders the app with sign in unavailable, as when Cognito is not configured. */
-  auth?: AuthService | null
-  state?: unknown
-  /** The environment's sign up mode; open unless a test is about the waitlist. */
-  signupMode?: SignupMode
+/**
+ * The shared helper most tests render with: the real route tree, with every lazily loaded route
+ * (the signed in layout and each page, routes.tsx) already loaded, as a browser has them from an
+ * earlier visit. A first visit, with each chunk downloaded on the render that needs it (late,
+ * held, or failing), has its own tests (src/app/firstVisit.test.tsx, e2e/resilience.spec.ts).
+ *
+ * Why: a route's chunk is imported, transformed and evaluated the first time a test file renders
+ * it, which takes most of that first render (about 160 of 200 ms on an idle machine, and seconds
+ * under load). Left to the first render, that cost lands inside the first test's one second wait
+ * for the page (`findBy*`), whichever test runs first, alone too: Codex's first round start that
+ * timed out on "Loading" (#38). Loaded here, at import, it is no test's wait.
+ */
+function lazyLoads(list: readonly RouteObject[]): (() => Promise<unknown>)[] {
+  return list.flatMap((route) => [...(typeof route.lazy === 'function' ? [route.lazy as () => Promise<unknown>] : []), ...lazyLoads(route.children ?? [])])
 }
+await Promise.all(lazyLoads(routes).map((load) => load()))
 
-/** Renders the real route tree and providers at a path, with the API mocked by MSW. */
-export function renderApp(
-  path: string,
-  { auth = null, state, signupMode = 'open' }: Options = {},
-): RenderResult & { router: ReturnType<typeof createMemoryRouter>; queryClient: QueryClient } {
-  mockMatchMedia()
-  const router = createMemoryRouter(routes, { initialEntries: [{ pathname: path, state }] })
-  const queryClient = createQueryClient({ retry: false })
-  const view = render(
-    <AppProviders
-      apiUrl={API_URL}
-      siteUrl={SITE_URL}
-      environment={{ name: 'prod', production: true }}
-      signupMode={signupMode}
-      auth={auth}
-      queryClient={queryClient}
-    >
-      <RouterProvider router={router} />
-    </AppProviders>,
-  )
-  return { ...view, router, queryClient }
-}
+export { renderApp } from './appRender.tsx'

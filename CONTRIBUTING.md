@@ -78,6 +78,29 @@ steps 1 to 5.
   generated types match it; fields are added before they are removed; the
   backend, the site, `infra/function-contract.json`, the organizations
   fixture and the Content-Security-Policy still agree.
+- **Stored records.** A diff to `api/compatibility/stored-schema.json` is a
+  change to what can be stored: the description says what changed and
+  whether a rollback across it is safe. An additive optional field on a
+  tolerant model needs only that judgement (the older release keeps it;
+  say why ignoring it is correct). A new enum value or union alternative, a
+  widened limit, a removed field, or anything on `Scenario` or the legacy
+  profile ships in two releases: this pull request is either the reading
+  release (reads and handles it, writes none) or the writing release (after
+  the reading one serves prod), and says which. The reading release of a
+  widened limit declares it `readsOnly` (and `WRITER_CAPS` names the
+  writers' cap); a brand-new item type no older release reads, in its own
+  key space, is declared in `independentRoots`. A diff to
+  `api/compatibility/stored-items.json` is a change to what is written, or
+  (its `expected`) to what the read paths and conditional writes make of it;
+  a deliberate change there is listed in `probeDifferences`.
+  Before promotion the owner's acknowledgement goes in
+  `api/release-gates.json` (`docs/architecture.md`, Stored records,
+  Two-step changes).
+- **Release gate acknowledgements.** The gate ties an entry in
+  `api/release-gates.json` to one change and refuses placeholders, but it
+  cannot tell who wrote it: any change to that file is reviewed by the
+  owner, who confirms each `schemaChanges` entry and `metBy` is theirs and
+  true, before the pull request merges.
 - **Tests.** New tests fail without the change; no test, guard or gate was
   weakened; coverage holds.
 - **Product honesty.** Claims match what the code does; scenarios stay

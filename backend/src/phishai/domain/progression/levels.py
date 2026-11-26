@@ -16,8 +16,8 @@ from typing import Annotated
 
 from pydantic import Field
 
-from phishai.domain.models import DomainModel
 from phishai.domain.progression.items import Count
+from phishai.domain.stored import StoredModel
 
 MAX_LEVEL = 20
 FIRST_LEVEL_XP = 80
@@ -71,7 +71,7 @@ def title_for(level: int) -> str:
     return TITLES[max(at for at in TITLES if at <= level)]
 
 
-class LevelProgress(DomainModel):
+class LevelProgress(StoredModel):
     level: Annotated[int, Field(ge=1, le=MAX_LEVEL)]
     title: str
     total_xp: Count

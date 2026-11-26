@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { AuthError } from '../auth/errors.ts'
-import { START_REFUSALS, startIdOutlives } from '../features/round/roundState.ts'
+import { ANSWER_REFUSALS, START_REFUSALS, startIdOutlives } from '../features/round/roundState.ts'
 import { problemBody } from '../test/fixtures.ts'
 import { ApiError, ContractError, NetworkError, SessionChangedError } from './client.ts'
-import { provesNothingRecorded, type Refusal } from './outcome.ts'
+import { provesNothingRecorded, provesNothingRecordedByAny, requestMayHaveActed, type Refusal } from './outcome.ts'
 import { PROBLEM_CODES, type KnownProblemCode } from './types.ts'
 
 /** Every status an operation of the contract can answer with, and the successes a body can break. */
@@ -67,5 +67,29 @@ describe('the id of a start that failed', () => {
     expect(startIdOutlives(problem(409, 'out_of_practice'))).toBe(false)
     expect(startIdOutlives(problem(429, 'quota_exceeded'))).toBe(true)
     expect(startIdOutlives(new ApiError(429, { gateway: { message: 'Too Many Requests' } }))).toBe(true)
+  })
+})
+
+describe('whether one request may have been recorded (a try, not its key)', () => {
+  /** What only this try can know: it was never sent, or the gateway refused it before the application ran. */
+  const definiteForThisTry = (error: unknown) =>
+    error instanceof AuthError || (error instanceof ApiError && !(error instanceof ContractError) && error.gateway !== null && error.status >= 400 && error.status < 500)
+
+  it.each(INDEFINITE)('after %s', (_, error) => {
+    expect(requestMayHaveActed(error, ANSWER_REFUSALS)).toBe(!definiteForThisTry(error))
+  })
+
+  it('takes a gateway’s throttle and its authorizer for refusals of this try, never its 5xx', () => {
+    expect(requestMayHaveActed(new ApiError(429, { gateway: { message: 'Too Many Requests' } }), [])).toBe(false)
+    expect(requestMayHaveActed(new ApiError(401, { gateway: { message: 'Unauthorized' } }), [])).toBe(false)
+    expect(requestMayHaveActed(new ApiError(503, { gateway: { message: 'Service Unavailable' } }), [])).toBe(true)
+    expect(requestMayHaveActed(new ApiError(504, { gateway: { message: 'Endpoint request timed out' } }), [])).toBe(true)
+  })
+
+  const pairs = STATUSES.flatMap((status) => PROBLEM_CODES.map((code): [number, KnownProblemCode] => [status, code]))
+  it.each(pairs)('after a problem %i %s: definite only when answerRoundItem names it', (status, code) => {
+    const named = ANSWER_REFUSALS.some((refusal) => refusal.status === status && refusal.codes.includes(code))
+    expect(requestMayHaveActed(problem(status, code), ANSWER_REFUSALS)).toBe(!named)
+    expect(provesNothingRecordedByAny(problem(status, code), ANSWER_REFUSALS)).toBe(named)
   })
 })

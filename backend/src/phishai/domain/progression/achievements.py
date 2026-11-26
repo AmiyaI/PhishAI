@@ -44,6 +44,7 @@ from phishai.domain.progression.rounds import (
     RoundRules,
     RoundStatus,
 )
+from phishai.domain.stored import StoredModel
 
 
 class AchievementId(StrEnum):
@@ -173,7 +174,7 @@ class AchievementRules:
 DEFAULT_ACHIEVEMENT_RULES = AchievementRules()
 
 
-class AchievementStats(DomainModel):
+class AchievementStats(StoredModel):
     earned: tuple[AchievementId, ...] = ()  # in catalog order
     phishing_caught: Count = 0
     clean_rounds: Count = 0

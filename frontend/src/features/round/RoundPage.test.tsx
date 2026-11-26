@@ -4,6 +4,7 @@ import { onlineManager } from '@tanstack/react-query'
 import { HttpResponse, http } from 'msw/http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryKeys } from '../../api/queryKeys.ts'
+import { AuthError } from '../../auth/errors.ts'
 import type { Round, RoundSummary, Scenario, Verdict } from '../../api/types.ts'
 import { deferred } from '../../test/deferred.ts'
 import { createFakeAuth, TEST_USER } from '../../test/fakeAuth.ts'
@@ -1775,6 +1776,132 @@ describe('who celebrates a completed round', () => {
     renderRound()
     await finishHere()
     await expectStill()
+  })
+
+  it('celebrates when the response to this page’s last answer was lost and a retry with the other verdict returns the one this page sent first (Codex’s fourth pass on #32)', async () => {
+    roundServer({ open: roundWith({ answered: 7 }) })
+    const last = PLANNED[7]
+    if (!last) throw new Error('No last item.')
+    let recorded: Verdict | null = null
+    server.use(
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, async ({ request }) => {
+        const { verdict } = (await request.json()) as { verdict: Verdict }
+        // The server keeps the first answer; the response to it is lost on the way back.
+        if (recorded === null) {
+          recorded = verdict
+          return HttpResponse.error()
+        }
+        return HttpResponse.json(gradedAnswer(last, recorded, regularLearner.totalXp))
+      }),
+    )
+    renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'Phishing' }))
+    // The learner tries again, with the other verdict this time: the server answers with the one it kept, this page's own first answer.
+    await userEvent.click(await screen.findByRole('button', { name: 'Legitimate' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    expect(recorded).toBe('phishing')
+    await heading('Round complete')
+    await waitFor(() => {
+      expect(stage()).toHaveAttribute('data-motion', 'running')
+    })
+  })
+
+  /**
+   * The last message's answer, sent twice from this page: the first try gets `first`, and the
+   * server records `recorded` meanwhile (this page's own first verdict when the first try may have
+   * been recorded, another page's when it was refused); the retry, with the other verdict, gets
+   * the one the server kept.
+   */
+  function answerTwice(first: () => Response | Promise<Response>, { recordedBy }: { recordedBy: 'first try' | 'another page' | 'retry' }) {
+    roundServer({ open: roundWith({ answered: 7 }) })
+    const last = PLANNED[7]
+    if (!last) throw new Error('No last item.')
+    const sent: Verdict[] = []
+    let recorded: Verdict | null = null
+    server.use(
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, async ({ request }) => {
+        const { verdict } = (await request.json()) as { verdict: Verdict }
+        sent.push(verdict)
+        if (sent.length === 1) {
+          // Another page records the same verdict while this one is refused (Codex's review of #38).
+          if (recordedBy !== 'retry') recorded = 'phishing'
+          return first()
+        }
+        recorded ??= verdict
+        return HttpResponse.json(gradedAnswer(last, recorded, regularLearner.totalXp))
+      }),
+    )
+    return { sent, recorded: () => recorded }
+  }
+  async function retryWithTheOtherVerdict() {
+    await userEvent.click(await screen.findByRole('button', { name: 'Phishing' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Legitimate' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+  }
+
+  // A definite refusal of this page's try: nothing of it was recorded (the contract says so, or the
+  // application never saw it), so a verdict the server returns later is not this page's own.
+  const REFUSALS: [string, () => Response][] = [
+    ['a daily quota (429 quota_exceeded)', () => quotaExceeded()],
+    ['API Gateway’s throttle (429)', () => gatewayError(429, 'Too Many Requests')],
+    ['invalid input (400 validation_error)', () => problem(400, 'validation_error')],
+    ['storage busy through the server’s retries (503 service_unavailable: nothing was saved)', () => problem(503, 'service_unavailable', {}, { 'Retry-After': '1' })],
+  ]
+  it.each(REFUSALS)('shows still when this page’s try was refused by %s and another page recorded the verdict its retry gets back (Codex’s review of #38)', async (_, refusal) => {
+    const calls = answerTwice(refusal, { recordedBy: 'another page' })
+    renderRound()
+    await retryWithTheOtherVerdict()
+    expect(calls.sent).toEqual(['phishing', 'legitimate'])
+    expect(calls.recorded()).toBe('phishing')
+    await expectStill()
+  })
+
+  it('shows still when this page’s try was never sent (no token) and another page recorded the verdict its retry gets back', async () => {
+    const calls = answerTwice(() => HttpResponse.error(), { recordedBy: 'another page' })
+    const auth = createFakeAuth({ signedIn: true })
+    renderApp('/app/round', { auth })
+    const phishing = await screen.findByRole('button', { name: 'Phishing' })
+    // The token cannot be had for this one try, a transient sign in failure: nothing leaves the page.
+    auth.getAccessToken.mockRejectedValueOnce(new AuthError('unknown', 'Something went wrong with sign in. Try again in a moment.'))
+    await userEvent.click(phishing)
+    // Another page records phishing meanwhile; the next request this page sends is its retry.
+    server.use(
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, () => HttpResponse.json(gradedAnswer(PLANNED[7] ?? FIRST_PLANNED, 'phishing', regularLearner.totalXp))),
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Legitimate' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    expect(calls.sent).toEqual([])
+    await expectStill()
+  })
+
+  // An outcome that may have been recorded: the server may have kept this try before its answer was lost or unreadable.
+  const UNKNOWN: [string, () => Response | Promise<Response>][] = [
+    ['the connection dropping', () => HttpResponse.error()],
+    ['API Gateway’s own 503 (the application did not answer)', () => gatewayError(503, 'Service Unavailable')],
+    ['an internal error (500)', () => problem(500, 'internal_error')],
+    ['a success whose body is not JSON', () => new HttpResponse('<html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } })],
+  ]
+  it.each(UNKNOWN)('celebrates when this page’s try ended in %s and the retry with the other verdict returns the one it sent first', async (_, outcome) => {
+    const calls = answerTwice(outcome, { recordedBy: 'first try' })
+    renderRound()
+    await retryWithTheOtherVerdict()
+    expect(calls.sent).toEqual(['phishing', 'legitimate'])
+    expect(calls.recorded()).toBe('phishing')
+    await heading('Round complete')
+    await waitFor(() => {
+      expect(stage()).toHaveAttribute('data-motion', 'running')
+    })
+  })
+
+  it('celebrates a retry that is recorded after this page’s first try was refused', async () => {
+    const calls = answerTwice(() => quotaExceeded(), { recordedBy: 'retry' })
+    renderRound()
+    await retryWithTheOtherVerdict()
+    expect(calls.recorded()).toBe('legitimate')
+    await heading('Round complete')
+    await waitFor(() => {
+      expect(stage()).toHaveAttribute('data-motion', 'running')
+    })
   })
 
   it('keeps nothing about celebrations on the device: no storage beyond the remembered round', async () => {

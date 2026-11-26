@@ -107,6 +107,7 @@ from phishai.domain.progression.xp import (
     review_xp,
     round_bonus,
 )
+from phishai.domain.stored import StoredModel, carried, revised
 
 RECENT_CALLS = 40  # the progress page's lean is over the last 40 round answers
 MAX_REVIEWS = 30  # misses kept for review, newest first; older ones drop off
@@ -169,22 +170,22 @@ class FixItCheckNotReadyError(PhishAIError):
     step done, a later day and its wait behind it, and a pair of new items to serve."""
 
 
-class ChannelTally(DomainModel):
+class ChannelTally(StoredModel):
     answered: Count = 0
     correct: Count = 0
 
 
-class CategoryTally(DomainModel):
+class CategoryTally(StoredModel):
     seen: Count = 0
     caught: Count = 0
 
 
-class Call(DomainModel):
+class Call(StoredModel):
     answer: Verdict
     verdict: Verdict
 
 
-class ModuleChange(DomainModel):
+class ModuleChange(StoredModel):
     """What a first answer did to its module (contract: ModuleChange)."""
 
     module: ScenarioType
@@ -197,7 +198,7 @@ class ModuleChange(DomainModel):
     fix_it_cleared: bool = False
 
 
-class RecordedAnswer(DomainModel):
+class RecordedAnswer(StoredModel):
     verdict: Verdict
     seconds_taken: Seconds
     answered_at: Instant
@@ -205,7 +206,7 @@ class RecordedAnswer(DomainModel):
     module: ModuleChange | None = None  # None for answers recorded before modules existed
 
 
-class Correction(DomainModel):
+class Correction(StoredModel):
     """An item answered wrongly in a round with a correction phase."""
 
     attempts: Count = 0
@@ -217,7 +218,7 @@ class RoundKind(StrEnum):
     FIX_IT_CHECK = "fix_it_check"  # the two items of one fix-it's check
 
 
-class FixItCheckOf(DomainModel):
+class FixItCheckOf(StoredModel):
     """What makes a round a fix-it check: the fix-it, its similar item and its contrast.
 
     A check's answers count for its fix-it only, never in the module's record (nor XP, the
@@ -235,7 +236,7 @@ class FixItCheckOf(DomainModel):
         return (self.similar_id, self.contrast_id)
 
 
-class OpenRound(DomainModel):
+class OpenRound(StoredModel):
     round: Round
     answers: dict[str, RecordedAnswer] = Field(default_factory=dict)
     xp_at_open: Count  # total XP when it opened, for the levels the round reached
@@ -255,14 +256,14 @@ class OpenRound(DomainModel):
         return served.fresh and self.check is None
 
 
-class ReviewOutcome(DomainModel):
+class ReviewOutcome(StoredModel):
     verdict: Verdict
     correct: bool
     xp: Count
     at: Instant
 
 
-class ReviewEntry(DomainModel):
+class ReviewEntry(StoredModel):
     item_id: Text
     missed_at: Instant
     outcome: ReviewOutcome | None = None  # set once reviewed correctly
@@ -276,7 +277,7 @@ class ReviewEntry(DomainModel):
         return self.outcome is None
 
 
-class LearnerState(DomainModel):
+class LearnerState(StoredModel):
     version: Count = 0
     total_xp: Count = 0
     ledger: DayLedger = DayLedger()
@@ -325,7 +326,7 @@ class LearnerState(DomainModel):
 # Views shared by the summaries and the progress page.
 
 
-class AchievementView(DomainModel):
+class AchievementView(StoredModel):
     id: ach.AchievementId
     name: str
     criterion: str
@@ -345,14 +346,14 @@ def _earned_views(new: Sequence[ach.Achievement]) -> tuple[AchievementView, ...]
     return tuple(AchievementView.of(a, earned=True) for a in new)
 
 
-class XpBreakdown(DomainModel):
+class XpBreakdown(StoredModel):
     answers: Count
     completion_bonus: Count
     first_round_bonus: Count
     total: Count
 
 
-class StreakResult(DomainModel):
+class StreakResult(StoredModel):
     change: StreakChange
     days: Count
     longest: Count
@@ -360,7 +361,7 @@ class StreakResult(DomainModel):
     milestone: int | None = None
 
 
-class RoundSummary(DomainModel):
+class RoundSummary(StoredModel):
     round_id: Text
     status: RoundStatus
     closed_at: Instant
@@ -373,7 +374,7 @@ class RoundSummary(DomainModel):
     achievements_earned: tuple[AchievementView, ...]
 
 
-class ClosedRecord(DomainModel):
+class ClosedRecord(StoredModel):
     """A closed round as stored: its items, its answers and what it earned."""
 
     round: Round
@@ -862,13 +863,16 @@ def close_open_round(
             "streak": streak.state,
         }
     )
-    return new_state, ClosedRecord(
+    # The closed record continues the open round: what a newer release recorded on the
+    # open round itself goes with it (phishai.domain.stored.carried).
+    record = ClosedRecord(
         round=open_.round,
         answers=open_.answers,
         summary=summary,
         corrections=open_.corrections,
         check=open_.check,
     )
+    return new_state, carried(record, open_)
 
 
 def needs_settling(state: LearnerState, now: datetime) -> bool:
@@ -977,15 +981,15 @@ def _tally(state: LearnerState, answered: AnsweredItem, at: datetime) -> dict[st
     item, correct = answered.item, answered.correct
     by_channel = dict(state.by_channel)
     channel = by_channel.get(item.channel, ChannelTally())
-    by_channel[item.channel] = ChannelTally(
-        answered=channel.answered + 1, correct=channel.correct + int(correct)
+    by_channel[item.channel] = revised(
+        channel, answered=channel.answered + 1, correct=channel.correct + int(correct)
     )
     by_category = dict(state.by_category)
     if item.answer is Verdict.PHISHING:
         for category in item.categories:
             tally = by_category.get(category, CategoryTally())
-            by_category[category] = CategoryTally(
-                seen=tally.seen + 1, caught=tally.caught + int(correct)
+            by_category[category] = revised(
+                tally, seen=tally.seen + 1, caught=tally.caught + int(correct)
             )
     assert answered.verdict is not None  # noqa: S101 - only answered items are tallied
     calls = (*state.recent_calls, Call(answer=item.answer, verdict=answered.verdict))
@@ -1205,7 +1209,7 @@ def correct(
         raise RoundExpiredError
     at = utc(now)
     right = verdict is served.item.answer
-    updated = Correction(attempts=attempt, corrected_at=at if right else None)
+    updated = revised(existing, attempts=attempt, corrected_at=at if right else None)
     state = state.model_copy(
         update={
             "open_round": open_.model_copy(

@@ -1887,53 +1887,167 @@ audio for a voice scenario that has not been synthesized yet and confirm a
 
 ### Release gates
 
-Some contract versions may reach a branch only once an earlier release is
-live there. `api/release-gates.json` lists them: the branch, the first
-contract version held back (`fromContract`), what must be true first
-(`requires`) and the release that met it (`metBy`, empty until then).
-`.github/scripts/release_gates.py` reads the contract version from
-`api/openapi.yaml` and fails, with what to do, any change headed to that
-branch at `fromContract` or later while `metBy` is empty. CI runs it on every
-pull request and push (the `Release gates` job, which `ci-ok` needs, so a
-pull request into `main` cannot merge), and the deploy's first job runs it
-before it selects an environment, so a push to `main` that bypassed a pull
-request deploys nothing either. `dev` is never held back.
+Some contract versions may reach a branch only once a precondition holds.
+`api/release-gates.json` lists them: the branch, the first contract version
+held back (`fromContract`), what must be true (`requires`), the records the
+precondition is checked with (`probe`) and, when the owner records one, a
+release (`metBy`). `.github/scripts/release_gates.py` reads the contract
+version from `api/openapi.yaml` and fails, with what to do, any change headed
+to that branch at `fromContract` or later while the precondition does not
+hold. CI runs it on every pull request and push (the `Release gates` job,
+which `ci-ok` needs, so a pull request into `main` cannot merge), and the
+deploy's first job runs it before it selects an environment, so a push to
+`main` that bypassed a pull request deploys nothing either. `dev` is never
+held back.
 
-The one gate today holds contract 1.7.0 back from `main` until the 1.6.1
-compatibility release is on `main` and serving prod (`docs/architecture.md`,
-Deploys and versions). To satisfy it, the owner:
+The one gate today holds `main`, from contract 1.7.0, to this: what the
+change can store is what the release a rollback returns to can read and write
+back (`docs/architecture.md`, Stored records). Three checks, each against that
+release:
 
-1. merges and deploys that compatibility release to `main` (its own pull
-   requests, from `dev`, reviewed as usual);
-2. confirms prod serves it: the `deploy` workflow run of that commit on
-   `main` (Actions, deploy) finished green through **Apply**, which applies
-   the function built from that commit, checks that the apply converged, that
-   the live function matches the contract and that the API answers (its smoke
-   test), and publishes the site only for that commit (above); no later prod
-   deploy failed or was rolled back; and a round started and answered on prod
-   after it works;
-3. in the pull request that promotes 1.7.0, sets `metBy` to that release's
-   contract version and the full id of its commit on `main`:
-   `"metBy": {"contract": "1.6.1", "commit": "<40 hex characters>"}`.
+- **The stored schema.** `api/compatibility/stored-schema.json` (the gate's
+  `schema`) is the JSON Schema of every model the table stores, in validation
+  and serialization mode, with each model's configuration, each field's
+  exclusion rules and serialization alias, and a fingerprint of its custom
+  validators (what a `functools.partial` binds and a closure captures too),
+  and the adapter's raw layout (every item attribute it writes, by key
+  space), generated from the models (`backend/tests/stored_schema.py`; a backend test fails
+  while it is stale). The gate compares the change's file with the one
+  committed at the release a rollback returns to. Identical, it passes.
+  Different, it fails, printing the difference definition by definition and
+  the two-step rule, unless the gate's `schemaChanges` holds an entry for
+  exactly that pair of fingerprints: `from` (the release's) and `to` (the
+  change's), `changed` (exactly the definitions the difference changes),
+  `rollbackSafe` (the reviewed statement of why a rollback across it is
+  safe) and `decidedBy` (who decided: the owner). The gate prints that entry
+  with the statement left to fill in, and refuses a placeholder (`TODO`,
+  `TBD`, `n/a`) or a statement shorter than 40 characters and 6 words. The
+  machine detects a change to what the models declare; whether a rollback
+  across it is safe is the owner's judgement, recorded there. Three optional
+  fields open the one-release paths (`docs/architecture.md`, Stored records,
+  Two-step changes), each checked by the gate: `readsOnly` (a limit widened
+  for reading only, with the release's bound), `independentRoots` (a new
+  item type in a key space the release never reads) and `probeDifferences`
+  (differences in meaning the owner reviewed, by the probe's path). The gate binds
+  the entry to that one change but cannot tell who wrote it: the owner's
+  review of `api/release-gates.json` in the pull request is the control.
+- **The round trip.** The probe (`.github/scripts/compat_probe.py`) extracts
+  the release's own `backend/`, installs its locked runtime dependencies the
+  way the Lambda package is built (exported from its own `uv.lock`, hash
+  checked, binary wheels only, into a fresh environment; its own source is
+  imported, never built; nothing touches AWS) and has its stored models read
+  every record in every other file under `api/compatibility/`, through its
+  own storage boundary, and write each back. Each file says what it expects:
+  `progression-1.7.0.json` *known* (every field known at every depth, each
+  record written back unchanged); `future-records.json` *kept* (every
+  tolerant stored model with unknown fields at every depth, also under
+  declared fields' Python names, and the fields of spaced revisits and
+  content quality, written back with every field unchanged and nothing
+  added). `backend/tests/unit/test_compatibility_probe.py` builds both and
+  fails when one is stale. A release that refuses a record, does not know a
+  field of a known record, or reads one and drops or adds something, fails
+  with the file, the record and the paths.
+- **The raw-items probe.** `api/compatibility/stored-items.json` (the gate's
+  `items`) is every DynamoDB item the change's deterministic journey stores,
+  attribute values exactly as stored, boundary records at every limit
+  included (`backend/tests/stored_items_journey.py`; a backend test fails
+  while it is stale). The release's environment above also holds its
+  `probe` dependency group (moto, from the same lockfile, hash checked), and
+  the probe runs that release's own reader (`backend/tests/stored_items.py`,
+  `read_back`): the items loaded into moto, every document read and written
+  back as stored, every item read through the release's adapter, the
+  journey's views computed through its services, and a read-modify-write of
+  each kind of document through its adapter leaving the raw items unchanged
+  but for what that write changes. Then meaning: its read paths and
+  conditional writes (quota consumed at the limit, a repeat waitlist join,
+  a reservation, a claim takeover) must return from the same items exactly
+  what the change's journey recorded they return in the change
+  (`expected`), but for the acknowledged `probeDifferences`. A failure
+  names the item and the attribute, or the path of the difference. A
+  release without the reader (or without the `probe` group) fails closed.
 
-The gate checks the record rather than trusting it. **What it proves:** the
-commit is already on `main` (an ancestor of the commit the change is headed
-to); its `api/openapi.yaml` and `metBy.contract` both carry exactly the
-gate's `compatibilityContract`, 1.6.1 (not merely an older version: the plain
-1.6.0, whose models forbid unknown fields, is refused); and the probe passes.
-The probe (`.github/scripts/compat_probe.py`) extracts that commit's own
-`backend/`, installs its locked dependencies (`uv run --frozen --no-dev`;
-nothing touches AWS) and has its stored models read every record in
-`api/compatibility/progression-1.7.0.json`, records exactly as 1.7.0 stores
-them (`LearnerState` with an open round and its answers, `ClosedRecord`,
-with every field of the four models set; `backend/tests/unit/test_compatibility_probe.py`
-keeps them so), and write each back with every field unchanged. A release
-that refuses a record, or reads it and drops what it does not know, fails
-with the record and the fields it lost. **What it cannot prove:** that the
-release was deployed and is serving on every instance, or that nothing
-older is still running; GitHub's history is all it can see. That is step 2,
-the owner's to confirm before recording `metBy`. The probe also tests the
-models' round trip only, not every code path that writes state.
+Which release is probed:
+
+- **The release a rollback returns to** is `main`'s commit before the change:
+  the pull request's base, or, in the deploy run of a push, the pushed
+  commit's first parent. Nothing needs recording for it.
+- **Before any release of the backend is on `main`** (today: `main` still
+  holds the earlier app, and prod serves none of this backend) there is
+  nothing to roll back to: no schema to compare, and the change's own backend
+  must pass the round trip and read its own raw items instead, so the first release to reach `main` is
+  one the next can roll back to. Since `dev` carries the tolerant readers,
+  that first release does.
+- **`metBy`, when the owner records it.** The gate cannot see what prod
+  serves. When that is not `main`'s commit before the change (after a
+  rollback, or a prod deploy that did not finish), the owner records the
+  release prod serves, in the pull request that promotes the change:
+  `"metBy": {"contract": "<its version>", "commit": "<40 hex characters>"}`.
+  The gate checks that the commit is on `main` and carries that contract
+  version, and compares and probes it too. Otherwise `metBy` stays `null`.
+
+**Bootstrapping the probe.** The `probe` group and the reader arrive with
+the tolerant readers; a release from before them cannot be probed, and the
+gate fails closed against one (uv reports that the group `probe` is not
+defined). Today only `dev` commits from before them are such releases, and
+`dev` is never held back, so nothing blocks; running the gate by hand with
+`--base` at such a commit fails, as it should.
+
+- **At the first promotion** (`main` still holding no backend), the gate
+  takes the first-release path above: the change's own backend reads its own
+  records and raw items, in an environment of its runtime dependencies and
+  `probe` group only. The owner records nothing: `metBy` stays `null` and
+  `schemaChanges` needs no entry. From then on every backend on `main`
+  carries the reader and the group.
+- **At the first rollback after it,** the owner redeploys `main`'s previous
+  release by the runbook, which is that first release or a later one, so it
+  carries the reader. In the pull request of the next promotion the owner
+  records it as `metBy` (its contract version and commit), and the gate
+  compares and probes the change against it as well as against `main`'s
+  previous commit; once prod serves `main`'s commit again, `metBy` goes back
+  to `null`. A rollback below the first release (to the earlier app, which
+  has no backend) is outside the gate: nothing can be probed there, and it
+  is not a rollback of this backend but a restore.
+
+So the owner records nothing for an ordinary promotion that stores nothing
+new. One whose stored schema differs needs the owner's acknowledgement in
+`schemaChanges` (run the gate locally against `main` to print it:
+`python3 .github/scripts/release_gates.py --branch main --base origin/main`).
+A writing release (step two of a two-step change) usually has the same
+schema as its reading release, so the gate cannot tell it apart: promote it
+only after the reading release serves prod. Before merging any promotion,
+the owner confirms that prod serves `main`'s current commit: the `deploy`
+workflow run of that commit on `main` (Actions, deploy) finished green
+through **Apply**, which applies the function built from that commit, checks
+that the apply converged, that the live function matches the contract and
+that the API answers (its smoke test), and publishes the site only for that
+commit (above), and no later prod deploy failed or was rolled back. If it
+does not, record the release it does serve as `metBy` (above) before merging.
+After a rollback, remove `metBy` once prod again serves `main`'s commit.
+
+**What the gate guarantees,** stated exactly in `docs/architecture.md`
+(Stored records, What the gate guarantees, exactly): the snapshot detects a
+change to what the models declare; the raw-items probe proves the release
+before reads and safely rewrites what the change's journey writes, limits
+included, and returns from them what the change's own read paths and
+conditional writes return. **What it cannot see:** meaning beyond the read
+paths and writes it exercises (a reading and a writing release can store the
+same bytes); write paths or values the journey does not produce (a new model, adapter write method or limit fails
+the backend's coverage tests until the journey covers it); which release is
+deployed and serving on every instance (GitHub's history is all it can see,
+so that is the owner's check above); and anything more than one release
+back.
+
+In the deploy workflow the gate is its own job (`Release gates`, which reads
+the repository only and holds no deploy role), and the job that selects the
+environment needs it, so nothing deploys when it fails.
+
+`release_gates.py` still supports a gate that waits for a recorded
+compatibility release of an exact version (`compatibilityContract`): such a
+gate fails until `metBy` names a commit on the branch, below `fromContract`,
+carrying exactly that version, whose own backend passes the probe. The
+planned 1.6.1 compatibility release was such a gate; it is no longer needed,
+because no release of this backend before the tolerant readers ever reaches
+`main`.
 
 To see what a promotion would meet, from the repository root with `main`
 fetched and uv installed:

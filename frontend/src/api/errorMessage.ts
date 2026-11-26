@@ -1,6 +1,6 @@
 import { AuthError } from '../auth/errors.ts'
 import { ApiError, ContractError, NetworkError } from './client.ts'
-import { provesNothingRecorded, type Refusal } from './outcome.ts'
+import { provesNothingRecordedByAny, type Refusal } from './outcome.ts'
 import { describeReset, describeWait } from './resetTime.ts'
 import type { ProblemCode, QuotaScope } from './types.ts'
 
@@ -101,7 +101,7 @@ function apiMessage(error: ApiError, copy: ErrorCopy): string {
 /** Turns a failed call into a specific message: what failed and what to do next. */
 export function describeError(error: unknown, copy: ErrorCopy): ErrorDescription {
   const unknown = copy.unknownOutcome
-  if (unknown && !unknown.refusals.some((refusal) => provesNothingRecorded(error, refusal))) {
+  if (unknown && !provesNothingRecordedByAny(error, unknown.refusals)) {
     const reference = error instanceof ApiError ? (error.requestId ?? null) : null
     return { message: unknown.message, reference }
   }
