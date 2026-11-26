@@ -394,6 +394,27 @@
     .moment-reveal-badge .ba-fringe {
       animation: moment-badge-light calc(var(--step-duration) * 0.4) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 1.25) both;
     }
+    /*
+     * The large badge's volume (BadgeArt's VolumeInside): the light deep in the glass travels
+     * through it, from the side the light enters to the wall it leaves by, and gathers there as
+     * the band crosses the card; the hot spot catches with the highlight. Under the volume's
+     * plain fallback there is nothing here to move.
+     */
+    /* The volume's walls, lip, reflection and the cut's shadow gather with the glass they belong to (the independent review of #38). */
+    .moment-reveal-badge .ba-v-inside {
+      animation: moment-badge-glass calc(var(--step-duration) * 0.5) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.9) both;
+    }
+    .moment-reveal-badge .ba-v-cut {
+      animation: moment-badge-glass calc(var(--step-duration) * 0.5) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.9) both;
+    }
+    .moment-reveal-badge .ba-v-light {
+      transform-box: view-box;
+      transform-origin: center;
+      animation: moment-badge-volume calc(var(--step-duration) * 0.5) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 1) both;
+    }
+    .moment-reveal-badge .ba-v-glints {
+      animation: moment-badge-light calc(var(--step-duration) * 0.3) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 1.05) both;
+    }
     .moment-reveal-edge {
       position: absolute;
       inset: 0;
@@ -433,14 +454,18 @@
     animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.25);
   }
   .moment-stage[data-wraps] .moment-reveal-badge,
-  .moment-stage[data-wraps] .moment-reveal-badge .ba-glass {
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-glass,
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-v-inside,
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-v-cut {
     animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.25);
   }
   .moment-stage[data-wraps] .moment-reveal-band,
-  .moment-stage[data-wraps] .moment-reveal-badge .ba-sheen {
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-sheen,
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-v-light {
     animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.35);
   }
-  .moment-stage[data-wraps] .moment-reveal-badge .ba-highlight {
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-highlight,
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-v-glints {
     animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.4);
   }
   .moment-stage[data-wraps] .moment-reveal-badge .ba-caustic {
@@ -662,6 +687,12 @@
     from {
       opacity: 0;
       transform: scale(0.4);
+    }
+  }
+  @keyframes moment-badge-volume {
+    from {
+      opacity: 0;
+      transform: translate(-16%, -14%);
     }
   }
   @keyframes moment-badge-sheen {

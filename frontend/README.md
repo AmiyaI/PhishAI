@@ -22,7 +22,7 @@ API contract is `../api/openapi.yaml`.
 | `pnpm typecheck` | Type check the app and the tooling with TypeScript 6 |
 | `pnpm lint` | ESLint with typescript-eslint (strict, type checked) and jsx-a11y |
 | `pnpm test` | Unit and integration tests (Vitest, Testing Library, MSW) |
-| `pnpm test:e2e` | End to end tests (Playwright with axe) against two production builds |
+| `pnpm test:e2e` | End to end tests (Playwright with axe) against three production builds (accounts, no accounts, waitlist mode) |
 | `pnpm check` | All of the above, in that order |
 | `pnpm generate:api` | Regenerate `src/api/schema.d.ts` from `../api/openapi.yaml` |
 
@@ -54,15 +54,19 @@ CI=1 PLAYWRIGHT_JSON_OUTPUT_NAME=test-results/ran.json pnpm exec playwright test
 python3 ../.github/scripts/check_e2e_coverage.py expected-skips --ran test-results/ran.json --out e2e/expected-skips.json
 ```
 
-`SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts` refreshes the
+`SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts e2e/waitlist-screenshots.spec.ts` refreshes the
 review screenshots in `docs/screenshots/` for every page in both themes at
 390px and 1280px, and in `docs/screenshots/<look>/brands/` one shot of every
 shipped demo scenario plus the stress cases in `e2e/brands.ts` (very light and
 black brand colours, wordmark companies). It also captures `badges.png` in the
 two desktop looks: every achievement's badge art in every state at 24, 40, 64
-and 128 pixels, the three tier materials, badges in place and the shelf. That sheet
+and 128 pixels beside the landing page's glass fish (the large badges' volume
+against the art they belong with), the three tier materials, badges in place and
+the shelf. That sheet
 (`src/test/badgeSheet/`) is served by the dev server on port 4179, which the
-run starts only with `SCREENSHOTS=1`; it is never part of a build.
+run starts only with `SCREENSHOTS=1`; it is never part of a build. The
+second spec runs on the waitlist mode build and adds `waitlist.png`,
+`waitlist-success.png` and `sign-in-waitlist.png`.
 
 ## Badge art
 
@@ -78,13 +82,25 @@ on its own (`shapes.ts`: 24 a silhouette, 40 the body, highlight and fringe, 64
 and 128 everything), and draws an id it does not know as a plain ring. A new
 achievement id fails the type check until it has a row in `BADGES`; which
 achievements are hidden or being retired is said once, in
-`src/progression/achievements.ts`. The art is SVG with no filter or mask and is
-still; a badge assembles only in the round summary's reveal
-(`styles/moments.css`). Its styles are in `styles/badges.css`, a luminous root
-under design rule B4. On Progress, `AchievementShelf.tsx` shows the earned ones
-as a grid of trophies and lists the rest by group with their rules; each opens
-its detail in the browser's modal dialog, which holds the page still
-(`src/components/scrollLock.ts`, shared with the menu).
+`src/progression/achievements.ts`. The art is SVG and still; a badge assembles
+only in the round summary's reveal (`styles/moments.css`). The sizes shown many
+at once (24, 40, 64) have no filter, mask or clip. Earned at 128 (the detail and
+the achievement earned moment), the glass has its volume: light blurred deep
+inside it, the thickness of its walls with a sharp lip, a reflection of the room,
+a hot spot, the glyph's cut in shadow and a small caustic cast under it, from
+SVG filters that every engine draws alike (`feGaussianBlur`,
+`feComponentTransfer`, `feComposite`, `feMerge`), each over the badge's own box,
+with unique ids per badge. Forced colours, a request for less transparency or print
+draw the plain glass instead (`plainGlass.ts`, and the same query in the
+stylesheet). Its styles are in `styles/badges.css`, a luminous root under design
+rule B4. On Progress, `AchievementShelf.tsx` shows the earned ones as a grid of
+trophies and lists the rest by group with their rules; each opens its detail in
+the browser's modal dialog, which reads the achievement from the current data
+(a refresh while it is open shows in it, and closing returns focus to the
+achievement wherever the shelf now draws it) and holds the page still
+(`src/components/scrollLock.ts`, shared with the menu: no scroll, the room of a
+classic scrollbar kept so nothing moves sideways, no overscroll, and the exact
+position back on close).
 
 ## Toolchain notes
 
@@ -114,6 +130,7 @@ running app shows a configuration error page instead of a half working site.
 | `VITE_SITE_URL` | Yes | Public origin of the site, for example `https://phishai.co`, with no path. Builds the absolute `og:image` and canonical URLs. |
 | `VITE_AUDIO_MEDIA_ORIGINS` | Yes | Origins the presigned call audio URLs can have, separated by spaces: Terraform's `audio_media_origins` output. The build writes a Content-Security-Policy meta element that limits media to the site and exactly these origins. |
 | `VITE_ENVIRONMENT` | Yes | Environment name: lower case letters, digits and hyphens, 2 to 11 characters, starting with a letter. `prod` is the real site; any other value (`dev`, `local`) shows a badge next to the logo so a preview is never mistaken for it. |
+| `VITE_SIGNUP_MODE` | Yes | `open` or `waitlist`: Terraform's `signup_mode` for the environment. With `waitlist`, every sign up entry point leads to the waitlist form (`/waitlist`) and `/sign-up` redirects there, since the user pool refuses sign up; existing accounts still sign in. With `open`, `/waitlist` redirects to sign up. Never defaulted. |
 | `VITE_COGNITO_USER_POOL_ID` | No | Cognito user pool id, for example `us-east-1_AbC123`. |
 | `VITE_COGNITO_CLIENT_ID` | No | App client id. The client must have no secret and allow `USER_SRP_AUTH` and refresh tokens. |
 | `VITE_AWS_REGION` | No | Region of the user pool. Must match the region in the pool id. |
@@ -126,7 +143,8 @@ and every sign in entry point says sign in is not available.
 Amplify Hosting builds this folder with `../amplify.yml` (monorepo app root
 `frontend`, Node 24, pnpm from `packageManager`). The Amplify app needs
 `AMPLIFY_MONOREPO_APP_ROOT=frontend` and the variables above. Terraform sets
-them on each branch, including `VITE_ENVIRONMENT` (`dev` or `prod`), so the
+them on each branch, including `VITE_ENVIRONMENT` (`dev` or `prod`) and
+`VITE_SIGNUP_MODE` (the environment's `signup_mode`), so the
 hosting build settings carry the environment and no code change is needed per
 site.
 
@@ -147,7 +165,17 @@ There is no inline script: the theme is applied before first paint by
 `assets/boot-<hash>.js` with the landing route's preload appended (the
 landing chunk and the hero pictures, on `/` only; `vite.config.ts`,
 `scripts/route-preload.ts`), so the landing page's downloads start with the
-bundle's at no cost of a request of their own. Everything after the hero
+bundle's at no cost of a request of their own. The signed in layout
+(`src/layout/AppLayout.tsx`, with its header, footer and the sound and
+vibration provider) is a chunk of its own that downloads beside the signed in
+page's, so the landing page's bundle never carries it; until both arrive a
+first visit shows the page shaped placeholder (`PageLoading.tsx`), in the
+layout's own column, so nothing moves when they do. The shared test helper
+(`src/test/render.tsx`) has every lazily loaded route loaded already, as a
+returning browser does, so no test's wait includes a chunk's first import;
+the first visit itself, held and failing, is tested without it
+(`src/app/firstVisit.test.tsx`, `src/app/layoutChunkFailure.test.tsx`,
+`e2e/resilience.spec.ts`). Everything after the hero
 (why this matters, the demo and the sections below it) is a second chunk,
 with its own stylesheet (`src/styles/sections.css`), fetched once the hero
 has painted and the page has loaded, or sooner when the visitor scrolls
@@ -169,7 +197,7 @@ src/
   auth/         Amplify adapter behind a small AuthService interface
   app/          providers, routes, query client
   config/       environment validation
-  features/     landing, demo, auth, home, round, review, analyze, progress, legal, not found
+  features/     landing, demo, auth, waitlist, home, round, review, analyze, progress, legal, not found
   reward/       the intensity ladder, which moment each screen plays, count ups
   progression/  level ladder, progression copy, next step, queries and marks shared by the app screens
   layout/       header, mobile menu, footer
@@ -205,6 +233,30 @@ e2e/            Playwright specs and API mocks
   PhishAI is busy, that nothing was saved, and how many seconds to wait, from
   `Retry-After`. `src/api/errorMessage.ts` holds the
   shared copy and each screen adds its own.
+- **Sign up or the waitlist.** `src/site/signupMode.ts` holds the live sign
+  up mode and the one path every "create an account" entry point uses, so
+  no entry point can lead to a sign up form the user pool would refuse. The
+  live mode starts as the build's and follows the servers' answers, because a
+  page outlives its build while `signup_mode` is switched (the pool and the
+  function change minutes before the new site is published): Cognito refusing
+  SignUp (`NotAuthorizedException`, mapped by operation to the AuthError
+  `signup-closed`) switches the page to the waitlist with "Sign up is closed
+  right now. Join the waitlist instead." and the typed address kept, and the
+  API's `signup_open` switches it to open, so "Create an account" reaches the
+  sign up form. While the two disagree, both pages say "Accounts are being
+  switched over right now. Try again in a few minutes." with a reload, the
+  last resort, which loads the newly published build
+  (`e2e/signup-mode.spec.ts` on the open build, `e2e/waitlist.spec.ts` on the
+  waitlist build). The
+  waitlist form (`src/features/waitlist/`) sends the address, the consent
+  text version (`consent.ts`), a coarse source read once from the arrival
+  address's `utm_medium` (`source.ts`, nothing stored in the browser) and a
+  hidden field people never reach. It shows a busy state, a confirmation that
+  takes focus, and specific errors for a refused address, the per network or
+  global daily limit (with its reset time), a full list and sign up being
+  open after all. The API answers a new and a listed address alike, so the
+  confirmation says only that the address is on the list. `e2e/waitlist.spec.ts`
+  runs against a waitlist mode build in all four looks.
 - **Text stays text.** Scenario and model output is never rendered as HTML.
   Scenario links are shown as text, call audio plays only from this site or
   over https, and web scenarios show a picture of a form with no inputs.
@@ -278,7 +330,13 @@ e2e/            Playwright specs and API mocks
   outcome is definite (`src/api/outcome.ts`, `provesNothingRecorded`: only a
   refusal the contract says leaves nothing recorded), so a retry after the
   network, a timeout, a 5xx, a throttle or a response that broke the contract
-  returns the round it may have started. A signed in response that arrives after
+  returns the round it may have started. Error copy follows the same rule:
+  only such a refusal may say what the server did not do. A screen whose write
+  may commit before a failure sets `unknownOutcome` in its `ErrorCopy`
+  (`src/api/errorMessage.ts`), so every other failure says the outcome is
+  unknown and that sending again is safe (the waitlist form); the round start
+  and the round and review answers say what could not be confirmed, since a
+  repeat returns what was recorded. A signed in response that arrives after
   the session changed (a sign out, another account, or the same one signed in
   again) is dropped by the API client and runs no mutation callback
   (`src/api/useSessionMutation.ts`). The id of the round completed last is kept
@@ -335,7 +393,9 @@ e2e/            Playwright specs and API mocks
   itself: a right answer ticks (its segment of the round bar lights and the XP
   rises into the counter, `RoundBar.tsx`), a miss is Steady (no light, no red,
   the explanation first), a hard item (difficulty 4 or 5, `HARD_DIFFICULTY`) is
-  tagged before the answer and a hard catch glints, and 3, 5 and 8 right in a
+  tagged once answered, never before (nothing shown before an answer may tell
+  it: `docs/progression.md`, Rounds; from contract 1.9.0 the answer carries
+  the difficulty, `moments.answeredDifficulty`) and a hard catch glints, and 3, 5 and 8 right in a
   row, counted from this round's answers only, glint with a label; at most
   three glints a round, nothing above a glint mid round. The round summary is
   the peak: a Glow, or a Refraction for a new title, with the XP counting up

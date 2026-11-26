@@ -25,16 +25,26 @@ from phishai.adapters.dynamodb import (
     PARTITION_KEY,
     SORT_KEY,
     TTL_ATTRIBUTE,
+    WAITLIST_COUNT_SK,
+    WAITLIST_DISCARDED_SK,
+    WAITLIST_PK,
     audio_claim_sort_key,
     quota_sort_key,
+    waitlist_entry_sort_key,
 )
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.quota import QuotaKind
 from phishai.ports import pool_audio_owner
 from phishai.progression_service import POOL_ITEMS_UNVERIFIED
-from phishai.settings import Settings
+from phishai.settings import ConfigurationError, Settings
+from phishai.waitlist_service import (
+    WAITLIST_COUNT_UNREADABLE,
+    WAITLIST_DAILY_LIMIT_REACHED,
+    WAITLIST_NEAR_CAPACITY,
+)
 from phishai.wiring import S3_CONFIG
 from tests.conftest import REGION
+from tests.unit.test_settings import VALID
 
 BACKEND = Path(__file__).resolve().parents[2]
 CONTRACT_PATH = BACKEND.parent / "infra" / "function-contract.json"
@@ -228,9 +238,87 @@ def test_the_upstream_model_failure_record_is_the_one_the_alarm_counts() -> None
     assert contract()["logMetrics"]["upstreamModelFailure"]["message"] == UPSTREAM_MODEL_FAILURE
 
 
+def test_the_waitlist_near_capacity_records_are_the_ones_the_alarm_counts() -> None:
+    """Near capacity, and a count that could not be read after a decided join (nearness
+    unknown): the alarm counts both (review round four)."""
+    metric = contract()["logMetrics"]["waitlistNearCapacity"]
+    assert metric["message"] == WAITLIST_NEAR_CAPACITY
+    assert metric["unknownCountMessage"] == WAITLIST_COUNT_UNREADABLE
+
+
+def test_the_waitlist_daily_limit_record_is_the_one_the_alarm_counts() -> None:
+    metric = contract()["logMetrics"]["waitlistDailyLimitReached"]
+    assert metric["message"] == WAITLIST_DAILY_LIMIT_REACHED
+
+
+def test_waitlist_keys_are_the_ones_the_operator_script_reads() -> None:
+    table = contract()["table"]
+    assert table["waitlistPartitionKey"] == WAITLIST_PK
+    assert table["waitlistCountSortKey"] == WAITLIST_COUNT_SK
+    assert table["waitlistDiscardedSortKey"] == WAITLIST_DISCARDED_SK
+    template = table["waitlistEntrySortKey"]
+    assert waitlist_entry_sort_key("ada@example.com") == template.replace(
+        "<email>", "ada@example.com"
+    )
+
+
 def test_the_pool_items_without_a_company_record_is_the_one_the_alarm_counts() -> None:
     metric = contract()["logMetrics"]["poolItemsUnverified"]
     assert metric["message"] == POOL_ITEMS_UNVERIFIED
+
+
+# The values the function accepts, stated once in function-contract.json (settings), which
+# Terraform enforces before it plans (infra/lambda.tf). Codex's review of the waitlist:
+# Terraform accepted waitlist_global_daily_quota = 1000001, which stopped the function at
+# cold start on every route.
+
+
+def _bounds(name: str) -> tuple[int, int]:
+    field = next(f for f in Settings.model_fields.values() if f.alias == name)
+    low = next(m.ge for m in field.metadata if hasattr(m, "ge"))
+    high = next(m.le for m in field.metadata if hasattr(m, "le"))
+    return low, high
+
+
+def test_every_bounded_setting_has_exactly_the_contract_s_bounds() -> None:
+    bounds = contract()["settings"]["bounds"]
+    for name, bound in bounds.items():
+        assert _bounds(name) == (bound["minimum"], bound["maximum"]), name
+    # Every integer setting is bounded there.
+    integers = {f.alias for f in Settings.model_fields.values() if f.annotation is int}
+    assert integers == set(bounds)
+
+
+def test_every_choice_setting_has_exactly_the_contract_s_choices() -> None:
+    choices = contract()["settings"]["choices"]
+    for name, allowed in choices.items():
+        field = next(f for f in Settings.model_fields.values() if f.alias == name)
+        values = getattr(field.annotation, "__args__", None) or [m.value for m in field.annotation]  # type: ignore[union-attr]
+        assert sorted(values) == sorted(allowed), name
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [tuple(r) for r in json.loads(CONTRACT_PATH.read_text())["settings"]["atMost"]],
+    ids=lambda r: f"{r[0]}<={r[1]}",
+)
+def test_every_at_most_rule_is_the_function_s(rule: tuple[str, str]) -> None:
+    low, high = rule
+    env = {**VALID, low: "10", high: "10"}
+    if low == "WAITLIST_IP_DAILY_QUOTA":
+        env["WAITLIST_GLOBAL_DAILY_QUOTA"] = "10"
+    Settings.from_env(env)
+    with pytest.raises(ConfigurationError, match=f"{low} must not exceed {high}"):
+        Settings.from_env({**env, low: "11"})
+
+
+def test_every_sum_rule_is_the_function_s() -> None:
+    for rule in contract()["settings"]["sumAtMost"]:
+        first, second = rule["terms"]
+        env = {**VALID, first: "6", second: "6", rule["limit"]: "12"}
+        Settings.from_env(env)
+        with pytest.raises(ConfigurationError, match=f"{first} plus {second} must not exceed"):
+            Settings.from_env({**env, rule["limit"]: "11"})
 
 
 def test_the_internal_tasks_are_the_ones_the_scheduled_rules_send() -> None:

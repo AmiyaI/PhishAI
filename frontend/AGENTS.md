@@ -12,12 +12,14 @@ site is put together are in `frontend/README.md`. Paths below are relative to
 - The client checks every success response against the contract at run time
   (`src/api/contract.ts`). Keep unknown fields allowed, so an older page keeps
   working against a newer API. An enum the contract marks `x-open-enum`
-  (`IndicatorCategory`, and the progression enums of 1.7.0: `RoundKind`,
-  `ModuleStatus`, `CapReason`, `FixItCause`, `FixItState`, `AnswerPhase`,
-  `ModuleEventKind`) also allows values this build does not know, so code
-  must handle an unknown one: show a red flag category through
-  `indicatorLabel` or `indicatorRows` in `src/scenario/labels.ts`, never by
-  indexing `INDICATOR_LABELS` directly.
+  (`IndicatorCategory`, `ProblemCode`, `QuotaKind`, and the progression enums
+  of 1.7.0: `RoundKind`, `ModuleStatus`, `CapReason`, `FixItCause`,
+  `FixItState`, `AnswerPhase`, `ModuleEventKind`) also allows values this
+  build does not know, so code must handle an unknown one: show a red flag
+  category through `indicatorLabel` or `indicatorRows` in
+  `src/scenario/labels.ts`, never by indexing `INDICATOR_LABELS` directly,
+  and key tables of problem codes or quota kinds by `KnownProblemCode` or
+  `KnownQuotaKind` (`src/api/types.ts`).
 - Branch on the HTTP status first, then on the problem `code`. Shared error
   copy lives in `src/api/errorMessage.ts`.
 
@@ -34,7 +36,7 @@ site is put together are in `frontend/README.md`. Paths below are relative to
 - Check every UI change in both themes at 390 and 1280 pixels wide. The end to
   end projects cover those four looks and run axe on every page. Refresh the
   review screenshots with
-  `SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts`.
+  `SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts e2e/waitlist-screenshots.spec.ts`.
 
 ## Safety
 

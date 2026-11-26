@@ -15,6 +15,12 @@ dependencies = [
 ]
 
 [dependency-groups]
+# What the release gate's raw-items probe needs beside the runtime dependencies: moto,
+# into which tests/stored_items.py loads api/compatibility/stored-items.json. The gate
+# installs the release's runtime and this group only (.github/scripts/release_gates.py).
+probe = [
+    "moto[dynamodb]==5.2.6",
+]
 dev = [
     "boto3-stubs[bedrock-runtime,dynamodb,polly,s3]==1.44.9",
     "hypothesis==6.170.15",

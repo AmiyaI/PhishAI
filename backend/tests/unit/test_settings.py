@@ -1,7 +1,11 @@
+import base64
+
 import pytest
 
 from phishai.domain.quota import QuotaKind, QuotaLimits
+from phishai.domain.waitlist import SignupMode
 from phishai.settings import ConfigurationError, Settings
+from tests.conftest import NETWORK_KEY
 
 # The exact variable names the infrastructure sets on the function.
 VALID = {
@@ -19,6 +23,11 @@ VALID = {
     "USER_DAILY_POOL_QUOTA": "6",
     "GLOBAL_DAILY_POOL_QUOTA": "12",
     "POOL_FILLER_DAILY_QUOTA": "6",
+    "SIGNUP_MODE": "open",
+    "WAITLIST_IP_DAILY_QUOTA": "5",
+    "WAITLIST_GLOBAL_DAILY_QUOTA": "500",
+    "WAITLIST_MAX_ENTRIES": "10000",
+    "WAITLIST_NETWORK_KEY": base64.b64encode(NETWORK_KEY).decode(),
     "LOG_LEVEL": "INFO",
 }
 
@@ -37,7 +46,10 @@ def test_settings_load_from_environment() -> None:
     assert policy.for_kind(QuotaKind.MODEL) == QuotaLimits(per_user=20, global_=50)
     assert policy.for_kind(QuotaKind.AUDIO) == QuotaLimits(per_user=5, global_=10)
     assert policy.for_kind(QuotaKind.POOL) == QuotaLimits(per_user=6, global_=12)
+    assert policy.for_kind(QuotaKind.WAITLIST) == QuotaLimits(per_user=5, global_=500)
     assert settings.pool_filler_daily_quota == 6
+    assert settings.signup_mode is SignupMode.OPEN
+    assert settings.waitlist_max_entries == 10_000
 
 
 def test_missing_variables_are_all_named() -> None:
@@ -63,6 +75,13 @@ def test_blank_values_count_as_missing() -> None:
         ("GLOBAL_DAILY_POOL_QUOTA", "many"),
         ("POOL_FILLER_DAILY_QUOTA", "-1"),
         ("POOL_FILLER_DAILY_QUOTA", "some"),
+        ("SIGNUP_MODE", "closed"),
+        ("SIGNUP_MODE", "OPEN"),
+        ("SIGNUP_MODE", "true"),
+        ("WAITLIST_IP_DAILY_QUOTA", "0"),
+        ("WAITLIST_GLOBAL_DAILY_QUOTA", "plenty"),
+        ("WAITLIST_MAX_ENTRIES", "0"),
+        ("WAITLIST_MAX_ENTRIES", "-5"),
         ("GUARDRAIL_VERSION", "latest"),
         ("POLLY_ENGINE", "robot"),
         ("LOG_LEVEL", "VERBOSE"),
@@ -76,8 +95,9 @@ def test_invalid_values_are_rejected_with_the_variable_name(name: str, value: st
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        # A learner could not fill the 6 items a first round needs in one day.
-        ({"USER_DAILY_POOL_QUOTA": "5"}, "USER_DAILY_POOL_QUOTA must be at least 6"),
+        # A learner could not fill the 12 items a first round needs within two days (6
+        # places, an item of each kind behind each: RoundRules.first_round_items).
+        ({"USER_DAILY_POOL_QUOTA": "5"}, "invalid environment variables: USER_DAILY_POOL_QUOTA"),
         # The filler could use room a learner's fills need.
         ({"POOL_FILLER_DAILY_QUOTA": "7"}, "POOL_FILLER_DAILY_QUOTA plus USER_DAILY_POOL_QUOTA"),
     ],
@@ -96,3 +116,45 @@ def test_a_filler_cap_of_zero_is_allowed_while_the_filler_is_off() -> None:
 
 def test_draft_guardrail_version_is_allowed() -> None:
     assert Settings.from_env({**VALID, "GUARDRAIL_VERSION": "DRAFT"})
+
+
+@pytest.mark.parametrize("mode", ["open", "waitlist"])
+def test_the_signup_mode_is_read_exactly(mode: str) -> None:
+    assert Settings.from_env({**VALID, "SIGNUP_MODE": mode}).signup_mode == SignupMode(mode)
+
+
+def test_a_missing_signup_mode_refuses_to_start_instead_of_defaulting() -> None:
+    """Fail closed and loudly: no mode is assumed, open or waitlist."""
+    env = {k: v for k, v in VALID.items() if k != "SIGNUP_MODE"}
+    with pytest.raises(ConfigurationError, match="missing environment variables: SIGNUP_MODE"):
+        Settings.from_env(env)
+    with pytest.raises(ConfigurationError, match="SIGNUP_MODE"):
+        Settings.from_env({**VALID, "SIGNUP_MODE": " "})
+
+
+def test_one_network_cannot_be_allowed_more_than_everyone() -> None:
+    with pytest.raises(ConfigurationError, match="WAITLIST_IP_DAILY_QUOTA must not exceed"):
+        Settings.from_env(
+            {**VALID, "WAITLIST_IP_DAILY_QUOTA": "20", "WAITLIST_GLOBAL_DAILY_QUOTA": "10"}
+        )
+
+
+def test_the_network_key_is_read_as_bytes_and_never_shown() -> None:
+    settings = Settings.from_env(VALID)
+    assert settings.network_key() == NETWORK_KEY
+    assert VALID["WAITLIST_NETWORK_KEY"] not in repr(settings)
+    assert VALID["WAITLIST_NETWORK_KEY"] not in str(settings.model_dump())
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "not base64!",
+        base64.b64encode(NETWORK_KEY[:31]).decode(),  # too short
+        base64.urlsafe_b64encode(b"\xff" * 32).decode(),  # not the standard alphabet
+    ],
+)
+def test_a_bad_network_key_refuses_to_start_without_showing_it(value: str) -> None:
+    with pytest.raises(ConfigurationError, match="WAITLIST_NETWORK_KEY") as refused:
+        Settings.from_env({**VALID, "WAITLIST_NETWORK_KEY": value})
+    assert value not in str(refused.value)

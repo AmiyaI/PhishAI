@@ -38,6 +38,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/waitlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join the waitlist while account sign up is closed. Public, and never calls a model.
+         * @description Open only while the environment's sign up mode is `waitlist` (account sign up is then closed at the user pool, and existing accounts still sign in). In `open` mode the answer is 409 `signup_open`: create an account instead.
+         *
+         *     No answer, and no sequence of answers, says whether an address is on the list: joining again gets the same 202 and changes nothing the entry records (it keeps the first join's day, consent version and source, and its expiry). The address is stored with the UTC day of its first join, the consent version, the optional coarse source and a random revision, and nothing else; an entry stops being used 365 days after the day of its first join, a repeat does not extend that, and it is then deleted automatically, usually within a few days. Requests are counted per network (an IPv4 address or an IPv6 /48) and across everyone per UTC day (quota kind `waitlist`; 429 `quota_exceeded` with `Retry-After`), and the list admits a fixed number of joins, repeats included: once it is full, every request the daily limits let through (they are checked first) is 409 `waitlist_full`. The 202 is a receipt, the same for every accepted request: it never says the address is on the list. A request whose hidden field is filled is answered exactly like any other and stores no address. The refusals (400, 409, 429 with their codes) come before anything is stored for the request. Any other answer, or none (the network, a timeout, a gateway's own 5xx), says nothing definite: the join may have been stored, and sending the same request again is safe (one entry per address).
+         */
+        post: operations["joinWaitlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/scenarios": {
         parameters: {
             query?: never;
@@ -142,7 +164,7 @@ export interface paths {
         put?: never;
         /**
          * Start a practice round of up to 8 items from the shared scenario pool. Never calls a model and counts against no quota.
-         * @description Items are ones the learner has never been served, by scenario or by template, 3 to 5 of them legitimate. Starting a round closes the learner's open round first, which is recorded (abandoned unless every item was answered before it expired) and returned as `closedRound`. Safe to retry: the client chooses `roundId`, and a request that repeats an id the learner already used returns that round with 200 instead of starting another. When the pool cannot give the learner a round that counts, the answer is 409 `pool_exhausted` with the number of new scenarios needed before a round can start (addPracticePoolItem), or 409 `out_of_practice` when the learner has met every scenario that can be made for now; a smaller round is served, never a padded one. A round never serves the items held for the learner's fix-it checks (getFixIts), so practising a lot in one day cannot use them up. A client that shows the correction phase sends `corrections: true`, and the round then cannot be completed, by a client that says it shows the phase, until every item answered wrongly in it has been answered right again (answerRoundItemCorrection). `fixItCheck: true` opens a fix-it check instead (Round `kind` `fix_it_check`): two new items of the fix-it's module, one similar to the mistake and one of the other kind, in random order, of the fix-it named by `fixItId` or else the oldest that is ready. Only the first of the two answered counts in the module's record; the fix-it closes when both are answered right. A check is a round in every other way (it replaces an open round, expires, closes and is replayed the same way); it earns no round bonus or streak day. When no check can start (no open fix-it, or not the one named, is `ready`), the answer is 409 `conflict` and nothing is changed.
+         * @description Items are ones the learner has never been served, by scenario or by template. Each place's channel is chosen first, among channels holding both kinds for the learner, and given one item of each kind in advance, ordered by nearness to the learner's difficulty across the channel's places (the first half aimed at the learner's weakest red flags); then its kind, by a fair coin of its own, picks one of the two. So a place can serve an item farther from the learner's difficulty while a nearer one of its kind goes unused, and nothing shown before an answer (channel, place, how many items, earlier grades and what they told) tells it; an item's difficulty is told only with its answer. Starting a round closes the learner's open round first, which is recorded (abandoned unless every item was answered before it expired) and returned as `closedRound`. Safe to retry: the client chooses `roundId`, and a request that repeats an id the learner already used returns that round with 200 instead of starting another. When the pool cannot give the learner a round that counts, the answer is 409 `pool_exhausted` with the number of new scenarios needed before a round can start (addPracticePoolItem), or 409 `out_of_practice` when the learner has met every scenario that can be made for now; a smaller round is served, never a padded one. A round never serves the items held for the learner's fix-it checks (getFixIts), so practising a lot in one day cannot use them up. A client that shows the correction phase sends `corrections: true`, and the round then cannot be completed, by a client that says it shows the phase, until every item answered wrongly in it has been answered right again (answerRoundItemCorrection). `fixItCheck: true` opens a fix-it check instead (Round `kind` `fix_it_check`): two new items of the fix-it's module, one similar to the mistake and one of the other kind, in random order, of the fix-it named by `fixItId` or else the oldest that is ready. Only the first of the two answered counts in the module's record; the fix-it closes when both are answered right. A check is a round in every other way (it replaces an open round, expires, closes and is replayed the same way); it earns no round bonus or streak day. When no check can start (no open fix-it, or not the one named, is `ready`), the answer is 409 `conflict` and nothing is changed.
          */
         post: operations["startRound"];
         delete?: never;
@@ -395,7 +417,7 @@ export interface components {
         Verdict: "phishing" | "legitimate";
         /**
          * @description The taxonomy used for red flags, coaching and adaptive targeting. Request-based categories name what a message asks the learner to do (the ask), the strongest sign of phishing: credential_request, payment_or_gift_card_request, unexpected_attachment, code_request, money_transfer_request, remote_access_request, personal_information_request, callback_request and secrecy_request (the last six added in 1.5.0).
-         *     This enum is open (x-open-enum): a minor version may add a value, and the API may return it before a client built from an older version of this file knows it. Clients must accept any value that matches the pattern, show an unknown one as a generic warning sign and count it with other unknown ones, and must not reject the response. The other open enums (1.7.0: RoundKind, ModuleStatus, CapReason, FixItCause, FixItState, AnswerPhase, ModuleEventKind) follow the same rule, each saying how to show an unknown value; every other enum is closed.
+         *     This enum is open (x-open-enum): a minor version may add a value, and the API may return it before a client built from an older version of this file knows it. Clients must accept any value that matches the pattern, show an unknown one as a generic warning sign and count it with other unknown ones, and must not reject the response. The other open enums (1.7.0: RoundKind, ModuleStatus, CapReason, FixItCause, FixItState, AnswerPhase, ModuleEventKind; 1.8.0: ProblemCode and QuotaKind) follow the same rule, each saying how to show an unknown value; every other enum is closed.
          * @enum {string}
          */
         IndicatorCategory: ("lookalike_domain" | "suspicious_link" | "urgency_or_threat" | "credential_request" | "payment_or_gift_card_request" | "sender_mismatch" | "impersonation" | "unexpected_attachment" | "too_good_to_be_true" | "poor_grammar_or_formatting" | "code_request" | "money_transfer_request" | "remote_access_request" | "personal_information_request" | "callback_request" | "secrecy_request") | (string & Record<never, never>);
@@ -410,7 +432,8 @@ export interface components {
              * @enum {string}
              */
             type: "email";
-            difficulty: components["schemas"]["Difficulty"];
+            /** @description Optional from 1.9.0: a round's item not answered yet will come without it, so nothing shown before an answer says how hard the item is (its answer's `difficulty` says it after). Present everywhere else. */
+            difficulty?: components["schemas"]["Difficulty"];
             organization: components["schemas"]["Organization"];
             content: components["schemas"]["EmailContent"];
         };
@@ -421,7 +444,8 @@ export interface components {
              * @enum {string}
              */
             type: "voice";
-            difficulty: components["schemas"]["Difficulty"];
+            /** @description Optional from 1.9.0: a round's item not answered yet will come without it, so nothing shown before an answer says how hard the item is (its answer's `difficulty` says it after). Present everywhere else. */
+            difficulty?: components["schemas"]["Difficulty"];
             organization: components["schemas"]["Organization"];
             content: components["schemas"]["VoiceContent"];
         };
@@ -432,7 +456,8 @@ export interface components {
              * @enum {string}
              */
             type: "web";
-            difficulty: components["schemas"]["Difficulty"];
+            /** @description Optional from 1.9.0: a round's item not answered yet will come without it, so nothing shown before an answer says how hard the item is (its answer's `difficulty` says it after). Present everywhere else. */
+            difficulty?: components["schemas"]["Difficulty"];
             organization: components["schemas"]["Organization"];
             content: components["schemas"]["WebContent"];
         };
@@ -655,6 +680,8 @@ export interface components {
             explanation: string;
             /** @description XP this answer earned when it was recorded (10, 15 or 20 for a right answer by tier, else 0). */
             xpAwarded: number;
+            /** @description The item's difficulty, told once it is answered (1.9.0), so a client can say a hard one was caught when the item itself no longer carries it. */
+            difficulty?: components["schemas"]["Difficulty"];
             /** @description The learner's level now, after this answer's XP. Present in the answerRoundItem response; absent on the answered items of a round (getCurrentRound, startRound). */
             level?: components["schemas"]["LevelProgress"];
             /** @description Present exactly when `level` is. */
@@ -681,7 +708,7 @@ export interface components {
             fixItCleared: boolean;
         };
         /**
-         * @description `counts`: every item answered before the round expired, with at least 3 new items of each class; it earns the round bonuses, a streak day and the round achievements. A round with a correction phase also needs its corrections made before it expired. `too_few_fresh` and `too_small`: finished, but with fewer than 3 new items (or items) of a class. `abandoned`: not every item was answered in time (or, with a correction phase, not every correction was made in time). Answers earn their XP whatever the status.
+         * @description `counts`: every item answered before the round expired, with at least 6 new items, whatever their kinds; it earns the round bonuses, a streak day and the round achievements. A round with a correction phase also needs its corrections made before it expired. `too_few_fresh` and `too_small`: finished, but with fewer than 6 new items (or items). `abandoned`: not every item was answered in time (or, with a correction phase, not every correction was made in time). Answers earn their XP whatever the status.
          * @enum {string}
          */
         RoundStatus: "counts" | "too_few_fresh" | "too_small" | "abandoned";
@@ -824,12 +851,14 @@ export interface components {
             /** @description The learner's level now, after this review's XP. */
             level: components["schemas"]["LevelProgress"];
             levelsGained: components["schemas"]["LevelsGained"];
+            /** @description The item's difficulty (1.9.0), as on a round's answer. */
+            difficulty?: components["schemas"]["Difficulty"];
             /** @description The attempt this result was recorded as (1.7.0). */
             attempt?: number;
         };
         /** @description Levels this request reached, lowest first; empty when it crossed none, and for a repeat that earned nothing. Show a level-up when it is not empty. */
         LevelsGained: number[];
-        /** @description Whether this learner can start a round that counts, in aggregate counts only (never per class, so the split of the next round stays hidden). */
+        /** @description Whether this learner can start a round that counts, in aggregate counts only (never per kind: they follow from what the learner has met and the pool holds, never from the kinds a round will draw). While a round is open, these counts say what starting another round now would do, whatever kinds its unanswered items hold: each counts as taking two scenarios of each kind in its channel (its own, and the pair its fix-it would then hold), so they never tell its kind, and startRound, addPracticePoolItem and their responses agree with them. They may read fewer than the learner will have once the round is answered, and fills made then only let a round start. */
         Practice: {
             /**
              * @description `ready`: startRound serves a round now. `preparing`: `itemsNeeded` more new scenarios are needed first; each addPracticePoolItem call generates one (10 to 30 seconds), as far as `fillsAvailable` allows today. `out_of_practice`: the learner has met every scenario that can be made for a class a round needs, so no fill helps until scenarios are added to the library; reviews of misses and the analyzer still earn XP (`today` in getProgression).
@@ -840,7 +869,7 @@ export interface components {
             itemsNeeded: number;
             /** @description Fills (addPracticePoolItem) this learner's and everyone's `pool` limits still allow today, read now; 0 when either is used up until midnight UTC. Not a promise: other learners share the global limit. */
             fillsAvailable: number;
-            /** @description At most this many more rounds of scenarios new to this learner can be made from the current library (in the pool or still to be generated): each needs 8 items with at least 3 of each class. An upper bound; with rounds of 3 to 5 of each class it is usually a few fewer. 0 when out of practice. */
+            /** @description About this many more rounds of 8 scenarios new to this learner can be made from the current library (in the pool or still to be generated): a round places items only in channels where both kinds are left (each place's kind is a coin drawn after its channel, between the items of each kind it was given in advance), so this counts the scenarios that could stand there. Usually a few fewer, since a round's coins can use up one kind of a channel first. 0 when out of practice. */
             freshRoundsLeft: number;
             /** @description Fix-it checks startRound with `fixItCheck` can open now (1.7.0). The items held for them are not counted as practice left, so `out_of_practice` with checks ready means the way forward is a check. */
             fixItChecksReady?: number;
@@ -1081,24 +1110,58 @@ export interface components {
             /** @description For a fix-it check's result, its item of the other kind. */
             contrastItemId?: components["schemas"]["ScenarioId"];
         };
+        WaitlistRequest: {
+            /**
+             * Format: email
+             * @description An ASCII address, local part at most 64 characters, on a domain with at least two labels. Surrounding whitespace is ignored and the address is compared and stored in lower case, so the same address in another case is the same entry.
+             */
+            email: string;
+            consentVersion: components["schemas"]["WaitlistConsentVersion"];
+            source?: components["schemas"]["WaitlistSource"];
+            /** @description Leave out or send empty. A form field people never see; a request that fills it is answered and counted like any other and stores no address. */
+            website?: string;
+        };
+        /**
+         * @description Which consent text the visitor agreed to, recorded with the entry. The text of each version is kept with the site (frontend/src/features/waitlist/consent.ts). A new text is a new value, added to the contract before the site shows it.
+         * @enum {string}
+         */
+        WaitlistConsentVersion: "2026-11-25";
+        /**
+         * @description Where the visitor came from, coarsely, as the site maps the `utm_medium` of the address the visitor arrived with onto these values (an unrecognised medium is `other`): never a campaign or source name, a referrer or anything else. Omitted when the address has no `utm_medium`.
+         * @enum {string}
+         */
+        WaitlistSource: "direct" | "search" | "social" | "ads" | "email" | "referral" | "other";
+        WaitlistReceipt: {
+            /** @enum {string} */
+            status: "received";
+        };
+        /**
+         * @description What went wrong, the most specific signal of a problem (branch on the HTTP status first). `corrections_pending`, `attempt_out_of_step` and `open_round_mismatch` (1.7.0) are described where they are returned; `signup_open` and `waitlist_full` (1.8.0) are returned only by joinWaitlist.
+         *
+         *     Open (x-open-enum) since 1.8.0, like IndicatorCategory: a minor version may add a code, returned only by an operation of that version or later. A client must not reject a problem whose code it does not know: it treats it as a problem without a known code (by its HTTP status, then a generic message).
+         * @enum {string}
+         */
+        ProblemCode: ("validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice" | "corrections_pending" | "attempt_out_of_step" | "open_round_mismatch" | "signup_open" | "waitlist_full") | (string & Record<never, never>);
+        /**
+         * @description Which daily limit a quota_exceeded problem names. `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free); `pool` counts paid calls for the shared practice pool (addPracticePoolItem, and the scheduled filler's fills and voice clips under its own cap); `waitlist` (1.8.0) counts joinWaitlist requests, per network and across everyone.
+         *
+         *     Open (x-open-enum) since 1.8.0, as ProblemCode: a client must not reject a problem whose quota kind it does not know.
+         * @enum {string}
+         */
+        QuotaKind: ("model" | "audio" | "pool" | "waitlist") | (string & Record<never, never>);
         Problem: {
             /** @description URN of the form urn:phishai:problem:<code>. */
             type: string;
             title: string;
             status: number;
-            /** @enum {string} */
-            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice" | "corrections_pending" | "attempt_out_of_step" | "open_round_mismatch";
+            code: components["schemas"]["ProblemCode"];
             detail?: string;
             requestId?: string;
             /** @description Present exactly when `code` is `quota_exceeded`: which daily limit refused the call. Nothing was counted. */
             quota?: {
+                kind: components["schemas"]["QuotaKind"];
                 /**
-                 * @description `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free); `pool` counts paid calls for the shared practice pool (addPracticePoolItem, and the scheduled filler's fills and voice clips under its own cap).
-                 * @enum {string}
-                 */
-                kind: "model" | "audio" | "pool";
-                /**
-                 * @description `user`: this account used its own limit. `global`: all accounts together used the shared limit, whatever this account used.
+                 * @description `user`: this caller used its own limit (the account, or for `waitlist` the network the request came from). `global`: everyone together used the shared limit, whatever this caller used.
                  * @enum {string}
                  */
                 scope: "user" | "global";
@@ -1146,7 +1209,7 @@ export interface components {
                 "application/json": components["schemas"]["GatewayError"];
             };
         };
-        /** @description Either storage stayed busy through the server's retries (problem details with code `service_unavailable` and a `Retry-After` header; nothing was saved or counted) or API Gateway could not reach the application (`GatewayError`). */
+        /** @description Either storage stayed busy through the server's retries (problem details with code `service_unavailable` and a `Retry-After` header; nothing was saved, and nothing was counted unless `detail` says a daily limit had already counted the request, as for addPracticePoolItem's generated item and joinWaitlist) or API Gateway could not reach the application (`GatewayError`), in which case what the application did is unknown. */
         ServiceUnavailable: {
             headers: {
                 /** @description Seconds to wait before retrying. Present for `service_unavailable`. */
@@ -1224,6 +1287,43 @@ export interface operations {
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    joinWaitlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaitlistRequest"];
+            };
+        };
+        responses: {
+            /** @description Received. The same answer whether the address was new, already on the list, or the request filled the hidden field. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitlistReceipt"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            /** @description `signup_open`: sign up is open in this environment, so there is no waitlist. `waitlist_full`: the list has admitted its maximum number of joins. Nothing was stored. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
             default: components["responses"]["Problem"];
         };
     };

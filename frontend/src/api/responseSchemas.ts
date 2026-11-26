@@ -24,6 +24,9 @@ export const RESPONSES: Readonly<Record<string, Schema>> = {
   "post /v1/demo/scenarios/{scenarioId}/attempts 200": {
     "$ref": "AttemptResult"
   },
+  "post /v1/waitlist 202": {
+    "$ref": "WaitlistReceipt"
+  },
   "post /v1/scenarios 201": {
     "$ref": "Scenario"
   },
@@ -531,7 +534,6 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
     "required": [
       "id",
       "type",
-      "difficulty",
       "organization",
       "content"
     ],
@@ -1676,6 +1678,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "levelsGained": {
         "$ref": "LevelsGained"
       },
+      "difficulty": {
+        "$ref": "Difficulty"
+      },
       "attempt": {
         "type": "integer",
         "minimum": 1
@@ -1760,6 +1765,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "xpAwarded": {
         "type": "integer",
         "minimum": 0
+      },
+      "difficulty": {
+        "$ref": "Difficulty"
       },
       "level": {
         "$ref": "LevelProgress"
@@ -2064,7 +2072,6 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
     "required": [
       "id",
       "type",
-      "difficulty",
       "organization",
       "content"
     ],
@@ -2083,6 +2090,20 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "content": {
         "$ref": "VoiceContent"
+      }
+    }
+  },
+  "WaitlistReceipt": {
+    "type": "object",
+    "required": [
+      "status"
+    ],
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "received"
+        ]
       }
     }
   },
@@ -2124,7 +2145,6 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
     "required": [
       "id",
       "type",
-      "difficulty",
       "organization",
       "content"
     ],

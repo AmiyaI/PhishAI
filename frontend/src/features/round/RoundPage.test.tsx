@@ -4,11 +4,12 @@ import { onlineManager } from '@tanstack/react-query'
 import { HttpResponse, http } from 'msw/http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryKeys } from '../../api/queryKeys.ts'
-import type { Round, RoundSummary, Verdict } from '../../api/types.ts'
+import { AuthError } from '../../auth/errors.ts'
+import type { Round, RoundSummary, Scenario, Verdict } from '../../api/types.ts'
 import { deferred } from '../../test/deferred.ts'
 import { createFakeAuth, TEST_USER } from '../../test/fakeAuth.ts'
 import { API_URL } from '../../test/fixtures.ts'
-import { FIRST_PLANNED, PLANNED, ROUND_ID, asItemResult, gradedAnswer, outOfPractice, preparingPractice, regularLearner, roundWith, summaryOf, withLevelUp } from '../../test/progression.ts'
+import { FIRST_PLANNED, PLANNED, ROUND_ID, asItemResult, gradedAnswer, outOfPractice, plannedDifficulty, preparingPractice, regularLearner, roundWith, summaryOf, withLevelUp } from '../../test/progression.ts'
 import { renderApp } from '../../test/render.tsx'
 import { formatAward, formatXp } from '../../progression/levels.ts'
 import { answersXp } from './roundState.ts'
@@ -25,7 +26,8 @@ type Calls = { starts: { roundId: string; timeZone: string }[]; answers: { itemI
  * A round on the server for one test: getCurrentRound, startRound, answerRoundItem and
  * completeRound share it, so answers persist and a reload resumes where it stood.
  */
-function roundServer({ open = null, summary = summaryOf({ xpBefore: regularLearner.totalXp }) }: { open?: Round | null; summary?: RoundSummary } = {}) {
+/** A fake API serving `open`; it grades each item as `planned` holds it (its answer, and its difficulty, which its answer tells). */
+function roundServer({ open = null, summary = summaryOf({ xpBefore: regularLearner.totalXp }), planned: plan = PLANNED }: { open?: Round | null; summary?: RoundSummary; planned?: typeof PLANNED } = {}) {
   let round = open
   const calls: Calls = { starts: [], answers: [], completions: 0, fills: 0, audio: [] }
   server.use(
@@ -41,7 +43,7 @@ function roundServer({ open = null, summary = summaryOf({ xpBefore: regularLearn
       const itemId = String(params['itemId'])
       calls.answers.push({ itemId, verdict })
       const index = round?.items.findIndex((item) => item.scenario.id === itemId) ?? -1
-      const planned = PLANNED[index]
+      const planned = plan[index]
       if (!round || !planned) return problem(404, 'not_found')
       const result = gradedAnswer(planned, verdict, regularLearner.totalXp)
       round = { ...round, items: round.items.map((item, at) => (at === index ? { ...item, result: asItemResult(result) } : item)) }
@@ -501,21 +503,45 @@ describe('a level reached by an answer', () => {
   })
 })
 
+/** A scenario as a round's item not answered yet comes from contract 1.9.0 on: without its difficulty. */
+function withoutDifficulty(scenario: Scenario): Scenario {
+  const copy = { ...scenario }
+  delete copy.difficulty
+  return copy
+}
+
 describe('reward moments', () => {
   /** The test round with these items at the hardest difficulty. */
   const hardItems = (...indexes: number[]) => PLANNED.map((planned, index) => (indexes.includes(index) ? { ...planned, scenario: { ...planned.scenario, difficulty: 5 } } : planned))
   const bar = () => document.querySelector<HTMLElement>('.moment-bar')
 
-  it('tags a hard item before the answer, and only a hard one', async () => {
-    roundServer({ open: roundWith({ items: hardItems(1), answered: 1 }) })
+  it('tags a hard item only once it is answered, and only a hard one', async () => {
+    roundServer({ open: roundWith({ items: hardItems(1), answered: 1 }), planned: hardItems(1) })
     renderRound()
-    // Said as words in the message's heading, before the answer: the difficulty, never the answer.
-    expect(await heading('Message 2 of 8, Hard')).toBeInTheDocument()
-    expect(screen.getByText('Hard')).toBeInTheDocument()
+    // Nothing before the answer says how hard it is, though this API still sends the difficulty.
+    expect(await heading('Message 2 of 8')).toBeInTheDocument()
+    expect(screen.queryByText('Hard')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Next message' }))
+    await screen.findByRole('button', { name: 'Next message' })
+    // Said as words in the message's heading once answered.
+    expect(screen.getByRole('heading', { level: 1, name: 'Message 2 of 8, Hard' })).toBeInTheDocument()
+    expect(screen.getByText('Hard')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
     await heading('Message 3 of 8')
     expect(screen.queryByText('Hard')).toBeNull()
+  })
+
+  it('tags and celebrates a hard catch from the answer alone, when the item no longer carries its difficulty', async () => {
+    // An API from 1.9.0 on (PR B): a round's item comes without its difficulty until answered.
+    const unrated = hardItems(0).map((planned) => ({ ...planned, scenario: withoutDifficulty(planned.scenario), difficulty: plannedDifficulty(planned) }))
+    roundServer({ open: roundWith({ items: unrated }), planned: unrated })
+    renderRound()
+    await heading('Message 1 of 8')
+    expect(screen.queryByText('Hard')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { level: 2, name: 'Correct' })
+    expect(screen.getByText('Hard one. You caught it.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Message 1 of 8, Hard' })).toBeInTheDocument()
   })
 
   it('keeps the round flat while the learner decides: no answer light, the bar without light', async () => {
@@ -531,14 +557,15 @@ describe('reward moments', () => {
   })
 
   it('leads a hard catch with its line, and plays a glint', async () => {
-    roundServer({ open: roundWith({ items: hardItems(0) }) })
+    roundServer({ open: roundWith({ items: hardItems(0) }), planned: hardItems(0) })
     renderRound()
-    await heading('Message 1 of 8, Hard')
+    await heading('Message 1 of 8')
     await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
     await screen.findByRole('heading', { level: 2, name: 'Correct' })
     expect(screen.getByText('Hard one. You caught it.')).toBeInTheDocument()
     expect(document.querySelector('.moment-answer')).toHaveAttribute('data-step', 'glint')
-    expect(await screen.findByText('+10 XP. Hard one. You caught it. 1 of 8 answered.')).toBeInTheDocument()
+    // A tier 3 item pays 20 for a right answer.
+    expect(await screen.findByText('+20 XP. Hard one. You caught it. 1 of 8 answered.')).toBeInTheDocument()
   })
 
   it('labels 3 right in a row beside the counter, from this round’s answers', async () => {
@@ -649,10 +676,10 @@ describe('a reward plays once per earned event', () => {
   it('a refreshed round with XP earned elsewhere moves the counter to the new total, never replaying the answer’s award', async () => {
     // Item 3 is hard, so its award is the biggest.
     const items = PLANNED.map((planned, index) => (index === 2 ? { ...planned, scenario: { ...planned.scenario, difficulty: 5 } } : planned))
-    roundServer({ open: roundWith({ items, answered: 2 }) })
+    roundServer({ open: roundWith({ items, answered: 2 }), planned: items })
     const { queryClient } = renderRound()
     const key = queryKeys.currentRound(TEST_USER.userId)
-    await heading('Message 3 of 8, Hard')
+    await heading('Message 3 of 8')
     await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
     await screen.findByRole('heading', { level: 2, name: 'Correct' })
     const now = queryClient.getQueryData<Round | null>(key)
@@ -804,7 +831,7 @@ describe('the next round after a start that may have gone through', () => {
   it.each([
     ['the network drops', () => HttpResponse.error(), 'Could not reach PhishAI.'],
     ['the service answers 503', () => problem(503, 'service_unavailable'), 'PhishAI is busy right now'],
-    ['the gateway answers 504', () => gatewayError(504, 'Gateway Timeout'), 'Your round did not start'],
+    ['the gateway answers 504', () => gatewayError(504, 'Gateway Timeout'), 'PhishAI could not confirm that your round started'],
   ])('retries with the same round id when %s, and shows the error on the summary', async (_, fail, message) => {
     const calls = await toSummary()
     const ids: string[] = []
@@ -1749,6 +1776,132 @@ describe('who celebrates a completed round', () => {
     renderRound()
     await finishHere()
     await expectStill()
+  })
+
+  it('celebrates when the response to this page’s last answer was lost and a retry with the other verdict returns the one this page sent first (Codex’s fourth pass on #32)', async () => {
+    roundServer({ open: roundWith({ answered: 7 }) })
+    const last = PLANNED[7]
+    if (!last) throw new Error('No last item.')
+    let recorded: Verdict | null = null
+    server.use(
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, async ({ request }) => {
+        const { verdict } = (await request.json()) as { verdict: Verdict }
+        // The server keeps the first answer; the response to it is lost on the way back.
+        if (recorded === null) {
+          recorded = verdict
+          return HttpResponse.error()
+        }
+        return HttpResponse.json(gradedAnswer(last, recorded, regularLearner.totalXp))
+      }),
+    )
+    renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'Phishing' }))
+    // The learner tries again, with the other verdict this time: the server answers with the one it kept, this page's own first answer.
+    await userEvent.click(await screen.findByRole('button', { name: 'Legitimate' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    expect(recorded).toBe('phishing')
+    await heading('Round complete')
+    await waitFor(() => {
+      expect(stage()).toHaveAttribute('data-motion', 'running')
+    })
+  })
+
+  /**
+   * The last message's answer, sent twice from this page: the first try gets `first`, and the
+   * server records `recorded` meanwhile (this page's own first verdict when the first try may have
+   * been recorded, another page's when it was refused); the retry, with the other verdict, gets
+   * the one the server kept.
+   */
+  function answerTwice(first: () => Response | Promise<Response>, { recordedBy }: { recordedBy: 'first try' | 'another page' | 'retry' }) {
+    roundServer({ open: roundWith({ answered: 7 }) })
+    const last = PLANNED[7]
+    if (!last) throw new Error('No last item.')
+    const sent: Verdict[] = []
+    let recorded: Verdict | null = null
+    server.use(
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, async ({ request }) => {
+        const { verdict } = (await request.json()) as { verdict: Verdict }
+        sent.push(verdict)
+        if (sent.length === 1) {
+          // Another page records the same verdict while this one is refused (Codex's review of #38).
+          if (recordedBy !== 'retry') recorded = 'phishing'
+          return first()
+        }
+        recorded ??= verdict
+        return HttpResponse.json(gradedAnswer(last, recorded, regularLearner.totalXp))
+      }),
+    )
+    return { sent, recorded: () => recorded }
+  }
+  async function retryWithTheOtherVerdict() {
+    await userEvent.click(await screen.findByRole('button', { name: 'Phishing' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Legitimate' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+  }
+
+  // A definite refusal of this page's try: nothing of it was recorded (the contract says so, or the
+  // application never saw it), so a verdict the server returns later is not this page's own.
+  const REFUSALS: [string, () => Response][] = [
+    ['a daily quota (429 quota_exceeded)', () => quotaExceeded()],
+    ['API Gateway’s throttle (429)', () => gatewayError(429, 'Too Many Requests')],
+    ['invalid input (400 validation_error)', () => problem(400, 'validation_error')],
+    ['storage busy through the server’s retries (503 service_unavailable: nothing was saved)', () => problem(503, 'service_unavailable', {}, { 'Retry-After': '1' })],
+  ]
+  it.each(REFUSALS)('shows still when this page’s try was refused by %s and another page recorded the verdict its retry gets back (Codex’s review of #38)', async (_, refusal) => {
+    const calls = answerTwice(refusal, { recordedBy: 'another page' })
+    renderRound()
+    await retryWithTheOtherVerdict()
+    expect(calls.sent).toEqual(['phishing', 'legitimate'])
+    expect(calls.recorded()).toBe('phishing')
+    await expectStill()
+  })
+
+  it('shows still when this page’s try was never sent (no token) and another page recorded the verdict its retry gets back', async () => {
+    const calls = answerTwice(() => HttpResponse.error(), { recordedBy: 'another page' })
+    const auth = createFakeAuth({ signedIn: true })
+    renderApp('/app/round', { auth })
+    const phishing = await screen.findByRole('button', { name: 'Phishing' })
+    // The token cannot be had for this one try, a transient sign in failure: nothing leaves the page.
+    auth.getAccessToken.mockRejectedValueOnce(new AuthError('unknown', 'Something went wrong with sign in. Try again in a moment.'))
+    await userEvent.click(phishing)
+    // Another page records phishing meanwhile; the next request this page sends is its retry.
+    server.use(
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, () => HttpResponse.json(gradedAnswer(PLANNED[7] ?? FIRST_PLANNED, 'phishing', regularLearner.totalXp))),
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Legitimate' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    expect(calls.sent).toEqual([])
+    await expectStill()
+  })
+
+  // An outcome that may have been recorded: the server may have kept this try before its answer was lost or unreadable.
+  const UNKNOWN: [string, () => Response | Promise<Response>][] = [
+    ['the connection dropping', () => HttpResponse.error()],
+    ['API Gateway’s own 503 (the application did not answer)', () => gatewayError(503, 'Service Unavailable')],
+    ['an internal error (500)', () => problem(500, 'internal_error')],
+    ['a success whose body is not JSON', () => new HttpResponse('<html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } })],
+  ]
+  it.each(UNKNOWN)('celebrates when this page’s try ended in %s and the retry with the other verdict returns the one it sent first', async (_, outcome) => {
+    const calls = answerTwice(outcome, { recordedBy: 'first try' })
+    renderRound()
+    await retryWithTheOtherVerdict()
+    expect(calls.sent).toEqual(['phishing', 'legitimate'])
+    expect(calls.recorded()).toBe('phishing')
+    await heading('Round complete')
+    await waitFor(() => {
+      expect(stage()).toHaveAttribute('data-motion', 'running')
+    })
+  })
+
+  it('celebrates a retry that is recorded after this page’s first try was refused', async () => {
+    const calls = answerTwice(() => quotaExceeded(), { recordedBy: 'retry' })
+    renderRound()
+    await retryWithTheOtherVerdict()
+    expect(calls.recorded()).toBe('legitimate')
+    await heading('Round complete')
+    await waitFor(() => {
+      expect(stage()).toHaveAttribute('data-motion', 'running')
+    })
   })
 
   it('keeps nothing about celebrations on the device: no storage beyond the remembered round', async () => {

@@ -203,6 +203,7 @@ class Harness:
                 QuotaKind.MODEL: QuotaLimits(per_user=quota, global_=global_quota),
                 QuotaKind.AUDIO: QuotaLimits(per_user=audio_quota, global_=global_quota),
                 QuotaKind.POOL: QuotaLimits(per_user=quota, global_=global_quota),
+                QuotaKind.WAITLIST: QuotaLimits(per_user=quota, global_=global_quota),
             }
         )
         self.progression = ProgressionService(

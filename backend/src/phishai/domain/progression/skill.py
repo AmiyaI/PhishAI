@@ -23,9 +23,13 @@ find learning fastest at about 85 percent accuracy; the earlier proposal of 60 t
 percent would have learners wrong one time in three, which reads as failure in a short
 voluntary round. 0.80 sits in the middle of the 0.75 to 0.85 band, so an estimate that is
 off by a few points either way still lands inside it. The mix of phishing and legitimate
-items is not the selector's to decide: round composition and assessment forms fix the
-number of each class and apply the chosen tier to both
-(phishai.domain.progression.rounds).
+items is not the selector's to decide: a round gives each place its channel and, in
+advance, one item of each kind, ordered by nearness to the preferred tier across the
+channel's places, then draws its kind by a coin (phishai.domain.progression.rounds). So
+what a place serves depends on its own kind alone, but not always the nearest item of it:
+with two items of each kind left at the preferred tier and plenty one tier away, a round
+of 8 serves two at the preferred tier where taking each kind's nearest gave about four.
+Assessment forms fix the number of each class and apply the chosen tier to both.
 
 Only fresh answers move the estimate: an item the learner was served before, by scenario or
 by template, had its answer revealed by the feedback, so answering it again shows memory,
@@ -42,10 +46,11 @@ from typing import Annotated, Self
 
 from pydantic import Field, model_validator
 
-from phishai.domain.models import DomainModel, ScenarioType
+from phishai.domain.models import ScenarioType
 from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import TIERS, AnsweredItem
 from phishai.domain.progression.rounds import ClosedRound
+from phishai.domain.stored import StoredModel, revised
 
 
 def _default_tier_ratings() -> Mapping[int, float]:
@@ -89,13 +94,13 @@ class SkillRules:
 DEFAULT_SKILL_RULES = SkillRules()
 
 
-class ChannelSkill(DomainModel):
+class ChannelSkill(StoredModel):
     rating: Annotated[float, Field(allow_inf_nan=False)]
     uncertainty: Annotated[float, Field(gt=0, allow_inf_nan=False)]
     last_played_at: Instant | None = None
 
 
-class SkillEstimate(DomainModel):
+class SkillEstimate(StoredModel):
     channels: dict[ScenarioType, ChannelSkill]
 
     @model_validator(mode="after")
@@ -151,12 +156,13 @@ def record_answer(
     skill = as_of(estimate.channels[channel], answered_at, rules)
     expected = expected_success(skill.rating, answered.item.tier, rules)
     outcome = 1.0 if answered.correct else 0.0
-    updated = ChannelSkill(
+    updated = revised(
+        skill,
         rating=skill.rating + step_size(skill.uncertainty, rules) * (outcome - expected),
         uncertainty=max(rules.min_uncertainty, skill.uncertainty * rules.shrink_per_answer),
         last_played_at=answered_at,
     )
-    return SkillEstimate(channels={**estimate.channels, channel: updated})
+    return revised(estimate, channels={**estimate.channels, channel: updated})
 
 
 def record_round(

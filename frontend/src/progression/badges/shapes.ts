@@ -42,13 +42,19 @@ export type Detail = {
   readonly facets: number
   /** The progress arc's width, in pixels. */
   readonly arc: number
+  /**
+   * The glass's volume (BadgeArt's Volume): light blurred inside the glass, the thickness of its
+   * walls, a hot spot, a reflection of the room and the glyph sunk into it. It takes SVG filters,
+   * so only the large sizes draw it; the sizes shown many at once stay filter free.
+   */
+  readonly volume: boolean
 }
 
 export const DETAIL: Readonly<Record<BadgeSize, Detail>> = {
-  24: { margin: 0.5, face: 1, corner: 0.07, rim: 1, glyph: 0.62, weight: 'bold', engraved: 0, cast: false, highlight: 0.75, fringe: 0, caustic: false, depth: false, facets: 0, arc: 2 },
-  40: { margin: 1, face: 0.8, corner: 0.08, rim: 1, glyph: 0.48, weight: 'bold', engraved: 1, cast: false, highlight: 1.2, fringe: 1.5, caustic: false, depth: false, facets: 8, arc: 2.5 },
-  64: { margin: 3, face: 0.8, corner: 0.08, rim: 1, glyph: 0.42, weight: 'bold', engraved: 2, cast: true, highlight: 1.25, fringe: 1.5, caustic: true, depth: true, facets: 8, arc: 2.5 },
-  128: { margin: 8, face: 0.82, corner: 0.07, rim: 1, glyph: 0.4, weight: 'regular', engraved: 2, cast: true, highlight: 1.75, fringe: 2.25, caustic: true, depth: true, facets: 12, arc: 3 },
+  24: { margin: 0.5, face: 1, corner: 0.07, rim: 1, glyph: 0.62, weight: 'bold', engraved: 0, cast: false, highlight: 0.75, fringe: 0, caustic: false, depth: false, facets: 0, arc: 2, volume: false },
+  40: { margin: 1, face: 0.8, corner: 0.08, rim: 1, glyph: 0.48, weight: 'bold', engraved: 1, cast: false, highlight: 1.2, fringe: 1.5, caustic: false, depth: false, facets: 8, arc: 2.5, volume: false },
+  64: { margin: 3, face: 0.8, corner: 0.08, rim: 1, glyph: 0.42, weight: 'bold', engraved: 2, cast: true, highlight: 1.25, fringe: 1.5, caustic: true, depth: true, facets: 8, arc: 2.5, volume: false },
+  128: { margin: 8, face: 0.82, corner: 0.07, rim: 1, glyph: 0.4, weight: 'regular', engraved: 2, cast: true, highlight: 1.75, fringe: 2.25, caustic: true, depth: true, facets: 12, arc: 3, volume: true },
 }
 
 /**
@@ -166,15 +172,18 @@ function distanceToLine(point: Point, from: Point, to: Point): number {
   return Math.abs((to[0] - from[0]) * (from[1] - point[1]) - (from[0] - point[0]) * (to[1] - from[1])) / length
 }
 
+/** The point at `position` along a polygon's edges (LIGHT_RUNS: k is its k-th corner, k + 0.5 the middle of the edge after it). */
+export function pointAt(points: readonly Point[], position: number): Point {
+  const count = points.length
+  const index = Math.floor(position)
+  const from = points[((index % count) + count) % count] ?? [0, 0]
+  const to = points[(((index + 1) % count) + count) % count] ?? from
+  return lerp(from, to, position - index)
+}
+
 /** A run of light along a polygon's edges from position `start` to `end` (LIGHT_RUNS), its corners rounded by `radius`. */
 export function runAlong(points: readonly Point[], start: number, end: number, radius: number): { d: string; from: Point; to: Point } {
-  const count = points.length
-  const at = (position: number): Point => {
-    const index = Math.floor(position)
-    const from = points[((index % count) + count) % count] ?? [0, 0]
-    const to = points[(((index + 1) % count) + count) % count] ?? from
-    return lerp(from, to, position - index)
-  }
+  const at = (position: number): Point => pointAt(points, position)
   const from = at(start)
   const to = at(end)
   let d = `M${pt(from)}`
@@ -222,7 +231,15 @@ export type Geometry = {
   readonly caustic: Run
   /** The glyph's centre and box, in pixels. */
   readonly glyph: { readonly x: number; readonly y: number; readonly size: number }
+  /**
+   * Where the volume's light sits (Detail.volume): the hot spot on the lit bevel, the point on the
+   * far wall the light gathers toward on its way out, and the box the outline fills.
+   */
+  readonly volume: { readonly hotspot: Point; readonly exit: Point; readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } }
 }
+
+/** How far along the highlight's run the hot spot sits, from its lower end: high on the lit bevel, below the top. */
+const HOTSPOT = 0.68
 
 /** The direction the light leaves by (lower right), for choosing the facet it lights. */
 const EXIT: Point = [0.85, 0.53]
@@ -277,6 +294,11 @@ export function geometryOf(group: BadgeGroup, size: BadgeSize): Geometry {
       table: bevelled ? circlePath(centre[0], centre[1], tableRadius) : null,
       caustic: arcAlong(centre[0], centre[1], faceRadius * 0.93, runs.caustic[0], runs.caustic[1]),
       glyph,
+      volume: {
+        hotspot: arcAlong(centre[0], centre[1], radius - inset * 1.6, runs.highlight[0] + (runs.highlight[1] - runs.highlight[0]) * HOTSPOT, runs.highlight[1]).from,
+        exit: arcAlong(centre[0], centre[1], faceRadius * 0.9, (runs.fringe[0] + runs.fringe[1]) / 2 + 0.06, runs.fringe[1]).from,
+        box: { x: centre[0] - radius, y: centre[1] - radius, width: radius * 2, height: radius * 2 },
+      },
     }
   }
   const points = outline.points.map(place)
@@ -307,5 +329,18 @@ export function geometryOf(group: BadgeGroup, size: BadgeSize): Geometry {
     table: bevelled ? inset(faceShare * TABLE) : null,
     caustic: runAlong(scaled(faceShare * 0.92), runs.caustic[0], runs.caustic[1], corner * faceShare),
     glyph,
+    volume: {
+      hotspot: pointAt(scaled(1 - (RUN_INSET[size] * 1.6) / inradius), runs.highlight[0] + (runs.highlight[1] - runs.highlight[0]) * HOTSPOT),
+      exit: pointAt(scaled(faceShare * 0.9), (runs.fringe[0] + runs.fringe[1]) / 2 + 0.25),
+      box: boxOf(points),
+    },
   }
+}
+
+function boxOf(points: readonly Point[]): { x: number; y: number; width: number; height: number } {
+  const xs = points.map((point) => point[0])
+  const ys = points.map((point) => point[1])
+  const x = Math.min(...xs)
+  const y = Math.min(...ys)
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }
 }

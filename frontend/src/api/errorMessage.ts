@@ -1,5 +1,6 @@
 import { AuthError } from '../auth/errors.ts'
 import { ApiError, ContractError, NetworkError } from './client.ts'
+import { provesNothingRecordedByAny, type Refusal } from './outcome.ts'
 import { describeReset, describeWait } from './resetTime.ts'
 import type { ProblemCode, QuotaScope } from './types.ts'
 
@@ -18,6 +19,15 @@ export type ErrorCopy = {
    * code.quota_exceeded, which is only used when the response did not say.
    */
   quota?: Record<QuotaScope, string>
+  /**
+   * For a call the server may have carried out although its answer never arrived or says
+   * nothing definite (a write whose commit can come before a failure): `message` replaces
+   * every other description except for the `refusals`, the answers the operation's
+   * contract says prove this request did nothing (outcome.ts). The network, a timeout,
+   * every 5xx, a gateway's own answer and a success the site cannot read then all get
+   * `message`, which must say the outcome is unknown, never that nothing was saved.
+   */
+  unknownOutcome?: { message: string; refusals: readonly Refusal[] }
 }
 
 export type ErrorDescription = { message: string; reference: string | null }
@@ -34,7 +44,9 @@ const SHARED_CODE_COPY: Partial<Record<ProblemCode, string>> = {
   quota_exceeded: 'You have reached today’s limit.',
   content_blocked: 'The safety filter stopped this request. Change what you sent and try again.',
   upstream_error: 'The AI service did not answer properly. Try again in a moment.',
-  // Nothing was saved or counted, so trying again is safe; the wait is appended.
+  // Storage stayed busy before the request's write, so nothing was saved and trying again
+  // is safe (a daily limit may have counted it: the problem's detail says so); the wait is
+  // appended. A screen whose write can commit before a failure uses unknownOutcome instead.
   service_unavailable: 'PhishAI is busy right now and nothing was saved.',
 }
 
@@ -88,6 +100,11 @@ function apiMessage(error: ApiError, copy: ErrorCopy): string {
 
 /** Turns a failed call into a specific message: what failed and what to do next. */
 export function describeError(error: unknown, copy: ErrorCopy): ErrorDescription {
+  const unknown = copy.unknownOutcome
+  if (unknown && !provesNothingRecordedByAny(error, unknown.refusals)) {
+    const reference = error instanceof ApiError ? (error.requestId ?? null) : null
+    return { message: unknown.message, reference }
+  }
   if (error instanceof NetworkError) {
     const message =
       error.message === 'The request timed out.'

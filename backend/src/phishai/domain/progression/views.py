@@ -9,13 +9,16 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from phishai.domain.analysis import Analysis
 from phishai.domain.grading import grade
 from phishai.domain.models import (
+    Content,
+    Difficulty,
     DomainModel,
     IndicatorCategory,
+    OrganizationView,
     RedFlag,
     Scenario,
     ScenarioType,
@@ -63,6 +66,9 @@ class GradedView(DomainModel):
     red_flags: tuple[RedFlag, ...]
     explanation: Text
     xp_awarded: Count
+    # The item's difficulty, told with its grade (1.9.0): a round's item not answered yet
+    # will stop carrying it, so a hard catch is told from here.
+    difficulty: Difficulty
     level: LevelProgress | None = None
     levels_gained: tuple[int, ...] | None = None
     module: ModuleChange | None = None  # in the answerRoundItem response only
@@ -87,6 +93,7 @@ class GradedView(DomainModel):
             red_flags=graded.red_flags,
             explanation=graded.explanation,
             xp_awarded=xp,
+            difficulty=scenario.difficulty,
             level=change.level if change else None,
             levels_gained=change.levels_gained if change else None,
             module=module,
@@ -131,8 +138,25 @@ class CorrectionView(DomainModel):
     corrections: RoundCorrections
 
 
+class UnansweredScenarioView(DomainModel):
+    """A round's item not answered yet, as shown (contract 1.9.0): all a ScenarioView has but
+    its difficulty, which its answer tells (GradedView.difficulty). Nothing seen before
+    answering may tell an item's answer, and rounds keep the difficulty following the
+    learner inside each kind (docs/progression.md, Rounds), so it is not shown before."""
+
+    id: Text
+    type: ScenarioType
+    organization: OrganizationView
+    content: Content
+
+    @classmethod
+    def of(cls, view: ScenarioView) -> Self:
+        return cls(id=view.id, type=view.type, organization=view.organization, content=view.content)
+
+
 class RoundItemView(DomainModel):
-    scenario: ScenarioView
+    # Without its difficulty until the item is answered (UnansweredScenarioView).
+    scenario: ScenarioView | UnansweredScenarioView
     result: GradedView | None = None
     correction: ItemCorrectionView | None = None
 
@@ -331,11 +355,18 @@ class ModuleExportView(DomainModel):
     lms: LmsView
 
 
+# The log entries as the records export returns them. Built on the stored entries, but
+# response models: strict about fields, as every response model is (docs/architecture.md,
+# Stored records); built from an entry's ordinary dump, which never carries unknown fields.
 class AnswerRecordView(AnswerEntry):
+    model_config = ConfigDict(extra="forbid")
+
     seq: Count
 
 
 class ModuleEventRecordView(ModuleEvent):
+    model_config = ConfigDict(extra="forbid")
+
     seq: Count
 
 

@@ -29,6 +29,7 @@ function Trophy({ achievement, onOpen }: { achievement: Achievement; onOpen: Ope
       <button
         type="button"
         className="achievement-open mt-1 title-4"
+        data-achievement={achievement.id}
         aria-haspopup="dialog"
         aria-describedby={`${ids}-about`}
         onClick={(event) => {
@@ -57,6 +58,7 @@ function ToEarn({ achievement, onOpen }: { achievement: Achievement; onOpen: Ope
         <button
           type="button"
           className="achievement-open self-start text-start title-4 text-ink-muted"
+          data-achievement={achievement.id}
           aria-haspopup="dialog"
           aria-describedby={`${ids}-state ${ids}-rule`}
           onClick={(event) => {
@@ -81,22 +83,49 @@ function ToEarn({ achievement, onOpen }: { achievement: Achievement; onOpen: Ope
  * name, rule and state. The API sends no dates yet, so it says no date. The dialog is named by
  * the achievement and described by its rule and state, so a screen reader reads them on open
  * although focus starts on Close. While it is open the page behind is inert and holds still.
- * Escape and Close both close it through the dialog's one `close` event, and focus goes back to
- * the achievement that opened it.
+ * Escape and Close both close it through the dialog's one `close` event: the page is let go and put
+ * back first, then focus goes back to the achievement that opened it, where the shelf draws it now.
  */
-function AchievementDetail({ achievement, onClose }: { achievement: Achievement | null; onClose: () => void }) {
+function AchievementDetail({ achievement, showing, onClose }: { achievement: Achievement | null; showing: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  /** The page's scroll lock while the dialog holds it: let go as the dialog closes, before focus goes back (see onClose). */
+  const held = useRef<(() => void) | null>(null)
   const ids = useId()
+  // Open while there is an achievement to show. A refresh that changes it keeps the dialog (and
+  // the page's lock) as they are and only redraws what it says; one that removes it closes the
+  // dialog, through its own close event, as Escape does, still showing what it last said (and its
+  // Close button) until it has closed.
   useEffect(() => {
     const element = dialog.current
-    if (!element || !achievement) return
+    if (!element) return
+    if (!showing) {
+      if (element.open) element.close()
+      return
+    }
     if (!element.open) element.showModal()
     // The page behind holds still while the dialog is open, and scrolls again when it closes or unmounts.
-    return lockScroll()
-  }, [achievement])
+    const release = lockScroll()
+    held.current = release
+    return () => {
+      held.current = null
+      release()
+    }
+  }, [showing])
   const spec = achievement ? badgeFor(achievement.id) : null
   return (
-    <dialog ref={dialog} aria-labelledby={`${ids}-name`} aria-describedby={`${ids}-rule ${ids}-state`} onClose={onClose} className="achievement-dialog">
+    <dialog
+      ref={dialog}
+      aria-labelledby={`${ids}-name`}
+      aria-describedby={`${ids}-rule ${ids}-state`}
+      onClose={() => {
+        // The page is put back where it was first, then focus is placed, which scrolls its target
+        // into view as focus does: in the other order, putting the page back would scroll a target
+        // that moved meanwhile (earned while open) off screen again.
+        held.current?.()
+        onClose()
+      }}
+      className="achievement-dialog"
+    >
       {achievement && (
         <div className="enter flex flex-col items-center gap-4 p-6 text-center">
           <BadgeArt id={achievement.id} state={achievement.earned ? 'earned' : 'locked'} size={128} />
@@ -143,18 +172,36 @@ export function AchievementShelf({ achievements }: { achievements: readonly Achi
   const trophies = trophiesOf(achievements)
   const toEarn = toEarnOf(achievements)
   const hidden = hiddenRemaining(achievements)
-  const [open, setOpen] = useState<Achievement | null>(null)
-  const opener = useRef<HTMLButtonElement | null>(null)
+  // The achievement open in the detail, by id: what it says is read from the current data, so a
+  // refresh while it is open (earned meanwhile) shows in it at once.
+  const [openId, setOpenId] = useState<string | null>(null)
+  const open = openId === null ? null : (achievements.find((achievement) => achievement.id === openId) ?? null)
+  // What the detail last said, kept while it closes after a refresh removed its achievement, so it never goes blank and nameless first.
+  const [lastShown, setLastShown] = useState<Achievement | null>(null)
+  if (open !== null && open !== lastShown) setLastShown(open)
+  const shelf = useRef<HTMLDivElement>(null)
   const ids = useId()
-  const onOpen: Open = (chosen, from) => {
-    opener.current = from
-    setOpen(chosen)
+  const onOpen: Open = (chosen) => {
+    setOpenId(chosen.id)
+  }
+  /**
+   * Where focus goes back to when the detail closes, as the app's own move (the learner's action
+   * closed it): the achievement's button as the shelf draws it now (a refresh may have moved it,
+   * from the rows still to earn to the trophies), or, when it is no longer on the shelf, the
+   * shelf's first heading, so focus is never left on the page itself.
+   */
+  const returnFocus = (id: string | null) => {
+    const root = shelf.current
+    if (!root) return
+    const button = [...root.querySelectorAll<HTMLButtonElement>('button[data-achievement]')].find((candidate) => candidate.dataset['achievement'] === id)
+    const target = button ?? root.querySelector<HTMLElement>(`#${CSS.escape(`${ids}-earned`)}`)
+    if (target) placeFocus(target)
   }
   // The segments: the earned ones lit, first, then the rest, so the row reads as how far along the shelf is.
   const lit = trophies.length
 
   return (
-    <div className="flex flex-col gap-6">
+    <div ref={shelf} className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <p className="body-6 text-ink-muted tabular-nums">{`${String(lit)} of ${String(achievements.length)} earned`}</p>
         <div aria-hidden className="achievement-segments">
@@ -165,7 +212,7 @@ export function AchievementShelf({ achievements }: { achievements: readonly Achi
       </div>
 
       <div className="flex flex-col gap-3">
-        <h3 id={`${ids}-earned`} className="title-3">
+        <h3 id={`${ids}-earned`} tabIndex={-1} className="title-3 focus:outline-none">
           Earned
         </h3>
         {trophies.length > 0 ? (
@@ -207,11 +254,11 @@ export function AchievementShelf({ achievements }: { achievements: readonly Achi
       {hidden > 0 && <p className="caption-2 text-ink-muted">Some achievements appear only once you earn them.</p>}
 
       <AchievementDetail
-        achievement={open}
+        achievement={open ?? (openId === null ? null : lastShown)}
+        showing={open !== null}
         onClose={() => {
-          setOpen(null)
-          // Back to the achievement that opened it, as the app's own move (the learner's action closed it).
-          if (opener.current?.isConnected) placeFocus(opener.current)
+          setOpenId(null)
+          returnFocus(openId)
         }}
       />
     </div>

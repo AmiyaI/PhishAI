@@ -7,7 +7,7 @@ import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
 import { queryKeys } from '../../api/queryKeys.ts'
 import type { Practice, Round, RoundSummary as Summary, Verdict } from '../../api/types.ts'
 import { useApi } from '../../api/useApi.ts'
-import { provesNothingRecorded, type Refusal } from '../../api/outcome.ts'
+import { provesNothingRecorded, requestMayHaveActed, type Refusal } from '../../api/outcome.ts'
 import { useSessionGuard, useSessionMutation } from '../../api/useSessionMutation.ts'
 import { useVisitRead } from '../../api/useVisitRead.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
@@ -30,10 +30,14 @@ import { RoundPlayer } from './RoundPlayer.tsx'
 import { RoundSummary } from './RoundSummary.tsx'
 // The round's moments (styles/moments.css) arrive with the round's chunk, so the landing page never loads them.
 import '../../styles/moments.css'
-import { answeredCount, browserTimeZone, newRoundId, nextPosition, roundFacts, roundView, startIdOutlives, withResult, type RoundView } from './roundState.ts'
+import { ANSWER_REFUSALS, answeredCount, browserTimeZone, newRoundId, nextPosition, roundFacts, roundView, startIdOutlives, withResult, type RoundView } from './roundState.ts'
 
 const LOAD_ERRORS: ErrorCopy = { fallback: 'Your round did not load. Your answers are saved, so try again.' }
-const START_ERRORS: ErrorCopy = { fallback: 'Your round did not start. Try again in a moment.' }
+// A failure may come after the round started (startIdOutlives keeps its id), so it never
+// says the round did not start: the retry sends the same id and gets that round.
+const START_ERRORS: ErrorCopy = {
+  fallback: 'PhishAI could not confirm that your round started. Try again in a moment: if it did, you get that round.',
+}
 const RESTORE_ERRORS: ErrorCopy = { fallback: 'The results of your last round did not load. They are saved, so try again.' }
 /** completeRound's answer when no such round is recorded for this learner: the remembered id is of no use. */
 const COMPLETION_MISSING: Refusal = { status: 404, codes: ['not_found'] }
@@ -173,7 +177,8 @@ function RoundScreens() {
    * the round (`finishedHere`) and its own completion request returned. An answer finished the
    * round when, as this page sent it, the round the server had last shown this page (its reads,
    * and its answers' own responses) had that item as its only unanswered one, and the server
-   * recorded this page's verdict for it (a repeat returns the verdict recorded first). Never
+   * recorded a verdict this page sent for it (a repeat returns the verdict recorded first, so a
+   * retry after a lost response may return this page's earlier verdict: `sentLast`). Never
    * judged from the cache at the time the answer returns: a read since may hold answers other
    * pages gave. When in doubt, still. Any other is
    * shown still, complete from its first frame: one drawn again after a reload (also while the
@@ -192,6 +197,16 @@ function RoundScreens() {
   const [shown, setShown] = useState<{ summary: Summary; itemCount: number; celebrate: boolean } | null>(null)
   /** The round this page's own answer finished (see above): its completion from here celebrates. One id, never more. */
   const finishedHere = useRef<string | null>(null)
+  /**
+   * The verdicts of this page's failed tries at the round's last open message, while it was the
+   * only one left, whose outcome may still have been recorded (requestMayHaveActed: the response
+   * was lost, unreadable or a 5xx the operation does not name as a refusal). The learner may then
+   * try again with the other verdict, and the server returns the one it kept. That one is still
+   * this page's own answer when one of these tries sent it, so the round finished here. A try the
+   * server or the gateway definitely refused (a quota, a throttle, invalid input, a closed round),
+   * or one never sent, is not kept: a verdict returned after it was another page's.
+   */
+  const sentLast = useRef<{ roundId: string; itemId: string; verdicts: Set<Verdict> } | null>(null)
   const [prepares, setPrepares] = useState(0)
   const [outOfPractice, setOutOfPractice] = useState(false)
   // One id per start the learner asked for, kept until the start has a definite outcome
@@ -322,10 +337,19 @@ function RoundScreens() {
 
   const answer = useScopedMutation({
     scope: item ? `${view.kind === 'item' ? view.round.id : ''}:${item.scenario.id}` : '',
-    mutationFn: async ({ roundId, itemId, verdict }: { roundId: string; itemId: string; verdict: Verdict; last: boolean }, session) => {
+    mutationFn: async ({ roundId, itemId, verdict, last }: { roundId: string; itemId: string; verdict: Verdict; last: boolean }, session) => {
       try {
         return await session.api.answerRoundItem(roundId, itemId, verdict)
       } catch (error) {
+        // A try at the round's last open message whose outcome leaves open that the server kept it
+        // (its answer lost, unreadable, or a 5xx): kept, so a retry's recorded verdict can be
+        // recognised as this page's own (sentLast). A definite refusal is not: a verdict the
+        // server returns later was then recorded by another page.
+        if (last && requestMayHaveActed(error, ANSWER_REFUSALS)) {
+          const sent = sentLast.current
+          if (sent?.roundId === roundId && sent.itemId === itemId) sent.verdicts.add(verdict)
+          else sentLast.current = { roundId, itemId, verdicts: new Set([verdict]) }
+        }
         // Closed or expired, or gone: the server's view of the round decides what to show next.
         if (error instanceof ApiError && (error.status === 409 || error.status === 404) && sameSession()) {
           setNow(Date.now())
@@ -338,8 +362,10 @@ function RoundScreens() {
     onRecorded: (result, { roundId, itemId, verdict, last }) => {
       queryClient.setQueryData<Round | null>(roundKey, (value) => (value && value.id === roundId ? withResult(value, itemId, result) : value))
       changed({ reviews: !result.correct })
-      // The round's only unanswered message when this page sent its answer, and this page's verdict is the one recorded: the round finished here.
-      if (last && result.verdict === verdict) finishedHere.current = roundId
+      // The round's only unanswered message when this page sent its answer, and the verdict recorded is one this page sent for it then (this one, or an earlier try that may have been recorded before its response was lost): the round finished here.
+      const sent = sentLast.current
+      const ownVerdict = result.verdict === verdict || (sent?.roundId === roundId && sent.itemId === itemId && sent.verdicts.has(result.verdict))
+      if (last && ownVerdict) finishedHere.current = roundId
     },
   })
 
@@ -358,6 +384,7 @@ function RoundScreens() {
       // This page's own request returned: it celebrates if this page also finished the round with its own answer.
       setShown({ summary: result, itemCount: value.items.length, celebrate: finishedHere.current === value.id })
       finishedHere.current = null
+      sentLast.current = null
       queryClient.setQueryData(roundKey, null)
       changed({ reviews: true })
     },

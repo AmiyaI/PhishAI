@@ -34,7 +34,6 @@ from phishai.domain.analyzer.urls import (
 )
 from phishai.domain.call_statements import CallStatement, statement_for
 from phishai.domain.content_quality import Problem, flag_problem, unfilled_content
-from phishai.domain.errors import SchemaProblem
 from phishai.domain.lookalikes import (
     CHANNEL_TECHNIQUES,
     Lookalike,
@@ -71,7 +70,7 @@ from phishai.domain.organizations import (
     Organization,
     ServiceHost,
 )
-from phishai.domain.output_schema import text
+from phishai.domain.output_schema import SchemaProblem, text
 from phishai.domain.pretext_model import ASK_CATEGORY, ASK_TEXT, Ask
 from phishai.domain.pretexts import (
     FICTIONAL_LINES,

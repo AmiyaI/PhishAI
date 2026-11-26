@@ -37,6 +37,7 @@ from typing import Annotated
 from pydantic import AfterValidator, AwareDatetime
 
 from phishai.domain.models import DomainModel
+from phishai.domain.stored import StoredModel
 
 _DAY = timedelta(days=1)
 _TICK = timedelta(microseconds=1)
@@ -73,7 +74,7 @@ def day_end(day: date, zone: tzinfo) -> datetime:
     return day_start(day + _DAY, zone)
 
 
-class DayMark(DomainModel):
+class DayMark(StoredModel):
     """The learner's current day: its local date and when it ended where it was counted."""
 
     day: date

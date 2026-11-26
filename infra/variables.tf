@@ -199,13 +199,13 @@ variable "global_daily_audio_quota" {
 }
 
 variable "user_daily_pool_quota" {
-  description = "Practice pool items one learner may cause to be generated per UTC day (pool kind quota). At least 6, the items a round needs to start (3 of each class), so one learner can always reach a first round in a day."
+  description = "Practice pool items one learner may cause to be generated per UTC day (pool kind quota). At least 6, half the 12 an empty pool needs before a first round (6 places, an item of each kind behind each), so one learner can always reach a first round within two days."
   type        = number
   default     = 6
 
   validation {
     condition     = var.user_daily_pool_quota >= 6 && floor(var.user_daily_pool_quota) == var.user_daily_pool_quota
-    error_message = "user_daily_pool_quota must be a whole number of at least 6 (the items a round needs to start)."
+    error_message = "user_daily_pool_quota must be a whole number of at least 6 (half the items an empty pool needs before a first round)."
   }
 }
 
@@ -281,6 +281,14 @@ variable "log_retention_days" {
     condition     = contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365], var.log_retention_days)
     error_message = "log_retention_days must be a CloudWatch Logs retention value between 1 and 365."
   }
+
+  # The privacy page states the longest period logs are kept (the access log
+  # holds every request's IP address and user agent), so no environment may
+  # keep them longer without the page changing first.
+  validation {
+    condition     = var.log_retention_days <= jsondecode(file("${path.module}/data-retention.json")).logMaxDays
+    error_message = "log_retention_days may not exceed logMaxDays in data-retention.json, the period the privacy page states."
+  }
 }
 
 variable "api_throttling_burst_limit" {
@@ -324,6 +332,86 @@ variable "demo_throttling_rate_limit" {
   validation {
     condition     = var.demo_throttling_rate_limit > 0
     error_message = "demo_throttling_rate_limit must be greater than 0."
+  }
+}
+
+variable "waitlist_throttling_burst_limit" {
+  description = "Burst limit for the public waitlist route (POST /v1/waitlist), on its own bucket so a flood on it cannot use up the demo's or the signed in routes' allowance."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.waitlist_throttling_burst_limit >= 1
+    error_message = "waitlist_throttling_burst_limit must be at least 1."
+  }
+}
+
+variable "waitlist_throttling_rate_limit" {
+  description = "Steady-state requests per second for the public waitlist route."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.waitlist_throttling_rate_limit > 0
+    error_message = "waitlist_throttling_rate_limit must be greater than 0."
+  }
+}
+
+# Sign up and the waitlist (docs/architecture.md, Waitlist). No default: every
+# environment file states its mode, so a forgotten value fails the plan instead
+# of quietly opening or closing sign up.
+variable "signup_mode" {
+  description = "How this environment takes new accounts. \"open\": Cognito self sign up, as before the waitlist existed. \"waitlist\": self sign up is disabled at the user pool (AllowAdminCreateUserOnly, so the SignUp API refuses whatever any page does), existing accounts still sign in, and the site shows the waitlist form in place of sign up. The same value reaches the user pool, the function (SIGNUP_MODE) and the site build (VITE_SIGNUP_MODE)."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = contains(jsondecode(file("${path.module}/function-contract.json")).settings.choices.SIGNUP_MODE, var.signup_mode)
+    error_message = "signup_mode must be \"open\" or \"waitlist\"."
+  }
+}
+
+variable "waitlist_ip_daily_quota" {
+  description = "Waitlist requests allowed per network (an IPv4 address or an IPv6 /48, the largest block normally delegated to one customer) per UTC day, through the same counters as the paid quotas (kind waitlist). From 1 to 1,000,000 like every quota (function-contract.json, settings)."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.waitlist_ip_daily_quota >= 1 && floor(var.waitlist_ip_daily_quota) == var.waitlist_ip_daily_quota
+    error_message = "waitlist_ip_daily_quota must be a whole number of at least 1."
+  }
+}
+
+variable "waitlist_global_daily_quota" {
+  description = "Waitlist requests allowed across everyone per UTC day: with the route throttle, the bound on the waitlist's daily writes."
+  type        = number
+  default     = 500
+
+  validation {
+    condition     = floor(var.waitlist_global_daily_quota) == var.waitlist_global_daily_quota && var.waitlist_global_daily_quota >= var.waitlist_ip_daily_quota
+    error_message = "waitlist_global_daily_quota must be a whole number no smaller than waitlist_ip_daily_quota."
+  }
+}
+
+variable "waitlist_max_entries" {
+  description = "The most joins the waitlist admits: a join counts whether its address is new or already listed (so no answer says which), and every stored entry was written by one, so it also bounds the entries stored. Only joins raise the count and nothing lowers it (deletes, purges and TTL leave it, so no answer depends on what was listed): capacity comes back only by raising this value. Once reached, every join the daily limits let through is refused with 409 waitlist_full, and from 90 percent the waitlist near capacity alarm fires."
+  type        = number
+  default     = 10000
+
+  validation {
+    condition     = var.waitlist_max_entries >= 1 && var.waitlist_max_entries <= 1000000 && floor(var.waitlist_max_entries) == var.waitlist_max_entries
+    error_message = "waitlist_max_entries must be a whole number from 1 to 1,000,000."
+  }
+}
+
+variable "waitlist_network_key_generation" {
+  description = "Raise by one to rotate the waitlist's network hashing key (random_bytes.waitlist_network_key in lambda.tf). Rotating restarts today's per network waitlist counts; the global count and everything else are unaffected."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.waitlist_network_key_generation >= 1 && floor(var.waitlist_network_key_generation) == var.waitlist_network_key_generation
+    error_message = "waitlist_network_key_generation must be a whole number of at least 1."
   }
 }
 

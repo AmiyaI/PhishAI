@@ -12,7 +12,7 @@ import {
   signUp,
 } from 'aws-amplify/auth'
 import type { AuthConfig } from '../config/env.ts'
-import { AuthError, SESSION_ENDED_MESSAGE, isCognitoError, toAuthError, toTokenError } from './errors.ts'
+import { AuthError, SESSION_ENDED_MESSAGE, SIGNUP_CLOSED_MESSAGE, isCognitoError, toAuthError, toTokenError } from './errors.ts'
 import type { AuthService } from './service.ts'
 
 async function mapErrors<T>(action: () => Promise<T>): Promise<T> {
@@ -59,15 +59,25 @@ export function createAmplifyAuth(config: AuthConfig): AuthService {
       }
     },
 
-    signUp: (email, password) =>
-      mapErrors(async () => {
+    async signUp(email, password) {
+      try {
         const { nextStep } = await signUp({
           username: email,
           password,
           options: { userAttributes: { email } },
         })
         return nextStep.signUpStep === 'CONFIRM_SIGN_UP' ? 'confirm-sign-up' : 'done'
-      }),
+      } catch (error) {
+        // A pool with self sign up disabled (AllowAdminCreateUserOnly, signup_mode waitlist)
+        // refuses SignUp with NotAuthorizedException. The app client is public, with no
+        // secret, so on SignUp nothing else raises it: mapped by operation and name, never
+        // by Cognito's wording.
+        if (isCognitoError(error, 'NotAuthorizedException')) {
+          throw new AuthError('signup-closed', SIGNUP_CLOSED_MESSAGE, { cause: error })
+        }
+        throw toAuthError(error)
+      }
+    },
 
     confirmSignUp: (email, code) =>
       mapErrors(async () => {

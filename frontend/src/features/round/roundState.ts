@@ -118,6 +118,23 @@ export function newRoundId(): string {
 export const START_REFUSALS: Refusal = { status: 409, codes: ['pool_exhausted', 'out_of_practice'] }
 
 /**
+ * answerRoundItem's refusals, each of which says this answer was not recorded
+ * (api/openapi.yaml and the problems the API maps to them): invalid input (400), a token
+ * without a subject (401), no such round or item (404), a round that expired or closed first
+ * (409: "Nothing was recorded"), a daily quota (429: "Nothing was counted") and storage that
+ * stayed busy through the server's retries (503 `service_unavailable`: "nothing was saved").
+ * Read through requestMayHaveActed, one try at a time.
+ */
+export const ANSWER_REFUSALS: readonly Refusal[] = [
+  { status: 400, codes: ['validation_error'] },
+  { status: 401, codes: ['unauthenticated'] },
+  { status: 404, codes: ['not_found'] },
+  { status: 409, codes: ['conflict'] },
+  { status: 429, codes: ['quota_exceeded'] },
+  { status: 503, codes: ['service_unavailable'] },
+]
+
+/**
  * Whether the id of a start that failed is kept for the next try. It is kept until the outcome
  * is definite (provesNothingRecorded): anything that may have started the round (the network,
  * a timeout, a 5xx, a throttle, a response that could not be read or broke the contract, a

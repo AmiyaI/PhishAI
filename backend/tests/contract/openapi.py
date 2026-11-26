@@ -11,7 +11,7 @@ from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
 SPEC_PATH = Path(__file__).resolve().parents[3] / "api" / "openapi.yaml"
-CONTRACT_VERSION = "1.7.0"
+CONTRACT_VERSION = "1.9.0"
 PROBLEM_JSON = "application/problem+json"
 _ROOT = "urn:phishai:openapi"
 METHODS = ("get", "post", "put", "patch", "delete")

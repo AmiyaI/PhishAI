@@ -15,6 +15,22 @@ from phishai.domain.progression.standing import template_companies
 DEMO_COPIES = 3  # the most copies of the demo pool any test stocks at once
 
 
+EASIEST_OF_TIER_1 = 2  # a scenario difficulty of tier 1 (items.tier_for_difficulty)
+
+
+@cache
+def practice_demo_pool() -> tuple[Scenario, ...]:
+    """The demo scenarios as the practice pool the service and route tests stock: each at
+    tier 1 (a difficulty above 2 lowered to 2), so a right answer pays 10 XP whichever
+    items a round's coins pick and the tests can state what a round earns. In each channel
+    three of one kind and two of the other: six places (a round places items only where
+    both kinds are left: docs/progression.md, Rounds)."""
+    return tuple(
+        s.model_copy(update={"difficulty": min(s.difficulty, EASIEST_OF_TIER_1)})
+        for s in load_demo_pool()
+    )
+
+
 def library_templates(verdict: Verdict, channel: ScenarioType) -> list[str]:
     """The class's catalog templates of a channel, in a fixed order."""
     return sorted(template_catalog(verdict, channel))

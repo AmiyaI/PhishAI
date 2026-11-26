@@ -14,12 +14,12 @@ from phishai.domain.quota import (
     seconds_until_reset,
 )
 from phishai.observability import logger
-from phishai.ports import Repository
+from phishai.ports import QuotaCounters
 
 
 class QuotaGate:
     def __init__(
-        self, repository: Repository, quotas: QuotaPolicy, clock: Callable[[], datetime]
+        self, repository: QuotaCounters, quotas: QuotaPolicy, clock: Callable[[], datetime]
     ) -> None:
         self._repo = repository
         self._quotas = quotas

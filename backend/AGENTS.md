@@ -94,6 +94,36 @@ Put each test where its layer is tested. No test reaches AWS.
   as generated scenarios (`src/phishai/domain/demo.py`). Changing a call
   transcript makes its recording stale, and re-rendering it is a paid Polly
   run that needs the owner's approval.
+- Stored records survive a rollback (`../docs/architecture.md`, Stored
+  records). Every model the table stores derives from `StoredModel`
+  (`src/phishai/domain/stored.py`) and its root is registered in
+  `src/phishai/domain/persisted.py`, the one boundary the adapter reads and
+  writes stored models through (it refuses anything else). An event changes an
+  object it read through `stored.revised` or `model_copy(update=...)`, which
+  name-check and validate the change, never a new object built from known
+  fields; a rewrite of an item is an UpdateItem of this release's attributes,
+  a Put only creates.
+- Any change to what a stored model accepts or writes changes the
+  stored-schema snapshot, `../api/compatibility/stored-schema.json`, and any
+  change to what the adapter writes changes the raw items,
+  `../api/compatibility/stored-items.json`. Regenerate them, and the records
+  the release gate probes, with
+  `UPDATE_FIXTURES=1 uv run pytest tests/unit/test_stored_schema.py tests/unit/test_compatibility_probe.py tests/adapters/test_stored_items.py --no-cov`.
+  A new adapter method that writes, persisted model or limit must join the
+  journey (`tests/stored_items_journey.py`); `tests/adapters/test_stored_items.py`
+  fails until it does. Every item attribute the adapter writes is listed in
+  `LAYOUT` (`tests/stored_items.py`), the one inventory the reader reads by
+  and the snapshot records; the same test fails on an attribute it does not
+  list. `tests/stored_items.py` is the reader the gate runs
+  from the release a rollback returns to: it imports only the runtime
+  dependencies and the `probe` group (moto), never pytest.
+  The gate holds the difference back from `main` until the owner
+  acknowledges it in `../api/release-gates.json`. A change an older release
+  would mishandle (a new enum value or union alternative, a widened limit, a
+  removed field, anything on a strict model) ships in two releases: the
+  first reads and handles it and writes none, the next writes it
+  (`../docs/architecture.md`, Stored records). `tests/unit/test_stored_records.py`
+  enforces the rest.
 - A new environment variable or AWS call also needs
   `../infra/function-contract.json` and the Terraform that grants it, in the
   same pull request.

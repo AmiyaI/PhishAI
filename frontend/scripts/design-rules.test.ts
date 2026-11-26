@@ -21,6 +21,7 @@ import {
   themeTokens,
   topLevel,
 } from './css-guards.ts'
+import { literalPaintViolations } from './svg-paint-guard.ts'
 
 const SRC = new URL('../src/', import.meta.url).pathname
 
@@ -182,9 +183,30 @@ describe('design rules', () => {
     // A badge forms only in the summary's reveal, timed by the summary's step, under its root.
     expect(MOMENTS_CSS).toMatch(/\.moment-reveal-badge \{[^}]*animation: moment-badge-settle calc\(var\(--step-duration\)/)
     // Its glass assembles there, part by part, each under the summary's root: the body, the band, the highlight, the caustic, the fringe last.
-    for (const part of ['ba-glass', 'ba-sheen', 'ba-highlight', 'ba-caustic', 'ba-fringe']) {
+    // At 128 its volume takes part too: the light deep in the glass travels through it, and the hot spot catches with the highlight.
+    for (const part of ['ba-glass', 'ba-sheen', 'ba-highlight', 'ba-caustic', 'ba-fringe', 'ba-v-inside', 'ba-v-cut', 'ba-v-light', 'ba-v-glints']) {
       expect(MOMENTS_CSS, part).toMatch(new RegExp(`\\.moment-reveal-badge \\.${part} \\{[^}]*animation: moment-badge-[a-z]+ calc\\(var\\(--step-duration\\)`))
     }
+  })
+
+  it('gives the large badges’ volume a plain fallback and takes every one of its colours from the stylesheet (B4)', () => {
+    // Forced colours, less transparency and print drop the volume, in the stylesheet and in the drawing, under one query.
+    const plain = readFileSync(new URL('../src/progression/badges/plainGlass.ts', import.meta.url), 'utf8')
+    const query = /PLAIN_GLASS_QUERY = '([^']+)'/.exec(plain)?.[1] ?? ''
+    expect(query).toBe('(forced-colors: active), (prefers-reduced-transparency: reduce), print')
+    expect(BADGES_CSS).toContain(`@media ${query} {\n    .badge-art .ba-volume {\n      display: none;`)
+    // The drawing holds no colour of its own, so the paint guard above reads every one. The badge
+    // components are read with the TypeScript compiler (svg-paint-guard.ts), whatever the syntax: a
+    // paint (fill, stroke, stop, flood, lighting colour, color) is only none, the inherited colour
+    // or a reference to the badge's own gradient or filter, through every expression, helper,
+    // constant, spread and style object it comes from.
+    const art = files.find((file) => file.path === 'progression/badges/BadgeArt.tsx')?.text ?? ''
+    expect(art).toMatch(/<filter /)
+    const badgeComponents = markup.filter((file) => file.path.startsWith('progression/badges/'))
+    expect(badgeComponents.map((file) => file.path)).toContain('progression/badges/BadgeArt.tsx')
+    for (const file of badgeComponents) expect(literalPaintViolations(file.text, file.path), file.path).toEqual([])
+    // The light outside the glass is still only the cast: every filter's region is the badge's own box.
+    expect(art).toMatch(/filterUnits: 'userSpaceOnUse' as const, x: 0, y: 0, width: size, height: size/)
   })
 
   it('reads the stylesheet as the browser resolves it, nested rules included', () => {

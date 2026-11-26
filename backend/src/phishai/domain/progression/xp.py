@@ -12,7 +12,7 @@ flagging, never by taking XP away.
   right, the same for phishing and legitimate items, the first time the learner meets the
   item (`fresh`). A wrong answer or a repeat earns 0. It is paid as the answer is
   recorded, so the site can show "+10" at once.
-- A real round (RoundStatus.COUNTS: finished, with at least 3 fresh items of each class):
+- A real round (RoundStatus.COUNTS: finished, with at least 6 fresh items, whatever kinds):
   10 for finishing it, whatever the accuracy, and 10 more for the first one of the
   learner's day.
 - Reviewing a past miss: 5 when answered correctly, for the first 3 a day.
@@ -38,6 +38,7 @@ from phishai.domain.progression.rounds import (
     RoundRules,
     RoundStatus,
 )
+from phishai.domain.stored import StoredModel
 
 
 def _default_multipliers() -> Mapping[int, Fraction]:
@@ -94,7 +95,7 @@ def answer_xp(answered: AnsweredItem, rules: XpRules = DEFAULT_XP_RULES) -> int:
     return item_value(answered.item.tier, rules) if answered.fresh and answered.correct else 0
 
 
-class DayLedger(DomainModel):
+class DayLedger(StoredModel):
     """What the learner has used of their current day's bonuses and limits."""
 
     day: DayMark | None = None

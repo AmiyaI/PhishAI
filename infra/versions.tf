@@ -6,6 +6,12 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.73"
     }
+    # Generates the waitlist's network hashing key (lambda.tf). Runs locally:
+    # no API, no credentials.
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
+    }
   }
 
   # Partial configuration: key, region and locking come from

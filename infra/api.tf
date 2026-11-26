@@ -60,7 +60,7 @@ resource "aws_apigatewayv2_route" "operation" {
   lifecycle {
     precondition {
       condition     = local.contract_public_route_keys == local.public_route_keys
-      error_message = "api/openapi.yaml marks a different set of operations public (security: []) than the demo routes under ${local.public_path_prefix}. Refusing to plan: public routes must be exactly the demo routes."
+      error_message = "api/openapi.yaml marks a different set of operations public (security: []) than the demo routes under ${local.public_path_prefix} and ${join(", ", local.waitlist_route_keys)}. Refusing to plan: public routes must be exactly the demo routes and the waitlist."
     }
   }
 }
@@ -82,15 +82,21 @@ resource "aws_apigatewayv2_stage" "default" {
     throttling_rate_limit  = var.api_throttling_rate_limit
   }
 
-  # A bucket per route, so a flood on the public demo routes cannot use up
-  # the allowance of the signed-in routes.
+  # A bucket per route, so a flood on the public demo routes or the waitlist
+  # cannot use up the allowance of the signed-in routes, nor of each other.
   dynamic "route_settings" {
     for_each = local.operations
 
     content {
-      route_key              = route_settings.key
-      throttling_burst_limit = contains(local.public_route_keys, route_settings.key) ? var.demo_throttling_burst_limit : var.api_throttling_burst_limit
-      throttling_rate_limit  = contains(local.public_route_keys, route_settings.key) ? var.demo_throttling_rate_limit : var.api_throttling_rate_limit
+      route_key = route_settings.key
+      throttling_burst_limit = (
+        contains(local.waitlist_route_keys, route_settings.key) ? var.waitlist_throttling_burst_limit :
+        contains(local.demo_route_keys, route_settings.key) ? var.demo_throttling_burst_limit : var.api_throttling_burst_limit
+      )
+      throttling_rate_limit = (
+        contains(local.waitlist_route_keys, route_settings.key) ? var.waitlist_throttling_rate_limit :
+        contains(local.demo_route_keys, route_settings.key) ? var.demo_throttling_rate_limit : var.api_throttling_rate_limit
+      )
     }
   }
 

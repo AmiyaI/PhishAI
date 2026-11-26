@@ -30,7 +30,7 @@ analyzer's `model` quota) after a reservation made the fill visible to every oth
 request and before the model is called.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
@@ -71,13 +71,17 @@ from phishai.domain.progression.pool import (
     stock_target,
     unavailable_templates,
 )
-from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, Round, compose_round, is_expired
+from phishai.domain.progression.rounds import Round, compose_round, is_expired
 from phishai.domain.progression.skill import preferred_tiers
 from phishai.domain.progression.standing import (
+    NO_PLACES,
+    Counted,
     ItemState,
-    canonical_seen,
+    Places,
+    counted,
     item_state,
     new_to_learner,
+    taken_by,
     withdrawn,
 )
 from phishai.domain.progression.views import (
@@ -98,6 +102,7 @@ from phishai.domain.progression.views import (
     RoundStartView,
     RoundState,
     RoundView,
+    UnansweredScenarioView,
     XpChange,
 )
 from phishai.domain.quota import QuotaKind
@@ -111,7 +116,6 @@ from phishai.ports import (
     ProfileVersionConflictError,
     ProgressionStore,
     ScenarioGenerator,
-    ServedSets,
     pool_audio_owner,
 )
 from phishai.quota_gate import QuotaGate
@@ -176,13 +180,17 @@ class OpenRoundMismatchError(PhishAIError):
 @dataclass(frozen=True, slots=True)
 class _Practice:
     """What a learner may be served next: the served sets, the pool as read, the pairs held
-    for fix-it checks and the new items ordinary rounds may use (all but the held ones)."""
+    for fix-it checks and the new items ordinary rounds may use (all but the held ones).
+    While a practice round is open, the sets and the pairs are as standing.Counted counts
+    them (its unanswered items as new, `open_places` their places by channel): what every
+    count the learner reads is computed from, never what a round is composed from."""
 
     seen_ids: frozenset[str]
     seen_templates: frozenset[str]
     pool: tuple[PoolItem, ...]
     reserved: tuple[Reservation, ...]
     held: dict[str, fx.CheckPair]
+    open_places: Places = NO_PLACES
 
     @property
     def round_seen_ids(self) -> frozenset[str]:
@@ -233,6 +241,15 @@ class _Fill:
 class RoundStartResult:
     created: bool
     view: RoundStartView
+
+
+def _unanswered(open_: ln.OpenRound | None) -> tuple[PoolItem, ...]:
+    """The items of an open practice round not answered yet, whose kinds the counts a
+    learner reads must not tell (standing.Counted). A fix-it check's two items are one of
+    each kind by rule, so counting them by kind tells nothing: they count as met."""
+    if open_ is None or open_.kind is not ln.RoundKind.PRACTICE:
+        return ()
+    return tuple(s.item for s in open_.round.items if s.item.id not in open_.answers)
 
 
 def _late(record: ln.ClosedRecord) -> ln.RoundExpiredError | ln.RoundClosedError:
@@ -356,20 +373,26 @@ class ProgressionService:
 
     def _practice_snapshot(self, user_id: str, state: ln.LearnerState) -> _Practice:
         """What this learner may be served next, read once: every path that picks an item
-        (rounds, fix-it checks, practice status, fix-it states) reads it from here."""
-        seen = self._seen(user_id, state.served_count)
+        (rounds, fix-it checks, practice status, fix-it states, fills) reads it from here.
+        The items of the open practice round not answered yet are counted as
+        standing.Counted says (what a start over that round does, whatever kinds it drew),
+        so nothing read from it depends on a kind the round has not told; with none, it is
+        what the learner has really met, which rounds are composed from."""
+        seen = self._seen(user_id, state.served_count, _unanswered(state.open_round))
         snapshot = self._pool()
         held = fx.holds(
             state.fix_its,
             new_to_learner(snapshot.items, seen.ids, seen.templates),
             preferred_tiers(state.skill),
+            seen.open_places,
         )
         return _Practice(
-            seen_ids=frozenset(seen.ids),
-            seen_templates=frozenset(seen.templates),
+            seen_ids=seen.ids,
+            seen_templates=seen.templates,
             pool=snapshot.items,
             reserved=tuple(live_reservations(snapshot.reserved, self._clock())),
             held=held,
+            open_places=seen.open_places,
         )
 
     def _pool(self) -> PoolSnapshot:
@@ -384,11 +407,14 @@ class ProgressionService:
             logger.warning(POOL_ITEMS_UNVERIFIED, extra={"pool_items": unverified})
         return snapshot
 
-    def _seen(self, user_id: str, served_from: int) -> ServedSets:
+    def _seen(
+        self, user_id: str, served_from: int, unanswered: Collection[PoolItem] = ()
+    ) -> Counted:
         """What the learner has been served, each alias met standing for its entry too
-        (canonical_seen), as every readiness, fill and round rule reads it."""
+        (canonical_seen), as every readiness, fill and round rule reads it: with the
+        `unanswered` items' places counted by channel alone (standing.counted)."""
         served = self._store.get_served(user_id, served_from)
-        return ServedSets(ids=served.ids, templates=canonical_seen(served.templates))
+        return counted(served.ids, served.templates, unanswered)
 
     def _entry(self, item_id: str) -> PoolEntry:
         entry = self._store.get_pool_entry(PRACTICE, item_id)
@@ -412,9 +438,10 @@ class ProgressionService:
             recorded = answers.get(served.item.id)
             result = GradedView.of(scenario, recorded.verdict, recorded.xp) if recorded else None
             correction = (corrections or {}).get(served.item.id)
+            view = scenario.view()
             items.append(
                 RoundItemView(
-                    scenario=scenario.view(),
+                    scenario=view if recorded else UnansweredScenarioView.of(view),
                     result=result,
                     correction=ItemCorrectionView.of(correction) if correction else None,
                 )
@@ -472,18 +499,32 @@ class ProgressionService:
             if if_open_round is not None and not ln.open_round_is(state, if_open_round.round_id):
                 raise OpenRoundMismatchError(self._open_round_view(state, now))
             served_from = state.served_count
+            before = state
+            # A start over a round with items left unanswered is decided on exactly what the
+            # learner reads (standing.Counted: what a start does whatever kinds that round
+            # drew), so a refusal, which leaves it open, tells none of them, and reads, fills
+            # and their responses agree with it. What that admits, the learner really has
+            # once the round is closed, and the round is composed from that.
+            abandoned = bool(_unanswered(before.open_round))
+            public = self._practice_snapshot(user_id, before) if abandoned else None
             state, closed = ln.prepare_start(state, time_zone, now)
             practice = self._practice_snapshot(user_id, state)
+            public = public or practice
+            told = before if abandoned else state  # the state the decision was read from
             check = None
             if fix_it_check:
-                check, items = self._check_items(state, practice, fix_it_id, now)
+                check, items = self._check_items(state, practice, fix_it_id, now, public)
             else:
                 try:
+                    if abandoned:
+                        self._admit(user_id, told, public)
                     items = self._round_items(state, practice)
                 except (OutOfPracticeError, PoolExhaustedError) as error:
-                    # Explained by the state the composer saw: with the open round closed
-                    # (its fix-its holding their pairs), which the store does not hold yet.
-                    raise error.explained(self._practice_view(user_id, state, practice)) from None
+                    # Explained by what the start was decided on: what the learner reads
+                    # when a round with unanswered items is open; otherwise the state with
+                    # the open round closed (its fix-its holding their pairs), which the
+                    # store does not hold yet.
+                    raise error.explained(self._practice_view(user_id, told, public)) from None
             served = ln.serve(items, practice.seen_ids, practice.seen_templates)
             new_state, _ = ln.start(
                 state, served, round_id=round_id, now=now, corrections=corrections, check=check
@@ -516,16 +557,31 @@ class ProgressionService:
             created=False, view=RoundStartView(round=self._replay(user_id, round_id))
         )
 
+    def _admit(self, user_id: str, state: ln.LearnerState, public: _Practice) -> None:
+        """Refuse a start that closes a round with items left unanswered unless what the
+        learner can read says a round can start (PoolExhaustedError, OutOfPracticeError)."""
+        if self._practice_view(user_id, state, public).status is PracticeStatus.READY:
+            return
+        if not practice_left(
+            public.pool,
+            list(public.reserved),
+            public.round_seen_ids,
+            public.round_seen_templates,
+            open_places=taken_by(public.open_places),
+        ):
+            raise OutOfPracticeError
+        raise PoolExhaustedError
+
     def _round_items(self, state: ln.LearnerState, practice: _Practice) -> tuple[PoolItem, ...]:
         """An ordinary round's items, never one held for a fix-it check."""
+        assert not practice.open_places  # noqa: S101 - composed from what was really met
         plan = compose_round(
             new_to_learner(practice.pool, practice.round_seen_ids, practice.round_seen_templates),
             weak_categories=ln.weakest_categories(state),
             tiers=preferred_tiers(state.skill),
             rng=self._rng,
         )
-        least = DEFAULT_ROUND_RULES.min_per_class
-        if any(sum(i.answer is v for i in plan.items) < least for v in Verdict):
+        if not plan.items:  # the new items offer fewer than min_size places (standing.Supply)
             if not practice_left(
                 practice.pool,
                 list(practice.reserved),
@@ -537,14 +593,26 @@ class ProgressionService:
         return plan.items
 
     def _check_items(
-        self, state: ln.LearnerState, practice: _Practice, fix_it_id: str | None, now: datetime
+        self,
+        state: ln.LearnerState,
+        practice: _Practice,
+        fix_it_id: str | None,
+        now: datetime,
+        public: _Practice,
     ) -> tuple[ln.FixItCheckOf, tuple[PoolItem, ...]]:
         """The check of the fix-it named, or of the oldest ready one: its held pair, in an
-        order drawn at random, so neither place says which item is the similar one."""
+        order drawn at random, so neither place says which item is the similar one. Ready
+        as the learner can read it (`public`, standing.Counted, when the start closes a
+        round with items left unanswered); the pair is then held from what they really
+        met (`practice`), which holds one whenever `public` does."""
+        assert not practice.open_places  # noqa: S101 - served from what was really met
         ready = [
             f
             for f in sorted(state.fix_its, key=lambda f: (f.opened_at, f.id))
-            if f.id in practice.held and fx.is_ready(f, now) and fix_it_id in {None, f.id}
+            if f.id in practice.held
+            and f.id in public.held
+            and fx.is_ready(f, now)
+            and fix_it_id in {None, f.id}
         ]
         if not ready:
             raise ln.FixItCheckNotReadyError
@@ -797,7 +865,11 @@ class ProgressionService:
         state = self._current(user_id)
         practice = self._practice_snapshot(user_id, state)
         # What an ordinary round can serve: the items held for fix-it checks count as seen.
-        seen = ServedSets(ids=practice.round_seen_ids, templates=practice.round_seen_templates)
+        seen = Counted(
+            ids=practice.round_seen_ids,
+            templates=practice.round_seen_templates,
+            open_places=practice.open_places,
+        )
         tiers = preferred_tiers(state.skill)
         weak = ln.weakest_categories(state)
 
@@ -811,6 +883,7 @@ class ProgressionService:
                 seen_templates=seen.templates,
                 tiers=tiers,
                 rng=self._rng,
+                open_places=taken_by(seen.open_places),
             )
             return target, plan_fill(
                 target,
@@ -828,7 +901,11 @@ class ProgressionService:
         # A parked item is part of the pool as read, as an indexed one is.
         kept = fill.outcome is not PoolAddOutcome.DUPLICATE
         pool = [*fill.pool, fill.item] if kept else fill.pool
-        return PoolFillView(items_needed=items_needed(pool, seen.ids, seen.templates))
+        return PoolFillView(
+            items_needed=items_needed(
+                pool, seen.ids, seen.templates, open_places=taken_by(seen.open_places)
+            )
+        )
 
     def stock_pool(self, charge: Callable[[], None] | None = None) -> StockResult:
         """One run of the scheduled filler: index any parked items, then make one paid
@@ -991,9 +1068,9 @@ class ProgressionService:
         how many fix-it checks can start now (a way forward when no round can)."""
         seen_ids, seen_templates = practice.round_seen_ids, practice.round_seen_templates
         reserved = list(practice.reserved)
-        pool = practice.pool
-        needed = items_needed(pool, seen_ids, seen_templates)
-        if not practice_left(pool, reserved, seen_ids, seen_templates):
+        pool, places = practice.pool, taken_by(practice.open_places)
+        needed = items_needed(pool, seen_ids, seen_templates, reserved=reserved, open_places=places)
+        if not practice_left(pool, reserved, seen_ids, seen_templates, open_places=places):
             status = PracticeStatus.OUT_OF_PRACTICE
         elif needed == 0:
             status = PracticeStatus.READY
@@ -1004,7 +1081,9 @@ class ProgressionService:
             status=status,
             items_needed=needed,
             fills_available=self._quota.available(user_id, QuotaKind.POOL),
-            fresh_rounds_left=fresh_rounds_left(pool, reserved, seen_ids, seen_templates),
+            fresh_rounds_left=fresh_rounds_left(
+                pool, reserved, seen_ids, seen_templates, open_places=places
+            ),
             fix_it_checks_ready=checks,
         )
 

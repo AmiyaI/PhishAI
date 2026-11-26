@@ -44,6 +44,7 @@ from phishai.domain.progression.rounds import (
     RoundRules,
     RoundStatus,
 )
+from phishai.domain.stored import StoredModel
 
 
 class AchievementId(StrEnum):
@@ -158,6 +159,10 @@ class AchievementRules:
     mastery_clear_rate: Fraction = Fraction(8, 10)
     weak_min_answers: int = 5
     weak_miss_rate: Fraction = Fraction(1, 2)
+    # No overreach: the legitimate messages a round must hold (its criterion says 3). A
+    # round's kinds are coins (phishai.domain.progression.rounds), so not every round has
+    # them.
+    no_overreach_legitimate: int = 3
 
     def __post_init__(self) -> None:
         if not 0 < self.mastery_min_answers <= self.mastery_window:
@@ -169,7 +174,7 @@ class AchievementRules:
 DEFAULT_ACHIEVEMENT_RULES = AchievementRules()
 
 
-class AchievementStats(DomainModel):
+class AchievementStats(StoredModel):
     earned: tuple[AchievementId, ...] = ()  # in catalog order
     phishing_caught: Count = 0
     clean_rounds: Count = 0
@@ -257,12 +262,14 @@ def record_round(
         stats = _record_answer(stats, answered, rules)
     if closed.status(round_rules) is not RoundStatus.COUNTS:
         return stats
-    # A round that counts holds at least 3 fresh legitimate items, as No overreach needs.
     phishing = [a for a in fresh if a.item.answer is Verdict.PHISHING]
+    legitimate = len(fresh) - len(phishing)
     clean = len(fresh) == round_rules.size and all(a.correct for a in fresh)
-    no_overreach = not any(a.false_alarm for a in fresh) and 2 * sum(
-        a.correct for a in phishing
-    ) > len(phishing)
+    no_overreach = (
+        legitimate >= rules.no_overreach_legitimate
+        and not any(a.false_alarm for a in fresh)
+        and 2 * sum(a.correct for a in phishing) > len(phishing)
+    )
     return stats.model_copy(
         update={
             "clean_rounds": stats.clean_rounds + int(clean),

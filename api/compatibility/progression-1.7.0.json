@@ -1,6 +1,7 @@
 {
-  "description": "Stored progression records as contract 1.7.0 writes them (LearnerState, with its OpenRound and RecordedAnswer; ClosedRecord), each the JSON the DynamoDB adapter stores. The release gate compatibility-release-before-1.7.0 has the recorded compatibility release's own models read each and write it back whole (.github/scripts/compat_probe.py). Built and checked by backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it).",
+  "description": "Stored progression records as contract 1.7.0 writes them (LearnerState, with its OpenRound and RecordedAnswer; ClosedRecord), each the JSON the DynamoDB adapter stores. The release gate tolerant-readers-before-new-stored-fields has the release a rollback returns to read each with its own models, knowing every field, and write it back unchanged (.github/scripts/compat_probe.py). Built and checked by backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it).",
   "contract": "1.7.0",
+  "expect": "known",
   "records": [
     {
       "model": "phishai.domain.progression.learner:LearnerState",
@@ -175,7 +176,7 @@
                   "use": "practice",
                   "organization": null,
                   "generation": 0,
-                  "checked": "20501a8f40f7ec81",
+                  "checked": "cf1831304d57596b",
                   "premise": null,
                   "rejected": null
                 },
@@ -192,7 +193,7 @@
                   "use": "practice",
                   "organization": null,
                   "generation": 0,
-                  "checked": "20501a8f40f7ec81",
+                  "checked": "cf1831304d57596b",
                   "premise": null,
                   "rejected": null
                 },
@@ -209,7 +210,7 @@
                   "use": "practice",
                   "organization": null,
                   "generation": 0,
-                  "checked": "20501a8f40f7ec81",
+                  "checked": "cf1831304d57596b",
                   "premise": null,
                   "rejected": null
                 },
@@ -226,7 +227,7 @@
                   "use": "practice",
                   "organization": null,
                   "generation": 0,
-                  "checked": "20501a8f40f7ec81",
+                  "checked": "cf1831304d57596b",
                   "premise": null,
                   "rejected": null
                 },
@@ -245,7 +246,7 @@
                   "use": "practice",
                   "organization": null,
                   "generation": 0,
-                  "checked": "20501a8f40f7ec81",
+                  "checked": "cf1831304d57596b",
                   "premise": null,
                   "rejected": null
                 },
@@ -264,7 +265,7 @@
                   "use": "practice",
                   "organization": null,
                   "generation": 0,
-                  "checked": "20501a8f40f7ec81",
+                  "checked": "cf1831304d57596b",
                   "premise": null,
                   "rejected": null
                 },
@@ -283,7 +284,7 @@
                   "use": "practice",
                   "organization": null,
                   "generation": 0,
-                  "checked": "20501a8f40f7ec81",
+                  "checked": "cf1831304d57596b",
                   "premise": null,
                   "rejected": null
                 },
@@ -302,7 +303,7 @@
                   "use": "practice",
                   "organization": null,
                   "generation": 0,
-                  "checked": "20501a8f40f7ec81",
+                  "checked": "cf1831304d57596b",
                   "premise": null,
                   "rejected": null
                 },
@@ -758,7 +759,7 @@
                   "use": "practice",
                   "organization": null,
                   "generation": 0,
-                  "checked": "20501a8f40f7ec81",
+                  "checked": "cf1831304d57596b",
                   "premise": null,
                   "rejected": null
                 },
@@ -775,7 +776,7 @@
                   "use": "practice",
                   "organization": null,
                   "generation": 0,
-                  "checked": "20501a8f40f7ec81",
+                  "checked": "cf1831304d57596b",
                   "premise": null,
                   "rejected": null
                 },
@@ -976,7 +977,7 @@
                 "use": "practice",
                 "organization": null,
                 "generation": 0,
-                "checked": "20501a8f40f7ec81",
+                "checked": "cf1831304d57596b",
                 "premise": null,
                 "rejected": null
               },
@@ -993,7 +994,7 @@
                 "use": "practice",
                 "organization": null,
                 "generation": 0,
-                "checked": "20501a8f40f7ec81",
+                "checked": "cf1831304d57596b",
                 "premise": null,
                 "rejected": null
               },
@@ -1010,7 +1011,7 @@
                 "use": "practice",
                 "organization": null,
                 "generation": 0,
-                "checked": "20501a8f40f7ec81",
+                "checked": "cf1831304d57596b",
                 "premise": null,
                 "rejected": null
               },
@@ -1027,7 +1028,7 @@
                 "use": "practice",
                 "organization": null,
                 "generation": 0,
-                "checked": "20501a8f40f7ec81",
+                "checked": "cf1831304d57596b",
                 "premise": null,
                 "rejected": null
               },
@@ -1046,7 +1047,7 @@
                 "use": "practice",
                 "organization": null,
                 "generation": 0,
-                "checked": "20501a8f40f7ec81",
+                "checked": "cf1831304d57596b",
                 "premise": null,
                 "rejected": null
               },
@@ -1065,7 +1066,7 @@
                 "use": "practice",
                 "organization": null,
                 "generation": 0,
-                "checked": "20501a8f40f7ec81",
+                "checked": "cf1831304d57596b",
                 "premise": null,
                 "rejected": null
               },
@@ -1084,7 +1085,7 @@
                 "use": "practice",
                 "organization": null,
                 "generation": 0,
-                "checked": "20501a8f40f7ec81",
+                "checked": "cf1831304d57596b",
                 "premise": null,
                 "rejected": null
               },
@@ -1103,7 +1104,7 @@
                 "use": "practice",
                 "organization": null,
                 "generation": 0,
-                "checked": "20501a8f40f7ec81",
+                "checked": "cf1831304d57596b",
                 "premise": null,
                 "rejected": null
               },
@@ -1324,7 +1325,7 @@
                 "use": "practice",
                 "organization": null,
                 "generation": 0,
-                "checked": "20501a8f40f7ec81",
+                "checked": "cf1831304d57596b",
                 "premise": null,
                 "rejected": null
               },
@@ -1341,7 +1342,7 @@
                 "use": "practice",
                 "organization": null,
                 "generation": 0,
-                "checked": "20501a8f40f7ec81",
+                "checked": "cf1831304d57596b",
                 "premise": null,
                 "rejected": null
               },
@@ -1413,7 +1414,7 @@
             "correctRejections": 1,
             "hitRate": 1.0,
             "falseAlarmRate": 0.0,
-            "bias": "balanced"
+            "bias": null
           },
           "streak": {
             "change": "not_counted",

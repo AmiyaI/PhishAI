@@ -38,6 +38,9 @@
       "stakes.spec.ts › phones › sizes each card to sit its source on the bottom edge, with no card far taller than its words",
       "stakes.spec.ts › phones › tabbing to a source in another card brings that card into view, its link whole"
     ],
+    "desktop-dark-waitlist": [
+      "waitlist-screenshots.spec.ts › waitlist pages"
+    ],
     "desktop-light": [
       "demo-fit.spec.ts › phones › answer buttons stay reachable: Email",
       "demo-fit.spec.ts › phones › answer buttons stay reachable: Phone call",
@@ -81,6 +84,9 @@
       "stakes.spec.ts › phones › shows the facts as a row of cards to swipe, with dots that follow and jump",
       "stakes.spec.ts › phones › sizes each card to sit its source on the bottom edge, with no card far taller than its words",
       "stakes.spec.ts › phones › tabbing to a source in another card brings that card into view, its link whole"
+    ],
+    "desktop-light-waitlist": [
+      "waitlist-screenshots.spec.ts › waitlist pages"
     ],
     "phone-dark": [
       "brand-contrast.spec.ts › branded scenarios as rendered › email amazon: every text and logo meets AA, red flags marked",
@@ -215,6 +221,9 @@
       "stakes.spec.ts › wide screens › pins only a stage that fits under the header, and lays the facts out static on a short window",
       "stakes.spec.ts › wide screens › shows every sourced figure at its true value on every frame while it arrives, facts and AI strip alike"
     ],
+    "phone-dark-waitlist": [
+      "waitlist-screenshots.spec.ts › waitlist pages"
+    ],
     "phone-light": [
       "brand-contrast.spec.ts › branded scenarios as rendered › email amazon: every text and logo meets AA, red flags marked",
       "brand-contrast.spec.ts › branded scenarios as rendered › email apple: every text and logo meets AA, red flags marked",
@@ -347,6 +356,9 @@
       "stakes.spec.ts › wide screens › labels each dot with its figure on wide screens, so the rail reads as a table of contents",
       "stakes.spec.ts › wide screens › pins only a stage that fits under the header, and lays the facts out static on a short window",
       "stakes.spec.ts › wide screens › shows every sourced figure at its true value on every frame while it arrives, facts and AI strip alike"
+    ],
+    "phone-light-waitlist": [
+      "waitlist-screenshots.spec.ts › waitlist pages"
     ]
   }
 }

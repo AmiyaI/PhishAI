@@ -1,13 +1,22 @@
-"""The records the release gate probes a compatibility release with (api/compatibility/):
-they are exactly what this contract stores, they set every field of the four stored models,
-and the probe (.github/scripts/compat_probe.py) tells a model that keeps them from one that
-refuses or drops them, with real pydantic models. The records are built here by the domain
-itself; run with UPDATE_FIXTURES=1 to rewrite them after a deliberate change to a stored
-model (a new field then fails test_the_records_are_what_this_contract_stores until then).
+"""The records the release gate's round trip probes the release a rollback returns to with
+(api/compatibility/, docs/architecture.md, Stored records), and the probe itself
+(.github/scripts/compat_probe.py), with real pydantic models.
+
+- progression-1.7.0.json: a learner's play as contract 1.7.0 stores it. The release
+  before must know every field in it and write each record back unchanged.
+- future-records.json: every tolerant stored model with every field set and fields no
+  release knows at every depth, also under declared fields' Python names, and the fields
+  of the three changes that showed the need. The release before must keep them.
+
+Both are built here; run with UPDATE_FIXTURES=1 to rewrite them after a deliberate change
+to a stored model. What the backend can store is detected by the stored-schema snapshot
+(tests/unit/test_stored_schema.py), not by these records: they hold one value per field.
 """
 
+import importlib
 import json
 import os
+import random
 import subprocess
 import sys
 from collections.abc import Collection, Sequence
@@ -18,27 +27,40 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from phishai.domain.models import IndicatorCategory, ScenarioType
+from phishai.domain import persisted
+from phishai.domain.models import IndicatorCategory, Scenario, ScenarioType
+from phishai.domain.persisted import read_json, storage_document, storage_json
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import PoolItem
 from phishai.domain.progression.rounds import ServedItem
+from tests.stored_instances import full_instance, instances
+from tests.stored_records import (
+    sample_records,
+    tolerant_models,
+    with_python_names,
+    with_unknown_fields,
+)
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, T0, item, other
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 GATES = REPO_ROOT / "api" / "release-gates.json"
 PROBE = REPO_ROOT / ".github" / "scripts" / "compat_probe.py"
 SRC = REPO_ROOT / "backend" / "src"
-STORED: tuple[type[BaseModel], ...] = (
-    ln.LearnerState,
-    ln.OpenRound,
-    ln.RecordedAnswer,
-    ln.ClosedRecord,
-)
+
+
+def _probe_dir() -> Path:
+    (gate,) = [g for g in json.loads(GATES.read_text())["gates"] if g["fromContract"] == "1.7.0"]
+    return REPO_ROOT / str(gate["probe"])
 
 
 def _records_path() -> Path:
-    (gate,) = [g for g in json.loads(GATES.read_text())["gates"] if g["fromContract"] == "1.7.0"]
-    return REPO_ROOT / str(gate["probe"])
+    """The records 1.7.0 stores, one of the files the gate's probe reads."""
+    return _probe_dir() / "progression-1.7.0.json"
+
+
+def _future_path() -> Path:
+    """Every stored model with fields no release knows, at every depth."""
+    return _probe_dir() / "future-records.json"
 
 
 def _records() -> list[dict[str, Any]]:
@@ -124,12 +146,14 @@ def _built() -> dict[str, Any]:
         "description": (
             "Stored progression records as contract 1.7.0 writes them (LearnerState, with its"
             " OpenRound and RecordedAnswer; ClosedRecord), each the JSON the DynamoDB adapter"
-            " stores. The release gate compatibility-release-before-1.7.0 has the recorded"
-            " compatibility release's own models read each and write it back whole"
-            " (.github/scripts/compat_probe.py). Built and checked by"
-            " backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it)."
+            " stores. The release gate tolerant-readers-before-new-stored-fields has the"
+            " release a rollback returns to read each with its own models, knowing every"
+            " field, and write it back unchanged (.github/scripts/compat_probe.py). Built and"
+            " checked by backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1"
+            " rewrites it)."
         ),
         "contract": "1.7.0",
+        "expect": "known",
         "records": [
             {
                 "model": f"{module}:{type(model).__name__}",
@@ -150,8 +174,7 @@ def test_the_records_are_built_by_this_contract() -> None:
 
 def _model(path: str) -> type[BaseModel]:
     module, _, name = path.partition(":")
-    assert module == ln.__name__
-    model = getattr(ln, name)
+    model = getattr(importlib.import_module(module), name)
     assert isinstance(model, type)
     assert issubclass(model, BaseModel)
     return model
@@ -159,11 +182,19 @@ def _model(path: str) -> type[BaseModel]:
 
 def test_the_records_are_what_this_contract_stores() -> None:
     """Each record reads under today's models and writes back identically: the JSON the
-    DynamoDB adapter stores (model_dump_json), so the probe tests what 1.7.0 writes."""
+    DynamoDB adapter stores, so the probe tests what 1.7.0 writes."""
     for record in _records():
         model = _model(record["model"])
         stored = record["stored"]
-        assert json.loads(model.model_validate_json(json.dumps(stored)).model_dump_json()) == stored
+        assert json.loads(storage_json(read_json(model, json.dumps(stored)))) == stored
+
+
+STORED: tuple[type[BaseModel], ...] = (
+    ln.LearnerState,
+    ln.OpenRound,
+    ln.RecordedAnswer,
+    ln.ClosedRecord,
+)
 
 
 def _instances(record: dict[str, Any]) -> dict[type[BaseModel], list[dict[str, Any]]]:
@@ -207,8 +238,172 @@ def _probe(records: Path, *src: Path) -> subprocess.CompletedProcess[str]:
 
 
 def test_this_release_passes_its_own_probe() -> None:
-    ran = _probe(_records_path(), SRC)
-    assert (ran.returncode, ran.stdout) == (0, "")
+    """Every records file the gate probes, as the gate runs it on the release a rollback
+    returns to: so this release, once on main, is one a later release can roll back to."""
+    apart = {"stored-schema.json", "stored-items.json"}  # the snapshot, the raw items
+    files = sorted(f for f in _probe_dir().glob("*.json") if f.name not in apart)
+    assert {f.name for f in files} == {"progression-1.7.0.json", "future-records.json"}
+    for records in files:
+        ran = _probe(records, SRC)
+        assert (ran.returncode, ran.stdout) == (0, ""), records.name
+    # And the raw items, through this release's own raw-items reader (tests/stored_items.py).
+    items = ["--items", str(_probe_dir() / "stored-items.json")]
+    ran = subprocess.run(  # noqa: S603 - our own interpreter and script
+        [
+            sys.executable,
+            "-I",
+            str(PROBE),
+            "--src",
+            str(SRC),
+            "--src",
+            str(SRC.parent),
+            *items,
+            str(files[0]),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (ran.returncode, ran.stdout) == (0, ""), ran.stderr[-2000:]
+
+
+def _write(tmp_path: Path, records: list[dict[str, Any]], expect: str) -> Path:
+    path = tmp_path / "records.json"
+    path.write_text(json.dumps({"expect": expect, "records": records}))
+    return path
+
+
+def _shape(model: type[BaseModel]) -> dict[str, Any]:
+    return {
+        "model": f"{model.__module__}:{model.__qualname__}",
+        "what": "every field set",
+        "stored": json.loads(storage_json(full_instance(model))),
+    }
+
+
+@pytest.mark.parametrize(
+    ("model", "field", "finding"),
+    [
+        # The round trip's own finding for a field the release before does not declare
+        # (the stored-schema snapshot detects it first, tests/unit/test_stored_schema.py).
+        # Reviewer B1: a field added to the strict scenario in one step.
+        (Scenario, "structure", "refused (ValidationError"),
+        # A field added to a tolerant model in one step: kept, but not known.
+        (PoolItem, "revisit", "does not know /revisit"),
+        (ln.LearnerState, "streakFreezes", "does not know /streakFreezes"),
+    ],
+    ids=["strict scenario", "tolerant pool item", "tolerant learner"],
+)
+def test_the_probe_holds_back_a_field_added_in_one_step(
+    tmp_path: Path, model: type[BaseModel], field: str, finding: str
+) -> None:
+    """What a record with a field the release before does not declare looks like to the
+    probe's "known" check: this release, probed as that release, fails, and says why."""
+    record = _shape(model)
+    record["stored"][field] = "new"
+    ran = _probe(_write(tmp_path, [record], "known"), SRC)
+    assert ran.returncode == 1
+    assert finding in ran.stdout
+    assert "ships in two releases" in ran.stdout
+    kept = _probe(_write(tmp_path, [record], "kept"), SRC)
+    assert (kept.returncode == 0) is (model is not Scenario)
+
+
+def test_the_probe_holds_back_an_enum_value_added_in_one_step(tmp_path: Path) -> None:
+    record = _shape(PoolItem)
+    record["stored"]["channel"] = "sms"
+    ran = _probe(_write(tmp_path, [record], "known"), SRC)
+    assert ran.returncode == 1
+    assert "refused (ValidationError" in ran.stdout
+    assert "ships in two releases" in ran.stdout
+
+
+def test_the_probe_holds_back_a_model_added_in_one_step(tmp_path: Path) -> None:
+    record = {"model": "phishai.domain.progression.learner:Revisit", "what": "", "stored": {}}
+    ran = _probe(_write(tmp_path, [record], "known"), SRC)
+    assert ran.returncode == 1
+    assert "no such model" in ran.stdout
+
+
+def test_a_records_file_must_say_what_it_expects(tmp_path: Path) -> None:
+    path = tmp_path / "records.json"
+    path.write_text(json.dumps({"records": [_shape(PoolItem)]}))
+    ran = _probe(path, SRC)
+    assert ran.returncode == 1
+    assert '"expect" is one of known, kept' in ran.stdout
+
+
+# Future records: every tolerant stored model with fields no release knows, at every depth,
+# and the three kinds of field later releases add (docs/architecture.md, Stored records).
+
+FUTURE_SEED = 20261126
+# Fields of the three changes that showed the need, as such a release might store them:
+# module scores (1.7.0) are in progression-1.7.0.json; spaced revisits mark a served item;
+# content quality records a review on its pool descriptor.
+_REVISIT = {"revisit": {"of": "round-1", "dueOn": "2026-12-01", "interval": 7}}
+_QUALITY = {
+    "structure": {"beats": ["pretext", "ask", "deadline"], "version": 2},
+    "reviewed": {"by": "rubric-3", "at": "2026-11-25T10:00:00Z", "passed": True},
+}
+
+
+def _future_built() -> dict[str, Any]:
+    rng = random.Random(FUTURE_SEED)
+    records: list[tuple[BaseModel, dict[str, Any], str]] = []
+    for root in persisted.TOLERANT:
+        full = full_instance(root)
+        _, future = with_unknown_fields(full, rng)
+        records.append((full, future, "every field set, unknown fields on every model object"))
+        records.append(
+            (full, with_python_names(full), "unknown fields under declared fields' Python names")
+        )
+    state = next(r for r in sample_records() if isinstance(r, ln.LearnerState) and r.open_round)
+    revisits = storage_document(state)
+    for served in revisits["openRound"]["round"]["items"][:2]:
+        served.update(_REVISIT)
+    records.append((state, revisits, "spaced revisits: served items marked as revisits"))
+    pool = item("pool-quality", categories=(IndicatorCategory.CODE_REQUEST,))
+    records.append((pool, storage_document(pool) | _QUALITY, "content quality: a reviewed item"))
+    return {
+        "description": (
+            "Stored records as a release after this one might write them: every tolerant"
+            " stored model (all but the scenario and the legacy profile, which stay strict"
+            " until the release that moves the content-rules pin), with every field set and"
+            " fields no release knows on every model object at every depth, also under the"
+            " Python names of declared fields, and the fields of spaced revisits and content"
+            " quality. The release gate tolerant-readers-before-new-stored-fields has the"
+            " release a rollback returns to read each and write it back whole, adding"
+            " nothing (.github/scripts/compat_probe.py). Built and checked by"
+            " backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it)."
+        ),
+        "expect": "kept",
+        "records": [
+            {
+                "model": f"{type(model).__module__}:{type(model).__name__}",
+                "what": what,
+                "stored": future,
+            }
+            for model, future, what in records
+        ],
+    }
+
+
+def test_the_future_records_are_built_by_this_release() -> None:
+    built = _future_built()
+    if os.environ.get("UPDATE_FIXTURES"):
+        _future_path().write_text(json.dumps(built, indent=2, ensure_ascii=False) + "\n")
+    assert json.loads(_future_path().read_text()) == built
+
+
+def test_the_future_records_hold_every_tolerant_model_with_unknown_fields() -> None:
+    records = json.loads(_future_path().read_text())["records"]
+    held: set[type[BaseModel]] = set()
+    for record in records:
+        model = _model(record["model"])
+        parsed = read_json(model, json.dumps(record["stored"]))
+        assert storage_document(parsed) == record["stored"]
+        held |= {type(i) for i in instances(parsed) if i.__pydantic_extra__}
+    assert held == set(tolerant_models())
 
 
 _STAND_IN = """from pydantic import BaseModel, ConfigDict
@@ -221,24 +416,46 @@ class LearnerState(BaseModel):
 
 
 @pytest.mark.parametrize(
-    ("extra", "finding"),
+    ("extra", "expect", "finding"),
     [
-        ("forbid", "refused (ValidationError: "),  # 1.6.0's models
-        ("ignore", "not written back whole: /totalXp"),  # reads, then drops the rest
-        ("allow", None),  # keeps what it does not know
+        ("forbid", "kept", "refused (ValidationError: "),  # 1.6.0's models
+        ("ignore", "kept", "not written back whole: /totalXp"),  # reads, then drops the rest
+        ("allow", "kept", None),  # keeps what it does not know
+        ("allow", "known", "does not know /totalXp"),  # keeps it, but does not know it
     ],
 )
 def test_the_probe_tells_a_model_that_keeps_records_from_one_that_loses_them(
-    tmp_path: Path, extra: str, finding: str | None
+    tmp_path: Path, extra: str, expect: str, finding: str | None
 ) -> None:
     (tmp_path / "stand_in.py").write_text(_STAND_IN.format(extra=extra))
     learner = next(r for r in _records() if r["model"].endswith(":LearnerState"))
-    records = tmp_path / "records.json"
     stored = {**learner, "model": "stand_in:LearnerState"}
-    records.write_text(json.dumps({"records": [stored]}))
-    ran = _probe(records, tmp_path, SRC)
+    ran = _probe(_write(tmp_path, [stored], expect), tmp_path, SRC)
     if finding is None:
         assert (ran.returncode, ran.stdout) == (0, "")
     else:
         assert ran.returncode == 1
         assert finding in ran.stdout
+
+
+_DUPLICATING = """from pydantic import BaseModel, ConfigDict, Field, model_serializer
+
+
+class History(BaseModel):
+    model_config = ConfigDict(extra="allow", serialize_by_alias=True)
+    harder_correct: int = Field(0, alias="harderCorrect")
+
+    @model_serializer(mode="wrap")
+    def _both(self, handler):
+        return handler(self) | {"harder_correct": self.harder_correct}
+"""
+
+
+def test_the_probe_finds_a_field_written_back_twice(tmp_path: Path) -> None:
+    """Reviewer S4: a release that adds a key beside the ones it was given (a field under
+    its Python name too) is caught, not only one that drops a key."""
+    (tmp_path / "dup.py").write_text(_DUPLICATING)
+    record = {"model": "dup:History", "what": "", "stored": {"harderCorrect": 1, "x": 1}}
+    ran = _probe(_write(tmp_path, [record], "kept"), tmp_path)
+    assert ran.returncode == 1
+    assert "written back with fields it was not given" in ran.stdout

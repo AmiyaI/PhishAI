@@ -4,7 +4,9 @@ import { Link } from 'react-router'
 import { Reveal } from '../../components/Reveal.tsx'
 // The sections' own styles come with this chunk, never in the first paint's stylesheet.
 import '../../styles/sections.css'
+import { useSignupMode, WAITLIST_PATH } from '../../site/signupMode.ts'
 import { DemoSection } from '../demo/DemoSection.tsx'
+import { waitlistEntry } from '../waitlist/content.ts'
 import { KeyFeaturesSection } from './KeyFeaturesSection.tsx'
 import { faq, finalCta, tagline } from './content.ts'
 import { PrismSection } from './PrismSection.tsx'
@@ -14,10 +16,15 @@ import { StepsSection } from './StepsSection.tsx'
 import { TraceSection } from './TraceSection.tsx'
 
 function Faq() {
+  const mode = useSignupMode()
+  const items = faq.items.map((item) => ({
+    question: item.question,
+    answer: (mode === 'waitlist' ? waitlistEntry.faqAnswers[item.question] : undefined) ?? item.answer,
+  }))
   const schema = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: faq.items.map((item) => ({
+    mainEntity: items.map((item) => ({
       '@type': 'Question',
       name: item.question,
       acceptedAnswer: { '@type': 'Answer', text: item.answer },
@@ -33,7 +40,7 @@ function Faq() {
           </h2>
         </Reveal>
         <Reveal className="flex flex-col gap-2 lg:col-span-8" delay={80}>
-          {faq.items.map((item) => (
+          {items.map((item) => (
             <details key={item.question} className="faq-item group rounded-2xl bg-surface">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-2xl px-6 py-4 title-2 transition-colors duration-300 ease-base hover:bg-surface-2">
                 {item.question}
@@ -54,6 +61,7 @@ function Faq() {
  * that glow the running text uses the full ink colour (design rules B4).
  */
 function FinalCta() {
+  const mode = useSignupMode()
   return (
     <section aria-labelledby="final-cta-heading" className="mx-auto w-full max-w-6xl px-4 pt-24 sm:px-6">
       <Reveal className="cta-stage flex flex-col items-center gap-6 rounded-3xl bg-surface-2 px-6 py-16 text-center sm:px-12 lg:py-24">
@@ -65,6 +73,14 @@ function FinalCta() {
           {finalCta.cta}
           <ArrowRightIcon aria-hidden size={18} weight="bold" />
         </Link>
+        {mode === 'waitlist' && (
+          <p className="relative body-5 text-ink">
+            {waitlistEntry.finalCtaNote}{' '}
+            <Link to={WAITLIST_PATH} className="text-link">
+              {waitlistEntry.finalCtaLink}
+            </Link>
+          </p>
+        )}
       </Reveal>
     </section>
   )

@@ -1,7 +1,8 @@
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from fractions import Fraction
-from itertools import combinations, product
+from itertools import product
+from math import comb
 from random import Random
 from zoneinfo import ZoneInfo
 
@@ -270,22 +271,20 @@ def _fixed(answer: Callable[[int], Verdict]) -> Callable[[Sequence[Verdict]], Ch
 
 
 def _expected(chances: Callable[[Sequence[Verdict]], Chances]) -> Fraction:
-    """Exact expected XP of a first round of the day: 8 fresh tier 1 items with 3, 4 or 5
-    legitimate ones (the composer's split, equally likely) in every order, each way the
-    responder can answer weighted by its chance, through answer_xp and round_bonus."""
+    """Exact expected XP of a first round of the day: 8 fresh tier 1 items, each place's
+    kind a fair coin of its own (the composer's draw: every one of the 256 kind vectors
+    equally likely), each way the responder can answer weighted by its chance, through
+    answer_xp and round_bonus."""
     total = Fraction(0)
-    for legitimate in (3, 4, 5):
-        orders = list(combinations(range(8), legitimate))
-        for places in orders:
-            truths = [LEGITIMATE if n in places else PHISHING for n in range(8)]
-            for chance, verdicts in chances(truths):
-                answers = [
-                    AnsweredItem(
-                        item=item(f"i{n}", answer=truth), fresh=True, verdict=v, seconds_taken=SLOW
-                    )
-                    for n, (truth, v) in enumerate(zip(truths, verdicts, strict=True))
-                ]
-                total += chance * round_total(closed(answers)) / (3 * len(orders))
+    for truths in product([PHISHING, LEGITIMATE], repeat=8):
+        for chance, verdicts in chances(truths):
+            answers = [
+                AnsweredItem(
+                    item=item(f"i{n}", answer=truth), fresh=True, verdict=v, seconds_taken=SLOW
+                )
+                for n, (truth, v) in enumerate(zip(truths, verdicts, strict=True))
+            ]
+            total += chance * round_total(closed(answers)) / 256
     return total
 
 
@@ -323,9 +322,10 @@ def test_expected_xp_of_responders_that_ignore_the_content(
 )
 def test_expected_xp_of_a_learner_right_with_chance_p(p: Fraction, xp: int) -> None:
     """80 p + 20 at tier 1 (random answering is p = 1/2). The order of the items does not
-    matter to such a learner, so one order per split is enough here."""
+    matter to such a learner, so one order per number of genuine items is enough here,
+    weighted as the coins draw it (binomial)."""
     total = Fraction(0)
-    for legitimate in (3, 4, 5):
+    for legitimate in range(9):
         truths = [PHISHING] * (8 - legitimate) + [LEGITIMATE] * legitimate
         for chance, verdicts in _right_with(p)(truths):
             answers = [
@@ -334,7 +334,7 @@ def test_expected_xp_of_a_learner_right_with_chance_p(p: Fraction, xp: int) -> N
                 )
                 for n, (t, v) in enumerate(zip(truths, verdicts, strict=True))
             ]
-            total += chance * round_total(closed(answers)) / 3
+            total += chance * round_total(closed(answers)) * comb(8, legitimate) / 256
     assert total == xp
 
 

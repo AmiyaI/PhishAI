@@ -8,7 +8,7 @@ counted one has ended in real time, and a date is never counted twice. Gaps are 
 in local dates, never in elapsed hours.
 
 The streak rewards showing up for a real round, so it asks what the round bonus asks
-(RoundStatus.COUNTS: finished, with at least 3 fresh items of each class): an abandoned
+(RoundStatus.COUNTS: finished, with at least 6 fresh items, whatever kinds): an abandoned
 round, a small one, or one of items already seen never extends a streak.
 
 One missed date is forgiven by a free freeze, at most one per ISO week (the week of the
@@ -34,11 +34,12 @@ from phishai.domain.progression.rounds import (
     RoundRules,
     RoundStatus,
 )
+from phishai.domain.stored import StoredModel, revised
 
 MILESTONES: Sequence[int] = (3, 7, 30, 100)
 
 
-class StreakState(DomainModel):
+class StreakState(StoredModel):
     current: Count = 0
     longest: Count = 0
     day: DayMark | None = None  # the last counted day
@@ -118,7 +119,8 @@ def record_completion(
         return StreakUpdate(state=state, change=change, day=step.day)
     current = 1 if change is StreakChange.RESET else state.current + 1
     frozen = step.missed_day if change is StreakChange.FREEZE_USED else None
-    new_state = StreakState(
+    new_state = revised(
+        state,
         current=current,
         longest=max(state.longest, current),
         day=step.mark,
