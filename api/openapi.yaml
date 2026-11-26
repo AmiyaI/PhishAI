@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: PhishAI API
   license: { name: PhishAI Source-Available License, url: 'https://github.com/AmiyaI/PhishAI/blob/main/LICENSE' }
-  version: 1.8.0
+  version: 1.9.0
   description: >
     Source of truth for the contract between the web app and the backend.
     Frontend types are generated from this file and backend responses are
@@ -860,31 +860,46 @@ components:
     EmailScenario:
       type: object
       additionalProperties: false
-      required: [id, type, difficulty, organization, content]
+      required: [id, type, organization, content]
       properties:
         id: { $ref: '#/components/schemas/ScenarioId' }
         type: { const: email }
-        difficulty: { $ref: '#/components/schemas/Difficulty' }
+        difficulty:
+          $ref: '#/components/schemas/Difficulty'
+          description: >
+            Optional from 1.9.0: a round's item not answered yet will come without it, so
+            nothing shown before an answer says how hard the item is (its answer's
+            `difficulty` says it after). Present everywhere else.
         organization: { $ref: '#/components/schemas/Organization' }
         content: { $ref: '#/components/schemas/EmailContent' }
     VoiceScenario:
       type: object
       additionalProperties: false
-      required: [id, type, difficulty, organization, content]
+      required: [id, type, organization, content]
       properties:
         id: { $ref: '#/components/schemas/ScenarioId' }
         type: { const: voice }
-        difficulty: { $ref: '#/components/schemas/Difficulty' }
+        difficulty:
+          $ref: '#/components/schemas/Difficulty'
+          description: >
+            Optional from 1.9.0: a round's item not answered yet will come without it, so
+            nothing shown before an answer says how hard the item is (its answer's
+            `difficulty` says it after). Present everywhere else.
         organization: { $ref: '#/components/schemas/Organization' }
         content: { $ref: '#/components/schemas/VoiceContent' }
     WebScenario:
       type: object
       additionalProperties: false
-      required: [id, type, difficulty, organization, content]
+      required: [id, type, organization, content]
       properties:
         id: { $ref: '#/components/schemas/ScenarioId' }
         type: { const: web }
-        difficulty: { $ref: '#/components/schemas/Difficulty' }
+        difficulty:
+          $ref: '#/components/schemas/Difficulty'
+          description: >
+            Optional from 1.9.0: a round's item not answered yet will come without it, so
+            nothing shown before an answer says how hard the item is (its answer's
+            `difficulty` says it after). Present everywhere else.
         organization: { $ref: '#/components/schemas/Organization' }
         content: { $ref: '#/components/schemas/WebContent' }
     Organization:
@@ -1320,6 +1335,11 @@ components:
           type: integer
           minimum: 0
           description: XP this answer earned when it was recorded (10, 15 or 20 for a right answer by tier, else 0).
+        difficulty:
+          $ref: '#/components/schemas/Difficulty'
+          description: >
+            The item's difficulty, told once it is answered (1.9.0), so a client can say a
+            hard one was caught when the item itself no longer carries it.
         level:
           $ref: '#/components/schemas/LevelProgress'
           description: >
@@ -1589,6 +1609,9 @@ components:
           $ref: '#/components/schemas/LevelProgress'
           description: The learner's level now, after this review's XP.
         levelsGained: { $ref: '#/components/schemas/LevelsGained' }
+        difficulty:
+          $ref: '#/components/schemas/Difficulty'
+          description: The item's difficulty (1.9.0), as on a round's answer.
         attempt:
           type: integer
           minimum: 1

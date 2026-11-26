@@ -1116,6 +1116,21 @@ which applies the older API first while the newer site is still live.
   backend must read the records 1.7.0 writes (`api/compatibility/`) and write
   them back whole; that it is deployed and serving, the gate cannot see, so
   the owner confirms it first (`infra/README.md`, Release gates).
+- **1.9.0 (difficulty told after the answer) ships in two releases.** Nothing a
+  learner sees before answering may tell an item's answer (`docs/progression.md`,
+  Rounds), and an item's difficulty is seen before answering, so the API stops
+  sending it on a round's item not answered yet and the answer tells it
+  instead. A site built before 1.9.0 requires `difficulty` on every scenario
+  and checks each response against that, so the order is what keeps it
+  working. The first release (contract 1.9.0, site and API together) makes
+  `difficulty` optional on a scenario, adds it to a round answer's and a
+  review's result (the API sends both), and the site shows the "Hard" tag
+  only once an item is answered, reading the answer's difficulty. The second
+  (the server only) stops sending a round item's difficulty before its answer
+  and composes rounds by channel alone. It merges only after the first is
+  deployed and tabs opened before it are reloaded. Rolling the second back is
+  safe (the API sends the field again); rolling the first back below 1.9.0
+  while the second is live is not.
 - **1.8.0** adds `joinWaitlist` and its schemas, makes `ProblemCode` and
   `QuotaKind` named open enums, and adds to them the codes `signup_open` and
   `waitlist_full` and the quota kind `waitlist`, which only `joinWaitlist`

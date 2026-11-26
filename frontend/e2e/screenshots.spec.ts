@@ -176,15 +176,17 @@ test('round', async ({ page }, testInfo) => {
 test('round moments', async ({ page }, testInfo) => {
   await signIn(page)
   const project = testInfo.project.name
-  // A hard item caught as the third right answer in a row: the "Hard" tag, then the glint and the run's label.
+  // A hard item caught as the third right answer in a row: untagged before the answer, then the
+  // "Hard" tag with the glint and the run's label.
   const fake = learner({ openAnswered: 2 }, HARD_ROUND_ITEMS)
   await mockApi(page, { learner: fake })
   await page.goto('/app/round')
   await expect(page.getByRole('heading', { level: 1, name: 'Message 3 of 8' })).toBeVisible()
-  await expect(page.getByText('Hard', { exact: true })).toBeVisible()
+  await expect(page.getByText('Hard', { exact: true })).toHaveCount(0)
   await capture(page, 'round-hard', project)
   await page.getByRole('group', { name: 'Your answer' }).getByRole('button', { name: fake.answerOf(2) === 'phishing' ? 'Phishing' : 'Legitimate' }).click()
   await expect(page.getByText('Hard one. You caught it.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Hard', { exact: true })).toBeVisible()
   await page.waitForTimeout(900)
   await capture(page, 'round-hard-caught', project)
   // A miss: no light and no red, the explanation first.
