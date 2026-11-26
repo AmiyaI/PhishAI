@@ -195,14 +195,14 @@ def compose_round(
         marks = {c.item.id: c.revisit for c in back}
         for verdict in Verdict:
             # A premise met is never new (new_to_learner), so no revisit shares a template
-            # with a new item; one item per premise is kept (the first in shuffled order).
-            seen: set[str] = set()
-            for candidate in back:
-                i = candidate.item
-                if i.answer is verdict and i.template_id not in seen | templates[verdict]:
-                    seen.add(i.template_id)
-                    again[verdict].append(i)
-    take = _split(wanted, {v: own[v] + len(again[v]) for v in Verdict}, len(shared), rules)
+            # with a new item; _choose takes at most one item of each premise.
+            again[verdict] = [
+                c.item
+                for c in back
+                if c.item.answer is verdict and c.item.template_id not in templates[verdict]
+            ]
+    premises = {v: len({i.template_id for i in again[v]}) for v in Verdict}
+    take = _split(wanted, {v: own[v] + premises[v] for v in Verdict}, len(shared), rules)
 
     # The first class leaves the second the shared templates it needs.
     first, second = Verdict
@@ -234,7 +234,7 @@ def compose_round(
             )
         items += chosen
     rng.shuffle(items)
-    available = {v: len(templates[v]) + len(again[v]) for v in Verdict}
+    available = {v: len(templates[v]) + premises[v] for v in Verdict}
     shortfalls = tuple(
         Shortfall(verdict=verdict, wanted=wanted[verdict], available=available[verdict])
         for verdict in Verdict
