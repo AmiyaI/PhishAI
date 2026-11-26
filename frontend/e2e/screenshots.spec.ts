@@ -7,7 +7,7 @@ import { outOfPractice } from '../src/test/progression.ts'
 import { served } from '../src/test/served.ts'
 import { BRAND_CASES } from './brands.ts'
 import { HARD_ROUND_ITEMS } from './learner.ts'
-import { E2E_API_URL } from './env.ts'
+import { BADGE_SHEET_URL, E2E_API_URL } from './env.ts'
 import { ORGANIZATIONS, SHIPPED_DEMO, json, learner, mockApi, revealAll, signIn } from './support.ts'
 
 test.skip(!process.env.SCREENSHOTS, 'Set SCREENSHOTS=1 to capture screenshots.')
@@ -273,6 +273,24 @@ test('progress', async ({ page }, testInfo) => {
   await page.goto('/app/progress')
   await expect(page.getByRole('region', { name: 'Accuracy by channel' })).toBeVisible()
   await capture(page, 'progress', testInfo.project.name)
+  // One achievement up close: the detail dialog over the page.
+  await page.getByRole('region', { name: 'Achievements' }).getByRole('button', { name: 'No overreach' }).click()
+  await expect(page.getByRole('dialog', { name: 'No overreach' })).toBeVisible()
+  await page.waitForTimeout(600)
+  await page.screenshot({ path: `docs/screenshots/${testInfo.project.name}/achievement-detail.png`, animations: 'disabled' })
+})
+
+/**
+ * The badge art on one sheet per theme: every achievement in every state at 24, 40, 64 and 128
+ * px, the three tier materials on each shape, and badges in place beside text
+ * (src/test/badgeSheet, served by the dev server only while capturing).
+ */
+test('badge art', async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('desktop'), 'The sheet is one wide page per theme; the shelf covers phones.')
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await page.goto(BADGE_SHEET_URL)
+  await expect(page.locator('[data-sheet="badges"] .badge-art').first()).toBeVisible()
+  await page.screenshot({ path: `docs/screenshots/${testInfo.project.name}/badges.png`, fullPage: true, animations: 'disabled' })
 })
 
 test('analyze', async ({ page }, testInfo) => {

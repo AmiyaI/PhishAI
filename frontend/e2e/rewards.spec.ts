@@ -220,7 +220,7 @@ function opacityAtFirstFrame(page: Page, selector: string) {
   }, selector)
 }
 
-test('the summary says something from its first frame: the heading, the score and the level, and a new title’s words with its card', async ({ page }) => {
+test('the summary says something from its first frame: the heading, the score and the level, and a new title’s mark only with its words', async ({ page }) => {
   const fake = learner({ openAnswered: 7, totalXp: 430 })
   await mockApi(page, { learner: fake })
   await page.goto('/app/round')
@@ -232,10 +232,10 @@ test('the summary says something from its first frame: the heading, the score an
   expect(await opacityAtFirstFrame(page, '#summary-heading')).toBe(1)
   expect(await opacityAtFirstFrame(page, '.moment-stage .heading-3')).toBe(1)
   expect(await opacityAtFirstFrame(page, '.moment-level-track')).toBe(1)
-  // The reveal's card never shows its mark without its words: they arrive together, and the light passes through them last.
-  const card = await opacityAtFirstFrame(page, '.moment-reveal')
+  // The reveal's mark never shows without its words: the mark is inside them, one element that forms as one (its card is there first, quiet).
+  const mark = await opacityAtFirstFrame(page, '.moment-reveal-words > :first-child')
   const words = await opacityAtFirstFrame(page, '.moment-reveal-words')
-  expect(words).toBeCloseTo(card, 5)
+  expect(mark).toBeCloseTo(words, 5)
 })
 
 test('reduced motion: the same words, every moment at its final state at once', async ({ page }) => {

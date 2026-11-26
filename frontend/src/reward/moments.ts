@@ -8,6 +8,7 @@
  * A miss simply ends the run; nothing says so.
  */
 import type { Achievement, Round, RoundAnswerResult, RoundSummary } from '../api/types.ts'
+import { featured, isHidden } from '../progression/achievements.ts'
 import { formatAward, levelsGainedLine, levelStart, levelStep, MAX_LEVEL, TITLE_BANDS, titleFor } from '../progression/levels.ts'
 import { HARD_DIFFICULTY, ROUND_ITEMS } from '../progression/rules.ts'
 import { capped, GLINTS_PER_ROUND, higher, MID_ROUND_CEILING, playOnce, type Candidate, type Step } from './ladder.ts'
@@ -148,9 +149,6 @@ export type SummaryMoment = {
   said: string
 }
 
-/** Achievements that are hidden until found play a step higher than the visible ones. */
-const HIDDEN = new Set(['comeback'])
-
 /** The fraction of the way through `level` at a total XP, by the ladder the site draws (levels.ts). */
 function fractionAt(totalXp: number, level: number): number {
   if (level >= MAX_LEVEL) return 1
@@ -200,14 +198,16 @@ export function summaryMoment(summary: RoundSummary, itemCount: number): Summary
 
   // The clean round's own achievement is the clean round pill: said once, there.
   const achievements = summary.achievementsEarned.filter((achievement) => !(clean && achievement.id === 'clean_round'))
-  const top = achievements.find((achievement) => HIDDEN.has(achievement.id)) ?? achievements[0]
-  const reveal: Reveal | null = level?.kind === 'title' ? { kind: 'title', title: level.title, next: nextTitleLine(summary.level.level) } : top ? { kind: 'achievement', achievement: top, hidden: HIDDEN.has(top.id) } : null
+  // The reveal: a hidden one found, else one that may be featured (never a day streak being retired while anything else was earned), else the first.
+  const top = achievements.find(isHidden) ?? achievements.find(featured) ?? achievements[0]
+  const reveal: Reveal | null = level?.kind === 'title' ? { kind: 'title', title: level.title, next: nextTitleLine(summary.level.level) } : top ? { kind: 'achievement', achievement: top, hidden: isHidden(top) } : null
   const also = achievements.filter((achievement) => reveal?.kind !== 'achievement' || achievement !== reveal.achievement)
 
   // One step per screen: the highest of the round's own and each thing earned in it.
   const steps: Step[] = [light ? 'glow' : 'steady']
   if (level) steps.push(level.kind === 'title' ? 'refraction' : 'glow')
-  for (const achievement of achievements) steps.push(HIDDEN.has(achievement.id) ? 'refraction' : 'glow')
+  // Achievements that are hidden until found play a step higher than the visible ones.
+  for (const achievement of achievements) steps.push(isHidden(achievement) ? 'refraction' : 'glow')
   const step = steps.reduce(higher)
 
   const forward = light ? null : forwardLine(summary)

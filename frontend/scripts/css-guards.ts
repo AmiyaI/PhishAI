@@ -93,8 +93,18 @@ export const LANDING_ROOTS = ['hero-stage', 'stakes-stage', 'benefits-stage', 's
  */
 export const MOMENT_ROOTS = ['moment-stage', 'moment-answer', 'moment-bar'] as const
 
+/**
+ * The badge art (styles/badges.css, BadgeArt.tsx): an earned badge is glass that holds light.
+ * Its light sits inside the glass; the soft cast under it is the only light outside, and it
+ * takes the capped strengths, as the moments' light behind text does. It never animates itself.
+ */
+export const BADGE_ROOTS = ['badge-art'] as const
+
+/** The signed in app's luminous roots: light there is earned, and behind text it takes only the capped strengths. */
+export const APP_ROOTS = [...MOMENT_ROOTS, ...BADGE_ROOTS] as const
+
 /** Every luminous root: light, gradients and animation beyond the interface's own states live only under these. */
-export const SECTION_ROOTS = [...LANDING_ROOTS, ...MOMENT_ROOTS] as const
+export const SECTION_ROOTS = [...LANDING_ROOTS, ...APP_ROOTS] as const
 
 const ROOT = new RegExp(`^(?:(?::root|html)(?:\\[[^\\]]*\\])*\\s+)?\\.(${SECTION_ROOTS.join('|')})(?![\\w-])`)
 
@@ -198,14 +208,15 @@ export function gradientViolations(rules: readonly FlatRule[]): string[] {
 }
 
 /**
- * The parts of the app's moments where no text sits, so their light may be at full strength
- * (design rules B4): a round bar segment, the level bar's glint, and the glass edges along a
- * panel's border. Everything else in a moment root sits behind or beside text.
+ * The parts of the app's luminous roots where no text sits, so their light may be at full
+ * strength (design rules B4): a round bar segment, the level bar's glint, the glass edges along a
+ * panel's border, and the badge art's drawing. Everything else in those roots sits behind or
+ * beside text.
  */
-export const MOMENT_NO_TEXT = ['moment-segment', 'moment-level-glint', 'moment-edge', 'moment-answer-edge', 'moment-reveal-edge'] as const
+export const MOMENT_NO_TEXT = ['moment-segment', 'moment-level-glint', 'moment-edge', 'moment-answer-edge', 'moment-reveal-edge', 'badge-svg'] as const
 
 /**
- * Light behind text in the app's moments that does not take its strength from a capped token:
+ * Light behind text in the app's luminous roots (the moments and the badge art) that does not take its strength from a capped token:
  * a brand light stop in a background gradient must be `color-mix(in srgb, var(--glow-…) var(--capped), transparent)`
  * with a token from `capped` (whose per theme values the caller holds to B4's caps). A literal
  * percentage, a calculation, an uncapped token or a bare full strength stop is caught, in either
@@ -224,7 +235,7 @@ export function momentGlowViolations(rules: readonly FlatRule[], capped: readonl
   for (const rule of rules) {
     if (isKeyframes(rule)) continue
     const section = sectionOf(rule.selector)
-    if (!section || !(MOMENT_ROOTS as readonly string[]).includes(section)) continue
+    if (!section || !(APP_ROOTS as readonly string[]).includes(section)) continue
     const target = topLevel(rule.selector, ',').map((part) => part.trim().split(/\s+/).at(-1) ?? '')
     if (target.every((part) => MOMENT_NO_TEXT.some((name) => new RegExp(`\\.${name}(?![\\w-])`).test(part)))) continue
     for (const { property, value } of rule.declarations) {
@@ -418,4 +429,42 @@ export function themeTokens(rules: readonly FlatRule[]): { dark: Map<string, str
     return new Map([...won].map(([property, { value }]) => [property, value]))
   }
   return { dark: read('dark'), light: read('light') }
+}
+
+/** The properties that paint the badge art (its SVG and its flat parts), and the custom properties that carry colours to them. */
+const BADGE_PAINTS = /^(?:stop-color|fill|stroke|color|flood-color|lighting-color|background-color|border(?:-[\w-]+)?-color|outline-color|--[\w-]+)$/
+
+/** The only words a badge paint may hold once its tokens are taken out: colour-mix syntax, units, the keywords that are no colour of their own, and the highlight's white and the shade's black. */
+const BADGE_PAINT_WORDS = new Set(['color', 'mix', 'in', 'srgb', 'oklab', 'transparent', 'currentcolor', 'none', 'calc', 'px', 'rem', 'em', 'ms', 's', 'deg', 'turn', 'white', 'black'])
+
+/**
+ * The badge art (BADGE_ROOTS) painted with anything but the tokens, or with its own caps.
+ *
+ * Its SVG takes colours through `stop-color`, `fill` and `stroke`, which the gradient checks
+ * never read. Every paint there, and every custom property that may carry one, holds only
+ * tokens (`var(--…)`), mixes of them, `transparent`, `currentColor`, and the white of a specular
+ * highlight or the black of shade (by name or as #fff and #000; the reader writes transparent as #0000). A capped strength (`capped`, held to B4's caps on the themes' own roots) is never set
+ * under the badge root, in either theme, where it would escape the cap.
+ */
+export function badgePaintViolations(rules: readonly FlatRule[], capped: readonly string[]): string[] {
+  const found: string[] = []
+  for (const rule of rules) {
+    if (isKeyframes(rule)) continue
+    const section = sectionOf(rule.selector)
+    if (!section || !(BADGE_ROOTS as readonly string[]).includes(section)) continue
+    for (const { property, value } of rule.declarations) {
+      if (capped.includes(property)) {
+        found.push(`${rule.selector} { ${property} } sets a capped strength for the badge alone`)
+        continue
+      }
+      if (!BADGE_PAINTS.test(property)) continue
+      const bare = value.replace(/var\(--[\w-]+\)/g, ' ')
+      const literals = (bare.match(/#[0-9a-f]{3,8}\b/gi) ?? []).filter((hex) => !/^#(?:f{3}|f{6}|0{3,4}|0{6}|0{8})$/i.test(hex))
+      const functions = bare.match(/\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/gi) ?? []
+      const words = (bare.replace(/#[0-9a-f]{3,8}\b/gi, ' ').match(/[a-z]+/gi) ?? []).filter((word) => !BADGE_PAINT_WORDS.has(word.toLowerCase()))
+      const strangers = [...literals, ...functions, ...new Set(words)]
+      if (strangers.length > 0) found.push(`${rule.selector} { ${property} } paints the badge with ${strangers.join(', ')}: take it from a token`)
+    }
+  }
+  return found
 }
