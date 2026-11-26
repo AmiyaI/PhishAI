@@ -27,7 +27,14 @@ export function renderApp(
   const router = createMemoryRouter(routes, { initialEntries: [{ pathname: path, state }] })
   const queryClient = createQueryClient({ retry: false })
   const view = render(
-    <AppProviders apiUrl={API_URL} siteUrl={SITE_URL} signupMode={signupMode} auth={auth} queryClient={queryClient}>
+    <AppProviders
+      apiUrl={API_URL}
+      siteUrl={SITE_URL}
+      environment={{ name: 'prod', production: true }}
+      signupMode={signupMode}
+      auth={auth}
+      queryClient={queryClient}
+    >
       <RouterProvider router={router} />
     </AppProviders>,
   )

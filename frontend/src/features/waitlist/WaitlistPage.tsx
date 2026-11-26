@@ -80,7 +80,7 @@ export function WaitlistPage() {
   }
   // In open mode there is no waitlist, except to say so when this very page was told.
   if (live.mode !== 'waitlist' && !signupOpen) return <Navigate to={SIGN_UP_PATH} replace />
-  if (state.status === 'signed-in') return <Navigate to="/app/train" replace />
+  if (state.status === 'signed-in') return <Navigate to="/app" replace />
 
   function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()

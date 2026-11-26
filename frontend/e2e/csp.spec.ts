@@ -9,9 +9,10 @@
 // policy (a meta element the build writes from VITE_AUDIO_MEDIA_ORIGINS) is
 // left exactly as built.
 import { expect, test, type Page } from '@playwright/test'
-import { SHIPPED_DEMO_AUDIO_URL, callScenario, scenarioAudio } from '../src/test/fixtures.ts'
+import { SHIPPED_DEMO_AUDIO_URL, callScenario } from '../src/test/fixtures.ts'
 import { parseCsp, readSiteHeaders, serializeCsp, siteAppRoot } from '../scripts/hosting.ts'
 import { E2E_API_URL, E2E_AUDIO_ORIGIN } from './env.ts'
+import { POOL_AUDIO_URL } from './learner.ts'
 import { json, mockApi, signIn } from './support.ts'
 
 function testPolicy(): string {
@@ -65,10 +66,7 @@ test.beforeEach(async ({ page, baseURL }) => {
     if (message.type() === 'error' && /Content Security Policy/i.test(message.text())) browserErrors.push(message.text())
   })
   page.on('pageerror', (error) => browserErrors.push(error.message))
-  await mockApi(page, {
-    generate: (route) => json(route, callScenario('gen-voice-77f2c1'), 201),
-    audio: (route) => json(route, scenarioAudio),
-  })
+  await mockApi(page)
   await signIn(page)
   await enforcePolicy(page, baseURL)
 })
@@ -151,21 +149,29 @@ test('a demo call recording from the site plays under the deployed policy', asyn
 })
 
 test('the signed in app runs under the deployed policy, including call audio', async ({ page }) => {
-  await page.goto('/app/train')
-  await page.getByRole('radio', { name: 'Phone call' }).check()
-  await page.getByRole('button', { name: 'Generate scenario' }).click()
-  await page.getByRole('button', { name: 'Play the call' }).click()
-  const audio = page.locator('audio')
-  await expect(audio).toHaveAttribute('src', scenarioAudio.url)
-  await page.getByRole('button', { name: 'Phishing' }).click()
+  await page.goto('/app')
+  await expect(page.getByRole('heading', { level: 1, name: /^Level \d+ · / })).toBeVisible()
+  await page.getByRole('link', { name: 'Start a round' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeVisible()
+  // The first message is an email: answer it, then the second is a call.
+  await page.getByRole('group', { name: 'Your answer' }).getByRole('button', { name: 'Phishing' }).click()
   await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
+  await page.getByRole('button', { name: 'Next message' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 2 of 8' })).toBeVisible()
+  await page.getByRole('button', { name: 'Play the call' }).click()
+  // The recording is the site's own clip, so media-src 'self' admits it.
+  await expect(page.locator('audio')).toHaveAttribute('src', POOL_AUDIO_URL)
   expect(await violations(page)).toEqual([])
-  await page.goto('/app/analyze')
-  await expect(page.getByRole('heading', { level: 1, name: 'Analyze' })).toBeVisible()
-  expect(await violations(page)).toEqual([])
-  await page.goto('/app/progress')
-  await expect(page.getByRole('region', { name: 'Totals' })).toBeVisible()
-  expect(await violations(page)).toEqual([])
+  for (const [path, heading] of [
+    ['/app', /^Level \d+ · /],
+    ['/app/analyze', 'Analyze'],
+    ['/app/progress', 'Progress'],
+    ['/app/review', 'Review'],
+  ] as const) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+    expect(await violations(page)).toEqual([])
+  }
   expect(browserErrors).toEqual([])
 })
 

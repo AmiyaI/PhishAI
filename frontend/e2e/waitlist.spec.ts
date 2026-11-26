@@ -143,11 +143,11 @@ test('sign in leads new visitors to the waitlist and still takes existing accoun
 test('an existing account signs in and trains as before', async ({ page }) => {
   await mockApi(page)
   await signIn(page, DANA)
-  await page.goto('/app/train')
-  await expect(page).toHaveURL(/\/app\/train$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'Train' })).toBeVisible()
+  await page.goto('/app')
+  await expect(page).toHaveURL(/\/app$/)
+  await expect(page.getByRole('heading', { level: 1, name: /^Level \d+ · / })).toBeVisible()
   await page.goto('/waitlist')
-  await expect(page).toHaveURL(/\/app\/train$/)
+  await expect(page).toHaveURL(/\/app$/)
 })
 
 test('the demo works and its end leads to the waitlist', async ({ page }) => {

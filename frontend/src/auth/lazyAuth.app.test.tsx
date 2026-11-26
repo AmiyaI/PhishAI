@@ -58,7 +58,7 @@ describe('auth loaded after the first render', () => {
 
   it('sends a signed out visitor on a deep link to sign in once the session is read', async () => {
     const held = heldAuth(createFakeAuth({ signedIn: false }))
-    const { router } = renderApp('/app/train', { auth: held.auth })
+    const { router } = renderApp('/app', { auth: held.auth })
     expect(await screen.findByRole('status', { name: 'Checking your session' })).toBeInTheDocument()
     held.arrive()
     await waitFor(() => {

@@ -1,11 +1,11 @@
 // A small fetch client whose paths, parameters, bodies and responses are all
 // typed from the generated contract in ./schema.d.ts, and whose success responses are
 // checked against that contract at run time (./contract.ts) before anything reads them.
-import { responseViolation } from './contract.ts'
+import { responseViolation, violation } from './contract.ts'
 import type { paths } from './schema.d.ts'
-import type { AnalysisRequest, GatewayError, Problem, ProblemCode, ProblemQuota, ScenarioType, Verdict, WaitlistRequest } from './types.ts'
+import type { AnalysisRequest, GatewayError, Practice, Problem, ProblemCode, ProblemQuota, ScenarioType, Verdict, WaitlistRequest } from './types.ts'
 import { isProblemCode, isQuotaKind, isQuotaScope, problemType } from './types.ts'
-import { isSessionEnded } from '../auth/errors.ts'
+import { AuthError, SESSION_ENDED_MESSAGE, isSessionEnded } from '../auth/errors.ts'
 
 type Method = 'get' | 'post'
 type PathsWith<M extends Method> = { [P in keyof paths]: paths[P][M] extends object ? P : never }[keyof paths]
@@ -24,6 +24,7 @@ type RequestOptions<O> = { auth: boolean } & ([PathParams<O>] extends [never] ? 
   ([RequestBody<O>] extends [never] ? unknown : { body: RequestBody<O> })
 
 const SCENARIO_ID = /^[a-z0-9-]{8,64}$/
+const ROUND_ID = SCENARIO_ID
 /** Stands for a body that failed to parse, which no JSON value can equal. */
 const INVALID_JSON = Symbol('invalid JSON')
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -76,6 +77,11 @@ export class ApiError extends Error {
   get quota(): ProblemQuota | null {
     return this.problem?.quota ?? null
   }
+
+  /** Whether the learner can start a round, on `pool_exhausted` and `out_of_practice`. */
+  get practice(): Practice | null {
+    return this.problem?.practice ?? null
+  }
 }
 
 /**
@@ -99,31 +105,74 @@ export class NetworkError extends Error {
   override name = 'NetworkError'
 }
 
+/**
+ * A signed in call whose session ended while it was on its way (a sign out, another account,
+ * or signing out and back in as the same one). Whatever it brought back belongs to the
+ * earlier session, so it is dropped here, before any caller can write it anywhere. What the
+ * server did with the request is unknown to the caller.
+ */
+export class SessionChangedError extends Error {
+  override name = 'SessionChangedError'
+}
+
+/**
+ * A signed in session as the client sees it: compared by identity (a new object for every
+ * sign in, AuthProvider), and carrying the user id an access token must belong to.
+ */
+export type SessionRef = { readonly userId: string }
+
 export type ApiClientOptions = {
   baseUrl: string
   /**
    * Resolves the current Cognito access token. Rejects with an AuthError whose
    * code is 'signed-out' when the session is over, or another code when the
-   * failure is transient.
+   * failure is transient. Every tab shares one token store, so the token may be
+   * another account's (another tab signed in): the client checks whose it is.
    */
   getAccessToken: () => Promise<string>
   /**
-   * Who is signed in right now (the user id), or null. Read when a request
-   * starts and again when it fails, so a failure that belongs to a previous
-   * session is never held against the current one.
+   * The signed in session right now, or null. Compared by identity: read when
+   * a signed in request starts, right before it is sent and again when it ends,
+   * so neither its result nor its failure (a 401 ending the session) is applied
+   * to a later session, even one of the same account.
    */
-  sessionId: () => string | null
+  currentSession: () => SessionRef | null
   /**
    * Called when the session is over: a signed in call got 401, or the token
    * could not be read. Only called when the session that sent the request is
    * still the current one.
    */
   onUnauthorized: () => void
+  /**
+   * Called when the token store holds another account's token than this page's session (another
+   * tab signed in, and this page has not noticed yet): nothing was sent, and the page should
+   * read the session again (AuthProvider), rather than take it for this session expiring.
+   */
+  onAccountMismatch: () => void
   timeoutMs?: number
+}
+
+/** The `sub` claim of a JWT, read without verifying it (the API does that), or null when it cannot be read. Never logged. */
+export function tokenSubject(token: string): string | null {
+  const payload = token.split('.')[1]
+  if (!payload) return null
+  try {
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
+    const bytes = Uint8Array.from(atob(base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')), (char) => char.charCodeAt(0))
+    const claims: unknown = JSON.parse(new TextDecoder().decode(bytes))
+    return isRecord(claims) && typeof claims['sub'] === 'string' && claims['sub'] !== '' ? claims['sub'] : null
+  } catch {
+    return null
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
+}
+
+/** A problem's `practice` member, checked against the contract like a success body. */
+function asPractice(value: unknown): Practice | null {
+  return violation({ $ref: 'Practice' }, value) === null ? (value as Practice) : null
 }
 
 function asQuota(value: unknown): ProblemQuota | null {
@@ -135,13 +184,15 @@ function asQuota(value: unknown): ProblemQuota | null {
 /** A problem document as the contract defines it; anything else is not trusted as one. */
 function asProblem(value: unknown, status: number): Problem | null {
   if (!isRecord(value)) return null
-  const { type, title, status: bodyStatus, code, detail, requestId, quota: rawQuota } = value
+  const { type, title, status: bodyStatus, code, detail, requestId, quota: rawQuota, practice: rawPractice } = value
   if (!isProblemCode(code) || type !== problemType(code)) return null
   if (typeof title !== 'string' || bodyStatus !== status) return null
   if (detail !== undefined && typeof detail !== 'string') return null
   if (requestId !== undefined && typeof requestId !== 'string') return null
   const quota = rawQuota === undefined ? undefined : asQuota(rawQuota)
   if (quota === null) return null
+  const practice = rawPractice === undefined ? undefined : asPractice(rawPractice)
+  if (practice === null) return null
   return {
     type,
     title,
@@ -150,6 +201,7 @@ function asProblem(value: unknown, status: number): Problem | null {
     ...(detail === undefined ? {} : { detail }),
     ...(requestId === undefined ? {} : { requestId }),
     ...(quota === undefined ? {} : { quota }),
+    ...(practice === undefined ? {} : { practice }),
   }
 }
 
@@ -193,6 +245,16 @@ function scenarioPath(scenarioId: string): { scenarioId: string } {
   return { scenarioId }
 }
 
+function itemPath(itemId: string): { itemId: string } {
+  if (!SCENARIO_ID.test(itemId)) throw new Error('Item id does not match the API contract.')
+  return { itemId }
+}
+
+function roundPath(roundId: string): { roundId: string } {
+  if (!ROUND_ID.test(roundId)) throw new Error('Round id does not match the API contract.')
+  return { roundId }
+}
+
 export function createApiClient(options: ApiClientOptions) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
@@ -219,7 +281,7 @@ export function createApiClient(options: ApiClientOptions) {
   }
 
   /** The bearer token. A session that has ended is reported like a 401, so the app signs the visitor out. */
-  async function accessToken(sentUnder: string | null): Promise<string> {
+  async function accessToken(sentUnder: SessionRef): Promise<string> {
     try {
       return await options.getAccessToken()
     } catch (error) {
@@ -228,36 +290,87 @@ export function createApiClient(options: ApiClientOptions) {
     }
   }
 
-  /** Ends the current session, unless the failing request was sent under an earlier one (another account). */
-  function endSession(sentUnder: string | null) {
-    if (options.sessionId() === sentUnder) options.onUnauthorized()
+  /** Ends the current session, unless the failing request was sent under an earlier one. */
+  function endSession(sentUnder: SessionRef) {
+    if (options.currentSession() === sentUnder) options.onUnauthorized()
   }
 
-  async function request<M extends Method, P extends PathsWith<M>>(
+  /**
+   * The one rule for sending a signed in request, checked synchronously right before it is
+   * sent (nothing is awaited between this check and `send`): the session it began under is
+   * still the current one, and the token about to be attached belongs to that session's user.
+   * A lookup that began before the session changed can resolve after, and every tab shares one
+   * token store, so the token may be another account's before this page has noticed: then
+   * nothing is sent and the page is told to read the session again, not that it expired.
+   */
+  function authorize(sentUnder: SessionRef, token: string): string {
+    if (options.currentSession() !== sentUnder) throw new SessionChangedError('The session this request began under ended before it was sent.')
+    const subject = tokenSubject(token)
+    if (subject === null) throw new AuthError('unknown', 'Something went wrong with sign in. Try again in a moment.')
+    if (subject !== sentUnder.userId) {
+      options.onAccountMismatch()
+      throw new SessionChangedError('The access token belongs to another account than this session.')
+    }
+    return `Bearer ${token}`
+  }
+
+  /**
+   * Signed in requests under the session current when each starts (`bound` null), or only under
+   * `bound.session`: a later step of an action that began under it (useSessionMutation), or a
+   * read of the page that rendered for it (useApi), is never sent once that session has ended,
+   * not even to fetch a token. With no session, no signed in request is sent at all.
+   */
+  function requester(bound: { session: SessionRef | null } | null) {
+    return async function request<M extends Method, P extends PathsWith<M>>(
+      method: M,
+      template: P,
+      opts: RequestOptions<Operation<P, M>>,
+    ): Promise<SuccessBody<Operation<P, M>>> {
+      const { auth } = opts as { auth: boolean }
+      if (!auth) return exchange(method, template, opts, null)
+      const sentUnder = bound ? bound.session : options.currentSession()
+      const stale = () => options.currentSession() !== sentUnder
+      if (stale()) throw new SessionChangedError('The session this action began under ended before this request was sent.')
+      if (sentUnder === null) throw new AuthError('signed-out', SESSION_ENDED_MESSAGE)
+      let result: SuccessBody<Operation<P, M>>
+      try {
+        result = await exchange(method, template, opts, sentUnder)
+      } catch (error) {
+        if (!(error instanceof SessionChangedError) && stale()) throw new SessionChangedError('The session changed while the request was on its way.', { cause: error })
+        throw error
+      }
+      if (stale()) throw new SessionChangedError('The session changed while the request was on its way.')
+      return result
+    }
+  }
+
+  /** One request: signed in when `sentUnder` is a session (`authorize` right before it is sent), public when null. */
+  async function exchange<M extends Method, P extends PathsWith<M>>(
     method: M,
     template: P,
     opts: RequestOptions<Operation<P, M>>,
+    sentUnder: SessionRef | null,
   ): Promise<SuccessBody<Operation<P, M>>> {
-    const { auth, path, query, body } = opts as {
-      auth: boolean
+    const { path, query, body } = opts as {
       path?: Record<string, string>
       query?: Record<string, string>
       body?: unknown
     }
-    const sentUnder = options.sessionId()
+    const url = buildUrl(template, path, query)
     const headers = new Headers({ Accept: 'application/json' })
-    if (auth) headers.set('Authorization', `Bearer ${await accessToken(sentUnder)}`)
     if (body !== undefined) headers.set('Content-Type', 'application/json')
+    const init: RequestInit = { method: method.toUpperCase(), headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }
 
-    const response = await send(buildUrl(template, path, query), {
-      method: method.toUpperCase(),
-      headers,
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    })
+    if (sentUnder !== null) {
+      const token = await accessToken(sentUnder)
+      // No await from here to the send: what `authorize` checked is what is sent.
+      headers.set('Authorization', authorize(sentUnder, token))
+    }
+    const response = await send(url, init)
 
     if (!response.ok) {
       const error = await toApiError(response)
-      if (response.status === 401 && auth) endSession(sentUnder)
+      if (response.status === 401 && sentUnder !== null) endSession(sentUnder)
       throw error
     }
     if (mediaType(response) !== 'application/json') {
@@ -273,42 +386,73 @@ export function createApiClient(options: ApiClientOptions) {
     return parsed as SuccessBody<Operation<P, M>>
   }
 
+  /** The calls, each sent through `request`. */
+  function calls(request: ReturnType<typeof requester>) {
+    return {
+      async listDemoScenarios(type: ScenarioType) {
+        const result = await request('get', '/v1/demo/scenarios', { auth: false, query: { type } })
+        return result.scenarios
+      },
+      async submitDemoAttempt(scenarioId: string, verdict: Verdict) {
+        return request('post', '/v1/demo/scenarios/{scenarioId}/attempts', {
+          auth: false,
+          path: scenarioPath(scenarioId),
+          body: { verdict },
+        })
+      },
+      async analyzeMessage(body: AnalysisRequest) {
+        return request('post', '/v1/analyses', { auth: true, body })
+      },
+      /** Starts a round, or returns the round this id already started (a retried start). */
+      async startRound(roundId: string, timeZone: string) {
+        return request('post', '/v1/rounds', { auth: true, body: { roundId: roundPath(roundId).roundId, timeZone } })
+      },
+      async getCurrentRound() {
+        return request('get', '/v1/rounds/current', { auth: true })
+      },
+      async answerRoundItem(roundId: string, itemId: string, verdict: Verdict) {
+        return request('post', '/v1/rounds/{roundId}/items/{itemId}/answer', {
+          auth: true,
+          path: { ...roundPath(roundId), ...itemPath(itemId) },
+          body: { verdict },
+        })
+      },
+      async completeRound(roundId: string) {
+        return request('post', '/v1/rounds/{roundId}/completion', { auth: true, path: roundPath(roundId) })
+      },
+      async addPracticePoolItem() {
+        return request('post', '/v1/practice-pool/items', { auth: true })
+      },
+      async createPoolItemAudio(itemId: string) {
+        return request('post', '/v1/practice-pool/items/{itemId}/audio', { auth: true, path: itemPath(itemId) })
+      },
+      async getProgression() {
+        return request('get', '/v1/me/progression', { auth: true })
+      },
+      async listReviewItems() {
+        const result = await request('get', '/v1/me/reviews', { auth: true })
+        return result.items
+      },
+      async answerReviewItem(itemId: string, verdict: Verdict) {
+        return request('post', '/v1/me/reviews/{itemId}/answer', { auth: true, path: itemPath(itemId), body: { verdict } })
+      },
+      /** Public: never takes a token, under any session or none, so it works signed out and never ends a session. */
+      async joinWaitlist(body: WaitlistRequest) {
+        return request('post', '/v1/waitlist', { auth: false, body })
+      },
+    }
+  }
+
   return {
-    async listDemoScenarios(type: ScenarioType) {
-      const result = await request('get', '/v1/demo/scenarios', { auth: false, query: { type } })
-      return result.scenarios
-    },
-    async submitDemoAttempt(scenarioId: string, verdict: Verdict) {
-      return request('post', '/v1/demo/scenarios/{scenarioId}/attempts', {
-        auth: false,
-        path: scenarioPath(scenarioId),
-        body: { verdict },
-      })
-    },
-    async generateScenario(type: ScenarioType) {
-      return request('post', '/v1/scenarios', { auth: true, body: { type } })
-    },
-    async submitAttempt(scenarioId: string, verdict: Verdict) {
-      return request('post', '/v1/scenarios/{scenarioId}/attempts', {
-        auth: true,
-        path: scenarioPath(scenarioId),
-        body: { verdict },
-      })
-    },
-    async createScenarioAudio(scenarioId: string) {
-      return request('post', '/v1/scenarios/{scenarioId}/audio', { auth: true, path: scenarioPath(scenarioId) })
-    },
-    async getProgress() {
-      return request('get', '/v1/me/progress', { auth: true })
-    },
-    async analyzeMessage(body: AnalysisRequest) {
-      return request('post', '/v1/analyses', { auth: true, body })
-    },
-    /** Public: no token is sent, so it works signed out and never ends a session. */
-    async joinWaitlist(body: WaitlistRequest) {
-      return request('post', '/v1/waitlist', { auth: false, body })
-    },
+    ...calls(requester(null)),
+    /**
+     * The same calls, sent only while `session` is the current one and with a token of its user
+     * (SessionChangedError otherwise, with nothing sent). Bound to null, only public calls go.
+     */
+    bindTo: (session: SessionRef | null) => calls(requester({ session })),
   }
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>
+/** The calls of the client, without the binding (what a bound client is). */
+export type ApiCalls = Omit<ApiClient, 'bindTo'>

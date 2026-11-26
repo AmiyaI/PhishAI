@@ -1,10 +1,11 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
 import { describe, expect, it } from 'vitest'
 import { deferred } from '../../test/deferred.ts'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
-import { API_URL, analysis } from '../../test/fixtures.ts'
+import { API_URL, analysis, analysisWithXp } from '../../test/fixtures.ts'
+import { achievement, regularLearner } from '../../test/progression.ts'
 import { renderApp } from '../../test/render.tsx'
 import { problem, quotaExceeded, server } from '../../test/server.ts'
 
@@ -225,5 +226,71 @@ describe('a result belongs to the text that was checked', () => {
 
     expect(screen.getByText('Answer for the second text.')).toBeInTheDocument()
     expect(screen.queryByText('Answer for the first text.')).toBeNull()
+  })
+  it('refreshes XP, level and the day’s allowance for a check whose verdict is no longer shown', async () => {
+    const gate = deferred()
+    let progressionReads = 0
+    server.use(
+      http.get(`${API_URL}/v1/me/progression`, () => {
+        progressionReads += 1
+        return HttpResponse.json(regularLearner)
+      }),
+      http.post(`${API_URL}/v1/analyses`, async () => {
+        await gate.promise
+        return HttpResponse.json(analysisWithXp)
+      }),
+    )
+    const { router } = openAnalyze()
+    // Home is where the totals show; it is cached, then left.
+    await router.navigate('/app')
+    await screen.findByRole('heading', { level: 1, name: /^Level 3/ })
+    expect(progressionReads).toBe(1)
+    await router.navigate('/app/analyze')
+    await userEvent.type(await screen.findByLabelText('Message or link'), 'Pay now')
+    await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+    await userEvent.type(screen.getByLabelText('Message or link'), ' please')
+
+    gate.release()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(screen.queryByRole('region', { name: 'Likely phishing' })).toBeNull()
+    await router.navigate('/app')
+    await waitFor(() => {
+      expect(progressionReads).toBe(2)
+    })
+  })
+
+  describe('XP', () => {
+    async function check() {
+      openAnalyze()
+      await userEvent.type(await screen.findByLabelText('Message or link'), 'Hello')
+      await userEvent.click(screen.getByRole('button', { name: 'Check it' }))
+      return screen.findByRole('region', { name: 'Likely phishing' })
+    }
+
+    it('says what checking the message earned, after the verdict', async () => {
+      const result = await check()
+      expect(within(result).getByText('for checking a message.', { exact: false })).toHaveTextContent('+10 XP for checking a message.')
+    })
+
+    it('says nothing about XP when the award was not recorded', async () => {
+      server.use(http.post(`${API_URL}/v1/analyses`, () => HttpResponse.json(analysis)))
+      const result = await check()
+      expect(within(result).queryByText(/XP/)).not.toBeInTheDocument()
+    })
+
+    it('says nothing about XP once the day’s analysis XP is earned', async () => {
+      const progression = { ...analysisWithXp.progression, xpAwarded: 0 }
+      server.use(http.post(`${API_URL}/v1/analyses`, () => HttpResponse.json({ ...analysisWithXp, progression })))
+      const result = await check()
+      expect(within(result).queryByText(/XP/)).not.toBeInTheDocument()
+    })
+
+    it('names the level reached and the achievements earned', async () => {
+      const progression = { ...analysisWithXp.progression, achievementsEarned: [achievement('first_catch')], levelsGained: [3, 4] }
+      server.use(http.post(`${API_URL}/v1/analyses`, () => HttpResponse.json({ ...analysisWithXp, progression })))
+      const result = await check()
+      expect(within(result).getByText('Levels 3 and 4 reached.')).toBeInTheDocument()
+      expect(within(result).getByText(`Achievement earned: ${achievement('first_catch').name}.`)).toBeInTheDocument()
+    })
   })
 })

@@ -3,7 +3,8 @@ import type { ReactNode } from 'react'
 import { ApiProvider } from '../api/ApiProvider.tsx'
 import { AuthProvider } from '../auth/AuthProvider.tsx'
 import type { AuthService } from '../auth/service.ts'
-import type { SignupMode } from '../config/env.ts'
+import { EnvironmentContext } from '../config/environmentContext.ts'
+import type { EnvironmentConfig, SignupMode } from '../config/env.ts'
 import { SignupModeProvider } from '../site/signupMode.ts'
 import { SiteUrlContext } from '../site/siteUrl.ts'
 import { MotionProvider } from '../motion/MotionProvider.tsx'
@@ -12,6 +13,8 @@ import { ThemeProvider } from '../theme/theme.tsx'
 type Props = {
   apiUrl: string
   siteUrl: string
+  /** Which deployment this build is; anything but production shows a badge in the header. */
+  environment: EnvironmentConfig
   /** The environment's sign up mode as built (VITE_SIGNUP_MODE); the servers' answers update it. */
   signupMode: SignupMode
   /** Null when Cognito is not configured. */
@@ -20,8 +23,9 @@ type Props = {
   children: ReactNode
 }
 
-export function AppProviders({ apiUrl, siteUrl, signupMode, auth, queryClient, children }: Props) {
+export function AppProviders({ apiUrl, siteUrl, environment, signupMode, auth, queryClient, children }: Props) {
   return (
+    <EnvironmentContext value={environment}>
     <SiteUrlContext value={siteUrl}>
     <SignupModeProvider build={signupMode}>
     <ThemeProvider>
@@ -35,5 +39,6 @@ export function AppProviders({ apiUrl, siteUrl, signupMode, auth, queryClient, c
     </ThemeProvider>
     </SignupModeProvider>
     </SiteUrlContext>
+    </EnvironmentContext>
   )
 }

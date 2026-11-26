@@ -84,8 +84,14 @@ export function parseRules(css: string): FlatRule[] {
   return rules
 }
 
-/** The luminous sections, each styled only under its own root class, which one component renders once. */
-export const SECTION_ROOTS = ['hero-stage', 'stakes-stage', 'benefits-stage', 'steps-stage', 'trace-stage', 'prism-stage', 'cta-stage'] as const
+/** The landing page's luminous sections, each styled only under its own root class, which one component renders once. */
+export const LANDING_ROOTS = ['hero-stage', 'stakes-stage', 'benefits-stage', 'steps-stage', 'trace-stage', 'prism-stage', 'cta-stage'] as const
+
+/** The app's luminous moments (styles/moments.css): the round summary, the one screen of the signed in app that lights up. */
+export const MOMENT_ROOTS = ['moment-stage'] as const
+
+/** Every luminous root: light, gradients and animation beyond the interface's own states live only under these. */
+export const SECTION_ROOTS = [...LANDING_ROOTS, ...MOMENT_ROOTS] as const
 
 const ROOT = new RegExp(`^(?:(?::root|html)(?:\\[[^\\]]*\\])*\\s+)?\\.(${SECTION_ROOTS.join('|')})(?![\\w-])`)
 

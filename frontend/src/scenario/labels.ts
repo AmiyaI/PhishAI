@@ -57,6 +57,19 @@ export function indicatorRows(counts: readonly IndicatorCount[]): IndicatorRow[]
   return rows
 }
 
+/**
+ * Rows ordered by what the learner missed, most first, as the API sends them: the generic row
+ * stands for several categories, so its place is where its summed misses belong, not where its
+ * first member stood.
+ */
+export function otherInPlace(rows: readonly IndicatorRow[]): IndicatorRow[] {
+  const other = rows.find((row) => row.key === 'other')
+  if (!other) return [...rows]
+  const rest = rows.filter((row) => row !== other)
+  const at = rest.findIndex((row) => row.missed < other.missed)
+  return at === -1 ? [...rest, other] : [...rest.slice(0, at), other, ...rest.slice(at)]
+}
+
 export const CHANNEL_LABELS: Record<ScenarioType, string> = {
   email: 'Email',
   voice: 'Phone call',

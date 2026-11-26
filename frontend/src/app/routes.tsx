@@ -60,9 +60,12 @@ export const routes: RouteObject[] = [
           {
             errorElement: <RouteError />,
             children: [
-              { index: true, element: <Navigate to="train" replace /> },
-              // Signed in pages load on demand, so the landing page stays small.
-              { path: 'train', lazy: async () => ({ Component: (await import('../features/train/TrainPage.tsx')).TrainPage }) },
+              // Signed in pages load on demand, each its own chunk, so the landing page stays small.
+              { index: true, lazy: async () => ({ Component: (await import('../features/home/HomePage.tsx')).HomePage }) },
+              { path: 'round', lazy: async () => ({ Component: (await import('../features/round/RoundPage.tsx')).RoundPage }) },
+              { path: 'review', lazy: async () => ({ Component: (await import('../features/review/ReviewPage.tsx')).ReviewPage }) },
+              // The single scenario trainer that lived here was replaced by rounds; old links land on Home.
+              { path: 'train', element: <Navigate to="/app" replace /> },
               {
                 path: 'analyze',
                 lazy: async () => ({ Component: (await import('../features/analyze/AnalyzePage.tsx')).AnalyzePage }),

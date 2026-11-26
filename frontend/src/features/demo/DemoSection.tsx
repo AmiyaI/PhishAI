@@ -12,6 +12,7 @@ import { Reveal } from '../../components/Reveal.tsx'
 import { panelId, tabId } from '../../scenario/channelIds.ts'
 import { ChannelTabs } from '../../scenario/ChannelTabs.tsx'
 import { CHANNEL_PLURALS } from '../../scenario/labels.ts'
+import { claimArrival, claimFocus, type FocusClaim } from '../../components/focusHandoff.ts'
 import { ResultPanel } from '../../scenario/ResultPanel.tsx'
 import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
@@ -96,7 +97,7 @@ function Finished({
         <p className="body-5">Sign in is not available right now, so adaptive training is switched off on this site.</p>
       ) : (
         <div>
-          <Link to={state.status === 'signed-in' ? '/app/train' : signUpPath(mode)} className="btn btn-primary">
+          <Link to={state.status === 'signed-in' ? '/app' : signUpPath(mode)} className="btn btn-primary">
             {state.status === 'signed-in' ? 'Continue training' : waitlist ? waitlistEntry.demoCta : 'Create a free account'}
             <ArrowRightIcon aria-hidden size={18} weight="bold" />
           </Link>
@@ -147,6 +148,10 @@ function ChannelPanel({
   })
   // The call whose recording failed to load, so it shows a plain message instead of a dead player.
   const [failedAudio, setFailedAudio] = useState<string | null>(null)
+  /** When the answer on screen was pressed, so its outcome takes focus only while that answer is the newest action (ResultPanel). */
+  const [answered, setAnswered] = useState<{ scenarioId: string; round: number; claim: FocusClaim } | null>(null)
+  /** What led to the scenario on screen: this panel arriving (its channel chosen; it is keyed by channel), or Next. For an outcome shown with no press of its answer. */
+  const [shownBy, setShownBy] = useState<FocusClaim>(claimArrival)
 
   if (scenarios.isPending) return <ScenarioSkeleton label="Loading scenarios" />
   if (scenarios.isError) {
@@ -209,7 +214,9 @@ function ChannelPanel({
           result={result}
           channel={scenario.type}
           nextLabel={progress.index >= total - 1 ? 'See your score' : 'Next scenario'}
+          focusClaim={answered?.scenarioId === scenario.id && answered.round === progress.round ? answered.claim : shownBy}
           onNext={() => {
+            setShownBy(claimFocus())
             grade.reset()
             dispatch({ type: 'next', channel, total })
           }}
@@ -219,7 +226,8 @@ function ChannelPanel({
           {grade.isError && <ErrorMessage error={describeError(grade.error, GRADE_ERRORS)} />}
           <VerdictButtons
             pending={pending}
-            onAnswer={(verdict) => {
+            onAnswer={(verdict, claim) => {
+              setAnswered({ scenarioId: scenario.id, round: progress.round, claim })
               grade.mutate({ scenario, verdict, round: progress.round })
             }}
           />

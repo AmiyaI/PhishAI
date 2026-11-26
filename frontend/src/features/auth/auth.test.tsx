@@ -14,7 +14,7 @@ describe('when Cognito is not configured', () => {
   })
 
   it('sends protected pages to the unavailable state instead of crashing', async () => {
-    const { router } = renderApp('/app/train', { auth: null })
+    const { router } = renderApp('/app', { auth: null })
     expect(await screen.findByRole('heading', { name: 'Sign in is not available' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/sign-in')
   })
@@ -84,7 +84,7 @@ describe('sign in', () => {
   it('redirects a signed in visitor to training', async () => {
     const { router } = renderApp('/sign-in', { auth: createFakeAuth({ signedIn: true }) })
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/app/train')
+      expect(router.state.location.pathname).toBe('/app')
     })
   })
 })

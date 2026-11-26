@@ -1,7 +1,7 @@
 # PhishAI frontend
 
 The website and web app: the landing page with the public demo, sign up and
-sign in, adaptive training, the message analyzer and progress. React 19,
+sign in, practice rounds with XP and levels, review, the message analyzer and progress. React 19,
 TypeScript 6, Vite 8, Tailwind CSS 4, React Router 8, TanStack Query 5 and
 Amplify Auth (Cognito). Design decisions follow `../docs/design-rules.md`; the
 API contract is `../api/openapi.yaml`.
@@ -63,6 +63,7 @@ running app shows a configuration error page instead of a half working site.
 | `VITE_API_URL` | Yes | Base URL of the API, no trailing slash. Must be https unless it points at localhost. |
 | `VITE_SITE_URL` | Yes | Public origin of the site, for example `https://phishai.co`, with no path. Builds the absolute `og:image` and canonical URLs. |
 | `VITE_AUDIO_MEDIA_ORIGINS` | Yes | Origins the presigned call audio URLs can have, separated by spaces: Terraform's `audio_media_origins` output. The build writes a Content-Security-Policy meta element that limits media to the site and exactly these origins. |
+| `VITE_ENVIRONMENT` | Yes | Environment name: lower case letters, digits and hyphens, 2 to 11 characters, starting with a letter. `prod` is the real site; any other value (`dev`, `local`) shows a badge next to the logo so a preview is never mistaken for it. |
 | `VITE_SIGNUP_MODE` | Yes | `open` or `waitlist`: Terraform's `signup_mode` for the environment. With `waitlist`, every sign up entry point leads to the waitlist form (`/waitlist`) and `/sign-up` redirects there, since the user pool refuses sign up; existing accounts still sign in. With `open`, `/waitlist` redirects to sign up. Never defaulted. |
 | `VITE_COGNITO_USER_POOL_ID` | No | Cognito user pool id, for example `us-east-1_AbC123`. |
 | `VITE_COGNITO_CLIENT_ID` | No | App client id. The client must have no secret and allow `USER_SRP_AUTH` and refresh tokens. |
@@ -75,7 +76,11 @@ and every sign in entry point says sign in is not available.
 
 Amplify Hosting builds this folder with `../amplify.yml` (monorepo app root
 `frontend`, Node 24, pnpm from `packageManager`). The Amplify app needs
-`AMPLIFY_MONOREPO_APP_ROOT=frontend` and the variables above.
+`AMPLIFY_MONOREPO_APP_ROOT=frontend` and the variables above. Terraform sets
+them on each branch, including `VITE_ENVIRONMENT` (`dev` or `prod`) and
+`VITE_SIGNUP_MODE` (the environment's `signup_mode`), so the
+hosting build settings carry the environment and no code change is needed per
+site.
 
 Response headers come from `../customHttp.yml`: HSTS, `nosniff`, a strict
 referrer policy, a Permissions-Policy that turns off unused device APIs, and a
@@ -116,7 +121,8 @@ src/
   auth/         Amplify adapter behind a small AuthService interface
   app/          providers, routes, query client
   config/       environment validation
-  features/     landing, demo, auth, waitlist, train, analyze, progress, legal, not found
+  features/     landing, demo, auth, waitlist, home, round, review, analyze, progress, legal, not found
+  progression/  level ladder, progression copy, next step, queries and marks shared by the app screens
   layout/       header, mobile menu, footer
   scenario/     email, call and web scenario views, red flags, answer buttons
   site/         site URL and canonical links
@@ -185,7 +191,20 @@ e2e/            Playwright specs and API mocks
   shows the visitor as signed out without deleting stored tokens; sign in,
   sign up and the signed in pages offer a reload, public pages keep working,
   and one automatic reload per tab session is tried (`src/app/chunkReload.ts`). The API
-  client sends the Cognito access token.
+  client sends the Cognito access token, under one rule checked in the shared
+  transport (`src/api/client.ts`, `authorize`) with nothing awaited between the
+  check and the send: a signed in request goes out only if the session it began
+  under is still this page's session, and the token's `sub` is that session's
+  user. Every tab shares one token store, so a lookup can return another
+  account's token before this page has noticed another tab's sign in: then
+  nothing is sent, the session is not taken for expired, and the page reads the
+  session again through the same settled path as a `storage` event
+  (`AuthProvider`, `sessionMayHaveChanged`). Pages get the client bound to the
+  session they rendered under (`useApi`), and actions get it bound to the
+  session they began under (`useSessionMutation`); public calls (the demo) send
+  no token and need no session. `src/api/sessionTransport.test.ts` holds the
+  rule over every signed in operation, every await on the way and every kind of
+  session change.
 - **Scenarios look like the company.** Each scenario's `organization` gives
   its logo and colour (`src/scenario/brand/`); the most impersonated companies
   also get their own page surface, band, badge and button colours from one
@@ -209,6 +228,73 @@ e2e/            Playwright specs and API mocks
   time, and a missing or unusable entry shows the company's name instead.
   After a simple-icons upgrade, run
   `UPDATE_LOGO_BOXES=1 pnpm exec playwright test e2e/logo-boxes.spec.ts --project=desktop-light`.
+- **Practice is rounds on the progression API.** The signed in app follows
+  `../docs/progression.md` and never computes a reward itself: the server grades
+  every answer and pays every XP point, and the screens show what it returned.
+  Home (`/app`) shows the level and one next step from `getProgression`: resume
+  the open round, start one, prepare one, or what to do when practice is used up.
+  The round (`/app/round`) always asks the server for the open round first
+  (`getCurrentRound`), so it survives a reload and another device and resumes at
+  the first unanswered item (`features/round/roundState.ts`). Home and the round
+  decide on one round entry (`src/progression/roundEntry.ts`: unknown, loading,
+  failed, none, open, finished, expired) that only a read which succeeded during
+  this visit, and was not followed by one that failed, settles
+  (`src/api/useVisitRead.ts`): cached data or a failed latest read never offers a
+  start, only loading or an error with a retry. Every start also reads the round
+  again just before it is sent, bound to the session it began under (a read
+  cancelled by a sign out or another account sends nothing), and goes to the
+  round instead when one is open or finished (`features/round/RoundPage.tsx`).
+  That narrows, but does not close, the window in which a round opened on
+  another device is replaced: the API closes an open round when a start with
+  another id arrives, so a round opened between that read and the start is
+  still closed. The start's server-side precondition (contract 1.7.0) is the
+  tracked follow-up that closes it. A start sends a
+  client chosen round id and the browser's time zone; the id is kept until the
+  outcome is definite (`src/api/outcome.ts`, `provesNothingRecorded`: only a
+  refusal the contract says leaves nothing recorded), so a retry after the
+  network, a timeout, a 5xx, a throttle or a response that broke the contract
+  returns the round it may have started. A signed in response that arrives after
+  the session changed (a sign out, another account, or the same one signed in
+  again) is dropped by the API client and runs no mutation callback
+  (`src/api/useSessionMutation.ts`). The id of the round completed last is kept
+  in session storage, for the signed in account only, to redraw its summary
+  after a reload. Focus that moves after a wait does so only for the claim of
+  the action that started the wait, taken when that action happened and kept
+  across it, and only while nothing newer happened and the page saw no focus
+  change by the learner since (`src/components/focusHandoff.ts`). There is no
+  handoff without a claim, and two kinds, so every caller says which it holds.
+  A press (`claimFocus`) is taken in the handler of the control pressed: Start,
+  See your results, an answer, a recording. An arrival (`claimArrival`) is
+  taken when something arrives that no press asked for: a page load, a route
+  change, a round's timer; it moves focus only from the page, a gone element or
+  where the app placed it. Every press of any control voids older claims, also
+  one that moves no DOM focus (a switch or a screen reader activating it). The
+  round page keeps the claim of what led to its next screen across the start,
+  the completion or the read (`led` in `src/features/round/RoundPage.tsx`), and the route change
+  takes its own when it places focus on the main region
+  (`src/layout/useRouteFocus.ts`). `handOffFocus` requires the claim, and so
+  does `ResultPanel` (`focusClaim`), so no caller can drop it. The page sees
+  `focusin`, pointer presses, clicks and the window losing focus. It cannot see
+  a screen reader's virtual cursor or touch exploration that moves no DOM
+  focus. When a handoff is declined, what arrived is announced through a polite
+  status instead, and only then: the screen's heading (`useFocusHandoff`, for
+  the round, the summary, preparing and the round's panels; the layout's
+  status for a page that loaded late), the outcome or the ready recording
+  (`ResultPanel`, `CallAudioButton`). Each announcement belongs to the screen
+  or navigation that made it and is cleared when the next one supersedes it,
+  so a later visit never replays it. Every handoff runs in a layout effect, in
+  the commit that shows its target, so nothing sees focus left behind. When the pool is short (`pool_exhausted`) the round is prepared with
+  one `addPracticePoolItem` at a time, within the fills today's limits allowed,
+  waiting out a busy answer for its `Retry-After` and stopping after three, on a
+  quota refusal or on `out_of_practice` (`features/round/poolFill.ts`), so it
+  never spins. Answers show a pending state, never a guessed result, and one
+  answer per item is sent however often it is pressed. The round summary is the
+  app's one luminous moment (`styles/moments.css`, design rules B4). Review
+  (`/app/review`), Progress (`/app/progress`) and the analyzer's XP line read the
+  same API. `src/progression/levels.ts` draws the level ladder, and
+  `scripts/progression-rules.test.ts` holds it, and the daily limits the screens
+  state, to `../docs/progression.md`. The retired single scenario trainer is
+  gone; `/app/train` sends old links to Home.
 - **Design rules are tested.** `scripts/design-rules.test.ts` fails on off
   scale spacing, loose font sizes, gradients, one sided borders, color
   literals, other icon sets and default motion curves.

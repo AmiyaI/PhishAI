@@ -163,7 +163,7 @@ describe('in waitlist mode', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'Correct horse 1!')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/app/train')
+      expect(router.state.location.pathname).toBe('/app')
     })
     expect(auth.signIn).toHaveBeenCalledWith('dana@example.com', 'Correct horse 1!')
   })
@@ -172,7 +172,7 @@ describe('in waitlist mode', () => {
     const auth = createFakeAuth({ signedIn: true })
     const { router } = renderApp('/waitlist', { auth, signupMode: 'waitlist' })
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/app/train')
+      expect(router.state.location.pathname).toBe('/app')
     })
   })
 })

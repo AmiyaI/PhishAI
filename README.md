@@ -31,15 +31,17 @@ on every merge and reaches phishai.co at the production cutover described in
 - **Public demo.** Fifteen curated scenarios, five each for email, phone calls
   (with recordings) and sign in pages. No account, no model call, and answers
   are not saved.
-- **Adaptive training.** Signed in learners get generated scenarios aimed at
-  the warning signs they miss most, at a difficulty that follows their
-  accuracy.
+- **Practice rounds.** Signed in learners play rounds of 8 messages they have
+  not seen, from a shared pool, aimed at the warning signs they miss most at a
+  difficulty that follows their accuracy. The server grades each answer and
+  pays XP; 20 levels, a daily streak with a weekly freeze, achievements and a
+  review of past misses show steady progress, with no leaderboards.
 - **Message analyzer.** Paste a suspicious email, text message or link and get
   a verdict with the evidence behind it. Deterministic checks run first and
   the model explains them; it cannot lower a verdict they support. Pasted
   content is not stored or logged, and links are never opened.
-- **Progress.** Totals, accuracy by channel, the weakest warning signs and
-  recent attempts.
+- **Progress.** The level ladder, the streak, accuracy by channel and by
+  warning sign, how the learner's calls lean, and every achievement.
 - **Branded scenarios.** Scenarios are about some fifty well known companies,
   drawn with their logos and colours and held to their true domains, so a
   genuine message really is genuine and a phishing one never uses the
@@ -153,8 +155,8 @@ setup and the runbooks are in [infra/README.md](infra/README.md).
 What comes next, and the AWS facts each step rests on, is in
 [docs/roadmap.md](docs/roadmap.md). Progression (XP, levels, a daily
 streak, achievements, practice rounds from a shared scenario pool and
-reviews) is served by the API; the site does not use it yet, and certificate
-assessments are rules without an API so far
+reviews) is served by the API and is what the signed in site is built on;
+certificate assessments are rules without an API so far
 ([docs/progression.md](docs/progression.md)).
 
 ## Contributing
