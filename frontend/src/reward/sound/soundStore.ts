@@ -1,0 +1,119 @@
+import { createContext, use } from 'react'
+import type { Step } from '../ladder.ts'
+
+/**
+ * The learner's sound and vibration settings, kept on this device only (like the motion pause),
+ * never on the server: no new personal data. Both are off unless turned on. The one time offer
+ * is remembered once it was seen or answered, so it is never made again.
+ *
+ * Per learner on this device: each signed in account has its own entries, so on a shared
+ * computer the next learner hears nothing they did not turn on and is offered the choice
+ * themselves. Every entry but the signed in account's is removed when another signs in, and all
+ * of them on sign out (AuthProvider, with the app's other per account device storage). The
+ * public demo has no account and no sounds; were it given them, it would use the device's own
+ * scope (`DEVICE`), which never carries into an account.
+ */
+const PREFIX = 'phishai-sound:'
+/** The scope of a page without an account. */
+export const DEVICE = 'device'
+
+export type SoundKeys = { readonly sound: string; readonly vibration: string; readonly offer: string }
+
+/** The three entries of one learner (their account's id), or of the device without one. */
+export function soundKeys(owner: string): SoundKeys {
+  return { sound: `${PREFIX}${owner}:sound`, vibration: `${PREFIX}${owner}:vibration`, offer: `${PREFIX}${owner}:offer` }
+}
+
+export function readSetting(key: string): boolean {
+  return readStoredSetting(key) === true
+}
+
+/** The setting as stored now, or null when storage cannot be read (blocked): then nobody can say what another page chose. */
+export function readStoredSetting(key: string): boolean | null {
+  try {
+    return window.localStorage.getItem(key) === 'on'
+  } catch {
+    return null
+  }
+}
+
+/** Stores the setting; false when storage refused it (the choice then holds for this page's visit only). */
+export function storeSetting(key: string, on: boolean): boolean {
+  try {
+    if (on) window.localStorage.setItem(key, 'on')
+    else window.localStorage.removeItem(key)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function readOfferMade(key: string): boolean {
+  try {
+    return window.localStorage.getItem(key) === 'made'
+  } catch {
+    return false
+  }
+}
+
+export function storeOfferMade(key: string): void {
+  try {
+    window.localStorage.setItem(key, 'made')
+  } catch {
+    // Made for this visit only: the provider remembers it until the page closes.
+  }
+}
+
+/** Removes every learner's sound entries but those of `owner`: all of them when it is null (signed out). The device's own scope stays. */
+export function keepSoundSettingsOf(owner: string | null): void {
+  try {
+    const store = window.localStorage
+    const kept = owner === null ? null : `${PREFIX}${owner}:`
+    const device = `${PREFIX}${DEVICE}:`
+    for (const key of Object.keys(store)) if (key.startsWith(PREFIX) && !key.startsWith(device) && (kept === null || !key.startsWith(kept))) store.removeItem(key)
+  } catch {
+    // Nothing to remove.
+  }
+}
+
+/** Said beside the settings when a setting could not be kept on this device (storage blocked or full), or read back as it plays: it stays off. */
+export const SETTING_UNSAVED = 'This browser could not save the setting on this device, so sound and vibration stay off.'
+
+/** Said where sound is set when the synthesiser could not be downloaded (offline): nothing is lost, and it tries again. */
+export const SOUND_UNAVAILABLE = 'Sound could not load. It tries again with your next press.'
+
+export type Feedback = {
+  /** Reward sounds are on. Off by default. */
+  sound: boolean
+  /** Vibration is on (and only ever acts where `canVibrate`). Off by default. */
+  vibration: boolean
+  /** This device can vibrate (vibration.ts): the setting is offered only then. */
+  canVibrate: boolean
+  /** A setting could not be saved, or read back when it was needed: it is off, and the settings say why (SETTING_UNSAVED). */
+  unsaved: boolean
+  /** The synthesiser could not be fetched (offline, a failed download). It is tried again on the next press or setting change; training is never held up. */
+  unavailable: boolean
+  /** Turns sound on or off. Call it from the press itself: turning it on starts the audio there, as browsers require. `said` replaces the confirmation's words; empty, it says nothing. False when turning it on could not be saved: it stays off. */
+  setSound: (on: boolean, options?: { said?: string }) => boolean
+  /** Turns vibration on or off. `said` replaces the confirmation's words; empty, it says nothing. False when turning it on could not be saved: it stays off. */
+  setVibration: (on: boolean, options?: { said?: string }) => boolean
+  /** The earned event the one time offer is shown with; null when none is. */
+  offerFor: string | null
+  /** Shows the one time offer with this event (the learner's first right answer here), unless it was already made or is shown with another. */
+  claimOffer: (event: string) => void
+  /** The offer was seen (in view) or answered: it is never made again. */
+  offerSeen: (event: string) => void
+  /** The offer left the screen unseen: the next eligible event may show it. */
+  releaseOffer: (event: string) => void
+  /** Plays a step's sound (`lift` degrees up, with `harmony` under its last note) and vibration, each only if it is on at this moment. */
+  play: (step: Step, lift: number, harmony?: readonly number[]) => void
+  /** Stops what is playing, at once, and anything about to play (a confirmation still loading). */
+  stop: () => void
+}
+
+export const FeedbackContext = createContext<Feedback | null>(null)
+
+/** The signed in app's sound and vibration, or null outside it (the public demo has none). */
+export function useFeedback(): Feedback | null {
+  return use(FeedbackContext)
+}

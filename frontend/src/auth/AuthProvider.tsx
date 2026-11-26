@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { queryKeys } from '../api/queryKeys.ts'
 import { keepRememberedRoundOf } from '../progression/lastRound.ts'
+import { keepSoundSettingsOf } from '../reward/sound/soundStore.ts'
 import { AuthError } from './errors.ts'
 import type { AuthService } from './service.ts'
 import { AMPLIFY_STORAGE_PREFIX } from './storedSession.ts'
@@ -25,15 +26,20 @@ function userIdOf(state: AuthState): string | null {
 }
 
 /**
- * What this tab remembers for a learner (lastRound.ts) belongs to the signed in account only:
+ * What this tab remembers for a learner (lastRound.ts), and their sound settings on this device (soundStore.ts), belong to the signed in account only:
  * a signed in session keeps its own entry and drops every other, a signed out one drops all.
  * Run on every applied session, the first read after a reload included, so entries left by an
  * account that is no longer signed in never outlive it. While the session is still loading, or
  * the sign in code failed to load (a reload reads the same session), nothing is decided.
  */
 function retainLearnerStorage(state: AuthState) {
-  if (state.status === 'signed-in') keepRememberedRoundOf(state.user.userId)
-  else if (state.status === 'signed-out' || state.status === 'unavailable') keepRememberedRoundOf(null)
+  if (state.status === 'signed-in') {
+    keepRememberedRoundOf(state.user.userId)
+    keepSoundSettingsOf(state.user.userId)
+  } else if (state.status === 'signed-out' || state.status === 'unavailable') {
+    keepRememberedRoundOf(null)
+    keepSoundSettingsOf(null)
+  }
 }
 
 /**
