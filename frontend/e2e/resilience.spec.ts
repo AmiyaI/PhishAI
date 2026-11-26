@@ -97,6 +97,10 @@ test('a first visit shows the page shaped placeholder while the signed in layout
   await expect(placeholder).toBeVisible()
   await expect(page.getByRole('banner')).toHaveCount(0)
   const waiting = await placeholder.boundingBox()
+  // The site's font is fetched when text first needs it, and the placeholder has none, so on a first visit the header's
+  // words swap into it just after they appear (font-display: swap; CI's Linux browser shows its nav move by 0.0003 for it),
+  // whether or not the layout came late. Loaded first, so what this measures is the layout's arrival alone.
+  await page.evaluate(() => document.fonts.load('1rem "Geist Variable"'))
   release()
   const heading = page.getByRole('heading', { level: 1, name: 'No round in progress' })
   await expect(heading).toBeVisible()
