@@ -50,8 +50,8 @@ from pydantic import Field, model_validator
 
 from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant, utc
-from phishai.domain.progression.items import AnsweredItem, Count, PoolItem, Seconds
-from phishai.domain.progression.standing import NewItems
+from phishai.domain.progression.items import AnsweredItem, Count, PoolItem, Revisit, Seconds
+from phishai.domain.progression.standing import NO_REVISITS, NewItems, RevisitItems
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +86,8 @@ class Shortfall(DomainModel):
 class RoundPlan(DomainModel):
     items: tuple[PoolItem, ...]
     shortfalls: tuple[Shortfall, ...] = ()
+    # The items of `items` that are spaced revisits, by item id, with what makes each one.
+    revisits: Mapping[str, Revisit] = Field(default_factory=dict)
 
 
 def _split(
@@ -158,6 +160,7 @@ def _choose(
 def compose_round(
     fresh: NewItems,
     *,
+    revisits: RevisitItems = NO_REVISITS,
     weak_categories: Sequence[IndicatorCategory],
     tiers: Mapping[ScenarioType, int],
     rng: Random,
@@ -166,8 +169,15 @@ def compose_round(
     """Choose a round from `fresh`, the items this learner may be served as new
     (phishai.domain.progression.standing.new_to_learner, read with the items held for
     fix-it checks counted as seen, phishai.domain.progression.fixits.holds, since a round
-    never serves those). `weak_categories` is weakest first; `tiers` is the preferred tier
-    per channel (phishai.domain.progression.skill.preferred_tiers)."""
+    never serves those), and `revisits`, the spaced revisits they may be served
+    (standing.revisits_for_learner). `weak_categories` is weakest first; `tiers` is the
+    preferred tier per channel (phishai.domain.progression.skill.preferred_tiers).
+
+    Revisits only fill what new items cannot: the split is drawn first and taken as near
+    as the new items and the revisits together allow (so a learner who has used up one
+    class still meets 3 to 5 of each, never a split they could count on), and within each
+    class every new item is taken before any revisit. At most one item of a template, so
+    never two of one premise. Without revisits this is the composition it always was."""
     # Drawn first, so the split never depends on the pool.
     legitimate = rng.randint(rules.min_per_class, rules.size - rules.min_per_class)
     wanted = {Verdict.LEGITIMATE: legitimate, Verdict.PHISHING: rules.size - legitimate}
@@ -177,7 +187,22 @@ def compose_round(
     templates = {verdict: {i.template_id for i in eligible[verdict]} for verdict in Verdict}
     shared = templates[Verdict.PHISHING] & templates[Verdict.LEGITIMATE]
     own = {verdict: len(templates[verdict] - shared) for verdict in Verdict}
-    take = _split(wanted, own, len(shared), rules)
+    again: dict[Verdict, list[PoolItem]] = {verdict: [] for verdict in Verdict}
+    marks: dict[str, Revisit] = {}
+    if revisits:
+        back = list(revisits)
+        rng.shuffle(back)
+        marks = {c.item.id: c.revisit for c in back}
+        for verdict in Verdict:
+            # A premise met is never new (new_to_learner), so no revisit shares a template
+            # with a new item; one item per premise is kept (the first in shuffled order).
+            seen: set[str] = set()
+            for candidate in back:
+                i = candidate.item
+                if i.answer is verdict and i.template_id not in seen | templates[verdict]:
+                    seen.add(i.template_id)
+                    again[verdict].append(i)
+    take = _split(wanted, {v: own[v] + len(again[v]) for v in Verdict}, len(shared), rules)
 
     # The first class leaves the second the shared templates it needs.
     first, second = Verdict
@@ -185,7 +210,7 @@ def compose_round(
     taken: set[str] = set()
     items: list[PoolItem] = []
     for verdict, spare in ((first, len(shared) - needs), (second, len(shared))):
-        items += _choose(
+        chosen = _choose(
             eligible[verdict],
             take[verdict],
             weak=weak_categories,
@@ -195,13 +220,46 @@ def compose_round(
             shared=shared,
             spare=spare,
         )
+        left = take[verdict] - len(chosen)
+        if left > 0 and again[verdict]:
+            chosen += _choose(
+                again[verdict],
+                left,
+                weak=weak_categories,
+                tiers=tiers,
+                focus=math.ceil(left * rules.weak_focus_share),
+                taken=taken,
+                shared=(),
+                spare=0,
+            )
+        items += chosen
     rng.shuffle(items)
+    available = {v: len(templates[v]) + len(again[v]) for v in Verdict}
     shortfalls = tuple(
-        Shortfall(verdict=verdict, wanted=wanted[verdict], available=len(templates[verdict]))
+        Shortfall(verdict=verdict, wanted=wanted[verdict], available=available[verdict])
         for verdict in Verdict
-        if len(templates[verdict]) < wanted[verdict]
+        if available[verdict] < wanted[verdict]
     )
-    return RoundPlan(items=tuple(items), shortfalls=shortfalls)
+    return RoundPlan(
+        items=tuple(items),
+        shortfalls=shortfalls,
+        revisits={i.id: marks[i.id] for i in items if i.id in marks},
+    )
+
+
+def can_compose(
+    fresh: NewItems, revisits: RevisitItems = NO_REVISITS, rules: RoundRules = DEFAULT_ROUND_RULES
+) -> bool:
+    """Whether compose_round makes a round that counts from these: at least min_per_class
+    templates of each class among the new items and the revisits together."""
+    return all(
+        len(
+            {i.template_id for i in fresh if i.answer is verdict}
+            | {c.item.template_id for c in revisits if c.item.answer is verdict}
+        )
+        >= rules.min_per_class
+        for verdict in Verdict
+    )
 
 
 # Playing
@@ -210,6 +268,21 @@ def compose_round(
 class ServedItem(DomainModel):
     item: PoolItem
     fresh: bool  # never served to this learner before, by scenario or by template
+    # Set for a spaced revisit (standing.revisits_for_learner): its premise was met before,
+    # so it is not fresh, but its first answer counts as a new item's does. Absent from
+    # every stored round before 1.8.0.
+    revisit: Revisit | None = None
+
+    @model_validator(mode="after")
+    def _revisit_not_fresh(self) -> Self:
+        if self.revisit is not None and self.fresh:
+            raise ValueError("a revisit's premise was met before, so it is never fresh")
+        return self
+
+    @property
+    def counts_as_new(self) -> bool:
+        """Its first answer is scored as a new item's: fresh, or a spaced revisit."""
+        return self.fresh or self.revisit is not None
 
 
 class Round(DomainModel):

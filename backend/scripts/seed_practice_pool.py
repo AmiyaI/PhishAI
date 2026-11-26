@@ -23,8 +23,12 @@ What it does (--all-templates, the default and only mode). It runs exactly what 
 scheduled filler runs (ProgressionService.stock_pool: the same planning, reservations,
 template uniqueness, relative dates and validation, and a missing clip before the next
 fill), with this script's own call cap in place of the daily `pool` quota, so seeding is
-not spread over days. It stops when every template of the library has a live item and every
-servable pooled voice item has its clip: new entries are published, and a template whose
+not spread over days. It stops when every template of the library has a live item, then its
+revisit variants (up to pool.ITEMS_PER_TEMPLATE items of each, each about another company its
+entry admits, so a learner can meet a premise again in another guise: spaced revisits in
+docs/progression.md), and every servable pooled voice item has its clip. Every template is
+published before any variant, so a capped run spends its calls on new entries first. New
+entries are published, and a template whose
 every pooled item the library has withdrawn (its company no longer admitted) gets a
 replacement for a company the facts admit, under the next claim generation; retired and
 alias entries are never published again. --dry-run prints what is left, the estimate and
@@ -82,8 +86,12 @@ from phishai.adapters.bedrock import BedrockModel
 from phishai.adapters.dynamodb import DynamoRepository
 from phishai.domain.models import MAX_TRANSCRIPT_CHARS, ScenarioType, Verdict
 from phishai.domain.progression.items import ItemUse
-from phishai.domain.progression.pool import template_catalog, unavailable_templates
-from phishai.domain.progression.standing import ItemState, item_state
+from phishai.domain.progression.pool import (
+    ITEMS_PER_TEMPLATE,
+    template_catalog,
+    unavailable_templates,
+)
+from phishai.domain.progression.standing import ItemState, item_state, template_companies
 from phishai.ports import PoolSnapshot
 from phishai.progression_service import ProgressionService, StockOutcome
 from phishai.quota_gate import QuotaGate
@@ -254,32 +262,50 @@ class PoolReader(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class Left:
-    fills: int  # catalog templates a fill may write: new ones and replacements
+    fills: int  # fills left: new templates, replacements and revisit variants
     clips: int  # voice clips still to render: unvoiced pooled items and voice fills left
     replacements: int = 0  # of the fills, templates whose every pooled item is withdrawn
     unverified: int = 0  # descriptors not judged under the rules in force: --backfill first
+    variants: int = 0  # of the fills, revisit variants (pool.variants_left), at most
 
 
 def work_left(service: ProgressionService, repository: PoolReader) -> Left:
     """Free reads: the pool, and whether each pooled voice item has its clip. A template
     is left when no live or unverified item holds it (pool.unavailable_templates), so a
     template whose items are all withdrawn counts as a replacement; retired and alias
-    entries are never in the catalog."""
+    entries are never in the catalog. Then each template may take revisit variants up to
+    pool.ITEMS_PER_TEMPLATE items, one per company its entry admits: counted at most (a
+    template published by this run takes its variants after it)."""
     items = repository.get_pool(ItemUse.PRACTICE).items
     unavailable = unavailable_templates(items, [])
     pooled = {i.template_id for i in items}
-    fills = voice = replacements = 0
+    fills = voice = replacements = variants = 0
     for verdict in Verdict:
         for channel in ScenarioType:
+            companies = template_companies(verdict, channel)
             left = set(template_catalog(verdict, channel)) - unavailable
             fills += len(left)
             replacements += len(left & pooled)
-            voice += len(left) if channel is ScenarioType.VOICE else 0
+            more = 0
+            for template in template_catalog(verdict, channel):
+                held = [
+                    i
+                    for i in items
+                    if i.template_id == template and item_state(i) is not ItemState.WITHDRAWN
+                ]
+                free = len(companies.get(template, frozenset()) - {i.organization for i in held})
+                if held:  # its variants: one per company left, up to the target
+                    more += max(0, min(ITEMS_PER_TEMPLATE - len(held), free))
+                else:  # published by this run first, about one of the companies left
+                    more += max(0, min(ITEMS_PER_TEMPLATE - 1, free - 1))
+            variants += more
+            voice += len(left) + more if channel is ScenarioType.VOICE else 0
     return Left(
-        fills=fills,
+        fills=fills + variants,
         clips=voice + len(service.unvoiced_items()),
         replacements=replacements,
         unverified=sum(item_state(i) is ItemState.UNVERIFIED for i in items),
+        variants=variants,
     )
 
 
@@ -453,8 +479,9 @@ def main(argv: list[str]) -> int:
     clip_usd = usd_per_clip(target.engine)
     left = work_left(service, repository)
     sys.stdout.write(
-        f"Left: {left.fills} templates to publish ({left.replacements} of them replacements"
-        f" of withdrawn items), {left.clips} voice clips.\n"
+        f"Left: {left.fills - left.variants} templates to publish ({left.replacements} of them"
+        f" replacements of withdrawn items) and {left.variants} revisit variants,"
+        f" {left.clips} voice clips.\n"
     )
     if left.unverified:
         sys.stdout.write(

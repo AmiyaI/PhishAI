@@ -26,6 +26,7 @@ from phishai.domain.pretexts import (
 from phishai.domain.progression.achievements import DEFAULT_ACHIEVEMENT_RULES, MASTERY
 from phishai.domain.progression.items import ItemUse, PoolItem, tier_for_difficulty
 from phishai.domain.progression.pool import (
+    ITEMS_PER_TEMPLATE,
     TIER_DIFFICULTIES,
     FillInProgressError,
     FillTarget,
@@ -41,6 +42,7 @@ from phishai.domain.progression.pool import (
     live_reservations,
     plan_fill,
     plan_template,
+    plan_variant,
     pool_item,
     practice_left,
     stock_target,
@@ -337,40 +339,104 @@ def test_lapsed_reservations_stop_counting() -> None:
     assert live_reservations([live, lapsed], T0) == [live]
 
 
-def test_the_stock_filler_publishes_every_template_once_then_idles() -> None:
-    """The target is the catalog: every template that can be generated gets one item, the
-    emptiest cell first, and then nothing more is generated. A template added to the
-    library is picked up automatically, because it has no item yet."""
-    pool: list[PoolItem] = []
-    reserved: list[Reservation] = []
-    rng = Random(9)
-    catalog = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
-    for step in range(len(catalog)):
-        target = stock_target(pool, reserved, rng=rng)
+def _stock(pool: list[PoolItem], rng: Random, steps: int) -> list[FillTarget]:
+    """`steps` runs of the filler, each publishing what it planned about the plan's
+    company; returns the targets."""
+    targets = []
+    for step in range(steps):
+        target = stock_target(pool, [], rng=rng)
         assert target is not None, step
-        plan = plan_fill(
-            target,
-            weak_categories=(),
-            unavailable=unavailable_templates(pool, reserved),
-            seen_templates=(),
-            rng=rng,
-            today=None,
-        )
+        if target.template_id is None:
+            plan = plan_fill(
+                target,
+                weak_categories=(),
+                unavailable=unavailable_templates(pool, []),
+                seen_templates=(),
+                rng=rng,
+                today=None,
+            )
+        else:
+            plan = plan_variant(target, pool, rng=rng)
+            assert plan_template(plan) == target.template_id
         assert tier_for_difficulty(plan.difficulty) == target.tier
+        template = plan_template(plan)
         pool.append(
             item(
                 f"s{step}",
                 answer=target.verdict,
                 channel=target.channel,
                 tier=target.tier,
-                template=plan_template(plan),
-            )
+                template=template,
+                organization=plan.organization.id,
+            ).model_copy(update={"generation": claim_generation(pool, template)})
         )
-    assert stock_target(pool, reserved, rng=rng) is None
+        targets.append(target)
+    return targets
+
+
+def test_the_stock_filler_publishes_every_template_then_its_revisit_variants_then_idles() -> None:
+    """The target is the catalog first: every template that can be generated gets one
+    item, the emptiest cell first. A template added to the library is picked up
+    automatically, because it has no item yet. Then the revisit variants: each template
+    up to ITEMS_PER_TEMPLATE items, each about another company its entry admits (as many
+    as it admits), and then nothing more is generated."""
+    pool: list[PoolItem] = []
+    rng = Random(9)
+    catalog = {t for v in Verdict for c in ScenarioType for t in template_catalog(v, c)}
+    first = _stock(pool, rng, len(catalog))
+    assert all(t.template_id is None for t in first)
     assert {i.template_id for i in pool} == catalog
     assert len(pool) == len(catalog)
-    # A new entry (here: one of them unpublished again) is filled next.
-    assert stock_target(pool[1:], reserved, rng=rng) is not None
+    # A new entry (here: one of them unpublished again) is filled before any variant.
+    again = stock_target(pool[1:], [], rng=rng)
+    assert again is not None
+    assert again.template_id is None
+    wanted = {
+        t: min(ITEMS_PER_TEMPLATE, len(template_companies(v, c)[t]))
+        for v in Verdict
+        for c in ScenarioType
+        for t in template_catalog(v, c)
+    }
+    variants = _stock(pool, rng, sum(wanted.values()) - len(catalog))
+    assert all(t.template_id is not None for t in variants)
+    assert stock_target(pool, [], rng=rng) is None
+    by_template: dict[str, list[PoolItem]] = {}
+    for i in pool:
+        by_template.setdefault(i.template_id, []).append(i)
+    assert {t: len(items) for t, items in by_template.items()} == wanted
+    for items in by_template.values():
+        assert len({i.organization for i in items}) == len(items)  # each another company
+        assert sorted(i.generation for i in items) == list(range(len(items)))
+
+
+def test_a_variant_in_progress_is_not_planned_twice_and_a_template_without_room_takes_none() -> (
+    None
+):
+    template = library_templates(PHISHING, EMAIL)[0]
+    companies = sorted(template_companies(PHISHING, EMAIL)[template])
+    pool = [item("v0", answer=PHISHING, template=template, organization=companies[0])]
+    others = {
+        t for v in Verdict for c in ScenarioType for t in template_catalog(v, c) if t != template
+    }
+    full = [
+        item(f"o{n}", answer=v, channel=c, template=t, organization=org)
+        for v in Verdict
+        for c in ScenarioType
+        for t in template_catalog(v, c)
+        if t in others
+        for n, org in enumerate(sorted(template_companies(v, c)[t])[:ITEMS_PER_TEMPLATE])
+    ]
+    target = stock_target([*pool, *full], [], rng=Random(1))
+    assert target is not None
+    assert target.template_id == template
+    busy = [_reserved(PHISHING, template)]
+    assert stock_target([*pool, *full], busy, rng=Random(1)) is None
+    with pytest.raises(OutOfPracticeError):
+        plan_variant(
+            FillTarget(verdict=PHISHING, channel=EMAIL, tier=1, template_id="tpl-not-an-entry"),
+            pool,
+            rng=Random(1),
+        )
 
 
 def test_the_stock_filler_counts_fills_in_progress_and_skips_used_up_channels() -> None:

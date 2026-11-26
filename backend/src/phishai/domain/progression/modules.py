@@ -60,7 +60,9 @@ from phishai.domain.models import DomainModel, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import Count, PoolItem, Tier
 
-RULES_VERSION = 1  # stored with every answer and module event; raise it when a rule changes
+# Stored with every answer and module event; raise it when a rule changes. 2: spaced
+# revisits enter the record as new items do (and never the history).
+RULES_VERSION = 2
 RECORD_SIZE = 8
 
 MODULE_NAMES: dict[ScenarioType, str] = {
@@ -134,6 +136,7 @@ class RecordAnswer(DomainModel):
     tier: Tier
     correct: bool
     at: Instant
+    revisit: bool = False  # a spaced revisit's first answer (absent before 1.8.0)
 
 
 class History(DomainModel):
@@ -164,26 +167,33 @@ def record_answer(
     *,
     correct: bool,
     at: Instant,
+    revisit: bool = False,
     rules: ModuleRules = DEFAULT_MODULE_RULES,
 ) -> ModuleRecord:
-    """The record with one more new first answer (or an unanswered new item, as wrong)."""
-    entry = RecordAnswer(item_id=item.id, tier=item.tier, correct=correct, at=utc(at))
+    """The record with one more new first answer (or an unanswered new item, as wrong).
+
+    A spaced revisit's first answer (`revisit`) enters the record as a new item's does,
+    and never the history: the history bar and the harder answers that 100 needs are
+    earned on items new to the learner only, so a learner who remembers premises cannot
+    lift either with them (docs/progression.md, Spaced revisits)."""
+    entry = RecordAnswer(
+        item_id=item.id, tier=item.tier, correct=correct, at=utc(at), revisit=revisit
+    )
     if item.answer is Verdict.PHISHING:
         window, history, prefix = record.phishing, record.phishing_history, "phishing"
     else:
         window, history, prefix = record.genuine, record.genuine_history, "genuine"
-    return record.model_copy(
-        update={
-            prefix: (*window, entry)[-rules.record_size :],
-            f"{prefix}_history": History(
-                answered=history.answered + 1,
-                correct=history.correct + int(correct),
-                harder_correct=history.harder_correct
-                + int(correct and item.tier >= rules.harder_tier),
-            ),
-            "last_evidence_at": utc(at),
-        }
-    )
+    update: dict[str, object] = {
+        prefix: (*window, entry)[-rules.record_size :],
+        "last_evidence_at": utc(at),
+    }
+    if not revisit:
+        update[f"{prefix}_history"] = History(
+            answered=history.answered + 1,
+            correct=history.correct + int(correct),
+            harder_correct=history.harder_correct + int(correct and item.tier >= rules.harder_tier),
+        )
+    return record.model_copy(update=update)
 
 
 class Missing(DomainModel):

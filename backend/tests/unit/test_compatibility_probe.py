@@ -20,8 +20,9 @@ from pydantic import BaseModel
 
 from phishai.domain.models import IndicatorCategory, ScenarioType
 from phishai.domain.progression import learner as ln
-from phishai.domain.progression.items import PoolItem
+from phishai.domain.progression.items import PoolItem, Revisit
 from phishai.domain.progression.rounds import ServedItem
+from tests.contract.openapi import CONTRACT_VERSION
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, T0, item, other
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -106,10 +107,14 @@ def _built() -> dict[str, Any]:
     in_check = state.drained()[0]
     state, at = _play(state, served[1:], at)
     state, closed_check = ln.close_open_round(state, at + timedelta(seconds=5))
-    served = ln.serve(_round_items("b"), {i.id for i in first}, set())
+    # 1.8.0: the third round's first item is a spaced revisit of round 1's last premise.
+    revisit = first[7].model_copy(update={"id": "b-rev"})
+    marks = {revisit.id: Revisit(last_seen_on=T0.date(), days_since_seen=21)}
+    third = [revisit, *_round_items("b")[:7]]
+    served = ln.serve(third, {i.id for i in first}, {i.template_id for i in first}, marks)
     at += timedelta(minutes=5)
     state, _ = ln.start(state, served, round_id="round-3", now=at, corrections=True)
-    state, _ = _play(state, served, at, wrong={"b5"}, count=6)
+    state, _ = _play(state, served, at, wrong={"b4"}, count=6)
     in_round = state.model_copy(update={"modules_migrated": True}).drained()[0]
     assert closed_round is not None
     assert closed_check is not None
@@ -122,14 +127,15 @@ def _built() -> dict[str, Any]:
     ]
     return {
         "description": (
-            "Stored progression records as contract 1.7.0 writes them (LearnerState, with its"
+            "Stored progression records as the contract writes them (LearnerState, with its"
             " OpenRound and RecordedAnswer; ClosedRecord), each the JSON the DynamoDB adapter"
-            " stores. The release gate compatibility-release-before-1.7.0 has the recorded"
+            " stores: 1.7.0's, and since 1.8.0 a spaced revisit in an open round and a module"
+            " record. The release gate compatibility-release-before-1.7.0 has the recorded"
             " compatibility release's own models read each and write it back whole"
             " (.github/scripts/compat_probe.py). Built and checked by"
             " backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it)."
         ),
-        "contract": "1.7.0",
+        "contract": CONTRACT_VERSION,
         "records": [
             {
                 "model": f"{module}:{type(model).__name__}",
@@ -194,6 +200,23 @@ def test_the_records_set_every_field_of_the_four_stored_models() -> None:
             assert any(i.get(key) not in (None, {}, []) for i in instances[model]), (
                 f"{model.__name__}.{name}"
             )
+
+
+def test_the_records_hold_a_spaced_revisit_where_one_is_stored() -> None:
+    """1.8.0 stores a revisit in two places: on the open round's served item and in the
+    module record's answer. A compatibility release must keep both."""
+    (learner,) = [
+        r["stored"]
+        for r in _records()
+        if r["model"].endswith(":LearnerState")
+        and r["stored"]["openRound"]["round"]["id"] == "round-3"
+    ]
+    items = learner["openRound"]["round"]["items"]
+    assert [i["revisit"] for i in items if i.get("revisit")] == [
+        {"lastSeenOn": T0.date().isoformat(), "daysSinceSeen": 21}
+    ]
+    windows = [a for m in learner["modules"].values() for a in (*m["phishing"], *m["genuine"])]
+    assert any(a["revisit"] for a in windows)
 
 
 def _probe(records: Path, *src: Path) -> subprocess.CompletedProcess[str]:

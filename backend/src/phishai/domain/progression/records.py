@@ -21,7 +21,7 @@ from pydantic import Field
 
 from phishai.domain.models import DomainModel, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant
-from phishai.domain.progression.items import Seconds, Tier
+from phishai.domain.progression.items import Revisit, Seconds, Tier
 from phishai.domain.progression.modules import ModuleStatus
 
 Score = Annotated[int, Field(ge=0, le=100)]
@@ -51,6 +51,9 @@ class AnswerEntry(DomainModel):
     at: Instant
     seconds: Seconds | None = None
     rules_version: Annotated[int, Field(ge=1)]
+    # Set when the item was served as a spaced revisit: its premise was met before, when,
+    # and how many days before. Its first answer counts as a new item's (`counted`).
+    revisit: Revisit | None = None
 
 
 class ModuleEventKind(StrEnum):

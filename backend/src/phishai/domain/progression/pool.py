@@ -103,10 +103,12 @@ from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import ItemUse, PoolItem, Tier, tier_for_difficulty
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundRules
 from phishai.domain.progression.standing import (
+    DEFAULT_REVISIT_RULES,
     ItemState,
     current_premise,
     item_state,
     new_to_learner,
+    template_companies,
     template_id,
     withdrawn,
 )
@@ -231,9 +233,10 @@ def pool_item(scenario: Scenario, template: str, use: ItemUse, generation: int =
 def claim_generation(pool: Sequence[PoolItem], template: str) -> int:
     """The generation a new item of this template claims: how many items of it the pool
     already holds. Items are never removed, so the count only grows, and a template is
-    fillable only when every item it has is withdrawn (unavailable_templates): two fills
-    that plan the same replacement from one pool claim the same generation, so the store
-    admits one of them (and reservations keep the other from paying)."""
+    filled again only when every item it has is withdrawn (unavailable_templates) or for a
+    revisit variant (variants_left): two fills that plan the same template from one pool
+    claim the same generation, so the store admits one of them (and reservations keep the
+    other from paying)."""
     return sum(i.template_id == template for i in pool)
 
 
@@ -241,11 +244,14 @@ def claim_generation(pool: Sequence[PoolItem], template: str) -> int:
 
 
 class FillTarget(DomainModel):
-    """A cell of the pool: what one fill generates."""
+    """A cell of the pool: what one fill generates. `template_id` is set for a revisit
+    variant (stock_target): another item of a template the pool holds, about a company
+    none of its items is about (plan_variant)."""
 
     verdict: Verdict
     channel: ScenarioType
     tier: Tier
+    template_id: Text | None = None
 
 
 class Reservation(DomainModel):
@@ -392,6 +398,22 @@ def _fresh_per_class(
     }
 
 
+def nothing_new_to_make(
+    pool: Sequence[PoolItem], reserved: Sequence[Reservation], seen_templates: Collection[str]
+) -> frozenset[Verdict]:
+    """The classes in which nothing new can still reach this learner by a fill: no
+    template of the class they have not met is left to generate, and none is being
+    generated. Spaced revisits fill only these classes, so a learner is never served an
+    old premise where a fill could make a new one."""
+    unavailable = unavailable_templates(pool, reserved)
+    return frozenset(
+        verdict
+        for verdict in Verdict
+        if not any(generatable(verdict, c, unavailable, seen_templates) for c in ScenarioType)
+        and not any(r.verdict is verdict and r.template_id not in seen_templates for r in reserved)
+    )
+
+
 def practice_left(
     pool: Sequence[PoolItem],
     reserved: Sequence[Reservation],
@@ -502,11 +524,14 @@ def stock_target(
     rng: Random,
 ) -> FillTarget | None:
     """The cell the scheduled filler generates into next. The target is the catalog:
-    every template that can be generated gets one practice item (items are never used
-    up, since each learner meets a template once), so a template added to the library is
-    picked up automatically. Of the cells with a template nobody has generated or is
-    generating, one of those holding the fewest practice items (fills in progress
-    included) comes first. None when every template is published or being generated."""
+    every template that can be generated gets one practice item, so a template added to
+    the library is picked up automatically. Of the cells with a template nobody has
+    generated or is generating, one of those holding the fewest practice items (fills in
+    progress included) comes first. Once every template is published, the revisit
+    variants (variants_left): each template up to ITEMS_PER_TEMPLATE items, each about
+    another company its entry admits, so a learner who met one can meet the premise again
+    in another guise; of those, one in a cell holding the fewest items first. None when
+    everything is published or being generated."""
     counts = Counter(
         (i.answer, i.channel, i.tier)
         for i in pool
@@ -520,11 +545,106 @@ def stock_target(
         for tier in TIERS
         if generatable(verdict, channel, unavailable, tier=tier)
     ]
-    if not open_cells:
+    if open_cells:
+        fewest = min(counts[cell] for cell in open_cells)
+        verdict, channel, tier = rng.choice([c for c in open_cells if counts[c] == fewest])
+        return FillTarget(verdict=verdict, channel=channel, tier=tier)
+    variants = [
+        FillTarget(verdict=verdict, channel=channel, tier=tier, template_id=template)
+        for (template, verdict, channel) in variants_left(pool, reserved)
+        for tier in TIERS
+        if _variant_companies(pool, template, verdict, channel, tier)
+    ]
+    if not variants:
         return None
-    fewest = min(counts[cell] for cell in open_cells)
-    verdict, channel, tier = rng.choice([c for c in open_cells if counts[c] == fewest])
-    return FillTarget(verdict=verdict, channel=channel, tier=tier)
+    fewest = min(counts[v.verdict, v.channel, v.tier] for v in variants)
+    return rng.choice([v for v in variants if counts[v.verdict, v.channel, v.tier] == fewest])
+
+
+# Revisit variants: a premise met again must come as another item about another company
+# (standing.revisits_for_learner), so the pool holds each template once more for each
+# revisit a premise may have.
+ITEMS_PER_TEMPLATE = 1 + DEFAULT_REVISIT_RULES.per_premise
+
+
+def _stocked(pool: Sequence[PoolItem], template: str) -> list[PoolItem]:
+    """The template's practice items that count as held (live or unverified)."""
+    return [
+        i
+        for i in pool
+        if i.template_id == template
+        and i.use is ItemUse.PRACTICE
+        and item_state(i) is not ItemState.WITHDRAWN
+    ]
+
+
+def variants_left(
+    pool: Sequence[PoolItem], reserved: Sequence[Reservation]
+) -> list[tuple[str, Verdict, ScenarioType]]:
+    """Catalog templates the pool holds at least one and fewer than ITEMS_PER_TEMPLATE
+    items of (live or unverified), with a company its entry admits that none of them is
+    about, and no fill of them in progress: what a variant fill may write, in library
+    order."""
+    busy = {r.template_id for r in reserved}
+    left = []
+    for verdict in Verdict:
+        for channel in ScenarioType:
+            companies = template_companies(verdict, channel)
+            for template in template_catalog(verdict, channel):
+                held = _stocked(pool, template)
+                if template in busy or not 0 < len(held) < ITEMS_PER_TEMPLATE:
+                    continue
+                if companies.get(template, frozenset()) - {i.organization for i in held}:
+                    left.append((template, verdict, channel))
+    return left
+
+
+def _variant_companies(
+    pool: Sequence[PoolItem], template: str, verdict: Verdict, channel: ScenarioType, tier: Tier
+) -> frozenset[str]:
+    """The companies a variant of the template can be about at a difficulty of this tier
+    (generation.plannable, as make_plan draws them), less those its held items are about."""
+    held = {i.organization for i in _stocked(pool, template)}
+    return frozenset(
+        company
+        for d in TIER_DIFFICULTIES[tier]
+        for pretext, ids in plannable(channel, verdict, d).items()
+        if template_id(pretext) == template
+        for company in ids
+        if company not in held
+    )
+
+
+def plan_variant(target: FillTarget, pool: Sequence[PoolItem], *, rng: Random) -> GenerationPlan:
+    """A generation plan for a revisit variant: the target's template, at a difficulty of
+    its tier its entry reaches, about a company its entry admits that none of the
+    template's held items is about (make_plan restricted to it, so the library's rules for
+    the company and the plan hold). Raises OutOfPracticeError when none is left."""
+    template = target.template_id
+    if template is None:
+        raise ValueError("a variant names its template")
+    catalog = template_catalog(target.verdict, target.channel)
+    if template not in catalog:
+        raise OutOfPracticeError
+    avoid = {i.organization for i in _stocked(pool, template) if i.organization}
+    difficulties = [
+        d
+        for d in TIER_DIFFICULTIES[target.tier]
+        for pretext, ids in plannable(target.channel, target.verdict, d).items()
+        if template_id(pretext) == template and ids - avoid
+    ]
+    if not difficulties:
+        raise OutOfPracticeError
+    return make_plan(
+        target.channel,
+        rng.choice(difficulties),
+        target.verdict,
+        (),
+        rng,
+        today=None,
+        among=frozenset({catalog[template].id}),
+        avoid=avoid,
+    )
 
 
 def plan_fill(

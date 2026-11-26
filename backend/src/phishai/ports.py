@@ -111,10 +111,12 @@ class Repository(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class ServedSets:
-    """Every scenario and template a learner has been served, in practice, ever."""
+    """Every scenario and template a learner has been served, in practice, ever, and the
+    UTC dates each template was served on (templateDays, what spaced revisits read)."""
 
     ids: frozenset[str]
     templates: frozenset[str]
+    days: frozenset[tuple[str, date]] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

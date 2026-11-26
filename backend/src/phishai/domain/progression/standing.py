@@ -6,15 +6,20 @@ says which items the library no longer stands behind (docs/progression.md, Withd
 items), and canonical_seen says which templates a learner has met, an alias met standing
 for the entry it duplicates.
 
-new_to_learner is the one rule for what a learner may be served as new, and every path that
-picks an item for a learner reads it: rounds (phishai.domain.progression.rounds), the items
-held for fix-it checks and their similar and contrast items
+new_to_learner is the one rule for what a learner may be served as new, and
+revisits_for_learner the one rule for what may come back to them as a spaced revisit (a
+premise met long enough ago, as another item about another company); every path that picks
+an item for a learner reads one of them: rounds (phishai.domain.progression.rounds), the
+items held for fix-it checks and their similar and contrast items
 (phishai.domain.progression.fixits), readiness and fills (phishai.domain.progression.pool)
-and practice status (phishai.progression_service). It lives below those modules so each
-of them can import it.
+and practice status (phishai.progression_service). Both apply the same servable rule
+(withdrawn and unverified items, aliases, practice use only). They live below those modules
+so each of them can import them.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
 from functools import cache
 from types import MappingProxyType
@@ -22,10 +27,11 @@ from typing import NewType
 
 from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.generation import GenerationRejectedError, check_stored_scenario, plannable
-from phishai.domain.models import Scenario, ScenarioType, Verdict
+from phishai.domain.models import DomainModel, Scenario, ScenarioType, Verdict
 from phishai.domain.pretext_model import MAX_DIFFICULTY, premise_fingerprint
 from phishai.domain.pretexts import PRETEXTS, Pretext
-from phishai.domain.progression.items import ItemUse, PoolItem
+from phishai.domain.progression.days import utc
+from phishai.domain.progression.items import ItemUse, PoolItem, Revisit
 from phishai.domain.progression.seeded import SEEDED_PREMISES, UNKNOWN_PREMISE
 
 
@@ -220,9 +226,200 @@ def new_to_learner(
         tuple(
             i
             for i in pool
-            if i.use is ItemUse.PRACTICE
-            and i.id not in seen_ids
-            and i.template_id not in met
-            and not withdrawn(i)
+            if _servable_practice(i) and i.id not in seen_ids and i.template_id not in met
         )
     )
+
+
+def _servable_practice(item: PoolItem) -> bool:
+    """A practice item the library stands behind now: the rule every item served to a
+    learner meets, new or revisited."""
+    return item.use is ItemUse.PRACTICE and not withdrawn(item)
+
+
+# Spaced revisits (docs/progression.md, Spaced revisits)
+
+
+@dataclass(frozen=True, slots=True)
+class RevisitRules:
+    """When a premise the learner met may come back, and how often (docs/progression.md,
+    Spaced revisits, has the simulation behind each number)."""
+
+    # Since the learner last met any item of the premise (in a round or a fix-it check).
+    # Three weeks: well past the days in which the item itself is remembered, so
+    # recognising the premise in a new guise is retrieval (spaced retrieval practice: the
+    # revisit is a real test), and short enough that a learner who has used up the library
+    # meets a premise again within a month. A duration, not a count of learner days, so no
+    # zone a client sends can shorten it (days.py).
+    after: timedelta = timedelta(days=21)
+    # Revisits of one premise, ever. Each is one more meeting (and so more memory of the
+    # premise's answer) and needs another pool item about another company. Two let most
+    # learners who have used up the library push their mistakes out of a module's record
+    # (the simulation), while no premise is met more than three times.
+    per_premise: int = 2
+
+    def __post_init__(self) -> None:
+        if self.after <= timedelta(0):
+            raise ValueError("a revisit waits a positive time")
+        if self.per_premise < 0:
+            raise ValueError("a premise is revisited a non-negative number of times")
+
+
+DEFAULT_REVISIT_RULES = RevisitRules()
+
+
+def canonical_template(template: str) -> str:
+    """The template a met template stands for: an alias's live entry, else itself."""
+    entry = _LIBRARY_TEMPLATES.get(template)
+    if entry is not None and entry.alias_of is not None:
+        return template_id(_ENTRIES[entry.alias_of])
+    return template
+
+
+@dataclass(frozen=True, slots=True)
+class PremiseSeen:
+    """What the learner has met of one premise (a template, an alias met counting as its
+    entry), from what the served pages already keep: the items served (ids), the companies
+    they were about (from their pool descriptors; None when one names no company, or the
+    pool holds no item of it the learner met, so no company can be ruled out) and the last
+    UTC date any of them was served (templateDays; None when none is recorded)."""
+
+    items: frozenset[str]
+    companies: frozenset[str] | None
+    last_seen_on: date | None
+
+
+def premises_seen(
+    pool: Sequence[PoolItem],
+    seen_ids: Collection[str],
+    seen_templates: Collection[str],
+    served_days: Collection[tuple[str, date]],
+) -> Mapping[str, PremiseSeen]:
+    """Per premise the learner met (canonical_template), what they met of it: the input
+    revisits_for_learner reads. Built from what the served pages store (ids, templates and
+    templateDays) and the pool's descriptors; nothing new is stored."""
+    by_id = {i.id: i for i in pool}
+    items: dict[str, set[str]] = {canonical_template(t): set() for t in seen_templates}
+    companies: dict[str, set[str]] = {}
+    unknown: set[str] = set()
+    for item_id in seen_ids:
+        item = by_id.get(item_id)
+        if item is None:
+            continue  # no descriptor to attribute it by; its premise then rules nothing out
+        key = canonical_template(item.template_id)
+        items.setdefault(key, set()).add(item.id)
+        if item.organization is None:
+            unknown.add(key)
+        else:
+            companies.setdefault(key, set()).add(item.organization)
+    last: dict[str, date] = {}
+    for template, day in served_days:
+        key = canonical_template(template)
+        last[key] = max(day, last.get(key, day))
+    return MappingProxyType(
+        {
+            t: PremiseSeen(
+                items=frozenset(ids),
+                companies=None if t in unknown or not ids else frozenset(companies.get(t, ())),
+                last_seen_on=last.get(t),
+            )
+            for t, ids in items.items()
+        }
+    )
+
+
+def revisit_due_at(last_seen_on: date, rules: RevisitRules = DEFAULT_REVISIT_RULES) -> datetime:
+    """When a premise last met on this UTC date may come back: `rules.after` after the end
+    of that date, so at least that long after the serve, whenever on the date it was."""
+    return datetime.combine(last_seen_on + timedelta(days=1), time(), UTC) + rules.after
+
+
+class RevisitCandidate(DomainModel):
+    item: PoolItem
+    revisit: Revisit
+
+
+# Items a learner may be served as revisits, as revisits_for_learner chose them. The round
+# composer takes only this type (beside NewItems), so every revisit was read through it.
+RevisitItems = NewType("RevisitItems", tuple[RevisitCandidate, ...])
+NO_REVISITS = RevisitItems(())
+
+
+def revisits_for_learner(
+    pool: Sequence[PoolItem],
+    seen_ids: Collection[str],
+    premises: Mapping[str, PremiseSeen],
+    *,
+    now: datetime,
+    classes: Collection[Verdict],
+    in_view: Collection[str],
+    rules: RevisitRules = DEFAULT_REVISIT_RULES,
+) -> RevisitItems:
+    """The items this learner may be served as spaced revisits now, each with what makes it
+    one. An item qualifies when it is servable by the rule new items meet (practice, not
+    withdrawn or unverified, so never an alias's item), of a class in `classes` (the
+    caller passes those with nothing new left for the learner: revisits only fill what new
+    material cannot), and:
+    - its premise was met, and the item itself was never served to them (another item);
+    - it is about a company that no item of the premise they met was about (and when one
+      of those names no company, nothing can be ruled out, so none qualifies);
+    - the premise was met at most `rules.per_premise` times so far (the first meeting
+      included), and last met, by any item, at least `rules.after` before `now`
+      (revisit_due_at; a premise with no served day recorded never comes back);
+    - it is not `in_view` (templates): a premise whose item is still on one of the
+      learner's lists (an open fix-it shows it with its answer; a pending review offers
+      it again and shows the answer) is not revisited, since the answer is a click away.
+    Never an item a fix-it check holds or could use: checks draw only on new_to_learner,
+    and a revisit's premise was met, so none is new."""
+    at = utc(now)
+    shown = {canonical_template(t) for t in in_view}
+    chosen: list[RevisitCandidate] = []
+    for item in pool:
+        if not _servable_practice(item) or item.id in seen_ids or item.answer not in classes:
+            continue
+        seen = premises.get(item.template_id)
+        if seen is None or item.template_id in shown:
+            continue
+        if seen.companies is None or seen.last_seen_on is None or item.organization is None:
+            continue
+        if item.organization in seen.companies or len(seen.items) > rules.per_premise:
+            continue
+        due = revisit_due_at(seen.last_seen_on, rules)
+        if at < due:
+            continue
+        revisit = Revisit(
+            last_seen_on=seen.last_seen_on, days_since_seen=(at - (due - rules.after)).days
+        )
+        chosen.append(RevisitCandidate(item=item, revisit=revisit))
+    return RevisitItems(tuple(chosen))
+
+
+def next_revisit_at(
+    pool: Sequence[PoolItem],
+    seen_ids: Collection[str],
+    premises: Mapping[str, PremiseSeen],
+    *,
+    after: datetime,
+    classes: Collection[Verdict],
+    in_view: Collection[str],
+    enough: Callable[[RevisitItems], bool],
+    rules: RevisitRules = DEFAULT_REVISIT_RULES,
+) -> datetime | None:
+    """The earliest instant after `after` at which revisits_for_learner offers revisits
+    that are `enough` (for the caller: enough to start a round), with the pool and the
+    learner's lists as they are now; None when that never comes. Revisits only ever come
+    due, so the instants worth asking about are the premises' due times."""
+    dues = sorted(
+        d
+        for d in {
+            revisit_due_at(p.last_seen_on, rules) for p in premises.values() if p.last_seen_on
+        }
+        if d > utc(after)
+    )
+    for due in dues:
+        offered = revisits_for_learner(
+            pool, seen_ids, premises, now=due, classes=classes, in_view=in_view, rules=rules
+        )
+        if enough(offered):
+            return due
+    return None

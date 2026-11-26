@@ -32,6 +32,7 @@ from phishai.domain.errors import ServiceBusyError
 from phishai.domain.generation import check_stored_scenario
 from phishai.domain.models import IndicatorCategory, Scenario, ScenarioType, Verdict
 from phishai.domain.pretext_model import Ask, premise_fingerprint
+from phishai.domain.pretexts import PRETEXTS
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.modules import ModuleStatus
@@ -197,10 +198,62 @@ def test_served_sets_span_pages_and_keep_each_id_once(repo: DynamoRepository) ->
     assert repo.get_served(USER, start + 5) == served
 
 
+def test_the_served_days_are_read_back_for_spaced_revisits(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """get_served reads templateDays, what revisits wait on: every (template, UTC date) a
+    template was served on, across pages and serves; an entry without a readable date (no
+    write makes one) is skipped, so it can never make a premise come back."""
+    first = (_descriptor(1), _descriptor(2))
+    state = ln.LearnerState(version=1, served_count=2)
+    repo.save_learner(
+        USER,
+        LearnerWrite(state=state, expected_version=0, served=first, served_on=NOW.date()),
+    )
+    later = NOW.date() + timedelta(days=30)
+    again = (_descriptor(3, template="tpl-000001"),)
+    repo.save_learner(
+        USER,
+        LearnerWrite(
+            state=state.model_copy(update={"version": 2, "served_count": 3}),
+            expected_version=1,
+            served=again,
+            served_from=2,
+            served_on=later,
+        ),
+    )
+    dynamodb.update_item(
+        TableName=TABLE,
+        Key=_key(f"USER#{USER}", "SERVED#0"),
+        UpdateExpression="ADD templateDays :odd",
+        ExpressionAttributeValues={":odd": {"SS": ["tpl-000009@", "tpl-000009@not-a-date"]}},
+    )
+    served = repo.get_served(USER, 3)
+    assert served.days == {
+        ("tpl-000001", NOW.date()),
+        ("tpl-000002", NOW.date()),
+        ("tpl-000001", later),
+    }
+
+
+def test_a_full_served_page_fits_in_a_dynamodb_item_whatever_revisits_add() -> None:
+    """A served page holds the ids, templates and served days of SERVED_PAGE items. Revisits
+    add a day per serve of a template, at most one per served item, so the worst case is
+    every item its own template on its own day (a page of 2,000 serves holds at most a few
+    hundred templates today), at the longest id the contract allows (64) and the longest
+    template id the library has."""
+    longest = max(len(template_id(p)) for p in PRETEXTS)
+    ids = {f"{n:064d}" for n in range(SERVED_PAGE)}
+    templates = {f"{n:0{longest}d}" for n in range(SERVED_PAGE)}
+    days = {f"{t}@2026-11-23" for t in templates}
+    size = sum(len(s.encode()) for s in ids | templates | days)
+    assert size < 375_000, size  # under the 400 KB item limit with the key and names
+
+
 def test_served_pages_record_the_day_each_template_was_served(
     repo: DynamoRepository, dynamodb: DynamoDBClient
 ) -> None:
-    """Kept for spaced revisits (not built yet): <template>@<UTC date> per serving."""
+    """Kept for spaced revisits: <template>@<UTC date> per serving."""
     first = (_descriptor(1), _descriptor(2))
     state = ln.LearnerState(version=1, served_count=2)
     repo.save_learner(

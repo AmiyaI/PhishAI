@@ -69,7 +69,14 @@ from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import modules as md
 from phishai.domain.progression import skill as sk
 from phishai.domain.progression.days import DayMark, Instant, day_step, mark_day, utc
-from phishai.domain.progression.items import AnsweredItem, Count, PoolItem, Seconds, Tier
+from phishai.domain.progression.items import (
+    AnsweredItem,
+    Count,
+    PoolItem,
+    Revisit,
+    Seconds,
+    Tier,
+)
 from phishai.domain.progression.levels import LevelProgress, level_progress, levels_gained
 from phishai.domain.progression.records import (
     AnswerEntry,
@@ -250,9 +257,9 @@ class OpenRound(DomainModel):
 
     def counts(self, served: ServedItem) -> bool:
         """Whether this item's first answer enters its module's record (and pays, tallies
-        and moves the skill estimate): a new item of an ordinary round; a check's never do
-        (FixItCheckOf)."""
-        return served.fresh and self.check is None
+        and moves the skill estimate): a new item or a spaced revisit of an ordinary round;
+        a check's never do (FixItCheckOf)."""
+        return served.counts_as_new and self.check is None
 
 
 class ReviewOutcome(DomainModel):
@@ -441,6 +448,7 @@ def _entry(
         at=utc(at),
         seconds=seconds,
         rules_version=md.RULES_VERSION,
+        revisit=served.revisit,
     )
 
 
@@ -555,13 +563,17 @@ def _enter(
     verdict: Verdict | None,
     at: datetime,
     round_id: str,
+    revisit: bool,
 ) -> tuple[LearnerState, bool]:
     """A first answer that counts (None: left unanswered, scored as wrong) entered in its
-    module's record, and a fix-it opened when it is wrong. Decides nothing: the caller
-    decides the module once its transition has entered everything (`_decided`). Returns
-    the state and whether a fix-it was opened."""
+    module's record, and a fix-it opened when it is wrong, a spaced revisit's as any
+    other's (`revisit` keeps it out of the module's history, md.record_answer). Decides
+    nothing: the caller decides the module once its transition has entered everything
+    (`_decided`). Returns the state and whether a fix-it was opened."""
     correct = verdict is item.answer
-    record = md.record_answer(state.module(item.channel), item, correct=correct, at=at)
+    record = md.record_answer(
+        state.module(item.channel), item, correct=correct, at=at, revisit=revisit
+    )
     fix_its = state.fix_its
     opened = not correct and all(f.id != item.id for f in fix_its)
     if opened:
@@ -579,17 +591,25 @@ def _enter(
 
 def _score(
     state: LearnerState,
-    item: PoolItem,
+    served: ServedItem,
     *,
     verdict: Verdict,
     at: datetime,
     round_id: str,
 ) -> tuple[LearnerState, ModuleChange]:
     """One answered item that counts, entered and its module decided."""
+    item = served.item
     module = item.channel
     before_record = state.module(module)
     before = md.assess(before_record, state.open_fix_its(module))
-    state, opened = _enter(state, item, verdict=verdict, at=at, round_id=round_id)
+    state, opened = _enter(
+        state,
+        item,
+        verdict=verdict,
+        at=at,
+        round_id=round_id,
+        revisit=served.revisit is not None,
+    )
     state, decision = _decided(
         state,
         module,
@@ -761,7 +781,14 @@ def _score_unanswered(state: LearnerState, open_: OpenRound, at: datetime) -> Le
             continue
         counts = open_.counts(served)
         if counts:
-            state, new_fix_it = _enter(state, served.item, verdict=None, at=at, round_id=round_id)
+            state, new_fix_it = _enter(
+                state,
+                served.item,
+                verdict=None,
+                at=at,
+                round_id=round_id,
+                revisit=served.revisit is not None,
+            )
             events = opened.setdefault(served.item.channel, [])
             if new_fix_it:
                 events.append((ModuleEventKind.FIX_IT_OPENED, served.item.id))
@@ -888,14 +915,37 @@ def settle(state: LearnerState, now: datetime) -> tuple[LearnerState, ClosedReco
 
 
 def serve(
-    items: Sequence[PoolItem], seen_ids: Collection[str], seen_templates: Collection[str]
+    items: Sequence[PoolItem],
+    seen_ids: Collection[str],
+    seen_templates: Collection[str],
+    revisits: Mapping[str, Revisit] | None = None,
 ) -> tuple[ServedItem, ...]:
     """Items as served to this learner: fresh exactly when neither the scenario nor its
-    template was ever served to them before."""
-    return tuple(
-        ServedItem(item=i, fresh=i.id not in seen_ids and i.template_id not in seen_templates)
-        for i in items
-    )
+    template was ever served to them before; a spaced revisit (`revisits`, by item id, as
+    the composer chose them from standing.revisits_for_learner) carries what makes it one.
+    An item named a revisit must be one: its premise met, the item itself never."""
+    marks = revisits or {}
+    served = []
+    for i in items:
+        fresh = i.id not in seen_ids and i.template_id not in seen_templates
+        revisit = marks.get(i.id)
+        if revisit is not None and (fresh or i.id in seen_ids):
+            raise ValueError("a revisit serves another item of a premise the learner met")
+        served.append(ServedItem(item=i, fresh=fresh, revisit=revisit))
+    return tuple(served)
+
+
+def templates_in_view(state: LearnerState, items: Mapping[str, PoolItem]) -> frozenset[str]:
+    """The templates whose item is still on one of the learner's lists, which a spaced
+    revisit never serves (standing.revisits_for_learner): every open fix-it (its list
+    shows the item with its answer) and every pending review (it can be answered again,
+    which shows the answer). `items` are the pool's descriptors by id; a review whose item
+    the pool does not hold names no template."""
+    shown = {f.template_id for f in state.fix_its}
+    shown |= {
+        items[r.item_id].template_id for r in state.reviews if r.pending and r.item_id in items
+    }
+    return frozenset(shown)
 
 
 def prepare_start(
@@ -1029,7 +1079,7 @@ def answer(
     counts = open_.counts(served)  # never in a check
     answered = AnsweredItem(item=served.item, fresh=counts, verdict=verdict, seconds_taken=seconds)
     if counts:
-        state, change = _score(state, served.item, verdict=verdict, at=at, round_id=round_id)
+        state, change = _score(state, served, verdict=verdict, at=at, round_id=round_id)
     else:
         change = unscored_change(state, served.item)
     state = _log(
@@ -1450,6 +1500,7 @@ class TodayLimits(DomainModel):
 class RecordAnswerView(DomainModel):
     correct: bool
     tier: Tier
+    revisit: bool | None = None  # True for a spaced revisit's answer; absent otherwise
 
 
 class ModuleRecordView(DomainModel):
@@ -1487,7 +1538,9 @@ class ModuleView(DomainModel):
 
 
 def _record_answer(answer: md.RecordAnswer) -> RecordAnswerView:
-    return RecordAnswerView(correct=answer.correct, tier=answer.tier)
+    return RecordAnswerView(
+        correct=answer.correct, tier=answer.tier, revisit=answer.revisit or None
+    )
 
 
 def module_view(state: LearnerState, module: ScenarioType) -> ModuleView:
@@ -1503,10 +1556,8 @@ def module_view(state: LearnerState, module: ScenarioType) -> ModuleView:
         pass_mark=rules.pass_mark,
         answers_to_show=assessment.answers_to_show,
         record=ModuleRecordView(
-            phishing=tuple(
-                RecordAnswerView(correct=a.correct, tier=a.tier) for a in record.phishing
-            ),
-            genuine=tuple(RecordAnswerView(correct=a.correct, tier=a.tier) for a in record.genuine),
+            phishing=tuple(_record_answer(a) for a in record.phishing),
+            genuine=tuple(_record_answer(a) for a in record.genuine),
         ),
         history=ModuleHistoryView(
             phishing_answered=record.phishing_history.answered,

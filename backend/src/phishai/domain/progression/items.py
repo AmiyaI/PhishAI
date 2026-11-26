@@ -14,6 +14,7 @@ measured. Speed is never judged (a quick expert is not penalised); the time is k
 feedback and validated here, so a negative, infinite or NaN time is refused.
 """
 
+from datetime import date
 from enum import StrEnum
 from typing import Annotated, Self
 
@@ -85,6 +86,18 @@ class PoolItem(DomainModel):
     # code), which withdraws it and frees its template for a replacement; None when it
     # passed.
     rejected: Text | None = None
+
+
+class Revisit(DomainModel):
+    """What makes a served item a spaced revisit (phishai.domain.progression.standing,
+    revisits_for_learner): a premise the learner met before, served again as another item
+    about another company, at least the revisit wait after they last met any item of it.
+    `last_seen_on` is the UTC date they were last served an item of the premise (the
+    precision the served pages keep), and `days_since_seen` the whole days from the end of
+    that date to this serve. Told to the learner only once the item is graded."""
+
+    last_seen_on: date
+    days_since_seen: Count
 
 
 class AnsweredItem(DomainModel):

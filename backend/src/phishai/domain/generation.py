@@ -425,6 +425,7 @@ def make_plan(
     *,
     today: date | None,
     among: Collection[str] | None = None,
+    avoid: Collection[str] = (),
 ) -> GenerationPlan:
     """Pick the company, story, attacker hosts and identities with the given RNG.
 
@@ -432,9 +433,14 @@ def make_plan(
     the templates still left (phishai.domain.progression.pool). The company is then drawn,
     with the same weights (organization_weights, so the channel-plays rule and the
     never-calls lane hold), among those whose window at this difficulty holds one of them,
-    and the pretext as choose_pretext draws it, restricted to them. Raises ValueError when
-    no company has one."""
-    weights: Mapping[Organization, float] = organization_weights(scenario_type, targets, verdict)
+    and the pretext as choose_pretext draws it, restricted to them. `avoid` holds company
+    ids the plan may not be about (a pool item of a template the pool already holds about
+    them: pool.plan_variant). Raises ValueError when no company is left."""
+    weights: Mapping[Organization, float] = {
+        o: w
+        for o, w in organization_weights(scenario_type, targets, verdict).items()
+        if o.id not in avoid
+    }
     if among is not None:
         weights = {
             o: w

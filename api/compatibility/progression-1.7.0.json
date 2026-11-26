@@ -1,6 +1,6 @@
 {
-  "description": "Stored progression records as contract 1.7.0 writes them (LearnerState, with its OpenRound and RecordedAnswer; ClosedRecord), each the JSON the DynamoDB adapter stores. The release gate compatibility-release-before-1.7.0 has the recorded compatibility release's own models read each and write it back whole (.github/scripts/compat_probe.py). Built and checked by backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it).",
-  "contract": "1.7.0",
+  "description": "Stored progression records as the contract writes them (LearnerState, with its OpenRound and RecordedAnswer; ClosedRecord), each the JSON the DynamoDB adapter stores: 1.7.0's, and since 1.8.0 a spaced revisit in an open round and a module record. The release gate compatibility-release-before-1.7.0 has the recorded compatibility release's own models read each and write it back whole (.github/scripts/compat_probe.py). Built and checked by backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it).",
+  "contract": "1.8.0",
   "records": [
     {
       "model": "phishai.domain.progression.learner:LearnerState",
@@ -85,11 +85,11 @@
             "correct": 5
           },
           "voice": {
-            "answered": 5,
+            "answered": 6,
             "correct": 4
           },
           "web": {
-            "answered": 4,
+            "answered": 3,
             "correct": 3
           }
         },
@@ -133,24 +133,24 @@
             "verdict": "phishing"
           },
           {
-            "answer": "legitimate",
-            "verdict": "legitimate"
-          },
-          {
-            "answer": "legitimate",
-            "verdict": "legitimate"
-          },
-          {
-            "answer": "legitimate",
-            "verdict": "legitimate"
-          },
-          {
-            "answer": "legitimate",
-            "verdict": "legitimate"
-          },
-          {
             "answer": "phishing",
             "verdict": "phishing"
+          },
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
+          },
+          {
+            "answer": "legitimate",
+            "verdict": "legitimate"
           },
           {
             "answer": "phishing",
@@ -166,6 +166,29 @@
             "items": [
               {
                 "item": {
+                  "id": "b-rev",
+                  "templateId": "t-a7",
+                  "channel": "voice",
+                  "answer": "phishing",
+                  "tier": 2,
+                  "categories": [
+                    "lookalike_domain"
+                  ],
+                  "use": "practice",
+                  "organization": null,
+                  "generation": 0,
+                  "checked": "edeee0f74bb355c6",
+                  "premise": null,
+                  "rejected": null
+                },
+                "fresh": false,
+                "revisit": {
+                  "lastSeenOn": "2026-11-23",
+                  "daysSinceSeen": 21
+                }
+              },
+              {
+                "item": {
                   "id": "b0",
                   "templateId": "t-b0",
                   "channel": "email",
@@ -179,7 +202,8 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true
+                "fresh": true,
+                "revisit": null
               },
               {
                 "item": {
@@ -196,7 +220,8 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true
+                "fresh": true,
+                "revisit": null
               },
               {
                 "item": {
@@ -213,7 +238,8 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true
+                "fresh": true,
+                "revisit": null
               },
               {
                 "item": {
@@ -230,7 +256,8 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true
+                "fresh": true,
+                "revisit": null
               },
               {
                 "item": {
@@ -249,7 +276,8 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true
+                "fresh": true,
+                "revisit": null
               },
               {
                 "item": {
@@ -268,7 +296,8 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true
+                "fresh": true,
+                "revisit": null
               },
               {
                 "item": {
@@ -287,36 +316,34 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true
-              },
-              {
-                "item": {
-                  "id": "b7",
-                  "templateId": "t-b7",
-                  "channel": "voice",
-                  "answer": "phishing",
-                  "tier": 2,
-                  "categories": [
-                    "lookalike_domain"
-                  ],
-                  "use": "practice",
-                  "organization": null,
-                  "generation": 0,
-                  "checked": "edeee0f74bb355c6",
-                  "premise": null,
-                  "rejected": null
-                },
-                "fresh": true
+                "fresh": true,
+                "revisit": null
               }
             ],
             "openedAt": "2026-11-24T14:05:40Z",
             "expiresAt": "2026-11-24T14:35:40Z"
           },
           "answers": {
+            "b-rev": {
+              "verdict": "phishing",
+              "secondsTaken": 20.0,
+              "answeredAt": "2026-11-24T14:06:00Z",
+              "xp": 15,
+              "module": {
+                "module": "voice",
+                "scoreBefore": null,
+                "scoreAfter": null,
+                "statusBefore": "not_shown",
+                "statusAfter": "not_shown",
+                "counted": true,
+                "fixItOpened": false,
+                "fixItCleared": false
+              }
+            },
             "b0": {
               "verdict": "legitimate",
               "secondsTaken": 20.0,
-              "answeredAt": "2026-11-24T14:06:00Z",
+              "answeredAt": "2026-11-24T14:06:20Z",
               "xp": 10,
               "module": {
                 "module": "email",
@@ -332,7 +359,7 @@
             "b1": {
               "verdict": "legitimate",
               "secondsTaken": 20.0,
-              "answeredAt": "2026-11-24T14:06:20Z",
+              "answeredAt": "2026-11-24T14:06:40Z",
               "xp": 15,
               "module": {
                 "module": "voice",
@@ -348,7 +375,7 @@
             "b2": {
               "verdict": "legitimate",
               "secondsTaken": 20.0,
-              "answeredAt": "2026-11-24T14:06:40Z",
+              "answeredAt": "2026-11-24T14:07:00Z",
               "xp": 20,
               "module": {
                 "module": "web",
@@ -364,7 +391,7 @@
             "b3": {
               "verdict": "legitimate",
               "secondsTaken": 20.0,
-              "answeredAt": "2026-11-24T14:07:00Z",
+              "answeredAt": "2026-11-24T14:07:20Z",
               "xp": 10,
               "module": {
                 "module": "email",
@@ -378,28 +405,12 @@
               }
             },
             "b4": {
-              "verdict": "phishing",
-              "secondsTaken": 20.0,
-              "answeredAt": "2026-11-24T14:07:20Z",
-              "xp": 15,
-              "module": {
-                "module": "voice",
-                "scoreBefore": null,
-                "scoreAfter": null,
-                "statusBefore": "not_shown",
-                "statusAfter": "not_shown",
-                "counted": true,
-                "fixItOpened": false,
-                "fixItCleared": false
-              }
-            },
-            "b5": {
               "verdict": "legitimate",
               "secondsTaken": 20.0,
               "answeredAt": "2026-11-24T14:07:40Z",
               "xp": 0,
               "module": {
-                "module": "web",
+                "module": "voice",
                 "scoreBefore": null,
                 "scoreAfter": null,
                 "statusBefore": "not_shown",
@@ -412,7 +423,7 @@
           },
           "xpAtOpen": 120,
           "corrections": {
-            "b5": {
+            "b4": {
               "attempts": 0,
               "correctedAt": null
             }
@@ -421,7 +432,7 @@
         },
         "reviews": [
           {
-            "itemId": "b5",
+            "itemId": "b4",
             "missedAt": "2026-11-24T14:07:40Z",
             "outcome": null,
             "attempts": 0,
@@ -445,7 +456,8 @@
                 "itemId": "a6",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-23T12:02:20Z"
+                "at": "2026-11-23T12:02:20Z",
+                "revisit": false
               }
             ],
             "genuine": [
@@ -453,25 +465,29 @@
                 "itemId": "a0",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-23T12:00:20Z"
+                "at": "2026-11-23T12:00:20Z",
+                "revisit": false
               },
               {
                 "itemId": "a3",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-23T12:01:20Z"
+                "at": "2026-11-23T12:01:20Z",
+                "revisit": false
               },
               {
                 "itemId": "b0",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-24T14:06:00Z"
+                "at": "2026-11-24T14:06:20Z",
+                "revisit": false
               },
               {
                 "itemId": "b3",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-24T14:07:00Z"
+                "at": "2026-11-24T14:07:20Z",
+                "revisit": false
               }
             ],
             "phishingHistory": {
@@ -487,7 +503,7 @@
             "status": "not_shown",
             "firstProficientAt": null,
             "masteredAt": null,
-            "lastEvidenceAt": "2026-11-24T14:07:00Z"
+            "lastEvidenceAt": "2026-11-24T14:07:20Z"
           },
           "voice": {
             "phishing": [
@@ -495,19 +511,29 @@
                 "itemId": "a4",
                 "tier": 2,
                 "correct": false,
-                "at": "2026-11-23T12:01:40Z"
+                "at": "2026-11-23T12:01:40Z",
+                "revisit": false
               },
               {
                 "itemId": "a7",
                 "tier": 2,
                 "correct": true,
-                "at": "2026-11-23T12:02:40Z"
+                "at": "2026-11-23T12:02:40Z",
+                "revisit": false
+              },
+              {
+                "itemId": "b-rev",
+                "tier": 2,
+                "correct": true,
+                "at": "2026-11-24T14:06:00Z",
+                "revisit": true
               },
               {
                 "itemId": "b4",
                 "tier": 2,
-                "correct": true,
-                "at": "2026-11-24T14:07:20Z"
+                "correct": false,
+                "at": "2026-11-24T14:07:40Z",
+                "revisit": false
               }
             ],
             "genuine": [
@@ -515,61 +541,19 @@
                 "itemId": "a1",
                 "tier": 2,
                 "correct": true,
-                "at": "2026-11-23T12:00:40Z"
+                "at": "2026-11-23T12:00:40Z",
+                "revisit": false
               },
               {
                 "itemId": "b1",
                 "tier": 2,
                 "correct": true,
-                "at": "2026-11-24T14:06:20Z"
+                "at": "2026-11-24T14:06:40Z",
+                "revisit": false
               }
             ],
             "phishingHistory": {
               "answered": 3,
-              "correct": 2,
-              "harderCorrect": 2
-            },
-            "genuineHistory": {
-              "answered": 2,
-              "correct": 2,
-              "harderCorrect": 2
-            },
-            "status": "not_shown",
-            "firstProficientAt": null,
-            "masteredAt": null,
-            "lastEvidenceAt": "2026-11-24T14:07:20Z"
-          },
-          "web": {
-            "phishing": [
-              {
-                "itemId": "a5",
-                "tier": 3,
-                "correct": true,
-                "at": "2026-11-23T12:02:00Z"
-              },
-              {
-                "itemId": "b5",
-                "tier": 3,
-                "correct": false,
-                "at": "2026-11-24T14:07:40Z"
-              }
-            ],
-            "genuine": [
-              {
-                "itemId": "a2",
-                "tier": 3,
-                "correct": true,
-                "at": "2026-11-23T12:01:00Z"
-              },
-              {
-                "itemId": "b2",
-                "tier": 3,
-                "correct": true,
-                "at": "2026-11-24T14:06:40Z"
-              }
-            ],
-            "phishingHistory": {
-              "answered": 2,
               "correct": 1,
               "harderCorrect": 1
             },
@@ -582,14 +566,55 @@
             "firstProficientAt": null,
             "masteredAt": null,
             "lastEvidenceAt": "2026-11-24T14:07:40Z"
+          },
+          "web": {
+            "phishing": [
+              {
+                "itemId": "a5",
+                "tier": 3,
+                "correct": true,
+                "at": "2026-11-23T12:02:00Z",
+                "revisit": false
+              }
+            ],
+            "genuine": [
+              {
+                "itemId": "a2",
+                "tier": 3,
+                "correct": true,
+                "at": "2026-11-23T12:01:00Z",
+                "revisit": false
+              },
+              {
+                "itemId": "b2",
+                "tier": 3,
+                "correct": true,
+                "at": "2026-11-24T14:07:00Z",
+                "revisit": false
+              }
+            ],
+            "phishingHistory": {
+              "answered": 1,
+              "correct": 1,
+              "harderCorrect": 1
+            },
+            "genuineHistory": {
+              "answered": 2,
+              "correct": 2,
+              "harderCorrect": 2
+            },
+            "status": "not_shown",
+            "firstProficientAt": null,
+            "masteredAt": null,
+            "lastEvidenceAt": "2026-11-24T14:07:00Z"
           }
         },
         "fixIts": [
           {
-            "id": "b5",
-            "module": "web",
+            "id": "b4",
+            "module": "voice",
             "kind": "phishing",
-            "templateId": "t-b5",
+            "templateId": "t-b4",
             "cause": "wrong",
             "roundId": "round-3",
             "verdict": "legitimate",
@@ -762,7 +787,8 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true
+                "fresh": true,
+                "revisit": null
               },
               {
                 "item": {
@@ -779,7 +805,8 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true
+                "fresh": true,
+                "revisit": null
               }
             ],
             "openedAt": "2026-11-24T14:00:00Z",
@@ -830,7 +857,8 @@
                 "itemId": "a6",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-23T12:02:20Z"
+                "at": "2026-11-23T12:02:20Z",
+                "revisit": false
               }
             ],
             "genuine": [
@@ -838,13 +866,15 @@
                 "itemId": "a0",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-23T12:00:20Z"
+                "at": "2026-11-23T12:00:20Z",
+                "revisit": false
               },
               {
                 "itemId": "a3",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-23T12:01:20Z"
+                "at": "2026-11-23T12:01:20Z",
+                "revisit": false
               }
             ],
             "phishingHistory": {
@@ -868,13 +898,15 @@
                 "itemId": "a4",
                 "tier": 2,
                 "correct": false,
-                "at": "2026-11-23T12:01:40Z"
+                "at": "2026-11-23T12:01:40Z",
+                "revisit": false
               },
               {
                 "itemId": "a7",
                 "tier": 2,
                 "correct": true,
-                "at": "2026-11-23T12:02:40Z"
+                "at": "2026-11-23T12:02:40Z",
+                "revisit": false
               }
             ],
             "genuine": [
@@ -882,7 +914,8 @@
                 "itemId": "a1",
                 "tier": 2,
                 "correct": true,
-                "at": "2026-11-23T12:00:40Z"
+                "at": "2026-11-23T12:00:40Z",
+                "revisit": false
               }
             ],
             "phishingHistory": {
@@ -906,7 +939,8 @@
                 "itemId": "a5",
                 "tier": 3,
                 "correct": true,
-                "at": "2026-11-23T12:02:00Z"
+                "at": "2026-11-23T12:02:00Z",
+                "revisit": false
               }
             ],
             "genuine": [
@@ -914,7 +948,8 @@
                 "itemId": "a2",
                 "tier": 3,
                 "correct": true,
-                "at": "2026-11-23T12:01:00Z"
+                "at": "2026-11-23T12:01:00Z",
+                "revisit": false
               }
             ],
             "phishingHistory": {
@@ -980,7 +1015,8 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true
+              "fresh": true,
+              "revisit": null
             },
             {
               "item": {
@@ -997,7 +1033,8 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true
+              "fresh": true,
+              "revisit": null
             },
             {
               "item": {
@@ -1014,7 +1051,8 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true
+              "fresh": true,
+              "revisit": null
             },
             {
               "item": {
@@ -1031,7 +1069,8 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true
+              "fresh": true,
+              "revisit": null
             },
             {
               "item": {
@@ -1050,7 +1089,8 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true
+              "fresh": true,
+              "revisit": null
             },
             {
               "item": {
@@ -1069,7 +1109,8 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true
+              "fresh": true,
+              "revisit": null
             },
             {
               "item": {
@@ -1088,7 +1129,8 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true
+              "fresh": true,
+              "revisit": null
             },
             {
               "item": {
@@ -1107,7 +1149,8 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true
+              "fresh": true,
+              "revisit": null
             }
           ],
           "openedAt": "2026-11-23T12:00:00Z",
@@ -1328,7 +1371,8 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true
+              "fresh": true,
+              "revisit": null
             },
             {
               "item": {
@@ -1345,7 +1389,8 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true
+              "fresh": true,
+              "revisit": null
             }
           ],
           "openedAt": "2026-11-24T14:00:00Z",

@@ -1,19 +1,21 @@
-"""Simulate how far learners get in each module on the library as it is.
+"""Simulate how far learners get in each module on the library as it is, over months.
 
 Free and local: no AWS, no model. Each simulated learner plays through the real rules
 (phishai.domain.progression: the round composer, the items held back for fix-it checks,
-the fix-it checks themselves, the hidden skill estimate, module records and scores, the
-correction phase, settlement of an abandoned round at its expiry) against a pool holding
-every template of today's library once, at a tier one of its cells reaches, every item
-servable (standing.new_to_learner). Every first answer is right with a fixed chance and
-every correction is made. Each learner day starts with a fix-it check for every fix-it
-that is ready (seen, the end of the mistake's day and 8 hours behind it), then plays
-rounds; the learner stops when no round can be made and no fix-it can ever be checked.
-Five ways to play:
+the fix-it checks themselves, spaced revisits, the hidden skill estimate, module records
+and scores, the correction phase, settlement of an abandoned round at its expiry) against
+a pool holding every template of today's library, each as many times as the pool stocks
+it for revisits (one item per company its entry admits, up to 1 + RevisitRules.per_premise,
+at a tier one of its cells reaches), every item servable (standing.new_to_learner). Every
+first answer to a new item is right with a fixed chance and every correction is made. Each
+learner day starts with a fix-it check for every fix-it that is ready (seen, the end of the
+mistake's day and 8 hours behind it), then plays rounds; the learner stops when no round
+can be made, none ever will (no revisit can come due) and no fix-it can ever be checked,
+or after MAX_DAYS. Ways to play:
 
 - daily: one round a day, every explanation seen at once;
-- same-day: every round that can be made on the first day, 35 minutes apart, then only
-  checks on the days after;
+- same-day: every round that can be made on the first day, 35 minutes apart, then on
+  later days every check, and every round that can be made (revisits as they come due);
 - abandoned: one round a day, and 1 round in 20 left halfway and settled at its expiry
   (its unanswered items count wrong and open fix-its);
 - late-ack: one round a day, and no explanation seen until no round can be made (a
@@ -21,14 +23,20 @@ Five ways to play:
 - never-ack: one round a day, no explanation ever seen (a client that never
   acknowledges, as every client before 1.7.0): no check can start.
 
-Prints, per way and accuracy, the share of learners who reach Proficient (80) and Mastered
-(100) in each module, in all three and in any, and what still stood between each module and
-Mastered when the learner stopped.
+How a revisit is answered (`--memory`): `honest` answers it as any item, right with the
+same chance; `recall` answers it with the answer shown when the premise was last met, so
+always right: the worst case of a learner who remembers every premise (or keeps notes).
 
-What limits 100 is read off the output: the record needs 8 new items of each kind in a
-module and no open fix-it, and a fix-it needs a new similar item and a new item of the
-other kind on a later day, so the module whose library holds the fewest genuine entries is
-the one that runs out first.
+`--revisits off` plays the rules without spaced revisits (RevisitRules(per_premise=0)),
+the "before" of the tables in docs/progression.md. `--per-premise`, `--after-days` and
+`--window-cap` (at most this many revisits in a module's 8 answers of a kind: a revisit
+is not served while the record already holds that many; an experiment, not a rule) are
+for weighing the constants.
+
+Prints, per way and accuracy, the share of learners who reach Proficient (80) and Mastered
+(100) in each module, in all three and in any, the share left below 80 for good in each
+module and in any, the revisits served and how they split by kind, and what still stood
+between each module and Mastered when the learner stopped.
 
 Run from backend/:
 
@@ -39,9 +47,9 @@ import argparse
 import statistics
 import sys
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from random import Random
 
@@ -50,13 +58,31 @@ from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression import modules as md
-from phishai.domain.progression.items import PoolItem
-from phishai.domain.progression.pool import TIERS, cell_templates, template_catalog
-from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, compose_round
+from phishai.domain.progression.items import PoolItem, Revisit
+from phishai.domain.progression.pool import (
+    TIERS,
+    cell_templates,
+    nothing_new_to_make,
+    template_catalog,
+)
+from phishai.domain.progression.rounds import (
+    DEFAULT_ROUND_RULES,
+    RoundPlan,
+    can_compose,
+    compose_round,
+)
 from phishai.domain.progression.skill import preferred_tiers
 from phishai.domain.progression.standing import (
+    DEFAULT_REVISIT_RULES,
+    NewItems,
+    PremiseSeen,
+    RevisitItems,
+    RevisitRules,
     current_premise,
     new_to_learner,
+    next_revisit_at,
+    premises_seen,
+    revisits_for_learner,
     template_companies,
 )
 
@@ -66,6 +92,7 @@ SESSION_HOUR = timedelta(hours=18)  # a daily learner plays at 18:00 UTC
 SAME_DAY_GAP = timedelta(minutes=35)
 ABANDON_SHARE = 0.05
 MAX_DAYS = 400
+NO_REVISITS = RevisitRules(per_premise=0)
 
 
 class Way(StrEnum):
@@ -76,10 +103,16 @@ class Way(StrEnum):
     NEVER_ACK = "never-ack"
 
 
-def library_pool(rng: Random) -> tuple[PoolItem, ...]:
-    """One item per template, at a tier one of its cells reaches, as the seed publishes:
-    about a company its entry admits, judged under the content rules in force and written
-    from the entry as it is now, so every item is servable."""
+class Memory(StrEnum):
+    HONEST = "honest"  # a revisit is answered as any item
+    RECALL = "recall"  # a revisit is answered with the answer shown last time: always right
+
+
+def library_pool(rng: Random, per_template: int = 1) -> tuple[PoolItem, ...]:
+    """Every template of the library, each `per_template` times at most (one item per
+    company its entry admits, as the filler stocks revisits: pool.stock_target), at a tier
+    one of its cells reaches, judged under the content rules in force and written from the
+    entry as it is now, so every item is servable."""
     items = []
     for verdict in Verdict:
         for channel in ScenarioType:
@@ -87,19 +120,22 @@ def library_pool(rng: Random) -> tuple[PoolItem, ...]:
             for template_id, pretext in template_catalog(verdict, channel).items():
                 tiers = [t for t in TIERS if template_id in cell_templates(verdict, channel, t)]
                 categories = tuple(sorted(pretext.red_flags)) if verdict is Verdict.PHISHING else ()
-                items.append(
-                    PoolItem(
-                        id=f"sim-{template_id}",
-                        template_id=template_id,
-                        channel=channel,
-                        answer=verdict,
-                        tier=rng.choice(tiers),
-                        categories=categories,
-                        organization=min(companies[template_id]),
-                        checked=CONTENT_RULES,
-                        premise=current_premise(template_id),
+                admitted = sorted(companies[template_id])
+                for n, company in enumerate(rng.sample(admitted, min(per_template, len(admitted)))):
+                    items.append(
+                        PoolItem(
+                            id=f"sim-{template_id}-{n}",
+                            template_id=template_id,
+                            channel=channel,
+                            answer=verdict,
+                            tier=rng.choice(tiers),
+                            categories=categories,
+                            organization=company,
+                            generation=n,
+                            checked=CONTENT_RULES,
+                            premise=current_premise(template_id),
+                        )
                     )
-                )
     return tuple(items)
 
 
@@ -108,13 +144,28 @@ class Reach:
     proficient: dict[ScenarioType, int | None] = field(default_factory=dict)  # day reached
     mastered: dict[ScenarioType, int | None] = field(default_factory=dict)
     rounds: int = 0
+    days: int = 0  # the last day played
     checks: int = 0
     checks_cleared: int = 0
+    revisits: Counter[Verdict] = field(default_factory=Counter)  # served, by kind
+    revisits_right: int = 0
     # Fix-its still open when the learner stopped, when no check can ever start: their
     # module can never show 100.
     stranded: int = 0
     # What still stood between each module and Mastered when the learner stopped.
     blockers: dict[ScenarioType, tuple[md.CapReason, ...]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class _Candidates:
+    """What an ordinary round may take at one instant, and what the revisit rule read."""
+
+    fresh: NewItems
+    revisits: RevisitItems
+    ids: frozenset[str]
+    premises: Mapping[str, PremiseSeen]
+    classes: frozenset[Verdict]
+    in_view: frozenset[str]
 
 
 @dataclass
@@ -125,10 +176,18 @@ class _Learner:
     state: ln.LearnerState = field(default_factory=ln.LearnerState)
     seen_ids: set[str] = field(default_factory=set)
     seen_templates: set[str] = field(default_factory=set)
+    seen_days: set[tuple[str, date]] = field(default_factory=set)
     reach: Reach = field(default_factory=Reach)
     way: Way = Way.DAILY
+    memory: Memory = Memory.HONEST
+    rules: RevisitRules = DEFAULT_REVISIT_RULES
+    window_cap: int | None = None
     day: int = 0
     played: int = 0  # rounds of either kind, for their ids
+    by_id: dict[str, PoolItem] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.by_id = {i.id: i for i in self.pool}
 
     def held(self) -> dict[str, fx.CheckPair]:
         fresh = new_to_learner(self.pool, self.seen_ids, self.seen_templates)
@@ -162,17 +221,52 @@ class _Learner:
                 self.state, _ = ln.acknowledge_fix_it(self.state, fix_it.id, at)
         self.state = self.state.drained()[0]
 
-    def round_items(self) -> tuple[PoolItem, ...] | None:
-        """An ordinary round's items, never one held for a check; None when no round that
-        counts can be made."""
+    def _candidates(self, now: datetime) -> _Candidates:
+        """What an ordinary round may take now, as the service reads it: new items (never
+        one held for a check) and the revisits of the classes with nothing new left."""
         held = fx.held_items(self.held())
-        fresh = new_to_learner(
-            self.pool,
-            self.seen_ids | {i.id for i in held},
-            self.seen_templates | {i.template_id for i in held},
+        ids = frozenset(self.seen_ids | {i.id for i in held})
+        templates = self.seen_templates | {i.template_id for i in held}
+        premises = premises_seen(self.pool, self.seen_ids, self.seen_templates, self.seen_days)
+        classes = nothing_new_to_make(self.pool, (), templates)
+        in_view = ln.templates_in_view(self.state, self.by_id)
+        revisits = revisits_for_learner(
+            self.pool, ids, premises, now=now, classes=classes, in_view=in_view, rules=self.rules
         )
+        return _Candidates(
+            fresh=new_to_learner(self.pool, ids, templates),
+            revisits=self._capped(revisits),
+            ids=ids,
+            premises=premises,
+            classes=classes,
+            in_view=in_view,
+        )
+
+    def _capped(self, revisits: RevisitItems) -> RevisitItems:
+        """The --window-cap experiment: no revisit of a module and kind whose record
+        already holds that many revisits."""
+        if self.window_cap is None:
+            return revisits
+        full = set()
+        for module in md.MODULES:
+            record = self.state.module(module)
+            for kind, window in (
+                (Verdict.PHISHING, record.phishing),
+                (Verdict.LEGITIMATE, record.genuine),
+            ):
+                if sum(a.revisit for a in window) >= self.window_cap:
+                    full.add((module, kind))
+        return RevisitItems(
+            tuple(c for c in revisits if (c.item.channel, c.item.answer) not in full)
+        )
+
+    def round_plan(self, now: datetime) -> RoundPlan | None:
+        """An ordinary round, never an item held for a check; None when no round that
+        counts can be made now."""
+        candidates = self._candidates(now)
         plan = compose_round(
-            fresh,
+            candidates.fresh,
+            revisits=candidates.revisits,
             weak_categories=ln.weakest_categories(self.state),
             tiers=preferred_tiers(self.state.skill),
             rng=self.rng,
@@ -180,19 +274,46 @@ class _Learner:
         least = DEFAULT_ROUND_RULES.min_per_class
         if any(sum(i.answer is v for i in plan.items) < least for v in Verdict):
             return None
-        return plan.items
+        return plan
+
+    def round_ever(self, now: datetime) -> bool:
+        """A round can be made later, when revisits come due (the pool and lists as now)."""
+        candidates = self._candidates(now)
+        return (
+            next_revisit_at(
+                self.pool,
+                candidates.ids,
+                candidates.premises,
+                after=now,
+                classes=candidates.classes,
+                in_view=candidates.in_view,
+                enough=lambda offered: can_compose(candidates.fresh, self._capped(offered)),
+                rules=self.rules,
+            )
+            is not None
+        )
+
+    def _verdict(self, item: PoolItem, revisit: Revisit | None) -> Verdict:
+        right = (revisit is not None and self.memory is Memory.RECALL) or (
+            self.rng.random() < self.accuracy
+        )
+        if revisit is not None:
+            self.reach.revisits[item.answer] += 1
+            self.reach.revisits_right += right
+        return item.answer if right else next(v for v in Verdict if v is not item.answer)
 
     def play_round(
         self,
         items: Sequence[PoolItem],
         now: datetime,
         *,
+        revisits: dict[str, Revisit] | None = None,
         check: ln.FixItCheckOf | None = None,
         abandon: bool = False,
     ) -> datetime:
         """Play one round from `now`; returns when it ended."""
         self.state, _ = ln.prepare_start(self.state, None, now)
-        served = ln.serve(items, self.seen_ids, self.seen_templates)
+        served = ln.serve(items, self.seen_ids, self.seen_templates, revisits)
         round_id = f"round-{self.played:04d}"
         self.played += 1
         self.state, _ = ln.start(
@@ -205,14 +326,17 @@ class _Learner:
         )
         self.seen_ids |= {i.id for i in items}
         self.seen_templates |= {i.template_id for i in items}
+        self.seen_days |= {(i.template_id, now.astimezone(UTC).date()) for i in items}
         at = now
-        answered = items[: len(items) // 2] if abandon else items
-        for item in answered:
+        answered = served[: len(served) // 2] if abandon else served
+        for s in answered:
             at += timedelta(seconds=20)
-            right = self.rng.random() < self.accuracy
-            verdict = item.answer if right else next(v for v in Verdict if v is not item.answer)
             self.state, _ = ln.answer(
-                self.state, round_id=round_id, item_id=item.id, verdict=verdict, now=at
+                self.state,
+                round_id=round_id,
+                item_id=s.item.id,
+                verdict=self._verdict(s.item, s.revisit),
+                now=at,
             )
         if abandon:
             # Left open: the next read or write settles it at its expiry.
@@ -263,14 +387,32 @@ class _Learner:
 
     def stop(self) -> Reach:
         self.reach.stranded = len(self.state.fix_its)
+        self.reach.days = self.day
         for module in md.MODULES:
             if module not in self.reach.mastered:
                 self.reach.blockers[module] = ln.module_view(self.state, module).cap_reasons
         return self.reach
 
 
-def play(pool: Sequence[PoolItem], accuracy: float, rng: Random, way: Way = Way.DAILY) -> Reach:
-    learner = _Learner(pool=pool, accuracy=accuracy, rng=rng, way=way)
+def play(
+    pool: Sequence[PoolItem],
+    accuracy: float,
+    rng: Random,
+    way: Way = Way.DAILY,
+    *,
+    memory: Memory = Memory.HONEST,
+    rules: RevisitRules = DEFAULT_REVISIT_RULES,
+    window_cap: int | None = None,
+) -> Reach:
+    learner = _Learner(
+        pool=pool,
+        accuracy=accuracy,
+        rng=rng,
+        way=way,
+        memory=memory,
+        rules=rules,
+        window_cap=window_cap,
+    )
     for day in range(MAX_DAYS):
         learner.day = day
         now = START + timedelta(days=day)
@@ -280,17 +422,21 @@ def play(pool: Sequence[PoolItem], accuracy: float, rng: Random, way: Way = Way.
             pair = learner.held().get(fix_it.id)  # an earlier check today may take an item
             if pair is not None:
                 now = learner.check(fix_it, pair, now) + timedelta(minutes=1)
-        while (items := learner.round_items()) is not None:
+        played = False
+        while (plan := learner.round_plan(now)) is not None:
             abandon = way is Way.ABANDONED and rng.random() < ABANDON_SHARE
-            ended = learner.play_round(items, now, abandon=abandon)
+            ended = learner.play_round(
+                plan.items, now, revisits=dict(plan.revisits), abandon=abandon
+            )
             learner.reach.rounds += 1
-            if way is not Way.SAME_DAY or day > 0:
+            played = True
+            if way is not Way.SAME_DAY:
                 break
             now = max(now + SAME_DAY_GAP, ended + timedelta(minutes=1))
-        else:
+        if not played:
             if way is Way.LATE_ACK:  # no round left: now every explanation is seen
                 learner.acknowledge(now)
-            if not learner.can_ever_check():
+            if not learner.can_ever_check() and not learner.round_ever(now):
                 return learner.stop()
     return learner.stop()
 
@@ -309,8 +455,19 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--accuracy", type=float, nargs="+", default=[0.85, 0.9, 0.95])
     parser.add_argument("--way", choices=[w.value for w in Way], nargs="+", default=list(Way))
+    parser.add_argument("--memory", choices=[m.value for m in Memory], default=Memory.HONEST)
+    parser.add_argument("--revisits", choices=["on", "off"], default="on")
+    parser.add_argument("--per-premise", type=int, default=DEFAULT_REVISIT_RULES.per_premise)
+    parser.add_argument("--after-days", type=int, default=DEFAULT_REVISIT_RULES.after.days)
+    parser.add_argument("--window-cap", type=int, default=None)
     args = parser.parse_args(argv)
     rng = Random(args.seed)  # noqa: S311 (a printed seed makes a run reproducible)
+    rules = (
+        NO_REVISITS
+        if args.revisits == "off"
+        else RevisitRules(after=timedelta(days=args.after_days), per_premise=args.per_premise)
+    )
+    memory = Memory(args.memory)
     counts = {
         m: (
             len(template_catalog(Verdict.PHISHING, m)),
@@ -321,22 +478,42 @@ def main(argv: Sequence[str] | None = None) -> None:
     total = sum(p + g for p, g in counts.values())
     _out(f"Library: {total} templates (phishing / genuine per module):")
     _out("  " + ", ".join(f"{m.value} {p} / {g}" for m, (p, g) in counts.items()))
-    header = ["way", "accuracy", "rounds", "checks cleared", "fix-it left"]
+    _out(
+        f"Revisits: {args.revisits}, per premise {rules.per_premise}, after {rules.after.days}"
+        f" days, window cap {args.window_cap}, memory {memory.value}"
+    )
+    header = ["way", "accuracy", "rounds", "days", "checks cleared", "fix-it left"]
     for m in md.MODULES:
         header += [f"{m.value} 80", f"{m.value} 100"]
     header += ["all 80", "all 100", "any 100"]
+    header += [f"{m.value} stuck" for m in md.MODULES]
+    header += ["any stuck", "revisits", "genuine share", "revisits right"]
     _out("| " + " | ".join(header) + " |")
     _out("|" + "---|" * len(header))
     blocked: list[str] = []
     for way in (Way(w) for w in args.way):
         for accuracy in args.accuracy:
-            results = [play(library_pool(rng), accuracy, rng, way) for _ in range(args.learners)]
+            results = [
+                play(
+                    library_pool(rng, 1 + rules.per_premise),
+                    accuracy,
+                    rng,
+                    way,
+                    memory=memory,
+                    rules=rules,
+                    window_cap=args.window_cap,
+                )
+                for _ in range(args.learners)
+            ]
             n = len(results)
             checks = sum(r.checks for r in results)
+            served = sum(sum(r.revisits.values()) for r in results)
+            genuine = sum(r.revisits[Verdict.LEGITIMATE] for r in results)
             row = [
                 way.value,
                 f"{accuracy:.0%}",
                 f"{statistics.median(r.rounds for r in results):.0f}",
+                f"{statistics.median(r.days for r in results):.0f}",
                 _share(sum(r.checks_cleared for r in results), checks) if checks else "-",
                 _share(sum(r.stranded > 0 for r in results), n),
             ]
@@ -349,6 +526,13 @@ def main(argv: Sequence[str] | None = None) -> None:
                 _share(sum(len(r.proficient) == len(md.MODULES) for r in results), n),
                 _share(sum(len(r.mastered) == len(md.MODULES) for r in results), n),
                 _share(sum(bool(r.mastered) for r in results), n),
+            ]
+            row += [_share(sum(m not in r.proficient for r in results), n) for m in md.MODULES]
+            row += [
+                _share(sum(len(r.proficient) < len(md.MODULES) for r in results), n),
+                f"{served / n:.0f}",
+                _share(genuine, served) if served else "-",
+                _share(sum(r.revisits_right for r in results), served) if served else "-",
             ]
             _out("| " + " | ".join(row) + " |")
             for m in md.MODULES:
