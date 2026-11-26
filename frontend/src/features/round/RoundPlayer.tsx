@@ -10,6 +10,9 @@ import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
 import { formatAward, levelsGainedLine } from '../../progression/levels.ts'
 import { answerMoments, isHard } from '../../reward/moments.ts'
 import { useMomentPlayback } from '../../reward/playback.ts'
+import { answerHarmony, answerLift } from '../../reward/sound/cues.ts'
+import { SoundOffer } from '../../reward/sound/SoundControls.tsx'
+import { useMomentSound } from '../../reward/sound/useMomentSound.ts'
 import { CallAudioButton } from '../../scenario/CallAudioButton.tsx'
 import { ResultPanel } from '../../scenario/ResultPanel.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
@@ -77,6 +80,8 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
   // One earned event per answer: the feedback and the round bar's counter play it once, after the page settles, and skip together.
   const event = moment && scenario ? `answer:${round.id}:${scenario.id}` : null
   const playback = useMomentPlayback(event)
+  // Heard (when the learner turned sound on) once, as the moment starts; a run climbs the scale.
+  useMomentSound(event, playback, moment?.step ?? 'steady', moment ? answerLift(moment) : 0, moment ? answerHarmony(moment) : undefined)
   // Before an answer, the message is announced when its heading could not take focus.
   useAnnouncement(`${round.id}:${String(index)}:arrival`, arrived)
 
@@ -140,6 +145,8 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
             </p>
           )}
           {completeError !== null && <ErrorMessage error={describeError(completeError, COMPLETE_ERRORS)} />}
+          {/* Sound, offered once ever to this learner on this device: after their first right answer, above Next so it is met before moving on, taking no focus. */}
+          <SoundOffer event={event} eligible={moment.correct && playback.fresh} />
         </ResultPanel>
         </AnswerMoment>
       ) : (

@@ -5,6 +5,7 @@ import { formatXp } from '../../progression/levels.ts'
 import { LADDER, stepStyle } from '../../reward/ladder.ts'
 import { RUN_MARKS, runLabel, type AnswerMoment } from '../../reward/moments.ts'
 import { momentMotion, type Playback } from '../../reward/playback.ts'
+import { SoundToggle } from '../../reward/sound/SoundControls.tsx'
 import { useCountUp } from '../../reward/useCountUp.ts'
 import { answersXp } from './roundState.ts'
 import { useRoundChrome } from './useRoundChrome.ts'
@@ -33,7 +34,7 @@ type Props = {
 }
 
 /**
- * The round bar: one segment per message, the XP counter and the in-a-row label, kept in view
+ * The round bar: one segment per message, the XP counter, the in-a-row label and the sound switch, kept in view
  * under the site header while the learner scrolls a long message or its feedback, over a frosted
  * band that keeps scrolled content out of view around the header and the bar (useRoundChrome). A
  * right answer fills its segment solid, a miss leaves it hollow, so the state never rests on colour.
@@ -115,6 +116,8 @@ export function RoundBar({ round, index, moment, event, playback }: Props) {
           <span className="sr-only">{formatXp(earned)} earned in this round so far</span>
           <span aria-hidden className="hidden sm:inline"> this round</span>
         </p>
+        {/* The round's sound, one press away and always in view: the bar stays under the header for the whole round. Its margins keep the bar's height. */}
+        <SoundToggle className="-my-1 -me-2 size-7" />
       </div>
     </>
   )

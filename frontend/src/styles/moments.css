@@ -228,12 +228,13 @@
 
   /*
    * The round summary. Its sequence, at Glow (stagger s, count c, duration d):
-   * the light blooms and one band crosses the panel; the parts rise in reading
-   * order, s apart; the XP counts up from 2s; the level bar fills from 2s + 0.4c
-   * (with a new level: to the end, a glint along it, then at 2s + 1.1c the old
-   * name leaves before the new one arrives, and the bar fills again); the
-   * reveal's card takes its place early and quiet, and its words form last, as
-   * its glass edge lights and a band passes through it.
+   * the light blooms and one band crosses the panel; the heading, the score and
+   * the level are there, whole, from the first frame (also while the page
+   * settles) and only settle into place; the reveal rises after them; the XP
+   * counts up from 2s; the level bar fills from 2s + 0.4c (with a new level: to
+   * the end, a glint along it, then at 2s + 1.1c the old name leaves before the
+   * new one arrives, and the bar fills again); the reveal's card arrives with its
+   * words, and its glass edge lights and a band passes through it last.
    */
   .moment-stage {
     position: relative;
@@ -294,6 +295,10 @@
     .moment-rise {
       animation: moment-rise calc(var(--step-duration) * 0.6) var(--ease-base) both;
       animation-delay: calc(var(--order, 0) * var(--step-stagger));
+    }
+    /* The heading, the score and the level are on screen from the first frame: they only settle into place, never fade in. */
+    .moment-rise[data-lead] {
+      animation-name: moment-settle;
     }
 
     /* The XP pours into the level bar once it has mostly counted up. Without a new level the bar fills from where the round began. */
@@ -422,7 +427,7 @@
       background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--glow-violet) var(--moment-glow-a), transparent) 30%, color-mix(in srgb, var(--glow-blue) var(--moment-glow-b), transparent) 55%, color-mix(in srgb, var(--glow-cyan) var(--moment-cyan), transparent) 72%, transparent);
     }
   }
-  /* With a new level, the reveal's words wait for the bar to hand over. */
+  /* With a new level, the reveal's words and light wait for the bar to hand over. */
   .moment-stage[data-wraps] .moment-reveal-words,
   .moment-stage[data-wraps] .moment-reveal-edge {
     animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.25);
@@ -448,9 +453,12 @@
   .moment-stage[data-step='refraction'] .moment-reveal-band {
     animation-duration: calc(var(--step-duration) * 0.8);
   }
-  /* A Steady summary arrives calm: one plain fade, no rise. */
+  /* A Steady summary arrives calm: one plain fade, no rise; its first parts are simply there. */
   .moment-stage[data-step='steady'] .moment-rise {
     animation-name: moment-fade;
+  }
+  .moment-stage[data-step='steady'] .moment-rise[data-lead] {
+    animation-name: none;
   }
   :root[data-theme='light'] .moment-stage .moment-grain {
     display: none;
@@ -466,6 +474,11 @@
     from {
       opacity: 0;
       transform: translateY(calc(var(--spacing) * 4));
+    }
+  }
+  @keyframes moment-settle {
+    from {
+      transform: translateY(calc(var(--spacing) * 2));
     }
   }
   @keyframes moment-rise-in {
