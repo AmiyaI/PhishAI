@@ -724,15 +724,36 @@ Weighed with the simulation (`--per-premise`, `--after-days`, `--window-cap`),
 share never reaching 80 in a module (Email / Phone calls / Sign-in pages), and
 "any" in at least one:
 
-REVISIT_CONSTANTS_TABLE
+| Variant | Right | Stuck below 80 (E / P / S) | Any stuck | All 80 | All 100 | Revisits | Rounds |
+|---|---|---|---|---|---|---|---|
+| no revisits (before) | 85% | 19 / 33 / 27% | 59% | 41% | 2% | 0 | 20 |
+| no revisits (before) | 90% | 2 / 12 / 8% | 21% | 79% | 21% | 0 | 23 |
+| one revisit per premise | 85% | 3 / 7 / 6% | 16% | 84% | 2% | 185 | 45 |
+| one revisit per premise | 90% | 0 / 1 / 0.7% | 2% | 98% | 28% | 177 | 46 |
+| two per premise, 21 days (built) | 85% | 1 / 5 / 6% | 12% | 88% | 1% | 341 | 64 |
+| two per premise, 21 days (built) | 90% | 0 / 1 / 0% | 1% | 99% | 23% | 349 | 68 |
+| three per premise | 85% | 4 / 3 / 4% | 12% | 88% | 3% | 434 | 76 |
+| three per premise | 90% | 0 / 0 / 0.3% | 0.3% | 100% | 22% | 452 | 81 |
+| two per premise, 14 days | 85% | 0.7 / 5 / 4% | 9% | 91% | 3% | 332 | 63 |
+| two per premise, 14 days | 90% | 0 / 0.3 / 0.3% | 0.7% | 99% | 23% | 345 | 67 |
+| two per premise, 28 days | 85% | 2 / 6 / 3% | 11% | 89% | 4% | 346 | 65 |
+| two per premise, 28 days | 90% | 0 / 0.7 / 0% | 0.7% | 99% | 23% | 356 | 69 |
+| two per premise, at most 4 revisits in a record of 8 | 85% | 14 / 24 / 26% | 53% | 47% | 2% | 21 | 24 |
+| two per premise, at most 4 revisits in a record of 8 | 90% | 0.7 / 6 / 3% | 9% | 91% | 16% | 21 | 27 |
 
-- **Two revisits per premise.** One pass back through the library rescues
-  most learners; a second roughly halves what is left (at 85 percent right).
-  A third costs another 141 pool items (each a paid generation, and a clip
-  for calls) and is a fourth meeting with one premise.
-- **21 days.** The brief's starting point, kept: 14 rescues a few more
-  learners sooner, but at two weeks a learner is likelier to remember the
-  item; 28 changes little but makes the out-of-practice wait longer.
+- **Two revisits per premise.** One pass back through the library takes
+  "any stuck" from 59 to 16 percent at 85 percent right; a second to 12 (and
+  at 90 percent from 2 to 1); a third buys nothing measurable at 85 percent
+  (12) and little at 90 (0.3), costs another 141 pool items (each a paid
+  generation, and a clip for calls) and is a fourth meeting with one premise.
+- **21 days.** The starting point, kept: 14 and 28 days land within the
+  simulation's noise of it (9 and 11 percent stuck against 12, 300 learners),
+  so nothing measured argues for moving it. At two weeks a learner is likelier
+  to remember the item itself; at four the wait between out-of-practice and
+  the next round grows. Cepeda et al. (2008, "Spacing effects in learning")
+  find the best gap is about 10 to 20 percent of the time the learning must
+  last; for the six months this design plans around (Skill estimate, above),
+  that is 18 to 36 days.
 - **No cap on the share of a round or a record that revisits may fill.**
   Both were weighed and rejected. A learner who has used up the library has
   no new material left, so a cap on revisits in the record freezes its other
@@ -753,8 +774,8 @@ two new items. A learner who has used up the library has none, so that fix-it
 waits for content and the module shows at most 87 (not 100) until the
 library grows: "fix-it left" in the tables is near 100 percent with
 revisits. Mastered is kept once reached, so this only stops a later 100. In
-the tables the share reaching 100 changes little either way (revisits push
-old mistakes out, and missed revisits keep fix-its open). Letting revisits
+the tables all three at 100 holds at 85 percent right and rises at 90 and 95
+(revisits push old mistakes out, and missed revisits keep fix-its open). Letting revisits
 serve as check items would lift it, but a check of remembered premises proves
 less than one of new items, so it is not built (Left for later).
 
@@ -1207,6 +1228,12 @@ What the approved proposal has that this release does not build, and why:
   content once the library is used up, so its module shows at most 87.
   Checking it with remembered premises would lift that, but proves less than
   a check of new items; an owner decision.
+- **Mastered from remembered premises.** A learner who remembers every
+  premise's answer reaches all three at 100 far more often than an honest one
+  (Known limits, below). Requiring new items in the record for 100 would
+  close it, but a right revisit pushing a new answer out could then lower the
+  score, which breaks the direction rule, so it needs a design of its own; an
+  owner decision.
 - **Telling the out-of-practice learner when revisits come.** The API says
   (`practice.nextRevisitAt`); the out-of-practice card does not show it yet.
 - **XP changes, focus rounds, the proving zone and refresh cycles** (the next
@@ -1607,38 +1634,91 @@ item.
   lower; "rounds" is the median played; "fix-it left" the share stopping with
   a fix-it that can never be cleared:
 
-REACH_TABLE
+  | Play | Right | Revisits | Email 80 / 100 | Phone calls 80 / 100 | Sign-in pages 80 / 100 | All 80 | All 100 | Stuck below 80 (E / P / S) | Any stuck | Rounds | Fix-it left |
+  |---|---|---|---|---|---|---|---|---|---|---|---|
+  | one round a day | 85% | before | 81 / 34% | 67 / 27% | 73 / 25% | 41% | 2% | 19 / 33 / 27% | 59% | 20 | 88% |
+  | one round a day | 85% | after | 99 / 31% | 95 / 31% | 94 / 23% | 88% | 1% | 1 / 5 / 6% | 12% | 64 | 100% |
+  | one round a day | 90% | before | 98 / 71% | 88 / 51% | 92 / 53% | 79% | 21% | 2 / 12 / 8% | 21% | 23 | 66% |
+  | one round a day | 90% | after | 100 / 67% | 99 / 62% | 100 / 56% | 99% | 23% | 0 / 1 / 0% | 1% | 68 | 100% |
+  | one round a day | 95% | before | 100 / 95% | 99 / 87% | 100 / 88% | 99% | 74% | 0 / 1 / 0% | 1% | 25 | 40% |
+  | one round a day | 95% | after | 100 / 97% | 100 / 93% | 100 / 91% | 100% | 83% | 0 / 0 / 0% | 0% | 70 | 100% |
+  | all rounds on day 1 | 85% | before | 84 / 2% | 73 / 5% | 74 / 4% | 45% | 0% | 16 / 27 / 26% | 55% | 22 | 100% |
+  | all rounds on day 1 | 85% | after | 99 / 2% | 95 / 7% | 98 / 4% | 91% | 0% | 1 / 5 / 2% | 9% | 64 | 100% |
+  | all rounds on day 1 | 90% | before | 99 / 11% | 93 / 20% | 94 / 18% | 87% | 0% | 1 / 7 / 6% | 13% | 23 | 98% |
+  | all rounds on day 1 | 90% | after | 100 / 12% | 100 / 24% | 100 / 16% | 100% | 0% | 0 / 0 / 0% | 0% | 67 | 100% |
+  | all rounds on day 1 | 95% | before | 100 / 43% | 99 / 48% | 99 / 57% | 99% | 11% | 0 / 1 / 1% | 1% | 25 | 72% |
+  | all rounds on day 1 | 95% | after | 100 / 55% | 100 / 69% | 100 / 62% | 100% | 24% | 0 / 0 / 0% | 0% | 69 | 100% |
+  | a day, 1 in 20 left halfway | 85% | before | 73 / 27% | 60 / 18% | 56 / 20% | 24% | 2% | 27 / 40 / 44% | 76% | 19 | 91% |
+  | a day, 1 in 20 left halfway | 85% | after | 93 / 23% | 84 / 25% | 90 / 18% | 70% | 1% | 7 / 16 / 10% | 30% | 63 | 100% |
+  | a day, 1 in 20 left halfway | 90% | before | 96 / 53% | 86 / 42% | 86 / 47% | 71% | 12% | 4 / 14 / 14% | 29% | 22 | 69% |
+  | a day, 1 in 20 left halfway | 90% | after | 100 / 54% | 99 / 46% | 99 / 46% | 97% | 12% | 0 / 1 / 1% | 3% | 67 | 100% |
+  | a day, 1 in 20 left halfway | 95% | before | 100 / 89% | 96 / 80% | 96 / 76% | 92% | 56% | 0 / 4 / 4% | 8% | 24 | 52% |
+  | a day, 1 in 20 left halfway | 95% | after | 100 / 89% | 100 / 84% | 100 / 81% | 100% | 62% | 0 / 0 / 0% | 0% | 68 | 100% |
 
   Revisits take the share left below 80 for good in some module from 59 to
-  14 percent at 85 percent right (one round a day), from 21 to 1 at 90 and
-  from 1 to 0 at 95; all three at 80 from 41 to 86, 79 to 99 and 99 to 100
-  percent. Learners who play everything on the first day gain the most
-  (stuck from 55 to 6 percent at 85 percent right), because three weeks later
-  every premise comes back at once. The 1 in 20 abandoned rounds still cost
-  reach, as before. 100 changes little: revisits push old mistakes out, and
-  a missed revisit opens a fix-it that waits for content (What revisits cost
-  Mastered, above), which is also why nearly every learner now stops with a
-  fix-it left. Revisits are 50 percent genuine in every row.
+  12 percent at 85 percent right (one round a day), from 21 to 1 at 90 and
+  from 1 to 0 at 95; all three at 80 from 41 to 88, 79 to 99 and 99 to 100
+  percent. Learners who play everything on the first day gain as much
+  (stuck from 55 to 9 percent at 85 percent right): three weeks later every
+  premise comes back at once. Abandoning 1 round in 20 still costs reach
+  (stuck from 76 to 30 percent at 85 percent right): each abandoned round's
+  unanswered items open fix-its, and a premise on a fix-it does not come back.
+  All three at 100 changes little at 85 percent (2 to 1) and rises at 90 and
+  95 (21 to 23, 74 to 83; on day 1 at 95, 11 to 24): revisits push old
+  mistakes out, while a missed revisit opens a fix-it that waits for content
+  (What revisits cost Mastered, above), which is also why nearly every learner
+  now stops with a fix-it left. Revisits are 50 or 51 percent genuine in every
+  row.
 
-  What is left stuck at 85 percent right: modules whose missed premises stay
-  on the learner's fix-its (those never come back, and once the library is
-  used up those fix-its cannot be checked), and premises that admit too few
-  companies to come back twice. Revisits alone do not reach zero there; what
-  would is more library entries (above all genuine calls: 8 of the 30 admit
-  one company), or letting revisits serve as check items (Left for later).
+  What is left stuck at 85 percent right is mostly the **history bar**, not
+  the record: in a diagnostic of 100 such learners, 14 of the 17 modules left
+  below 80 had a history of new items that does not beat guessing by 0.5,
+  which revisits by design cannot lift (they never enter the history); the
+  rest held mistakes on premises that cannot come back (on a fix-it, or too
+  few companies). Revisits alone do not reach zero there. What would: more
+  library entries (more new evidence; above all genuine calls, 8 of the 30
+  admitting one company), or the owner's open decision on a history bar over
+  recent answers (Left for later).
 
   The memorising learner and the guesser (one round a day; "revisits right"
   is the share of revisits answered right):
 
-SPECIAL_TABLE
+  | Learner | Right on new items | Revisits | Revisits right | Email 80 / 100 | Phone calls 80 / 100 | Sign-in pages 80 / 100 | All 80 | All 100 | Any stuck |
+  |---|---|---|---|---|---|---|---|---|---|
+  | honest, one round a day | 85% | after | 85% | 99 / 31% | 95 / 31% | 94 / 23% | 88% | 1% | 12% |
+  | honest, one round a day | 90% | after | 90% | 100 / 67% | 99 / 62% | 100 / 56% | 99% | 23% | 1% |
+  | honest, one round a day | 95% | after | 95% | 100 / 97% | 100 / 93% | 100 / 91% | 100% | 83% | 0% |
+  | remembers every premise, one round a day | 85% | after | 100% | 98 / 44% | 95 / 47% | 96 / 40% | 90% | 9% | 10% |
+  | remembers every premise, one round a day | 90% | after | 100% | 100 / 71% | 100 / 79% | 100 / 68% | 99% | 37% | 1% |
+  | remembers every premise, one round a day | 95% | after | 100% | 100 / 98% | 100 / 97% | 100 / 92% | 100% | 87% | 0% |
+  | honest, all rounds on day 1 | 85% | after | 85% | 99 / 2% | 95 / 7% | 98 / 4% | 91% | 0% | 9% |
+  | honest, all rounds on day 1 | 90% | after | 90% | 100 / 12% | 100 / 24% | 100 / 16% | 100% | 0% | 0% |
+  | honest, all rounds on day 1 | 95% | after | 95% | 100 / 55% | 100 / 69% | 100 / 62% | 100% | 24% | 0% |
+  | remembers every premise, all rounds on day 1 | 85% | after | 100% | 99 / 1% | 96 / 11% | 96 / 7% | 90% | 0% | 10% |
+  | remembers every premise, all rounds on day 1 | 90% | after | 100% | 100 / 19% | 100 / 33% | 100 / 31% | 100% | 3% | 0% |
+  | remembers every premise, all rounds on day 1 | 95% | after | 100% | 100 / 66% | 100 / 77% | 100 / 65% | 100% | 30% | 0% |
+
+  | Guesser (1,500 learners, seed 2) | Revisits | Revisits served | Email 80 | Phone calls 80 | Sign-in pages 80 | Any module at 80 |
+  |---|---|---|---|---|---|---|
+  | guesses (before) | off | 0 | 0.1% | 0% | 0.1% | 0.2% |
+  | guesses, revisits too (after) | on | 13 | 0% | 0% | 0.1% | 0.1% |
+  | guesses, remembers every answer it was shown (after) | on | 17 | 0.1% | 0.2% | 0.1% | 0.3% |
 
   A learner who remembers the answer of every premise gets every revisit
-  right, and so reaches 80 and 100 sooner and more often than an honest
-  learner of the same accuracy on new items: that is the residual risk, and
-  it is bounded by the learner having beaten guessing on new items (the
-  history bar), by three weeks between meetings and by three meetings at
-  most. A guesser's chance of 80 does not rise: its history over new items
-  stays near 0, so the score stays at most 79 whatever it remembers.
+  right. For 80 that changes almost nothing (all three at 80: 88 to 90
+  percent at 85 percent right), because the history bar is the binding
+  condition there. For 100 it is the residual risk, and a real one: all three
+  at 100 goes from 1 to 9 percent at 85 percent right and from 23 to 37 at 90,
+  since a remembering learner never misses a revisit and so never opens a
+  fix-it that cannot be cleared. It is bounded by the learner having beaten
+  guessing on two records' worth of new items in the module, by three weeks
+  between meetings and by three meetings at most; the owner may want
+  Mastered to need new evidence too (Left for later). A guesser's chance of
+  80 does not rise materially: 0.2 percent of guessers reach 80 in some
+  module before revisits and 0.3 percent with revisits and a perfect memory
+  (1,500 guessers each, seed 2; with an honest memory 0.1). Revisits
+  wait for 16 new answers of each kind, which a guesser's history rarely
+  holds, and the bar stays on new items.
 
 ## How it is wired (`learner.py`)
 
