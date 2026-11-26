@@ -16,8 +16,20 @@ import { capped, GLINTS_PER_ROUND, higher, MID_ROUND_CEILING, playOnce, type Can
 /** Runs of first answers right in a row that earn a moment. A round has 8 items, so 8 is a clean round. */
 export const RUN_MARKS: readonly number[] = [3, 5, 8]
 
-export function isHard(scenario: { difficulty: number }): boolean {
-  return scenario.difficulty >= HARD_DIFFICULTY
+/** In the hardest tier. Undefined (not told yet) is not hard. */
+export function isHard(difficulty: number | undefined): boolean {
+  return difficulty !== undefined && difficulty >= HARD_DIFFICULTY
+}
+
+/**
+ * How hard an item was, told only once it is answered: its answer carries it (contract 1.8.0); an
+ * API before that sent it on the item, which is read then. Undefined before the answer, whatever
+ * the item carries, so nothing shown before an answer says how hard it is (docs/progression.md,
+ * Rounds: nothing seen before answering tells the answer).
+ */
+export function answeredDifficulty(item: { scenario: { difficulty?: number }; result?: { difficulty?: number } }): number | undefined {
+  if (!item.result) return undefined
+  return item.result.difficulty ?? item.scenario.difficulty
 }
 
 /** First answers right in a row, ending at `index`, counted from the round's first item. 0 when that answer was wrong or is not in. */
@@ -76,7 +88,7 @@ export function answerMoments(round: Round): (AnswerMoment | null)[] {
     answered += 1
     const run = runAt(round, index)
     const mark = result.correct && RUN_MARKS.includes(run) ? run : null
-    const hardCatch = result.correct && isHard(item.scenario)
+    const hardCatch = result.correct && isHard(answeredDifficulty(item))
     const hard = hardCatch ? hardLine(result) : null
     const runLine = mark !== null ? runLabel(mark) : null
     const candidates: Candidate[] = []

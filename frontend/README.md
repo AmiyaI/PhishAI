@@ -335,7 +335,9 @@ e2e/            Playwright specs and API mocks
   itself: a right answer ticks (its segment of the round bar lights and the XP
   rises into the counter, `RoundBar.tsx`), a miss is Steady (no light, no red,
   the explanation first), a hard item (difficulty 4 or 5, `HARD_DIFFICULTY`) is
-  tagged before the answer and a hard catch glints, and 3, 5 and 8 right in a
+  tagged once answered, never before (nothing shown before an answer may tell
+  it: `docs/progression.md`, Rounds; from contract 1.8.0 the answer carries
+  the difficulty, `moments.answeredDifficulty`) and a hard catch glints, and 3, 5 and 8 right in a
   row, counted from this round's answers only, glint with a label; at most
   three glints a round, nothing above a glint mid round. The round summary is
   the peak: a Glow, or a Refraction for a new title, with the XP counting up
