@@ -43,7 +43,7 @@ test('joining sends the address with no token and confirms', async ({ page }) =>
   })
   await page.goto('/waitlist?utm_medium=cpc&utm_campaign=launch')
   await fill(page)
-  const done = page.getByRole('heading', { name: 'You are on the waitlist' })
+  const done = page.getByRole('heading', { name: 'Request received' })
   await expect(done).toBeVisible()
   await expect(done).toBeFocused()
   expect(requests).toEqual([{ body: { email: 'dana@example.com', consentVersion: '2026-11-25', source: 'ads' }, authorization: undefined }])
@@ -58,7 +58,7 @@ test('the form works from the keyboard alone', async ({ page }) => {
   await page.getByLabel('Email').focus()
   await page.keyboard.type('dana@example.com')
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('heading', { name: 'You are on the waitlist' })).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'Request received' })).toBeFocused()
 })
 
 test('the hidden field is out of reach of the keyboard', async ({ page }) => {
@@ -129,7 +129,7 @@ test('the busy state shows while the request runs', async ({ page }) => {
   await expect(busy).toBeDisabled()
   await shot(page, 'loading')
   release()
-  await expect(page.getByRole('heading', { name: 'You are on the waitlist' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Request received' })).toBeVisible()
 })
 
 test('sign in leads new visitors to the waitlist and still takes existing accounts', async ({ page }) => {

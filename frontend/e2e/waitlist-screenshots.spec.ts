@@ -21,7 +21,7 @@ test('waitlist pages', async ({ page }, testInfo) => {
   await capture(page, 'waitlist', project)
   await page.getByLabel('Email').fill('dana@example.com')
   await page.getByRole('button', { name: 'Join the waitlist' }).click()
-  await expect(page.getByRole('heading', { name: 'You are on the waitlist' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Request received' })).toBeVisible()
   await capture(page, 'waitlist-success', project)
   await page.goto('/sign-in')
   await expect(page.getByRole('link', { name: 'Join the waitlist' })).toBeVisible()

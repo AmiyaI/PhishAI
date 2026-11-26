@@ -32,7 +32,7 @@ test('sign up refused by a closed user pool leads to the waitlist with the addre
   await expectAccessible(page)
   await expectNoHorizontalOverflow(page)
   await page.getByRole('button', { name: 'Join the waitlist' }).click()
-  await expect(page.getByRole('heading', { name: 'You are on the waitlist' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Request received' })).toBeVisible()
   expect(calls).toEqual(['SignUp'])
   expect(joins).toEqual([{ email: 'dana@example.com', consentVersion: '2026-11-25' }])
   // Every entry point follows the live mode from then on.

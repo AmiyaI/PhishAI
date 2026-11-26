@@ -34,8 +34,9 @@ const ERRORS: ErrorCopy = {
 
 /**
  * The waitlist form, shown in place of sign up while the environment's sign up mode is
- * waitlist. The API answers a new and an already listed address alike, so the success
- * state says only that the address is on the list.
+ * waitlist. The API answers every accepted request alike (a new address, a listed one, one
+ * past its retention, a caught bot), so the success state is a receipt: it never says
+ * the address is on the list, only what happens if it is.
  */
 export function WaitlistPage() {
   const live = useLiveSignup()

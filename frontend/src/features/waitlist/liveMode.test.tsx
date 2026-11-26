@@ -125,7 +125,7 @@ describe('answers that agree with the build', () => {
     server.use(http.post(`${API_URL}/v1/waitlist`, () => HttpResponse.json({ status: 'received' }, { status: 202 })))
     renderApp('/waitlist', { auth: createFakeAuth(), signupMode: 'waitlist' })
     await joinWaitlist()
-    expect(await screen.findByRole('heading', { name: 'You are on the waitlist' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Request received' })).toBeInTheDocument()
     expect(screen.queryByText(SWITCHING)).not.toBeInTheDocument()
   })
 })

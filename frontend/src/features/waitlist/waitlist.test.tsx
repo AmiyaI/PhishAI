@@ -9,6 +9,7 @@ import { renderApp } from '../../test/render.tsx'
 import { gatewayError, problem, quotaExceeded, server } from '../../test/server.ts'
 import { CONTACT_EMAIL } from '../../site/contact.ts'
 import { CONSENT_TEXT, CONSENT_VERSION } from './consent.ts'
+import { waitlistEntry, waitlistErrors, waitlistPage } from './content.ts'
 import { rememberArrivalSource, sourceFromSearch } from './source.ts'
 
 function captureJoins(): WaitlistRequest[] {
@@ -50,9 +51,9 @@ describe('in waitlist mode', () => {
     const consent = await screen.findByText((_, element) => element?.tagName === 'P' && element.textContent.includes(CONSENT_TEXT))
     expect(within(consent).getByRole('link', { name: CONTACT_EMAIL })).toHaveAttribute('href', `mailto:${CONTACT_EMAIL}`)
     await join('  Dana@Example.com ')
-    const done = await screen.findByRole('heading', { name: 'You are on the waitlist' })
+    const done = await screen.findByRole('heading', { name: 'Request received' })
     expect(done).toHaveFocus()
-    expect(done.closest('[role="status"]')).toHaveTextContent('PhishAI will email this address when accounts open.')
+    expect(done.closest('[role="status"]')).toHaveTextContent('If this address is on the waitlist when accounts open, PhishAI will email it once to say so.')
     expect(bodies).toEqual([{ email: 'Dana@Example.com', consentVersion: CONSENT_VERSION }])
     expect(screen.queryByLabelText('Email')).not.toBeInTheDocument()
     expect(within(screen.getByRole('main')).getByRole('link', { name: 'Try the demo' })).toHaveAttribute('href', '/#demo')
@@ -63,7 +64,7 @@ describe('in waitlist mode', () => {
     const bodies = captureJoins()
     renderApp('/waitlist', { signupMode: 'waitlist' })
     await join()
-    await screen.findByRole('heading', { name: 'You are on the waitlist' })
+    await screen.findByRole('heading', { name: 'Request received' })
     expect(bodies).toEqual([{ email: 'dana@example.com', consentVersion: CONSENT_VERSION, source: 'ads' }])
   })
 
@@ -108,7 +109,7 @@ describe('in waitlist mode', () => {
     expect(busy).toHaveAttribute('aria-busy', 'true')
     await userEvent.click(busy)
     release()
-    await screen.findByRole('heading', { name: 'You are on the waitlist' })
+    await screen.findByRole('heading', { name: 'Request received' })
     expect(calls).toBe(1)
   })
 
@@ -206,5 +207,30 @@ describe('sourceFromSearch', () => {
     ['?utm_medium=constructor', 'other'],
   ] as const)('reads %s as %s', (search, source) => {
     expect(sourceFromSearch(search)).toBe(source)
+  })
+})
+
+// Codex, review round three: a repeat of an entry past its retention (not yet deleted by
+// TTL) is answered 202 like any other, but the export leaves it out, so "You are on the
+// waitlist" and "PhishAI will email this address" were untrue for it. The API cannot say
+// which accepted request was which (no answer depends on what is listed), so no copy of
+// any state may promise a particular address a place on the list or an email.
+describe('the waitlist copy', () => {
+  const texts = [
+    waitlistPage.description,
+    waitlistPage.successTitle,
+    waitlistPage.successBody,
+    ...Object.values(waitlistErrors),
+    ...Object.values(waitlistEntry).filter((v): v is string => typeof v === 'string'),
+    ...Object.values(waitlistEntry.faqAnswers),
+  ]
+
+  it.each(texts)('promises no particular address a place or an email: %s', (text) => {
+    expect(text).not.toMatch(/you are on the (wait)?list|will (email|tell|notify|contact) (you|this address|your address)/i)
+  })
+
+  it('confirms every accepted request with the same receipt, conditional on the address being listed', () => {
+    expect(waitlistPage.successTitle).toBe('Request received')
+    expect(waitlistPage.successBody).toMatch(/^If this address is on the waitlist when accounts open, /)
   })
 })
