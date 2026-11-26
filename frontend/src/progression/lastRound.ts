@@ -78,8 +78,11 @@ type Claim = { roundId: string; tab: string; played: boolean }
 
 /** This page's claims, and its tab id, for when storage is blocked. */
 const pageClaims = new Map<string, Claim>()
+/** Accounts whose claim local storage refused to take (full): this page's own copy stands. */
+const refused = new Set<string>()
 let pageTab: string | null = null
 
+/** The site is served over https (or localhost), where randomUUID always exists. */
 function tabId(): string {
   try {
     const known = window.sessionStorage.getItem(TAB_KEY)
@@ -88,6 +91,7 @@ function tabId(): string {
     window.sessionStorage.setItem(TAB_KEY, made)
     return made
   } catch {
+    // Session storage blocked: this page's own id.
     pageTab ??= crypto.randomUUID()
     return pageTab
   }
@@ -104,6 +108,8 @@ function readClaim(userId: string): Claim | null {
     const device = deviceStorage()
     if (!device) return pageClaims.get(userId) ?? null
     const raw = device.getItem(`${CLAIM_PREFIX}${userId}`)
+    // Storage that refused this page's last write (full) holds an older claim: this page's own is the one.
+    if (refused.has(userId)) return pageClaims.get(userId) ?? null
     if (raw === null) return null
     const parsed: unknown = JSON.parse(raw)
     return isClaim(parsed) ? parsed : null
@@ -116,8 +122,10 @@ function writeClaim(userId: string, claim: Claim): void {
   pageClaims.set(userId, claim)
   try {
     deviceStorage()?.setItem(`${CLAIM_PREFIX}${userId}`, JSON.stringify(claim))
+    refused.delete(userId)
   } catch {
     // This page keeps it.
+    refused.add(userId)
   }
 }
 
@@ -137,6 +145,19 @@ export function celebratesHere(userId: string, roundId: string): boolean {
   return claim !== null && claim.roundId === roundId && claim.tab === tabId() && !claim.played
 }
 
+/** The completion failed: this tab's claim goes, so a retry here or in another tab may celebrate (nobody saw it). */
+export function releaseCompletion(userId: string, roundId: string): void {
+  const claim = readClaim(userId)
+  if (claim?.roundId !== roundId || claim.tab !== tabId() || claim.played) return
+  pageClaims.delete(userId)
+  refused.delete(userId)
+  try {
+    deviceStorage()?.removeItem(`${CLAIM_PREFIX}${userId}`)
+  } catch {
+    // Nothing to release.
+  }
+}
+
 /** The round's celebration started: never again, in any tab. */
 export function markCelebrated(userId: string, roundId: string): void {
   const claim = readClaim(userId)
@@ -146,6 +167,7 @@ export function markCelebrated(userId: string, roundId: string): void {
 /** Drops every claim but the one of `userId`: all of them when it is null (signed out). */
 function keepClaimsOf(userId: string | null): void {
   for (const key of pageClaims.keys()) if (key !== userId) pageClaims.delete(key)
+  for (const key of refused) if (key !== userId) refused.delete(key)
   try {
     const device = deviceStorage()
     if (!device) return

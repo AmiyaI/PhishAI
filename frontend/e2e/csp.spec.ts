@@ -175,7 +175,7 @@ test('the signed in app runs under the deployed policy, including call audio', a
   expect(browserErrors).toEqual([])
 })
 
-test('the reward sounds play under the deployed policy, and no audio starts before a press', async ({ page }) => {
+test('the reward sounds play under the deployed policy, and no audio starts before a press', async ({ page, isMobile }) => {
   // Synthesised in the page (src/reward/sound): no audio file, so no media-src entry and no change to the policy.
   await page.addInitScript(() => {
     window.localStorage.setItem('phishai-sound', 'on')
@@ -200,7 +200,10 @@ test('the reward sounds play under the deployed policy, and no audio starts befo
   await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeVisible()
   const log = () => page.evaluate(() => (window as unknown as { audioLog: { made: boolean[]; notes: number } }).audioLog)
   expect(await log()).toEqual({ made: [], notes: 0 })
-  await page.getByRole('group', { name: 'Your answer' }).getByRole('button', { name: fake.answerOf(0) === 'phishing' ? 'Phishing' : 'Legitimate' }).click()
+  const right = page.getByRole('group', { name: 'Your answer' }).getByRole('button', { name: fake.answerOf(0) === 'phishing' ? 'Phishing' : 'Legitimate' })
+  // On a phone, a tap: its pointerdown grants no activation, so the audio starts on its pointerup.
+  if (isMobile) await right.tap()
+  else await right.click()
   await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
   // One context, made inside the answer's press; the right answer's tick is synthesised once its moment starts.
   await expect.poll(async () => (await log()).notes).toBeGreaterThan(0)

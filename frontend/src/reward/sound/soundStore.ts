@@ -51,9 +51,10 @@ export type Feedback = {
   vibration: boolean
   /** This device can vibrate (vibration.ts): the setting is offered only then. */
   canVibrate: boolean
-  /** Turns sound on or off. Call it from the press itself: turning it on starts the audio there, as browsers require. */
-  setSound: (on: boolean) => void
-  setVibration: (on: boolean) => void
+  /** Turns sound on or off. Call it from the press itself: turning it on starts the audio there, as browsers require. `said` replaces the confirmation's words. */
+  setSound: (on: boolean, options?: { said?: string }) => void
+  /** Turns vibration on or off. `said` replaces the confirmation's words; empty, it says nothing. */
+  setVibration: (on: boolean, options?: { said?: string }) => void
   /** The earned event the one time offer belongs to, once claimed; null before and on any device it was made on before. */
   offerFor: string | null
   /** Claims the one time offer for this event (the learner's first right answer here). Once only, ever, on this device. */

@@ -19,7 +19,7 @@ import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { claimArrival, claimFocus, handOffFocus, placeFocus, type FocusClaim } from '../../components/focusHandoff.ts'
 import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
 import { roundClosesLine, roundLengthLine, score } from '../../progression/copy.ts'
-import { celebratesHere, claimCompletion, forgetCompletedRound, markCelebrated, recallCompletedRound } from '../../progression/lastRound.ts'
+import { celebratesHere, claimCompletion, forgetCompletedRound, markCelebrated, recallCompletedRound, releaseCompletion } from '../../progression/lastRound.ts'
 import { currentRoundQuery, useCurrentRound, useProgressionChanged } from '../../progression/queries.ts'
 import { isSettled, roundEntry, settleRound } from '../../progression/roundEntry.ts'
 import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
@@ -337,6 +337,10 @@ function RoundScreens() {
       setShown({ summary: result, itemCount: value.items.length, celebrate: celebratesHere(userId, value.id) })
       queryClient.setQueryData(roundKey, null)
       changed({ reviews: true })
+    },
+    onError: (_error, value) => {
+      // Nobody saw it complete: a retry, here or in another tab, may celebrate it.
+      releaseCompletion(userId, value.id)
     },
   })
 

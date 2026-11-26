@@ -75,8 +75,9 @@ export function SoundOffer({ event, eligible }: { event: string | null; eligible
           type="button"
           className="btn btn-secondary btn-sm"
           onClick={() => {
-            feedback.setSound(true)
-            if (both) feedback.setVibration(true)
+            // One confirmation for both settings, not two that replace each other.
+            feedback.setSound(true, both ? { said: 'Sound and vibration on.' } : {})
+            if (both) feedback.setVibration(true, { said: '' })
             setChoice('on')
           }}
         >

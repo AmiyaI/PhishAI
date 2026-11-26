@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { celebratesHere, claimCompletion, keepRememberedRoundOf, markCelebrated, recallCompletedRound } from './lastRound.ts'
+import { celebratesHere, claimCompletion, keepRememberedRoundOf, markCelebrated, recallCompletedRound, releaseCompletion } from './lastRound.ts'
 
 const ANA = 'sub-ana'
 const BOB = 'sub-bob'
@@ -39,6 +39,22 @@ describe('who celebrates a completed round', () => {
     // The next round is claimed afresh.
     claimCompletion(ANA, 'round-2')
     expect(celebratesHere(ANA, 'round-2')).toBe(true)
+  })
+
+  it('gives the claim up when the completion fails, so another tab’s retry may celebrate', () => {
+    claimCompletion(ANA, 'round-1')
+    releaseCompletion(ANA, 'round-1')
+    anotherTab()
+    claimCompletion(ANA, 'round-1')
+    expect(celebratesHere(ANA, 'round-1')).toBe(true)
+  })
+
+  it('keeps this page’s claim when storage refuses the write (full)', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    claimCompletion(ANA, 'round-4')
+    expect(celebratesHere(ANA, 'round-4')).toBe(true)
   })
 
   it('works without storage, for this page', () => {

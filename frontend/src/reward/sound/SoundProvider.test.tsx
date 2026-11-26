@@ -27,6 +27,10 @@ class FakeContext {
     this.state = 'running'
     return Promise.resolve()
   }
+  suspend() {
+    this.state = 'suspended'
+    return Promise.resolve()
+  }
   close() {
     this.state = 'closed'
     return Promise.resolve()
@@ -130,6 +134,36 @@ describe('sound and vibration', () => {
     expect(window.localStorage.getItem(SOUND_STORAGE_KEY)).toBeNull()
     expect(screen.getByText('Sound off.')).toBeInTheDocument()
     expect(engine.stop).toHaveBeenCalled()
+  })
+
+  it('start on a tap: a touch’s pointerdown grants no activation, its pointerup does', async () => {
+    window.localStorage.setItem(SOUND_STORAGE_KEY, 'on')
+    activation(false, true)
+    renderSound()
+    fireEvent.pointerDown(window)
+    expect(made).toHaveLength(0)
+    activation(true)
+    fireEvent.pointerUp(window)
+    expect(made).toHaveLength(1)
+    await waitFor(() => {
+      expect(made[0]?.state).toBe('running')
+    })
+  })
+
+  it('suspend the audio when turned off, here or in another tab, and stop what plays', async () => {
+    window.localStorage.setItem(SOUND_STORAGE_KEY, 'on')
+    renderSound()
+    fireEvent.pointerUp(window)
+    await waitFor(() => {
+      expect(made[0]?.state).toBe('running')
+    })
+    window.localStorage.removeItem(SOUND_STORAGE_KEY)
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: SOUND_STORAGE_KEY }))
+    })
+    expect(probe.feedback?.sound).toBe(false)
+    expect(engine.stop).toHaveBeenCalled()
+    expect(made[0]?.state).toBe('suspended')
   })
 
   it('never start the audio outside a press, whatever calls for it', () => {

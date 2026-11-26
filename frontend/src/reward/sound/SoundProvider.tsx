@@ -48,6 +48,12 @@ export function SoundProvider({ children }: { children: ReactNode }) {
   const engineModule = useRef<EngineModule | null>(null)
   const loading = useRef<Promise<EngineModule> | null>(null)
 
+  /** Sound off: what plays stops, and the audio is suspended until a press turns it on again. */
+  const quiet = useCallback(() => {
+    engine.current?.stop()
+    if (context.current?.state === 'running') void context.current.suspend().catch(() => undefined)
+  }, [])
+
   const say = useCallback((text: string) => {
     setSaid((previous) => (previous === text ? `${text}${NO_BREAK_SPACE}` : text))
   }, [])
@@ -83,17 +89,18 @@ export function SoundProvider({ children }: { children: ReactNode }) {
       .catch(() => false)
   }, [load])
 
-  // With sound on, the learner's next press anywhere starts (or resumes) the audio: an answer is such a press.
+  // With sound on, the learner's next press anywhere starts (or resumes) the audio: an answer is
+  // such a press. Only the events that grant the page a user activation can: a touch's
+  // pointerdown does not (its pointerup and click do), a mouse's pointerdown does, and so do keys.
   useEffect(() => {
     if (!sound) return
     const press = () => {
       if (context.current?.state !== 'running') void unlock()
     }
-    window.addEventListener('pointerdown', press, { capture: true })
-    window.addEventListener('keydown', press, { capture: true })
+    const events = ['pointerdown', 'pointerup', 'click', 'keydown'] as const
+    for (const name of events) window.addEventListener(name, press, { capture: true })
     return () => {
-      window.removeEventListener('pointerdown', press, { capture: true })
-      window.removeEventListener('keydown', press, { capture: true })
+      for (const name of events) window.removeEventListener(name, press, { capture: true })
     }
   }, [sound, unlock])
 
@@ -105,15 +112,23 @@ export function SoundProvider({ children }: { children: ReactNode }) {
   // Another tab changed a setting: this one follows.
   useEffect(() => {
     const changed = (event: StorageEvent) => {
-      if (event.key === SOUND_STORAGE_KEY || event.key === null) setSoundOn(readSetting(SOUND_STORAGE_KEY))
-      if (event.key === VIBRATION_STORAGE_KEY || event.key === null) setVibrationOn(readSetting(VIBRATION_STORAGE_KEY))
+      if (event.key === SOUND_STORAGE_KEY || event.key === null) {
+        const on = readSetting(SOUND_STORAGE_KEY)
+        setSoundOn(on)
+        if (!on) quiet()
+      }
+      if (event.key === VIBRATION_STORAGE_KEY || event.key === null) {
+        const on = readSetting(VIBRATION_STORAGE_KEY)
+        setVibrationOn(on)
+        if (!on) stopVibration()
+      }
       if (event.key === OFFER_STORAGE_KEY || event.key === null) offerMade.current ||= readOfferMade()
     }
     window.addEventListener('storage', changed)
     return () => {
       window.removeEventListener('storage', changed)
     }
-  }, [])
+  }, [quiet])
 
   // Signed out (the layout goes): the audio is closed.
   useEffect(
@@ -141,12 +156,12 @@ export function SoundProvider({ children }: { children: ReactNode }) {
   )
 
   const setSound = useCallback(
-    (on: boolean) => {
+    (on: boolean, { said }: { said?: string } = {}) => {
       storeSetting(SOUND_STORAGE_KEY, on)
       setSoundOn(on)
-      say(on ? 'Sound on.' : 'Sound off.')
+      say(said ?? (on ? 'Sound on.' : 'Sound off.'))
       if (!on) {
-        engine.current?.stop()
+        quiet()
         return
       }
       // In the press: the audio starts here, and a tick says what sound is now on.
@@ -154,14 +169,15 @@ export function SoundProvider({ children }: { children: ReactNode }) {
         if (running) engine.current?.play('tick', 0)
       })
     },
-    [say, unlock],
+    [say, unlock, quiet],
   )
 
   const setVibration = useCallback(
-    (on: boolean) => {
+    (on: boolean, { said }: { said?: string } = {}) => {
       storeSetting(VIBRATION_STORAGE_KEY, on)
       setVibrationOn(on)
-      say(on ? 'Vibration on.' : 'Vibration off.')
+      // An empty `said` leaves the words to the caller (the offer says both settings at once).
+      if (said !== '') say(said ?? (on ? 'Vibration on.' : 'Vibration off.'))
       if (!on) {
         stopVibration()
         return
