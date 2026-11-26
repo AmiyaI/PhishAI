@@ -51,7 +51,7 @@ export interface paths {
          * Join the waitlist while account sign up is closed. Public, and never calls a model.
          * @description Open only while the environment's sign up mode is `waitlist` (account sign up is then closed at the user pool, and existing accounts still sign in). In `open` mode the answer is 409 `signup_open`: create an account instead.
          *
-         *     The answer never says whether the address was already on the list: joining twice is a no-op with the same 202 as the first time. The address is stored with the time, the consent version and the optional coarse source, and nothing else; each entry is deleted automatically 365 days after it was added. Requests are counted per network address and across everyone per UTC day (quota kind `waitlist`; 429 `quota_exceeded` with `Retry-After`), and the list has a fixed maximum size: once it is full every request, for a new or a listed address alike, is 409 `waitlist_full`.
+         *     No answer, and no sequence of answers, says whether an address is on the list: joining again gets the same 202 and rewrites the entry (time, consent version, source). The address is stored with the time, the consent version and the optional coarse source, and nothing else; an entry stops being used 365 days after it was last written and is then deleted automatically, usually within a few days. Requests are counted per network (an IPv4 address or an IPv6 /48) and across everyone per UTC day (quota kind `waitlist`; 429 `quota_exceeded` with `Retry-After`), and the list admits a fixed number of joins, repeats included: once it is full every request is 409 `waitlist_full`. A request whose hidden field is filled is answered exactly like any other and stores no address.
          */
         post: operations["joinWaitlist"];
         delete?: never;
@@ -702,7 +702,7 @@ export interface components {
             email: string;
             consentVersion: components["schemas"]["WaitlistConsentVersion"];
             source?: components["schemas"]["WaitlistSource"];
-            /** @description Leave out or send empty. A form field people never see; a request that fills it is answered like any other and stored nowhere. */
+            /** @description Leave out or send empty. A form field people never see; a request that fills it is answered and counted like any other and stores no address. */
             website?: string;
         };
         /**
@@ -745,7 +745,7 @@ export interface components {
             quota?: {
                 kind: components["schemas"]["QuotaKind"];
                 /**
-                 * @description `user`: this caller used its own limit (the account, or for `waitlist` the network address the request came from). `global`: everyone together used the shared limit, whatever this caller used.
+                 * @description `user`: this caller used its own limit (the account, or for `waitlist` the network the request came from). `global`: everyone together used the shared limit, whatever this caller used.
                  * @enum {string}
                  */
                 scope: "user" | "global";
@@ -883,7 +883,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Received. The same answer whether the address was new, already on the list, or the request was discarded as automated. */
+            /** @description Received. The same answer whether the address was new, already on the list, or the request filled the hidden field. */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -893,7 +893,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["Problem"];
-            /** @description `signup_open`: sign up is open in this environment, so there is no waitlist. `waitlist_full`: the list has reached its maximum size. Nothing was stored. */
+            /** @description `signup_open`: sign up is open in this environment, so there is no waitlist. `waitlist_full`: the list has admitted its maximum number of joins. Nothing was stored. */
             409: {
                 headers: {
                     [name: string]: unknown;

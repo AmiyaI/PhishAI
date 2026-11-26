@@ -29,7 +29,7 @@ Two open pull requests may take the same next version. Whichever merges into
   and every site build reads a problem with a code or kind it does not know
   as one without a known code, never as a contract error
   (docs/architecture.md, Deploys and versions).
-- `Problem.quota.scope` `user` now also names the caller's network address
+- `Problem.quota.scope` `user` now also names the caller's network
   for `waitlist`. No value changed.
 
 ## 1.6.0
