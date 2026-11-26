@@ -4,6 +4,8 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  LANDING_ROOTS,
+  MOMENT_ROOTS,
   SECTION_ROOTS,
   animationViolations,
   animationsIn,
@@ -39,8 +41,15 @@ const CSS_FILES = files.filter((file) => file.path.endsWith('.css'))
 const INDEX_CSS = CSS_FILES.find((file) => file.path === 'styles/index.css')?.text ?? ''
 /** The luminous sections after the hero, split out so they load with their chunk (BelowTheFold.tsx). */
 const SECTIONS_CSS = CSS_FILES.find((file) => file.path === 'styles/sections.css')?.text ?? ''
-/** The stylesheet as the browser resolves it, both files as one: nesting flattened, colours and durations normalised (css-guards.ts). */
-const RULES = parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}`)
+/** The app's luminous moment, split out so it loads with the round's chunk (RoundSummary.tsx). */
+const MOMENTS_CSS = CSS_FILES.find((file) => file.path === 'styles/moments.css')?.text ?? ''
+/** The stylesheet as the browser resolves it, all files as one: nesting flattened, colours and durations normalised (css-guards.ts). */
+const RULES = parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}\n${MOMENTS_CSS}`)
+/** Where each luminous root's one component lives. */
+const ROOT_HOME: Record<string, RegExp> = {
+  ...Object.fromEntries(LANDING_ROOTS.map((root) => [root, /^features\/landing\/\w+\.tsx$/])),
+  'moment-stage': /^features\/round\/RoundSummary\.tsx$/,
+}
 const DOCS = readFileSync(new URL('../../docs/design-rules.md', import.meta.url), 'utf8')
 
 /** The component files that render each luminous section's root, and how many times. */
@@ -97,15 +106,21 @@ describe('design rules', () => {
   it('keeps the sections after the hero out of the first paint\'s stylesheet', () => {
     expect(SECTIONS_CSS).not.toBe('')
     const css = CSS_FILES.filter((file) => file.path.startsWith('styles/')).map((file) => file.path).sort()
-    expect(css).toEqual(['styles/index.css', 'styles/sections.css'])
+    expect(css).toEqual(['styles/index.css', 'styles/moments.css', 'styles/sections.css'])
     // index.css (loaded before the first paint) styles the hero; every later section lives in sections.css.
-    const later = SECTION_ROOTS.filter((root) => root !== 'hero-stage')
+    const later = LANDING_ROOTS.filter((root) => root !== 'hero-stage')
     const lateIndex = parseRules(INDEX_CSS).filter((rule) => later.some((root) => rule.selector.startsWith(`.${root}`)))
     expect(lateIndex.map((rule) => rule.selector)).toEqual([])
     expect(parseRules(SECTIONS_CSS).some((rule) => rule.selector.includes('hero-'))).toBe(false)
     for (const root of later) expect(SECTIONS_CSS, root).toContain(`.${root} {`)
     // Only the chunk after the hero brings it in.
     expect(files.filter((file) => file.text.includes("styles/sections.css'")).map((file) => file.path)).toEqual(['features/landing/BelowTheFold.tsx'])
+    // The app's moment lives only in moments.css, which only the round summary brings in, so the landing page never loads it.
+    for (const root of MOMENT_ROOTS) expect(MOMENTS_CSS, root).toContain(`.${root} {`)
+    const elsewhere = parseRules(`${INDEX_CSS}\n${SECTIONS_CSS}`).filter((rule) => MOMENT_ROOTS.some((root) => rule.selector.includes(root)))
+    expect(elsewhere.map((rule) => rule.selector)).toEqual([])
+    expect(parseRules(MOMENTS_CSS).filter((rule) => !rule.at.some((at) => at.startsWith('@keyframes')) && sectionOf(rule.selector) === null && !rule.selector.startsWith(':root[data-theme')).map((rule) => rule.selector)).toEqual([])
+    expect(files.filter((file) => file.text.includes("styles/moments.css'")).map((file) => file.path)).toEqual(['features/round/RoundSummary.tsx'])
   })
 
   it('reads the stylesheet as the browser resolves it, nested rules included', () => {
@@ -120,7 +135,7 @@ describe('design rules', () => {
   it('keeps surfaces flat: light lives only in the luminous sections (B4)', () => {
     // No gradient utilities in markup, and no gradient anywhere but the stylesheet.
     expect(findAll(/(?<![\w-])(?:bg-(?:gradient|linear|radial|conic)\S*|from-\S+|via-\S+|to-\S+)/g)).toEqual([])
-    for (const file of files.filter((candidate) => candidate.path !== 'styles/index.css' && candidate.path !== 'styles/sections.css')) {
+    for (const file of files.filter((candidate) => !['styles/index.css', 'styles/sections.css', 'styles/moments.css'].includes(candidate.path))) {
       expect(file.text.match(/(?:linear|radial|conic)-gradient\(/g) ?? [], `${file.path} gradients`).toEqual([])
     }
     // Every gradient sits under a section root, painted only with the brand light stops.
@@ -132,7 +147,7 @@ describe('design rules', () => {
     for (const root of SECTION_ROOTS) {
       const uses = rootUses(root)
       expect(uses.map((use) => use.count), root).toEqual([1])
-      expect(uses[0]?.path, root).toMatch(/^features\/landing\/\w+\.tsx$/)
+      expect(uses[0]?.path, root).toMatch(ROOT_HOME[root] ?? /^$/)
     }
   })
 
@@ -219,6 +234,7 @@ describe('design rules', () => {
     }
     // Before the app knows the setting, reduced motion still stops every section.
     expect(INDEX_CSS).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*:is\(\.hero-stage, \.stakes-stage, \.benefits-stage, \.steps-stage, \.trace-stage, \.prism-stage, \.cta-stage\)/)
+    expect(MOMENTS_CSS).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.moment-stage,\s*\.moment-stage \* \{\s*animation: none !important;/)
   })
 
   it('keeps the glow behind text within the caps the rules state (B4)', () => {

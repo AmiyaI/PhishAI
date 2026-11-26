@@ -1,0 +1,86 @@
+/*
+ * The app's one luminous moment (design rules B4): the round summary, where a
+ * finished round, a level reached, a streak milestone and new achievements are
+ * shown. Everywhere else the signed in screens are flat and still, so reading
+ * and deciding stay quiet; light and motion are kept for the moment that earns
+ * them. It is the calm form of the landing page's light: violet and blue only,
+ * at the strengths text may sit on, one entrance and no loop.
+ *
+ * RoundSummary.tsx imports this file, so it arrives with the round's chunk and
+ * never weighs on the landing page. Same layer as index.css's components, so the
+ * utilities still win. The design rule guards read it with the other two files
+ * as one stylesheet.
+ */
+@layer components {
+  .moment-stage {
+    position: relative;
+    isolation: isolate;
+
+    /* The light of the lit panel only (the blocks below sit on flat surfaces): violet over most of it, blue toward one corner. */
+    .moment-light {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(70% 90% at 22% 0%, color-mix(in srgb, var(--glow-violet) var(--tone-glow), transparent), transparent 72%),
+        radial-gradient(45% 70% at 92% 8%, color-mix(in srgb, var(--glow-blue) var(--cta-glow-b), transparent), transparent 70%);
+      animation: moment-light 900ms var(--ease-base) both;
+    }
+    .moment-grain {
+      position: absolute;
+      inset: 0;
+      background-image: var(--grain-image);
+      background-size: 128px 128px;
+      opacity: var(--grain-opacity);
+      mix-blend-mode: overlay;
+    }
+
+    /* The parts arrive in reading order, each rising a short way, all within about 900ms. */
+    .moment-rise {
+      animation: moment-rise 500ms var(--ease-base) both;
+      animation-delay: calc(var(--order, 0) * 70ms);
+    }
+
+    /* A level reached settles into place once. */
+    .moment-level {
+      animation: moment-level 500ms var(--ease-base) both;
+      animation-delay: 280ms;
+    }
+  }
+  :root[data-theme='light'] .moment-stage .moment-grain {
+    display: none;
+  }
+  /* On the light page the panel's light needs a stronger hand than the dark one to read at all: the panel also has an edge. */
+  :root[data-theme='light'] .moment-stage .moment-light {
+    background:
+      radial-gradient(70% 90% at 22% 0%, color-mix(in srgb, var(--glow-violet) 42%, transparent), transparent 72%),
+      radial-gradient(45% 70% at 92% 8%, color-mix(in srgb, var(--glow-blue) 38%, transparent), transparent 70%);
+  }
+
+  @keyframes moment-light {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes moment-rise {
+    from {
+      opacity: 0;
+      transform: translateY(calc(var(--spacing) * 4));
+    }
+  }
+  @keyframes moment-level {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  /* Before the app knows the setting, reduced motion still stops the moment. */
+  @media (prefers-reduced-motion: reduce) {
+    .moment-stage,
+    .moment-stage * {
+      animation: none !important;
+    }
+  }
+}

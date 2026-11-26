@@ -21,7 +21,7 @@ export function SignUpPage() {
 
   if (!service || state.status === 'unavailable') return <AuthUnavailable />
   if (state.status === 'load-failed') return <AuthLoadFailed />
-  if (state.status === 'signed-in') return <Navigate to="/app/train" replace />
+  if (state.status === 'signed-in') return <Navigate to="/app" replace />
   const auth = service
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {

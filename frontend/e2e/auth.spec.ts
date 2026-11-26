@@ -5,7 +5,7 @@ test.beforeEach(async ({ page }) => {
   await mockApi(page)
 })
 
-for (const path of ['/app/train', '/app/analyze', '/app/progress']) {
+for (const path of ['/app', '/app/round', '/app/review', '/app/analyze', '/app/progress']) {
   test(`${path} sends a signed out visitor to sign in`, async ({ page }) => {
     await page.goto(path)
     await expect(page).toHaveURL(/\/sign-in$/)

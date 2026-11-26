@@ -40,3 +40,9 @@ export function describeWait(seconds: number): string {
   const wait = seconds < 60 ? plural(seconds, 'second') : plural(Math.ceil(seconds / 60), 'minute')
   return `Try again in ${wait}.`
 }
+
+/** The next midnight UTC, when the daily limits reset, said in the learner's own time: "It resets in 3 hours and 12 minutes, at 7:00 PM." */
+export function describeDailyReset(now = new Date(), timeZone?: string): string {
+  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)
+  return describeReset(Math.max(0, Math.round((midnight - now.getTime()) / 1000)), { now, timeZone })
+}

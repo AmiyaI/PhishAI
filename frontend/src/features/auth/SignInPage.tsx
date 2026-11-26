@@ -24,7 +24,7 @@ export function SignInPage() {
 
   if (!service || state.status === 'unavailable') return <AuthUnavailable />
   if (state.status === 'load-failed') return <AuthLoadFailed />
-  if (state.status === 'signed-in') return <Navigate to={routeState.from ?? '/app/train'} replace />
+  if (state.status === 'signed-in') return <Navigate to={routeState.from ?? '/app'} replace />
   const auth = service
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {

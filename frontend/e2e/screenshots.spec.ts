@@ -3,10 +3,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Scenario } from '../src/api/types.ts'
 import { stakes } from '../src/features/landing/stakes.ts'
+import { outOfPractice } from '../src/test/progression.ts'
 import { served } from '../src/test/served.ts'
 import { BRAND_CASES } from './brands.ts'
 import { E2E_API_URL } from './env.ts'
-import { ORGANIZATIONS, SHIPPED_DEMO, generatedScenario, json, mockApi, quotaExceeded, revealAll, signIn } from './support.ts'
+import { ORGANIZATIONS, SHIPPED_DEMO, json, learner, mockApi, revealAll, signIn } from './support.ts'
 
 test.skip(!process.env.SCREENSHOTS, 'Set SCREENSHOTS=1 to capture screenshots.')
 
@@ -133,48 +134,141 @@ test('landing moments', async ({ page }, testInfo) => {
   }
 })
 
-test('signed in pages', async ({ page }, testInfo) => {
-  await signIn(page)
-  await mockApi(page, { generate: (route) => json(route, generatedScenario, 201) })
-  const project = testInfo.project.name
+/** Home, then the Start button (or Prepare, when the round needs messages written first). */
+async function startFromHome(page: Page) {
+  await page.goto('/app')
+  await expect(page.getByRole('heading', { level: 1, name: /^Level \d+ · / })).toBeVisible()
+  await page.getByRole('link', { name: /^(Start a round|Start your first round|Prepare my round)$/ }).click()
+}
 
-  await page.goto('/app/train')
-  await page.getByRole('button', { name: 'Generate scenario' }).click()
-  // The scenario as the learner first sees it, in its frame, before the answer.
+test('home', async ({ page }, testInfo) => {
+  await signIn(page)
+  await mockApi(page)
+  await page.goto('/app')
+  await expect(page.getByRole('heading', { level: 1, name: /^Level 3 · / })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Your next round is ready' })).toBeVisible()
+  await capture(page, 'home', testInfo.project.name)
+})
+
+test('home for a new learner', async ({ page }, testInfo) => {
+  await signIn(page)
+  await mockApi(page, { learner: learner({ start: 'new' }) })
+  await page.goto('/app')
+  await expect(page.getByRole('heading', { level: 1, name: /^Level 1 · / })).toBeVisible()
+  await capture(page, 'home-new', testInfo.project.name)
+})
+
+test('round', async ({ page }, testInfo) => {
+  await signIn(page)
+  await mockApi(page)
+  const project = testInfo.project.name
+  await startFromHome(page)
+  // The first message as the learner first sees it, in its frame, before the answer.
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Phishing' })).toBeVisible()
-  await capture(page, 'train-scenario', project)
+  await capture(page, 'round', project)
   await page.getByRole('button', { name: 'Phishing' }).click()
   await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
-  await capture(page, 'train', project)
+  await capture(page, 'round-feedback', project)
+})
 
+test('round on a short laptop screen', async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('desktop'), 'A laptop size only applies on desktop.')
+  await signIn(page)
+  await mockApi(page)
+  await page.setViewportSize({ width: 1366, height: 657 })
+  await startFromHome(page)
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Phishing' })).toBeVisible()
+  await page.waitForTimeout(700)
+  // The viewport only: what a laptop shows before any scrolling.
+  await page.screenshot({ path: `docs/screenshots/${testInfo.project.name}/round-1366.png`, animations: 'disabled' })
+})
+
+test('round summary', async ({ page }, testInfo) => {
+  test.slow()
+  await signIn(page)
+  const fake = learner()
+  await mockApi(page, { learner: fake })
+  await startFromHome(page)
+  for (let index = 0; index < 8; index++) {
+    await expect(page.getByRole('heading', { level: 1, name: `Message ${String(index + 1)} of 8` })).toBeVisible()
+    await page.getByRole('group', { name: 'Your answer' }).getByRole('button', { name: fake.answerOf(index) === 'phishing' ? 'Phishing' : 'Legitimate' }).click()
+    await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
+    await page.getByRole('button', { name: index === 7 ? 'See your results' : 'Next message' }).click()
+  }
+  // The regular learner is at 262 XP and level 4 starts at 300: this round levels up.
+  await expect(page.getByRole('heading', { level: 1, name: 'Round complete' })).toBeVisible()
+  await expect(page.getByRole('note', { name: 'Level reached' })).toBeVisible()
+  await page.waitForTimeout(1500)
+  await capture(page, 'round-summary', testInfo.project.name)
+})
+
+test('round preparing', async ({ page }, testInfo) => {
+  await signIn(page)
+  // Writing a message never finishes, so the preparing screen holds.
+  const never = () => new Promise<void>(() => undefined)
+  await mockApi(page, {
+    learner: learner({ practice: { status: 'preparing', itemsNeeded: 3, fillsAvailable: 4, freshRoundsLeft: 17 } }),
+    fill: never,
+  })
+  await startFromHome(page)
+  await expect(page.getByRole('heading', { level: 1, name: 'Preparing your round' })).toBeVisible()
+  await capture(page, 'round-preparing', testInfo.project.name)
+})
+
+test('round expired', async ({ page }, testInfo) => {
+  await signIn(page)
+  await mockApi(page, { learner: learner({ openAnswered: 2, expired: true }) })
+  await page.goto('/app/round')
+  await expect(page.getByRole('heading', { level: 1, name: 'This round timed out' })).toBeVisible()
+  await capture(page, 'round-expired', testInfo.project.name)
+})
+
+test('out of practice', async ({ page }, testInfo) => {
+  await signIn(page)
+  await mockApi(page, { learner: learner({ practice: outOfPractice }) })
+  await page.goto('/app')
+  await expect(page.getByRole('heading', { name: 'You have seen every message we have for now' })).toBeVisible()
+  await capture(page, 'out-of-practice', testInfo.project.name)
+})
+
+test('review', async ({ page }, testInfo) => {
+  await signIn(page)
+  await mockApi(page, { learner: learner({ reviews: 2 }) })
+  await page.goto('/app/review')
+  await expect(page.getByRole('heading', { level: 1, name: 'Review' })).toBeVisible()
+  await expect(page.getByRole('article').first()).toBeVisible()
+  await capture(page, 'review', testInfo.project.name)
+})
+
+test('progress', async ({ page }, testInfo) => {
+  await signIn(page)
+  await mockApi(page)
+  await page.goto('/app/progress')
+  await expect(page.getByRole('region', { name: 'Accuracy by channel' })).toBeVisible()
+  await capture(page, 'progress', testInfo.project.name)
+})
+
+test('analyze', async ({ page }, testInfo) => {
+  await signIn(page)
+  await mockApi(page)
   await page.goto('/app/analyze')
   await page.getByLabel('Message or link').fill('Your payroll account is locked. Sign in at https://adp-payroll-session.test today only.')
   await page.getByRole('button', { name: 'Check it' }).click()
   await expect(page.getByRole('region', { name: 'Likely phishing' })).toBeVisible()
-  await capture(page, 'analyze', project)
-
-  await page.goto('/app/progress')
-  await expect(page.getByRole('region', { name: 'Totals' })).toBeVisible()
-  await capture(page, 'progress', project)
+  await expect(page.getByText('for checking a message.')).toBeVisible()
+  await capture(page, 'analyze', testInfo.project.name)
 })
 
 test('error page', async ({ page }, testInfo) => {
   await signIn(page)
   await mockApi(page)
   // A page whose chunk is gone after a deploy shows the branded error page.
-  await page.route(/\/assets\/TrainPage-[\w-]+\.js$/, (route) => route.abort('failed'))
-  await page.goto('/app/train')
+  await page.route(/\/assets\/HomePage-[\w-]+\.js$/, (route) => route.abort('failed'))
+  await page.goto('/app')
   await expect(page.getByRole('heading', { level: 1, name: 'This page did not load properly' })).toBeVisible()
   await capture(page, 'page-error', testInfo.project.name)
-})
-
-test('daily limit', async ({ page }, testInfo) => {
-  await signIn(page)
-  await mockApi(page, { generate: (route) => quotaExceeded(route) })
-  await page.goto('/app/train')
-  await page.getByRole('button', { name: 'Generate scenario' }).click()
-  await expect(page.getByRole('region', { name: 'You have reached today’s limit' })).toBeVisible()
-  await capture(page, 'train-limit', testInfo.project.name)
 })
 
 test('phone menu', async ({ page }, testInfo) => {

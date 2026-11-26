@@ -1,12 +1,11 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import type { AttemptResult, ProblemCode, ProblemQuota, Scenario, ScenarioType, Verdict } from '../src/api/types.ts'
+import type { AttemptResult, Practice, ProblemCode, ProblemQuota, Scenario, ScenarioType, Verdict } from '../src/api/types.ts'
 import {
   BUSY_RETRY_AFTER_SECONDS,
   DEFAULT_QUOTA,
   QUOTA_RETRY_AFTER_SECONDS,
-  analysis,
   demoScenarios,
   emailScenario,
   gatewayBody,
@@ -14,8 +13,8 @@ import {
   missedResult,
   phishingResult,
   problemBody,
-  progress,
 } from '../src/test/fixtures.ts'
+import { FakeLearner, plannedRound, type Answer, type LearnerSetup } from './learner.ts'
 import { graded, organizationsById, served, type OrganizationsFixture, type StoredScenario } from '../src/test/served.ts'
 import { E2E_API_URL, E2E_COGNITO } from './env.ts'
 
@@ -47,12 +46,40 @@ function shippedDemo(route: Route, method: string, path: string, url: URL) {
 export type ApiOverrides = Partial<{
   /** Serve the real demo pool instead of the invented fixtures. */
   demo: 'shipped'
-  generate: Handler
-  attempt: Handler
+  /** The learner the progression routes answer for (a level 3 regular with a round ready by default). */
+  learner: FakeLearner
   analyze: Handler
-  progress: Handler
-  audio: Handler
+  progression: Handler
+  currentRound: Handler
+  start: Handler
+  answer: Handler
+  complete: Handler
+  fill: Handler
+  poolAudio: Handler
+  reviews: Handler
+  reviewAnswer: Handler
+  /** Fail the test on a request nothing serves (the default). Only a test of that very check turns it off. */
+  strict: boolean
 }>
+
+/** A learner for mockApi, playing the shipped demo scenarios as a round. */
+export function learner(setup: LearnerSetup = {}): FakeLearner {
+  return new FakeLearner(plannedRound(SHIPPED_DEMO, ORGANIZATIONS), setup)
+}
+
+/** Which override, if any, a progression request is for. */
+function progressionRoute(method: string, path: string): keyof ApiOverrides | null {
+  if (method === 'GET' && path === '/v1/me/progression') return 'progression'
+  if (method === 'GET' && path === '/v1/rounds/current') return 'currentRound'
+  if (method === 'POST' && path === '/v1/rounds') return 'start'
+  if (method === 'POST' && /^\/v1\/rounds\/[^/]+\/items\/[^/]+\/answer$/.test(path)) return 'answer'
+  if (method === 'POST' && /^\/v1\/rounds\/[^/]+\/completion$/.test(path)) return 'complete'
+  if (method === 'POST' && path === '/v1/practice-pool/items') return 'fill'
+  if (method === 'POST' && /^\/v1\/practice-pool\/items\/[^/]+\/audio$/.test(path)) return 'poolAudio'
+  if (method === 'GET' && path === '/v1/me/reviews') return 'reviews'
+  if (method === 'POST' && /^\/v1\/me\/reviews\/[^/]+\/answer$/.test(path)) return 'reviewAnswer'
+  return null
+}
 
 /**
  * The CORS headers the HTTP API sends (infra/api.tf cors_configuration). The
@@ -69,12 +96,19 @@ export function json(route: Route, body: unknown, status = 200) {
 }
 
 /** A problem details response from the application. */
-export function problem(route: Route, status: number, code: ProblemCode, requestId = 'req-e2e', headers: Record<string, string> = {}) {
+export function problem(
+  route: Route,
+  status: number,
+  code: ProblemCode,
+  requestId = 'req-e2e',
+  headers: Record<string, string> = {},
+  practice?: Practice,
+) {
   return route.fulfill({
     status,
     contentType: 'application/problem+json',
     headers: { ...cors(route), ...headers },
-    body: JSON.stringify(problemBody(status, code, { requestId })),
+    body: JSON.stringify(problemBody(status, code, { requestId, ...(practice ? { practice } : {}) })),
   })
 }
 
@@ -98,18 +132,52 @@ export function gatewayError(route: Route, status: number, message: string) {
   return json(route, gatewayBody(message), status)
 }
 
+/** Sends what the fake answered: a body, or the problem the contract names (with its quota or Retry-After). */
+export function respond(route: Route, answer: Answer) {
+  if (answer.status < 400) return json(route, answer.body, answer.status)
+  const { code, practice } = answer.body as { code: ProblemCode; practice?: Practice }
+  if (answer.quota) return quotaExceeded(route, 'req-e2e', answer.quota)
+  if (answer.status === 503) return serviceUnavailable(route)
+  return problem(route, answer.status, code, 'req-e2e', {}, practice)
+}
+
+/** A request nothing serves: answered 404, and the test that made it fails. */
+function unrecognised(route: Route, fake: FakeLearner, strict = true) {
+  const request = route.request()
+  const call = { method: request.method(), path: new URL(request.url()).pathname, body: bodyOf(route) }
+  fake.unrecognised.push(call)
+  if (strict) expect.soft(call, `the site made an API request nothing serves: ${call.method} ${call.path}`).toBeUndefined()
+  return problem(route, 404, 'not_found')
+}
+
 const DEMO_RESULTS: AttemptResult[] = [phishingResult, missedResult, legitimateResult, phishingResult, phishingResult]
+
+/** The request body as JSON, or null when there is none (a completion carries no body). */
+function bodyOf(route: Route): unknown {
+  try {
+    return route.request().postDataJSON() as unknown
+  } catch {
+    return null
+  }
+}
 
 /**
  * Serves the contract's responses for every API route, and fails the test if
  * the app calls Cognito: signed in tests use a stored session instead.
+ *
+ * Every request is recorded in `learner.calls` before anything decides how to answer it,
+ * so a test can assert on what the site called, including routes nothing here serves
+ * (a call to an endpoint the contract retired must show up there). A request no route
+ * serves fails the test that made it, with the request in the message, and is answered 404.
  */
-export async function mockApi(page: Page, overrides: ApiOverrides = {}) {
+export async function mockApi(page: Page, overrides: ApiOverrides = {}): Promise<FakeLearner> {
   let demoCall = 0
+  const fake = overrides.learner ?? learner()
   await page.route(`${E2E_API_URL}/**`, async (route) => {
     const url = new URL(route.request().url())
     const method = route.request().method()
     const path = url.pathname
+    fake.record({ method, path, body: bodyOf(route) })
 
     if (overrides.demo === 'shipped' && path.startsWith('/v1/demo/scenarios')) {
       return shippedDemo(route, method, path, url)
@@ -121,26 +189,23 @@ export async function mockApi(page: Page, overrides: ApiOverrides = {}) {
     if (method === 'POST' && /^\/v1\/demo\/scenarios\/[^/]+\/attempts$/.test(path)) {
       return json(route, DEMO_RESULTS[demoCall++ % DEMO_RESULTS.length])
     }
-    if (method === 'POST' && path === '/v1/scenarios') {
-      return overrides.generate ? overrides.generate(route) : json(route, emailScenario, 201)
-    }
-    if (method === 'POST' && /^\/v1\/scenarios\/[^/]+\/attempts$/.test(path)) {
-      return overrides.attempt ? overrides.attempt(route) : json(route, phishingResult)
-    }
-    if (method === 'POST' && /^\/v1\/scenarios\/[^/]+\/audio$/.test(path)) {
-      return overrides.audio ? overrides.audio(route) : problem(route, 409, 'conflict')
-    }
-    if (method === 'GET' && path === '/v1/me/progress') {
-      return overrides.progress ? overrides.progress(route) : json(route, progress)
+    const operation = progressionRoute(method, path)
+    if (operation) {
+      const override = overrides[operation] as Handler | undefined
+      if (override) return override(route)
+      const answer = fake.route({ method, path, body: bodyOf(route) })
+      if (!answer) return unrecognised(route, fake, overrides.strict)
+      return respond(route, answer)
     }
     if (method === 'POST' && path === '/v1/analyses') {
-      return overrides.analyze ? overrides.analyze(route) : json(route, analysis)
+      return overrides.analyze ? overrides.analyze(route) : json(route, fake.analyze())
     }
-    return problem(route, 404, 'not_found')
+    return unrecognised(route, fake, overrides.strict)
   })
   await page.route(/cognito-idp\..*\.amazonaws\.com/, (route) =>
     route.fulfill({ status: 400, contentType: 'application/json', body: '{"__type":"UnexpectedCall"}' }),
   )
+  return fake
 }
 
 function base64Url(value: object): string {
@@ -245,6 +310,24 @@ export async function expectAccessible(page: Page) {
     await test.info().attach('axe-results', { body: JSON.stringify(results, null, 2), contentType: 'application/json' })
   }
   expect(results.violations.map((violation) => ({ id: violation.id, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
+}
+
+/**
+ * The floating header holds its contrast over whatever scrolls beneath it: a light simulated
+ * email in the dark theme is the hard case. Scrolls the page in steps, so the header sits over
+ * every part of it (the frame's light body included), and checks the header's text at each.
+ */
+export async function expectHeaderContrastOverContent(page: Page) {
+  const height = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)
+  const failures: unknown[] = []
+  for (let y = 0; y <= Math.max(0, height); y += 120) {
+    await page.evaluate((top) => {
+      window.scrollTo({ top, behavior: 'instant' })
+    }, y)
+    const results = await new AxeBuilder({ page }).include('header').withRules(['color-contrast']).analyze()
+    for (const violation of results.violations) failures.push({ at: y, id: violation.id, targets: violation.nodes.map((node) => node.target) })
+  }
+  expect(failures).toEqual([])
 }
 
 export async function expectNoHorizontalOverflow(page: Page) {

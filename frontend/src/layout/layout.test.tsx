@@ -47,13 +47,20 @@ describe('site header', () => {
     renderApp('/app/analyze', { auth: createFakeAuth({ signedIn: true }) })
     const nav = await screen.findByRole('navigation', { name: 'App' })
     expect(within(nav).getByRole('link', { name: 'Analyze' })).toHaveAttribute('aria-current', 'page')
-    expect(within(nav).getByRole('link', { name: 'Train' })).not.toHaveAttribute('aria-current')
+    expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('marks Home as the current page during a round, which has no entry of its own', async () => {
+    renderApp('/app/round', { auth: createFakeAuth({ signedIn: true }) })
+    const nav = await screen.findByRole('navigation', { name: 'App' })
+    expect(within(nav).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav).getByRole('link', { name: 'Review' })).not.toHaveAttribute('aria-current')
   })
 
   it('offers the app instead of sign in to a signed in visitor', async () => {
     renderApp('/', { auth: createFakeAuth({ signedIn: true }) })
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    expect(await within(nav).findByRole('link', { name: 'Open the app' })).toHaveAttribute('href', '/app/train')
+    expect(await within(nav).findByRole('link', { name: 'Open the app' })).toHaveAttribute('href', '/app')
   })
 
   it('has a skip link to the main content', async () => {
@@ -113,10 +120,10 @@ describe('pages', () => {
     expect(within(legal).getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms')
   })
 
-  it('redirects /app to training', async () => {
-    const { router } = renderApp('/app', { auth: createFakeAuth({ signedIn: true }) })
+  it('sends the old training address to Home', async () => {
+    const { router } = renderApp('/app/train', { auth: createFakeAuth({ signedIn: true }) })
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/app/train')
+      expect(router.state.location.pathname).toBe('/app')
     })
   })
 })
@@ -128,7 +135,7 @@ describe('footer', () => {
     ['/privacy', false],
     ['/terms', false],
     ['/no-such-page', false],
-    ['/app/train', true],
+    ['/app', true],
     ['/app/analyze', true],
     ['/app/progress', true],
   ])('on %s says the named companies are not affiliated and links the legal pages', async (path, signedIn) => {

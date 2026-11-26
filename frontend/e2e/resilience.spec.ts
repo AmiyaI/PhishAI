@@ -33,8 +33,8 @@ test('a page that cannot load shows a branded error page inside the site, with a
   await signIn(page)
   await mockApi(page)
   // After a deploy, an open tab may ask for a chunk the new release no longer has.
-  await page.route(/\/assets\/TrainPage-[\w-]+\.js$/, (route) => route.abort('failed'))
-  await page.goto('/app/train')
+  await page.route(/\/assets\/HomePage-[\w-]+\.js$/, (route) => route.abort('failed'))
+  await page.goto('/app')
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { level: 1, name: 'This page did not load properly' })).toBeVisible()
   await expect(page).toHaveTitle('Something went wrong · PhishAI')
@@ -43,7 +43,7 @@ test('a page that cannot load shows a branded error page inside the site, with a
   await expect(main.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/')
   await expectAccessible(page)
 
-  await page.unroute(/\/assets\/TrainPage-[\w-]+\.js$/)
+  await page.unroute(/\/assets\/HomePage-[\w-]+\.js$/)
   await main.getByRole('button', { name: 'Reload the page' }).click()
-  await expect(page.getByRole('button', { name: 'Generate scenario' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: /^Level \d+ · / })).toBeVisible()
 })

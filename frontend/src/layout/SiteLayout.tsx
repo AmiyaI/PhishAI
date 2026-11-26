@@ -32,7 +32,7 @@ export function SiteLayout() {
         actions={(close, place) => (
           <>
             {signedIn ? (
-              <Link to="/app/train" onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
+              <Link to="/app" onClick={close} className={place === 'bar' ? 'btn btn-ghost btn-sm' : 'btn btn-secondary btn-lg'}>
                 Open the app
               </Link>
             ) : (

@@ -9,6 +9,8 @@ interface ImportMetaEnv {
   readonly VITE_SITE_URL?: string
   /** Origins of the presigned call audio URLs, separated by spaces. Required. */
   readonly VITE_AUDIO_MEDIA_ORIGINS?: string
+  /** Environment name set by Terraform, `prod` or another such as `dev`. Required. */
+  readonly VITE_ENVIRONMENT?: string
   /** Cognito settings. Set all three to enable accounts, or none to run the public demo only. */
   readonly VITE_COGNITO_USER_POOL_ID?: string
   readonly VITE_COGNITO_CLIENT_ID?: string

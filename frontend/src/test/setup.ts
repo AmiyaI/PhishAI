@@ -14,8 +14,14 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup()
+  // Each test is a fresh page for focus ownership (focusHandoff.ts): what the last one did is behind a new action.
+  const fresh = document.createElement('button')
+  document.body.append(fresh)
+  fresh.click()
+  fresh.remove()
   server.resetHandlers()
   window.localStorage.clear()
+  window.sessionStorage.clear()
 })
 
 afterAll(() => {
