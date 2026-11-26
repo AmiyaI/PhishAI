@@ -994,7 +994,7 @@ describe('the line that a setting could not be saved (Codex’s fourth pass on #
             }
             if (feedback.unsaved[kind] && on) violations.push(`tab ${String(at)}: ${kind} on but said to stay off after ${steps.join(', ')}`)
           }
-          const said = footer.textContent ?? ''
+          const said = footer.textContent
           if (line === null ? said.includes('could not save') : !said.includes(line)) violations.push(`tab ${String(at)}: the line is not "${line ?? 'none'}" after ${steps.join(', ')}`)
           const title = scope.getAllByRole('switch', { name: 'Sound' })[0]?.getAttribute('title') ?? ''
           if (title.includes('could not save') && feedback.sound) violations.push(`tab ${String(at)}: the speaker says sound stays off while on after ${steps.join(', ')}`)

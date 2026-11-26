@@ -18,8 +18,9 @@ vi.mock('../layout/AppLayout.tsx', () => {
 describe('a signed in layout that cannot be downloaded', () => {
   it('shows the standalone recovery page, the page’s only main region, with a reload that tries again and a way home', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    // jsdom's location cannot reload: the page's own reload is replaced for this test (unstubbed after it).
     const reload = vi.fn()
-    vi.stubGlobal('location', { ...window.location, reload })
+    vi.stubGlobal('location', Object.assign(Object.create(Object.getPrototypeOf(window.location) as object) as Location, { href: window.location.href, reload }))
     renderApp('/app', { auth: createFakeAuth({ signedIn: true }) })
     const main = await screen.findByRole('main')
     expect(within(main).getByRole('heading', { level: 1, name: 'This page did not load properly' })).toBeInTheDocument()

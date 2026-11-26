@@ -15,8 +15,8 @@ import { renderApp } from '../test/appRender.tsx'
 const chunks = vi.hoisted(() => {
   type Chunk = { hold: Promise<void> | null; release: () => void; arrived: Promise<void>; arrive: () => void }
   const make = (held: boolean): Chunk => {
-    let release = () => undefined as void
-    let arrive = () => undefined as void
+    let release: () => void = () => undefined
+    let arrive: () => void = () => undefined
     const hold = held
       ? new Promise<void>((resolve) => {
           release = resolve
