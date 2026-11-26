@@ -45,7 +45,8 @@ SAMPLES: list[tuple[str, GenerationPlan, dict[str, Any]]] = [
             },
             [
                 ["credential_request", "Confirm your LOGIN"],
-                ["urgency_or_threat", "your account will be LIMITED today"],
+                # One flag per category (content_quality.red_flag_problem); the evidence
+                # is written with a straight apostrophe where the content has a curly one.
                 ["urgency_or_threat", "We can't hold it open."],
                 ["lookalike_domain", f"{LEFT_DOUBLE}paypal-secure-login.test{RIGHT_DOUBLE}"],
                 ["sender_mismatch", "fixture-only@paypal-secure-login.test"],
@@ -63,7 +64,6 @@ SAMPLES: list[tuple[str, GenerationPlan, dict[str, Any]]] = [
             },
             [
                 ["code_request", "read me the code we just texted you"],
-                ["urgency_or_threat", "RIGHT NOW"],
                 ["urgency_or_threat", "\u201cwe can't stop the transfer.\u201d"],
             ],
         ),

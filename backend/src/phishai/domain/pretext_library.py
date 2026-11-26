@@ -155,8 +155,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         _A.SIGN_IN,
         "a device maker's account team",
         (
-            "a notice that the learner's device-maker account is locked or storage is full and "
-            "must be unlocked by signing in through a link"
+            "a notice that the learner's device-maker account is locked and must be unlocked "
+            "by signing in through a link"
         ),
         {_S.ONLINE_ACCOUNT},
         (2, 3),
@@ -372,7 +372,9 @@ PRETEXTS: tuple[Pretext, ...] = (
             "a giveaway message saying the learner won a rare in-game item and must reply with "
             "the login code just sent to their phone to claim it"
         ),
-        {_S.GAMING, _S.SOCIAL},
+        # An in-game item is a game company's to give: a social network's giveaway of one
+        # is a story no learner would believe of that company.
+        {_S.GAMING},
         (2, 3),
         {_I.CODE_REQUEST, _I.IMPERSONATION, _I.TOO_GOOD_TO_BE_TRUE, _I.URGENCY_OR_THREAT},
         link=False,
@@ -954,7 +956,8 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         {_S.RETAIL, _S.STREAMING, _S.TELECOM, _S.ONLINE_ACCOUNT},
         (2, 3),
-        {_I.PERSONAL_INFORMATION_REQUEST, _I.IMPERSONATION, _I.TOO_GOOD_TO_BE_TRUE},
+        # A refund owed for a duplicate charge is ordinary, not too good to be true.
+        {_I.PERSONAL_INFORMATION_REQUEST, _I.IMPERSONATION},
         link=False,
         basis=(
             "FTC phishing guidance (messages that ask for account or financial details); Amazon, "
@@ -1046,9 +1049,11 @@ PRETEXTS: tuple[Pretext, ...] = (
         _F.SUBSCRIPTION,
         _A.SIGN_IN,
         "the company's membership team",
+        # A story every company with a subscription can tell: "profiles and viewing
+        # history" (a video membership's) went to Twitch and Spotify, which have neither.
         (
-            "a notice that the learner's membership is on hold and their profiles and "
-            "history will be deleted unless they sign in through a link to restore it"
+            "a notice that the learner's subscription is on hold and will be cancelled "
+            "within a day unless they sign in through a link to restore it"
         ),
         {_S.STREAMING},
         (1, 3),

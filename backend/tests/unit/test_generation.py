@@ -882,17 +882,20 @@ def test_web_evidence_that_describes_the_form_is_rejected() -> None:
 
 
 @pytest.mark.parametrize(
-    "evidence",
+    ("category", "evidence"),
     [
-        f"{LEFT_QUOTE}Your account will be limited today{RIGHT_QUOTE}",
-        "your account will be LIMITED today.",
-        "Your account\nwill be limited today",
-        f"(312) 555{EN_DASH}0142",
-        "'paypal-secure-login.test'",
+        ("urgency_or_threat", f"{LEFT_QUOTE}Your account will be limited today{RIGHT_QUOTE}"),
+        ("urgency_or_threat", "your account will be LIMITED today."),
+        ("urgency_or_threat", "Your account\nwill be limited today"),
+        # Each under a category its words show (content_quality.red_flag_problem).
+        ("callback_request", f"(312) 555{EN_DASH}0142"),
+        ("sender_mismatch", "'paypal-secure-login.test'"),
     ],
 )
-def test_evidence_matches_despite_quotes_dashes_case_and_line_breaks(evidence: str) -> None:
-    flags = [{"category": "urgency_or_threat", "evidence": evidence}, ASK_FLAG]
+def test_evidence_matches_despite_quotes_dashes_case_and_line_breaks(
+    category: str, evidence: str
+) -> None:
+    flags = [{"category": category, "evidence": evidence}, ASK_FLAG]
     output = with_flags(PHISHING_EMAIL, flags)
     assert build_scenario(output, PHISHING, ID)
 

@@ -670,6 +670,51 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   `backend/tests/unit/test_emitted_categories.py` pins it to a written list.
   The six request categories added in contract 1.5.0 joined it in the
   release after that one (Deploys and versions, below).
+- **Finished messages** (`content_quality.py`, and the sender rules in
+  `generation.py`). A live review of 48 dev pool items found nine a learner
+  would notice; each flaw class is now refused by code, so a generated
+  scenario that shows one is sent back once with the reason, a stored one is
+  withdrawn by the owner's free revalidation, and the demo pool is held to the
+  rules that need no plan. A genuine message never models the scam's ask: it
+  never asks the learner to read out, repeat back, tell, give or reply with a
+  code, password, PIN or recovery phrase, and a genuine call never has them
+  key one in or confirm one (a warning such as "never share this code" is
+  not the ask, and typing a code on the page the learner opened is the
+  genuine flow). Nothing is left unfilled: no template leftovers, no relative
+  time as the value of a labelled line ("Check-in: in 10 days", which reads as
+  a field never filled; the dates rule now says to put it in a sentence), no
+  "see the full text below" with only the signature below, no link "below" in
+  an email without one, and no attachment in a genuine email, which has none.
+  One register: an automated notice (its entry's sender is a notice, receipt,
+  alert, reminder or system, or it says it is automated) is signed by the
+  company or a team, never by a named person, an automated call names no
+  person unless its premise hands the learner to an agent, and a named person
+  on a call offers no keypad menu; the prompt now asks for the register the
+  entry has, where it used to tell every email to sign as a person. A genuine
+  email's mailbox and display name fit what it is about: a statement mailbox
+  only for statements and bills, a billing one for money, a security one for
+  sign-in, codes, recovery and fraud, a support one for support, repairs and
+  orders, a careers one for jobs, and names that carry no role (no-reply)
+  for anything; plans draw only mailboxes that fit, where they used to draw
+  any. The explanation never says a company's domain is the learner's, and
+  never calls a genuine scenario phishing or a phishing one genuine (advice
+  such as "check whether the call was legitimate" is not a verdict). Each red
+  flag category is listed once, and its evidence shows its category: a
+  lookalike flag quotes the host that imitates the company, a link flag a link
+  host or the link's text, a sender flag the sender's domain, an urgency flag
+  a deadline or a consequence, a too-good-to-be-true flag an offer, a request
+  flag the words of its request. A category the contract adds later has no
+  such rule until one is written, so it always passes. One story per item is
+  the library's job: the company and entry table was audited for stories a
+  company does not fit, which found a membership story about viewer profiles
+  and viewing history (a video membership's) that every company with a
+  subscription got, Twitch and Spotify too (now a story every one of them
+  can tell), an in-game giveaway planned for social
+  networks (now game companies only), a device account notice that offered a
+  second story (storage full) the model told alongside the first, and a
+  duplicate-charge refund that listed too-good-to-be-true among its signs.
+  Over the 235 live dev pool items these rules withdraw 63, every one
+  reviewed by hand as showing its flaw, and none of the 15 demo scenarios.
 - **Dates** follow the plan's date, taken from the service clock.
 - **One regeneration.** Output that fails validation is sent back once with
   the reason, through a client that makes a single attempt and only starts

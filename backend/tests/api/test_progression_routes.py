@@ -26,7 +26,7 @@ from tests.api.harness import (
     Api,
     build_api,
 )
-from tests.api.test_routes import EMAIL_OUTPUT, _counter, _expect_polly
+from tests.api.test_routes import EMAIL_BODY, EMAIL_OUTPUT, _counter, _expect_polly
 from tests.bedrock_stubs import text_response
 from tests.conftest import TABLE
 from tests.pool_templates import demo_template
@@ -192,7 +192,7 @@ def test_a_fill_corrects_a_reply_that_breaks_the_schema_once_for_one_unit(api: A
 def test_a_fill_with_a_calendar_date_is_sent_back_once(api: Api) -> None:
     """A pooled item is served for months, so a calendar date is a rejection the one
     regeneration corrects; the learner's own scenarios may name dates."""
-    body = "Confirm your bank login by November 30 or your account will be held."
+    body = EMAIL_BODY.replace("today", "by November 30")
     dated = _email_output(body=body)
     api.bedrock.add_response("converse", text_response(dated))
     api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))

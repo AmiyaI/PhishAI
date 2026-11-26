@@ -14,7 +14,7 @@ import ipaddress
 import re
 import string
 import unicodedata
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
@@ -33,6 +33,14 @@ from phishai.domain.analyzer.urls import (
     registrable_domain,
 )
 from phishai.domain.call_statements import CallStatement, statement_for
+from phishai.domain.content_quality import (
+    Problem,
+    dangling_reference,
+    explanation_problem,
+    genuine_secret_ask,
+    red_flag_problem,
+    unfilled_content,
+)
 from phishai.domain.errors import SchemaProblem
 from phishai.domain.lookalikes import (
     CHANNEL_TECHNIQUES,
@@ -73,14 +81,19 @@ from phishai.domain.organizations import (
 from phishai.domain.output_schema import text
 from phishai.domain.pretext_model import ASK_CATEGORY, ASK_TEXT, Ask
 from phishai.domain.pretexts import (
+    FAMILY_NAMES,
     FICTIONAL_LINES,
+    GIVEN_NAMES,
     PRETEXTS,
     Identities,
     Pretext,
+    automated_sender,
     carries,
     channel_organizations,
     choose_pretext,
     draw_identities,
+    hands_off_to_person,
+    mailbox_fits,
     never_calls_organizations,
     pretext_weights,
 )
@@ -258,8 +271,14 @@ committing fraud. Write the message a learner would receive, nothing more.
 - Write fluent, correct, professional language at every difficulty. Never plant spelling \
 or grammar mistakes, odd formatting or a strange greeting as clues: real attackers write \
 well, and difficulty comes from the premise.
+- Tell one story: one problem, one ask; of alternatives in the premise, pick one.
+- A legitimate message never asks the learner to read out, repeat back, tell or reply \
+with a code, password or PIN; it may read one out or say where to type it.
+- Every line is finished: no placeholders, no relative time as a labelled line's value, \
+no mention of text, a link or an attachment that is not there.
 - The ask, what the message wants the learner to do, is the main warning sign of a \
 phishing scenario. List it in redFlags with its request category.
+- List each red flag category once, with evidence that shows that sign.
 - Caller ID, a padlock or https, a real logo and a professional look prove nothing \
 either way. Never present them as a warning sign or as reassurance.
 - Each red flag's evidence is copied exactly, character for character, from one \
@@ -267,7 +286,7 @@ content field: the shortest phrase that shows the warning sign. Quote, never \
 describe or summarize, and do not shorten with an ellipsis.
 - The explanation teaches the learner in two to four plain sentences why the \
 scenario is phishing or legitimate, starting from what it asks them to do, and what to \
-check next time.
+check next time. A company's domains are the company's, never the learner's.
 - Voice transcripts are what the caller says, under {MAX_TRANSCRIPT_CHARS - 300} characters.
 Reply with JSON that matches the provided schema and nothing else."""
 
@@ -500,7 +519,7 @@ def plan_for(
         targets=targets,
         organization=organization,
         pretext=pretext,
-        identities=draw_identities(verdict, rng),
+        identities=draw_identities(verdict, rng, pretext),
         lookalike=lookalike,
         today=today,
         teaching_point=_teaching_point(organization, pretext, verdict),
@@ -551,7 +570,7 @@ def make_pinned_plan(
         targets=(),
         organization=organization,
         pretext=pretext,
-        identities=draw_identities(pretext.verdict, rng),
+        identities=draw_identities(pretext.verdict, rng, pretext),
         lookalike=draw_lookalike(organization, scenario_type, rng) if phishing else None,
         today=today,
         teaching_point=_teaching_point(organization, pretext, pretext.verdict),
@@ -669,11 +688,12 @@ def _email_lines(plan: GenerationPlan) -> list[str]:
             "no password, and linkText never asks the learner to sign in or log in: "
             "they sign in on their own."
         )
-    return [
-        f"fromName names {org.name}. fromAddress is exactly {_sender(plan)}. "
-        f"Sign as {ids.agent_name} if the email is signed.",
-        link,
-    ]
+    signer = (
+        "It is automated: sign it with the company's or a team's name, never a person's."
+        if automated_sender(plan.pretext)
+        else f"Sign as {ids.agent_name} if the email is signed."
+    )
+    return [f"fromName names {org.name}. fromAddress is exactly {_sender(plan)}. {signer}", link]
 
 
 def _voice_lines(plan: GenerationPlan) -> list[str]:
@@ -690,9 +710,15 @@ def _voice_lines(plan: GenerationPlan) -> list[str]:
             f"If the caller names a website, it is {org.primary_domain}, written "
             "as text (name.com), never spelled out."
         )
+    if hands_off_to_person(plan.pretext):
+        caller = f"A recording that names no person hands the learner to {ids.agent_name}."
+    elif automated_sender(plan.pretext):
+        caller = "It is a recording: no person speaks or is named."
+    else:
+        caller = f"The caller is {ids.agent_name}, who offers no keypad menu (press 1)."
     return [
-        f"callerId is {ids.caller_id}. claimedIdentity names {org.name}. The caller "
-        f"is {ids.agent_name} and speaks to {ids.learner_name}.",
+        f"callerId is {ids.caller_id}. claimedIdentity names {org.name}. {caller} It speaks "
+        f"to {ids.learner_name}.",
         site,
     ]
 
@@ -742,7 +768,8 @@ RELATIVE_DATES_RULE = (
     "name or year anywhere. Say when things happen relatively, such as today, yesterday, "
     "within 24 hours, in 3 days, this month or your latest statement. This holds for the "
     "premise too: where it mentions dates, a deadline or an appointment, give them "
-    "relatively, such as in 12 days, next week or tomorrow at 3 pm."
+    "relatively, such as in 12 days, next week or tomorrow at 3 pm, in a sentence, "
+    "never as the value of a labelled line such as Date:."
 )
 _MONTHS = "January|February|March|April|June|July|August|September|October|November|December"
 _WEEKDAYS = "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday"
@@ -1441,6 +1468,55 @@ def check_red_flags(
         )
 
 
+def check_flag_evidence(
+    red_flags: Sequence[RedFlag], org: Organization, hosts: Sequence[NamedHost], content: Content
+) -> None:
+    """Each red flag category is listed once and each flag's evidence shows its category,
+    for any scenario, generated or demo (content_quality.red_flag_problem: a lookalike flag
+    quotes the host that imitates the company, an urgency flag a deadline or a consequence).
+    Judged after the planned ask, so a scenario that flags the wrong ask is told that."""
+    links = [h for h in hosts if not h.in_address]
+    sender = None
+    if isinstance(content, EmailContent):
+        sender = parse_url(_fold(content.from_address.rpartition("@")[2])).host
+    _raise(
+        red_flag_problem(
+            red_flags,
+            org.names,
+            links=_written(links),
+            imitations=_written(h for h in hosts if _imitates(h, org)),
+            sender_domain=sender,
+            foreign=_written(h for h in hosts if h.registrable not in org.domains),
+            link_text=content.link_text if isinstance(content, EmailContent) else None,
+        )
+    )
+
+
+def _written(hosts: Iterable[NamedHost]) -> list[str]:
+    """Each host as it may be quoted: as the browser resolves it, as it shows it, and its
+    registrable domain (the part a lesson points at: bankofamerica-signin-verify.com)."""
+    return [n for h in hosts for n in (h.name, h.shown, h.registrable) if n]
+
+
+def _raise(problem: Problem | None) -> None:
+    if problem is not None:
+        raise GenerationRejectedError(*problem)
+
+
+def check_content_quality(content: Content, verdict: Verdict, explanation: str) -> None:
+    """The rules that a scenario reads as a finished, coherent message, for any scenario,
+    generated, stored or demo (phishai.domain.content_quality): a genuine one never asks
+    for a code or password back, nothing is left unfilled or points at what is not there,
+    and the explanation is right about ownership and agrees with the answer."""
+    for problem in (
+        genuine_secret_ask(content, verdict),
+        unfilled_content(content),
+        dangling_reference(content, verdict),
+        explanation_problem(explanation, verdict),
+    ):
+        _raise(problem)
+
+
 def _imitates(host: NamedHost, org: Organization) -> bool:
     found = imitation(host.name, host.shown)
     return found is not None and found[0] == org and found[1].is_lookalike
@@ -1587,6 +1663,121 @@ def _check_evidence(generated: GeneratedScenario) -> None:
             )
 
 
+# The sender's register: who is speaking or signing. The plan's people are drawn from
+# these names (phishai.domain.pretexts.draw_identities), so a named person is one of them.
+def _alternatives(names: Iterable[str]) -> str:
+    return "|".join(sorted({re.escape(n) for n in names if n}, key=len, reverse=True))
+
+
+_KEYPAD = re.compile(
+    r"\bpress(?:ing)?\s+(?:\d|one|two|three|four|five|six|seven|eight|nine|zero|"
+    r"the (?:pound|star|hash) key)\b",
+    re.IGNORECASE,
+)
+# A message that says it was written by no one.
+_SAYS_AUTOMATED = re.compile(
+    r"\bautomated (?:message|email|notice|notification|call)\b|\bautomatically "
+    r"(?:generated|sent)\b|\b(?:do not|don't|please don't|please do not) reply\b|"
+    r"\bnot monitored\b|\bunmonitored\b",
+    re.IGNORECASE,
+)
+_CLOSING_LINE = re.compile(
+    r"^(?:thanks|thank you|best|regards|sincerely|cheers|warmly|warm regards|best regards|"
+    r"kind regards|all the best|happy \w+|with thanks)\b",
+    re.IGNORECASE,
+)
+_SIGNATURE_LINES = 4
+
+
+def _given_names(plan: GenerationPlan) -> list[str]:
+    return [*GIVEN_NAMES, *plan.identities.agent_name.split()[:1]]
+
+
+def _introduces_person(transcript: str, plan: GenerationPlan) -> str | None:
+    """The name a caller gives for themselves ("This is Mateo Brooks"), or None."""
+    pattern = re.compile(
+        r"\b(?:this is|my name is|i'm|i am|it's|you're speaking (?:with|to))\s+"
+        rf"((?:{_alternatives(_given_names(plan))})(?:\s+(?:{_alternatives(FAMILY_NAMES)}))?)\b",
+        re.IGNORECASE,
+    )
+    found = pattern.search(_fold(transcript))
+    return found.group(1) if found else None
+
+
+def _signed_by_person(body: str, plan: GenerationPlan) -> str | None:
+    """The person's name an email is signed with, or None: a line of the sign-off (after
+    the closing line, or among the last lines) that is a given name, with or without a
+    family name."""
+    lines = [line.strip() for line in _fold(body).splitlines() if line.strip()]
+    closing = [i for i, line in enumerate(lines) if _CLOSING_LINE.match(line)]
+    tail = lines[closing[-1] + 1 :] if closing else lines[-_SIGNATURE_LINES:]
+    pattern = re.compile(
+        rf"^-?\s*((?:{_alternatives(_given_names(plan))})(?:\s+[A-Z][\w'-]+)*)\s*,?$"
+    )
+    for line in tail:
+        found = pattern.match(line)
+        if found:
+            return found.group(1)
+    return None
+
+
+def _check_register(content: Content, plan: GenerationPlan) -> None:
+    """A genuine message speaks in one register. An automated notice (its entry's sender is
+    a system, or it says it is automated) is signed by the company or a team, never by a
+    named person; an automated call names no person unless its premise hands the learner
+    to one; and a named person on a call offers no keypad menu, which is a recording's."""
+    if plan.verdict is not Verdict.LEGITIMATE:
+        return
+    pretext = plan.pretext
+    match content:
+        case EmailContent():
+            automated = automated_sender(pretext) or _SAYS_AUTOMATED.search(content.body)
+            signer = _signed_by_person(content.body, plan) if automated else None
+            if signer is not None:
+                raise GenerationRejectedError(
+                    "register_mismatch",
+                    "an automated notice is signed by the company or a team, never by a "
+                    f"person, but this one is signed {signer!r}",
+                )
+        case VoiceContent():
+            person = _introduces_person(content.transcript, plan)
+            if person is None or hands_off_to_person(pretext):
+                return
+            if automated_sender(pretext):
+                raise GenerationRejectedError(
+                    "register_mismatch",
+                    "this is a recorded, automated call, so no person speaks, but the caller "
+                    f"says they are {person}",
+                )
+            if _KEYPAD.search(content.transcript):
+                raise GenerationRejectedError(
+                    "register_mismatch",
+                    f"{person} is a person on the line, who offers no keypad menu; only a "
+                    "recording says press 1",
+                )
+        case _:
+            pass
+
+
+def _check_sender_fits(content: Content, plan: GenerationPlan) -> None:
+    """A genuine email's mailbox and display name fit what it is about
+    (phishai.domain.pretexts.mailbox_fits): a repair confirmation never comes from
+    statements@, a receipt never from a security mailbox."""
+    if plan.verdict is not Verdict.LEGITIMATE or not isinstance(content, EmailContent):
+        return
+    local = content.from_address.strip().rpartition("@")[0]
+    name = content.from_name
+    for org_name in plan.organization.names:
+        name = re.sub(rf"(?i)(?<!\w){re.escape(org_name)}(?!\w)", " ", name)
+    for field, written in (("fromAddress", local), ("fromName", name)):
+        if not mailbox_fits(written, plan.pretext):
+            raise GenerationRejectedError(
+                "sender_role_mismatch",
+                f"the {field} {written.strip()!r} names a role that does not fit this message "
+                f"({plan.pretext.sender_role}); use a mailbox and name that fit it",
+            )
+
+
 def build_scenario(
     generated: GeneratedScenario, plan: GenerationPlan, scenario_id: str
 ) -> Scenario:
@@ -1610,6 +1801,11 @@ def build_scenario(
     check_red_flags(generated.red_flags, plan.organization, plan.verdict, hosts)
     if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
         _check_planned_ask(generated, plan)
+    check_flag_evidence(generated.red_flags, plan.organization, hosts, generated.content)
+    check_content_quality(generated.content, plan.verdict, generated.explanation)
+    if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
+        _check_register(generated.content, plan)
+        _check_sender_fits(generated.content, plan)
     _check_teaching_point(generated, plan)
     if plan.today is None:
         _check_no_calendar_dates(generated)

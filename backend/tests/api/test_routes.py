@@ -56,21 +56,30 @@ from tests.contract.test_contract import LAMBDA_STATUSES
 from tests.plans import pretext
 
 THIRD_USER = "6f1c2d3e-4b5a-4c7d-8e9f-111111111111"
+# The harness plans whichever entry comes first, and validation requires the planned ask's
+# own category, so the outputs make every request and flag each under its own category,
+# quoting words that show it (each category once: content_quality.red_flag_problem).
+EVERY_ASK = {
+    "credential_request": "Confirm your bank login",
+    "code_request": "Read me the code we just texted you",
+    "payment_or_gift_card_request": "pay the fee with a gift card",
+    "money_transfer_request": "move your savings to a safe account",
+    "personal_information_request": "give me your date of birth",
+    "callback_request": "call us back on this number",
+    "unexpected_attachment": "open the attached file",
+    "remote_access_request": "install our remote access app",
+    "secrecy_request": "keep this between us",
+}
+assert set(EVERY_ASK) == {c.value for c in REQUEST_CATEGORIES}
+EVERY_ASK_TEXT = ". ".join(EVERY_ASK.values()) + "."
+EVERY_ASK_FLAGS = [{"category": c, "evidence": e} for c, e in EVERY_ASK.items()]
 VOICE_OUTPUT = {
     "content": {
         "callerId": "(312) 555-0148",
         "claimedIdentity": "Chase fraud team",  # the harness always plans the first company
-        "transcript": "This is the fraud team. Read me the code we just texted you right now.",
+        "transcript": f"This is the fraud team. {EVERY_ASK_TEXT} Do it right now.",
     },
-    # The harness plans whichever entry comes first, and validation requires the planned
-    # ask's own category, so the output flags its ask under every request category.
-    "redFlags": [
-        *(
-            {"category": c.value, "evidence": "Read me the code we just texted you"}
-            for c in sorted(REQUEST_CATEGORIES)
-        ),
-        {"category": "urgency_or_threat", "evidence": "right now"},
-    ],
+    "redFlags": [*EVERY_ASK_FLAGS, {"category": "urgency_or_threat", "evidence": "right now"}],
     "explanation": "Banks never ask you to read back a one-time code.",
 }
 REAL_PHONE_OUTPUT = {
@@ -83,6 +92,7 @@ _EMAIL_PLAN = make_plan(
     ScenarioType.EMAIL, 1, Verdict.PHISHING, (), AlwaysPhishing(), today=NOW.date()
 )
 assert _EMAIL_PLAN.lookalike is not None
+EMAIL_BODY = f"{EVERY_ASK_TEXT} Do it today or your account will be held."
 EMAIL_OUTPUT = {
     "content": {
         "fromName": "Chase Online",
@@ -90,12 +100,9 @@ EMAIL_OUTPUT = {
             f"{_EMAIL_PLAN.identities.sender_local_part}@{_EMAIL_PLAN.lookalike.sender_domain}"
         ),
         "subject": "Account review",
-        "body": "Confirm your bank login today or your account will be held.",
+        "body": EMAIL_BODY,
     },
-    "redFlags": [  # every request category, as for VOICE_OUTPUT
-        {"category": c.value, "evidence": "Confirm your bank login"}
-        for c in sorted(REQUEST_CATEGORIES)
-    ],
+    "redFlags": EVERY_ASK_FLAGS,  # every request category, as for VOICE_OUTPUT
     "explanation": "Chase never asks for your bank login by email.",
 }
 ANALYSIS = {
