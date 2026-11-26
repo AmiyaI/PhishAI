@@ -130,8 +130,15 @@ describe('the achievement detail', () => {
     const all = achievements(['first_catch'])
     const { rerender } = render(<AchievementShelf achievements={all} />)
     await user.click(screen.getByRole('button', { name: 'Level head' }))
-    expect(screen.getByRole('dialog', { name: 'Level head' })).toHaveAttribute('open')
+    const dialog = screen.getByRole('dialog', { name: 'Level head' })
+    expect(dialog).toHaveAttribute('open')
+    // As it closes it still says what it said, its name and its Close button, never blank and nameless first (the independent review of #38).
+    let asItCloses = ''
+    dialog.addEventListener('close', () => {
+      asItCloses = dialog.querySelector('h2')?.textContent ?? 'blank'
+    })
     rerender(<AchievementShelf achievements={all.filter((entry) => entry.id !== 'level_head')} />)
+    expect(asItCloses).toBe('Level head')
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByRole('heading', { level: 3, name: 'Earned' })).toHaveFocus()
     expect(document.activeElement).not.toBe(document.body)

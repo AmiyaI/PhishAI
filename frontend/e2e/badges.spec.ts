@@ -174,10 +174,11 @@ test('an achievement earned in a round forms its badge in the summary, within th
   const badge = card.locator('.moment-reveal-badge .badge-art[data-size="128"][data-state="earned"][data-group="skill"][data-volume]')
   await expect(badge).toBeAttached()
   expect(await badge.locator('filter').count()).toBeGreaterThan(0)
-  // Its glass assembles within the summary's own step: it settles as the body gathers round its glyph, the light travels through
-  // its volume, the caustic, the highlight, the fringe and the hot spot light, and the band of light crosses it.
+  // Its glass assembles within the summary's own step: it settles as the body and its volume's walls gather round its glyph, the
+  // light travels through the volume, the caustic, the highlight, the fringe and the hot spot light, the cut's shadow gathers with
+  // the glass, and the band of light crosses it.
   const { found, end } = await declaredEnd(page, '.moment-reveal-badge')
-  expect(found).toEqual(['moment-badge-settle', 'moment-badge-glass', 'moment-badge-volume', 'moment-badge-caustic', 'moment-badge-light', 'moment-badge-light', 'moment-badge-light', 'moment-badge-sheen'])
+  expect(found).toEqual(['moment-badge-settle', 'moment-badge-glass', 'moment-badge-glass', 'moment-badge-volume', 'moment-badge-caustic', 'moment-badge-light', 'moment-badge-light', 'moment-badge-light', 'moment-badge-glass', 'moment-badge-sheen'])
   expect(end).toBeLessThanOrEqual(LADDER[step].motion.total)
   // Its glyph never waits for the glass: at every moment it is exactly as visible as the words it arrives with (nothing
   // between them fades it, and its own opacity never moves), so once the words are whole the glyph is whole while the
@@ -230,7 +231,7 @@ test('an achievement earned in a round forms its badge in the summary, within th
   // The animation fills forward at its own end, the identity.
   expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(transform)
   expect(await card.locator('.ba-sheen').evaluate((element) => getComputedStyle(element).opacity)).toBe('0')
-  for (const part of ['.ba-glass', '.ba-highlight', '.ba-caustic', '.ba-fringe', '.ba-v-light', '.ba-v-glints']) {
+  for (const part of ['.ba-glass', '.ba-highlight', '.ba-caustic', '.ba-fringe', '.ba-v-inside', '.ba-v-cut', '.ba-v-light', '.ba-v-glints']) {
     expect(await card.locator(part).evaluate((element) => getComputedStyle(element).opacity), part).toBe('1')
   }
   await expectAccessible(page)

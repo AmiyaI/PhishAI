@@ -400,6 +400,13 @@
      * the band crosses the card; the hot spot catches with the highlight. Under the volume's
      * plain fallback there is nothing here to move.
      */
+    /* The volume's walls, lip, reflection and the cut's shadow gather with the glass they belong to (the independent review of #38). */
+    .moment-reveal-badge .ba-v-inside {
+      animation: moment-badge-glass calc(var(--step-duration) * 0.5) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.9) both;
+    }
+    .moment-reveal-badge .ba-v-cut {
+      animation: moment-badge-glass calc(var(--step-duration) * 0.5) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.9) both;
+    }
     .moment-reveal-badge .ba-v-light {
       transform-box: view-box;
       transform-origin: center;
@@ -447,7 +454,9 @@
     animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.25);
   }
   .moment-stage[data-wraps] .moment-reveal-badge,
-  .moment-stage[data-wraps] .moment-reveal-badge .ba-glass {
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-glass,
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-v-inside,
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-v-cut {
     animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.25);
   }
   .moment-stage[data-wraps] .moment-reveal-band,

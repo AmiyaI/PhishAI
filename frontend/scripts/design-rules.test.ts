@@ -183,7 +183,7 @@ describe('design rules', () => {
     expect(MOMENTS_CSS).toMatch(/\.moment-reveal-badge \{[^}]*animation: moment-badge-settle calc\(var\(--step-duration\)/)
     // Its glass assembles there, part by part, each under the summary's root: the body, the band, the highlight, the caustic, the fringe last.
     // At 128 its volume takes part too: the light deep in the glass travels through it, and the hot spot catches with the highlight.
-    for (const part of ['ba-glass', 'ba-sheen', 'ba-highlight', 'ba-caustic', 'ba-fringe', 'ba-v-light', 'ba-v-glints']) {
+    for (const part of ['ba-glass', 'ba-sheen', 'ba-highlight', 'ba-caustic', 'ba-fringe', 'ba-v-inside', 'ba-v-cut', 'ba-v-light', 'ba-v-glints']) {
       expect(MOMENTS_CSS, part).toMatch(new RegExp(`\\.moment-reveal-badge \\.${part} \\{[^}]*animation: moment-badge-[a-z]+ calc\\(var\\(--step-duration\\)`))
     }
   })

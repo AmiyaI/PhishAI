@@ -54,9 +54,10 @@ export function BadgeArt({ id, state, size, tier = 1, tierCount = 1, progress, f
   const detail = DETAIL[size]
   const facetCount = spec && detail.facets > 0 ? Math.min(Math.max(Math.round(tierCount), 1), 3) : 1
   const facetStrip = facetCount > 1 ? detail.facets : 0
-  // The large sizes give earned glass its volume, unless the system asks for plain glass (plainGlass.ts).
-  const plainGlass = usePlainGlass()
-  const volume = spec !== null && shown === 'earned' && detail.volume && !plainGlass
+  // The large sizes give earned glass its volume, unless the system asks for plain glass (plainGlass.ts, which
+  // only the large sizes listen to), or the achievement is being retired and so drawn plainly.
+  const plainGlass = usePlainGlass(detail.volume)
+  const volume = spec !== null && shown === 'earned' && detail.volume && !plainGlass && !isRetiring({ id })
   return (
     <span
       aria-hidden
@@ -275,7 +276,7 @@ function EarnedGlass({ spec, plain, size, material, arc, forming, volume, uid }:
         {/* The glyph, cut into the glass: the cut's lit lower edge, its shaded upper edge, then the cut. */}
         {volume && (
           // From 128 the cut has depth: a soft shadow inside it, where the glass is thinner. (The glyph is an icon, so it never takes a light colour: design rules B4.)
-          <g className="ba-volume" filter={ref('soft')}>
+          <g className="ba-volume ba-v-cut" filter={ref('soft')}>
             <Glyph className="ba-v-sunk" x={glyphAt.x + engrave * 0.8} y={glyphAt.y + engrave * 1.6} {...glyphProps} />
           </g>
         )}
@@ -386,7 +387,7 @@ function VolumeInside({ geometry, size, uid }: { geometry: Geometry; size: Badge
   const ref = (name: string) => `url(#${uid}-${name})`
   const room = { x: box.x + box.width * 0.38, y: box.y + box.height * 0.2 }
   return (
-    <g className="ba-volume" clipPath={ref('shape')}>
+    <g className="ba-volume ba-v-inside" clipPath={ref('shape')}>
       <g className="ba-v-light" filter={ref('deep')}>
         <ellipse className="ba-v-core" cx={box.x + box.width * 0.54} cy={box.y + box.height * 0.84} rx={box.width * 0.3} ry={box.height * 0.16} fill={ref('vcore')} />
         <ellipse className="ba-v-exit" cx={exit[0]} cy={exit[1]} rx={size * 0.11} ry={size * 0.11} fill={ref('vexit')} />

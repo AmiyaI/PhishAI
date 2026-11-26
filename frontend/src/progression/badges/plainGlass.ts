@@ -22,7 +22,13 @@ function read(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia(PLAIN_GLASS_QUERY).matches
 }
 
-/** Whether the system asks for plain glass: forced colours or less transparency, followed live. */
-export function usePlainGlass(): boolean {
-  return useSyncExternalStore(subscribe, read, () => false)
+const unwatched = () => () => undefined
+const never = () => false
+
+/**
+ * Whether the system asks for plain glass: forced colours or less transparency, followed live.
+ * Only a badge that can have volume (`watch`) listens; the sizes shown many at once never do.
+ */
+export function usePlainGlass(watch: boolean): boolean {
+  return useSyncExternalStore(watch ? subscribe : unwatched, watch ? read : never, never)
 }

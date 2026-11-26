@@ -86,13 +86,13 @@ function ToEarn({ achievement, onOpen }: { achievement: Achievement; onOpen: Ope
  * Escape and Close both close it through the dialog's one `close` event, and focus goes back to
  * the achievement that opened it.
  */
-function AchievementDetail({ achievement, onClose }: { achievement: Achievement | null; onClose: () => void }) {
+function AchievementDetail({ achievement, showing, onClose }: { achievement: Achievement | null; showing: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const ids = useId()
   // Open while there is an achievement to show. A refresh that changes it keeps the dialog (and
   // the page's lock) as they are and only redraws what it says; one that removes it closes the
-  // dialog, through its own close event, as Escape does.
-  const showing = achievement !== null
+  // dialog, through its own close event, as Escape does, still showing what it last said (and its
+  // Close button) until it has closed.
   useEffect(() => {
     const element = dialog.current
     if (!element) return
@@ -157,6 +157,9 @@ export function AchievementShelf({ achievements }: { achievements: readonly Achi
   // refresh while it is open (earned meanwhile) shows in it at once.
   const [openId, setOpenId] = useState<string | null>(null)
   const open = openId === null ? null : (achievements.find((achievement) => achievement.id === openId) ?? null)
+  // What the detail last said, kept while it closes after a refresh removed its achievement, so it never goes blank and nameless first.
+  const [lastShown, setLastShown] = useState<Achievement | null>(null)
+  if (open !== null && open !== lastShown) setLastShown(open)
   const shelf = useRef<HTMLDivElement>(null)
   const ids = useId()
   const onOpen: Open = (chosen) => {
@@ -232,7 +235,8 @@ export function AchievementShelf({ achievements }: { achievements: readonly Achi
       {hidden > 0 && <p className="caption-2 text-ink-muted">Some achievements appear only once you earn them.</p>}
 
       <AchievementDetail
-        achievement={open}
+        achievement={open ?? (openId === null ? null : lastShown)}
+        showing={open !== null}
         onClose={() => {
           setOpenId(null)
           returnFocus(openId)

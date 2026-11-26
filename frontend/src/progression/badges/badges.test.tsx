@@ -290,6 +290,28 @@ describe('BadgeArt', () => {
     expect(root.querySelector('filter')).not.toBeNull()
   })
 
+  it('listens for plain glass only where a badge can have volume: the sizes shown many at once never ask (the independent review of #38)', () => {
+    mockMatchMedia()
+    const asked = vi.spyOn(window, 'matchMedia')
+    const { unmount } = render(
+      <>
+        {([24, 40, 64] as const).map((size) => (
+          <BadgeArt key={size} id="domain_eye" state="earned" size={size} />
+        ))}
+      </>,
+    )
+    expect(asked.mock.calls.filter(([query]) => query === PLAIN_GLASS_QUERY)).toEqual([])
+    unmount()
+    render(<BadgeArt id="domain_eye" state="earned" size={128} />)
+    expect(asked.mock.calls.some(([query]) => query === PLAIN_GLASS_QUERY)).toBe(true)
+  })
+
+  it('keeps a retiring achievement plain at 128 too: no volume, as no cast (the independent review of #38)', () => {
+    const { container } = render(<BadgeArt id="steady" state="earned" size={128} />)
+    expect(art(container)).toHaveAttribute('data-plain', '')
+    expect(container.querySelector('filter, [filter], [data-volume]')).toBeNull()
+  })
+
   it('keeps the volume to earned glass: a locked or in progress badge at 128 has no filter', () => {
     const { container } = render(
       <>
