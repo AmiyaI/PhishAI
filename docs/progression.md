@@ -636,8 +636,14 @@ Then the round is a small state machine (`learner.corrections_of`):
   an item is corrected a later attempt returns the right one. Corrections
   need no more storage than a count per item: every attempt before the right
   one was wrong, and with two verdicts a wrong one is the other
-  (`learner._recorded_attempt`, the rule reviews share). At most 20 tries
-  per item (each shows the answer), which bounds what one round can log.
+  (`learner._recorded_attempt`, the rule reviews share). The next number is
+  always accepted, so a learner who keeps trying can always finish the item
+  while the round is open. Each try shows the answer, so only the first 20
+  wrong ones per item are logged (`learner.LOGGED_WRONG_ATTEMPTS`): a wrong
+  one past them is recorded and counted in `correction.attempts` (a retry of
+  it replays it) but not logged, and a right one is always recorded and
+  logged, whatever its number. One item logs at most 21 corrections; in the
+  log, a right one numbered past 21 shows how many wrong ones went unlogged.
 - `completeRound` answers 409 `corrections_pending` while the round is open,
   not expired, every item has its first answer and some are pending; nothing
   changes. Completing earlier abandons the round as before.
@@ -682,13 +688,22 @@ recorded so far), by the same rule as corrections: a retry (a recorded
 attempt with the verdict recorded for it) returns what was recorded and
 writes nothing, so a lost response or a double submit is logged once, and a
 recorded attempt with the other verdict, or a skipped number, is 409
-`attempt_out_of_step`. **Every numbered attempt is logged exactly once**, at
-most 20 per item. A request without a number (a client before 1.7.0) cannot
-be told from its own retry, so it has a weaker guarantee: it is graded as the
-next attempt, and a wrong one is logged at most once per item per learner day
-(`ReviewEntry.wrong_logged_on`), so a retry the same day is not logged twice
-and one on a later day is logged as another attempt; a right one is logged
-once, when it clears the review. Each answer carries the round, item and template ids, module,
+`attempt_out_of_step`. **The next number is always accepted**, so the
+protocol (send the list's `attempts` + 1) can always finish a review, and
+**every numbered attempt is logged exactly once**, with one bound: only the
+first 20 wrong ones per item are logged (`learner.LOGGED_WRONG_ATTEMPTS`). A
+wrong one past them is recorded and counted in `attempts`, and a retry of it
+replays it, but it is not logged; a right one is always recorded and logged,
+whatever its number. So one item logs at most 21 reviews and its stored
+state is one count, and in the log a right one numbered past 21 shows how
+many wrong ones went unlogged. A request without a number (a client before
+1.7.0) cannot be told from its own retry, so it has a weaker guarantee: it is
+graded as the next attempt, and a wrong one is logged at most once per item
+per learner day (`ReviewEntry.wrong_logged_on`), and never past the first 20,
+so a retry the same day is not logged twice and one on a later day is logged
+as another attempt; a right one is logged once, when it clears the review.
+Numbered and unnumbered requests share the count: after 20 unnumbered retries
+a numbered client sends 21, and it is accepted. Each answer carries the round, item and template ids, module,
 kind, tier, verdict, whether it was right, new and counted, the fix-it it was
 served for, the time and the rules version; each module event the score and
 status after it, the pass mark it was decided under (80) and the rules

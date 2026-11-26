@@ -66,6 +66,12 @@ jobs:
           # The release gates look up a recorded release in the branch's history.
           fetch-depth: 0
           persist-credentials: false
+      # A recorded release is probed with its own locked backend (uv run
+      # --frozen). No cache: nothing restored reaches a deploy job.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
       # Before anything deploys: a contract version held back from this branch
       # (api/release-gates.json) fails here, as it fails CI's ci-ok gate, so a
       # push that bypassed a pull request deploys nothing either.

@@ -869,8 +869,8 @@ which applies the older API first while the newer site is still live.
   once 1.7.0 has served learners, rolling the API back below it breaks those
   learners' progression requests until it is rolled forward again. On dev,
   roll forward instead (the owner accepted this; dev test accounts are reset
-  after the merge). **Before 1.7.0 reaches production a compatibility release
-  is required** (not built): a 1.6.x on `main` whose stored models
+  after the merge). **Before 1.7.0 reaches production the 1.6.1 compatibility
+  release is required** (not built): a 1.6.1 on `main` whose stored models
   (`LearnerState`, `OpenRound`, `RecordedAnswer`, `ClosedRecord`) accept and
   write back fields they do not know, so a rollback from 1.7.0 keeps every
   learner's module state and log counts (answers given while rolled back are
@@ -881,8 +881,11 @@ which applies the older API first while the newer site is still live.
   holds contract 1.7.0 back from `main`, and `.github/scripts/release_gates.py`
   fails every pull request and push headed to `main` at 1.7.0 or later (CI's
   `ci-ok` needs it) and stops the deploy before it selects an environment,
-  until the owner records the compatibility release there; a recorded one is
-  checked against `main`'s history (`infra/README.md`, Release gates).
+  until the owner records the compatibility release there. A recorded one is
+  checked, not trusted: it must be on `main`, carry exactly 1.6.1, and its own
+  backend must read the records 1.7.0 writes (`api/compatibility/`) and write
+  them back whole; that it is deployed and serving, the gate cannot see, so
+  the owner confirms it first (`infra/README.md`, Release gates).
 - **A new red flag category ships in two releases.** The first adds it to the
   contract, the site's labels and the backend enum, and emits nothing new;
   the second adds it to `EMITTED_CATEGORIES`. A site built with the open

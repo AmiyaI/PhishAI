@@ -112,9 +112,11 @@ RECENT_CALLS = 40  # the progress page's lean is over the last 40 round answers
 MAX_REVIEWS = 30  # misses kept for review, newest first; older ones drop off
 REVIEW_PAGE = 10  # review items listed at once
 ZONE_CHANGE_WAIT = timedelta(hours=24)
-# Numbered attempts at one correction or one review, each shown the answer: a bound on what
-# one item can log (the API refuses a higher number).
-MAX_ATTEMPTS = 20
+# Wrong attempts at one correction or one review (each shown the answer) logged one by one.
+# Past them a wrong attempt is still recorded (counted in `attempts`, and replayed by
+# number) but not logged, so what one item can log stays bounded; the next number is
+# always accepted, and the right one is always recorded and logged, whatever its number.
+LOGGED_WRONG_ATTEMPTS = 20
 DEFAULT_ZONE = "UTC"  # until the learner first starts a round, which sends their zone
 
 
@@ -1182,8 +1184,10 @@ def correct(
     item has its first answer. Earns nothing and counts nowhere (no XP, module record,
     tally, skill or achievement): the answer was shown. A right one clears the item and
     records that its fix-it was seen. A retry of a recorded attempt returns it
-    (`_recorded_attempt`). Raises RoundNotOpenError, RoundItemNotFoundError,
-    CorrectionNotOpenError, AttemptOutOfStepError, RoundExpiredError."""
+    (`_recorded_attempt`). The next number is always accepted; a wrong one past
+    LOGGED_WRONG_ATTEMPTS is recorded (counted) but not logged, a right one always is.
+    Raises RoundNotOpenError, RoundItemNotFoundError, CorrectionNotOpenError,
+    AttemptOutOfStepError, RoundExpiredError."""
     open_ = open_round_of(state, round_id)
     served = _served(open_, item_id)
     corrections = open_.corrections
@@ -1209,18 +1213,19 @@ def correct(
             )
         }
     )
-    state = _log(
-        state,
-        _entry(
-            served,
-            phase=AnswerPhase.CORRECTION,
-            verdict=verdict,
-            at=at,
-            round_id=round_id,
-            counted=False,
-            attempt=attempt,
-        ),
-    )
+    if right or attempt <= LOGGED_WRONG_ATTEMPTS:
+        state = _log(
+            state,
+            _entry(
+                served,
+                phase=AnswerPhase.CORRECTION,
+                verdict=verdict,
+                at=at,
+                round_id=round_id,
+                counted=False,
+                attempt=attempt,
+            ),
+        )
     if right:
         state = _seen(state, item_id, at, fx.SeenBy.CORRECTED)
     return state, CorrectionOutcome(
@@ -1305,11 +1310,13 @@ def review(
     are, by the replay rule of `_recorded_attempt`: a retry of a recorded attempt returns
     what was recorded and changes nothing, and one that skips a number or names a recorded
     attempt with the other verdict raises AttemptOutOfStepError (the review list shows how
-    many are recorded). Every numbered attempt is logged exactly once. A request without a
-    number (a client before 1.7.0) cannot be told from its own retry, so it is graded as
-    the next attempt (or, once reviewed right, gets the recorded outcome), and a wrong one
-    is logged at most once per item per learner day: a retry the same day is not logged
-    twice, and one on a later day is logged as another attempt. A correct review is
+    many are recorded). The next number is always accepted. Every numbered attempt is
+    logged exactly once, except a wrong one past LOGGED_WRONG_ATTEMPTS, which is recorded
+    (counted) but not logged. A request without a number (a client before 1.7.0) cannot
+    be told from its own retry, so it is graded as the next attempt (or, once reviewed
+    right, gets the recorded outcome), and a wrong one is logged at most once per item per
+    learner day (and never past the bound): a retry the same day is not logged twice, and
+    one on a later day is logged as another attempt. A correct review is
     recorded and logged once and pays review XP within the daily limit. A wrong one pays
     nothing and leaves the item to review again. Reviews move nothing else: a review item
     is never fresh, and a review never closes a fix-it (its answer was shown)."""
@@ -1332,11 +1339,13 @@ def review(
     answered = AnsweredItem(item=item, fresh=False, verdict=verdict, seconds_taken=0.0)
     payout = review_xp(answered, ledger=state.ledger, at=at, zone=zone)
     updated = entry.model_copy(update={"attempts": number})
-    log = (
-        answered.correct
-        or attempt is not None
-        or entry.wrong_logged_on is None
-        or day_step(entry.wrong_logged_on, at, zone).new
+    log = answered.correct or (
+        number <= LOGGED_WRONG_ATTEMPTS
+        and (
+            attempt is not None
+            or entry.wrong_logged_on is None
+            or day_step(entry.wrong_logged_on, at, zone).new
+        )
     )
     if answered.correct:
         updated = updated.model_copy(

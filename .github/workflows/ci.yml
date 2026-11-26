@@ -426,6 +426,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # A recorded release is probed with its own locked backend (uv run --frozen).
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
       - name: Check the release gates of the target branch
         env:
           TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}

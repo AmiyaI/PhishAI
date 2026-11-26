@@ -13,6 +13,7 @@ from phishai.domain.demo import load_demo_pool
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import Verdict
 from phishai.domain.progression.items import ItemUse
+from phishai.domain.progression.learner import LOGGED_WRONG_ATTEMPTS
 from phishai.domain.progression.pool import FillInProgressError, OutOfPracticeError, pool_item
 from phishai.ports import ProfileVersionConflictError
 from phishai.progression_service import POOL_FILLER, StockOutcome
@@ -1028,7 +1029,7 @@ def test_review_attempts_are_numbered_logged_once_each_and_resumable_on_another_
     right = review(truth, 4)
     assert (right.body["correct"], right.body["attempt"], right.body["xpAwarded"]) == (True, 4, 5)
     assert review(wrong, 5).body["attempt"] == 4  # once right, a later number returns it
-    assert review(truth, 21).status == 400  # 20 bound what one item can log
+    assert review(truth, 21).body["attempt"] == 4  # any later number, however high
     logged = [
         a
         for a in seeded.call("getLearnerRecords").body["answers"]
@@ -1058,13 +1059,86 @@ def test_contention_on_corrections_and_fix_its_is_a_503(
     assert response.status == 503
 
 
-def test_corrections_are_bounded_per_item(seeded: Api) -> None:
+def _logged(api: Api, phase: str, item_id: str) -> list[tuple[bool, int]]:
+    return [
+        (a["correct"], a["attempt"])
+        for a in api.call("getLearnerRecords").body["answers"]
+        if a["phase"] == phase and a["itemId"] == item_id
+    ]
+
+
+def test_corrections_past_the_logging_bound_are_counted_and_the_right_one_finishes(
+    seeded: Api,
+) -> None:
+    """Third review: a numbered client could not finish an item once 20 corrections were
+    wrong (21 was a 400, 20 and 1 a 409), so the round could only expire. Past the bound a
+    wrong correction is acknowledged and counted but not logged on its own, and the next
+    number is always accepted: the right one is recorded, logged and finishes the round."""
     ids = _item_ids(_start_correcting(seeded))
     _play(seeded, ids[:1], correct=False)
     _play(seeded, ids[1:])
-    too_many = _correct(seeded, ids[0], SCENARIOS[ids[0]].answer.value, 21)
-    assert too_many.status == 400
-    assert _correct(seeded, ids[0], SCENARIOS[ids[0]].answer.value, 20).status == 409  # skips
+    item = ids[0]
+    truth, wrong = SCENARIOS[item].answer.value, _wrong(item)
+    for n in range(1, LOGGED_WRONG_ATTEMPTS + 3):
+        result = _correct(seeded, item, wrong, n)
+        assert (result.status, result.body["correct"], result.body["attempt"]) == (200, False, n)
+    past = LOGGED_WRONG_ATTEMPTS + 2
+    assert _correct(seeded, item, wrong, past).body["attempt"] == past  # a retry, past the bound
+    assert _correct(seeded, item, truth, past).body["code"] == "attempt_out_of_step"
+    current = seeded.call("getCurrentRound").body
+    assert current["items"][0]["correction"] == {"status": "pending", "attempts": past}
+    right = _correct(seeded, item, truth, past + 1)
+    assert (right.status, right.body["correct"], right.body["attempt"]) == (200, True, past + 1)
+    assert right.body["corrections"] == {"phase": "done", "pending": []}
+    summary = seeded.call("completeRound", roundId=ROUND, json_body={"corrections": True})
+    assert (summary.status, summary.body["status"]) == (200, "counts")
+    assert _logged(seeded, "correction", item) == [
+        *((False, n) for n in range(1, LOGGED_WRONG_ATTEMPTS + 1)),
+        (True, past + 1),
+    ]
+
+
+@pytest.mark.parametrize("numbered", [True, False], ids=["numbered", "legacy"])
+def test_a_review_past_the_logging_bound_is_finished_by_the_next_number(
+    seeded: Api, *, numbered: bool
+) -> None:
+    """Third review, through the HTTP app on moto: after 20 recorded wrong attempts (20
+    numbered mistakes, or 20 unnumbered retries of a client before 1.7.0) the next number
+    was a 400 and the review stayed pending. The documented protocol, attempts + 1, now
+    always finishes a review: a wrong attempt past the bound is counted, not logged."""
+    ids = _item_ids(_start(seeded))
+    _play(seeded, ids, correct=False)
+    target = ids[0]
+    truth, wrong = SCENARIOS[target].answer.value, _wrong(target)
+
+    def review(verdict: str, attempt: int | None = None) -> Any:
+        body: dict[str, object] = {"verdict": verdict}
+        if attempt is not None:
+            body["attempt"] = attempt
+        return seeded.call("answerReviewItem", json_body=body, itemId=target)
+
+    def recorded() -> int:
+        listed = seeded.call("listReviewItems").body["items"]
+        return int(next(i["attempts"] for i in listed if i["scenario"]["id"] == target))
+
+    for n in range(1, LOGGED_WRONG_ATTEMPTS + 1):
+        if not numbered:  # a later learner day each time, so every one could be logged
+            seeded.clock[0] += timedelta(days=1)
+        assert review(wrong, n if numbered else None).body["attempt"] == n
+    assert recorded() == LOGGED_WRONG_ATTEMPTS
+    past = LOGGED_WRONG_ATTEMPTS + 1
+    beyond = review(wrong, past)
+    assert (beyond.status, beyond.body["correct"], beyond.body["attempt"]) == (200, False, past)
+    assert review(wrong, past).body == beyond.body  # a retry past the bound
+    assert recorded() == past
+    right = review(truth, past + 1)
+    assert (right.status, right.body["correct"], right.body["attempt"]) == (200, True, past + 1)
+    assert target not in {i["scenario"]["id"] for i in seeded.call("listReviewItems").body["items"]}
+    assert review(truth, past + 1).body == right.body
+    assert _logged(seeded, "review", target) == [
+        *((False, n) for n in range(1, LOGGED_WRONG_ATTEMPTS + 1)),
+        (True, past + 1),
+    ]
 
 
 def test_a_partial_reset_fails_by_name_instead_of_retrying_forever(seeded: Api) -> None:

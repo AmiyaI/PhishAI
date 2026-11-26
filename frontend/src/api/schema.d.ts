@@ -577,7 +577,7 @@ export interface components {
         RecordsCursor: string;
         ReviewRequest: {
             verdict: components["schemas"]["Verdict"];
-            /** @description This review's number for the item (1, 2, ...; the review list's `attempts` + 1). A retry (a recorded attempt with the verdict recorded for it) returns what was recorded; a recorded attempt with the other verdict, or a skipped number, is 409 `attempt_out_of_step`. Each numbered attempt is logged exactly once. Each try shows the answer, so 20 bound what one item can log. Absent (a client before 1.7.0): the next attempt, which cannot be told from its own retry, so a wrong one is logged at most once per item per learner day. */
+            /** @description This review's number for the item (1, 2, ...; the review list's `attempts` + 1). The next number is always accepted, so a review can always be finished. A retry (a recorded attempt with the verdict recorded for it) returns what was recorded; a recorded attempt with the other verdict, or a skipped number, is 409 `attempt_out_of_step`. Each numbered attempt is logged exactly once, except that each try shows the answer, so only the first 20 wrong ones are logged: a wrong one past them is recorded and counted in `attempts` (and a retry of it replays it) but not logged. A right one is always recorded and logged, whatever its number. Absent (a client before 1.7.0): the next attempt, which cannot be told from its own retry, so a wrong one is logged at most once per item per learner day, and never past the first 20. */
             attempt?: number;
         };
         RoundStart: {
@@ -630,7 +630,7 @@ export interface components {
         };
         CorrectionRequest: {
             verdict: components["schemas"]["Verdict"];
-            /** @description The try at correcting this item, from 1 (the item's `correction.attempts` + 1). A retry (a recorded attempt with the verdict recorded for it) returns what was recorded; a recorded attempt with the other verdict, or a skipped number, is 409 `attempt_out_of_step`. Each try shows the answer, so 20 bound what one item can log; past them the round can only expire or be replaced by a new one. */
+            /** @description The try at correcting this item, from 1 (the item's `correction.attempts` + 1). The next number is always accepted, so an item can always be corrected while the round is open. A retry (a recorded attempt with the verdict recorded for it) returns what was recorded; a recorded attempt with the other verdict, or a skipped number, is 409 `attempt_out_of_step`. Each try shows the answer, so only the first 20 wrong ones are logged: a wrong one past them is recorded and counted in `correction.attempts` but not logged. A right one is always recorded and logged. */
             attempt: number;
         };
         CorrectionResult: {

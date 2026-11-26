@@ -228,6 +228,29 @@ def test_a_wrong_review_pays_nothing_and_stays_pending() -> None:
         ln.review(state, item("nope"), PHISHING, T0)
 
 
+def test_review_logging_is_bounded_but_the_next_attempt_is_always_accepted() -> None:
+    """Third review: past LOGGED_WRONG_ATTEMPTS a wrong review is counted, not logged, by
+    numbered and unnumbered clients alike (an unnumbered one a later day each time), and
+    a right one is still accepted, recorded and logged."""
+    state = _play(_started(), correct=False).drained()[0]
+    target = next(s for s in _items() if s.id == ln.pending_reviews(state)[0].item_id)
+    at = T0 + timedelta(hours=1)
+    extra = 5
+    for n in range(1, ln.LOGGED_WRONG_ATTEMPTS + extra + 1):
+        at += timedelta(days=1)
+        numbered = n if n % 2 else None
+        state, grade = ln.review(state, target, other(target.answer), at, numbered)
+        assert (grade.correct, grade.attempt) == (False, n)
+    logged = [a.attempt for a in state.outbox.answers]
+    assert logged == list(range(1, ln.LOGGED_WRONG_ATTEMPTS + 1))
+    assert ln.find_review(state, target.id).attempts == ln.LOGGED_WRONG_ATTEMPTS + extra
+    last = ln.LOGGED_WRONG_ATTEMPTS + extra + 1
+    state, grade = ln.review(state, target, target.answer, at, last)
+    assert (grade.correct, grade.attempt) == (True, last)
+    assert [a.attempt for a in state.outbox.answers][-1] == last
+    assert target.id not in {r.item_id for r in ln.pending_reviews(state)}
+
+
 def test_analyses_pay_for_two_a_day_and_count_toward_reporter() -> None:
     state = ln.LearnerState()
     paid = []

@@ -1447,20 +1447,42 @@ pull request into `main` cannot merge), and the deploy's first job runs it
 before it selects an environment, so a push to `main` that bypassed a pull
 request deploys nothing either. `dev` is never held back.
 
-The one gate today holds contract 1.7.0 back from `main` until a 1.6.x
-compatibility release is on `main` (`docs/architecture.md`, Deploys and
-versions). To satisfy it, the owner:
+The one gate today holds contract 1.7.0 back from `main` until the 1.6.1
+compatibility release is on `main` and serving prod (`docs/architecture.md`,
+Deploys and versions). To satisfy it, the owner:
 
 1. merges and deploys that compatibility release to `main` (its own pull
-   requests, from `dev`, reviewed as usual), and confirms prod serves it;
-2. in the pull request that promotes 1.7.0, sets `metBy` to that release's
-   contract version and the full id of its commit on `main`, for example
+   requests, from `dev`, reviewed as usual);
+2. confirms prod serves it: the `deploy` workflow run of that commit on
+   `main` (Actions, deploy) finished green through **Apply**, which applies
+   the function built from that commit and publishes the site only for that
+   commit (above), no later prod deploy failed or was rolled back, and a
+   round started and answered on prod after it works;
+3. in the pull request that promotes 1.7.0, sets `metBy` to that release's
+   contract version and the full id of its commit on `main`:
    `"metBy": {"contract": "1.6.1", "commit": "<40 hex characters>"}`.
 
-The gate checks the record rather than trusting it: the commit must already
-be on `main` (an ancestor of the commit the change is headed to) and its
-`api/openapi.yaml` must carry the recorded version, below the gate's. To see
-what a promotion would meet, from the repository root with `main` fetched:
+The gate checks the record rather than trusting it. **What it proves:** the
+commit is already on `main` (an ancestor of the commit the change is headed
+to); its `api/openapi.yaml` and `metBy.contract` both carry exactly the
+gate's `compatibilityContract`, 1.6.1 (not merely an older version: the plain
+1.6.0, whose models forbid unknown fields, is refused); and the probe passes.
+The probe (`.github/scripts/compat_probe.py`) extracts that commit's own
+`backend/`, installs its locked dependencies (`uv run --frozen --no-dev`;
+nothing touches AWS) and has its stored models read every record in
+`api/compatibility/progression-1.7.0.json`, records exactly as 1.7.0 stores
+them (`LearnerState` with an open round and its answers, `ClosedRecord`,
+with every field of the four models set; `backend/tests/unit/test_compatibility_probe.py`
+keeps them so), and write each back with every field unchanged. A release
+that refuses a record, or reads it and drops what it does not know, fails
+with the record and the fields it lost. **What it cannot prove:** that the
+release was deployed and is serving on every instance, or that nothing
+older is still running; GitHub's history is all it can see. That is step 2,
+the owner's to confirm before recording `metBy`. The probe also tests the
+models' round trip only, not every code path that writes state.
+
+To see what a promotion would meet, from the repository root with `main`
+fetched and uv installed:
 
 ```sh
 python3 .github/scripts/release_gates.py --branch main --base origin/main

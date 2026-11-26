@@ -21,7 +21,6 @@ from pydantic_core import ErrorDetails
 from phishai.api.problems import ProblemCode, ProblemError
 from phishai.domain.analysis import MessageKind
 from phishai.domain.models import ScenarioType, Verdict
-from phishai.domain.progression.learner import MAX_ATTEMPTS
 
 SCENARIO_ID = re.compile(r"^[a-z0-9-]{8,64}$")
 _ROUND_ID = r"[a-z0-9-]{8,64}"
@@ -108,8 +107,9 @@ class CompleteRoundRequest(RequestBody):
 
 class ReviewAnswerRequest(RequestBody):
     verdict: Verdict
-    # Numbered as corrections are, with the same bound (learner.MAX_ATTEMPTS).
-    attempt: Annotated[StrictInt, Field(ge=1, le=MAX_ATTEMPTS)] | None = None
+    # Numbered as corrections are. No upper bound: the next number is always accepted, and
+    # what one item logs is bounded instead (learner.LOGGED_WRONG_ATTEMPTS).
+    attempt: Annotated[StrictInt, Field(ge=1)] | None = None
 
 
 # A records cursor: the answer and module event offsets the previous page ended at.
@@ -118,8 +118,8 @@ RECORDS_CURSOR = re.compile(r"^[0-9]{1,9}\.[0-9]{1,9}$")
 
 class CorrectionRequest(RequestBody):
     verdict: Verdict
-    # Tries at correcting one item, each shown the answer: a bound on what one item can log.
-    attempt: Annotated[StrictInt, Field(ge=1, le=MAX_ATTEMPTS)]
+    # Tries at correcting one item, as reviews are numbered (no upper bound).
+    attempt: Annotated[StrictInt, Field(ge=1)]
 
 
 def _describe(error: ErrorDetails) -> str:
