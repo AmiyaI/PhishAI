@@ -5,6 +5,9 @@ import { RouterProvider } from 'react-router/dom'
 import { AppProviders } from '../app/AppProviders.tsx'
 import { createQueryClient } from '../app/queryClient.ts'
 import { routes } from '../app/routes.tsx'
+// The signed in layout is a lazily loaded route (routes.tsx); loaded here once, as a browser would
+// have it from an earlier visit, so a test's first signed in render does not also wait for its import.
+import '../layout/AppLayout.tsx'
 import type { AuthService } from '../auth/service.ts'
 import type { SignupMode } from '../config/env.ts'
 import { API_URL, SITE_URL } from './fixtures.ts'
