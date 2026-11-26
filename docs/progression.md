@@ -690,11 +690,11 @@ writes nothing, so a lost response or a double submit is logged once, and a
 recorded attempt with the other verdict, or a skipped number, is 409
 `attempt_out_of_step`. **The next number is always accepted**, so the
 protocol (send the list's `attempts` + 1) can always finish a review, and
-**every numbered attempt is logged exactly once**, with one bound: only the
-first 20 wrong ones per item are logged (`learner.LOGGED_WRONG_ATTEMPTS`). A
-wrong one past them is recorded and counted in `attempts`, and a retry of it
+**each numbered attempt is logged exactly once up to the logging bound**, the
+first 20 wrong ones per item (`learner.LOGGED_WRONG_ATTEMPTS`). A wrong one
+past the bound is recorded and counted in `attempts`, and a retry of it
 replays it, but it is not logged; a right one is always recorded and logged,
-whatever its number. So one item logs at most 21 reviews and its stored
+once, whatever its number. So one item logs at most 21 reviews and its stored
 state is one count, and in the log a right one numbered past 21 shows how
 many wrong ones went unlogged. A request without a number (a client before
 1.7.0) cannot be told from its own retry, so it has a weaker guarantee: it is
@@ -883,11 +883,14 @@ days early). Revocation is stored with the certificate, not computed.
   on, one instant whatever zone is sent later; a blind learner clears at most
   about half; a check's answers enter no record; every open fix-it holds a
   pair, seen or not; rounds never serve held items; every pair is servable;
-  corrections earn nothing and count nowhere; every answer, correction,
-  numbered review and module decision is logged exactly once under retries,
-  double submits and a second device, a second device's attempt is never
-  answered as a retry, and an unnumbered wrong review is logged at most once
-  a learner day.
+  corrections earn nothing and count nowhere; every answer and module
+  decision is logged exactly once under retries, double submits and a second
+  device, and so is every correction and numbered review up to the logging
+  bound (the first 20 wrong ones per item; past it a wrong one is counted,
+  not logged, and a right one is always logged once); the next attempt
+  number is always accepted; a second device's attempt is never answered as
+  a retry; and an unnumbered wrong review is logged at most once a learner
+  day, never past the bound.
 - Settlement and milestones: an expired round reads, and is stored, as it
   stood at its expiry; Mastered waits while answers of the module are
   pending; a milestone is stamped only by a state that meets it with nothing

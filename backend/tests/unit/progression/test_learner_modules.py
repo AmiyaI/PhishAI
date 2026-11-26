@@ -760,7 +760,7 @@ def test_property_a_milestone_is_stamped_only_on_a_settled_state_that_meets_it()
     )  # 40 with this seed: milestones were reached often enough to mean something
 
 
-def test_every_numbered_review_attempt_is_logged_exactly_once() -> None:
+def test_every_numbered_review_attempt_within_the_logging_bound_is_logged_exactly_once() -> None:
     """Review B: two distinct numbered wrong attempts on one day are two log entries (they
     were one), a retry of either is none, and the right one is one more."""
     state, missed = _with_fix_it()

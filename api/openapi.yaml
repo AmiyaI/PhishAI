@@ -553,11 +553,14 @@ paths:
         recorded and changes nothing, so a lost response can be retried safely. An attempt
         that names a recorded attempt with the other verdict (another device answered it
         first) or skips a number is refused (409 `attempt_out_of_step`, with `attempts`),
-        so a second device's answer is never answered as a retry. Every numbered attempt
-        is logged exactly once. A request without `attempt` (a client before 1.7.0) makes
-        the next attempt; it cannot be told from its own retry, so a wrong one is logged at
-        most once per item per learner day (a retry on a later day is logged as another
-        attempt). A review never closes a fix-it: its answer was shown.
+        so a second device's answer is never answered as a retry. The next number is
+        always accepted. Each numbered attempt is logged exactly once up to the logging
+        bound, the first 20 wrong attempts at the item; past it a wrong attempt is counted
+        (in `attempts`) but not logged, and a right attempt is always logged, once. A
+        request without `attempt` (a client before 1.7.0) makes the next attempt; it
+        cannot be told from its own retry, so a wrong one is logged at most once per item
+        per learner day, and never past the bound (a retry on a later day is logged as
+        another attempt). A review never closes a fix-it: its answer was shown.
       parameters:
         - $ref: '#/components/parameters/ItemId'
       requestBody:
@@ -1111,10 +1114,10 @@ components:
             The next number is always accepted, so a review can always be finished. A retry
             (a recorded attempt with the verdict recorded for it) returns what was recorded;
             a recorded attempt with the other verdict, or a skipped number, is 409
-            `attempt_out_of_step`. Each numbered attempt is logged exactly once, except that
-            each try shows the answer, so only the first 20 wrong ones are logged: a wrong
-            one past them is recorded and counted in `attempts` (and a retry of it replays
-            it) but not logged. A right one is always recorded and logged, whatever its
+            `attempt_out_of_step`. Each numbered attempt is logged exactly once up to the
+            logging bound, the first 20 wrong ones (each try shows the answer): a wrong one
+            past it is recorded and counted in `attempts` (and a retry of it replays it) but
+            not logged. A right one is always recorded and logged, once, whatever its
             number. Absent (a client before 1.7.0): the next attempt, which cannot be told
             from its own retry, so a wrong one is logged at most once per item per learner
             day, and never past the first 20.

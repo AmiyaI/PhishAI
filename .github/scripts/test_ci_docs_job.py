@@ -5,6 +5,7 @@ Run: pytest .github/scripts/test_ci_docs_job.py
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import textwrap
@@ -57,7 +58,82 @@ def test_ci_ok_waits_for_the_guides_job_and_the_real_workflow_passes_the_gate_ch
 
 def test_the_workflows_job_is_not_triggered_by_the_guides() -> None:
     _, _, prefixes = _components()["workflows"]
-    assert set(prefixes) == {"amplify.yml", "customHttp.yml", "infra/"}
+    assert set(prefixes) == {"amplify.yml", "customHttp.yml", "infra/", "api/", "frontend/public/voiceovers/"}
+
+
+# Files outside a job's own folder that its tests read. A change to one of them alone must
+# run that job, or a weakened file passes CI with the test that would catch it skipped
+# (third review: a fixture-only change to api/compatibility/ skipped the backend's checks
+# of it). The guides are left out on purpose: the workflows job is never triggered by them
+# (above), and the docs job checks them.
+READS = {
+    "backend": [
+        "api/openapi.yaml",  # tests/contract
+        "api/release-gates.json",  # tests/unit/test_compatibility_probe.py
+        "api/compatibility/progression-1.7.0.json",  # the same
+        ".github/scripts/compat_probe.py",  # the same, run with real pydantic models
+        "infra/function-contract.json",  # tests/contract/test_function_contract.py
+        "frontend/public/voiceovers/demo-voice-01.mp3",  # tests/unit/test_demo_audio.py
+    ],
+    "frontend": [
+        "api/openapi.yaml",
+        "backend/src/phishai/data/demo_scenarios.json",
+        "backend/tests/fixtures/generated_scenarios.json",
+        "backend/tests/fixtures/organizations.json",
+    ],
+    "workflows": [
+        "amplify.yml",
+        "customHttp.yml",
+        "infra/README.md",
+        "api/openapi.yaml",  # test_runbook.py
+        "api/release-gates.json",  # test_release_gates.py
+        "api/compatibility/progression-1.7.0.json",  # the same
+        "frontend/public/voiceovers/demo-voice-01.mp3",  # test_runbook.py
+    ],
+}
+
+
+def _triggers(name: str) -> tuple[str, ...]:
+    _, own, prefixes = _components()[name]
+    return (own, *prefixes)
+
+
+@pytest.mark.parametrize(("job", "path"), [(j, p) for j, paths in READS.items() for p in paths])
+def test_a_file_a_job_s_tests_read_triggers_that_job(job: str, path: str) -> None:
+    assert (REPO_ROOT / path).exists(), path
+    assert any(path.startswith(t) for t in _triggers(job)), f"{path} does not trigger {job}"
+
+
+def test_all_the_release_gate_s_evidence_triggers_the_jobs_that_test_it() -> None:
+    """Every file the compatibility evidence depends on, read from the gate file itself (so a
+    new probe or records file is covered the day it is named), and every file under
+    api/compatibility/, runs the backend (which builds and checks the records) and the
+    workflows suite (which checks the gate)."""
+    gates = json.loads((REPO_ROOT / "api" / "release-gates.json").read_text())["gates"]
+    tracked = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "api/compatibility"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    # What the backend's tests read; the workflows suite also tests the gate script itself.
+    evidence = {"api/release-gates.json", ".github/scripts/compat_probe.py", *tracked}
+    evidence |= {g["probe"] for g in gates if "probe" in g}
+    assert "api/compatibility/progression-1.7.0.json" in evidence
+    for job, paths in (("backend", evidence), ("workflows", evidence | {".github/scripts/release_gates.py"})):
+        uncovered = sorted(p for p in paths if not any(p.startswith(t) for t in _triggers(job)))
+        assert uncovered == [], (job, uncovered)
+
+
+@pytest.mark.parametrize("changed", ["api/compatibility/progression-1.7.0.json", "api/release-gates.json"])
+def test_a_change_to_the_compatibility_evidence_alone_runs_the_backend_and_the_workflows_suite(tmp_path: Path, changed: str) -> None:
+    result = _detect(tmp_path, changed)
+    assert (result["backend"], result["workflows"]) == ("true", "true")
+
+
+def test_a_change_to_the_probe_alone_runs_the_backend(tmp_path: Path) -> None:
+    assert _detect(tmp_path, ".github/scripts/compat_probe.py")["backend"] == "true"
 
 
 def test_the_guides_check_is_triggered_by_everything_the_guides_name() -> None:

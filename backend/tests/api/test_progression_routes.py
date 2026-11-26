@@ -992,7 +992,7 @@ def test_records_are_paged_by_a_cursor(seeded: Api, monkeypatch: pytest.MonkeyPa
     assert [a["seq"] for a in unissued["answers"]] == [1, 2, 3]
 
 
-def test_review_attempts_are_numbered_logged_once_each_and_resumable_on_another_device(
+def test_review_attempts_are_numbered_logged_once_within_the_bound_and_resumable_elsewhere(
     seeded: Api,
 ) -> None:
     ids = _item_ids(_start(seeded))

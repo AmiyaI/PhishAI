@@ -215,8 +215,9 @@ def test_this_repository_wants_the_exact_compatibility_release_and_its_probe() -
     assert gate.probe == Path("api/compatibility/progression-1.7.0.json")
     records = json.loads((REPO_ROOT / gate.probe).read_text())
     assert {r["model"].rpartition(":")[2] for r in records["records"]} == {"LearnerState", "ClosedRecord"}
-    for guide in ("docs/architecture.md", "infra/README.md"):
-        assert "the 1.6.1 compatibility release" in " ".join((REPO_ROOT / guide).read_text().split()), guide
+    # The runbook that tells the owner how to meet it (under infra/, which runs this suite;
+    # the guides under docs/ never do, test_ci_docs_job.py).
+    assert "the 1.6.1 compatibility release" in " ".join((REPO_ROOT / "infra" / "README.md").read_text().split())
 
 
 def _jobs(workflow: str) -> dict:

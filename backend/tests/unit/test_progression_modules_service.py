@@ -1,5 +1,6 @@
 """Modules, fix-its, corrections and the logs through ProgressionService: exactly once
-under retries, double submits and two devices, and the logs agree with the state."""
+under retries, double submits and two devices (corrections and reviews up to the logging
+bound, learner.LOGGED_WRONG_ATTEMPTS), and the logs agree with the state."""
 
 from datetime import timedelta
 from random import Random
