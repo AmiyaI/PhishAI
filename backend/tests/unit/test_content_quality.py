@@ -1,8 +1,8 @@
-"""Finished messages, by exact rules only (phishai.domain.content_quality and the sender fit
-in phishai.domain.generation), in both directions, through the real paths: the unit rules,
-generation (build_scenario, as the Bedrock adapter runs it on model output) and the stored
-scenario (check_stored_scenario and standing.revalidated, what the owner's free
-revalidation runs over every pool item).
+"""Finished messages, by exact rules only (phishai.domain.content_quality), and the
+planner's choice of mailbox (phishai.domain.pretexts), in both directions, through the
+real paths: the unit rules, generation (build_scenario, as the Bedrock adapter runs it on
+model output) and the stored scenario (check_stored_scenario and standing.revalidated,
+what the owner's free revalidation runs over every pool item).
 
 Every string of the two outside reviews of PR #31 that belongs to these classes is here, in
 the direction the review gave it (must refuse, or must pass), and so are the counter-examples
@@ -500,8 +500,8 @@ def test_a_sender_flag_may_quote_the_displayed_or_registrable_domain(
     assert raised.value.code == "flag_unsupported"
 
 
-# 5. A genuine email's specialised mailbox address only on an entry family it may serve;
-# a general address, and any display name, on any.
+# 5. Mailboxes: the planner draws fitting ones; no mailbox or display name withdraws an
+# item.
 
 _REPAIR_ENTRY = "email-repair-appointment-booked"
 _REPAIR_BODY = (
@@ -522,24 +522,60 @@ def _repair(sender: str, name: str = "Apple") -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("sender", "name", "rule"),
+    ("sender", "name"),
     [
-        # A repair may be paid for, so a money mailbox is not certainly wrong on it.
-        ("statements@apple.com", "Apple", None),
-        ("billing@apple.com", "Apple", None),
-        ("careers@apple.com", "Apple", "sender_role_mismatch"),
-        ("rewards@apple.com", "Apple", "sender_role_mismatch"),
-        # A display name is never judged (the second review: "Verizon Billing").
-        ("no-reply@apple.com", "Apple Billing", None),
-        ("no-reply@apple.com", "Apple Careers", None),
-        ("support@apple.com", "Apple Support", None),
-        ("security-noreply@apple.com", "Apple Security", None),
+        # The third review: a mailbox and a family alone cannot show a message is
+        # certainly wrong (FedEx Billing Online sends password resets; a statement may be
+        # sent for signature), so no address or display name withdraws an item.
+        ("statements@apple.com", "Apple"),
+        ("billing@apple.com", "Apple"),
+        ("careers@apple.com", "Apple"),
+        ("rewards@apple.com", "Apple"),
+        ("no-reply@apple.com", "Apple Billing"),
+        ("support@apple.com", "Apple Support"),
+        ("security-noreply@apple.com", "Apple Security"),
     ],
 )
-def test_a_genuine_email_comes_from_an_address_that_fits_it(
-    sender: str, name: str, rule: str | None
+def test_no_mailbox_withdraws_a_genuine_email(sender: str, name: str) -> None:
+    assert _rule(_REPAIR_ENTRY, "apple", _repair(sender, name)) is None
+
+
+_ODD_MAILBOXES = [
+    # Kinds of the five live items the first rule withdrew, and the third review's cases:
+    # plausible mail a mailbox and a family alone cannot show is wrong.
+    (
+        "email-delivered-notice-photo",
+        "fedex",
+        {
+            "fromName": "FedEx",
+            "fromAddress": "statements@fedex.com",
+            "subject": "Your package was delivered",
+            "body": "Hi Ana,\n\nYour package was delivered today. The delivery photo is on "
+            "its tracking page.\n\nFedEx",
+            "linkText": "See the delivery photo",
+            "linkUrl": "https://www.fedex.com/fedextrack/?trknbr=A7Q4471",
+        },
+    ),
+    (
+        "email-password-reset-code-requested",
+        "fedex",
+        {
+            "fromName": "FedEx Billing Online",
+            "fromAddress": "billing@fedex.com",
+            "subject": "Your password reset code",
+            "body": "Hi Ana,\n\nHere is the code to reset your FedEx Billing Online "
+            "password: 7H4K9. Enter it on the reset page you have open. Never share it. If "
+            "you did not ask for it, ignore this email.\n\nFedEx",
+        },
+    ),
+]
+
+
+@pytest.mark.parametrize(("entry", "organization", "content"), _ODD_MAILBOXES)
+def test_an_odd_mailbox_is_left_to_the_planner_and_part_b(
+    entry: str, organization: str, content: dict[str, Any]
 ) -> None:
-    assert _rule(_REPAIR_ENTRY, "apple", _repair(sender, name)) == rule
+    assert _rule(entry, organization, content) is None
 
 
 _STEAM_CODE = {
@@ -581,9 +617,9 @@ def test_a_billing_display_name_on_a_statement_passes() -> None:
     assert _rule("email-statement-ready", "verizon", billing) is None
 
 
-# Each case is a judgement made by reading the entry, written out, not computed: a
-# specialised address on a family it may serve, on one it certainly never serves, and
-# general addresses on any.
+# The planner's data (pretexts.MAILBOX_FAMILIES), which only chooses the mailbox a new
+# plan names. Each case is a judgement written out, not computed: a specialised address
+# on a family it serves, on one the planner avoids, and general addresses on any.
 _FITS = [
     ("email-statement-ready", "statements", True),
     ("email-statement-ready", "billing", True),  # one money family in practice

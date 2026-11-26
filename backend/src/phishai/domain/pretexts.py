@@ -91,15 +91,14 @@ class Identities:
 
 
 class MailboxRole(StrEnum):
-    """A specialised mailbox: one whose address says what its mail is about. A genuine
-    sign-in alert from statements@ (a live review of dev's pool found such mail) tells the
-    learner something false about how the company writes, so a specialised local part is
-    drawn, and accepted (phishai.domain.generation), only on an entry family it may serve
-    (mailbox_fits). The rule is about the address alone, and refuses only what is certain:
-    a general mailbox (no-reply, support, help, account, security, notifications) fits any
-    message, as companies use them (Steam's Guard page lists support@steampowered.com and
-    noreply@steampowered.com for its code emails), and a display name is never judged
-    ("Verizon Billing" may well send a statement)."""
+    """A specialised mailbox: one whose address says what its mail is about. A plan names
+    the mailbox a genuine email comes from, and draws a specialised one only for an entry
+    family it serves (MAILBOX_FAMILIES, mailbox_fits), so a new sign-in alert never names
+    statements@ (a live review of dev's pool found such mail). This is planning data only:
+    no mailbox withdraws or refuses an item, since a mailbox and a family alone cannot show
+    a message is certainly wrong (FedEx Billing Online sends password resets; a statement
+    may be sent for signature). A general mailbox (no-reply, support, security) fits any
+    message."""
 
     MONEY = "money"  # statements, billing, invoices, renewals: one family in practice
     SHIPPING = "shipping"
@@ -137,11 +136,10 @@ _NO_MONEY = frozenset(
         _F.PARCEL_DELIVERY,
     }
 )
-# The entry families each specialised mailbox may serve, as data on the family: money
-# mailboxes every family but those; shipping ones anything a parcel is part of (deliveries,
-# orders, sales to ship, shipping and return receipts, support about them); careers ones
-# hiring; rewards ones rewards. Conservative: a family is left out only where the mailbox
-# certainly never writes.
+# The entry families the planner draws each specialised mailbox for, as data on the
+# family: money mailboxes every family but those; shipping ones anything a parcel is part
+# of (deliveries, orders, sales to ship, shipping and return receipts, support about
+# them); careers ones hiring; rewards ones rewards.
 MAILBOX_FAMILIES: Mapping[MailboxRole, frozenset[Family]] = MappingProxyType(
     {
         MailboxRole.MONEY: frozenset(Family) - _NO_MONEY,

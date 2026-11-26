@@ -84,7 +84,6 @@ from phishai.domain.pretexts import (
     choose_pretext,
     draw_identities,
     learner_placed,
-    mailbox_fits,
     never_calls_organizations,
     pretext_weights,
 )
@@ -266,7 +265,8 @@ well, and difficulty comes from the premise.
 date field such as Check-in:.
 - The ask, what the message wants the learner to do, is the main warning sign of a \
 phishing scenario. List it in redFlags with its request category.
-- Never flag the same words twice. A domain category quotes its host.
+- Never flag the same words twice under the same category. A domain category quotes \
+its host.
 - Caller ID, a padlock or https, a real logo and a professional look prove nothing \
 either way. Never present them as a warning sign or as reassurance.
 - Each red flag's evidence is copied exactly, character for character, from one \
@@ -1504,24 +1504,6 @@ def _raise(problem: Problem | None) -> None:
         raise GenerationRejectedError(*problem)
 
 
-def _check_sender_fits(content: Content, plan: GenerationPlan) -> None:
-    """A genuine email's mailbox address fits the type of message of the plan's entry
-    (phishai.domain.pretexts.mailbox_fits): a specialised local part (statements@,
-    shipping@, careers@, rewards@) never on an entry family it certainly does not serve, a
-    general one (no-reply, support, security) on any. The display name is not judged: a
-    name such as "Verizon Billing" or "Steam Support" says too little about the message."""
-    if plan.verdict is not Verdict.LEGITIMATE or not isinstance(content, EmailContent):
-        return
-    local = content.from_address.strip().rpartition("@")[0]
-    if not mailbox_fits(local, plan.pretext):
-        raise GenerationRejectedError(
-            "sender_role_mismatch",
-            f"the fromAddress mailbox {local!r} is a specialised mailbox that never sends "
-            f"this message ({plan.pretext.sender_role}); use a general one (no-reply, "
-            "support) or one that fits it",
-        )
-
-
 def _imitates(host: NamedHost, org: Organization) -> bool:
     found = imitation(host.name, host.shown)
     return found is not None and found[0] == org and found[1].is_lookalike
@@ -1693,8 +1675,6 @@ def build_scenario(
         _check_planned_ask(generated, plan)
     check_flag_evidence(generated.red_flags, plan.organization, hosts, generated.content)
     check_content_quality(generated.content, generated.red_flags)
-    if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
-        _check_sender_fits(generated.content, plan)
     _check_teaching_point(generated, plan)
     if plan.today is None:
         _check_no_calendar_dates(generated)

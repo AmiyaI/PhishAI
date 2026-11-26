@@ -671,8 +671,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   The six request categories added in contract 1.5.0 joined it in the
   release after that one (Deploys and versions, below).
 - **Dates** follow the plan's date, taken from the service clock.
-- **Finished messages** (`domain/content_quality.py`, and the sender fit in
-  `generation.py`). Exact rules over the fields a scenario already has, for
+- **Finished messages** (`domain/content_quality.py`). Exact rules over the fields a scenario already has, for
   generated, stored and demo scenarios alike. A rule here withdraws a stored
   item, so it refuses only what is certainly a flaw, and none reads prose
   for its meaning:
@@ -698,16 +697,14 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
     asks, and scoring counts a category once);
   - a domain flag (lookalike, link, sender) quoting the host it is about,
     as the browser resolves it, as it shows it (Unicode) or its registrable
-    domain;
-  - a genuine email from a specialised mailbox address (statements,
-    billing, invoices and renewals as one money family; shipping, delivery
-    and tracking; careers, jobs and recruiting; rewards and loyalty) on an
-    entry family it certainly never serves (`pretexts.MAILBOX_FAMILIES`: no
-    money address on a sign-in, code, recovery, shared-file, policy, job or
-    parcel notice). A general address (no-reply, support, security) fits any
-    message, as real companies use them (Steam sends its Guard codes from
-    support@ and noreply@), and a display name is never judged ("Verizon
-    Billing" may send a statement).
+    domain.
+
+  No mailbox or display name withdraws an item: a mailbox and a family
+  alone cannot show a message is certainly wrong (FedEx Billing Online
+  sends password resets). The planner instead draws a specialised mailbox
+  (statements@, billing@) only for an entry family it serves
+  (`pretexts.MAILBOX_FAMILIES`), so a new sign-in alert never names
+  statements@.
 
   The prompt asks for the entry's register (`pretexts.automated_sender`,
   read from the head of the entry's sender: an automated notice is signed
