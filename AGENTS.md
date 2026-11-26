@@ -74,7 +74,8 @@ pnpm build
 pnpm test:e2e
 ```
 
-`pnpm check` runs the last five in that order. One test file:
+`pnpm check` runs the last five in that order; CI runs `pnpm test:e2e` in
+shards (`frontend/README.md`). One test file:
 `pnpm test src/api/client.test.ts`. The end to end suite serves two builds on
 fixed ports 4173 and 4174 and fails if either is taken.
 

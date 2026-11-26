@@ -26,4 +26,5 @@ dist-ssr
 # End to end builds and reports
 .e2e/
 playwright-report/
+blob-report/
 test-results/
