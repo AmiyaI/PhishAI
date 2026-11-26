@@ -172,7 +172,7 @@ resource "aws_cloudwatch_log_metric_filter" "waitlist_near_capacity" {
 
 resource "aws_cloudwatch_metric_alarm" "waitlist_near_capacity" {
   alarm_name          = module.names.alarms.waitlist_near_capacity
-  alarm_description   = "The waitlist holds at least 90 percent of waitlist_max_entries; at 100 percent every join is refused. Export it with backend/scripts/waitlist.py, then raise waitlist_max_entries, recount after deletes, or set signup_mode back to open."
+  alarm_description   = "The waitlist holds at least 90 percent of waitlist_max_entries; at 100 percent every join is refused. Repeats and caught bots use slots too, and nothing returns them while the list is live: raise waitlist_max_entries, set signup_mode back to open, or after the launch email close and reset the list (infra/README.md, Waitlist)."
   namespace           = local.metrics_namespace
   metric_name         = local.waitlist_near_capacity.metricName
   statistic           = "Sum"

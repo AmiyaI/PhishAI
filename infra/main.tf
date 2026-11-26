@@ -43,6 +43,10 @@ locals {
   # (infra/environments.json) plus local development, unless overridden.
   site_origins = var.site_origins == null ? concat(module.names.site_origins, ["http://localhost:5173"]) : var.site_origins
 
+  # How long backups and logs keep data, as the privacy page states it word for
+  # word (data-retention.json; frontend/src/features/legal/retention.test.ts).
+  data_retention = jsondecode(file("${path.module}/data-retention.json"))
+
   # What the function may rely on, shared with the backend's tests
   # (function-contract.json).
   function_contract      = jsondecode(file("${path.module}/function-contract.json"))

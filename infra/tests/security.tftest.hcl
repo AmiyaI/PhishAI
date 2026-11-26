@@ -1590,3 +1590,32 @@ run "rejects_a_malformed_guardrail_profile_id" {
 
   expect_failures = [var.guardrail_profile_id]
 }
+
+# The privacy page states how long backups and logs keep data, word for word
+# from data-retention.json (frontend/src/features/legal/retention.test.ts). A
+# deleted waitlist entry, an expired counter or any other item stays
+# restorable from point in time recovery for backupDays, and the access log
+# holds every request's IP address and user agent for log_retention_days.
+run "backups_and_logs_keep_data_no_longer_than_the_privacy_page_states" {
+  command = plan
+
+  assert {
+    condition     = aws_dynamodb_table.main.point_in_time_recovery[0].enabled && aws_dynamodb_table.main.point_in_time_recovery[0].recovery_period_in_days == jsondecode(file("data-retention.json")).backupDays
+    error_message = "Point in time recovery must keep exactly the backupDays of data-retention.json, the period the privacy page states."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_log_group.api_access.retention_in_days <= jsondecode(file("data-retention.json")).logMaxDays && aws_cloudwatch_log_group.lambda.retention_in_days <= jsondecode(file("data-retention.json")).logMaxDays
+    error_message = "No log group may keep its records longer than the logMaxDays the privacy page states."
+  }
+}
+
+run "logs_kept_longer_than_the_privacy_page_states_are_refused" {
+  command = plan
+
+  variables {
+    log_retention_days = 60
+  }
+
+  expect_failures = [var.log_retention_days]
+}

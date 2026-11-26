@@ -1,6 +1,7 @@
 // Plain statements of how the product works, taken from docs/architecture.md.
 import { CONTACT_LINK } from '../../site/contact.ts'
 import { ENTRY_RETENTION_SENTENCE, NETWORK_COUNT_SENTENCE } from '../waitlist/consent.ts'
+import { ACCESS_LOG, BACKUPS, BACKUP_SENTENCE, HOSTING_LOG, SERVICE_LOG } from './retention.ts'
 
 /** Text, or a run of text and links. */
 export type Paragraph = string | readonly (string | { text: string; href: string })[]
@@ -25,7 +26,7 @@ export const privacy: LegalDocument = {
     {
       heading: 'The demo',
       paragraphs: [
-        'The demo on the home page keeps nothing. Your answers are graded and not recorded, and you do not need an account.',
+        'The demo on the home page keeps no record of you or your answers: they are graded and then discarded, and you do not need an account. Its requests, like every request, are in the access log described under Logs and backups.',
       ],
     },
     {
@@ -38,9 +39,9 @@ export const privacy: LegalDocument = {
     {
       heading: 'The waitlist',
       paragraphs: [
-        'While new accounts are closed you can join the waitlist instead. PhishAI keeps your email address, when you last joined, which version of the consent text you agreed to and, when the link you arrived by names one, a coarse source such as an ad or a newsletter. Nothing else is kept with it. Joining again with the same address replaces these details.',
-        `The address is used only to tell you when accounts open. It is deleted once that email has been sent. ${ENTRY_RETENTION_SENTENCE} It is never shared or sold, and PhishAI never logs it.`,
-        `To limit how often the form can be sent, PhishAI counts requests from your network each day: from your IP address, or for IPv6 from the block of addresses your connection is part of. The count is stored under a keyed hash of that address, made with a secret key that is kept apart from the count, so the count alone cannot be turned back into the address. ${NETWORK_COUNT_SENTENCE}`,
+        'While new accounts are closed you can join the waitlist instead. PhishAI keeps your email address, the day you first joined (UTC, not the time), which version of the consent text you agreed to then and, when the link you arrived by named one, a coarse source such as an ad or a newsletter. It also keeps a random code that changes each time the waitlist accepts the address again, so that clearing the list after the launch email never removes a later join. Nothing else is kept with it. Joining again with the same address changes nothing else.',
+        `The address is used only to tell you when accounts open. It is deleted once that email has been sent. ${ENTRY_RETENTION_SENTENCE} ${BACKUP_SENTENCE} It is never shared or sold, and PhishAI never logs it.`,
+        `To limit how often the form can be sent, PhishAI counts requests from your network each day: from your IP address, or for IPv6 from the block of addresses your connection is part of. The count is stored under a keyed hash of that address, made with a secret key that is kept apart from the count, so the count alone cannot be turned back into the address. ${NETWORK_COUNT_SENTENCE} ${BACKUP_SENTENCE} Your IP address itself is in the access log, as for every request (Logs and backups, below).`,
         ['To be removed sooner, email ', CONTACT_LINK, ' and say which address to remove.'],
       ],
     },
@@ -50,6 +51,10 @@ export const privacy: LegalDocument = {
         'Content you paste is checked and then discarded. It is not stored and it is not written to logs.',
         'The analyzer never opens links you paste. It only reads the text.',
       ],
+    },
+    {
+      heading: 'Logs and backups',
+      paragraphs: [ACCESS_LOG, SERVICE_LOG, HOSTING_LOG, BACKUPS],
     },
     {
       heading: 'Services that process your data',

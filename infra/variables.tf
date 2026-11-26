@@ -281,6 +281,14 @@ variable "log_retention_days" {
     condition     = contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365], var.log_retention_days)
     error_message = "log_retention_days must be a CloudWatch Logs retention value between 1 and 365."
   }
+
+  # The privacy page states the longest period logs are kept (the access log
+  # holds every request's IP address and user agent), so no environment may
+  # keep them longer without the page changing first.
+  validation {
+    condition     = var.log_retention_days <= jsondecode(file("${path.module}/data-retention.json")).logMaxDays
+    error_message = "log_retention_days may not exceed logMaxDays in data-retention.json, the period the privacy page states."
+  }
 }
 
 variable "api_throttling_burst_limit" {
@@ -386,7 +394,7 @@ variable "waitlist_global_daily_quota" {
 }
 
 variable "waitlist_max_entries" {
-  description = "The most joins the waitlist admits: a join counts whether its address is new or already listed (so no answer says which), and every stored entry was written by one, so it also bounds the entries stored. Deletes and purges by the owner's script lower the count; TTL expiry does not until a recount. Once reached, every join is refused with 409 waitlist_full, and from 90 percent the waitlist near capacity alarm fires."
+  description = "The most joins the waitlist admits: a join counts whether its address is new or already listed (so no answer says which), and every stored entry was written by one, so it also bounds the entries stored. Only joins raise the count and nothing lowers it (deletes, purges and TTL leave it, so no answer depends on what was listed) except the owner's reset of a closed list. Once reached, every join is refused with 409 waitlist_full, and from 90 percent the waitlist near capacity alarm fires."
   type        = number
   default     = 10000
 

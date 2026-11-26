@@ -5,7 +5,8 @@ import { CONSENT_TEXT, ENTRY_RETENTION_SENTENCE, NETWORK_COUNT_SENTENCE } from '
 
 // The periods the waitlist's texts state, tied to the backend's constants through the
 // fixture backend/tests/unit/test_waitlist_retention.py writes: an entry expires
-// entryDays after it was last written, and the network's count is keyed by its UTC day.
+// entryDays after the day of its address's first join (a repeat never moves it), and the
+// network's count is keyed by its UTC day.
 // TTL only makes an expired item eligible for deletion, so the texts say when it stops
 // being used and that deletion follows, usually within a few days.
 const waitlistSection = privacy.sections.find((section) => section.heading === 'The waitlist')
@@ -14,7 +15,7 @@ const sectionText = (waitlistSection?.paragraphs ?? []).map((p) => (typeof p ===
 describe('waitlist retention texts', () => {
   it('state the entry period the backend keeps, word for word', () => {
     expect(ENTRY_RETENTION_SENTENCE).toBe(
-      `In any case it stops being used ${String(retention.entryDays)} days after you last joined and is deleted shortly after, usually within a few days.`,
+      `In any case it stops being used ${String(retention.entryDays)} days after the day you first joined and is deleted shortly after, usually within a few days. Joining again does not extend this.`,
     )
     expect(CONSENT_TEXT).toContain(ENTRY_RETENTION_SENTENCE)
     expect(sectionText.some((p) => p.includes(ENTRY_RETENTION_SENTENCE))).toBe(true)
@@ -29,7 +30,7 @@ describe('waitlist retention texts', () => {
 
   it('promise no deletion time the storage cannot keep', () => {
     for (const text of [CONSENT_TEXT, ...sectionText]) {
-      expect(text).not.toMatch(/within two days|\b12 months\b|deletes that count/)
+      expect(text).not.toMatch(/within two days|\b12 months\b|deletes that count|last joined|replaces these details/)
     }
   })
 })
