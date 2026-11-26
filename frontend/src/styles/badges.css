@@ -673,7 +673,7 @@
    * drop their volume and draw the filter free glass of the smaller sizes (plainGlass.ts drops it
    * from the drawing too, under the same query; this holds before it has run).
    */
-  @media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  @media (forced-colors: active), (prefers-reduced-transparency: reduce), print {
     .badge-art .ba-volume {
       display: none;
     }

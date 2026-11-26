@@ -90,7 +90,7 @@ inside it, the thickness of its walls with a sharp lip, a reflection of the room
 a hot spot, the glyph's cut in shadow and a small caustic cast under it, from
 SVG filters that every engine draws alike (`feGaussianBlur`,
 `feComponentTransfer`, `feComposite`, `feMerge`), each over the badge's own box,
-with unique ids per badge. Forced colours or a request for less transparency
+with unique ids per badge. Forced colours, a request for less transparency or print
 draw the plain glass instead (`plainGlass.ts`, and the same query in the
 stylesheet). Its styles are in `styles/badges.css`, a luminous root under design
 rule B4. On Progress, `AchievementShelf.tsx` shows the earned ones as a grid of

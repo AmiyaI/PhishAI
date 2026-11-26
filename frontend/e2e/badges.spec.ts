@@ -133,6 +133,20 @@ test('draws the large badge without its volume under forced colours: plain glass
   await expectAccessible(page)
 })
 
+test('prints the large badge as plain glass: on paper there is no light behind it, so the volume’s filters go (Codex’s review of #38)', async ({ page }) => {
+  const shelf = await openShelf(page)
+  await shelf.getByRole('button', { name: 'Reporter' }).click()
+  const art = page.getByRole('dialog', { name: 'Reporter' }).locator('.badge-art[data-size="128"][data-state="earned"]')
+  await expect(art).toHaveAttribute('data-volume', '')
+  // Printing: followed live, as the print preview opens on the page as it is.
+  await page.emulateMedia({ media: 'print' })
+  await expect(art).not.toHaveAttribute('data-volume')
+  expect(await art.locator('filter, [filter], .ba-volume').count()).toBe(0)
+  expect(await art.locator('.ba-glass, .ba-glyph').count()).toBe(2)
+  await page.emulateMedia({ media: 'screen' })
+  await expect(art).toHaveAttribute('data-volume', '')
+})
+
 /** When the last animation declared on `selector` (and inside it) ends: its delay plus its duration, in ms, from the computed styles. */
 function declaredEnd(page: Page, selector: string) {
   return page.evaluate((target) => {

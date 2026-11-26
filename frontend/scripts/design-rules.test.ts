@@ -190,10 +190,10 @@ describe('design rules', () => {
   })
 
   it('gives the large badges’ volume a plain fallback and takes every one of its colours from the stylesheet (B4)', () => {
-    // Forced colours and less transparency drop the volume, in the stylesheet and in the drawing, under one query.
+    // Forced colours, less transparency and print drop the volume, in the stylesheet and in the drawing, under one query.
     const plain = readFileSync(new URL('../src/progression/badges/plainGlass.ts', import.meta.url), 'utf8')
     const query = /PLAIN_GLASS_QUERY = '([^']+)'/.exec(plain)?.[1] ?? ''
-    expect(query).toBe('(forced-colors: active), (prefers-reduced-transparency: reduce)')
+    expect(query).toBe('(forced-colors: active), (prefers-reduced-transparency: reduce), print')
     expect(BADGES_CSS).toContain(`@media ${query} {\n    .badge-art .ba-volume {\n      display: none;`)
     // The drawing holds no colour of its own, so the paint guard above reads every one. The badge
     // components are read with the TypeScript compiler (svg-paint-guard.ts), whatever the syntax: a
