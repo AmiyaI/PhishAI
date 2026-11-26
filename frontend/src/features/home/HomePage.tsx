@@ -10,7 +10,7 @@ import type { Achievement, OpenRound, Progression, ReviewItem } from '../../api/
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { shownAchievements } from '../../progression/achievements.ts'
 import { AchievementMark } from '../../progression/AchievementMark.tsx'
-import { BIAS_LABELS, calibrationLine, calibrationRatesLine, freezeLine, otherXpLine, reviewXpLine, roundClosesLine, roundLengthLine, streakStatusLine } from '../../progression/copy.ts'
+import { BIAS_LABELS, calibrationLine, calibrationRatesLine, freezeLine, otherXpLine, practiceReturnsLine, REVISIT_ROUNDS_LINE, reviewXpLine, roundClosesLine, roundLengthLine, streakStatusLine } from '../../progression/copy.ts'
 import { LevelBar } from '../../progression/LevelMeter.tsx'
 import { levelName } from '../../progression/levels.ts'
 import { nextStep, openRoundFacts, roundAvailability, type NextStep, type RoundAvailability } from '../../progression/practice.ts'
@@ -108,7 +108,7 @@ function stepCopy(step: NextStep, progression: Progression, reviews: number): St
         title: first ? 'Start your first round' : 'Your next round is ready',
         body: first
           ? `${String(ROUND_ITEMS)} messages: emails, calls and sign in pages. Decide if each is phishing or real, then see the red flags. About ${String(ROUND_ABOUT_MINUTES)} minutes.`
-          : `${roundLengthLine()} Each right answer earns XP.`,
+          : `${roundLengthLine(left > 0)} Each right answer earns XP.`,
         action: (
           <Link to={START} state={{ start: true }} className="btn btn-primary btn-lg">
             {first ? 'Start your first round' : 'Start a round'}
@@ -117,8 +117,8 @@ function stepCopy(step: NextStep, progression: Progression, reviews: number): St
         ),
         extra:
           left === 0 ? (
-            // Ready with no new rounds left: the round fills with spaced revisits (contract 1.8.0).
-            <p className="caption-2 text-ink-muted">You have seen every new message we have. Rounds now bring back stories you met weeks ago, about other companies, and they count like new ones.</p>
+            // Ready with no new rounds left: the round is one of spaced revisits (contract 1.9.0).
+            <p className="caption-2 text-ink-muted">{REVISIT_ROUNDS_LINE}</p>
           ) : left <= 5 ? (
             <p className="caption-2 text-ink-muted">
               Rounds only use messages that are new to you. At most {left} more {left === 1 ? 'round' : 'rounds'} can be made for now.
@@ -146,7 +146,7 @@ function stepCopy(step: NextStep, progression: Progression, reviews: number): St
     case 'out-of-practice':
       return {
         title: 'You have seen every message we have for now',
-        body: `Rounds only use messages that are new to you, and you have met them all. More rounds open up when new messages are added.${otherXp ? ` Until then: ${otherXp.charAt(0).toLowerCase()}${otherXp.slice(1)}` : ''}`,
+        body: `Rounds only use messages that are new to you, and you have met them all. ${practiceReturnsLine(step.nextRevisitAt)}${otherXp ? ` Until then: ${otherXp.charAt(0).toLowerCase()}${otherXp.slice(1)}` : ''}`,
         action: reviewLink ? <>{reviewLink}{analyzeLink}</> : analyzeLink,
       }
   }

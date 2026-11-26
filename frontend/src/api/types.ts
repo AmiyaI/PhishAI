@@ -31,6 +31,7 @@ export type AnalysisProgression = NonNullable<Analysis['progression']>
 export type Round = Schemas['Round']
 export type RoundItem = Schemas['RoundItem']
 export type RoundAnswerResult = Schemas['RoundAnswerResult']
+export type Revisit = Schemas['Revisit']
 export type RoundSummary = Schemas['RoundSummary']
 export type RoundStatus = Schemas['RoundStatus']
 export type RoundStart = Schemas['RoundStart']

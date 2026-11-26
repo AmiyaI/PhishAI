@@ -427,6 +427,7 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "record_not_full",
       "recent_mistakes",
       "harder_items_needed",
+      "new_answers_needed",
       "open_fix_its",
       "history_below_bar",
       "answers_pending"
@@ -1169,6 +1170,16 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
             "type": "integer",
             "minimum": 0,
             "maximum": 2
+          },
+          "newPhishing": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8
+          },
+          "newGenuine": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8
           }
         }
       },

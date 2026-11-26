@@ -128,10 +128,10 @@ describe('a round', () => {
     )
     renderRound()
     await heading('Message 1 of 8')
-    expect(screen.queryByText(/A revisit/)).toBeNull()
+    expect(screen.queryByText(/You met this story/)).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
     await screen.findByRole('heading', { name: 'Correct' })
-    expect(screen.getByText('A revisit: you met this story 23 days ago, about another company. It counts like a new message.')).toBeInTheDocument()
+    expect(screen.getByText('You met this story 23 days ago, about another company. A right answer earns XP, as for a new message.')).toBeInTheDocument()
   })
 
   it('sends one answer however many times the button is pressed', async () => {
@@ -365,6 +365,17 @@ describe('a round', () => {
     expect(await heading('You have seen every message we have for now')).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: 'Review past misses' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Check a real message' })).toBeInTheDocument()
+    expect(screen.getByText(/More rounds open up when new messages are added/)).toBeInTheDocument()
+  })
+
+  it('says when stories met before come back, from the refusal itself', async () => {
+    roundServer()
+    const at = '2026-12-24T00:00:00Z'
+    server.use(http.post(`${API_URL}/v1/rounds`, () => problem(409, 'out_of_practice', { practice: { ...outOfPractice, nextRevisitAt: at } })))
+    renderRound({ start: true })
+    expect(await heading('You have seen every message we have for now')).toBeInTheDocument()
+    expect(screen.getByText(/Stories you have met come back three weeks after you last saw them/)).toBeInTheDocument()
+    expect(screen.queryByText(/when new messages are added/)).toBeNull()
   })
 })
 
@@ -462,6 +473,17 @@ describe('preparing a round', () => {
     )
     renderRound({ start: true })
     expect(await heading('You have seen every message we have for now')).toBeInTheDocument()
+  })
+
+  it('says when stories come back when a fill answers out of practice with that date', async () => {
+    roundServer()
+    server.use(
+      http.post(`${API_URL}/v1/rounds`, () => problem(409, 'pool_exhausted', { practice: preparingPractice })),
+      http.post(`${API_URL}/v1/practice-pool/items`, () => problem(409, 'out_of_practice', { practice: { ...outOfPractice, nextRevisitAt: '2026-12-24T00:00:00Z' } })),
+    )
+    renderRound({ start: true })
+    expect(await heading('You have seen every message we have for now')).toBeInTheDocument()
+    expect(screen.getByText(/Your next round can start from/)).toBeInTheDocument()
   })
 })
 
