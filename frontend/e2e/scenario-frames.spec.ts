@@ -18,6 +18,19 @@ const SHORT_LAPTOPS = [
 
 test.skip(({ isMobile }) => isMobile, 'The cap applies from tablet width; phones scroll the page.')
 
+/*
+ * Keyboard scrolling without Chromium's glide. Chromium animates an arrow, Home or End
+ * scroll over a few frames and can drop the next scrolling key that arrives during that
+ * animation or just after it, even on a bare page with none of the site's code, and more
+ * often the busier the machine. That is the browser's animation, not the frame's
+ * behaviour, so the keyboard test below drives Chromium with instant scrolling: every key
+ * lands at once and each check reads exactly where that key put the frame. Nothing else in
+ * this file scrolls by input. Programmatic and CSS smooth scrolling are instant as well
+ * under this switch, so it stays here rather than in the shared projects, whose landing
+ * tests exercise the page's smooth scrolling.
+ */
+test.use({ launchOptions: { args: ['--disable-smooth-scrolling'] } })
+
 /** How the frame and its message box are sized: what overflows, and whether anything is cut. */
 function frameState(article: Locator) {
   return article.evaluate((frame) => {
@@ -168,6 +181,8 @@ test('demo: a frame taller than its cap scrolls whole by keyboard, and Tab leave
   await expect(article).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await expect.poll(position).toBeGreaterThan(0)
+  // One step, not the whole way.
+  expect(await atEnd()).toBe(false)
   await page.keyboard.press('End')
   await expect.poll(atEnd).toBe(true)
   await page.keyboard.press('Home')
