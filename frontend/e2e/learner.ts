@@ -20,7 +20,7 @@ import type {
   Verdict,
 } from '../src/api/types.ts'
 import { analysisWithXp } from '../src/test/fixtures.ts'
-import { achievement, achievements, asItemResult, levelAt, newLearner, regularLearner, readyPractice, tierXp } from '../src/test/progression.ts'
+import { achievement, achievements, asItemResult, levelAt, newLearner, regularLearner, plannedDifficulty, readyPractice, tierXp } from '../src/test/progression.ts'
 import { graded, served, type StoredScenario } from '../src/test/served.ts'
 
 export type Planned = { stored: StoredScenario; scenario: Scenario }
@@ -73,7 +73,7 @@ export const ROUND_ITEMS = ['demo-email-01', 'demo-voice-04', 'demo-web-01', 'de
 /** Where a pooled call's recording is served in tests: the site's own demo clip. */
 export const POOL_AUDIO_URL = '/voiceovers/demo-voice-01.mp3'
 
-/** The same mix with hard items (difficulty 4 and 5) at 2, 3, 5 and 6: for the "Hard" tag and the hard catch. */
+/** The same mix with hard items (difficulty 4 and 5) at 2, 3, 5 and 6: for the "Hard" tag after the answer and the hard catch. */
 export const HARD_ROUND_ITEMS = ['demo-email-01', 'demo-voice-04', 'demo-email-03', 'demo-web-05', 'demo-voice-01', 'demo-voice-03', 'demo-web-04', 'demo-email-05']
 
 export function plannedRound(shipped: readonly StoredScenario[], organizations: Parameters<typeof served>[1], ids: readonly string[] = ROUND_ITEMS): Planned[] {
@@ -261,13 +261,15 @@ export class FakeLearner {
     if (round.status !== 'open' || Date.now() >= Date.parse(round.expiresAt)) return { status: 409, body: { code: 'conflict' } }
     const planned = at(this.planned, index)
     const grade = graded(planned.stored, verdict)
-    const xpAwarded = grade.correct ? tierXp(planned.scenario.difficulty) : 0
+    const difficulty = plannedDifficulty(planned)
+    const xpAwarded = grade.correct ? tierXp(difficulty) : 0
     const before = levelAt(this.totalXp).level
     this.totalXp += xpAwarded
     const level = levelAt(this.totalXp)
     const result: RoundAnswerResult = {
       ...grade,
       xpAwarded,
+      difficulty,
       level,
       levelsGained: Array.from({ length: level.level - before }, (_, at) => before + at + 1),
     }

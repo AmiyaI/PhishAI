@@ -4,7 +4,7 @@ import { levelStart } from '../progression/levels.ts'
 import { HARD_DIFFICULTY } from '../progression/rules.ts'
 import { PLANNED, achievement, levelAt, roundWith, summaryOf } from '../test/progression.ts'
 import { GLINTS_PER_ROUND, rankOf } from './ladder.ts'
-import { answerMoments, earnsLight, GLOW_MIN_RIGHT, hardLine, isHard, levelBarMotion, nextTitleLine, runAt, summaryMoment } from './moments.ts'
+import { answerMoments, answeredDifficulty, earnsLight, GLOW_MIN_RIGHT, hardLine, isHard, levelBarMotion, nextTitleLine, runAt, summaryMoment } from './moments.ts'
 
 const flip = (verdict: Verdict): Verdict => (verdict === 'phishing' ? 'legitimate' : 'phishing')
 
@@ -16,10 +16,19 @@ function round(answers: readonly boolean[], hard: readonly number[] = []): Round
 
 describe('a hard item', () => {
   it('is one in the hardest tier, by the difficulty the API sends', () => {
-    expect(isHard({ difficulty: HARD_DIFFICULTY })).toBe(true)
-    expect(isHard({ difficulty: 5 })).toBe(true)
-    expect(isHard({ difficulty: HARD_DIFFICULTY - 1 })).toBe(false)
-    expect(isHard({ difficulty: 1 })).toBe(false)
+    expect(isHard(HARD_DIFFICULTY)).toBe(true)
+    expect(isHard(5)).toBe(true)
+    expect(isHard(HARD_DIFFICULTY - 1)).toBe(false)
+    expect(isHard(1)).toBe(false)
+    expect(isHard(undefined)).toBe(false)
+  })
+
+  it('is told only once answered: from the answer, or from the item for an API before 1.8.0', () => {
+    expect(answeredDifficulty({ scenario: { difficulty: 5 } })).toBeUndefined()
+    expect(answeredDifficulty({ scenario: { difficulty: 5 }, result: {} })).toBe(5)
+    expect(answeredDifficulty({ scenario: {}, result: { difficulty: 4 } })).toBe(4)
+    expect(answeredDifficulty({ scenario: { difficulty: 1 }, result: { difficulty: 4 } })).toBe(4)
+    expect(answeredDifficulty({ scenario: {}, result: {} })).toBeUndefined()
   })
 
   it('caught says so, in words that name what the learner did right', () => {

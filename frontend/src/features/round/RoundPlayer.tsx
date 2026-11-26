@@ -8,7 +8,7 @@ import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import type { FocusClaim } from '../../components/focusHandoff.ts'
 import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
 import { formatAward, levelsGainedLine } from '../../progression/levels.ts'
-import { answerMoments, isHard } from '../../reward/moments.ts'
+import { answerMoments, answeredDifficulty, isHard } from '../../reward/moments.ts'
 import { useMomentPlayback } from '../../reward/playback.ts'
 import { answerHarmony, answerLift } from '../../reward/sound/cues.ts'
 import { SoundOffer } from '../../reward/sound/SoundControls.tsx'
@@ -24,9 +24,11 @@ import { RoundBar } from './RoundBar.tsx'
 import { answeredCount } from './roundState.ts'
 
 /**
- * Shown before the answer on the hardest tier's items: a catch feels earned and a miss stings
- * less. It reveals the difficulty, never the answer. It sits inside the message's heading, so a
- * screen reader landing on the heading hears it as words ("Message 3 of 8, Hard"), not a colour.
+ * Shown once the hardest tier's items are answered, caught or missed: a catch feels earned and a
+ * miss stings less. Never before the answer: how hard an item is would then be something seen
+ * before answering, and rounds keep everything seen then from telling the answer
+ * (docs/progression.md, Rounds). It sits inside the message's heading, so a screen reader hears
+ * it as words ("Message 3 of 8, Hard"), not a colour.
  */
 function HardTag() {
   return (
@@ -71,8 +73,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
   // or pressed anything else meanwhile, it stays there and the message is announced instead
   // (focusHandoff.ts). The same heading is not focused again for its own feedback.
   // The screen starts at the top of the page when it takes focus (the last message's feedback was often scrolled down).
-  const hard = scenario !== undefined && isHard(scenario)
-  const { ref: headingRef, said: arrived } = useFocusHandoff<HTMLHeadingElement>(claim, `Message ${String(index + 1)} of ${String(round.items.length)}${hard ? ', Hard' : ''}.`, `${round.id}:${String(index)}`, { toTop: true })
+  const { ref: headingRef, said: arrived } = useFocusHandoff<HTMLHeadingElement>(claim, `Message ${String(index + 1)} of ${String(round.items.length)}.`, `${round.id}:${String(index)}`, { toTop: true })
 
   // Each answer's moment, from this round's results only, with the round's Glint budget spent in order.
   const moments = useMemo(() => answerMoments(round), [round])
@@ -87,6 +88,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
 
   if (!item || !scenario) return null
   const result = item.result
+  const hard = isHard(answeredDifficulty(item))
   const done = answeredCount(round)
   const gained = result?.levelsGained ? levelsGainedLine(result.levelsGained) : null
 
