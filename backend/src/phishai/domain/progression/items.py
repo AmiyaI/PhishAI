@@ -82,9 +82,14 @@ class PoolItem(DomainModel):
     # (phishai.domain.progression.seeded); until then such an item is unverified.
     premise: Text | None = None
     # The rule its stored scenario broke when it was judged (a GenerationRejectedError
-    # code), which withdraws it and frees its template for a replacement; None when it
-    # passed.
+    # code, or the publish review's), which withdraws it and frees its template for a
+    # replacement; None when it passed.
     rejected: Text | None = None
+    # The rubric (phishai.domain.review.REVIEW_RUBRIC) under which the publish review passed
+    # its stored scenario. An item with no passing review under the rubric in force is
+    # unverified (phishai.domain.progression.standing.item_state) until the owner's paid,
+    # capped review run judges it (seed_practice_pool.py --replace).
+    reviewed: Text | None = None
 
 
 class AnsweredItem(DomainModel):

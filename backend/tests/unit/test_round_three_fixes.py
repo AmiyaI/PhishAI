@@ -12,7 +12,6 @@ from phishai.domain.call_statements import CALL_STATEMENTS, statement_for
 from phishai.domain.generation import (
     GenerationRejectedError,
     build_generation_prompt,
-    build_scenario,
 )
 from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.organization_facts import FACTS
@@ -24,7 +23,7 @@ from phishai.domain.organizations import (
 )
 from phishai.domain.pretext_model import Family
 from phishai.domain.pretexts import channel_organizations, never_calls_organizations, profile
-from tests.plans import PRETEXTS_BY_ID, generated, plan
+from tests.plans import PRETEXTS_BY_ID, build, generated, plan
 
 ID = "4b8e7c1e-2f7a-4d55-9c1b-5b7c3c0f9a10"
 
@@ -118,10 +117,10 @@ def test_a_page_that_asks_for_the_password_must_be_the_form_whatever_its_family(
         "redFlags": [],
         "explanation": "You opened chase.com yourself, from your own bookmark.",
     }
-    assert build_scenario(generated(page), signin, ID).answer is Verdict.LEGITIMATE
+    assert build(generated(page), signin, ID).answer is Verdict.LEGITIMATE
     for entry in (replace(bank, sign_in_page=False), relabelled):
         with pytest.raises(GenerationRejectedError):
-            build_scenario(generated(page), replace(signin, pretext=entry), ID)
+            build(generated(page), replace(signin, pretext=entry), ID)
     with pytest.raises(ValueError, match="never needs the company's password sign-in"):
         replace(
             PRETEXTS_BY_ID["web-signin-copy-unusual-activity"],
@@ -155,7 +154,7 @@ def test_a_genuine_bank_sign_in_page_asks_for_its_password(org_id: str) -> None:
         "redFlags": [],
         "explanation": f"You opened {bank.primary_domain} yourself, from your own bookmark.",
     }
-    scenario = build_scenario(generated(page), signin, ID)
+    scenario = build(generated(page), signin, ID)
     assert scenario.answer is Verdict.LEGITIMATE
 
 
@@ -230,7 +229,7 @@ _ESIGN_PAGE: dict[str, Any] = {
 
 def _rejected_code(output, scenario_plan) -> str:  # type: ignore[no-untyped-def]
     with pytest.raises(GenerationRejectedError) as raised:
-        build_scenario(output, scenario_plan, ID)
+        build(output, scenario_plan, ID)
     return raised.value.code
 
 
@@ -248,7 +247,7 @@ def test_a_senders_document_password_is_not_an_account_sign_in(company: str) -> 
     page["content"]["brandName"] = esign.organization.name
     for label in ("Document password", "Access code", "Password"):
         output = generated(page, formFields=[label])
-        assert build_scenario(output, esign, ID).answer is Verdict.LEGITIMATE, label
+        assert build(output, esign, ID).answer is Verdict.LEGITIMATE, label
     # The purpose decides, not the label: a field that names the account is still a sign-in.
     for label in ("Account password", f"{esign.organization.name} password"):
         assert _rejected_code(generated(page, formFields=[label]), esign) == "genuine_sign_in"

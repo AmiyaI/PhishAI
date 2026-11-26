@@ -32,6 +32,11 @@ corrected premise ("regular renewal", not "yearly") leaves the old text valid. T
 premise fingerprint's job (phishai.domain.pretext_model.premise_fingerprint,
 PoolItem.premise): an item written from an earlier version of its entry is withdrawn, not
 re-judged.
+
+What the publish review is asked (phishai.domain.review: its questions, prompt and schema)
+is pinned apart, as REVIEW_RUBRIC: a new rubric needs a paid review of every item, a new
+rule only this free revalidation, so neither forces the other. The exact rules applied to a
+stored review's requests are validation's, so CONTENT_RULES covers them.
 """
 
-CONTENT_RULES = "edeee0f74bb355c6"
+CONTENT_RULES = "6fd7526a667df8b4"

@@ -10,9 +10,15 @@ import json
 from datetime import date
 from typing import Any
 
-from phishai.domain.generation import GeneratedScenario, GenerationPlan
+from phishai.domain.generation import (
+    AUTOMATED,
+    GeneratedScenario,
+    GenerationPlan,
+    build_scenario,
+    planned_register,
+)
 from phishai.domain.lookalikes import Lookalike, Technique
-from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.models import IndicatorCategory, RegisterKind, Scenario, ScenarioType, Verdict
 from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID
 from phishai.domain.pretexts import PRETEXTS, Identities, Pretext
 
@@ -138,67 +144,139 @@ def plan(
     )
 
 
-PHISHING_EMAIL: dict[str, Any] = {
-    "content": {
-        "fromName": "PayPal Security",
-        "fromAddress": "fixture-only@paypal-secure-login.test",
-        "subject": "Unusual sign in on your account",
-        "body": "Your account will be limited today unless you confirm your login. "
-        "Call (312) 555-0142 with questions.",
-        "linkText": "Confirm now",
-        "linkUrl": "https://paypal-secure-login.test/confirm",
-    },
-    "redFlags": [
-        {"category": "urgency_or_threat", "evidence": "Your account will be limited today"},
-        {"category": "lookalike_domain", "evidence": "paypal-secure-login.test"},
-        {"category": "credential_request", "evidence": "Confirm now"},
-    ],
-    "explanation": "The link goes to paypal-secure-login.test, not paypal.com.",
+# A request of the kind each request category is about (content_quality.REQUEST_FITS), for
+# fixtures that flag a request without declaring it: what the request rules are not about.
+_REQUEST_OF: dict[str, tuple[str, str]] = {
+    "credential_request": ("type_on_page", "password"),
+    "code_request": ("say_on_call", "one_time_code"),
+    "payment_or_gift_card_request": ("pay_or_transfer", "money"),
+    "money_transfer_request": ("pay_or_transfer", "money"),
+    "personal_information_request": ("type_on_page", "identity_details"),
+    "remote_access_request": ("install_or_allow", "device"),
+    "callback_request": ("call_number", "nothing"),
+    "unexpected_attachment": ("open_attachment", "nothing"),
+    "secrecy_request": ("keep_secret", "nothing"),
 }
-LEGITIMATE_EMAIL: dict[str, Any] = {
-    "content": {
-        "fromName": "PayPal",
-        "fromAddress": "fixture-only@paypal.com",
-        "subject": "Your password was changed",
-        "body": "Hi Priya, your PayPal password was changed today. If this was not you, "
-        "go to paypal.com and contact us from the Help Center.",
-    },
-    "redFlags": [],
-    "explanation": "It comes from paypal.com and asks for nothing.",
-}
-PHISHING_VOICE: dict[str, Any] = {
-    "content": {
-        "callerId": "(312) 555-0142",
-        "claimedIdentity": "Chase fraud department",
-        "transcript": "This is Marcus from Chase. Read me the code we just texted you right now.",
-    },
-    "redFlags": [
-        {"category": "code_request", "evidence": "Read me the code we just texted you"},
-        {"category": "urgency_or_threat", "evidence": "right now"},
-    ],
-    "explanation": "Banks never ask you to read back a one-time code.",
-}
-PHISHING_WEB: dict[str, Any] = {
-    "content": {
-        "url": "https://netflix-secure-login.test/account",
-        "pageTitle": "Update your payment",
-        "brandName": "Netflix",
-        "formFields": ["Email", "Password", "Card number"],
-        "submitLabel": "Update",
-        "notice": "Your membership is on hold.",
-    },
-    "redFlags": [
-        {"category": "lookalike_domain", "evidence": "netflix-secure-login.test"},
-        {"category": "credential_request", "evidence": "Password"},
-        {"category": "payment_or_gift_card_request", "evidence": "Card number"},
-    ],
-    "explanation": "Netflix pages live on netflix.com.",
-}
+
+
+def structured(data: dict[str, Any]) -> dict[str, Any]:
+    """Model output with what the generation schema now also asks for and a fixture of an
+    older shape leaves out: a why for each flag, and, when no requests are given, one
+    request of its kind for each request flag, quoting its evidence."""
+    data = json.loads(json.dumps(data))
+    flags = data.setdefault("redFlags", [])
+    for flag in flags:
+        flag.setdefault("why", f"The quote shows {flag['category']}.")
+    if "requests" not in data:
+        data["requests"] = [
+            {"action": action, "target": target, "evidence": flag["evidence"]}
+            for flag in flags
+            if flag["category"] in _REQUEST_OF
+            for action, target in [_REQUEST_OF[flag["category"]]]
+        ]
+    return data
+
+
+PHISHING_EMAIL: dict[str, Any] = structured(
+    {
+        "content": {
+            "fromName": "PayPal Security",
+            "fromAddress": "fixture-only@paypal-secure-login.test",
+            "subject": "Unusual sign in on your account",
+            "body": "Your account will be limited today unless you confirm your login. "
+            "Call (312) 555-0142 with questions.",
+            "linkText": "Confirm now",
+            "linkUrl": "https://paypal-secure-login.test/confirm",
+        },
+        "redFlags": [
+            {"category": "urgency_or_threat", "evidence": "Your account will be limited today"},
+            {"category": "lookalike_domain", "evidence": "paypal-secure-login.test"},
+            {"category": "credential_request", "evidence": "Confirm now"},
+        ],
+        "explanation": "The link goes to paypal-secure-login.test, not paypal.com.",
+    }
+)
+LEGITIMATE_EMAIL: dict[str, Any] = structured(
+    {
+        "content": {
+            "fromName": "PayPal",
+            "fromAddress": "fixture-only@paypal.com",
+            "subject": "Your password was changed",
+            "body": "Hi Priya, your PayPal password was changed today. If this was not you, "
+            "go to paypal.com and contact us from the Help Center.",
+        },
+        "redFlags": [],
+        "explanation": "It comes from paypal.com and asks for nothing.",
+    }
+)
+PHISHING_VOICE: dict[str, Any] = structured(
+    {
+        "content": {
+            "callerId": "(312) 555-0142",
+            "claimedIdentity": "Chase fraud department",
+            "transcript": "This is Marcus from Chase. Read me the code we just texted you "
+            "right now.",
+        },
+        "redFlags": [
+            {"category": "code_request", "evidence": "Read me the code we just texted you"},
+            {"category": "urgency_or_threat", "evidence": "right now"},
+        ],
+        "explanation": "Banks never ask you to read back a one-time code.",
+    }
+)
+PHISHING_WEB: dict[str, Any] = structured(
+    {
+        "content": {
+            "url": "https://netflix-secure-login.test/account",
+            "pageTitle": "Update your payment",
+            "brandName": "Netflix",
+            "formFields": ["Email", "Password", "Card number"],
+            "submitLabel": "Update",
+            "notice": "Your membership is on hold.",
+        },
+        "redFlags": [
+            {"category": "lookalike_domain", "evidence": "netflix-secure-login.test"},
+            {"category": "credential_request", "evidence": "Password"},
+            {"category": "payment_or_gift_card_request", "evidence": "Card number"},
+        ],
+        "explanation": "Netflix pages live on netflix.com.",
+    }
+)
+
+
+def speaking(output: GeneratedScenario, plan: GenerationPlan) -> GeneratedScenario:
+    """The output with the register fields its plan's schema asks for (planned_register),
+    unless it declares its own."""
+    if output.speaker is not None:
+        return output
+    register = planned_register(plan)
+    if register is None:
+        return output
+    if register.kind is RegisterKind.PERSON:
+        return output.model_copy(update={"speaker": register.name})
+    return output.model_copy(update={"speaker": AUTOMATED, "hands_off_to": register.hands_off_to})
+
+
+def model_reply(base: dict[str, Any], plan: GenerationPlan) -> dict[str, Any]:
+    """The JSON a model following the plan's schema replies with: `base` made structured,
+    with the register fields of the plan (planned_register)."""
+    data = structured(base)
+    register = planned_register(plan)
+    if register is not None and "speaker" not in data:
+        if register.kind is RegisterKind.PERSON:
+            data["speaker"] = register.name
+        else:
+            data["speaker"] = AUTOMATED
+            if register.hands_off_to is not None:
+                data["handsOffTo"] = register.hands_off_to
+            if plan.scenario_type is ScenarioType.VOICE:
+                data["keypadOptions"] = []
+    return data
 
 
 def generated(base: dict[str, Any], **content: Any) -> GeneratedScenario:
     """The model output `base`, with content fields replaced (None removes one)."""
-    data = json.loads(json.dumps(base))
+    data = structured(base)
     for name, value in content.items():
         if value is None:
             data["content"].pop(name, None)
@@ -214,4 +292,10 @@ ASK_FLAG = {"category": "credential_request", "evidence": "Confirm now"}
 def with_flags(base: dict[str, Any], flags: list[dict[str, str]]) -> GeneratedScenario:
     data = json.loads(json.dumps(base))
     data["redFlags"] = flags
-    return GeneratedScenario.model_validate(data)
+    data.pop("requests", None)
+    return GeneratedScenario.model_validate(structured(data))
+
+
+def build(output: GeneratedScenario, plan: GenerationPlan, scenario_id: str) -> Scenario:
+    """build_scenario of the output, with the register fields of its plan (speaking)."""
+    return build_scenario(speaking(output, plan), plan, scenario_id)

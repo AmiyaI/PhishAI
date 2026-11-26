@@ -16,6 +16,7 @@ from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.pool import pool_item, unavailable_templates
 from phishai.domain.progression.standing import ItemState, item_state, revalidated
 from tests.plans import pretext
+from tests.reviews import with_review
 
 YOUTUBE_CODE = {
     "url": "https://accounts.google.com/signin/challenge/totp",
@@ -58,9 +59,9 @@ def stored(
     scenario_id: str = "pool-1",
 ) -> Scenario:
     """A scenario as the pool stores it, built without today's checks (as an earlier
-    generator may have accepted it)."""
+    generator may have accepted it), with a passing publish review (tests.reviews)."""
     p = pretext(entry)
-    return Scenario.model_validate(
+    return _reviewed(
         {
             "id": scenario_id,
             "type": p.scenario_type,
@@ -74,6 +75,10 @@ def stored(
             ),
         }
     )
+
+
+def _reviewed(data: dict[str, Any]) -> Scenario:
+    return with_review(Scenario.model_validate(data))
 
 
 def _rule(scenario: Scenario, entry: str) -> str | None:

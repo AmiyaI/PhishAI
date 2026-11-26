@@ -33,6 +33,15 @@
     "explanation": "The message asks you to verify your identity through its link, and that ask is the warning sign: it is how passwords are stolen. The link and the sender are on paypal-security-verify.com, not PayPal's real domain, paypal.com; anyone can register a name that contains PayPal's. The threat of suspension is there to rush you. A real security alert lets you check in the app or on a site you type yourself.",
     "organization": {
       "id": "paypal"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "open_link",
+          "target": "password",
+          "evidence": "verify your identity using the link below"
+        }
+      ]
     }
   },
   {
@@ -73,6 +82,20 @@
     "explanation": "It asks for your bank account and routing numbers and a fee paid in gift cards, and those asks give it away: no real company collects a fee in gift cards. You cannot win a contest you never entered, the 24 hour deadline is pressure, and target-rewards-winner.com is not Target's real domain, target.com. Scams like this are often written without a single mistake, so judge a message by what it asks for, not by its spelling.",
     "organization": {
       "id": "target"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "reply_to_sender",
+          "target": "bank_details",
+          "evidence": "reply with your full name, bank account number and routing number"
+        },
+        {
+          "action": "pay_or_transfer",
+          "target": "money",
+          "evidence": "A $49 processing fee must be paid in gift cards"
+        }
+      ]
     }
   },
   {
@@ -109,6 +132,20 @@
     "explanation": "The visible link text shows appleid.apple.com, which is a real Apple address, but the actual address is a subdomain of apple-password-reset.net, a different site that only borrows Apple's name. Read a web address from the right, starting just before the first single slash: the last two parts there, apple-password-reset.net, name the site you will actually reach. The sender is not on an Apple domain either. Combined with a same-day lockout threat and a request for your current password, this is credential phishing. Report it to IT through a channel you already know.",
     "organization": {
       "id": "apple"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "open_link",
+          "target": "nothing",
+          "evidence": "Open the reset page below"
+        },
+        {
+          "action": "type_on_page",
+          "target": "password",
+          "evidence": "enter your current password"
+        }
+      ]
     }
   },
   {
@@ -128,6 +165,15 @@
     "explanation": "The sender and the link both use Spotify's real domain, spotify.com. The message greets you by name, matches a subscription you would recognize, shows only the last four digits of the card, and says no action is needed. It asks for nothing and invites you to check your account by going to the site yourself, which is exactly what a safe receipt looks like.",
     "organization": {
       "id": "spotify"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "use_own_app",
+          "target": "nothing",
+          "evidence": "signing in to spotify.com from your browser or the Spotify app"
+        }
+      ]
     }
   },
   {
@@ -147,6 +193,15 @@
     "explanation": "The sender, accounts.google.com, and the link, myaccount.google.com, are both subdomains of google.com, Google's real domain. The message creates no deadline, asks for no password or code, and says you need to do nothing if the sign-in was yours. Even so, the safest habit is to open your account by typing the address yourself rather than following any link.",
     "organization": {
       "id": "google"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "open_link",
+          "target": "nothing",
+          "evidence": "see security activity at https://myaccount.google.com/notifications"
+        }
+      ]
     }
   },
   {
@@ -177,6 +232,20 @@
     "explanation": "Delivery companies do not call to accuse you of shipping illegal items, and no real investigator asks you to read out your Social Security number on an unexpected call. The caller uses authority and fear so you act before thinking. Hang up and contact FedEx yourself through fedex.com.",
     "organization": {
       "id": "fedex"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "say_on_call",
+          "target": "identity_details",
+          "evidence": "confirm your full Social Security number and your date of birth"
+        },
+        {
+          "action": "say_on_call",
+          "target": "identity_details",
+          "evidence": "read me your number now"
+        }
+      ]
     }
   },
   {
@@ -211,6 +280,20 @@
     "explanation": "Apple does not monitor your devices and call you about breaches. This caller wants remote control of your device, which gives them access to everything on it, and then asks for payment in gift cards, which no real support desk accepts. Hang up and do not install anything. If you are worried, contact Apple Support yourself through apple.com.",
     "organization": {
       "id": "apple"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "install_or_allow",
+          "target": "device",
+          "evidence": "install our remote access tool so I can take control of your screen"
+        },
+        {
+          "action": "pay_or_transfer",
+          "target": "money",
+          "evidence": "pay with Apple gift cards"
+        }
+      ]
     }
   },
   {
@@ -245,6 +328,20 @@
     "explanation": "The caller ID shows CHASE BANK, but caller ID can be spoofed to show any name, so it proves nothing. A real fraud team already knows your card number and will never ask for the security code or for a one-time code sent to your phone; that code is what lets the caller sign in as you. The ten-minute deadline is pressure. Hang up and call the number printed on the back of your card.",
     "organization": {
       "id": "chase"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "say_on_call",
+          "target": "card_details",
+          "evidence": "verify your card number and the three-digit security code on the back"
+        },
+        {
+          "action": "say_on_call",
+          "target": "one_time_code",
+          "evidence": "please read it back to me"
+        }
+      ]
     }
   },
   {
@@ -262,6 +359,20 @@
     "explanation": "This message tells you about activity but asks for nothing. It points you to channels you already trust, the official app, the bank's real website, wellsfargo.com, or the number on your card, and states plainly that the bank never asks for passwords or codes by phone. Even so, the safe habit is to follow its advice and contact the bank yourself rather than responding to the call.",
     "organization": {
       "id": "wellsfargo"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "use_own_app",
+          "target": "nothing",
+          "evidence": "sign in to the Wells Fargo Mobile app or at wellsfargo.com"
+        },
+        {
+          "action": "call_number",
+          "target": "nothing",
+          "evidence": "call the number printed on the back of your card"
+        }
+      ]
     }
   },
   {
@@ -279,6 +390,20 @@
     "explanation": "A bill reminder that matches an account you know you have and points you to the official app and the carrier's real website, verizon.com, is a normal call. It asks for nothing: no payment, password, PIN or personal details over the phone, and there is no pressure. Caller ID proves nothing either way, so if you are ever unsure, open the app yourself rather than calling back.",
     "organization": {
       "id": "verizon"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "use_own_app",
+          "target": "nothing",
+          "evidence": "view it in the My Verizon app or at verizon.com"
+        },
+        {
+          "action": "call_number",
+          "target": "nothing",
+          "evidence": "call us at 555-0129 during business hours"
+        }
+      ]
     }
   },
   {
@@ -318,6 +443,20 @@
     "explanation": "The page wants your password, and it is not on Netflix's real domain, netflix.com: netflix-account-update.com is a different site with Netflix's name added. A copied logo and layout prove nothing, and neither would a padlock, because most phishing sites use https. The address bar is what tells you where you are.",
     "organization": {
       "id": "netflix"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "type_on_page",
+          "target": "contact_details",
+          "evidence": "Email or phone number"
+        },
+        {
+          "action": "type_on_page",
+          "target": "password",
+          "evidence": "Password"
+        }
+      ]
     }
   },
   {
@@ -359,6 +498,30 @@
     "explanation": "The site you would actually reach is bankofamerica-signin-verify.com, not the bank's own domain, bankofamerica.com; a name that contains the bank's is still someone else's site, and words like secure-banking at the front are decoration. No bank sign-in page asks for your card PIN or security answers all at once. The deadline is there to stop you from checking.",
     "organization": {
       "id": "bankofamerica"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "type_on_page",
+          "target": "contact_details",
+          "evidence": "Username"
+        },
+        {
+          "action": "type_on_page",
+          "target": "password",
+          "evidence": "Password"
+        },
+        {
+          "action": "type_on_page",
+          "target": "identity_details",
+          "evidence": "Mother's maiden name"
+        },
+        {
+          "action": "type_on_page",
+          "target": "password",
+          "evidence": "Card PIN"
+        }
+      ]
     }
   },
   {
@@ -380,6 +543,15 @@
     "explanation": "The page is on signin.ebay.com, a subdomain of ebay.com, the marketplace's real domain, and asks only for the email or username you use there. There is no countdown or threat. A padlock alone would not prove that; the domain does. Reaching a sign-in page by typing the address or using a bookmark, rather than following a link from a message, is the safest way to sign in.",
     "organization": {
       "id": "ebay"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "type_on_page",
+          "target": "contact_details",
+          "evidence": "Email or username"
+        }
+      ]
     }
   },
   {
@@ -419,6 +591,25 @@
     "explanation": "The address starts with www.dropbox.com, which looks right, but the registered site is dropbox-shared-files.net, because everything before it is just a subdomain. That name contains Dropbox, yet it is not Dropbox's domain, dropbox.com. An unexpected shared file from a colleague is a common lure for stealing work passwords. If you were not expecting the file, ask the colleague through another channel before signing in anywhere.",
     "organization": {
       "id": "dropbox"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "open_attachment",
+          "target": "nothing",
+          "evidence": "shared 'Q3 budget final.xlsx' with you"
+        },
+        {
+          "action": "type_on_page",
+          "target": "password",
+          "evidence": "Sign in to open the file"
+        },
+        {
+          "action": "type_on_page",
+          "target": "password",
+          "evidence": "Password"
+        }
+      ]
     }
   },
   {
@@ -440,6 +631,15 @@
     "explanation": "accounts.google.com is a subdomain of google.com, Google's real domain, so this is the genuine sign-in page. Reading from the right, the registered domain is what matters, and here it is Google's. Asking for the email first and the password on the next step is a normal sign-in flow.",
     "organization": {
       "id": "google"
+    },
+    "structure": {
+      "requests": [
+        {
+          "action": "type_on_page",
+          "target": "contact_details",
+          "evidence": "Email or phone"
+        }
+      ]
     }
   }
 ]

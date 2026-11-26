@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from phishai.domain.content_quality import unfilled_content
 from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.errors import UpstreamUnavailableError
 from phishai.domain.generation import (
@@ -23,10 +24,20 @@ from phishai.domain.generation import (
     build_generation_prompt,
     correction_prompt,
     generation_schema,
+    planned_register,
 )
-from phishai.domain.models import ScenarioOrganization, ScenarioType, Verdict
+from phishai.domain.models import (
+    EMITTED_CATEGORIES,
+    MAX_TRANSCRIPT_CHARS,
+    RedFlag,
+    ScenarioOrganization,
+    ScenarioStructure,
+    ScenarioType,
+    Verdict,
+)
 from phishai.domain.organizations import ORGANIZATIONS, ORGANIZATIONS_BY_ID
 from phishai.domain.pretexts import PRETEXTS
+from phishai.domain.progression import standing
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.pool import (
     TIERS,
@@ -46,7 +57,16 @@ from phishai.domain.progression.standing import (
     template_id,
     withdrawn,
 )
+from phishai.domain.review import (
+    REVIEW_MAX_TOKENS,
+    REVIEW_SYSTEM_PROMPT,
+    brief_for,
+    review_prompt,
+    review_schema,
+)
 from phishai.progression_service import ProgressionService
+from tests.pool_templates import DEMO_COPIES, demo_template
+from tests.reviews import passing_review
 from tests.unit.progression.test_seeded import CHANGED_SINCE_SEED
 from tests.unit.progression_fakes import FakeAudio, FakeProgressionStore
 from tests.unit.test_progression_service import SCENARIOS, Generator
@@ -219,7 +239,7 @@ def test_old_descriptors_are_judged_again_for_free_before_a_paid_run(
     assert script.work_left(service, store).unverified == len(STORED) - 13
     paid = [*base, "--all-templates", "--max-calls", "500", "--confirm-cost"]
     assert script.main(paid) == 2
-    assert "Run --backfill first" in capsys.readouterr().err
+    assert "Run --replace first" in capsys.readouterr().err
     assert generator.calls == 0
     assert script.main([*base, "--backfill"]) == 0
     out = capsys.readouterr().out
@@ -245,9 +265,9 @@ def test_the_estimate_counts_fills_and_clips(script: Any) -> None:
     assert clip == pytest.approx(0.084)
     left = script.Left(fills=158, clips=49)
     assert script.estimate(left, 207, clip) == (
-        "Estimate: 158 fills x at most 0.025 USD (at most 316 Converse calls)"
-        " + 49 voice clips x at most 0.084 USD = 8.07 USD at list prices,"
-        " each item paid for once."
+        "Estimate: 158 fills x at most 0.030 USD (at most 316 Converse calls) + 158 publish"
+        " reviews x at most 0.010 USD (158 Converse calls) + 49 voice clips x at most 0.084"
+        " USD = 10.44 USD at list prices, each item paid for once."
     )
     # A smaller cap is charged as if its calls were the dearer clips first.
     assert "10 voice clips" in script.estimate(left, 10, clip)
@@ -260,8 +280,8 @@ def test_the_hard_ceiling_bills_every_capped_call_at_the_dearer_kind(script: Any
         "Hard ceiling: 207 paid calls x at most 0.084 USD = 17.39 USD at list prices,"
         " even if every call fails."
     )
-    # A cheaper voice engine leaves the fill as the dearer kind.
-    assert "x at most 0.025 USD" in script.hard_ceiling(1, script.usd_per_clip("standard"))
+    # A cheaper voice engine leaves the fill, its generation and its review, as the dearer.
+    assert "x at most 0.040 USD" in script.hard_ceiling(1, script.usd_per_clip("standard"))
 
 
 class _FailingAudio(FakeAudio):
@@ -493,7 +513,6 @@ def test_the_fill_estimate_covers_the_longest_sampled_request(script: Any) -> No
     for verdict in Verdict:
         for channel in ScenarioType:
             catalog = template_catalog(verdict, channel)
-            fixed = len(GENERATION_SYSTEM_PROMPT) + len(json.dumps(generation_schema(channel)))
             weak = TYPE_INDICATORS[channel] if verdict is Verdict.PHISHING else ()
             for tier in TIERS:
                 for n, template in enumerate(sorted(cell_templates(verdict, channel, tier))):
@@ -506,6 +525,8 @@ def test_the_fill_estimate_covers_the_longest_sampled_request(script: Any) -> No
                             rng=Random(seed),
                             today=None,
                         )
+                        schema = generation_schema(channel, planned_register(plan))
+                        fixed = len(GENERATION_SYSTEM_PROMPT) + len(json.dumps(schema))
                         longest = max(longest, fixed + len(build_generation_prompt(plan)))
     wrapper = len(correction_prompt(GenerationRejectedError("any", "")))
     reply = GENERATION_MAX_TOKENS
@@ -520,6 +541,222 @@ def test_the_fill_estimate_covers_the_longest_sampled_request(script: Any) -> No
         for chars in (longest, reply_chars, longest + wrapper + 2 * reply_chars, reply_chars)
     )
     guardrail = units * script.GUARDRAIL_USD_PER_1000_TEXT_UNITS / 1000
-    assert longest < 8000  # the documented "about 6,800 characters" has room, not slack
+    assert longest < 10_000  # the documented "about 8,800 characters" has room, not slack
     assert model + guardrail <= script.MAX_USD_PER_FILL_ESTIMATE
     assert model + guardrail > 0.8 * script.MAX_USD_PER_FILL_ESTIMATE  # not a stale overshoot
+
+
+# The publish review's cost, and the migration (--replace, --backfill, --audit).
+
+
+def test_the_review_estimate_covers_the_longest_review(script: Any) -> None:
+    """Under the same token ratios and list prices: a review of the longest scenario a
+    call may hold (MAX_TRANSCRIPT_CHARS, flags and notes of the longest quotes, a long
+    explanation), its reply of REVIEW_MAX_TOKENS, and the guardrail's text units for both,
+    fit MAX_USD_PER_REVIEW_ESTIMATE. An estimate, not a bound on any bill."""
+    base = next(s for s in SCENARIOS.values() if s.type is ScenarioType.VOICE and s.red_flags)
+    words = " ".join(f"word{n}" for n in range(2000))[: MAX_TRANSCRIPT_CHARS - 1]
+    content = base.content.model_copy(update={"transcript": words})
+    flags = tuple(
+        RedFlag(category=c, evidence=words[i * 150 : i * 150 + 140].strip())
+        for i, c in enumerate(EMITTED_CATEGORIES[:6])
+    )
+    longest = base.model_copy(
+        update={
+            "content": content,
+            "red_flags": flags,
+            "explanation": "This call is phishing. " + "Why it is. " * 80,
+            "structure": ScenarioStructure(requests=(), flag_notes=("A note of why. " * 10,) * 6),
+        }
+    )
+    brief = brief_for(longest, PRETEXTS[0])
+    request = (
+        len(REVIEW_SYSTEM_PROMPT)
+        + len(json.dumps(review_schema(Verdict.PHISHING)))
+        + len(review_prompt(longest, brief))
+    )
+    model = request / script.CHARS_PER_TOKEN * script.INPUT_USD_PER_MILLION_TOKENS / 1e6
+    model += REVIEW_MAX_TOKENS * script.OUTPUT_USD_PER_MILLION_TOKENS / 1e6
+    unit = script.GUARDRAIL_CHARS_PER_TEXT_UNIT
+    units = math.ceil(request / unit) + math.ceil(
+        REVIEW_MAX_TOKENS * script.OUTPUT_CHARS_PER_TOKEN / unit
+    )
+    total = model + units * script.GUARDRAIL_USD_PER_1000_TEXT_UNITS / 1000
+    assert request < 12_000  # the documented "about 10,500 characters" has room, not slack
+    assert total <= script.MAX_USD_PER_REVIEW_ESTIMATE
+    assert total > 0.8 * script.MAX_USD_PER_REVIEW_ESTIMATE
+
+
+class _Reviewer(Generator):
+    """A generator whose publish review refuses every stored genuine email it is asked to
+    judge, and passes the rest."""
+
+    def review(self, scenario: Any, _: object) -> Any:
+        self.reviews += 1
+        review = passing_review(scenario)
+        if scenario.type is ScenarioType.EMAIL and scenario.answer is Verdict.LEGITIMATE:
+            return review.model_copy(update={"rejected": "review_one_story"})
+        return review
+
+
+@pytest.fixture
+def exact_rules(monkeypatch: pytest.MonkeyPatch, script: Any) -> None:
+    """The stored-scenario rules reduced to one exact rule (a date field holding a relative
+    offset): the demo scenarios that stock these pools are not of the templates they stand
+    in for, and what is tested here is the migration, not the rules (tested in
+    test_content_quality and test_stored_content)."""
+
+    def judged(scenario: Any, _: object) -> None:
+        problem = unfilled_content(scenario.content)
+        if problem is not None:
+            raise GenerationRejectedError(*problem)
+
+    monkeypatch.setattr(standing, "check_stored_scenario", judged)
+    monkeypatch.setattr(script, "check_stored_scenario", judged)
+
+
+def _migrating(store: FakeProgressionStore, *, failing_genuine_email: bool) -> list[str]:
+    """A pool as a deploy that moves the rules and adds the publish review leaves it:
+    every demo scenario three times, each under its own catalog template, judged under
+    earlier rules and never reviewed. With `failing_genuine_email` each genuine email's
+    stored text fails an exact rule (a date field holding a relative offset), as 34 of the
+    49 genuine email templates did in the review's synthetic pool. Returns the templates."""
+    templates = []
+    for copy in range(DEMO_COPIES):
+        for scenario in SCENARIOS.values():
+            template = demo_template(scenario, copy)
+            stored = scenario.model_copy(update={"id": f"{scenario.id}-{copy}", "review": None})
+            if (
+                failing_genuine_email
+                and scenario.type is ScenarioType.EMAIL
+                and scenario.answer is Verdict.LEGITIMATE
+            ):
+                content = stored.content.model_copy(
+                    update={"body": stored.content.body + "\nCheck-in: in 10 days"}  # type: ignore[union-attr]
+                )
+                stored = stored.model_copy(update={"content": content})
+            item = pool_item(stored, template, ItemUse.PRACTICE).model_copy(
+                update={"checked": "earlier-rules"}
+            )
+            store.add(ItemUse.PRACTICE, stored, item)
+            templates.append(template)
+    return templates
+
+
+def _live(store: FakeProgressionStore) -> list[Any]:
+    return [e.item for e in store.pool[ItemUse.PRACTICE] if item_state(e.item) is ItemState.LIVE]
+
+
+def _answers_by_channel(items: list[Any]) -> dict[ScenarioType, set[Verdict]]:
+    found: dict[ScenarioType, set[Verdict]] = {}
+    for i in items:
+        found.setdefault(i.channel, set()).add(i.answer)
+    return found
+
+
+@pytest.mark.usefixtures("exact_rules")
+def test_the_migration_never_serves_a_channel_with_one_answer(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The review's blocker 4: after the rules move, withdrawing the failing genuine emails
+    before their replacements exist served only phishing emails. Here: the free backfill
+    withdraws them and serves nothing (no item has a publish review yet); the dry run lists
+    the reviews and replacements; the paid run reviews and replaces without changing what
+    is served; the next backfill releases it all in one commit, every channel with both
+    answers and every template live."""
+    store, generator = FakeProgressionStore(), Generator()
+    service = _service(store, generator, FakeAudio())
+    templates = _migrating(store, failing_genuine_email=True)
+    monkeypatch.setattr(script, "verify", lambda args, region: _resolve(script, args.environment))
+    monkeypatch.setattr(script, "build_service", lambda _: (service, store))
+    base = ["--environment", "dev", "--account", ACCOUNT]
+    assert script.main([*base, "--backfill"]) == 0
+    assert _live(store) == []  # withdrawn and unreviewed alike are out: nothing leaks
+    capsys.readouterr()
+    assert script.main([*base, "--replace", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    genuine_emails = 2 * DEMO_COPIES  # demo-email-04 and -05, three copies each
+    assert f"To review: {len(templates) - genuine_emails} stored items." in out
+    assert f"To replace: {genuine_emails} templates:" in out
+    assert "Estimate: " in out
+    assert "Hard ceiling: " in out
+    assert generator.calls == generator.reviews == 0
+    assert script.main([*base, "--replace", "--max-calls", "500"]) == 2
+    assert "Pass --confirm-cost" in capsys.readouterr().err
+    commits = store.commits
+    paid = [*base, "--replace", "--max-calls", "500", "--confirm-cost"]
+    assert script.main(paid) == 0
+    out = capsys.readouterr().out
+    assert generator.reviews == len(templates) - genuine_emails
+    assert generator.calls == genuine_emails
+    assert "Still left: 0 reviews, 0 replacements." in out
+    assert _live(store) == []  # nothing the paid run wrote is served before the release
+    assert store.commits == commits
+    assert script.main([*base, "--backfill"]) == 0
+    live = _live(store)
+    assert store.commits == commits + 1  # one commit released it all
+    assert sorted(i.template_id for i in live) == sorted(templates)
+    assert all(answers == set(Verdict) for answers in _answers_by_channel(live).values())
+    assert len(_answers_by_channel(live)) == len(ScenarioType)
+    # A rerun pays for nothing.
+    assert script.main([*base, "--replace", "--max-calls", "500", "--confirm-cost"]) == 0
+    assert generator.calls == genuine_emails
+
+
+@pytest.mark.usefixtures("exact_rules")
+def test_a_release_that_would_leave_a_channel_with_one_answer_is_refused(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Reviews refuse every genuine email and their replacements fail: releasing what
+    passed would serve phishing emails only, so the backfill commits nothing."""
+    store, generator = FakeProgressionStore(), _Reviewer()
+    service = _service(store, generator, FakeAudio())
+    _migrating(store, failing_genuine_email=False)
+    monkeypatch.setattr(script, "verify", lambda args, region: _resolve(script, args.environment))
+    monkeypatch.setattr(script, "build_service", lambda _: (service, store))
+    monkeypatch.setattr(service, "replace_template", _fails)
+    base = ["--environment", "dev", "--account", ACCOUNT]
+    assert script.main([*base, "--replace", "--max-calls", "500", "--confirm-cost"]) == 0
+    assert "'replacement failed'" in capsys.readouterr().out
+    commits = store.commits
+    assert script.main([*base, "--backfill"]) == 2
+    assert "the email items left live would all have one answer" in capsys.readouterr().out
+    assert store.commits == commits
+    assert _live(store) == []
+
+
+def _fails(*_: object) -> Any:
+    raise UpstreamUnavailableError
+
+
+@pytest.mark.usefixtures("exact_rules")
+def test_the_replace_run_stops_at_its_cap(script: Any) -> None:
+    store, generator = FakeProgressionStore(), Generator()
+    service = _service(store, generator, FakeAudio())
+    _migrating(store, failing_genuine_email=True)
+    outcomes = script.replace(service, store, 5)
+    assert outcomes["cap"] == 1
+    assert generator.reviews + generator.calls == 5
+
+
+@pytest.mark.usefixtures("exact_rules")
+def test_the_audit_reads_only_and_names_every_withdrawal(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store, generator = FakeProgressionStore(), Generator()
+    service = _service(store, generator, FakeAudio())
+    templates = _migrating(store, failing_genuine_email=True)
+    monkeypatch.setattr(script, "verify", lambda args, region: _resolve(script, args.environment))
+    monkeypatch.setattr(script, "build_service", lambda _: (service, store))
+    before = [e.item for e in store.pool[ItemUse.PRACTICE]]
+    assert script.main(["--environment", "dev", "--account", ACCOUNT, "--audit"]) == 0
+    out = capsys.readouterr().out
+    assert [e.item for e in store.pool[ItemUse.PRACTICE]] == before  # nothing written
+    assert store.commits == 0
+    assert generator.calls == generator.reviews == 0
+    genuine_emails = 2 * DEMO_COPIES
+    assert f"Pool: {len(templates)} items, 0 withdrawn before this revalidation." in out
+    assert f"Newly withdrawn: {genuine_emails}." in out
+    assert "relative_field_value" in out
+    assert "| 'Check-in: in 10 days'" in out  # a fragment of at most 40 characters
+    assert f"Awaiting a publish review: {len(templates) - genuine_emails}." in out

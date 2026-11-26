@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from datetime import datetime
 
-from phishai.adapters.dynamodb import PoolRevalidation
+from phishai.adapters.dynamodb import PoolRevalidation, RevalidationPlan
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import Scenario
 from phishai.domain.progression import learner as ln
@@ -24,6 +24,7 @@ from phishai.ports import (
 class FakeProgressionStore:
     def __init__(self) -> None:
         self.learners: dict[str, ln.LearnerState] = {}
+        self.commits = 0  # revalidations committed
         self.served: dict[str, tuple[set[str], set[str]]] = {}
         self.closed: dict[tuple[str, str], ln.ClosedRecord] = {}
         self.answer_logs: dict[str, list[AnswerEntry]] = {}
@@ -171,15 +172,49 @@ class FakeProgressionStore:
     def revalidate_pool(self, use: ItemUse) -> PoolRevalidation:
         """As DynamoRepository: each descriptor the revalidation judges (standing.needs_judgement)
         is judged again from its stored scenario; parked ones are then adopted."""
-        judged: list[PoolItem] = []
+        return self.commit_revalidation(use, self.plan_revalidation(use))
+
+    def plan_revalidation(self, use: ItemUse) -> RevalidationPlan:
+        """As DynamoRepository: reads only."""
+        indexed = [e.item for e in self.pool[use]]
+        after = [
+            revalidated(e.item, e.scenario) if needs_judgement(e.item) else e.item
+            for e in self.pool[use]
+        ]
+        judged = tuple(
+            (e.item, a, True) for e, a in zip(self.pool[use], after, strict=True) if a is not e.item
+        )
+        parked = tuple(
+            (e.item, revalidated(e.item, e.scenario), True)
+            for e in self.parked[use]
+            if needs_judgement(e.item)
+        )
+        return RevalidationPlan(
+            pages={0: (indexed, after)},
+            judged=judged,
+            parked=parked,
+            pool_after=(*after, *(j for _, j, _ in parked)),
+        )
+
+    def commit_revalidation(self, use: ItemUse, plan: RevalidationPlan) -> PoolRevalidation:
+        """As DynamoRepository: every judged descriptor written at once."""
+        judged = {j.id: j for _, j, _ in (*plan.judged, *plan.parked)}
         for entries in (self.pool[use], self.parked[use]):
             for n, entry in enumerate(entries):
-                if not needs_judgement(entry.item):
-                    continue
-                item = revalidated(entry.item, entry.scenario)
-                entries[n] = PoolEntry(scenario=entry.scenario, item=item)
-                judged.append(item)
-        return PoolRevalidation.of(judged, adopted=self.adopt_parked(use), still_parked=0)
+                if entry.item.id in judged:
+                    entries[n] = PoolEntry(scenario=entry.scenario, item=judged[entry.item.id])
+        self.commits += 1
+        return PoolRevalidation.of(
+            list(judged.values()), adopted=self.adopt_parked(use), still_parked=0
+        )
+
+    def record_review(self, use: ItemUse, scenario: Scenario) -> None:
+        for entries in (self.pool[use], self.parked[use]):
+            for n, entry in enumerate(entries):
+                if entry.item.id == scenario.id:
+                    entries[n] = PoolEntry(scenario=scenario, item=entry.item)
+                    return
+        raise AssertionError("a review is recorded for an item the pool holds")
 
     def add(self, use: ItemUse, scenario: Scenario, item: PoolItem) -> None:
         """Test setup: publish an item directly."""

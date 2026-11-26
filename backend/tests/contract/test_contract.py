@@ -51,6 +51,7 @@ from tests.contract.openapi import (
     validate_response,
     validate_schema,
 )
+from tests.plans import model_reply
 
 SCHEMAS = spec()["components"]["schemas"]
 
@@ -282,23 +283,27 @@ def test_generated_evidence_is_returned_as_the_literal_excerpt(dynamodb: DynamoD
     )
     ask = ASK_CATEGORY[planned.pretext.ask].value
     transcript = (
-        "Hi, this is the Chase fraud team. Read me the code we just texted\n"
+        "Hi, this is Chase\u2019s fraud team. Read me the code we just texted\n"
         "you, right now, or we can\u2019t stop the transfer."
     )
-    output = {
-        "content": {
-            "callerId": "(312) 555-0148",
-            "claimedIdentity": "Chase fraud team",  # the harness plans the first company
-            "transcript": transcript,
+    output = model_reply(
+        {
+            "content": {
+                "callerId": "(312) 555-0148",
+                "claimedIdentity": "Chase fraud team",  # the harness plans the first company
+                "transcript": transcript,
+            },
+            "redFlags": [
+                # Its planned ask's own category, whichever entry the harness plans.
+                {"category": ask, "evidence": "READ ME THE CODE we just texted you"},
+                {"category": "urgency_or_threat", "evidence": "\u201cright now,\u201d"},
+                # One flag per category; the apostrophe is straight where the content's is curly.
+                {"category": "impersonation", "evidence": "Chase's fraud team."},
+            ],
+            "explanation": "Banks never ask you to read back a one-time code.",
         },
-        "redFlags": [
-            # Its planned ask's own category, whichever entry the harness plans.
-            {"category": ask, "evidence": "READ ME THE CODE we just texted you"},
-            {"category": "urgency_or_threat", "evidence": "\u201cright now,\u201d"},
-            {"category": "urgency_or_threat", "evidence": "we can't stop the transfer."},
-        ],
-        "explanation": "Banks never ask you to read back a one-time code.",
-    }
+        planned,
+    )
     api.bedrock.add_response("converse", text_response(output))
     created = api.call("generateScenario", json_body={"type": "voice"})
     assert created.status == 201
@@ -309,7 +314,7 @@ def test_generated_evidence_is_returned_as_the_literal_excerpt(dynamodb: DynamoD
     assert [f["evidence"] for f in result.body["redFlags"]] == [
         "Read me the code we just texted\nyou",
         "right now",
-        "we can\u2019t stop the transfer",
+        "Chase\u2019s fraud team",
     ]
 
 

@@ -18,7 +18,6 @@ from phishai.domain.generation import (
     GeneratedScenario,
     GenerationRejectedError,
     build_generation_prompt,
-    build_scenario,
     correction_prompt,
     generation_schema,
     make_pinned_plan,
@@ -54,8 +53,10 @@ from tests.plans import (
     TARGETS,
     TODAY,
     attacker,
+    build,
     generated,
     plan,
+    structured,
     with_flags,
 )
 from tests.plans import pretext as pretext_by_id
@@ -81,7 +82,7 @@ def _a_label(label: str) -> str:
 
 def _rejected(output: GeneratedScenario, scenario_plan: object = PHISHING) -> str:
     with pytest.raises(GenerationRejectedError) as raised:
-        build_scenario(output, scenario_plan, ID)  # type: ignore[arg-type]
+        build(output, scenario_plan, ID)  # type: ignore[arg-type]
     return raised.value.code
 
 
@@ -384,7 +385,7 @@ def test_generation_schema_satisfies_structured_output_rules(scenario_type: Scen
 
 
 def test_build_scenario_sets_answer_difficulty_id_and_organization() -> None:
-    scenario = build_scenario(generated(PHISHING_EMAIL), PHISHING, ID)
+    scenario = build(generated(PHISHING_EMAIL), PHISHING, ID)
     assert scenario.answer is Verdict.PHISHING
     assert scenario.difficulty == 3
     assert scenario.id == ID
@@ -407,9 +408,7 @@ def test_an_organization_without_an_icon_is_stored_without_a_slug() -> None:
         body="Your Microsoft account password was changed. Review activity at "
         "https://account.microsoft.com/security.",
     )
-    scenario = build_scenario(
-        output, plan(verdict=Verdict.LEGITIMATE, organization="microsoft"), ID
-    )
+    scenario = build(output, plan(verdict=Verdict.LEGITIMATE, organization="microsoft"), ID)
     assert scenario.organization is not None
     assert (scenario.organization.id, scenario.organization.slug) == ("microsoft", None)
 
@@ -423,7 +422,7 @@ def test_build_scenario_rejects_red_flags_on_a_legitimate_plan() -> None:
         PHISHING_EMAIL, fromAddress="fixture-only@paypal.com", linkUrl=None, linkText=None
     )
     with pytest.raises(GenerationRejectedError, match="no red flags"):
-        build_scenario(output, plan(verdict=Verdict.LEGITIMATE), ID)
+        build(output, plan(verdict=Verdict.LEGITIMATE), ID)
 
 
 def test_build_scenario_rejects_a_phishing_plan_without_red_flags() -> None:
@@ -449,7 +448,7 @@ def test_the_sender_must_name_the_planned_company(
 def test_another_company_named_beside_the_planned_one_is_rejected() -> None:
     output = generated(PHISHING_EMAIL, fromName="PayPal and Venmo Security")
     with pytest.raises(GenerationRejectedError, match="names Venmo"):
-        build_scenario(output, PHISHING, ID)
+        build(output, PHISHING, ID)
 
 
 @pytest.mark.parametrize(
@@ -476,7 +475,7 @@ def test_names_and_aliases_match_whole_words_in_any_case(
         flags: list[dict[str, str]] = base["redFlags"]  # type: ignore[assignment]
         base = {**base, "redFlags": [f for f in flags if f["category"] != "lookalike_domain"]}
     output = generated(base, **{field: value}, **hosts)
-    assert build_scenario(output, plan(scenario_type, organization=organization), ID)
+    assert build(output, plan(scenario_type, organization=organization), ID)
 
 
 def test_dropbox_is_not_mistaken_for_box() -> None:
@@ -486,7 +485,7 @@ def test_dropbox_is_not_mistaken_for_box() -> None:
         fromAddress="fixture-only@dropbox.com",
         body="Your Dropbox storage summary for this month is ready.",
     )
-    assert build_scenario(output, plan(verdict=Verdict.LEGITIMATE, organization="dropbox"), ID)
+    assert build(output, plan(verdict=Verdict.LEGITIMATE, organization="dropbox"), ID)
 
 
 # Building: the company's true domains
@@ -574,7 +573,7 @@ def test_the_sender_is_exactly_the_planned_address() -> None:
     ):
         code = _rejected(generated(PHISHING_EMAIL, fromAddress=address))
         assert code in {"phishing_sender", "phishing_unplanned_host"}
-    assert build_scenario(
+    assert build(
         generated(PHISHING_EMAIL, fromAddress="Fixture-Only@PayPal-Secure-Login.test"),
         PHISHING,
         ID,
@@ -629,7 +628,7 @@ def test_each_planned_lookalike_is_accepted_when_written_exactly(
     output = with_flags(
         {**PHISHING_EMAIL, "content": {**PHISHING_EMAIL["content"], **content}}, flags
     )
-    assert build_scenario(output, scenario_plan, ID)
+    assert build(output, scenario_plan, ID)
 
 
 def test_an_idn_host_is_rejected_unless_the_homoglyph_is_planned() -> None:
@@ -661,7 +660,7 @@ def test_legitimate_scenarios_may_use_subdomains_and_any_true_domain() -> None:
         body="Your purchase receipt. Manage it at https://store.steampowered.com/account "
         "or in help.steamcommunity.com. See receipt.pdf and v2.0 notes, e.g. from 9 a.m.",
     )
-    assert build_scenario(output, plan(verdict=Verdict.LEGITIMATE, organization="steam"), ID)
+    assert build(output, plan(verdict=Verdict.LEGITIMATE, organization="steam"), ID)
 
 
 @pytest.mark.parametrize(
@@ -683,7 +682,7 @@ def test_official_alternate_domains_are_true_domains(
         fromAddress=f"fixture-only@{domain}",
         body=f"Hi Priya, your {name} receipt is ready.",
     )
-    assert build_scenario(output, plan(verdict=Verdict.LEGITIMATE, organization=organization), ID)
+    assert build(output, plan(verdict=Verdict.LEGITIMATE, organization=organization), ID)
 
 
 # Building: hostile URL forms. Each is read the way a browser reads it, and anything a
@@ -726,7 +725,7 @@ def test_urls_a_browser_refuses_are_rejected(link: str) -> None:
 
 def test_ports_and_uppercase_do_not_change_the_host() -> None:
     output = generated(PHISHING_EMAIL, linkUrl="HTTPS://PAYPAL-SECURE-LOGIN.TEST:8443/confirm")
-    assert build_scenario(output, PHISHING, ID)
+    assert build(output, PHISHING, ID)
 
 
 def test_the_codex_backslash_case_cannot_pass_as_legitimate_paypal() -> None:
@@ -825,7 +824,7 @@ def test_every_phone_like_number_must_be_fictional(number: str) -> None:
 )
 def test_fictional_numbers_in_any_shape_are_accepted(number: str) -> None:
     body = f"Your account will be limited today. Call {number} now."
-    assert build_scenario(generated(PHISHING_EMAIL, body=body), PHISHING, ID)
+    assert build(generated(PHISHING_EMAIL, body=body), PHISHING, ID)
 
 
 @pytest.mark.parametrize(
@@ -846,7 +845,7 @@ def test_fictional_numbers_in_any_shape_are_accepted(number: str) -> None:
 )
 def test_numbers_that_are_not_phones_are_not_read_as_phones(text: str) -> None:
     body = f"Your account will be limited today. {text}"
-    assert build_scenario(generated(PHISHING_EMAIL, body=body), PHISHING, ID)
+    assert build(generated(PHISHING_EMAIL, body=body), PHISHING, ID)
 
 
 def test_ordinary_words_and_numbers_are_not_mistaken_for_hosts_or_phones() -> None:
@@ -854,7 +853,7 @@ def test_ordinary_words_and_numbers_are_not_mistaken_for_hosts_or_phones() -> No
         "Your account will be limited today. Meet at 10:30:00, version 2.0.1, ticket 1.2.3, "
         "ratio 3:2, a polka dot dress, file Q3-budget-final.xlsx, the U.S. office."
     )
-    assert build_scenario(generated(PHISHING_EMAIL, body=body), PHISHING, ID)
+    assert build(generated(PHISHING_EMAIL, body=body), PHISHING, ID)
 
 
 def test_generated_voice_may_not_carry_audio() -> None:
@@ -870,7 +869,7 @@ def test_evidence_that_is_not_in_the_content_is_rejected_with_the_quote() -> Non
         PHISHING_EMAIL, [{"category": "impersonation", "evidence": "the CEO himself"}]
     )
     with pytest.raises(GenerationRejectedError, match="'the CEO himself' does not appear"):
-        build_scenario(output, PHISHING, ID)
+        build(output, PHISHING, ID)
 
 
 def test_web_evidence_that_describes_the_form_is_rejected() -> None:
@@ -882,19 +881,22 @@ def test_web_evidence_that_describes_the_form_is_rejected() -> None:
 
 
 @pytest.mark.parametrize(
-    "evidence",
+    ("category", "evidence"),
     [
-        f"{LEFT_QUOTE}Your account will be limited today{RIGHT_QUOTE}",
-        "your account will be LIMITED today.",
-        "Your account\nwill be limited today",
-        f"(312) 555{EN_DASH}0142",
-        "'paypal-secure-login.test'",
+        ("urgency_or_threat", f"{LEFT_QUOTE}Your account will be limited today{RIGHT_QUOTE}"),
+        ("urgency_or_threat", "your account will be LIMITED today."),
+        ("urgency_or_threat", "Your account\nwill be limited today"),
+        # Each category once (content_quality.flag_problem).
+        ("callback_request", f"(312) 555{EN_DASH}0142"),
+        ("sender_mismatch", "'paypal-secure-login.test'"),
     ],
 )
-def test_evidence_matches_despite_quotes_dashes_case_and_line_breaks(evidence: str) -> None:
-    flags = [{"category": "urgency_or_threat", "evidence": evidence}, ASK_FLAG]
+def test_evidence_matches_despite_quotes_dashes_case_and_line_breaks(
+    category: str, evidence: str
+) -> None:
+    flags = [{"category": category, "evidence": evidence}, ASK_FLAG]
     output = with_flags(PHISHING_EMAIL, flags)
-    assert build_scenario(output, PHISHING, ID)
+    assert build(output, PHISHING, ID)
 
 
 def test_web_evidence_may_quote_any_one_field() -> None:
@@ -903,7 +905,7 @@ def test_web_evidence_may_quote_any_one_field() -> None:
         {"category": "payment_or_gift_card_request", "evidence": "Card number"},
         {"category": "urgency_or_threat", "evidence": "membership is on hold"},
     ]
-    assert build_scenario(
+    assert build(
         with_flags(PHISHING_WEB, flags), plan(ScenarioType.WEB, organization="netflix"), ID
     )
 
@@ -1025,7 +1027,7 @@ def test_a_genuine_email_has_a_link_exactly_when_its_premise_plans_one() -> None
     assert not LEGITIMATE.pretext.has_link
     assert "It has no link: leave out linkText and linkUrl." in unlinked
     # Validation holds it, not only the prompt: the planned link is there, on fedex.com.
-    assert build_scenario(generated(_FEDEX_NOTICE), _DELIVERY, ID).answer is Verdict.LEGITIMATE
+    assert build(generated(_FEDEX_NOTICE), _DELIVERY, ID).answer is Verdict.LEGITIMATE
     missing = generated(_FEDEX_NOTICE, linkText=None, linkUrl=None)
     assert _rejected(missing, _DELIVERY) == "missing_link"
     foreign = generated(_FEDEX_NOTICE, linkUrl="https://example.com/track")
@@ -1061,7 +1063,7 @@ def test_a_reset_link_the_learner_asked_for_is_not_a_sign_in() -> None:
         linkText="Reset your password",
         linkUrl="https://www.paypal.com/authflow/password-recovery",
     )
-    assert build_scenario(output, reset, ID).answer is Verdict.LEGITIMATE
+    assert build(output, reset, ID).answer is Verdict.LEGITIMATE
 
 
 _PAGE = {
@@ -1085,12 +1087,12 @@ def test_only_a_genuine_sign_in_page_asks_for_the_password() -> None:
         organization="netflix",
         pretext_id="web-membership-page-signed-in",
     )
-    assert build_scenario(generated(_PAGE), membership, ID).answer is Verdict.LEGITIMATE
+    assert build(generated(_PAGE), membership, ID).answer is Verdict.LEGITIMATE
     asking = generated(_PAGE, formFields=["Email", "Password"])
     assert _rejected(asking, membership) == "genuine_sign_in"
     sign_in = plan(ScenarioType.WEB, Verdict.LEGITIMATE, organization="netflix")
     assert sign_in.pretext.sign_in_page
-    assert build_scenario(asking, sign_in, ID).answer is Verdict.LEGITIMATE
+    assert build(asking, sign_in, ID).answer is Verdict.LEGITIMATE
     reset = plan(
         ScenarioType.WEB,
         Verdict.LEGITIMATE,
@@ -1098,7 +1100,7 @@ def test_only_a_genuine_sign_in_page_asks_for_the_password() -> None:
         pretext_id="web-password-reset-requested",
     )
     new_password = generated(_PAGE, formFields=["New password", "Confirm new password"])
-    assert build_scenario(new_password, reset, ID).answer is Verdict.LEGITIMATE
+    assert build(new_password, reset, ID).answer is Verdict.LEGITIMATE
 
 
 # Where a purpose lives off the company's own domains (Organization.services)
@@ -1128,7 +1130,7 @@ def test_a_youtube_code_page_is_on_googles_account_host() -> None:
     prompt = build_generation_prompt(_YOUTUBE_CODE)
     assert "The address bar URL is on exactly the host accounts.google.com" in prompt
     assert "or on accounts.google.com, Google's host that YouTube uses" in prompt
-    built = build_scenario(generated(_GOOGLE_PAGE), _YOUTUBE_CODE, ID)
+    built = build(generated(_GOOGLE_PAGE), _YOUTUBE_CODE, ID)
     assert built.organization is not None
     assert built.organization.id == "youtube"
     on_youtube = generated(_GOOGLE_PAGE, url="https://www.youtube.com/signin")
@@ -1144,7 +1146,7 @@ def test_a_youtube_code_page_is_on_googles_account_host() -> None:
     )
     assert membership.service is None
     page = generated(_PAGE, url="https://www.youtube.com/paid_memberships", brandName="YouTube")
-    assert build_scenario(page, membership, ID).answer is Verdict.LEGITIMATE
+    assert build(page, membership, ID).answer is Verdict.LEGITIMATE
     # A Google security alert is Google's email, so no genuine YouTube one is planned.
     assert not pretext_by_id("email-new-signin-alert").fits(ORGANIZATIONS_BY_ID["youtube"])
 
@@ -1180,7 +1182,7 @@ def test_an_apple_shared_file_opens_on_icloud() -> None:
         pageTitle="Budget.numbers",
     )
     assert "on exactly the host www.icloud.com" in build_generation_prompt(files)
-    assert build_scenario(page, files, ID).answer is Verdict.LEGITIMATE
+    assert build(page, files, ID).answer is Verdict.LEGITIMATE
     on_apple = generated(_PAGE, url="https://www.apple.com/icloud/drive", brandName="Apple iCloud")
     assert _rejected(on_apple, files) == "service_host"
     # Only that host: an icloud.com mailbox is anyone's.
@@ -1221,12 +1223,13 @@ def test_a_call_from_a_company_that_never_calls_quotes_its_own_words() -> None:
             {"category": "urgency_or_threat", "evidence": "Your account was hacked"},
         ],
     }
+    call.pop("requests")  # PHISHING_VOICE's, which quote its own transcript
     without = generated(call)
     assert _rejected(without, google) == "teaching_point_missing"
     with_quote = GeneratedScenario.model_validate(
-        {**call, "explanation": f"Google says: {quote.replace("'", '\u2019')} Hang up."}
+        structured({**call, "explanation": f"Google says: {quote.replace("'", '\u2019')} Hang up."})
     )
-    assert build_scenario(with_quote, google, ID).answer is Verdict.PHISHING
+    assert build(with_quote, google, ID).answer is Verdict.PHISHING
     # A call the learner placed is not one the company would have made.
     placed = pretext_by_id("voice-support-callback-screen-share")
     assert statement_for("microsoft", placed) is None
@@ -1237,7 +1240,7 @@ def test_a_link_in_a_link_free_genuine_email_is_rejected() -> None:
     output = generated(LEGITIMATE_EMAIL, linkText="Help Center", linkUrl="https://www.paypal.com/")
     assert _rejected(output, LEGITIMATE) == "unplanned_link"
     # Naming the company's site in the text is not a link.
-    assert build_scenario(generated(LEGITIMATE_EMAIL), LEGITIMATE, ID).answer is Verdict.LEGITIMATE
+    assert build(generated(LEGITIMATE_EMAIL), LEGITIMATE, ID).answer is Verdict.LEGITIMATE
 
 
 # Shared pool items: no calendar dates, so an item never looks out of date
@@ -1266,10 +1269,10 @@ def test_a_pool_plan_asks_for_relative_dates_instead_of_today() -> None:
 def test_a_pool_item_with_a_calendar_date_is_rejected(body: str) -> None:
     output = generated(LEGITIMATE_EMAIL, body=body)
     with pytest.raises(GenerationRejectedError) as raised:
-        build_scenario(output, replace(LEGITIMATE, today=None), ID)
+        build(output, replace(LEGITIMATE, today=None), ID)
     assert raised.value.code == "calendar_date"
     # The learner's own scenario may name dates: it is generated for today.
-    assert build_scenario(output, LEGITIMATE, ID).answer is Verdict.LEGITIMATE
+    assert build(output, LEGITIMATE, ID).answer is Verdict.LEGITIMATE
 
 
 @pytest.mark.parametrize(
@@ -1286,10 +1289,10 @@ def test_a_pool_item_with_a_calendar_date_is_rejected(body: str) -> None:
 )
 def test_relative_dates_pass(body: str) -> None:
     output = generated(LEGITIMATE_EMAIL, body=body)
-    assert build_scenario(output, replace(LEGITIMATE, today=None), ID).id == ID
+    assert build(output, replace(LEGITIMATE, today=None), ID).id == ID
 
 
 def test_a_date_in_the_explanation_is_rejected_too() -> None:
     data = {**LEGITIMATE_EMAIL, "explanation": "It arrived on Monday from paypal.com."}
     with pytest.raises(GenerationRejectedError):
-        build_scenario(generated(data), replace(LEGITIMATE, today=None), ID)
+        build(generated(data), replace(LEGITIMATE, today=None), ID)

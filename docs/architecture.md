@@ -135,7 +135,9 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   deliberate: a generated scenario that validation (its schema or its content
   rules) rejects is sent back to the model once with the reason (Generated scenarios, below), so one `model`
   quota unit can cover two Converse calls, and the model's share of the
-  worst case is up to twice the generation units counted. The unit is not
+  worst case is up to twice the generation units counted. A `pool` unit can
+  cover three: the generation, its one corrective call and the publish
+  review. The unit is not
   refunded when generation still fails: the counters are the spend ceiling,
   and a refund would let a model that keeps producing unusable output turn
   into unbounded paid calls. Lowering the global quotas or raising the
@@ -169,16 +171,21 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   served one before that renders it once, for everyone, against their own
   `audio` quota (`createPoolItemAudio`).
 - Unit costs at list prices. A fill is one generation unit, at worst two
-  Converse calls: the first request (system prompt, output schema with its
-  field rules, prompt) is at most about 6,900 characters in the requests the
-  seed test samples from the library, about 2,300 input tokens counting 3
-  characters a token (an estimate, not a measurement); the corrective call
-  adds the first reply and a reason that may quote it, at most about 4,700;
-  each answers at most 1,200 tokens (`GENERATION_MAX_TOKENS`), and the
-  guardrail reads at most 34 text units: about 1.9 + 0.5 = 2.4 cents, counted
-  as 2.5 (`MAX_USD_PER_FILL_ESTIMATE` in the seed script). A clip is one
-  generative synthesis of at most 2,800 characters (`MAX_TRANSCRIPT_CHARS`)
-  at 30 dollars per million characters: at most 8.4 cents.
+  Converse calls: the first request (system prompt, the plan's output schema
+  with its field rules and register fields, prompt) is at most about 8,800
+  characters in the requests the seed test samples from the library, about
+  2,900 input tokens counting 3 characters a token (an estimate, not a
+  measurement); the corrective call adds the first reply and a reason that
+  may quote it, at most about 5,800; each answers at most 1,400 tokens
+  (`GENERATION_MAX_TOKENS`), and the guardrail reads at most 42 text units:
+  about 2.3 + 0.6 = 2.9 cents, counted as 3 (`MAX_USD_PER_FILL_ESTIMATE` in
+  the seed script). A pool fill adds its publish review, one call of at most
+  about 10,500 characters in and 900 tokens out (`REVIEW_MAX_TOKENS`) with
+  its guardrail units, about 1 cent (`MAX_USD_PER_REVIEW_ESTIMATE`): at most
+  4 cents a pool fill. Reviewing a stored item is one review, 1 cent. A clip
+  is one generative synthesis of at most 2,800 characters
+  (`MAX_TRANSCRIPT_CHARS`) at 30 dollars per million characters: at most 8.4
+  cents.
 
 Ceilings at the default caps, at list prices, for a 30 day month (a 31 day
 month adds a thirtieth). The quotas cap paid model and speech calls only:
@@ -187,19 +194,21 @@ month adds a thirtieth). The quotas cap paid model and speech calls only:
 |---|---|---|
 | `model` (30 and 15 a day, about 3.5 cents each with guardrail units) | about 31.40 | about 15.70 |
 | `audio` (5 and 3 syntheses a day, at most 8.4 cents each) | 12.60 | 7.56 |
-| `pool` (prod: the filler's 6 a day, at worst all clips, plus learners' 6 fills; dev: 6 learner fills, no filler) | 19.62 | 4.50 |
-| Monthly ceiling | **about 64 US dollars** | **about 28** |
+| `pool` (prod: the filler's 6 a day, at worst all clips, plus learners' 6 fills at 4 cents; dev: 6 learner fills, no filler) | 22.32 | 7.20 |
+| Monthly ceiling | **about 66 US dollars** | **about 30** |
 
-Both environments together: about 91 US dollars a month, against the one
+Both environments together: about 97 US dollars a month, against the one
 account wide 10 dollar budget alert. The one-time seed of an environment
-costs at most 235 fills x 2.5 cents (5.88, at most 470 Converse calls) plus
-65 clips x 8.4 cents (5.46): **about 11.34 US dollars**, typically under half (most fills need one call). That estimate pays for each
+costs at most 235 fills x 4 cents, generation and review (9.40, at most 705
+Converse calls) plus 65 clips x 8.4 cents (5.46): **about 14.86 US dollars**,
+typically under half (most fills need one generation call). That estimate pays for each
 item once: a paid call that fails (and a call that timed out may still be
 billed) stops the seed's run, so no item is paid for twice in one run. The
 hard ceiling the seed also prints is its `--max-calls` cap with every call
 billed as a clip, failed ones included: 25.20 US dollars for 300 calls. A
 top-up on a pool seeded from an earlier library pays only for the templates
-it has no live item of: dev, seeded with 158 templates and 49 clips before
+it has no live item of (the figures below are at the earlier 2.5 cents a
+fill, before the publish review): dev, seeded with 158 templates and 49 clips before
 the company capability model, needs 90 new templates and 28 clips plus one
 replacement for each seeded item whose company the facts now reject, whose
 entry's premise changed since the seed, or whose stored content today's
@@ -670,10 +679,91 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   `backend/tests/unit/test_emitted_categories.py` pins it to a written list.
   The six request categories added in contract 1.5.0 joined it in the
   release after that one (Deploys and versions, below).
+- **Finished messages** (`content_quality.py`, `review.py`, and the sender
+  and register rules in `generation.py`). A live review of 48 dev pool items
+  found nine flaws a learner would notice. Keyword rules over free text
+  fail both ways (the independent review of PR 31 let "Please read me the
+  code so nobody else can access your account." through in a genuine call
+  and refused "Time is running out." as urgency), so each property goes to
+  the one mechanism that can decide it:
+  - *Exact structure of the text, by code:* template leftovers (a template
+    token such as `{first_name}`, a bracketed slot such as `[Customer
+    Name]`), and a date field holding a relative offset. The product rule,
+    once: a point in time given as an offset ("Check-in: in 10 days") as the
+    whole value of a labelled line whose label names a point in time (date,
+    check-in, appointment, due, when something starts, ends or renews, and
+    not an estimate or a window) reads as a template never filled in; a
+    window ("Delivery estimate: within 3 days") is finished in any field, and
+    so is any relative time in a sentence ("Your order ships in 3 days.").
+    Counts are digits or number words, and the value may sit on the next
+    line. Each red flag category is listed once, and a domain flag quotes
+    its host (read by the one parser).
+  - *Exact structure the generator commits to, by code:* the generation
+    schema asks for every request the message makes of the learner
+    (`requests`: what is asked, such as type on a page, say on the call,
+    reply to the sender, call a number, and what is given, such as a
+    one-time code, a password, card or bank details, contact details, with
+    the words quoted), a note of why each flag shows its category, and the
+    register's fields of the plan: a person's plan has the agent's name and
+    no keypad menu, an automated plan has no name field (`planned_register`).
+    The rules on them are exact: a genuine message never asks for a code,
+    password, card or bank details to be said on the call or sent back to
+    the sender (typing a code on the company's own page is the genuine flow,
+    and a warning is no request); every request quotes the message; and a
+    flag of a request category points at a request of its kind (a
+    `credential_request` flag quoting "No password is required." points at
+    none). The register is never read from the prose, so a named agent may
+    say "press 1 to stay on the line", and a signature's spelling decides
+    nothing.
+  - *The verdict, by code:* the explanation's first sentence ("This call is
+    phishing.") is written from the answer, and the model writes only the
+    reasons after it, so an explanation never states the wrong verdict.
+  - *What needs reading, by a second model pass* (`review.py`, the publish
+    review): one coherent story that fits the company; whether a flag's
+    quote shows its category (urgency is pressure, too good to be true an
+    implausible offer); a reason that contradicts the verdict or says a
+    company's domain is the learner's; a reference to something the
+    message does not have; the register; and, for a genuine message, that
+    it asks for no secret back. The reviewer answers one fixed question
+    each, with a quote that must be in the scenario and a reason, and lists
+    the requests it reads on its own, which the exact request rules then
+    hold too (so a request the generator left out of its list is still
+    judged). It fails closed: a question unanswered or answered twice, a
+    quote not in the scenario, any failing answer, or a reply that breaks
+    its schema keeps the item out. It runs when an item is published to the
+    shared pool (filler, seed, a learner's fill), under that fill's one
+    quota unit and inside the same time budget (it starts only while a
+    regeneration still could), never for a scenario shown once to one
+    learner. The review is stored with the scenario, with the rubric
+    (`REVIEW_RUBRIC`, a fingerprint of the system prompt, the questions,
+    the schema and the prompt, pinned by a test) and the model id.
+  An item is served only when its stored scenario passes the exact rules
+  under `CONTENT_RULES` and its publish review passed under the rubric in
+  force (`PoolItem.reviewed`). Items stored before this have no structure
+  and no review: nothing exact can be derived from their prose for the
+  semantic properties, so they are unverified until the owner's paid,
+  capped review run (`seed_practice_pool.py --replace`) reviews them, and
+  the free revalidation applies the exact rules to what the reviewer read.
+  A new rubric makes every item unverified again until it is reviewed
+  under it; a change to an exact rule moves `CONTENT_RULES` as before (the
+  rules applied to a stored review's requests are in its scope, the rubric
+  is not). The curated demo pool declares its requests and is held to the
+  exact rules; it is owner-reviewed and has no publish review. One story
+  per item is also the library's job: the company and entry table was
+  audited for stories a company does not fit (a membership story about
+  viewer profiles that Twitch got, an in-game giveaway planned for social
+  networks, a device notice that offered a second story, a refund that
+  listed too-good-to-be-true). Entry ids are kept: the device and membership
+  stories still say who sends what and ask the same thing, so their
+  premises are corrected, not replaced, and the premise fingerprint
+  withdraws their earlier items. The free revalidation's effect on a pool
+  is reproducible with `seed_practice_pool.py --audit` (read only).
 - **Dates** follow the plan's date, taken from the service clock.
 - **One regeneration.** Output that fails validation is sent back once with
   the reason, through a client that makes a single attempt and only starts
-  while its worst case still fits the time budget (`wiring.py`). That covers
+  while its worst case still fits the time budget (`wiring.py`). A shared
+  pool fill then makes one publish review call through the same client and
+  under the same latest start; a review that refuses is final (no loop). That covers
   both kinds of failure: the content rules above, and the schema the reply
   is parsed with (a required field empty, a transcript too long), which the
   JSON schema sent to the model cannot enforce, because Claude's structured
@@ -987,7 +1077,9 @@ under the content rules in force (`CONTENT_RULES`, which a rule, fact or
 validation dependency change bumps), or published before descriptors
 recorded their company and premise. Those are not served or replaced until
 the owner's free backfill, `seed_practice_pool.py --backfill`, judges them
-(one `pool items unverified` record per pool read that finds any). That is
+(one `pool items unverified` record per pool read that finds any), and
+items with no publish review under the rubric in force, which the owner's
+paid, capped `--replace` run reviews before the backfill releases them. That is
 true of old recognised items, those of entries still in the catalog; an
 old item of a retired or alias entry, or of a template no company fits any
 more or that names no entry, is withdrawn at once. An item

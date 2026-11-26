@@ -301,7 +301,18 @@ def test_hand_written_lookalikes_are_the_brand_plus_words(
     ],
 )
 def test_lookalikes_in_the_forms_real_phishing_uses_are_accepted(content: dict[str, str]) -> None:
-    assert curate(_unresolved(BY_ID["demo-email-01"], **content)).id == "demo-email-01"
+    scenario = _unresolved(BY_ID["demo-email-01"], **content)
+    # A red flag's evidence must show its category (a link flag quotes the link), so the
+    # flag that quoted the old link quotes the new one.
+    old = BY_ID["demo-email-01"].content
+    assert isinstance(old, EmailContent)
+    new_link = content.get("link_url", old.link_url)
+    flags = tuple(
+        f.model_copy(update={"evidence": new_link}) if f.evidence == old.link_url else f
+        for f in scenario.red_flags
+    )
+    scenario = scenario.model_copy(update={"red_flags": flags})
+    assert curate(scenario).id == "demo-email-01"
 
 
 def test_a_legitimate_link_label_is_held_to_the_true_domains() -> None:

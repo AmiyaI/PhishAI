@@ -9,7 +9,14 @@ the content safety checks (one host parser, http(s) only, documentation IP addre
 fictional phone numbers, no hidden characters), the company named in the identity field,
 true domains in both directions, red flag evidence quoting one field (models.Scenario),
 and red flags that agree with the content (generation.check_red_flags: a phishing
-scenario names its ask, and nothing flags a link or lookalike it does not have).
+scenario names its ask, and nothing flags a link or lookalike it does not have;
+generation.check_flag_evidence: each category is listed once and each domain flag quotes
+its host), the structural rules of a finished message (generation.check_content_quality:
+no template leftover, no date field holding only a relative offset), and the exact rules
+over the requests it declares (generation.check_requests: each quotes the message, a
+genuine one asks for no secret to be given to the sender, and each request flag points at
+a request of its kind). The demo is curated and reviewed by the owner, so it has no
+publish review (phishai.domain.review).
 
 The demo differs from generated content only where it is curated:
 
@@ -40,8 +47,11 @@ from pydantic import TypeAdapter
 from phishai.domain.analyzer.urls import extract_urls, parse_url
 from phishai.domain.generation import (
     NamedHost,
+    check_content_quality,
+    check_flag_evidence,
     check_organization,
     check_red_flags,
+    check_requests,
     check_safe_content,
 )
 from phishai.domain.lookalikes import check_attacker_host
@@ -94,9 +104,14 @@ def _organization(scenario: Scenario) -> Organization:
 def _check(scenario: Scenario, org: Organization) -> None:
     content = scenario.content
     hosts = check_safe_content(content)
+    check_content_quality(content)
+    if scenario.structure is None:
+        raise ValueError(f"{scenario.id} declares no requests (structure.requests)")
     if scenario.answer is Verdict.LEGITIMATE:
         check_organization(content, org, scenario.answer, hosts)
         check_red_flags(scenario.red_flags, org, scenario.answer, hosts)
+        check_flag_evidence(scenario.red_flags, org, hosts, content)
+        check_requests(scenario.structure, content, scenario.answer, scenario.red_flags)
         return
     # Hosts written only in an email's link label, which may show the true address.
     unlabelled = check_safe_content(_without_link_label(content))
@@ -106,6 +121,8 @@ def _check(scenario: Scenario, org: Organization) -> None:
         check_attacker_host(org, host.name)
         _check_brand_spelled(content, org, host)
     check_red_flags(scenario.red_flags, org, scenario.answer, hosts)
+    check_flag_evidence(scenario.red_flags, org, hosts, content)
+    check_requests(scenario.structure, content, scenario.answer, scenario.red_flags)
 
 
 def _without_link_label(content: Content) -> Content:

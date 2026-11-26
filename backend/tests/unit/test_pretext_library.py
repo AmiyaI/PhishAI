@@ -25,7 +25,6 @@ from phishai.domain.generation import (
     GenerationPlan,
     GenerationRejectedError,
     build_generation_prompt,
-    build_scenario,
     make_plan,
     organization_weights,
     planned_red_flags,
@@ -72,7 +71,7 @@ from phishai.domain.pretexts import (
     serves,
 )
 from phishai.domain.profile import LearnerProfile
-from tests.plans import PLAYS, TODAY, generated, plan, pretext
+from tests.plans import PLAYS, TODAY, build, generated, plan, pretext
 
 _I = IndicatorCategory
 
@@ -788,12 +787,12 @@ def _callback_plan() -> GenerationPlan:
 
 def _rejected(output: GeneratedScenario, scenario_plan: GenerationPlan) -> str:
     with pytest.raises(GenerationRejectedError) as raised:
-        build_scenario(output, scenario_plan, "4b8e7c1e-2f7a-4d55-9c1b-5b7c3c0f9a10")
+        build(output, scenario_plan, "4b8e7c1e-2f7a-4d55-9c1b-5b7c3c0f9a10")
     return raised.value.code
 
 
 def test_a_link_free_phishing_email_with_its_ask_is_accepted() -> None:
-    scenario = build_scenario(
+    scenario = build(
         generated(_CALLBACK),
         _callback_plan(),
         "4b8e7c1e-2f7a-4d55-9c1b-5b7c3c0f9a10",

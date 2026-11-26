@@ -9,6 +9,7 @@ from phishai.domain.progression.days import utc
 from phishai.domain.progression.items import AnsweredItem, ItemUse, PoolItem
 from phishai.domain.progression.rounds import ClosedRound
 from phishai.domain.progression.standing import current_premise, template_companies
+from phishai.domain.review import REVIEW_RUBRIC
 
 PHISHING = Verdict.PHISHING
 LEGITIMATE = Verdict.LEGITIMATE
@@ -32,7 +33,8 @@ def item(
     use: ItemUse = ItemUse.PRACTICE,
     organization: str | None = None,
 ) -> PoolItem:
-    """A descriptor as a fill writes it: judged under the content rules in force, written
+    """A descriptor as a fill writes it: judged under the content rules in force, reviewed
+    under the rubric in force, written
     from its entry as the library states it now, and for a library template with no company
     given, about the first company its entry admits (standing.item_state). With no template
     given, its template names no library entry, which item_state withdraws: an item that
@@ -52,6 +54,7 @@ def item(
         organization=organization,
         checked=CONTENT_RULES,
         premise=current_premise(template_id),
+        reviewed=REVIEW_RUBRIC,  # a fill's item passed its publish review
     )
 
 

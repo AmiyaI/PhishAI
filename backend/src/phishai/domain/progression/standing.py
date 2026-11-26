@@ -27,6 +27,7 @@ from phishai.domain.pretext_model import MAX_DIFFICULTY, premise_fingerprint
 from phishai.domain.pretexts import PRETEXTS, Pretext
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.seeded import SEEDED_PREMISES, UNKNOWN_PREMISE
+from phishai.domain.review import REVIEW_RUBRIC, passed_review
 
 
 def template_id(pretext: Pretext) -> str:
@@ -67,7 +68,10 @@ class ItemState(StrEnum):
     WITHDRAWN = "withdrawn"
     # Not judged under the content rules in force (PoolItem.checked is not CONTENT_RULES), or
     # with no premise recorded: published under earlier rules or facts, or before
-    # descriptors recorded their company and premise.
+    # descriptors recorded their company and premise. Or with no publish review passed
+    # under the rubric in force (PoolItem.reviewed is not REVIEW_RUBRIC): published before
+    # items were reviewed, or under an earlier rubric; the owner's paid, capped review run
+    # (seed_practice_pool.py --replace) judges it.
     # Not served, since nothing shows its content passes today's rules, and not replaced,
     # since nothing shows it fails them (a replacement would be paid for nothing). The
     # service logs these so the owner's alarm fires until the revalidation
@@ -100,26 +104,36 @@ def item_state(item: PoolItem) -> ItemState:  # noqa: PLR0911 (one return per st
         return ItemState.UNVERIFIED
     if item.rejected is not None or item.organization is None:
         return ItemState.WITHDRAWN
+    if item.reviewed != REVIEW_RUBRIC:
+        return ItemState.UNVERIFIED
     return ItemState.LIVE
 
 
 def revalidated(item: PoolItem, scenario: Scenario | None) -> PoolItem:
     """The descriptor once its stored scenario is judged under the content rules in force
     (phishai.domain.generation.check_stored_scenario, for its template's entry): its
-    company from the scenario, CONTENT_RULES as the rules it was checked under, and the
-    rule it broke, if any, which withdraws it (item_state) and frees its template for a
-    replacement. A scenario that is gone, is another item's, or names no company fails
+    company from the scenario, CONTENT_RULES as the rules it was checked under, the rule it
+    broke, if any (the publish review's refusal under the rubric in force included), which
+    withdraws it (item_state) and frees its template for a replacement, and the rubric of
+    the publish review it passed, if any (none: it stays unverified until reviewed). A
+    scenario that is gone, is another item's, or names no company fails
     too, so no descriptor holds its template for good. A descriptor with no premise
     (published before it was recorded) gets its entry's premise when dev's pool was seeded
     (seeded_premise), so item_state withdraws it when the entry changed since. Free: no
     model is called."""
     stored = scenario.organization.id if scenario and scenario.organization else None
+    rejected = _rejection(item, scenario)
+    review = scenario.review if scenario is not None else None
+    if rejected is None and review is not None and review.rubric == REVIEW_RUBRIC:
+        rejected = review.rejected  # what the publish review refused under the rubric in force
+    passed = rejected is None and scenario is not None and passed_review(scenario)
     return item.model_copy(
         update={
             "organization": stored or item.organization,
             "checked": CONTENT_RULES,
-            "rejected": _rejection(item, scenario),
+            "rejected": rejected,
             "premise": item.premise or seeded_premise(item.template_id),
+            "reviewed": REVIEW_RUBRIC if passed else None,
         }
     )
 
@@ -141,8 +155,21 @@ def current_premise(template: str) -> str | None:
 
 def needs_judgement(item: PoolItem) -> bool:
     """The owner's revalidation judges it: not judged under the content rules in force, or
-    with no premise recorded (published before premises were)."""
-    return item.checked != CONTENT_RULES or item.premise is None
+    with no premise recorded (published before premises were), or not withdrawn and with no
+    passing review recorded under the rubric in force (a review the paid run stored with its
+    scenario since is recorded on its descriptor by the next revalidation, which releases
+    it)."""
+    if item.checked != CONTENT_RULES or item.premise is None:
+        return True
+    return item.rejected is None and item.reviewed != REVIEW_RUBRIC
+
+
+def awaits_review(item: PoolItem) -> bool:
+    """Judged under the content rules in force and not withdrawn, but with no passing
+    review under the rubric in force: what the owner's paid review run judges."""
+    return item_state(item) is ItemState.UNVERIFIED and not (
+        item.checked != CONTENT_RULES or item.premise is None
+    )
 
 
 def premise_changed(item: PoolItem) -> bool:

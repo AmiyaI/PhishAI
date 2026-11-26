@@ -27,7 +27,7 @@ from phishai.domain.errors import (
 )
 from phishai.domain.generation import SCENARIO_RETENTION, GenerationPlan
 from phishai.domain.grading import Attempt
-from phishai.domain.models import Scenario, ScenarioType, Verdict, VoiceContent
+from phishai.domain.models import Scenario, ScenarioReview, ScenarioType, Verdict, VoiceContent
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy, QuotaScope
@@ -153,6 +153,12 @@ class FakeGenerator:
         if self.failure is not None:
             raise self.failure
         return self.output.model_copy(update={"id": scenario_id})
+
+    def generate_reviewed(self, plan: GenerationPlan, scenario_id: str) -> Scenario:
+        raise AssertionError("a learner's own scenario is never reviewed for the pool")
+
+    def review(self, *_: object) -> ScenarioReview:
+        raise AssertionError("a learner's own scenario is never reviewed for the pool")
 
 
 class FakeAnalyzer:

@@ -48,7 +48,7 @@ from phishai.domain.errors import (
     UpstreamError,
 )
 from phishai.domain.generation import GenerationPlan
-from phishai.domain.models import Scenario, ScenarioType, Verdict
+from phishai.domain.models import Scenario, ScenarioReview, ScenarioType, Verdict
 from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.fixits import FixIt, FixItState, state_of
@@ -64,10 +64,12 @@ from phishai.domain.progression.pool import (
     fresh_rounds_left,
     items_needed,
     live_reservations,
+    mid_migration,
     plan_fill,
     plan_template,
     pool_item,
     practice_left,
+    replacement_plan,
     stock_target,
     unavailable_templates,
 )
@@ -77,6 +79,7 @@ from phishai.domain.progression.standing import (
     ItemState,
     canonical_seen,
     item_state,
+    library_entry,
     new_to_learner,
     withdrawn,
 )
@@ -107,10 +110,10 @@ from phishai.ports import (
     LearnerWrite,
     PoolAddOutcome,
     PoolEntry,
+    PoolScenarioGenerator,
     PoolSnapshot,
     ProfileVersionConflictError,
     ProgressionStore,
-    ScenarioGenerator,
     ServedSets,
     pool_audio_owner,
 )
@@ -258,7 +261,7 @@ class ProgressionService:
         self,
         *,
         store: ProgressionStore,
-        generator: ScenarioGenerator,
+        generator: PoolScenarioGenerator,
         quota: QuotaGate,
         clock: Callable[[], datetime],
         rng: Random,
@@ -740,8 +743,11 @@ class ProgressionService:
         """Generate one pool item: plan from the pool as read, reserve the plan's template
         and cell against that read (a concurrent fill makes the reservation fail, and the
         plan is made again from the newer pool, now counting the other fill), count the
-        quota, call the model, publish. Everything that refuses does so before the quota
-        counts; a refused or failed fill releases its reservation."""
+        quota, call the model and the publish review (one unit covers both,
+        PoolScenarioGenerator.generate_reviewed), publish. Everything that refuses does so
+        before the quota counts; a refused or failed fill releases its reservation. While
+        the pool awaits the owner's revalidation (mid_migration), the item is published held:
+        unverified until that revalidation releases the pool in one step."""
         for retry in range(MAX_RESERVE_RETRIES):
             if retry:
                 self._sleep(full_jitter(retry, WRITE_CONFLICT_BACKOFF_SECONDS, self._rng))
@@ -763,14 +769,15 @@ class ProgressionService:
             raise ServiceBusyError
         try:
             charge()
-            scenario = self._generator.generate(plan, self._new_id())
+            scenario = self._generator.generate_reviewed(plan, self._new_id())
         except BaseException:
             self._release(token)
             raise
         # The reservation was made against this read's revision, so no other item of the
         # template was published since: the generation is the one this read implies.
         generation = claim_generation(snapshot.items, reservation.template_id)
-        item = pool_item(scenario, reservation.template_id, PRACTICE, generation)
+        held = mid_migration(snapshot.items)
+        item = pool_item(scenario, reservation.template_id, PRACTICE, generation, held=held)
         try:
             outcome = self._store.add_pool_item(PRACTICE, scenario, item, token)
         except ServiceBusyError as error:
@@ -804,6 +811,10 @@ class ProgressionService:
         def choose(
             pool: tuple[PoolItem, ...], reserved: list[Reservation]
         ) -> tuple[FillTarget, GenerationPlan]:
+            if mid_migration(pool):
+                # Its item would be held until the owner's revalidation releases the pool,
+                # so a learner's unit would buy nothing they can use today.
+                raise OutOfPracticeError
             target = fill_target(
                 pool,
                 reserved=reserved,
@@ -892,6 +903,37 @@ class ProgressionService:
             return StockOutcome.VOICED
         self._fill(choose, pay)
         return StockOutcome.FILLED
+
+    def review_pool_item(self, item_id: str, charge: Callable[[], None]) -> ScenarioReview:
+        """The owner's paid review of one stored pool item (seed_practice_pool.py --replace):
+        count one paid call, review its stored scenario under the rubric in force and store
+        the review with the scenario, passed or not. Its descriptor is not touched, so the
+        servable pool does not change until the owner's revalidation releases it."""
+        entry = self._entry(item_id)
+        pretext = library_entry(entry.item.template_id)
+        if pretext is None:
+            raise PoolItemMissingError
+        charge()
+        review = self._generator.review(entry.scenario, pretext)
+        self._store.record_review(PRACTICE, entry.scenario.model_copy(update={"review": review}))
+        return review
+
+    def replace_template(self, template: str, charge: Callable[[], None]) -> PoolItem:
+        """The owner's replacement of a template's failing item (seed_practice_pool.py
+        --replace): one paid fill planned for that template alone, under the next claim
+        generation, published held while the pool awaits the revalidation that releases
+        the replacement and withdraws the item it replaces in one step. Its old item may
+        still hold the template (unverified, its review refused), so the plan is made for
+        the template, not from the templates left."""
+
+        def choose(
+            pool: tuple[PoolItem, ...], reserved: list[Reservation]
+        ) -> tuple[FillTarget, GenerationPlan]:
+            if any(r.template_id == template for r in reserved):
+                raise ServiceBusyError
+            return replacement_plan(template, self._rng)
+
+        return self._fill(choose, charge).item
 
     def unvoiced_items(self) -> list[PoolItem]:
         """Pooled voice items whose clip has not been rendered yet, in pool order; withdrawn

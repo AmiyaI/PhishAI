@@ -1264,6 +1264,36 @@ item.
     dev's 145 seeded templates still in the catalog, 24 changed premise (13
     emails, 6 pages, 5 calls). The function never reads stored scenarios
     for any of this.
+  - *Review: unverified until reviewed.* A fourth record, `PoolItem.reviewed`,
+    is the rubric under which the item's publish review passed
+    (`domain/review.py`, `docs/architecture.md`, Generated scenarios). An
+    item with none under the rubric in force is unverified like one judged
+    under other rules. The owner's paid, capped `--replace` run reviews such
+    items (one call each, stored with the scenario, no descriptor touched),
+    and the next backfill records the result: passed, the item is live;
+    refused, it is withdrawn and its template replaced.
+- **Releases, and the migration.** The backfill judges everything first and
+  then writes every changed index page in one transaction
+  (`DynamoRepository.commit_revalidation`), so the servable pool changes in
+  one step, and it refuses to commit a pool in which a channel's live items
+  would all have one answer (`pool.one_sided_channels`): such a channel
+  would give the answer away. While any item is unverified
+  (`pool.mid_migration`), every fill (the filler's, the seed's) is published
+  held, unverified until that release, and a learner is refused a fill
+  before anything counts (`out_of_practice`), since its item could not be
+  served until then. `--replace` reviews the items that await a review and
+  replaces, held, every template the pool has items of but none that will
+  be live (withdrawn by the rules, or refused by its review), one paid call
+  each within its `--max-calls`; it changes nothing that is served, is
+  resumable (a rerun skips what is done) and its `--dry-run` lists every
+  review and replacement with the estimate and the hard ceiling. So after a
+  rule change the pool goes from what it served before (unverified, so
+  nothing, once the deploy moves the fingerprint) to the full replacement
+  in one commit, never through a state in which withdrawn items have no
+  replacement and a channel serves one answer. What this does not cover is
+  a channel whose other answer a learner has used up while the rest of the
+  pool still has it; the round composer's guard for that is pull request
+  #30's, not this one's.
 - **Tiers.** An item keeps the tier it was published at, also when new
   entries later narrow its entry's windows so that its cell at that tier no
   longer holds the template: the tier is the difficulty the scenario was

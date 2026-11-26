@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from botocore.exceptions import ClientError
 from botocore.stub import Stubber
 from mypy_boto3_dynamodb import DynamoDBClient
 
@@ -45,6 +46,7 @@ from phishai.domain.progression.records import (
 )
 from phishai.domain.progression.seeded import SEEDED_PREMISES, UNKNOWN_PREMISE
 from phishai.domain.progression.standing import ItemState, item_state, servable, template_id
+from phishai.domain.review import REVIEW_RUBRIC
 from phishai.ports import (
     LearnerWrite,
     PoolAddOutcome,
@@ -56,12 +58,14 @@ from phishai.ports import (
 from tests.adapters.test_dynamodb import _canceled
 from tests.conftest import TABLE
 from tests.plans import pretext
+from tests.pool_templates import demo_template
+from tests.reviews import with_review
 from tests.unit.test_stored_content import YOUTUBE_CODE, stored
 
 USER = "8d1f6a2e-0000-4000-8000-000000000001"
 OTHER = "8d1f6a2e-0000-4000-8000-000000000002"
 NOW = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
-SCENARIOS = load_demo_pool()
+SCENARIOS = [with_review(s) for s in load_demo_pool()]
 PRACTICE = ItemUse.PRACTICE
 FILL = timedelta(minutes=2)
 
@@ -1099,3 +1103,63 @@ def test_a_full_log_page_fits_an_item_with_room_to_spare() -> None:
     size = len(json.dumps([largest.model_dump_json()] * LOG_PAGE).encode())
     # An append is billed on the page's size, twice in a transaction: pages stay small.
     assert size < 16_000, size
+
+
+# Demo scenarios that pass today's stored-scenario rules under their stand-in templates.
+PASSING = [s for s in SCENARIOS if s.id in {"demo-email-05", "demo-voice-04"}]
+
+
+def test_a_recorded_review_changes_the_record_only_until_the_revalidation_releases_it(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """The owner's paid review writes the review onto the record's scenario and nothing
+    else, so what rounds read does not change; the next revalidation reads it and records
+    it on the descriptor, in one write of the page."""
+    scenario = PASSING[0].model_copy(update={"review": None})
+    template = demo_template(PASSING[0])
+    repo.add_pool_item(PRACTICE, scenario, pool_item(scenario, template, PRACTICE))
+    [before] = repo.get_pool(PRACTICE).items
+    assert before.reviewed is None
+    assert item_state(before) is ItemState.UNVERIFIED
+    repo.record_review(PRACTICE, PASSING[0])
+    assert repo.get_pool(PRACTICE).items == (before,)
+    entry = repo.get_pool_entry(PRACTICE, scenario.id)
+    assert entry is not None
+    assert entry.scenario.review == PASSING[0].review
+    writes: list[str] = []
+    dynamodb.meta.events.register(
+        "before-call.dynamodb.TransactWriteItems", lambda **k: writes.append("pages")
+    )
+    plan = repo.plan_revalidation(PRACTICE)
+    assert [item_state(i) for i in plan.pool_after] == [ItemState.LIVE]
+    repo.commit_revalidation(PRACTICE, plan)
+    assert writes == ["pages"]
+    [after] = repo.get_pool(PRACTICE).items
+    assert after.reviewed == REVIEW_RUBRIC
+    assert item_state(after) is ItemState.LIVE
+
+
+def test_a_review_for_an_item_that_is_not_there_writes_nothing(repo: DynamoRepository) -> None:
+    with pytest.raises(ClientError):
+        repo.record_review(PRACTICE, PASSING[0])
+    assert repo.get_pool_entry(PRACTICE, PASSING[0].id) is None
+
+
+def test_a_page_appended_to_after_the_plan_was_read_commits_nothing(
+    repo: DynamoRepository,
+) -> None:
+    """The commit writes every changed page in one transaction conditioned on each page
+    holding what was read: a fill published in between fails it whole (busy: plan again)."""
+    scenario = PASSING[0].model_copy(update={"review": None})
+    repo.add_pool_item(PRACTICE, scenario, pool_item(scenario, demo_template(PASSING[0]), PRACTICE))
+    repo.record_review(PRACTICE, PASSING[0])
+    plan = repo.plan_revalidation(PRACTICE)
+    other = PASSING[1]
+    repo.add_pool_item(PRACTICE, other, pool_item(other, demo_template(other), PRACTICE))
+    with pytest.raises(ServiceBusyError):
+        repo.commit_revalidation(PRACTICE, plan)
+    first = next(i for i in repo.get_pool(PRACTICE).items if i.id == scenario.id)
+    assert first.reviewed is None  # the page was not written
+    repo.revalidate_pool(PRACTICE)
+    first = next(i for i in repo.get_pool(PRACTICE).items if i.id == scenario.id)
+    assert first.reviewed == REVIEW_RUBRIC

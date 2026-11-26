@@ -7,13 +7,18 @@ answers use weigh more, so the kind of story rarely gives the answer away, and p
 that can show an indicator the learner keeps missing weigh more, with the genuine stories
 of the same kinds (pretext_weights).
 Names, mailboxes and caller ids are drawn here too, so two scenarios rarely share them; the
-model is told to use them as given. The attacker's domain is built in phishai.domain.lookalikes.
+model is told to use them as given. A mailbox fits the entry's message (mailbox_fits), and
+the sender's register (a system or a person, automated_sender) is read from the entry. The
+attacker's domain is built in phishai.domain.lookalikes.
 """
 
-from collections.abc import Callable, Collection, Sequence
+import re
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from functools import cache
 from random import Random
+from types import MappingProxyType
 
 from phishai.domain.call_statements import says_never_calls, statement_for
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
@@ -59,6 +64,117 @@ ATTACKER_LOCAL_PARTS: tuple[str, ...] = (
     "customer-care", "service-update", "help.center", "notice", "verification", "admin",
     "resolution-team",
 )  # fmt: skip
+
+
+class MailboxRole(StrEnum):
+    """What a mailbox's name says its mail is about. A genuine repair confirmation from
+    statements@ (a live review found one) tells the learner something false about how the
+    company writes, so a mailbox or display name with a role is drawn, and accepted
+    (phishai.domain.generation), only for a message of that role. Names without a role
+    (no-reply, notifications, updates) fit any message."""
+
+    STATEMENTS = "statements"
+    BILLING = "billing"
+    SECURITY = "security"
+    SUPPORT = "support"
+    CAREERS = "careers"
+
+
+# The role a mailbox's local part or a display name word carries, by the words in it.
+_ROLE_WORDS: Mapping[MailboxRole, re.Pattern[str]] = MappingProxyType(
+    {
+        MailboxRole.STATEMENTS: re.compile(r"\bstatements?\b", re.I),
+        MailboxRole.BILLING: re.compile(r"\bbilling\b|\binvoic", re.I),
+        MailboxRole.SECURITY: re.compile(r"\bsecurity\b|\bverif|\bfraud\b", re.I),
+        MailboxRole.SUPPORT: re.compile(r"\bsupport\b|\bhelp[ .-]?(?:desk|center)\b", re.I),
+        MailboxRole.CAREERS: re.compile(r"\bcareers?\b|\brecruit|\bjobs?\b|\btalent\b", re.I),
+    }
+)
+# The premises each role fits, read from the entry's sender and story (and its family for
+# the account stories, whose wording varies): a statement mailbox sends statements and
+# bills, a billing one money matters, a security one sign-in, code, recovery and fraud
+# notices, a support one replies about support, tickets, repairs and orders, a careers one
+# jobs.
+_ACCOUNT_STORIES = frozenset(
+    {
+        Family.ACCOUNT_SECURITY,
+        Family.ONE_TIME_CODE,
+        Family.ACCOUNT_RECOVERY,
+        Family.BANK_FRAUD_ALERT,
+    }
+)
+_ROLE_FITS: Mapping[MailboxRole, re.Pattern[str]] = MappingProxyType(
+    {
+        MailboxRole.STATEMENTS: re.compile(r"\bstatements?\b|\bbills?\b", re.I),
+        MailboxRole.BILLING: re.compile(
+            r"\bbill|invoice|renew|receipt|payment|\bpaid\b|\bprice|\bcharge|\bcard\b|\bplan\b|"
+            r"trial|refund|subscri|purchase|\bfee\b|\bpay\b|overpa",
+            re.I,
+        ),
+        MailboxRole.SECURITY: re.compile(
+            r"sign-in|sign in|security|secure|password|passkey|\bcode\b|fraud|recovery|locked|"
+            r"verif",
+            re.I,
+        ),
+        MailboxRole.SUPPORT: re.compile(
+            r"support|ticket|\bcase\b|repair|\bhelp\b|question|complaint|\bIT\b|\border", re.I
+        ),
+        MailboxRole.CAREERS: re.compile(r"\bjob|career|recruit|interview|applica", re.I),
+    }
+)
+
+
+def mailbox_roles(text: str) -> frozenset[MailboxRole]:
+    """The roles a mailbox local part or display name carries ("statements",
+    "Apple Billing"): none for a name that says nothing about the mail (no-reply)."""
+    words = re.sub(r"[._-]+", " ", text)
+    return frozenset(r for r, pattern in _ROLE_WORDS.items() if pattern.search(words))
+
+
+def fitting_roles(pretext: Pretext) -> frozenset[MailboxRole]:
+    """The roles a message of this entry may be sent under."""
+    about = f"{pretext.sender_role}. {pretext.story}"
+    fits = {r for r, pattern in _ROLE_FITS.items() if pattern.search(about)}
+    if pretext.family in _ACCOUNT_STORIES:
+        fits.add(MailboxRole.SECURITY)
+    if pretext.family is Family.JOB_OFFER:
+        fits.add(MailboxRole.CAREERS)
+    return frozenset(fits)
+
+
+def mailbox_fits(name: str, pretext: Pretext) -> bool:
+    """A mailbox local part or display name fits a message of this entry: every role its
+    words carry is one the message may be sent under."""
+    return mailbox_roles(name) <= fitting_roles(pretext)
+
+
+# A sender that is a system, not a person: a notice, receipt, alert or reminder, or an
+# automated or recorded call. Such a message is never signed by a named person, and such a
+# call has no named person on the line unless its premise hands the learner to an agent
+# (phishai.domain.generation, the sender's register). Read from the entry's sender and story.
+_AUTOMATED = re.compile(
+    r"\bautomated\b|\brecord(?:ed|ing)\b|\brobocall|\b(?:notices?|receipts?|alerts?|"
+    r"reminders?|notifications?|system)\b",
+    re.IGNORECASE,
+)
+_AUTOMATED_CALL = re.compile(r"\bautomated\b|\brecord(?:ed|ing)\b|\brobocall", re.I)
+_HANDS_OFF = re.compile(r"\bconnects?\b|\bagent\b|\btransfers? (?:you|them|the learner)\b", re.I)
+
+
+def automated_sender(pretext: Pretext) -> bool:
+    """The entry's message is sent by a system (a notice, receipt or alert, an automated or
+    recorded call), not written or spoken by a person."""
+    if _AUTOMATED.search(pretext.sender_role):
+        return True
+    return pretext.channel is Channel.VOICE and _AUTOMATED_CALL.search(pretext.story) is not None
+
+
+def hands_off_to_person(pretext: Pretext) -> bool:
+    """An automated call whose premise then puts a person on the line (a recording that
+    connects the learner to an agent)."""
+    return automated_sender(pretext) and _HANDS_OFF.search(pretext.story) is not None
+
+
 # US area codes; the line is always one of the fictional 555-0100 to 555-0199.
 AREA_CODES: tuple[int, ...] = (
     212, 213, 305, 312, 404, 415, 469, 503, 512, 602, 617, 646, 702, 713, 720, 801, 857,
@@ -77,10 +193,13 @@ class Identities:
     caller_id: str
 
 
-def draw_identities(verdict: Verdict, rng: Random) -> Identities:
+def draw_identities(verdict: Verdict, rng: Random, pretext: Pretext) -> Identities:
+    """The fictional people and lines of a plan, with a mailbox that fits the entry's
+    message (mailbox_fits): a statement mailbox only for a statement."""
     learner = rng.choice(GIVEN_NAMES)
     agent = f"{rng.choice([n for n in GIVEN_NAMES if n != learner])} {rng.choice(FAMILY_NAMES)}"
-    mailboxes = LEGITIMATE_LOCAL_PARTS if verdict is Verdict.LEGITIMATE else ATTACKER_LOCAL_PARTS
+    names = LEGITIMATE_LOCAL_PARTS if verdict is Verdict.LEGITIMATE else ATTACKER_LOCAL_PARTS
+    mailboxes = [m for m in names if mailbox_fits(m, pretext)]
     line = rng.choice(FICTIONAL_LINES)
     return Identities(
         learner_name=learner,

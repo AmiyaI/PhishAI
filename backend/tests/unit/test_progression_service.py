@@ -20,10 +20,17 @@ from phishai.domain.errors import (
     ServiceBusyError,
 )
 from phishai.domain.generation import GenerationPlan
-from phishai.domain.models import Scenario, ScenarioOrganization, ScenarioType, Verdict
+from phishai.domain.models import (
+    Scenario,
+    ScenarioOrganization,
+    ScenarioReview,
+    ScenarioType,
+    Verdict,
+)
 from phishai.domain.organizations import ORGANIZATIONS_BY_ID
 from phishai.domain.pretexts import PRETEXTS
 from phishai.domain.progression import learner as ln
+from phishai.domain.progression import standing
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.levels import level_start
 from phishai.domain.progression.pool import (
@@ -31,14 +38,21 @@ from phishai.domain.progression.pool import (
     OutOfPracticeError,
     PoolAlreadySufficientError,
     PoolExhaustedError,
+    mid_migration,
     pool_item,
     template_catalog,
 )
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundStatus
 from phishai.domain.progression.skill import preferred_tiers
-from phishai.domain.progression.standing import template_companies, withdrawn
+from phishai.domain.progression.standing import (
+    ItemState,
+    item_state,
+    template_companies,
+    withdrawn,
+)
 from phishai.domain.progression.views import PracticeStatus, RoundState
 from phishai.domain.quota import QuotaKind, QuotaScope
+from phishai.domain.review import REVIEW_RUBRIC
 from phishai.ports import pool_audio_owner
 from phishai.progression_service import (
     MAX_RESERVE_RETRIES,
@@ -51,12 +65,13 @@ from phishai.progression_service import (
     StockResult,
 )
 from tests.pool_templates import demo_template
+from tests.reviews import passing_review, with_review
 from tests.unit.progression_fakes import FakeAudio, FakeProgressionStore
 
 USER = "user-1"
 OTHER = "user-2"
 NOW = datetime(2026, 11, 23, 12, tzinfo=UTC)
-SCENARIOS = {s.id: s for s in load_demo_pool()}
+SCENARIOS = {s.id: with_review(s) for s in load_demo_pool()}
 FILLER_CAP = 6
 
 
@@ -70,6 +85,11 @@ class Clock:
 
 class Unused:
     def generate(self, *_: object) -> Scenario:
+        raise AssertionError("no model call expected")
+
+    generate_reviewed = generate
+
+    def review(self, *_: object) -> ScenarioReview:
         raise AssertionError("no model call expected")
 
     def consume(self, *_: object) -> None:
@@ -418,7 +438,15 @@ class Generator:
 
     def __init__(self) -> None:
         self.calls = 0
+        self.reviews = 0
         self.during: list[Callable[[], object]] = []
+
+    def generate_reviewed(self, plan: GenerationPlan, scenario_id: str) -> Scenario:
+        return with_review(self.generate(plan, scenario_id))
+
+    def review(self, scenario: Scenario, _: object) -> ScenarioReview:
+        self.reviews += 1
+        return passing_review(scenario)
 
     def generate(self, plan: GenerationPlan, scenario_id: str) -> Scenario:
         self.calls += 1
@@ -1031,3 +1059,98 @@ def test_on_a_dev_shaped_pool_no_unservable_item_reaches_a_learner_who_has_not_m
     assert service.served_pool_scenario("met-before", met).id == met
     with pytest.raises(ScenarioNotFoundError):
         service.served_pool_scenario(USER, met)
+
+
+# The publish review and the migration.
+
+
+def _awaiting_review(store: FakeProgressionStore) -> None:
+    """A pool whose items were published before the publish review: judged under the rules
+    in force, never reviewed, so none is served (standing.ItemState.UNVERIFIED)."""
+    for scenario in SCENARIOS.values():
+        stored = scenario.model_copy(update={"review": None})
+        store.add(
+            ItemUse.PRACTICE, stored, pool_item(stored, demo_template(stored), ItemUse.PRACTICE)
+        )
+
+
+def test_a_pool_fill_is_reviewed_under_the_one_unit_it_counts(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    _one_short(store)
+    service.add_pool_item(USER)
+    assert quota.charged == [(USER, QuotaKind.POOL)]
+    [new] = [e for e in store.pool[ItemUse.PRACTICE] if e.item.id.startswith("9a0c0de0")]
+    assert new.scenario.review is not None
+    assert new.item.reviewed == REVIEW_RUBRIC
+    assert item_state(new.item) is ItemState.LIVE
+
+
+def test_a_fill_while_the_pool_awaits_its_revalidation_is_held(
+    store: FakeProgressionStore, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A filler run while items await their review publishes its item unverified, so the
+    servable pool changes only when the owner's revalidation releases it all at once. (The
+    fake's demo text stands in for its template, so the stored rules are not run here.)"""
+    monkeypatch.setattr(standing, "check_stored_scenario", lambda *_: None)
+    _awaiting_review(store)
+    service = _filling(store, clock, Quota(), Generator())
+    assert mid_migration([e.item for e in store.pool[ItemUse.PRACTICE]])
+    assert service.stock_pool().outcome is StockOutcome.FILLED
+    [new] = [e.item for e in store.pool[ItemUse.PRACTICE] if e.item.id.startswith("9a0c0de0")]
+    assert new.checked is None
+    assert new.reviewed == REVIEW_RUBRIC
+    assert item_state(new) is ItemState.UNVERIFIED
+    store.revalidate_pool(ItemUse.PRACTICE)
+    released = next(e.item for e in store.pool[ItemUse.PRACTICE] if e.item.id == new.id)
+    assert item_state(released) is ItemState.LIVE
+
+
+def test_a_learner_is_never_charged_for_a_fill_while_the_pool_awaits_its_revalidation(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    _awaiting_review(store)
+    quota, generator = Quota(), Generator()
+    service = _filling(store, clock, quota, generator)
+    with pytest.raises(OutOfPracticeError):
+        service.add_pool_item(USER)
+    assert quota.charged == []
+    assert generator.calls == 0
+
+
+def test_the_owners_review_of_a_stored_item_is_one_paid_call_and_changes_no_descriptor(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    _awaiting_review(store)
+    generator = Generator()
+    service = _filling(store, clock, Quota(), generator)
+    before = [e.item for e in store.pool[ItemUse.PRACTICE]]
+    paid: list[str] = []
+    review = service.review_pool_item("demo-email-05", lambda: paid.append("call"))
+    assert paid == ["call"]
+    assert generator.reviews == 1
+    assert review.rejected is None
+    assert [e.item for e in store.pool[ItemUse.PRACTICE]] == before
+    entry = store.get_pool_entry(ItemUse.PRACTICE, "demo-email-05")
+    assert entry is not None
+    assert entry.scenario.review == review
+    with pytest.raises(PoolItemMissingError):
+        service.review_pool_item("no-such-item", lambda: paid.append("call"))
+    assert paid == ["call"]
+
+
+def test_a_replacement_is_planned_for_its_template_and_held_under_the_next_generation(
+    store: FakeProgressionStore, clock: Clock
+) -> None:
+    _awaiting_review(store)
+    service = _filling(store, clock, Quota(), Generator())
+    template = demo_template(SCENARIOS["demo-email-05"])
+    item = service.replace_template(template, lambda: None)
+    assert item.template_id == template
+    assert item.generation == 1
+    assert item.checked is None
+    assert item_state(item) is ItemState.UNVERIFIED
+    with pytest.raises(OutOfPracticeError):
+        service.replace_template("tpl-no-such-entry", lambda: None)

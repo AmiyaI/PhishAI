@@ -14,11 +14,11 @@ import pytest
 from botocore.config import Config
 from botocore.exceptions import ReadTimeoutError
 
-from phishai.domain.generation import GeneratedScenario, build_scenario
+from phishai.domain.generation import GeneratedScenario
 from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.pretexts import serves
 from tests.conftest import REGION
-from tests.plans import PHISHING_EMAIL, PHISHING_VOICE, generated, plan
+from tests.plans import PHISHING_EMAIL, PHISHING_VOICE, build, generated, plan, structured
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "evaluate_live.py"
 
@@ -258,11 +258,11 @@ def test_a_call_that_names_no_website_is_not_counted_as_a_lookalike_miss(
     or names an unplanned one, is still a miss."""
     voice = plan(ScenarioType.VOICE, Verdict.PHISHING, "chase")
     assert not voice.pretext.has_link
-    call = build_scenario(generated(PHISHING_VOICE), voice, "id-voice")
+    call = build(generated(PHISHING_VOICE), voice, "id-voice")
     assert script._domain_audit(call, voice)[2] is None
 
     email = plan()
-    sent = build_scenario(generated(PHISHING_EMAIL), email, "id-email")
+    sent = build(generated(PHISHING_EMAIL), email, "id-email")
     assert script._domain_audit(sent, email)[2] is True
     linked = replace(voice, pretext=replace(voice.pretext, has_link=True))
     assert script._domain_audit(call, linked)[2] is False
@@ -355,5 +355,5 @@ def test_a_page_where_the_companys_purpose_lives_audits_as_its_own(script: Modul
         "redFlags": [],
         "explanation": "Google's own account host, which YouTube signs in with.",
     }
-    scenario = build_scenario(GeneratedScenario.model_validate(page), youtube, "id-page")
+    scenario = build(GeneratedScenario.model_validate(structured(page)), youtube, "id-page")
     assert script._domain_audit(scenario, youtube) == (False, False, False)
