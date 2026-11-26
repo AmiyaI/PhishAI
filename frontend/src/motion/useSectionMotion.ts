@@ -1,8 +1,18 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { useMotion, type SectionMotion } from './motionStore.ts'
 
-/** Below this share of the watched element on screen, nobody is watching its motion. */
+/** Below this share of the watched element on screen, nobody is watching its motion... */
 const VISIBLE_SHARE = 0.1
+/** ...unless it fills at least this share of the screen: a section several screens tall is never a tenth on screen, yet it is in full view. */
+const SCREEN_SHARE = 0.5
+
+/** Whether an observed element counts as watched: a tenth of it on screen, or half the screen taken by it. */
+export function isWatched(entry: Pick<IntersectionObserverEntry, 'isIntersecting' | 'intersectionRatio'> & Partial<Pick<IntersectionObserverEntry, 'intersectionRect' | 'rootBounds'>>): boolean {
+  if (!entry.isIntersecting) return false
+  if (entry.intersectionRatio >= VISIBLE_SHARE) return true
+  const screen = entry.rootBounds?.height ?? 0
+  return screen > 0 && (entry.intersectionRect?.height ?? 0) >= screen * SCREEN_SHARE
+}
 
 /**
  * The motion state of one section, which it writes to its own data-motion
@@ -24,9 +34,10 @@ export function useSectionMotion(watched: RefObject<HTMLElement | null>): Sectio
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[entries.length - 1]
-        if (entry) setOnScreen(entry.isIntersecting && entry.intersectionRatio >= VISIBLE_SHARE)
+        if (entry) setOnScreen(isWatched(entry))
       },
-      { threshold: [0, VISIBLE_SHARE, 0.5, 1] },
+      // The small steps report a tall section's coming and going too.
+      { threshold: [0, 0.01, 0.025, 0.05, VISIBLE_SHARE, 0.5, 1] },
     )
     observer.observe(element)
     return () => {

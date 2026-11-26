@@ -1,5 +1,5 @@
 /*
- * The luminous sections after the hero: why this matters, benefits, how it
+ * The luminous sections after the hero: why this matters, key features, how it
  * works, the tagline's envelope, the prism and the final call to action.
  *
  * They arrive with the chunk after the hero (BelowTheFold.tsx imports this
@@ -10,9 +10,10 @@
  */
 @layer components {
   /*
-   * Benefits: the three channels in the fish's glass on a black panel, and
-   * four cards, each with its own light: a coloured glow in its corner behind
-   * an obsidian icon tile, and an edge that lights up on hover.
+   * Key features: the three channels in the fish's glass on a black panel, a
+   * row of four figures on flat surfaces, and six cards, each with its own
+   * light: a coloured glow in its corner behind an obsidian icon tile, and an
+   * edge that lights up on hover.
    */
   .benefits-stage {
     position: relative;
@@ -22,6 +23,27 @@
       overflow: hidden;
       border-radius: var(--radius-3xl);
       background-color: var(--color-art);
+    }
+    /* The figures sit on flat cells; the gap shows the edge colour as hairlines between them. */
+    .key-stats {
+      border: 1px solid var(--glass-edge);
+      background-color: var(--glass-edge);
+    }
+    .key-stat {
+      display: grid;
+      grid-row: span 3;
+      grid-template-rows: subgrid;
+      row-gap: calc(var(--spacing) * 1);
+      background-color: var(--surface);
+    }
+    .key-stat-value {
+      grid-row: 1;
+    }
+    .key-stat-label {
+      grid-row: 2;
+    }
+    .key-stat-detail {
+      grid-row: 3;
     }
     .benefit-card {
       --tone: var(--glow-violet);
@@ -95,15 +117,19 @@
   }
 
   /*
-   * Why this matters: quiet light around flat surfaces. One violet light
-   * behind the heading, a warm orange accent on the worldwide total, and the
-   * voice line in the hero's violet, blue and cyan. The figures sit on the
-   * page's own surfaces, and text over light uses the full ink colour (B4).
+   * Why this matters: quiet light around flat surfaces, one fact at a time.
+   * One violet light behind the heading and another behind the stage, a warm
+   * orange accent on the worldwide total, and the voice line in the hero's
+   * violet, blue and cyan. Text over light uses the full ink colour (B4).
+   * The section takes one of three layouts (data-layout, StakesFacts.tsx):
+   * pinned, swipe or static.
    */
   .stakes-stage {
     position: relative;
     isolation: isolate;
+    /* Clip, not hidden: a hidden overflow would stop the pinned stage from sticking. A browser without clip has no scroll timelines either, so it lays the facts out static and hidden is right there. */
     overflow: hidden;
+    overflow: clip;
 
     &::before {
       content: '';
@@ -128,43 +154,71 @@
       mask-image: radial-gradient(70% calc(var(--spacing) * 160) at 50% 0%, black, transparent 75%);
     }
 
-    /* The four figures and the worldwide total as one ledger: cells on the surface, hairlines between them. */
-    .stakes-ledger {
-      gap: 1px;
-      border: 1px solid var(--line);
-      background-color: var(--line);
+    /* The heading and the intro, then the facts. */
+    .stakes-pin {
+      display: grid;
+      gap: calc(var(--spacing) * 8);
     }
-    .stakes-cell {
-      background-color: var(--surface);
-    }
-    .stakes-global {
-      position: relative;
-      isolation: isolate;
-      overflow: hidden;
-
-      &::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        z-index: -1;
-        pointer-events: none;
-        background:
-          radial-gradient(60% 140% at 100% 100%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 70%),
-          radial-gradient(36% 110% at 100% 100%, color-mix(in srgb, var(--glow-orange) var(--cta-glow-b), transparent), transparent 70%);
+    @media (min-width: 40rem) {
+      .stakes-pin {
+        gap: calc(var(--spacing) * 12);
       }
+    }
+    .stakes-intro {
+      display: grid;
+      align-content: start;
+      gap: calc(var(--spacing) * 6);
+    }
+    .stakes-beat {
+      display: flex;
+      flex-direction: column;
+      gap: calc(var(--spacing) * 2);
     }
     .stakes-figure {
       font-variant-numeric: tabular-nums;
       text-wrap: balance;
     }
-    /* From the two column ledger up a figure is short enough to stay on one line, so no word is left alone and the labels line up across a row (B1). */
-    @media (min-width: 48rem) {
-      .stakes-figure {
-        white-space: nowrap;
-      }
+    /*
+     * A figure arrives by its characters rising into place one after another
+     * (StakesFigure.tsx): a fact taking the stage or its card coming into the
+     * row's view, and an AI figure taking its turn. The whole figure fades in
+     * at once, so no part of it is ever legible without the rest (a "7" for
+     * 73%); only the rise is staggered. The characters always spell the true
+     * figure. A word never breaks across lines. A rising character starts
+     * below its place, so the figure is clipped at the top of the gap to its
+     * label (gap-2, the smallest the figures use): a character rises out of
+     * that line and never crosses the label's words, while a settled
+     * descender still has the whole gap.
+     */
+    .stakes-word {
+      display: inline-block;
+      white-space: nowrap;
+    }
+    .stakes-glyph {
+      display: inline-block;
+    }
+    .stakes-beat[data-state='active'] .stakes-glyphs,
+    .stakes-ai-figure[data-arrived='true'] .stakes-glyphs {
+      display: inline-block;
+      clip-path: inset(-0.5em -0.5em calc(var(--spacing) * -2) -0.5em);
+      animation: stakes-arrive-fade 320ms var(--ease-base) var(--arrive-after, 0ms) both;
+    }
+    .stakes-beat[data-state='active'] .stakes-glyph,
+    .stakes-ai-figure[data-arrived='true'] .stakes-glyph {
+      animation: stakes-arrive 560ms var(--ease-base) both;
+      animation-delay: calc(var(--arrive-after, 0ms) + var(--i) * var(--glyph-step));
+    }
+    .stakes-label {
+      max-width: calc(var(--spacing) * 128);
+      text-wrap: pretty;
+    }
+    /* The worldwide total's warm light, in a corner where no text sits. */
+    .stakes-beat[data-tone='warm'] {
+      position: relative;
+      isolation: isolate;
     }
 
-    /* A source beside every figure: an underlined link that names who published it and when. */
+    /* A source beside every figure: an underlined tag that names who published it and when. */
     .stakes-source {
       text-decoration-line: underline;
       text-decoration-color: var(--ink-muted);
@@ -181,7 +235,53 @@
       vertical-align: baseline;
     }
 
-    /* How AI changed the scam, beside a voice line that breathes while the section is on screen. */
+    /* Where the reader is among the five facts: a dot per fact, the current one larger and brighter. */
+    .stakes-nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: calc(var(--spacing) * 3);
+    }
+    .stakes-dots {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .stakes-dot {
+      display: grid;
+      place-items: center;
+      width: calc(var(--spacing) * 6);
+      height: calc(var(--spacing) * 6);
+      border-radius: calc(infinity * 1px);
+    }
+    .stakes-dot-mark {
+      width: calc(var(--spacing) * 2);
+      height: calc(var(--spacing) * 2);
+      border-radius: calc(infinity * 1px);
+      background-color: var(--ink-muted);
+      transition:
+        transform 300ms var(--ease-base),
+        background-color 300ms var(--ease-base);
+    }
+    .stakes-dot:hover .stakes-dot-mark {
+      background-color: var(--ink);
+    }
+    .stakes-dot[aria-current='true'] .stakes-dot-mark {
+      background-color: var(--ink);
+      transform: scale(1.5);
+    }
+    /* The dot's figure: the start of its name for a screen reader, and shown beside it on wide screens only (below). */
+    .stakes-dot-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      white-space: nowrap;
+      clip-path: inset(50%);
+    }
+
+    /* How AI changed the scam: three figures that arrive in turn, beside a voice line that lights a third for each. */
     .stakes-ai {
       position: relative;
       isolation: isolate;
@@ -200,6 +300,29 @@
           radial-gradient(30% 50% at 96% 0%, color-mix(in srgb, var(--glow-cyan) var(--tone-glow), transparent), transparent 70%);
       }
     }
+    .stakes-ai-figure {
+      transition:
+        opacity 600ms var(--ease-base),
+        transform 600ms var(--ease-base);
+    }
+    .stakes-ai-figure[data-arrived='false'] {
+      opacity: 0;
+      transform: translateY(calc(var(--spacing) * 6));
+    }
+    /*
+     * Keyboard focus on its source shows a figure's card at once, with no
+     * fade, so the focused link and its ring are never invisible; the figure
+     * itself still arrives as usual once its turn is marked, so it is held
+     * hidden until then.
+     */
+    .stakes-ai-figure:has(:focus-visible) {
+      opacity: 1;
+      transform: none;
+      transition: none;
+    }
+    .stakes-ai-figure[data-arrived='false']:has(:focus-visible) .stakes-glyphs {
+      opacity: 0;
+    }
     .stakes-voice {
       display: flex;
       align-items: center;
@@ -207,67 +330,470 @@
       gap: calc(var(--spacing) * 1);
       height: calc(var(--spacing) * 16);
     }
+    .stakes-bar-slot {
+      display: flex;
+      align-items: center;
+      opacity: 0.3;
+      transition: opacity 500ms var(--ease-base);
+    }
+    /* A third of the line lights, with a swell, as its figure arrives. */
+    .stakes-bar-slot[data-lit='true'] {
+      opacity: 1;
+      animation: stakes-swell 800ms var(--ease-base) both;
+    }
+    .stakes-bar-slot:nth-child(3n + 2) {
+      animation-delay: 60ms;
+    }
+    .stakes-bar-slot:nth-child(3n) {
+      animation-delay: 120ms;
+    }
     .stakes-bar {
       flex: 0 0 auto;
       width: calc(var(--spacing) * 1);
-      border-radius: var(--radius-full);
+      border-radius: calc(infinity * 1px);
       background: linear-gradient(to top, var(--glow-violet), var(--glow-violet) 45%, var(--glow-blue) 80%, var(--glow-cyan));
       animation: stakes-speak 4800ms var(--ease-sine) infinite alternate both;
     }
-    .stakes-bar:nth-child(3n + 2) {
+    .stakes-bar-slot:nth-child(3n + 2) .stakes-bar {
       animation-delay: -1600ms;
     }
-    .stakes-bar:nth-child(3n) {
+    .stakes-bar-slot:nth-child(3n) .stakes-bar {
       animation-delay: -3200ms;
     }
 
+    /* The three cases: short cards that open in place. While all are closed they stretch to one height, each button on its bottom edge. */
+    .stakes-stories {
+      align-items: start;
+    }
+    .stakes-stories:not(:has(.stakes-story[data-open='true'])) {
+      align-items: stretch;
+    }
     .stakes-story {
       border: 1px solid var(--glass-edge);
       background-color: var(--surface);
     }
-    /* The three cases: a row that scrolls sideways below lg, three columns from lg. */
-    .stakes-stories-scroll {
-      margin-inline: calc(var(--spacing) * -4);
-      padding-inline: calc(var(--spacing) * 4);
-      overflow-x: auto;
-      scroll-snap-type: x mandatory;
-      scroll-padding-inline: calc(var(--spacing) * 4);
-      /* A visible, thin scrollbar so a mouse user can see and drag the row; touch and keyboard users scroll it as before. */
-      scrollbar-width: thin;
-      scrollbar-color: var(--ink-muted) transparent;
-      padding-bottom: calc(var(--spacing) * 3);
-      border-radius: var(--radius-2xl);
+    .stakes-story-toggle {
+      min-height: calc(var(--spacing) * 6);
+      border-radius: var(--radius-md);
+      color: var(--ink);
+      text-decoration-line: underline;
+      text-decoration-color: var(--ink-muted);
+      text-underline-offset: 3px;
+      transition: text-decoration-color 300ms var(--ease-base);
+
+      &:hover {
+        text-decoration-color: currentColor;
+      }
     }
-    .stakes-stories {
+    .stakes-story-caret {
+      transition: transform 300ms var(--ease-base);
+    }
+    .stakes-story[data-open='true'] .stakes-story-caret {
+      transform: rotate(180deg);
+    }
+    .stakes-story-panel:not([hidden]) {
+      animation: stakes-open 500ms var(--ease-base) both;
+    }
+  }
+
+  /* Static: every fact at once, as one ledger of cells on the surface with hairlines between them. Nothing arrives, so a figure's characters set as plain text, kerned. */
+  .stakes-stage[data-layout='static'] {
+    .stakes-glyph {
+      display: inline;
+    }
+    @media (min-width: 64rem) {
+      .stakes-intro {
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+        align-items: end;
+        gap: calc(var(--spacing) * 12);
+      }
+    }
+    .stakes-beats {
       display: grid;
-      grid-auto-flow: column;
-      grid-auto-columns: min(85%, calc(var(--spacing) * 96));
+      gap: 1px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-3xl);
+      background-color: var(--line);
     }
-    .stakes-stories > li {
-      scroll-snap-align: start;
+    .stakes-beat {
+      overflow: hidden;
+      padding: calc(var(--spacing) * 4);
+      background-color: var(--surface);
     }
     @media (min-width: 40rem) {
-      .stakes-stories-scroll {
-        margin-inline: calc(var(--spacing) * -6);
-        padding-inline: calc(var(--spacing) * 6);
-        scroll-padding-inline: calc(var(--spacing) * 6);
+      .stakes-beat {
+        padding: calc(var(--spacing) * 8);
+      }
+    }
+    @media (min-width: 48rem) {
+      .stakes-beats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .stakes-beat[data-tone='warm'] {
+        grid-column: 1 / -1;
       }
     }
     @media (min-width: 64rem) {
-      .stakes-stories-scroll {
-        margin-inline: 0;
-        padding-inline: 0;
-        overflow: visible;
-      }
-      .stakes-stories {
-        grid-auto-flow: row;
+      .stakes-beats {
         grid-template-columns: repeat(3, minmax(0, 1fr));
       }
+      .stakes-beat[data-tone='warm'] {
+        grid-column: span 2;
+      }
+    }
+    .stakes-beat[data-tone='warm']::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(60% 140% at 100% 100%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 70%),
+        radial-gradient(36% 110% at 100% 100%, color-mix(in srgb, var(--glow-orange) var(--cta-glow-b), transparent), transparent 70%);
+    }
+  }
+
+  /* Swipe (phones): a row of cards, one fact each, the next one peeking in from the edge. Every card's source sits on its bottom edge. */
+  .stakes-stage[data-layout='swipe'] {
+    .stakes-sources {
+      margin-top: auto;
+    }
+    .stakes-show {
+      display: grid;
+      gap: calc(var(--spacing) * 4);
+    }
+    .stakes-beats {
+      display: flex;
+      gap: calc(var(--spacing) * 3);
+      margin-inline: calc(var(--spacing) * -4);
+      padding-inline: calc(var(--spacing) * 4);
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scroll-snap-type: x mandatory;
+      scroll-padding-inline: calc(var(--spacing) * 4);
+      scrollbar-width: none;
+    }
+    .stakes-beat {
+      flex: 0 0 84%;
+      overflow: hidden;
+      scroll-snap-align: start;
+      scroll-margin-inline: calc(var(--spacing) * 4);
+      padding: calc(var(--spacing) * 6);
+      border: 1px solid var(--glass-edge);
+      border-radius: var(--radius-3xl);
+      background-color: var(--surface);
+    }
+    .stakes-beat[data-tone='warm']::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(70% 90% at 100% 100%, color-mix(in srgb, var(--glow-violet) var(--cta-glow-a), transparent), transparent 70%),
+        radial-gradient(45% 70% at 100% 100%, color-mix(in srgb, var(--glow-orange) var(--cta-glow-b), transparent), transparent 70%);
+    }
+  }
+
+  /*
+   * Pinned (tablets and up, with scroll timelines, where the stage fits):
+   * the stage is as tall as its content and holds centred on the screen
+   * (never under the floating header) while the reader scrolls a track of
+   * about half a screen per fact; then it lets go and the next content
+   * follows it at once. --pin-h is the stage's measured height
+   * (useStakeBeats.ts). Each fact takes the stage alone: the one leaving
+   * clears in 200ms before the next rises in, so two never overlap. The rail
+   * beside them fills with the scroll, reaching each dot at the middle of
+   * its fact: its timeline is the track seen through a window exactly as
+   * tall as the stage, where the stage holds.
+   */
+  .stakes-stage[data-layout='pinned'] {
+    .stakes-track {
+      --pin-clear: calc(var(--spacing) * 24);
+      --pin-top: max(var(--pin-clear), calc((100svh - var(--pin-h, 100svh)) / 2));
+      height: calc(var(--pin-h, 100svh) + var(--beats) * 56svh);
+      view-timeline-name: --stakes;
+      view-timeline-inset: var(--pin-top) calc(100% - var(--pin-top) - var(--pin-h, 100svh));
+    }
+    .stakes-pin {
+      position: sticky;
+      top: var(--pin-top);
+      gap: calc(var(--spacing) * 10);
+    }
+    .stakes-show {
+      display: grid;
+      gap: calc(var(--spacing) * 8);
+    }
+    .stakes-beats {
+      position: relative;
+      isolation: isolate;
+      display: grid;
+
+      /* The stage's own light, violet always and warm under the worldwide total. */
+      &::before,
+      &::after {
+        content: '';
+        position: absolute;
+        inset: -40% -25% -40% -15%;
+        z-index: -1;
+        pointer-events: none;
+        transition: opacity 500ms var(--ease-base);
+      }
+      /* Closest side: each light fades to nothing at its own edge, so it never shows a seam. */
+      &::before {
+        background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) var(--cta-glow-b), transparent), transparent);
+      }
+      &::after {
+        opacity: 0;
+        background: radial-gradient(closest-side at 70% 60%, color-mix(in srgb, var(--glow-orange) var(--cta-glow-b), transparent), transparent);
+      }
+      &[data-tone='warm']::after {
+        opacity: 1;
+      }
+    }
+    /* Leaving: out in 200ms. Arriving: in after it, its characters rising once it starts. */
+    .stakes-beat {
+      grid-area: 1 / 1;
+      align-self: center;
+      transition:
+        opacity 200ms var(--ease-base),
+        transform 200ms var(--ease-base);
+    }
+    .stakes-beat[data-state='active'] {
+      --arrive-after: 200ms;
+      transition-duration: 480ms;
+      transition-delay: 200ms;
+    }
+    .stakes-beat[data-state='before'],
+    .stakes-beat[data-state='after'] {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .stakes-beat[data-state='before'] {
+      transform: translateY(calc(var(--spacing) * -6));
+    }
+    .stakes-beat[data-state='after'] {
+      transform: translateY(calc(var(--spacing) * 6));
+    }
+    /*
+     * Keyboard focus on a source brings its fact on stage (StakesFacts.tsx):
+     * the fact is marked data-arriving in the focus event itself, before the
+     * scroll it starts reaches the stage, and is shown at once, with no delay
+     * or fade, while the fact it replaces is gone at once. A focused link and
+     * its ring are never invisible or doubled. Its figure still arrives as
+     * usual once the fact is on stage, so it is held hidden until then. While
+     * focus is in the facts, they change without a fade.
+     */
+    .stakes-beats:has(:focus-visible) .stakes-beat {
+      --arrive-after: 0ms;
+      transition: none;
+    }
+    .stakes-beat[data-arriving] {
+      opacity: 1;
+      transform: none;
+      pointer-events: auto;
+      transition: none;
+
+      .stakes-glyphs {
+        opacity: 0;
+      }
+    }
+    .stakes-beats:has(.stakes-beat[data-arriving]) .stakes-beat:not([data-arriving]) {
+      opacity: 0;
+      transition: none;
+    }
+    /* The rail: a hairline under the dots, and its fill. */
+    .stakes-dots {
+      justify-content: space-around;
+      width: min(100%, calc(var(--spacing) * 80));
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset-inline: 0;
+        top: 50%;
+        height: 2px;
+        margin-top: -1px;
+        border-radius: calc(infinity * 1px);
+        background-color: var(--line);
+      }
+    }
+    .stakes-dot {
+      position: relative;
+    }
+    .stakes-rail-fill {
+      position: absolute;
+      inset-inline: 0;
+      top: 50%;
+      height: 2px;
+      margin-top: -1px;
+      border-radius: calc(infinity * 1px);
+      background-color: var(--ink-muted);
+      transform-origin: left;
+    }
+    @media (min-width: 64rem) {
+      .stakes-pin {
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        align-items: center;
+        gap: calc(var(--spacing) * 12);
+      }
+      .stakes-show {
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: calc(var(--spacing) * 12);
+      }
+      .stakes-dots {
+        flex-direction: column;
+        width: auto;
+        height: calc(var(--spacing) * 64);
+
+        &::before {
+          inset-inline: auto;
+          inset-block: 0;
+          top: 0;
+          left: 50%;
+          width: 2px;
+          height: auto;
+          margin-top: 0;
+          margin-left: -1px;
+        }
+      }
+      .stakes-rail-fill {
+        inset-inline: auto;
+        inset-block: 0;
+        top: 0;
+        left: 50%;
+        width: 2px;
+        height: auto;
+        margin-top: 0;
+        margin-left: -1px;
+        transform-origin: top;
+      }
+    }
+  }
+  /*
+   * Wide screens: each dot shows its fact's figure beside it, so the rail
+   * reads as a table of contents (StakesFacts.tsx). The figures sit in the
+   * margin right of the rail, so the fact keeps its full width.
+   */
+  @media (min-width: 80rem) {
+    .stakes-stage[data-layout='pinned'] {
+      .stakes-dots {
+        height: calc(var(--spacing) * 80);
+      }
+      .stakes-dot-label {
+        top: 50%;
+        left: 100%;
+        width: auto;
+        height: auto;
+        overflow: visible;
+        padding-inline-start: calc(var(--spacing) * 1);
+        color: var(--ink-muted);
+        clip-path: none;
+        transform: translateY(-50%);
+        transition: color 300ms var(--ease-base);
+      }
+      .stakes-dot:hover .stakes-dot-label,
+      .stakes-dot[aria-current='true'] .stakes-dot-label {
+        color: var(--ink);
+      }
+    }
+  }
+  @supports (animation-timeline: view()) {
+    .stakes-stage[data-layout='pinned'] .stakes-rail-fill {
+      animation: stakes-fill-x both var(--ease-sine);
+      animation-timeline: --stakes;
+      animation-range: contain 0% contain 100%;
+    }
+    @media (min-width: 64rem) {
+      .stakes-stage[data-layout='pinned'] .stakes-rail-fill {
+        animation-name: stakes-fill-y;
+      }
+    }
+  }
+  /* Paused or reduced motion: nothing transitions into place either. */
+  :root[data-motion='still'] .stakes-stage {
+    .stakes-beat,
+    .stakes-ai-figure,
+    .stakes-bar-slot,
+    .stakes-dot-mark,
+    .stakes-dot-label,
+    .stakes-story-caret {
+      transition: none;
     }
   }
   @keyframes stakes-speak {
     from {
       transform: scaleY(0.5);
+    }
+    to {
+      transform: scaleY(1);
+    }
+  }
+  @keyframes stakes-arrive {
+    from {
+      transform: translateY(0.3em);
+    }
+  }
+  @keyframes stakes-arrive-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes stakes-swell {
+    40% {
+      transform: scaleY(1.6);
+    }
+  }
+  @keyframes stakes-open {
+    from {
+      opacity: 0;
+      transform: translateY(calc(var(--spacing) * -2));
+    }
+  }
+  /* The fill meets each dot (at a tenth, three tenths, and so on of the rail) at the middle of its fact's share of the scroll. */
+  @keyframes stakes-fill-x {
+    from {
+      transform: scaleX(0);
+    }
+    10% {
+      transform: scaleX(0.1);
+    }
+    30% {
+      transform: scaleX(0.3);
+    }
+    50% {
+      transform: scaleX(0.5);
+    }
+    70% {
+      transform: scaleX(0.7);
+    }
+    90% {
+      transform: scaleX(0.9);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+  @keyframes stakes-fill-y {
+    from {
+      transform: scaleY(0);
+    }
+    10% {
+      transform: scaleY(0.1);
+    }
+    30% {
+      transform: scaleY(0.3);
+    }
+    50% {
+      transform: scaleY(0.5);
+    }
+    70% {
+      transform: scaleY(0.7);
+    }
+    90% {
+      transform: scaleY(0.9);
     }
     to {
       transform: scaleY(1);
@@ -611,18 +1137,15 @@
     }
     .trace-line {
       stroke: var(--glow-violet);
-      transform-box: fill-box;
-      transform-origin: top;
     }
     .trace-line-glow {
       stroke: var(--glow-violet);
       opacity: 0.35;
-      transform-box: fill-box;
-      transform-origin: top;
     }
+    /* The line and hook move as one piece, swinging a little about a point far up the line. */
     .trace-hook {
       transform-box: view-box;
-      transform-origin: 587px 0;
+      transform-origin: 630px -420px;
     }
     .trace-hook-wrap {
       stroke: var(--glow-violet);
@@ -644,25 +1167,44 @@
       transform-box: view-box;
       transform-origin: 588px 548px;
     }
+    /* Lifted off the floor by the tug, the envelope's contact shadow is fainter and narrower. */
+    .trace-contact {
+      opacity: 0.45;
+      transform-box: fill-box;
+      transform-origin: center;
+      transform: scaleX(0.92);
+    }
     /* Once the ring is complete it keeps breathing softly while the section is on screen. */
     .trace-ring-glow {
       animation: trace-breathe 4000ms var(--ease-sine) infinite alternate both;
     }
 
+    /*
+     * One sequence for the hook, the envelope and the bite, on one timing, so
+     * they stay in step: the hook comes down onto the seal (to 70%), its point
+     * goes in (70% to 76%), and from 82% the line tugs the envelope up.
+     */
     @supports (animation-timeline: view()) {
       .trace-scene {
         view-timeline-name: --trace;
       }
-      .trace-line,
-      .trace-line-glow {
-        animation: trace-line both var(--ease-sine);
+      :is(.trace-hook, .trace-envelope, .trace-bite, .trace-contact) {
+        animation-timing-function: var(--ease-sine);
+        animation-fill-mode: both;
         animation-timeline: --trace;
-        animation-range: entry 20% contain 45%;
+        animation-range: entry 20% contain 60%;
       }
       .trace-hook {
-        animation: trace-hook both var(--ease-sine);
-        animation-timeline: --trace;
-        animation-range: entry 20% contain 55%;
+        animation-name: trace-hook;
+      }
+      .trace-envelope {
+        animation-name: trace-tug;
+      }
+      .trace-bite {
+        animation-name: trace-bite;
+      }
+      .trace-contact {
+        animation-name: trace-lift;
       }
       .trace-sweep {
         animation: trace-sweep both var(--ease-sine);
@@ -676,39 +1218,77 @@
       }
     }
     @supports not (animation-timeline: view()) {
-      .trace-scene[data-revealed='false'] :is(.trace-line, .trace-line-glow, .trace-hook, .trace-ring, .trace-sweep) {
+      .trace-scene[data-revealed='false'] :is(.trace-hook, .trace-envelope, .trace-bite, .trace-contact, .trace-ring, .trace-sweep) {
         animation-play-state: paused;
       }
-      .trace-line,
-      .trace-line-glow {
-        animation: trace-line 1400ms var(--ease-base) both;
+      :is(.trace-hook, .trace-envelope, .trace-bite, .trace-contact) {
+        animation-duration: 2600ms;
+        animation-timing-function: var(--ease-base);
+        animation-fill-mode: both;
       }
       .trace-hook {
-        animation: trace-hook 1800ms var(--ease-base) both;
+        animation-name: trace-hook;
+      }
+      .trace-envelope {
+        animation-name: trace-tug;
+      }
+      .trace-bite {
+        animation-name: trace-bite;
+      }
+      .trace-contact {
+        animation-name: trace-lift;
       }
       .trace-sweep,
       .trace-ring {
-        animation: trace-ring 1400ms var(--ease-base) 900ms both;
+        animation: trace-ring 1400ms var(--ease-base) 1200ms both;
       }
       .trace-sweep {
         animation-name: trace-sweep;
       }
     }
   }
-  @keyframes trace-line {
-    from {
-      transform: scaleY(0);
-    }
-  }
+  /* The drawing is the end: hooked and tugged. Each keyframe is an offset from it, in the viewBox's units (traceGeometry.ts: drop 380, tug 18). */
   @keyframes trace-hook {
     from {
-      transform: translateY(-200px) rotate(-7deg);
+      transform: translateY(-362px) rotate(-1.5deg);
     }
-    55% {
-      transform: translateY(-40px) rotate(4deg);
+    45% {
+      transform: translateY(-150px) rotate(0.8deg);
     }
-    80% {
-      transform: translateY(-6px) rotate(-1.5deg);
+    70% {
+      transform: translateY(18px) rotate(0deg);
+    }
+    82% {
+      transform: translateY(18px);
+    }
+  }
+  @keyframes trace-tug {
+    from {
+      transform: translateY(18px);
+    }
+    82% {
+      transform: translateY(18px);
+    }
+  }
+  @keyframes trace-bite {
+    from {
+      opacity: 0;
+    }
+    70% {
+      opacity: 0;
+    }
+    76% {
+      opacity: 1;
+    }
+  }
+  @keyframes trace-lift {
+    from {
+      opacity: 1;
+      transform: none;
+    }
+    82% {
+      opacity: 1;
+      transform: none;
     }
   }
   @keyframes trace-sweep {
@@ -783,39 +1363,18 @@
   }
 
   /*
-   * The prism: one message goes in, its red flags come out. On the black art
-   * panel in dark; on a light panel with a soft violet light in light, where
-   * the drawn glass takes a deeper tint and darker edges so it still reads.
-   * The beam and rays are drawn over it (PrismSection.tsx), each ray ending
-   * at its label, with light travelling along them.
+   * The prism: one message goes in, its red flags come out. The prism is the
+   * PhishAI fish as a thick glass crystal (a render with real transparency):
+   * on the black art panel in dark, and clear, iridescent glass on a light
+   * panel with a soft violet light in light. The beam and rays are drawn
+   * behind it (PrismSection.tsx), so they show through the glass, each ray
+   * ending at its label, with light travelling along them. Inside the glass
+   * the light fades to a soft glow. The glass holds still (it carries the
+   * measured ports); its halo breathes.
    */
   .prism-stage {
     position: relative;
     --beam: #fafafa;
-    --pg-face-top: color-mix(in srgb, #ffffff 16%, transparent);
-    --pg-face-mid: color-mix(in srgb, var(--glow-violet) 22%, transparent);
-    --pg-face-low: color-mix(in srgb, var(--glow-violet) 44%, transparent);
-    --pg-core: color-mix(in srgb, var(--glow-violet) 66%, transparent);
-    --pg-lit-out: color-mix(in srgb, #ffffff 70%, transparent);
-    --pg-lit-mid: color-mix(in srgb, #ffffff 26%, transparent);
-    --pg-lit-in: color-mix(in srgb, #ffffff 6%, transparent);
-    --pg-shade-out: color-mix(in srgb, var(--glow-cyan) 40%, transparent);
-    --pg-shade-mid: color-mix(in srgb, var(--glow-violet) 30%, transparent);
-    --pg-shade-in: color-mix(in srgb, var(--glow-violet) 12%, transparent);
-    --pg-base-out: color-mix(in srgb, #ffffff 46%, transparent);
-    --pg-base-mid: color-mix(in srgb, var(--glow-violet) 30%, transparent);
-    --pg-base-in: color-mix(in srgb, #ffffff 8%, transparent);
-    --pg-fringe-a: color-mix(in srgb, var(--glow-violet) 40%, #ffffff);
-    --pg-fringe-b: color-mix(in srgb, var(--glow-cyan) 45%, #ffffff);
-    --pg-fringe-n: #ffffff;
-    --pg-fringe-c: color-mix(in srgb, var(--glow-pink) 45%, #ffffff);
-    --pg-fringe-opacity: 0.32;
-    --pg-edge: color-mix(in srgb, #ffffff 80%, transparent);
-    --pg-edge-soft: color-mix(in srgb, #ffffff 30%, transparent);
-    --pg-back: color-mix(in srgb, #ffffff 18%, transparent);
-    --pg-sheen: color-mix(in srgb, #ffffff 12%, transparent);
-    --pg-rim: var(--glow-cyan);
-    --pg-spec: #ffffff;
 
     .prism-panel {
       position: relative;
@@ -825,13 +1384,28 @@
       background-color: var(--color-art);
       color: var(--ink);
     }
+    /* Above the beam and rays, which show through the glass; below the light travelling along them. */
     .prism-object {
       position: relative;
-      width: 260px;
+      z-index: 2;
+      width: 280px;
+      aspect-ratio: 1212 / 923;
+
+      /* A soft pool of violet light on the floor under the glass. */
+      &::after {
+        content: '';
+        position: absolute;
+        inset-inline: 12%;
+        bottom: -10%;
+        height: 18%;
+        z-index: -1;
+        pointer-events: none;
+        background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) 55%, transparent), transparent);
+      }
     }
     @media (min-width: 640px) {
       .prism-object {
-        width: 320px;
+        width: 340px;
       }
     }
     @media (min-width: 1024px) {
@@ -839,107 +1413,9 @@
         width: 360px;
       }
     }
-    /* The drawn glass: every colour from the tokens above. */
-    .prism-glass {
-      overflow: visible;
-      .pg-face-top {
-        stop-color: var(--pg-face-top);
-      }
-      .pg-face-mid {
-        stop-color: var(--pg-face-mid);
-      }
-      .pg-face-low {
-        stop-color: var(--pg-face-low);
-      }
-      .pg-core-in {
-        stop-color: var(--pg-core);
-      }
-      .pg-core-out {
-        stop-color: transparent;
-      }
-      .pg-lit-out {
-        stop-color: var(--pg-lit-out);
-      }
-      .pg-lit-mid {
-        stop-color: var(--pg-lit-mid);
-      }
-      .pg-lit-in {
-        stop-color: var(--pg-lit-in);
-      }
-      .pg-shade-out {
-        stop-color: var(--pg-shade-out);
-      }
-      .pg-shade-mid {
-        stop-color: var(--pg-shade-mid);
-      }
-      .pg-shade-in {
-        stop-color: var(--pg-shade-in);
-      }
-      .pg-base-out {
-        stop-color: var(--pg-base-out);
-      }
-      .pg-base-mid {
-        stop-color: var(--pg-base-mid);
-      }
-      .pg-base-in {
-        stop-color: var(--pg-base-in);
-      }
-      .pg-fringe-a {
-        stop-color: var(--pg-fringe-a);
-      }
-      .pg-fringe-b {
-        stop-color: var(--pg-fringe-b);
-      }
-      .pg-fringe-n {
-        stop-color: var(--pg-fringe-n);
-      }
-      .pg-fringe-c {
-        stop-color: var(--pg-fringe-c);
-      }
-      .pg-fringe {
-        opacity: var(--pg-fringe-opacity);
-      }
-      .pg-back {
-        stroke: var(--pg-back);
-        stroke-width: 1px;
-        stroke-linejoin: round;
-      }
-      .pg-spec-top {
-        stop-color: var(--pg-spec);
-        stop-opacity: 0.95;
-      }
-      .pg-spec-mid {
-        stop-color: var(--pg-spec);
-        stop-opacity: 0.35;
-      }
-      .pg-spec-low {
-        stop-color: var(--pg-spec);
-        stop-opacity: 0;
-      }
-      .pg-edge {
-        stroke: var(--pg-edge);
-        stroke-width: 1.5px;
-        stroke-linejoin: round;
-      }
-      .pg-edge-inner,
-      .pg-edge-miter {
-        stroke: var(--pg-edge-soft);
-        stroke-width: 1px;
-        stroke-linejoin: round;
-      }
-      .pg-rim {
-        stroke: var(--pg-rim);
-        stroke-width: 1.5px;
-        stroke-linecap: round;
-      }
-      .pg-sheen-on {
-        stop-color: var(--pg-sheen);
-      }
-      .pg-sheen-off {
-        stop-color: transparent;
-      }
-      .pg-glint {
-        fill: var(--pg-spec);
+    @media (min-width: 1280px) {
+      .prism-object {
+        width: 400px;
       }
     }
     .prism-halo {
@@ -964,8 +1440,15 @@
       opacity: 0.9;
     }
     .prism-beam-inner {
-      stroke: var(--beam);
-      opacity: 0.5;
+      opacity: 0.9;
+    }
+    .prism-fade-edge {
+      stop-color: var(--beam);
+      stop-opacity: 0.9;
+    }
+    .prism-fade-core {
+      stop-color: var(--beam);
+      stop-opacity: 0.12;
     }
     .prism-ray {
       opacity: 0.95;
@@ -998,7 +1481,7 @@
       position: absolute;
       left: 0;
       top: 0;
-      z-index: 2;
+      z-index: 3;
       width: calc(var(--spacing) * 10);
       height: calc(var(--spacing) * 3);
       border-radius: calc(infinity * 1px);
@@ -1060,27 +1543,9 @@
       background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) 30%, transparent), transparent);
     }
   }
+  /* In light the beam is violet light, not a grey bar. */
   :root[data-theme='light'] .prism-stage {
-    --beam: var(--ink-muted);
-    --pg-face-top: color-mix(in srgb, var(--glow-violet) 6%, transparent);
-    --pg-face-mid: color-mix(in srgb, var(--glow-violet) 16%, transparent);
-    --pg-face-low: color-mix(in srgb, var(--glow-violet) 22%, transparent);
-    --pg-core: color-mix(in srgb, var(--glow-violet) 30%, transparent);
-    --pg-sheen: color-mix(in srgb, #ffffff 45%, transparent);
-    --pg-lit-out: color-mix(in srgb, #ffffff 95%, transparent);
-    --pg-lit-mid: color-mix(in srgb, #ffffff 50%, transparent);
-    --pg-lit-in: color-mix(in srgb, var(--glow-violet) 8%, transparent);
-    --pg-shade-out: color-mix(in srgb, var(--glow-blue) 30%, transparent);
-    --pg-shade-mid: color-mix(in srgb, var(--glow-violet) 30%, transparent);
-    --pg-shade-in: color-mix(in srgb, var(--glow-violet) 14%, transparent);
-    --pg-base-out: color-mix(in srgb, #ffffff 80%, transparent);
-    --pg-base-mid: color-mix(in srgb, var(--glow-violet) 24%, transparent);
-    --pg-base-in: color-mix(in srgb, var(--glow-violet) 10%, transparent);
-    --pg-fringe-opacity: 0.45;
-    --pg-edge: color-mix(in srgb, var(--glow-violet) 60%, black);
-    --pg-edge-soft: color-mix(in srgb, var(--glow-violet) 38%, transparent);
-    --pg-back: color-mix(in srgb, var(--glow-violet) 24%, transparent);
-    --pg-rim: color-mix(in srgb, var(--glow-cyan) 70%, var(--glow-blue));
+    --beam: var(--glow-violet);
 
     .prism-panel {
       border: 1px solid var(--glass-edge);
@@ -1089,6 +1554,9 @@
     }
     .prism-halo {
       background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) 18%, transparent), transparent 75%);
+    }
+    .prism-object::after {
+      background: radial-gradient(closest-side, color-mix(in srgb, var(--glow-violet) 28%, transparent), transparent);
     }
   }
   @keyframes prism-breathe {

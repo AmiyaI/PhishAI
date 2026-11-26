@@ -7,55 +7,33 @@ import type { ScriptedAnimation } from '../../motion/useScriptedMotion.ts'
 type Point = readonly [x: number, y: number]
 
 /**
- * The drawn prism (PrismGlass.tsx), in the units of its viewBox: the front
- * face's corners, the far corners of the right side seen past it, the inner
- * edge of the bevel (the face inset by 16 units about its incentre) and the
- * centre of the violet core.
+ * Where light enters and leaves the glass fish (prismArt.ts), as shares of
+ * its picture, measured on the render's own edges (scripts/process-art.py
+ * crops it; the art README records how): in at the lower edge of the nose,
+ * just below its tip, and out at the notch where the two tail lobes meet,
+ * where the rays fan out. The entry sits low enough that the light's line
+ * through the glass passes under the eye (PRISM_EYE). The same ports serve
+ * both layouts: stacked, the light comes down beside the nose and turns into
+ * it, and the rays leave the tail, run down clear of its lobes and back
+ * under the fish to the labels.
  */
-export const PRISM_SHAPE = {
-  width: 400,
-  height: 360,
-  apex: [200, 22],
-  left: [34, 318],
-  right: [366, 318],
-  back: [
-    [214, 16],
-    [380, 311],
-  ],
-  inner: [
-    [200, 54.8],
-    [61.4, 302],
-    [338.6, 302],
-  ],
-  core: [204, 236],
-} as const satisfies {
-  width: number
-  height: number
-  apex: Point
-  left: Point
-  right: Point
-  back: readonly [Point, Point]
-  inner: readonly [Point, Point, Point]
-  core: Point
-}
+export const PRISM_PORTS = { entry: [0.066, 0.565], exit: [0.8795, 0.5092] } as const satisfies { entry: Point; exit: Point }
 
-const share = ([x, y]: Point): Point => [x / PRISM_SHAPE.width, y / PRISM_SHAPE.height]
+/** The fish's eye on the render: its centre, and how far its ring reaches up and down (shares of the picture's width and height). */
+export const PRISM_EYE = { centre: [0.208, 0.476], reach: 0.05 } as const
+
+/** The glass's leftmost point (the tip of the nose) and rightmost (the tail lobes' tips), as shares of the picture's width. */
+export const PRISM_EXTENT = { left: 0.037, right: 0.962 } as const
+
+/** The fish picture's aspect ratio (width over height), which its box keeps at every size. */
+export const PRISM_ASPECT = 1212 / 923
+
 const along = (from: Point, to: Point, t: number): Point => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]
 
-/**
- * Where light enters and leaves the prism, as shares of the drawing. Side by
- * side it crosses the glass: in through the middle of the left face, out
- * lower on the right one, bent toward the base as a real prism bends it.
- * Stacked it falls through it: in below the apex, out through the base.
- */
-export const PRISM_PORTS = {
-  across: { entry: share(along(PRISM_SHAPE.apex, PRISM_SHAPE.left, 0.5)), exit: share(along(PRISM_SHAPE.apex, PRISM_SHAPE.right, 0.62)) },
-  down: { entry: share([PRISM_SHAPE.apex[0], 70]), exit: share([PRISM_SHAPE.apex[0], PRISM_SHAPE.left[1]]) },
-} as const
-
-/** Stacked, how far apart the rays run, and the radius of their turns, in pixels. */
+/** Stacked, how far apart the rays run, the radius of their turns, and how far the light's lane stays clear of the glass, in pixels. */
 const LANE = 8
 const TURN = 6
+const CLEAR = 6
 
 /** A polyline with each inner corner replaced by a short arc of `radius`, so the path and the light that travels it turn smoothly. */
 export function roundCorners(points: readonly Point[], radius: number): Point[] {
@@ -86,18 +64,30 @@ export function roundCorners(points: readonly Point[], radius: number): Point[] 
 }
 
 /**
- * Stacked (phones and tablets), the rays leave the base side by side, turn
- * into a gutter left of the list one after another and run down it, and each
- * turns into its own label's mark. The ray for the first label runs nearest
- * the list and turns off first, so no two rays ever cross.
+ * Stacked (phones and tablets), the light comes down from the message in a
+ * lane just left of the nose and turns into the glass at the entry.
  */
-export function stackedRays(exit: Point, turnTop: number, marks: readonly Point[]): Point[][] {
+export function stackedBeam(start: Point, laneX: number, entry: Point): Point[] {
+  return roundCorners([[laneX, start[1]], [laneX, entry[1]], entry], TURN * 2)
+}
+
+/**
+ * Stacked, the rays leave the tail notch together, run out between the lobes
+ * and down past them side by side (from `rightX`), turn under the fish one
+ * after another (from `turnTop`), run into a gutter left of the list and
+ * down it, and each turns into its own label's mark. The ray for the last
+ * label runs nearest the fish and turns first; the one for the first label
+ * runs outermost, turns last and takes the lane nearest the list. So no two
+ * rays ever cross.
+ */
+export function stackedRays(exit: Point, rightX: number, turnTop: number, marks: readonly Point[]): Point[][] {
   const count = marks.length
   return marks.map(([markX, markY], index) => {
-    const drop = exit[0] - (index - (count - 1) / 2) * LANE
-    const level = turnTop + (count - 1 - index) * LANE
+    const order = count - 1 - index
+    const drop = rightX + order * LANE
+    const level = turnTop + order * LANE
     const lane = markX - 10 - index * LANE
-    const corners: Point[] = [exit, [drop, level], [lane, level], [lane, markY], [markX, markY]]
+    const corners: Point[] = [exit, [drop, exit[1]], [drop, level], [lane, level], [lane, markY], [markX, markY]]
     return roundCorners(
       corners.filter((point, position) => position === 0 || point[0] !== corners[position - 1]?.[0] || point[1] !== corners[position - 1]?.[1]),
       TURN,
@@ -133,8 +123,8 @@ export type PrismGeometry = {
  * Measures the beam and rays from the laid out elements, in pixels of the
  * panel. Beside each other (from lg) the beam leaves the message's right edge
  * and each ray ends at its flag's mark; stacked (phones and tablets) the beam
- * drops from the message into the prism and the rays run down beside the
- * list, each ending at its own label's mark.
+ * comes down from the message beside the nose and into it, and the rays
+ * leave the tail and run round to the labels, each ending at its own mark.
  */
 export function measurePrism(panel: HTMLElement): PrismGeometry | null {
   const message = panel.querySelector('.prism-message')
@@ -151,19 +141,21 @@ export function measurePrism(panel: HTMLElement): PrismGeometry | null {
   const g = box(glass)
   const l = box(list)
   const sideBySide = l.left > g.left + g.width / 2
-  const ports = sideBySide ? PRISM_PORTS.across : PRISM_PORTS.down
-  const entry: Point = [g.left + g.width * ports.entry[0], g.top + g.height * ports.entry[1]]
-  const exit: Point = [g.left + g.width * ports.exit[0], g.top + g.height * ports.exit[1]]
-  const beamStart: Point = sideBySide ? [m.left + m.width, m.top + m.height / 2] : [m.left + m.width / 2, m.top + m.height]
+  const entry: Point = [g.left + g.width * PRISM_PORTS.entry[0], g.top + g.height * PRISM_PORTS.entry[1]]
+  const exit: Point = [g.left + g.width * PRISM_PORTS.exit[0], g.top + g.height * PRISM_PORTS.exit[1]]
   const centres = marks.map((mark): Point => {
     const b = box(mark)
     return [b.left - 4, b.top + b.height / 2]
   })
-  const rays = sideBySide
-    ? centres.map((centre): Point[] => [exit, centre])
-    : // Below the glass, in the gap above the list.
-      stackedRays(exit, g.top + g.height + 12, centres)
-  return { width: origin.width, height: origin.height, beam: [beamStart, entry], inner: [entry, exit], rays }
+  if (sideBySide) {
+    const beamStart: Point = [m.left + m.width, m.top + m.height / 2]
+    return { width: origin.width, height: origin.height, beam: [beamStart, entry], inner: [entry, exit], rays: centres.map((centre): Point[] => [exit, centre]) }
+  }
+  // Stacked: down beside the nose and into it; the rays out past the tail and back under the fish, in the gap above the list.
+  const laneX = g.left + g.width * PRISM_EXTENT.left - CLEAR
+  const beam = stackedBeam([laneX, m.top + m.height], laneX, entry)
+  const rays = stackedRays(exit, g.left + g.width * PRISM_EXTENT.right + CLEAR, g.top + g.height + 12, centres)
+  return { width: origin.width, height: origin.height, beam, inner: [entry, exit], rays }
 }
 
 export const pathOf = (points: readonly Point[]) => points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ')

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allStats, sourceLabel, stakes, type Source, type Stat } from './stakes.ts'
+import { allStats, beats, sourceLabel, sourceTag, stakes, type Source, type Stat } from './stakes.ts'
 
 /** Every piece of copy in the section, without the source addresses (and, with names false, the publishers' own names). */
 function copy(value: unknown, names = true): string[] {
@@ -42,7 +42,27 @@ const QUALIFIERS = [
   { id: 'voice', anchor: '85%', words: ['researchers', '85%'] },
   { id: 'ai-complaints', anchor: '$893 million', words: ['reported losses'] },
   { id: 'global', anchor: undefined, words: ['Estimated', 'worldwide'] },
+  // 191,561 is a count of complaints, said apart from the losses (the research: Phishing/Spoofing led by count only).
+  { id: 'reported-losses', anchor: '191,561', words: ['complaints'] },
+  // The study's emails were written entirely by AI (research row 40).
+  { id: 'ai-email', anchor: '54%', words: ['written entirely by AI'] },
 ] as const
+
+/** The longest run of words two texts share, ignoring case and punctuation. */
+function sharedRun(a: string, b: string): number {
+  const words = (text: string) => text.toLowerCase().replace(/[^a-z0-9%$ ]/g, ' ').split(/\s+/).filter(Boolean)
+  const left = words(a)
+  const right = words(b)
+  let best = 0
+  for (let i = 0; i < left.length; i += 1) {
+    for (let j = 0; j < right.length; j += 1) {
+      let run = 0
+      while (left[i + run] !== undefined && left[i + run] === right[j + run]) run += 1
+      best = Math.max(best, run)
+    }
+  }
+  return best
+}
 
 /** Which publisher a link's host belongs to; a source's name may only name its own publisher. */
 const PUBLISHERS: Record<string, RegExp> = {
@@ -86,6 +106,12 @@ function problems(data: Draft | typeof stakes): string[] {
   const group = aiEmail.search(/\b(?:people|participants)\s+(?:who\s+(?:were\s+)?)?(?:sent|received|given)\b[^,.]*\bAI\b/)
   if (group === -1 || group > aiEmail.indexOf('54%')) found.push('ai-email-all-participants')
 
+  // The first fact sits beside the heading: it adds to it (the figures by channel), never repeats it.
+  if (sharedRun(data.heading, labelOf('weekly')) >= 6) found.push('first-fact-repeats-heading')
+  // Right after a dollar figure, nothing may read as if phishing led the losses.
+  const losses = labelOf('reported-losses')
+  if (/\bled\b|leading/i.test(losses) || /phishing/i.test(sentenceWith(losses))) found.push('phishing-led-losses')
+
   const interpol = every.find((source) => hostOf(source).endsWith('interpol.int'))
   if (!interpol?.name.includes('Global Anti-Scam Alliance estimate')) found.push('gasa-attribution')
 
@@ -103,6 +129,13 @@ function problems(data: Draft | typeof stakes): string[] {
       if (rule.phrase.test(story.body) && !rule.hosts.some((host) => hosts.includes(host))) found.push(`${story.id}-unsupported`)
     }
   }
+  // A story's one line before it is opened says only what its full account says: every number in it is in the account.
+  for (const story of data.stories.items) {
+    const numbers = story.summary.match(/\d[\d,.]*\d|\d/g) ?? []
+    if (numbers.some((number) => !story.body.includes(number))) found.push(`${story.id}-summary-unsupported`)
+  }
+  // The compact tag beside a figure is a part of its source's own name, so it can only name that publisher.
+  if (every.some((source) => !source.name.includes(source.short))) found.push('source-tag-not-from-name')
   const arup = data.stories.items.find((story) => story.id === 'arup')?.body ?? ''
   if (!arup.includes('deepfakes of') || !arup.includes('15 transactions')) found.push('arup-detail-lost')
 
@@ -179,6 +212,36 @@ describe('why this matters: figures and their sources', () => {
       },
     ],
     [
+      'the first fact repeats the heading word for word',
+      'first-fact-repeats-heading',
+      (d: Draft) => {
+        d.headingLines = ["Scams aren't rare.", 'Most American adults say they get scam calls every week.'] as unknown as typeof d.headingLines
+        d.heading = d.headingLines.join(' ')
+        stat(d, 'weekly').label = '68% of American adults say they get scam calls at least once a week.'
+      },
+    ],
+    [
+      'the $20.9 billion line says Phishing/Spoofing led, right after the losses',
+      'phishing-led-losses',
+      (d: Draft) => {
+        stat(d, 'reported-losses').label = 'Reported lost to online crime in 2025 FBI complaints. Phishing/Spoofing led, with 191,561 reported complaints.'
+      },
+    ],
+    [
+      '191,561 is not said to be complaints',
+      'qualifier-not-bound:reported-losses',
+      (d: Draft) => {
+        stat(d, 'reported-losses').label = 'Online crime losses reported to the FBI in 2025. Phishing/Spoofing was reported most often: 191,561.'
+      },
+    ],
+    [
+      'the AI email drops "entirely"',
+      'qualifier-not-bound:ai-email',
+      (d: Draft) => {
+        stat(d, 'ai-email').label = 'Of people sent a phishing email written by AI in a study, 54% clicked it, as many as for emails by human experts.'
+      },
+    ],
+    [
       'the McAfee test is dated 2023 but the linked page shows 2024',
       'mcafee-year',
       (d: Draft) => {
@@ -201,7 +264,7 @@ describe('why this matters: figures and their sources', () => {
       'a Feedzai page is labelled as the Global Anti-Scam Alliance',
       'source-name-host',
       (d: Draft) => {
-        d.global.sources.push({ name: 'Global Anti-Scam Alliance estimate', year: 2025, url: 'https://www.feedzai.com/blog/gasa-global-state-of-scams-report/' })
+        d.global.sources.push({ name: 'Global Anti-Scam Alliance estimate', short: 'GASA', year: 2025, url: 'https://www.feedzai.com/blog/gasa-global-state-of-scams-report/' })
       },
     ],
     [
@@ -218,6 +281,22 @@ describe('why this matters: figures and their sources', () => {
       (d: Draft) => {
         const arup = d.stories.items.find((story) => story.id === 'arup')
         if (arup) arup.body = 'An employee joined a video call with deepfakes of the CFO.'
+      },
+    ],
+    [
+      "a story's one line adds a figure its account does not give",
+      'arup-summary-unsupported',
+      (d: Draft) => {
+        const arup = d.stories.items.find((story) => story.id === 'arup')
+        if (arup) arup.summary = 'A deepfake video call cost Arup US$35 million.'
+      },
+    ],
+    [
+      'a compact tag names a publisher the source does not',
+      'source-tag-not-from-name',
+      (d: Draft) => {
+        const source = stat(d, 'weekly').sources[0]
+        if (source) source.short = 'Gallup'
       },
     ],
     [
@@ -245,6 +324,24 @@ describe('why this matters: figures and their sources', () => {
     expect(lower).not.toMatch(/phishai|training (?:cuts|reduces|lowers)|click rates? (?:drop|fall)/)
     // No claim that AI makes attacks on organisations succeed more often.
     expect(lower).not.toMatch(/more (?:effective|successful)|succeed more|works? better/)
+  })
+
+  it('gives each figure one short line, and each story one line before it opens (the owner: no text overload)', () => {
+    for (const stat of allStats) expect(stat.label.length, stat.id).toBeLessThanOrEqual(115)
+    for (const story of stakes.stories.items) {
+      expect(story.summary.length, story.id).toBeLessThanOrEqual(80)
+      expect(story.summary.split(/(?<=[.?])\s+/).length, story.id).toBe(1)
+    }
+  })
+
+  it('takes the five facts of the pinned stage in order: the four figures, then the worldwide total', () => {
+    expect(beats.map((beat) => beat.id)).toEqual(['weekly', 'reported-losses', 'speed', 'everyone', 'global'])
+  })
+
+  it('shows a compact source tag beside a figure and keeps the full name for the link', () => {
+    const [pew] = stat(stakes, 'weekly').sources
+    expect(pew && sourceTag(pew)).toBe('Pew, 2025')
+    expect(pew && sourceLabel(pew)).toBe('Pew Research Center survey, 2025')
   })
 
   it.each(written)('follows the copy rules: %s', (line) => {

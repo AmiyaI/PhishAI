@@ -8,6 +8,7 @@ import { MotionProvider } from './MotionProvider.tsx'
 import { MotionToggle } from './MotionToggle.tsx'
 import { MOTION_STORAGE_KEY, REDUCED_MOTION_QUERY, useMotion } from './motionStore.ts'
 import { useScriptedMotion } from './useScriptedMotion.ts'
+import { isWatched } from './useSectionMotion.ts'
 import { useSectionMotion } from './useSectionMotion.ts'
 
 /** A section with one scripted animation, as the luminous sections are built. */
@@ -172,5 +173,18 @@ describe('motion', () => {
     expect(rebuilt).toHaveLength(1)
     expect(rebuilt[0]?.currentTime).toBe(1234)
     expect(rebuilt[0]?.keyframes).toEqual([{ transform: 'translateX(1200px)' }])
+  })
+})
+
+describe('when a section counts as watched', () => {
+  const screen800 = { height: 800 } as DOMRectReadOnly
+  const rect = (height: number) => ({ height }) as DOMRectReadOnly
+  it('is a tenth of it on screen, or half the screen taken by it', () => {
+    expect(isWatched({ isIntersecting: true, intersectionRatio: 0.1 })).toBe(true)
+    expect(isWatched({ isIntersecting: true, intersectionRatio: 0.05 })).toBe(false)
+    // A section six screens tall fills the whole screen at a sixth of itself.
+    expect(isWatched({ isIntersecting: true, intersectionRatio: 0.06, intersectionRect: rect(800), rootBounds: screen800 })).toBe(true)
+    expect(isWatched({ isIntersecting: true, intersectionRatio: 0.03, intersectionRect: rect(300), rootBounds: screen800 })).toBe(false)
+    expect(isWatched({ isIntersecting: false, intersectionRatio: 0, intersectionRect: rect(800), rootBounds: screen800 })).toBe(false)
   })
 })

@@ -5,7 +5,7 @@ import { Reveal } from '../../components/Reveal.tsx'
 // The sections' own styles come with this chunk, never in the first paint's stylesheet.
 import '../../styles/sections.css'
 import { DemoSection } from '../demo/DemoSection.tsx'
-import { BenefitsSection } from './BenefitsSection.tsx'
+import { KeyFeaturesSection } from './KeyFeaturesSection.tsx'
 import { faq, finalCta, tagline } from './content.ts'
 import { PrismSection } from './PrismSection.tsx'
 import { useSettledScroll } from './settledScroll.ts'
@@ -85,7 +85,7 @@ export function BelowTheFold({ scrolledByVisitor }: { scrolledByVisitor?: RefObj
     <div ref={root} className="contents">
       <StakesSection />
       <DemoSection />
-      <BenefitsSection />
+      <KeyFeaturesSection />
       <StepsSection />
       <TraceSection lines={tagline} />
       <PrismSection />

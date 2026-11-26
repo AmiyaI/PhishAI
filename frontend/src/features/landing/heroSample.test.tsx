@@ -1,8 +1,9 @@
 import { screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import organizationsFixture from '../../../../backend/tests/fixtures/organizations.json'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { renderApp } from '../../test/render.tsx'
+import { LANDING_CHUNKS_TIMEOUT, loadLandingChunks } from '../../test/landing.ts'
 import { heroBrand, heroFlags, heroScenario, heroSummary } from './heroSample.ts'
 
 // Free mailbox providers: a sender there says nothing about the brand, so the
@@ -25,6 +26,8 @@ function distance(a: string, b: string): number {
   }
   return previous[b.length] ?? 0
 }
+
+beforeAll(loadLandingChunks, LANDING_CHUNKS_TIMEOUT)
 
 describe('hero example', () => {
   it('impersonates a real company by name', () => {
