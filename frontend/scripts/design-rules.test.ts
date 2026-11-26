@@ -167,6 +167,10 @@ describe('design rules', () => {
     expect(caught('.badge-art .x { stop-color: var(--ink, white); fill: var(--glow-violet, var(--ink)); }')).toEqual([])
     expect(caught('.badge-art .x { stop-color: var(--ink, red); }')).not.toEqual([])
     expect(caught('.badge-art .x { stop-color: var(--ink, #ff0000); }')).not.toEqual([])
+    // A colour function, wherever it sits (Codex's third pass on #32: these passed after the fallback change).
+    expect(caught('.badge-art .x { stop-color: color(srgb 1 0 0); }')).not.toEqual([])
+    expect(caught('.badge-art .x { stop-color: var(--missing, color(srgb 1 0 0)); }')).not.toEqual([])
+    expect(caught('.badge-art .badge-svg { --ba-x: color(srgb 1 0 0); }')).not.toEqual([])
   })
 
   it('keeps the badge art still: it never animates itself, and a forming badge is the round summary’s moment (B4, B7)', () => {
@@ -403,6 +407,25 @@ describe('design rules', () => {
       ":root[data-theme='light'] .badge-art .badge-cast { background-color: color-mix(in srgb, var(--glow-violet) 40%, transparent); }",
       // A token's fallback is a paint too.
       '.badge-art .x { stop-color: var(--ink, red); }',
+      // Every colour function and literal, in a paint, in a token's fallback, and in a custom property under the badge (Codex's third pass on #32).
+      '.badge-art .x { stop-color: color(srgb 1 0 0); }',
+      '.badge-art .x { stop-color: var(--missing, color(srgb 1 0 0)); }',
+      '.badge-art .badge-svg { --ba-x: color(srgb 1 0 0); }',
+      '.badge-art .x { fill: rgb(255 0 0); }',
+      '.badge-art .x { fill: rgba(255, 0, 0, 0.5); }',
+      '.badge-art .x { stroke: hsl(0 100% 50%); }',
+      '.badge-art .x { stroke: hsla(0, 100%, 50%, 0.5); }',
+      '.badge-art .x { fill: hwb(0 0% 0%); }',
+      '.badge-art .x { fill: lab(50% 40 20); }',
+      '.badge-art .x { fill: lch(50% 40 20); }',
+      '.badge-art .x { fill: oklab(0.6 0.1 0.1); }',
+      '.badge-art .x { fill: oklch(70% 0.2 30); }',
+      '.badge-art .x { fill: color-mix(in srgb, red 50%, blue); }',
+      '.badge-art .x { fill: color-mix(in oklab, var(--glow-violet) 30%, rgb(255 0 0)); }',
+      '.badge-art .x { fill: #ff0000; }',
+      '.badge-art .x { fill: var(--ink, #123456); }',
+      '.badge-art .x { fill: gold; }',
+      '.badge-art .badge-svg { --ba-y: var(--glow-violet, oklch(70% 0.2 30)); }',
     ]
     for (const probe of probes) expect(guarded(probe), probe).not.toEqual([])
     // The badge-svg exemption still holds: its drawing may be at full strength, where no text sits.

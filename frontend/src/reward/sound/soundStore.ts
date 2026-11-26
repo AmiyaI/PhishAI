@@ -76,6 +76,9 @@ export function keepSoundSettingsOf(owner: string | null): void {
   }
 }
 
+/** Said beside the settings when a setting could not be kept on this device (storage blocked or full), or read back as it plays: it stays off. */
+export const SETTING_UNSAVED = 'This browser could not save the setting on this device, so sound and vibration stay off.'
+
 /** Said where sound is set when the synthesiser could not be downloaded (offline): nothing is lost, and it tries again. */
 export const SOUND_UNAVAILABLE = 'Sound could not load. It tries again with your next press.'
 
@@ -86,12 +89,14 @@ export type Feedback = {
   vibration: boolean
   /** This device can vibrate (vibration.ts): the setting is offered only then. */
   canVibrate: boolean
+  /** A setting could not be saved, or read back when it was needed: it is off, and the settings say why (SETTING_UNSAVED). */
+  unsaved: boolean
   /** The synthesiser could not be fetched (offline, a failed download). It is tried again on the next press or setting change; training is never held up. */
   unavailable: boolean
-  /** Turns sound on or off. Call it from the press itself: turning it on starts the audio there, as browsers require. `said` replaces the confirmation's words; empty, it says nothing. */
-  setSound: (on: boolean, options?: { said?: string }) => void
-  /** Turns vibration on or off. `said` replaces the confirmation's words; empty, it says nothing. */
-  setVibration: (on: boolean, options?: { said?: string }) => void
+  /** Turns sound on or off. Call it from the press itself: turning it on starts the audio there, as browsers require. `said` replaces the confirmation's words; empty, it says nothing. False when turning it on could not be saved: it stays off. */
+  setSound: (on: boolean, options?: { said?: string }) => boolean
+  /** Turns vibration on or off. `said` replaces the confirmation's words; empty, it says nothing. False when turning it on could not be saved: it stays off. */
+  setVibration: (on: boolean, options?: { said?: string }) => boolean
   /** The earned event the one time offer is shown with; null when none is. */
   offerFor: string | null
   /** Shows the one time offer with this event (the learner's first right answer here), unless it was already made or is shown with another. */

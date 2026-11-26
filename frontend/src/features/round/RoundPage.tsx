@@ -169,22 +169,28 @@ function RoundScreens() {
   const [position, setPosition] = useState<number | null>(null)
   /**
    * The summary on screen, and whether it celebrates. Only what this page knows for itself, at
-   * once, and nothing kept anywhere: a summary celebrates when this page answered the round's
-   * last message itself (`finishedHere`) and its own completion request returned. Any other is
+   * once, and nothing kept anywhere: a summary celebrates when this page's own answer finished
+   * the round (`finishedHere`) and its own completion request returned. An answer finished the
+   * round when, as this page sent it, the round the server had last shown this page (its reads,
+   * and its answers' own responses) had that item as its only unanswered one, and the server
+   * recorded this page's verdict for it (a repeat returns the verdict recorded first). Never
+   * judged from the cache at the time the answer returns: a read since may hold answers other
+   * pages gave. When in doubt, still. Any other is
    * shown still, complete from its first frame: one drawn again after a reload (also while the
    * completion was on its way), one reached by coming back to a completed round, one asked for
    * with See your results on a round found already answered, and a round a start closed. The
    * moment ledger (MomentLedger) plays each at most once on this page.
    *
    * What the page cannot know: whether its own request closed the round, because the API answers
-   * a repeated completion exactly like the first (completeRound is idempotent). So a second tab
-   * or device that also answered the last message and sent the completion celebrates too (the
-   * amounts are the same). Telling them apart needs the completion to say whether this request
+   * a repeated completion exactly like the first (completeRound is idempotent), and an answer
+   * that repeats the verdict recorded first exactly like a first answer. So a second tab or
+   * device that also saw the last message as the only one left, answered it with the same
+   * verdict and sent the completion celebrates too (the amounts are the same). Telling them apart needs the completion to say whether this request
    * closed the round, a contract change (tracked follow-up); RoundPage.test.tsx pins today's
    * behaviour.
    */
   const [shown, setShown] = useState<{ summary: Summary; itemCount: number; celebrate: boolean } | null>(null)
-  /** The round whose last unanswered message this page answered itself (its own answer returned): its completion from here celebrates. One id, never more. */
+  /** The round this page's own answer finished (see above): its completion from here celebrates. One id, never more. */
   const finishedHere = useRef<string | null>(null)
   const [prepares, setPrepares] = useState(0)
   const [outOfPractice, setOutOfPractice] = useState(false)
@@ -316,7 +322,7 @@ function RoundScreens() {
 
   const answer = useScopedMutation({
     scope: item ? `${view.kind === 'item' ? view.round.id : ''}:${item.scenario.id}` : '',
-    mutationFn: async ({ roundId, itemId, verdict }: { roundId: string; itemId: string; verdict: Verdict }, session) => {
+    mutationFn: async ({ roundId, itemId, verdict }: { roundId: string; itemId: string; verdict: Verdict; last: boolean }, session) => {
       try {
         return await session.api.answerRoundItem(roundId, itemId, verdict)
       } catch (error) {
@@ -329,12 +335,11 @@ function RoundScreens() {
       }
     },
     // Recorded on the server whatever the screen shows now, so the cache takes it either way.
-    onRecorded: (result, { roundId, itemId }) => {
+    onRecorded: (result, { roundId, itemId, verdict, last }) => {
       queryClient.setQueryData<Round | null>(roundKey, (value) => (value && value.id === roundId ? withResult(value, itemId, result) : value))
       changed({ reviews: !result.correct })
-      // This page's own answer left nothing unanswered: the round finished here.
-      const now = queryClient.getQueryData<Round | null>(roundKey)
-      if (now?.id === roundId && now.items.every((entry) => entry.result)) finishedHere.current = roundId
+      // The round's only unanswered message when this page sent its answer, and this page's verdict is the one recorded: the round finished here.
+      if (last && result.verdict === verdict) finishedHere.current = roundId
     },
   })
 
@@ -402,7 +407,9 @@ function RoundScreens() {
             setLed(claim)
             // Hold this item on screen: once graded, its feedback stays until the learner moves on.
             setPosition(at.index)
-            answer.mutate({ roundId: playing.id, itemId, verdict })
+            // Whether this is the round's only unanswered message, in the round the server last showed this page, decided as it is sent.
+            const last = playing.items.every((entry) => (entry.scenario.id === itemId ? entry.result === undefined : entry.result !== undefined))
+            answer.mutate({ roundId: playing.id, itemId, verdict, last })
           }}
           onNext={() => {
             pressed()

@@ -4,7 +4,7 @@ import { mockMatchMedia } from '../../test/media.ts'
 import { MotionProvider } from '../../motion/MotionProvider.tsx'
 import { OFFER_DWELL_MS, SoundOffer } from './SoundControls.tsx'
 import { SoundProvider } from './SoundProvider.tsx'
-import { soundKeys } from './soundStore.ts'
+import { SETTING_UNSAVED, soundKeys } from './soundStore.ts'
 
 const LEARNER = 'sub-learner'
 const OFFER = soundKeys(LEARNER).offer
@@ -118,6 +118,63 @@ describe('the one time sound offer counts as made once it was presented (Codexâ€
     expect(made()).toBe(true)
   })
 
+  it('never while the page is hidden: the dwell stops when the tab is hidden and starts again when it is shown (Codexâ€™s third pass on #32)', () => {
+    const observer = drivenObserver()
+    renderOffer()
+    const visibility = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: state })
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+    }
+    try {
+      observer.show(0.5)
+      visibility('hidden')
+      act(() => {
+        vi.advanceTimersByTime(OFFER_DWELL_MS * 3)
+      })
+      expect(made()).toBe(false)
+      visibility('visible')
+      act(() => {
+        vi.advanceTimersByTime(OFFER_DWELL_MS - 50)
+      })
+      expect(made()).toBe(false)
+      act(() => {
+        vi.advanceTimersByTime(100)
+      })
+      expect(made()).toBe(true)
+    } finally {
+      Reflect.deleteProperty(document, 'visibilityState')
+    }
+  })
+
+  it('a tall card scrolled to fill half the window between two observer steps still counts: the page checks as it scrolls (Codexâ€™s third pass on #32)', () => {
+    const observer = drivenObserver()
+    renderOffer()
+    const card = offer()
+    if (!card) throw new Error('No offer.')
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 400 })
+    try {
+      // 180 px of a 900 px card visible in a 400 px window: the observer's last report (a fifth of it).
+      const at = (visible: number) => {
+        card.getBoundingClientRect = () => ({ top: 400 - visible, bottom: 400 - visible + 900, height: 900, left: 0, right: 300, width: 300, x: 0, y: 400 - visible, toJSON: () => ({}) })
+      }
+      at(180)
+      observer.show(0.2, { height: 900, screen: 400 })
+      // Scrolled to 207 px: past half the window, still under the next step (a quarter), so the observer says nothing.
+      at(207)
+      act(() => {
+        window.dispatchEvent(new Event('scroll'))
+      })
+      act(() => {
+        vi.advanceTimersByTime(OFFER_DWELL_MS + 50)
+      })
+      expect(made()).toBe(true)
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 768 })
+    }
+  })
+
   it('when focus enters it (a keyboard or screen reader user reaching its buttons), seen or not', () => {
     drivenObserver()
     renderOffer()
@@ -135,5 +192,19 @@ describe('the one time sound offer counts as made once it was presented (Codexâ€
     })
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Next message' }))
     expect(made()).toBe(false)
+  })
+
+  it('says plainly when turning sound on could not be saved: it stays off (Codexâ€™s third pass on #32)', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    drivenObserver()
+    renderOffer()
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on sound' }))
+    const line = screen.getByText(SETTING_UNSAVED, { selector: 'p[tabindex]' })
+    expect(line).toHaveFocus()
+    // Said once, by the line that took focus, not again by the region.
+    expect(document.querySelector('[data-sound-status]')?.textContent).toBe('')
+    vi.restoreAllMocks()
   })
 })

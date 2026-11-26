@@ -285,16 +285,19 @@ e2e/            Playwright specs and API mocks
   in session storage, for the signed in account only, to redraw its summary
   after a reload; it is kept before the completion is sent, so a reload while
   the request is on its way still finds the summary the server recorded. A
-  summary celebrates only in the page that answered the round's last message
-  itself and whose own completion request returned (`RoundPage.tsx`, decided at
-  once and kept nowhere): one restored after a reload, reached again, or asked
-  for with See your results on a round found already answered is shown still,
-  complete from its first frame. A second tab or device that also answered the
-  last message and sent the completion celebrates too (the amounts are the
-  same): the API answers a repeated completion like the first, so only a
-  completion that says whether this request closed the round can tell them
-  apart (a contract change, tracked; `RoundPage.test.tsx` pins today's
-  behaviour). Focus that moves after a wait does so only for the claim of
+  summary celebrates when this page's own answer finished the round and its own
+  completion request returned (`RoundPage.tsx`, decided at once and kept
+  nowhere): the answer was sent to the only unanswered message of the round as
+  the server last showed this page, and the server recorded this page's verdict.
+  It is never judged from a cache a later read may have filled with other
+  pages' answers; when in doubt, the summary is still. One restored after a
+  reload, reached again, or asked for with See your results on a round found
+  already answered is shown still, complete from its first frame. A second tab
+  or device that also saw the last message as the only one left, answered it
+  with the same verdict and sent the completion celebrates too (the amounts are
+  the same): the API answers a repeat like the first, so only a completion that
+  says whether this request closed the round can tell them apart (a contract
+  change, tracked; `RoundPage.test.tsx` pins today's behaviour). Focus that moves after a wait does so only for the claim of
   the action that started the wait, taken when that action happened and kept
   across it, and only while nothing newer happened and the page saw no focus
   change by the learner since (`src/components/focusHandoff.ts`). There is no

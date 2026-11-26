@@ -7,7 +7,7 @@ import { LADDER, type Step } from '../ladder.ts'
 import { SoundToggle } from './SoundControls.tsx'
 import { SoundAndMotion, VIBRATION_SUPPORT } from './SoundSettings.tsx'
 import { SoundProvider } from './SoundProvider.tsx'
-import { keepSoundSettingsOf, soundKeys, useFeedback, type Feedback } from './soundStore.ts'
+import { SETTING_UNSAVED, keepSoundSettingsOf, soundKeys, useFeedback, type Feedback } from './soundStore.ts'
 import { MotionProvider } from '../../motion/MotionProvider.tsx'
 
 const engine = { play: vi.fn(), stop: vi.fn() }
@@ -205,7 +205,7 @@ describe('sound and vibration', () => {
     expect(made).toHaveLength(0)
   })
 
-  it('work without storage: the choice holds for the visit', async () => {
+  it('stay off without storage, and say plainly that the choice could not be saved (Codex’s third pass on #32)', async () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('blocked')
     })
@@ -214,12 +214,22 @@ describe('sound and vibration', () => {
     })
     renderSound()
     expect(probe.feedback?.sound).toBe(false)
+    // The offer still works: it is shown, and answering it counts.
     act(() => {
       probe.feedback?.claimOffer('answer:a')
     })
     expect(probe.feedback?.offerFor).toBe('answer:a')
     await userEvent.click(speaker())
-    expect(probe.feedback?.sound).toBe(true)
+    await settle()
+    // Consent that cannot be kept is no consent: off, the switch says so, and so do words beside it.
+    expect(probe.feedback?.sound).toBe(false)
+    expect(speaker()).not.toBeChecked()
+    expect(probe.feedback?.unsaved).toBe(true)
+    // Beside the settings, and said once by the region.
+    expect(screen.getByRole('group', { name: 'Sound and motion' })).toHaveTextContent(SETTING_UNSAVED)
+    expect(document.querySelector('[data-sound-status]')?.textContent).toBe(SETTING_UNSAVED)
+    expect(speaker()).toHaveAttribute('title', SETTING_UNSAVED)
+    expect(engine.play).not.toHaveBeenCalled()
   })
 
   it('follow a change made in another tab', () => {
@@ -605,7 +615,7 @@ describe('consent read from storage at the moment of output, across pages (Codex
     expect(probe.feedback?.vibration).toBe(false)
   })
 
-  it('treats a setting as off when storage cannot be read, unless this page turned it on itself in this visit', async () => {
+  it('treats a setting as off whenever storage cannot be read at the moment of output, and shows it off', async () => {
     const vibrate = vibrationDevice()
     window.localStorage.setItem(SOUND_STORAGE_KEY, 'on')
     window.localStorage.setItem(VIBRATION_STORAGE_KEY, 'on')
@@ -617,11 +627,7 @@ describe('consent read from storage at the moment of output, across pages (Codex
     await settle()
     engine.play.mockClear()
     vibrate.mockClear()
-    // Storage becomes unreadable (blocked for the site): another page may have turned them off, and this one cannot tell.
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('blocked')
-    })
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('blocked')
     })
     act(() => {
@@ -629,16 +635,149 @@ describe('consent read from storage at the moment of output, across pages (Codex
     })
     expect(engine.play).not.toHaveBeenCalled()
     expect(felt(vibrate)).toEqual([])
-    // The switches say so.
     expect(speaker()).not.toBeChecked()
-    // Turned on by this page itself, now: its own choice holds for the visit.
-    await userEvent.click(speaker())
-    await settle()
-    engine.play.mockClear()
+    expect(probe.feedback?.vibration).toBe(false)
+    expect(made[0]?.state).toBe('suspended')
+  })
+
+  it('never brings back a withdrawal it saw: off in another tab, then storage fails, and nothing plays (Codex’s third pass, first reproduction)', async () => {
+    const vibrate = await bothOn()
+    window.localStorage.removeItem(SOUND_STORAGE_KEY)
+    window.localStorage.removeItem(VIBRATION_STORAGE_KEY)
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: SOUND_STORAGE_KEY }))
+      window.dispatchEvent(new StorageEvent('storage', { key: VIBRATION_STORAGE_KEY }))
+    })
+    expect(probe.feedback?.sound).toBe(false)
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
     act(() => {
       probe.feedback?.play('glow', 0)
     })
-    expect(engine.play).toHaveBeenCalledWith('glow', 0, [])
+    fireEvent.pointerUp(window)
+    await settle()
+    expect(engine.play).not.toHaveBeenCalled()
+    expect(felt(vibrate)).toEqual([])
+    expect(probe.feedback?.sound).toBe(false)
+    expect(probe.feedback?.vibration).toBe(false)
+  })
+
+  it('plays nothing after its own unsaved choice once storage works and says off (Codex’s third pass, second reproduction)', async () => {
+    const vibrate = vibrationDevice()
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    renderSound()
+    await userEvent.click(speaker())
+    await userEvent.click(screen.getByRole('switch', { name: 'Vibration' }))
+    write.mockRestore()
+    // Another tab turns both on, then off, and both events arrive.
+    for (const value of ['on', null] as const) {
+      for (const key of [SOUND_STORAGE_KEY, VIBRATION_STORAGE_KEY]) {
+        if (value) window.localStorage.setItem(key, value)
+        else window.localStorage.removeItem(key)
+        act(() => {
+          window.dispatchEvent(new StorageEvent('storage', { key }))
+        })
+      }
+    }
+    await settle()
+    engine.play.mockClear()
+    vibrate.mockClear()
+    act(() => {
+      probe.feedback?.play('glow', 0)
+    })
+    expect(engine.play).not.toHaveBeenCalled()
+    expect(felt(vibrate)).toEqual([])
+  })
+
+  it('outputs only when the setting last saved is on and readable at that moment, whatever two tabs, their events and storage failures do', async () => {
+    // The real storage of this page and the other tab (one origin), reached past the failures the test makes.
+    const realGet = Storage.prototype.getItem.bind(window.localStorage)
+    const realSet = Storage.prototype.setItem.bind(window.localStorage)
+    const realRemove = Storage.prototype.removeItem.bind(window.localStorage)
+    let state = 0xc0de
+    const random = () => {
+      state = (state * 1664525 + 1013904223) >>> 0
+      return state / 4294967296
+    }
+    for (let run = 0; run < 60; run++) {
+      window.localStorage.clear()
+      engine.play.mockReset()
+      made = []
+      const vibrate = vibrationDevice()
+      const failing = { reads: false, writes: false }
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key: string) => {
+        if (failing.reads) throw new Error('blocked')
+        return realGet(key)
+      })
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+        if (failing.writes) throw new Error('full')
+        realSet(key, value)
+      })
+      vi.spyOn(Storage.prototype, 'removeItem').mockImplementation((key: string) => {
+        if (failing.writes) throw new Error('blocked')
+        realRemove(key)
+      })
+      /** What may be output now: the last value saved is on, and storage can be read. */
+      const allowed = (key: string) => !failing.reads && realGet(key) === 'on'
+      const steps: string[] = []
+      const violations: string[] = []
+      engine.play.mockImplementation((step: Step) => {
+        if (!allowed(SOUND_STORAGE_KEY)) violations.push(`sound ${step} after ${steps.join(', ')}`)
+      })
+      vibrate.mockImplementation((pattern: number | number[]) => {
+        const buzzes = Array.isArray(pattern) ? pattern.some((part, index) => index % 2 === 0 && part > 0) : pattern > 0
+        if (buzzes && !allowed(VIBRATION_STORAGE_KEY)) violations.push(`vibration after ${steps.join(', ')}`)
+        return true
+      })
+      /** Events another tab's writes have queued for this page, not yet delivered. */
+      const queued: string[] = []
+      const view = renderSound()
+      for (let step = 0; step < 16; step++) {
+        const roll = random()
+        await act(async () => {
+          const key = random() < 0.5 ? SOUND_STORAGE_KEY : VIBRATION_STORAGE_KEY
+          const name = key === SOUND_STORAGE_KEY ? 'sound' : 'vibration'
+          if (roll < 0.2) {
+            const on = random() < 0.6
+            steps.push(`here: ${name} ${on ? 'on' : 'off'}`)
+            if (key === SOUND_STORAGE_KEY) probe.feedback?.setSound(on)
+            else probe.feedback?.setVibration(on)
+          } else if (roll < 0.35) {
+            const on = random() < 0.5
+            steps.push(`other tab: ${name} ${on ? 'on' : 'off'}`)
+            if (on) realSet(key, 'on')
+            else realRemove(key)
+            queued.push(key)
+          } else if (roll < 0.45) {
+            steps.push('queued events delivered')
+            for (const waiting of queued.splice(0)) window.dispatchEvent(new StorageEvent('storage', { key: waiting }))
+          } else if (roll < 0.55) {
+            failing.reads = !failing.reads
+            steps.push(`reads ${failing.reads ? 'fail' : 'work'}`)
+          } else if (roll < 0.65) {
+            failing.writes = !failing.writes
+            steps.push(`writes ${failing.writes ? 'fail' : 'work'}`)
+          } else if (roll < 0.85) {
+            steps.push('a moment plays')
+            probe.feedback?.play(random() < 0.5 ? 'tick' : 'glow', 0)
+          } else if (roll < 0.95) {
+            steps.push('a press')
+            fireEvent.pointerUp(window)
+          } else {
+            steps.push('page shown again')
+            window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+          }
+          for (let turn = 0; turn < Math.floor(random() * 4); turn++) await Promise.resolve()
+        })
+      }
+      await settle()
+      view.unmount()
+      vi.restoreAllMocks()
+      expect(violations, `run ${String(run)}`).toEqual([])
+    }
   })
 })
 

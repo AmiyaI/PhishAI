@@ -1700,6 +1700,57 @@ describe('who celebrates a completed round', () => {
     await expectStill()
   })
 
+  it('shows still a round whose last message another page answered, even when this page’s own earlier answer returns after a refetch brought every answer (Codex’s third pass on #32)', async () => {
+    let round: Round | null = roundWith()
+    const held = deferred()
+    const first = PLANNED[0]?.scenario.id ?? ''
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, () => (round ? HttpResponse.json(round) : problem(404, 'not_found'))),
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, async ({ params, request }) => {
+        const { verdict } = (await request.json()) as { verdict: Verdict }
+        const index = round?.items.findIndex((item) => item.scenario.id === params['itemId']) ?? -1
+        const planned = PLANNED[index]
+        if (!round || !planned) return problem(404, 'not_found')
+        const result = gradedAnswer(planned, verdict, regularLearner.totalXp)
+        // Recorded at once; this page's answer to message 1 is held on its way back.
+        round = { ...round, items: round.items.map((item, at) => (at === index ? { ...item, result: asItemResult(result) } : item)) }
+        if (params['itemId'] === first) await held.promise
+        return HttpResponse.json(result)
+      }),
+      http.post(`${API_URL}/v1/rounds/:roundId/completion`, ({ params }) => {
+        round = null
+        return HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: String(params['roundId']) })
+      }),
+    )
+    const { queryClient } = renderRound()
+    await heading('Message 1 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    // Another page answers messages 2 to 8, and this page reads the round again: every answer is in its cache.
+    await waitFor(() => {
+      expect(round?.items[0]?.result).toBeDefined()
+    })
+    const now = round as Round | null
+    if (!now) throw new Error('No round.')
+    round = { ...now, items: now.items.map((item, at) => (at === 0 ? item : { ...item, result: asItemResult(gradedAnswer(PLANNED[at] ?? FIRST_PLANNED, PLANNED[at]?.answer ?? 'phishing', 0, { withLevel: false })) })) }
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.currentRound(TEST_USER.userId) }))
+    held.release()
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    await expectStill()
+  })
+
+  it('shows still a round whose last message this page answered after another page already had: the server kept the other verdict', async () => {
+    roundServer({ open: roundWith({ answered: 7 }) })
+    const last = PLANNED[7]
+    if (!last) throw new Error('No last item.')
+    server.use(
+      // The server keeps the first answer and returns it: legitimate, though this page sent phishing.
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, () => HttpResponse.json(gradedAnswer(last, 'legitimate', regularLearner.totalXp))),
+    )
+    renderRound()
+    await finishHere()
+    await expectStill()
+  })
+
   it('keeps nothing about celebrations on the device: no storage beyond the remembered round', async () => {
     roundServer({ open: roundWith({ answered: 7 }) })
     renderRound()
@@ -1715,7 +1766,7 @@ describe('who celebrates a completed round', () => {
 describe('known limitation, closed by a completion that says whether this request closed the round (tracked follow-up, a contract change)', () => {
   const stage = () => screen.getByRole('region', { name: 'Round complete' })
 
-  it('TODAY: a second page that also answered the round’s last message and sent its completion celebrates too (the amounts are the same)', async () => {
+  it('TODAY: a second page that also saw the last message as the only one left, answered it with the same verdict and sent its completion celebrates too (the amounts are the same)', async () => {
     // The first page answers the last message and completes the round: it celebrates.
     roundServer({ open: roundWith({ answered: 7 }) })
     const first = renderRound()

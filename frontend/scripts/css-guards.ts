@@ -460,10 +460,12 @@ export function badgePaintViolations(rules: readonly FlatRule[], capped: readonl
         continue
       }
       if (!BADGE_PAINTS.test(property)) continue
-      // A token is taken out, and its fallback, if any, is left to be read as a paint of its own.
-      const bare = value.replace(/var\(\s*--[\w-]+\s*,?/g, ' ').replace(/[()]/g, ' ')
+      // A token is taken out, and its fallback, if any, is left to be read as a paint of its own:
+      // colour functions are found first, while their parentheses are there, then the words.
+      const unwrapped = value.replace(/var\(\s*--[\w-]+\s*,?/g, ' ')
+      const functions = unwrapped.match(/\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/gi) ?? []
+      const bare = unwrapped.replace(/[()]/g, ' ')
       const literals = (bare.match(/#[0-9a-f]{3,8}\b/gi) ?? []).filter((hex) => !/^#(?:f{3}|f{6}|0{3,4}|0{6}|0{8})$/i.test(hex))
-      const functions = bare.match(/\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/gi) ?? []
       const words = (bare.replace(/#[0-9a-f]{3,8}\b/gi, ' ').match(/[a-z]+/gi) ?? []).filter((word) => !BADGE_PAINT_WORDS.has(word.toLowerCase()))
       const strangers = [...literals, ...functions, ...new Set(words)]
       if (strangers.length > 0) found.push(`${rule.selector} { ${property} } paints the badge with ${strangers.join(', ')}: take it from a token`)

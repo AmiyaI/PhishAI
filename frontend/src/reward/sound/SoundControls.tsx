@@ -1,6 +1,6 @@
 import { SpeakerHighIcon, SpeakerSlashIcon } from '@phosphor-icons/react'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
-import { SOUND_UNAVAILABLE, useFeedback } from './soundStore.ts'
+import { SETTING_UNSAVED, SOUND_UNAVAILABLE, useFeedback } from './soundStore.ts'
 
 /**
  * The speaker in the round bar: one press turns the round's sounds on or off, always in view
@@ -17,7 +17,7 @@ export function SoundToggle({ className = '' }: { className?: string }) {
       role="switch"
       aria-checked={sound}
       aria-label="Sound"
-      title={feedback.unavailable ? SOUND_UNAVAILABLE : undefined}
+      title={feedback.unsaved ? SETTING_UNSAVED : feedback.unavailable ? SOUND_UNAVAILABLE : undefined}
       // hit-target: the press area is at least 44 px square on a phone, while the button keeps the bar's height.
       className={`icon-button hit-target ${className}`}
       onClick={() => {
@@ -43,12 +43,21 @@ function inView(entry: IntersectionObserverEntry): boolean {
   return window_ > 0 && entry.intersectionRect.height >= window_ * SEEN_SHARE
 }
 
+/** The same, measured from the card's box against the window: checked as the page scrolls or resizes, between the observer's reports. */
+function inViewNow(element: Element): boolean {
+  const box = element.getBoundingClientRect()
+  const window_ = window.innerHeight
+  const visible = Math.min(box.bottom, window_) - Math.max(box.top, 0)
+  return visible > 0 && (visible >= box.height * SEEN_SHARE || visible >= window_ * SEEN_SHARE)
+}
+
 /**
  * Sound, offered once: after the learner's first right answer here, between its feedback and
  * "Next message", so it is met before moving on (in reading, focus and screen reader order), as a
  * quiet card in the page (never a dialog, and it takes no focus). It counts as made only once it
  * was presented: answered; focus entered it (a keyboard or screen reader user reached its
- * buttons); or it stayed in view (half of it, or half the window) for OFFER_DWELL_MS. Where the
+ * buttons); or it stayed in view (half of it, or half the window) for OFFER_DWELL_MS while the
+ * page was shown (the dwell stops while the tab is hidden, and starts again). Where the
  * browser cannot say what is in view (no IntersectionObserver), the learner's next press or key
  * after it appeared counts, never its being drawn. A learner who moved on without it presented is
  * offered it with their next right answer. Either answer, or none once seen, and it is never
@@ -58,7 +67,7 @@ function inView(entry: IntersectionObserverEntry): boolean {
 export function SoundOffer({ event, eligible }: { event: string | null; eligible: boolean }) {
   const feedback = useFeedback()
   const offered = feedback !== null && event !== null && feedback.offerFor === event
-  const [choice, setChoice] = useState<'on' | 'no' | null>(null)
+  const [choice, setChoice] = useState<'on' | 'no' | 'unsaved' | null>(null)
   const card = useRef<HTMLDivElement>(null)
   const done = useRef<HTMLParagraphElement>(null)
   const label = useId()
@@ -101,22 +110,43 @@ export function SoundOffer({ event, eligible }: { event: string | null; eligible
       }
     } else {
       let dwell: ReturnType<typeof setTimeout> | undefined
+      let intersecting = false
+      let shown = false
+      // The dwell runs only while the card is in view and the page is shown; anything else stops it, to start again from zero.
+      const keep = () => {
+        if (shown && document.visibilityState !== 'hidden') {
+          dwell ??= setTimeout(presented, OFFER_DWELL_MS)
+        } else {
+          clearTimeout(dwell)
+          dwell = undefined
+        }
+      }
       const observer = new IntersectionObserver(
         (entries) => {
           const entry = entries.at(-1)
-          if (entry && inView(entry)) {
-            dwell ??= setTimeout(presented, OFFER_DWELL_MS)
-          } else {
-            clearTimeout(dwell)
-            dwell = undefined
-          }
+          if (!entry) return
+          intersecting = entry.isIntersecting
+          shown = inView(entry)
+          keep()
         },
         { threshold: SEEN_STEPS },
       )
       observer.observe(element)
+      // Between the observer's steps (a tall card in a short window), the page measures the card itself while any of it is on screen.
+      const moved = () => {
+        if (!intersecting) return
+        shown = inViewNow(element)
+        keep()
+      }
+      window.addEventListener('scroll', moved, { passive: true })
+      window.addEventListener('resize', moved, { passive: true })
+      document.addEventListener('visibilitychange', keep)
       stop = () => {
         clearTimeout(dwell)
         observer.disconnect()
+        window.removeEventListener('scroll', moved)
+        window.removeEventListener('resize', moved)
+        document.removeEventListener('visibilitychange', keep)
       }
     }
     return () => {
@@ -138,7 +168,9 @@ export function SoundOffer({ event, eligible }: { event: string | null; eligible
         {choice === 'on' ? <SpeakerHighIcon aria-hidden size={18} weight="bold" className="shrink-0 text-accent-ink" /> : <SpeakerSlashIcon aria-hidden size={18} weight="bold" className="shrink-0 text-ink-muted" />}
         {choice === 'on'
           ? `${both ? 'Sound and vibration are' : 'Sound is'} on. The speaker in the round bar turns sound off, and Sound and motion at the foot of the page has every setting.`
-          : `${both ? 'Sound and vibration stay' : 'Sound stays'} off. The speaker in the round bar turns sound on whenever you like.`}
+          : choice === 'unsaved'
+            ? SETTING_UNSAVED
+            : `${both ? 'Sound and vibration stay' : 'Sound stays'} off. The speaker in the round bar turns sound on whenever you like.`}
       </p>
     )
   }
@@ -155,9 +187,9 @@ export function SoundOffer({ event, eligible }: { event: string | null; eligible
           onClick={() => {
             // One confirmation for both settings, not two that replace each other. The line that
             // replaces the card says it in words, so the region stays quiet here (said once, not twice).
-            feedback.setSound(true, { said: '' })
-            if (both) feedback.setVibration(true, { said: '' })
-            setChoice('on')
+            const taken = feedback.setSound(true, { said: '' })
+            if (both && taken) feedback.setVibration(true, { said: '' })
+            setChoice(taken ? 'on' : 'unsaved')
           }}
         >
           {both ? 'Turn them on' : 'Turn on sound'}
