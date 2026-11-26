@@ -10,7 +10,7 @@ import { createFakeAuth, TEST_USER } from '../../test/fakeAuth.ts'
 import { API_URL } from '../../test/fixtures.ts'
 import { FIRST_PLANNED, PLANNED, ROUND_ID, asItemResult, gradedAnswer, outOfPractice, preparingPractice, regularLearner, roundWith, summaryOf, withLevelUp } from '../../test/progression.ts'
 import { renderApp } from '../../test/render.tsx'
-import { formatXp } from '../../progression/levels.ts'
+import { formatAward, formatXp } from '../../progression/levels.ts'
 import { answersXp } from './roundState.ts'
 import { soundKeys } from '../../reward/sound/soundStore.ts'
 import { gatewayError, problem, quotaExceeded, server } from '../../test/server.ts'
@@ -65,6 +65,15 @@ function renderRound(state?: unknown) {
 }
 
 const heading = (name: string | RegExp, options?: { timeout: number }) => screen.findByRole('heading', { level: 1, name }, options)
+
+/**
+ * On a round open at its last message: answers it on this page, then asks for the results from
+ * its feedback. The round finished here, with this page's own answer, so its summary celebrates.
+ */
+async function finishHere() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Phishing' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+}
 
 describe('a round', () => {
   it('starts when Home asked for one, sending a fresh round id and the time zone, and forgets the request after', async () => {
@@ -575,9 +584,9 @@ describe('reward moments', () => {
 
 describe('the summary as the peak of the round', () => {
   async function finish(summary: RoundSummary) {
-    roundServer({ open: roundWith({ answered: 8 }), summary })
+    roundServer({ open: roundWith({ answered: 7 }), summary })
     renderRound()
-    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    await finishHere()
     return heading('Round complete')
   }
 
@@ -677,9 +686,9 @@ describe('a reward plays once per earned event', () => {
   })
 
   it('a summary drawn again after a reload shows its final state calmly, not as if newly earned', async () => {
-    roundServer({ open: roundWith({ answered: 8 }) })
+    roundServer({ open: roundWith({ answered: 7 }) })
     const view = renderRound()
-    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    await finishHere()
     const first = screen.getByRole('region', { name: 'Round complete' })
     await waitFor(() => {
       expect(first).toHaveAttribute('data-motion', 'running')
@@ -1599,31 +1608,58 @@ describe('the summary after a reload, when reading it back fails', () => {
 
 describe('who celebrates a completed round', () => {
   const stage = () => screen.getByRole('region', { name: 'Round complete' })
+  /** The XP the summary shows, as drawn (the count up's figure). */
+  const xpShown = () => stage().querySelector('.heading-3 > span[aria-hidden]')?.textContent ?? ''
+  const reloadWithRoundClosed = () => {
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')),
+      http.post(`${API_URL}/v1/rounds/:roundId/completion`, ({ params }) => HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: String(params['roundId']) })),
+    )
+    return renderRound()
+  }
+  /** Calm, and complete at once: the final XP from the first frame, nothing held back for a celebration. */
+  async function expectStill() {
+    await heading('Round complete')
+    expect(stage()).toHaveAttribute('data-motion', 'still')
+    expect(xpShown()).toBe(formatAward(summaryOf({ xpBefore: regularLearner.totalXp }).xp.total))
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(stage()).toHaveAttribute('data-motion', 'still')
+  }
 
-  it('celebrates only in the tab that moved the round from open to complete: a second tab completing it too shows it calmly', async () => {
-    roundServer({ open: roundWith({ answered: 8 }) })
-    const first = renderRound()
-    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+  it('celebrates in the page that answered the round’s last message and whose own completion request returned', async () => {
+    roundServer({ open: roundWith({ answered: 7 }) })
+    renderRound()
+    await finishHere()
     await heading('Round complete')
     await waitFor(() => {
       expect(stage()).toHaveAttribute('data-motion', 'running')
     })
-    first.unmount()
-    // Another tab: its own session storage, and it still shows the round it read before the first tab completed it.
-    window.sessionStorage.clear()
+  })
+
+  it('shows still a round this page did not finish with its own answers: See your results on a round found already answered', async () => {
+    // Answered to the end elsewhere (another tab or device), or here before a reload: this page only asks for the results.
     roundServer({ open: roundWith({ answered: 8 }) })
     renderRound()
     await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
-    await heading('Round complete')
-    expect(stage()).toHaveAttribute('data-motion', 'still')
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    expect(stage()).toHaveAttribute('data-motion', 'still')
+    await expectStill()
   })
 
-  it('keeps the summary through a reload while the completion was on its way, and celebrates it there once', async () => {
+  it('shows still a summary reached by navigating back to a completed round, and never celebrates it twice in one page', async () => {
+    roundServer({ open: roundWith({ answered: 7 }) })
+    const view = renderRound()
+    await finishHere()
+    await waitFor(() => {
+      expect(stage()).toHaveAttribute('data-motion', 'running')
+    })
+    view.unmount()
+    reloadWithRoundClosed()
+    await expectStill()
+  })
+
+  it('keeps the summary through a reload while the completion was on its way, and shows it still there', async () => {
     let closed = false
     const never = deferred()
-    roundServer({ open: roundWith({ answered: 8 }) })
+    roundServer({ open: roundWith({ answered: 7 }) })
     server.use(
       http.post(`${API_URL}/v1/rounds/:roundId/completion`, async () => {
         // The server closes the round, then its answer never arrives: the learner reloads first.
@@ -1633,35 +1669,20 @@ describe('who celebrates a completed round', () => {
       }),
     )
     const before = renderRound()
-    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    await finishHere()
     await waitFor(() => {
       expect(closed).toBe(true)
     })
     before.unmount()
-    server.use(
-      http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')),
-      http.post(`${API_URL}/v1/rounds/:roundId/completion`, ({ params }) => HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: String(params['roundId']) })),
-    )
-    const reloaded = renderRound()
-    expect(await heading('Round complete')).toBeInTheDocument()
-    // It never played, so it plays now.
-    await waitFor(() => {
-      expect(stage()).toHaveAttribute('data-motion', 'running')
-    })
-    reloaded.unmount()
-    renderRound()
-    await heading('Round complete')
-    expect(stage()).toHaveAttribute('data-motion', 'still')
+    reloadWithRoundClosed()
+    // This page cannot know its own request closed the round: the summary is all there, calm.
+    await expectStill()
     never.release()
   })
-})
 
-describe('who celebrates, when a completion fails uncertainly (Codex’s review of #32)', () => {
-  const stage = () => screen.getByRole('region', { name: 'Round complete' })
-
-  it('keeps the summary and its one celebration through a network failure after the server closed the round', async () => {
+  it('keeps the summary through a network failure after the server closed the round, and shows it still after a reload (Codex’s review of #32)', async () => {
     let closed = false
-    roundServer({ open: roundWith({ answered: 8 }) })
+    roundServer({ open: roundWith({ answered: 7 }) })
     server.use(
       http.post(`${API_URL}/v1/rounds/:roundId/completion`, () => {
         // The server closes the round, then the connection drops before its answer.
@@ -1670,25 +1691,51 @@ describe('who celebrates, when a completion fails uncertainly (Codex’s review 
       }),
     )
     const before = renderRound()
-    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    await finishHere()
     await waitFor(() => {
       expect(closed).toBe(true)
     })
     before.unmount()
-    server.use(
-      http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')),
-      http.post(`${API_URL}/v1/rounds/:roundId/completion`, ({ params }) => HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: String(params['roundId']) })),
-    )
-    const reloaded = renderRound()
-    expect(await heading('Round complete')).toBeInTheDocument()
-    // Nobody saw it, so it celebrates now, once.
+    reloadWithRoundClosed()
+    await expectStill()
+  })
+
+  it('keeps nothing about celebrations on the device: no storage beyond the remembered round', async () => {
+    roundServer({ open: roundWith({ answered: 7 }) })
+    renderRound()
+    await finishHere()
     await waitFor(() => {
       expect(stage()).toHaveAttribute('data-motion', 'running')
     })
-    reloaded.unmount()
+    expect(Object.keys(window.localStorage).filter((key) => !key.startsWith('phishai-sound:'))).toEqual([])
+    expect(Object.keys(window.sessionStorage)).toEqual([`phishai-last-round:${TEST_USER.userId}`])
+  })
+})
+
+describe('known limitation, closed by a completion that says whether this request closed the round (tracked follow-up, a contract change)', () => {
+  const stage = () => screen.getByRole('region', { name: 'Round complete' })
+
+  it('TODAY: a second page that also answered the round’s last message and sent its completion celebrates too (the amounts are the same)', async () => {
+    // The first page answers the last message and completes the round: it celebrates.
+    roundServer({ open: roundWith({ answered: 7 }) })
+    const first = renderRound()
+    await finishHere()
+    await waitFor(() => {
+      expect(stage()).toHaveAttribute('data-motion', 'running')
+    })
+    first.unmount()
+    // A second page (another tab or device) that read the round at its last message: the API
+    // keeps the first answer and answers this one the same way, and the completion is an
+    // idempotent replay, answered like the first. Nothing in the response says this request did
+    // not close the round, so this page cannot tell, and celebrates as well.
+    window.sessionStorage.clear()
+    roundServer({ open: roundWith({ answered: 7 }) })
     renderRound()
+    await finishHere()
     await heading('Round complete')
-    expect(stage()).toHaveAttribute('data-motion', 'still')
+    await waitFor(() => {
+      expect(stage()).toHaveAttribute('data-motion', 'running')
+    })
   })
 })
 
@@ -1780,8 +1827,13 @@ describe('sound in a round', () => {
 
   it('plays the summary’s one step once; drawn again after a reload, it is silent', async () => {
     soundOn()
-    roundServer({ open: roundWith({ answered: 8 }) })
+    roundServer({ open: roundWith({ answered: 7 }) })
     const view = renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'Phishing' }))
+    await waitFor(() => {
+      expect(soundEngine.play).toHaveBeenCalledTimes(1)
+    })
+    soundEngine.play.mockClear()
     await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
     const stage = await screen.findByRole('region', { name: 'Round complete' })
     await waitFor(() => {

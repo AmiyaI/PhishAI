@@ -19,7 +19,7 @@ import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { claimArrival, claimFocus, handOffFocus, placeFocus, type FocusClaim } from '../../components/focusHandoff.ts'
 import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
 import { roundClosesLine, roundLengthLine, score } from '../../progression/copy.ts'
-import { consumeCelebration, forgetCompletedRound, mayCelebrate, noteOwnCompletion, prepareCompletion, recallCompletedRound } from '../../progression/lastRound.ts'
+import { forgetCompletedRound, recallCompletedRound, rememberCompletedRound } from '../../progression/lastRound.ts'
 import { currentRoundQuery, useCurrentRound, useProgressionChanged } from '../../progression/queries.ts'
 import { isSettled, roundEntry, settleRound } from '../../progression/roundEntry.ts'
 import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
@@ -168,12 +168,24 @@ function RoundScreens() {
 
   const [position, setPosition] = useState<number | null>(null)
   /**
-   * The summary on screen, and whether it may celebrate: this page completed the round and no
-   * page on this device has celebrated it yet (lastRound.ts). Which page does is decided when the
-   * moment would start (RoundSummary `arbitrate`): one page, once. A start that closed a finished
-   * round shows it calmly.
+   * The summary on screen, and whether it celebrates. Only what this page knows for itself, at
+   * once, and nothing kept anywhere: a summary celebrates when this page answered the round's
+   * last message itself (`finishedHere`) and its own completion request returned. Any other is
+   * shown still, complete from its first frame: one drawn again after a reload (also while the
+   * completion was on its way), one reached by coming back to a completed round, one asked for
+   * with See your results on a round found already answered, and a round a start closed. The
+   * moment ledger (MomentLedger) plays each at most once on this page.
+   *
+   * What the page cannot know: whether its own request closed the round, because the API answers
+   * a repeated completion exactly like the first (completeRound is idempotent). So a second tab
+   * or device that also answered the last message and sent the completion celebrates too (the
+   * amounts are the same). Telling them apart needs the completion to say whether this request
+   * closed the round, a contract change (tracked follow-up); RoundPage.test.tsx pins today's
+   * behaviour.
    */
   const [shown, setShown] = useState<{ summary: Summary; itemCount: number; celebrate: boolean } | null>(null)
+  /** The round whose last unanswered message this page answered itself (its own answer returned): its completion from here celebrates. One id, never more. */
+  const finishedHere = useRef<string | null>(null)
   const [prepares, setPrepares] = useState(0)
   const [outOfPractice, setOutOfPractice] = useState(false)
   // One id per start the learner asked for, kept until the start has a definite outcome
@@ -297,11 +309,8 @@ function RoundScreens() {
     if (missing) forgetCompletedRound(userId)
   }, [missing, userId])
   const restoring = missing ? null : remembered
-  // Drawn again after a reload: calmly, unless no page on this device has celebrated it yet (the reload came before the completion's answer, or after an uncertain failure); decided once per round, as it first arrives. The round's own items are not known any more, and every one was answered, so its answers are its count.
-  const [restoredCelebrates, setRestoredCelebrates] = useState<{ roundId: string; celebrate: boolean } | null>(null)
-  const restoredId = restoring !== null && restored.data ? restored.data.roundId : null
-  if (restoredId !== null && restoredCelebrates?.roundId !== restoredId) setRestoredCelebrates({ roundId: restoredId, celebrate: mayCelebrate(userId, restoredId) })
-  const summary = shown ?? (restoring !== null && restored.data ? { summary: restored.data, itemCount: itemsAnswered(restored.data), celebrate: restoredCelebrates?.roundId === restored.data.roundId && restoredCelebrates.celebrate } : null)
+  // Drawn again after a reload (also one that came while the completion was on its way): at its final state, still. The round's own items are not known any more, and every one was answered, so its answers are its count.
+  const summary = shown ?? (restoring !== null && restored.data ? { summary: restored.data, itemCount: itemsAnswered(restored.data), celebrate: false } : null)
   const view = roundView({ entry, summary, position, now })
   const item = view.kind === 'item' ? view.round.items[view.index] : undefined
 
@@ -323,6 +332,9 @@ function RoundScreens() {
     onRecorded: (result, { roundId, itemId }) => {
       queryClient.setQueryData<Round | null>(roundKey, (value) => (value && value.id === roundId ? withResult(value, itemId, result) : value))
       changed({ reviews: !result.correct })
+      // This page's own answer left nothing unanswered: the round finished here.
+      const now = queryClient.getQueryData<Round | null>(roundKey)
+      if (now?.id === roundId && now.items.every((entry) => entry.result)) finishedHere.current = roundId
     },
   })
 
@@ -330,17 +342,17 @@ function RoundScreens() {
     mutationFn: (value: Round, session) => {
       // Before it is sent: a reload while the request is on its way, or after the server closed the
       // round and before its answer arrived, still redraws the summary from the recorded
-      // completion. A failure keeps it too (it does not prove the server did not close the round),
-      // and no page has celebrated it, so the summary and its one celebration survive a retry or a
-      // reload.
-      prepareCompletion(userId, value.id)
+      // completion (shown still). A failure keeps it too: it does not prove the server did not
+      // close the round.
+      rememberCompletedRound(userId, value.id)
       return session.api.completeRound(value.id)
     },
     onSuccess: (result, value) => {
       // The next start is a new one: it needs an id of its own.
       startId.current = null
-      noteOwnCompletion(userId, value.id)
-      setShown({ summary: result, itemCount: value.items.length, celebrate: mayCelebrate(userId, value.id) })
+      // This page's own request returned: it celebrates if this page also finished the round with its own answer.
+      setShown({ summary: result, itemCount: value.items.length, celebrate: finishedHere.current === value.id })
+      finishedHere.current = null
       queryClient.setQueryData(roundKey, null)
       changed({ reviews: true })
     },
@@ -505,7 +517,6 @@ function RoundScreens() {
           summary={view.summary}
           itemCount={view.itemCount}
           celebrate={summary?.celebrate ?? false}
-          arbitrate={() => consumeCelebration(userId, view.summary.roundId)}
           claim={led}
           next={
             entry.kind === 'failed'
