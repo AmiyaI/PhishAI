@@ -6,6 +6,344 @@
   "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f",
   "6f1c2d3e-4b5a-4c7d-8e9f-000000000000"
  ],
+ "layout": [
+  {
+   "partition": "USER#",
+   "sort": "PROGRESSION",
+   "attribute": "version",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "PROGRESSION",
+   "attribute": "state",
+   "encoding": "json",
+   "model": "phishai.domain.progression.learner:LearnerState",
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "SERVED#",
+   "attribute": "ids",
+   "encoding": "text-set",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "SERVED#",
+   "attribute": "templates",
+   "encoding": "text-set",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "SERVED#",
+   "attribute": "templateDays",
+   "encoding": "text-set",
+   "model": null,
+   "required": false
+  },
+  {
+   "partition": "USER#",
+   "sort": "ROUND#",
+   "attribute": "record",
+   "encoding": "json",
+   "model": "phishai.domain.progression.learner:ClosedRecord",
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "ROUND#",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "ANSWERS#",
+   "attribute": "entries",
+   "encoding": "json-list",
+   "model": "phishai.domain.progression.records:AnswerEntry",
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "MODULEEVENTS#",
+   "attribute": "entries",
+   "encoding": "json-list",
+   "model": "phishai.domain.progression.records:ModuleEvent",
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "ATTEMPT#",
+   "attribute": "attempt",
+   "encoding": "map",
+   "model": "phishai.domain.grading:Attempt",
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "PROFILE",
+   "attribute": "version",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "PROFILE",
+   "attribute": "profile",
+   "encoding": "map",
+   "model": "phishai.domain.profile:LearnerProfile",
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "SCENARIO#",
+   "attribute": "scenario",
+   "encoding": "map",
+   "model": "phishai.domain.models:Scenario",
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "SCENARIO#",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "QUOTA#",
+   "attribute": "count",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "QUOTA#",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "GLOBAL",
+   "sort": "QUOTA#",
+   "attribute": "count",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "GLOBAL",
+   "sort": "QUOTA#",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "AUDIOCLAIM#",
+   "attribute": "claimedBy",
+   "encoding": "text",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "USER#",
+   "sort": "AUDIOCLAIM#",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "POOL#",
+   "sort": "AUDIOCLAIM#",
+   "attribute": "claimedBy",
+   "encoding": "text",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "POOL#",
+   "sort": "AUDIOCLAIM#",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "POOL#",
+   "sort": "INDEX",
+   "attribute": "rev",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "POOL#",
+   "sort": "INDEX",
+   "attribute": "pending",
+   "encoding": "json-in-text",
+   "model": "phishai.domain.progression.pool:Reservation",
+   "required": true
+  },
+  {
+   "partition": "POOL#",
+   "sort": "INDEX",
+   "attribute": "count",
+   "encoding": "number",
+   "model": null,
+   "required": false
+  },
+  {
+   "partition": "POOL#",
+   "sort": "INDEX#",
+   "attribute": "items",
+   "encoding": "map-list",
+   "model": "phishai.domain.progression.items:PoolItem",
+   "required": true
+  },
+  {
+   "partition": "POOL#",
+   "sort": "ITEM#",
+   "attribute": "scenario",
+   "encoding": "map",
+   "model": "phishai.domain.models:Scenario",
+   "required": true
+  },
+  {
+   "partition": "POOL#",
+   "sort": "ITEM#",
+   "attribute": "item",
+   "encoding": "map",
+   "model": "phishai.domain.progression.items:PoolItem",
+   "required": true
+  },
+  {
+   "partition": "POOL#",
+   "sort": "TEMPLATE#",
+   "attribute": "itemId",
+   "encoding": "text",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "POOL#",
+   "sort": "TEMPLATE#",
+   "attribute": "indexed",
+   "encoding": "bool",
+   "model": null,
+   "required": false
+  },
+  {
+   "partition": "POOL#",
+   "sort": "PARKED",
+   "attribute": "items",
+   "encoding": "json-set",
+   "model": "phishai.domain.progression.items:PoolItem",
+   "required": false
+  },
+  {
+   "partition": "WAITLIST",
+   "sort": "COUNT",
+   "attribute": "count",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "WAITLIST",
+   "sort": "ENTRY#",
+   "attribute": "joinedOn",
+   "encoding": "text",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "WAITLIST",
+   "sort": "ENTRY#",
+   "attribute": "consentVersion",
+   "encoding": "text",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "WAITLIST",
+   "sort": "ENTRY#",
+   "attribute": "source",
+   "encoding": "text",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "WAITLIST",
+   "sort": "ENTRY#",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "WAITLIST",
+   "sort": "ENTRY#",
+   "attribute": "revision",
+   "encoding": "text",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "WAITLIST",
+   "sort": "DISCARDED",
+   "attribute": "joinedOn",
+   "encoding": "text",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "WAITLIST",
+   "sort": "DISCARDED",
+   "attribute": "consentVersion",
+   "encoding": "text",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "WAITLIST",
+   "sort": "DISCARDED",
+   "attribute": "source",
+   "encoding": "text",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "WAITLIST",
+   "sort": "DISCARDED",
+   "attribute": "expiresAt",
+   "encoding": "number",
+   "model": null,
+   "required": true
+  },
+  {
+   "partition": "WAITLIST",
+   "sort": "DISCARDED",
+   "attribute": "revision",
+   "encoding": "text",
+   "model": null,
+   "required": true
+  }
+ ],
  "items": [
   {
    "count": {
@@ -12662,5 +13000,5265 @@
     "S": "ads"
    }
   }
- ]
+ ],
+ "expected": {
+  "reads": {
+   "view getProgression USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f": {
+    "totalXp": 135,
+    "level": {
+     "level": 2,
+     "title": "Trainee",
+     "totalXp": 135,
+     "xpIntoLevel": 55,
+     "xpForNextLevel": 100,
+     "xpToNextLevel": 45,
+     "fraction": 0.55
+    },
+    "streak": {
+     "days": 1,
+     "longest": 1,
+     "status": "freeze_pending",
+     "freezeAvailableThisWeek": true
+    },
+    "achievements": [
+     {
+      "id": "first_catch",
+      "name": "First catch",
+      "criterion": "Identify a phishing message correctly.",
+      "earned": true
+     },
+     {
+      "id": "clean_round",
+      "name": "Clean round",
+      "criterion": "Answer every item in a full round correctly.",
+      "earned": false
+     },
+     {
+      "id": "steady",
+      "name": "Steady",
+      "criterion": "Keep a 3 day streak.",
+      "earned": false
+     },
+     {
+      "id": "week",
+      "name": "Week",
+      "criterion": "Keep a 7 day streak.",
+      "earned": false
+     },
+     {
+      "id": "month",
+      "name": "Month",
+      "criterion": "Keep a 30 day streak.",
+      "earned": false
+     },
+     {
+      "id": "level_head",
+      "name": "Level head",
+      "criterion": "Correctly identify 5 hard legitimate messages in a row.",
+      "earned": false
+     },
+     {
+      "id": "no_overreach",
+      "name": "No overreach",
+      "criterion": "Finish a round with at least 3 legitimate messages and no false alarms, catching most of the phishing.",
+      "earned": true
+     },
+     {
+      "id": "triple_channel",
+      "name": "Triple channel",
+      "criterion": "Make 5 correct calls in each channel: email, voice and web.",
+      "earned": false
+     },
+     {
+      "id": "domain_eye",
+      "name": "Domain eye",
+      "criterion": "Catch 9 in 10 recent lookalike domains while clearing 8 in 10 recent legitimate ones.",
+      "earned": false
+     },
+     {
+      "id": "cool_under_pressure",
+      "name": "Cool under pressure",
+      "criterion": "Catch 9 in 10 recent urgent or threatening messages while clearing 8 in 10 recent legitimate ones.",
+      "earned": false
+     },
+     {
+      "id": "credential_guard",
+      "name": "Credential guard",
+      "criterion": "Catch 9 in 10 recent requests for credentials while clearing 8 in 10 recent legitimate ones.",
+      "earned": false
+     },
+     {
+      "id": "sender_check",
+      "name": "Sender check",
+      "criterion": "Catch 9 in 10 recent sender mismatches while clearing 8 in 10 recent legitimate ones.",
+      "earned": false
+     },
+     {
+      "id": "reporter",
+      "name": "Reporter",
+      "criterion": "Check 5 real messages with the analyzer.",
+      "earned": false
+     },
+     {
+      "id": "certificate_earned",
+      "name": "Certificate earned",
+      "criterion": "Pass a certificate assessment.",
+      "earned": false
+     }
+    ],
+    "byChannel": {
+     "email": {
+      "answered": 3,
+      "correct": 3
+     },
+     "voice": {
+      "answered": 4,
+      "correct": 4
+     },
+     "web": {
+      "answered": 4,
+      "correct": 2
+     }
+    },
+    "byCategory": [
+     {
+      "category": "unexpected_attachment",
+      "seen": 1,
+      "caught": 0
+     },
+     {
+      "category": "credential_request",
+      "seen": 4,
+      "caught": 2
+     },
+     {
+      "category": "lookalike_domain",
+      "seen": 5,
+      "caught": 3
+     },
+     {
+      "category": "suspicious_link",
+      "seen": 3,
+      "caught": 2
+     },
+     {
+      "category": "too_good_to_be_true",
+      "seen": 1,
+      "caught": 1
+     },
+     {
+      "category": "code_request",
+      "seen": 1,
+      "caught": 1
+     },
+     {
+      "category": "remote_access_request",
+      "seen": 1,
+      "caught": 1
+     },
+     {
+      "category": "impersonation",
+      "seen": 4,
+      "caught": 3
+     },
+     {
+      "category": "payment_or_gift_card_request",
+      "seen": 2,
+      "caught": 2
+     },
+     {
+      "category": "urgency_or_threat",
+      "seen": 7,
+      "caught": 6
+     },
+     {
+      "category": "personal_information_request",
+      "seen": 3,
+      "caught": 3
+     }
+    ],
+    "calibration": {
+     "hits": 6,
+     "misses": 2,
+     "falseAlarms": 0,
+     "correctRejections": 3,
+     "hitRate": 0.75,
+     "falseAlarmRate": 0.0,
+     "bias": "balanced"
+    },
+    "today": {
+     "reviewXpLeft": 3,
+     "analysisXpLeft": 2
+    },
+    "timeZone": "America/New_York",
+    "modules": [
+     {
+      "module": "email",
+      "name": "Email",
+      "score": null,
+      "status": "not_shown",
+      "passMark": 80,
+      "answersToShow": 1,
+      "record": {
+       "phishing": [
+        {
+         "correct": true,
+         "tier": 1
+        },
+        {
+         "correct": true,
+         "tier": 1
+        },
+        {
+         "correct": false,
+         "tier": 1
+        },
+        {
+         "correct": false,
+         "tier": 3
+        }
+       ],
+       "genuine": [
+        {
+         "correct": true,
+         "tier": 1
+        },
+        {
+         "correct": false,
+         "tier": 1
+        },
+        {
+         "correct": false,
+         "tier": 1
+        }
+       ]
+      },
+      "history": {
+       "phishingAnswered": 4,
+       "phishingCaught": 2,
+       "genuineAnswered": 3,
+       "genuineFlagged": 2
+      },
+      "historyBarMet": false,
+      "capped": false,
+      "capReasons": [
+       "record_not_full",
+       "recent_mistakes",
+       "harder_items_needed",
+       "open_fix_its",
+       "history_below_bar",
+       "answers_pending"
+      ],
+      "missing": {
+       "phishingAnswers": 4,
+       "genuineAnswers": 5,
+       "phishingMistakes": 2,
+       "genuineMistakes": 2,
+       "harderPhishing": 2,
+       "harderGenuine": 2
+      },
+      "openFixIts": 4,
+      "firstProficientAt": null,
+      "masteredAt": null,
+      "lastEvidenceAt": "2026-11-25T22:32:30+00:00",
+      "rulesVersion": 1
+     },
+     {
+      "module": "voice",
+      "name": "Phone calls",
+      "score": null,
+      "status": "not_shown",
+      "passMark": 80,
+      "answersToShow": 2,
+      "record": {
+       "phishing": [
+        {
+         "correct": true,
+         "tier": 1
+        },
+        {
+         "correct": true,
+         "tier": 1
+        },
+        {
+         "correct": true,
+         "tier": 3
+        },
+        {
+         "correct": false,
+         "tier": 1
+        }
+       ],
+       "genuine": [
+        {
+         "correct": true,
+         "tier": 1
+        },
+        {
+         "correct": false,
+         "tier": 1
+        }
+       ]
+      },
+      "history": {
+       "phishingAnswered": 4,
+       "phishingCaught": 3,
+       "genuineAnswered": 2,
+       "genuineFlagged": 1
+      },
+      "historyBarMet": false,
+      "capped": false,
+      "capReasons": [
+       "record_not_full",
+       "recent_mistakes",
+       "harder_items_needed",
+       "open_fix_its",
+       "history_below_bar",
+       "answers_pending"
+      ],
+      "missing": {
+       "phishingAnswers": 4,
+       "genuineAnswers": 6,
+       "phishingMistakes": 1,
+       "genuineMistakes": 1,
+       "harderPhishing": 1,
+       "harderGenuine": 2
+      },
+      "openFixIts": 2,
+      "firstProficientAt": null,
+      "masteredAt": null,
+      "lastEvidenceAt": "2026-11-25T22:32:30+00:00",
+      "rulesVersion": 1
+     },
+     {
+      "module": "web",
+      "name": "Sign-in pages",
+      "score": null,
+      "status": "not_shown",
+      "passMark": 80,
+      "answersToShow": 4,
+      "record": {
+       "phishing": [
+        {
+         "correct": false,
+         "tier": 1
+        },
+        {
+         "correct": false,
+         "tier": 3
+        },
+        {
+         "correct": true,
+         "tier": 1
+        }
+       ],
+       "genuine": [
+        {
+         "correct": true,
+         "tier": 1
+        }
+       ]
+      },
+      "history": {
+       "phishingAnswered": 3,
+       "phishingCaught": 1,
+       "genuineAnswered": 1,
+       "genuineFlagged": 0
+      },
+      "historyBarMet": false,
+      "capped": false,
+      "capReasons": [
+       "record_not_full",
+       "recent_mistakes",
+       "harder_items_needed",
+       "open_fix_its",
+       "history_below_bar",
+       "answers_pending"
+      ],
+      "missing": {
+       "phishingAnswers": 5,
+       "genuineAnswers": 7,
+       "phishingMistakes": 2,
+       "genuineMistakes": 0,
+       "harderPhishing": 2,
+       "harderGenuine": 2
+      },
+      "openFixIts": 1,
+      "firstProficientAt": null,
+      "masteredAt": null,
+      "lastEvidenceAt": "2026-11-25T22:34:15+00:00",
+      "rulesVersion": 1
+     }
+    ],
+    "fixIts": {
+     "open": 7,
+     "seeWhy": 7,
+     "ready": 0
+    },
+    "practice": {
+     "status": "preparing",
+     "itemsNeeded": 1,
+     "fillsAvailable": 1,
+     "freshRoundsLeft": 24,
+     "fixItChecksReady": 0
+    },
+    "openRound": {
+     "id": "0d5e1a2b-0000-4000-8000-000000000004",
+     "status": "open",
+     "openedAt": "2026-11-25T22:34:00+00:00",
+     "expiresAt": "2026-11-25T23:04:00+00:00",
+     "itemCount": 8,
+     "answered": 1,
+     "corrections": {
+      "phase": "answering",
+      "pending": []
+     },
+     "kind": "practice"
+    }
+   },
+   "view practice USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f": {
+    "status": "preparing",
+    "itemsNeeded": 1,
+    "fillsAvailable": 1,
+    "freshRoundsLeft": 24,
+    "fixItChecksReady": 0
+   },
+   "view getFixIts USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f": {
+    "items": [
+     {
+      "id": "demo-web-04",
+      "module": "web",
+      "kind": "phishing",
+      "category": "remote_access_request",
+      "cause": "wrong",
+      "verdict": "legitimate",
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+      "openedAt": "2026-11-25T22:02:45+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-web-04",
+       "type": "web",
+       "difficulty": 5,
+       "content": {
+        "url": "https://www.dropbox.com.dropbox-shared-files.net/s/8f3k2",
+        "pageTitle": "Shared with you | Dropbox",
+        "brandName": "Dropbox",
+        "formFields": [
+         "Work email",
+         "Password"
+        ],
+        "submitLabel": "Sign in to view",
+        "notice": "Mia Chen shared 'Q3 budget final.xlsx' with you. Sign in to open the file."
+       },
+       "organization": {
+        "id": "dropbox",
+        "name": "Dropbox",
+        "logo": "dropbox",
+        "color": "#0061FF"
+       }
+      },
+      "answer": "phishing",
+      "redFlags": [
+       {
+        "category": "credential_request",
+        "evidence": "Sign in to open the file"
+       },
+       {
+        "category": "lookalike_domain",
+        "evidence": "www.dropbox.com.dropbox-shared-files.net"
+       },
+       {
+        "category": "unexpected_attachment",
+        "evidence": "shared 'Q3 budget final.xlsx' with you"
+       },
+       {
+        "category": "impersonation",
+        "evidence": "Mia Chen shared"
+       }
+      ],
+      "explanation": "The address starts with www.dropbox.com, which looks right, but the registered site is dropbox-shared-files.net, because everything before it is just a subdomain. That name contains Dropbox, yet it is not Dropbox's domain, dropbox.com. An unexpected shared file from a colleague is a common lure for stealing work passwords. If you were not expecting the file, ask the colleague through another channel before signing in anywhere."
+     },
+     {
+      "id": "demo-email-02-c1",
+      "module": "email",
+      "kind": "phishing",
+      "category": "personal_information_request",
+      "cause": "unanswered",
+      "verdict": null,
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+      "openedAt": "2026-11-25T22:32:30+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-email-02-c1",
+       "type": "email",
+       "difficulty": 1,
+       "content": {
+        "fromName": "Target Rewards Center",
+        "fromAddress": "prize@target-rewards-winner.com",
+        "subject": "Congratulations! You've Won a $1,000 Target Gift Card!",
+        "body": "Dear Lucky Customer,\n\nYou have been randomly selected to receive a $1,000 Target gift card! To claim your prize, kindly reply with your full name, bank account number and routing number.\n\nA $49 processing fee must be paid in gift cards before the prize can be released.\n\nReply within 24 hours to claim your prize!\n\nTarget Rewards Center",
+        "linkText": "Claim my prize",
+        "linkUrl": "https://target-rewards-winner.com/claim-prize"
+       },
+       "organization": {
+        "id": "target",
+        "name": "Target",
+        "logo": "target",
+        "color": "#CC0000"
+       }
+      },
+      "answer": "phishing",
+      "redFlags": [
+       {
+        "category": "personal_information_request",
+        "evidence": "bank account number and routing number"
+       },
+       {
+        "category": "payment_or_gift_card_request",
+        "evidence": "A $49 processing fee must be paid in gift cards"
+       },
+       {
+        "category": "too_good_to_be_true",
+        "evidence": "randomly selected to receive a $1,000 Target gift card"
+       },
+       {
+        "category": "urgency_or_threat",
+        "evidence": "Reply within 24 hours to claim your prize"
+       },
+       {
+        "category": "lookalike_domain",
+        "evidence": "prize@target-rewards-winner.com"
+       }
+      ],
+      "explanation": "It asks for your bank account and routing numbers and a fee paid in gift cards, and those asks give it away: no real company collects a fee in gift cards. You cannot win a contest you never entered, the 24 hour deadline is pressure, and target-rewards-winner.com is not Target's real domain, target.com. Scams like this are often written without a single mistake, so judge a message by what it asks for, not by its spelling."
+     },
+     {
+      "id": "demo-email-03",
+      "module": "email",
+      "kind": "phishing",
+      "category": "callback_request",
+      "cause": "unanswered",
+      "verdict": null,
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+      "openedAt": "2026-11-25T22:32:30+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-email-03",
+       "type": "email",
+       "difficulty": 5,
+       "content": {
+        "fromName": "Apple ID Support",
+        "fromAddress": "helpdesk@apple-id-support-desk.com",
+        "subject": "Mandatory password reset for all Apple IDs",
+        "body": "Hello,\n\nFollowing this weekend's security update, all Apple ID users must reset their password. Accounts that are not updated by 5 PM today will be locked.\n\nOpen the reset page below, then enter your current password and choose a new one.\n\nThank you,\nApple ID Support",
+        "linkText": "https://appleid.apple.com/reset",
+        "linkUrl": "https://appleid.apple.com.apple-password-reset.net/login"
+       },
+       "organization": {
+        "id": "apple",
+        "name": "Apple",
+        "logo": "apple",
+        "color": "#000000"
+       }
+      },
+      "answer": "phishing",
+      "redFlags": [
+       {
+        "category": "suspicious_link",
+        "evidence": "https://appleid.apple.com.apple-password-reset.net/login"
+       },
+       {
+        "category": "urgency_or_threat",
+        "evidence": "Accounts that are not updated by 5 PM today will be locked"
+       },
+       {
+        "category": "credential_request",
+        "evidence": "enter your current password"
+       },
+       {
+        "category": "sender_mismatch",
+        "evidence": "helpdesk@apple-id-support-desk.com"
+       }
+      ],
+      "explanation": "The visible link text shows appleid.apple.com, which is a real Apple address, but the actual address is a subdomain of apple-password-reset.net, a different site that only borrows Apple's name. Read a web address from the right, starting just before the first single slash: the last two parts there, apple-password-reset.net, name the site you will actually reach. The sender is not on an Apple domain either. Combined with a same-day lockout threat and a request for your current password, this is credential phishing. Report it to IT through a channel you already know."
+     },
+     {
+      "id": "demo-email-05-c1",
+      "module": "email",
+      "kind": "legitimate",
+      "category": null,
+      "cause": "unanswered",
+      "verdict": null,
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+      "openedAt": "2026-11-25T22:32:30+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-email-05-c1",
+       "type": "email",
+       "difficulty": 2,
+       "content": {
+        "fromName": "Google",
+        "fromAddress": "no-reply@accounts.google.com",
+        "subject": "Security alert",
+        "body": "A new sign-in on Windows\n\nWe noticed a new sign-in to your Google Account on a Windows device. If this was you, you don't need to do anything. If not, we'll help you secure your account.\n\nYou can also see security activity at https://myaccount.google.com/notifications\n\nThe Google Accounts team",
+        "linkText": "Check activity",
+        "linkUrl": "https://myaccount.google.com/notifications"
+       },
+       "organization": {
+        "id": "google",
+        "name": "Google",
+        "logo": "google",
+        "color": "#4285F4"
+       }
+      },
+      "answer": "legitimate",
+      "redFlags": [],
+      "explanation": "The sender, accounts.google.com, and the link, myaccount.google.com, are both subdomains of google.com, Google's real domain. The message creates no deadline, asks for no password or code, and says you need to do nothing if the sign-in was yours. Even so, the safest habit is to open your account by typing the address yourself rather than following any link."
+     },
+     {
+      "id": "demo-email-05-c2",
+      "module": "email",
+      "kind": "legitimate",
+      "category": null,
+      "cause": "unanswered",
+      "verdict": null,
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+      "openedAt": "2026-11-25T22:32:30+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-email-05-c2",
+       "type": "email",
+       "difficulty": 2,
+       "content": {
+        "fromName": "Google",
+        "fromAddress": "no-reply@accounts.google.com",
+        "subject": "Security alert",
+        "body": "A new sign-in on Windows\n\nWe noticed a new sign-in to your Google Account on a Windows device. If this was you, you don't need to do anything. If not, we'll help you secure your account.\n\nYou can also see security activity at https://myaccount.google.com/notifications\n\nThe Google Accounts team",
+        "linkText": "Check activity",
+        "linkUrl": "https://myaccount.google.com/notifications"
+       },
+       "organization": {
+        "id": "google",
+        "name": "Google",
+        "logo": "google",
+        "color": "#4285F4"
+       }
+      },
+      "answer": "legitimate",
+      "redFlags": [],
+      "explanation": "The sender, accounts.google.com, and the link, myaccount.google.com, are both subdomains of google.com, Google's real domain. The message creates no deadline, asks for no password or code, and says you need to do nothing if the sign-in was yours. Even so, the safest habit is to open your account by typing the address yourself rather than following any link."
+     },
+     {
+      "id": "demo-voice-01-c1",
+      "module": "voice",
+      "kind": "phishing",
+      "category": "personal_information_request",
+      "cause": "unanswered",
+      "verdict": null,
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+      "openedAt": "2026-11-25T22:32:30+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-voice-01-c1",
+       "type": "voice",
+       "difficulty": 1,
+       "content": {
+        "callerId": "(202) 555-0117",
+        "claimedIdentity": "Officer Moore, FedEx Security",
+        "transcript": "Hello, this is Officer Moore from FedEx Security. We have intercepted a package under your name that contains illegal items. To prevent your account from being suspended today, I need to confirm your full Social Security number and your date of birth. If we cannot verify you on this call, a warrant may be issued in your name. Please stay on the line and read me your number now.",
+        "audioUrl": "/voiceovers/demo-voice-01.mp3"
+       },
+       "organization": {
+        "id": "fedex",
+        "name": "FedEx",
+        "logo": "fedex",
+        "color": "#4D148C"
+       }
+      },
+      "answer": "phishing",
+      "redFlags": [
+       {
+        "category": "personal_information_request",
+        "evidence": "confirm your full Social Security number and your date of birth"
+       },
+       {
+        "category": "impersonation",
+        "evidence": "Officer Moore from FedEx Security"
+       },
+       {
+        "category": "urgency_or_threat",
+        "evidence": "a warrant may be issued in your name"
+       }
+      ],
+      "explanation": "Delivery companies do not call to accuse you of shipping illegal items, and no real investigator asks you to read out your Social Security number on an unexpected call. The caller uses authority and fear so you act before thinking. Hang up and contact FedEx yourself through fedex.com."
+     },
+     {
+      "id": "demo-voice-05-c1",
+      "module": "voice",
+      "kind": "legitimate",
+      "category": null,
+      "cause": "unanswered",
+      "verdict": null,
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+      "openedAt": "2026-11-25T22:32:30+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-voice-05-c1",
+       "type": "voice",
+       "difficulty": 1,
+       "content": {
+        "callerId": "(503) 555-0129",
+        "claimedIdentity": "Verizon",
+        "transcript": "Hi, this is a reminder from Verizon that your monthly bill is now available. You can view it in the My Verizon app or at verizon.com. If you have questions about your bill, call us at 555-0129 during business hours. We will never ask for your password or PIN by phone. Thank you, and have a good day.",
+        "audioUrl": "/voiceovers/demo-voice-05.mp3"
+       },
+       "organization": {
+        "id": "verizon",
+        "name": "Verizon",
+        "logo": "verizon",
+        "color": "#CD040B"
+       }
+      },
+      "answer": "legitimate",
+      "redFlags": [],
+      "explanation": "A bill reminder that matches an account you know you have and points you to the official app and the carrier's real website, verizon.com, is a normal call. It asks for nothing: no payment, password, PIN or personal details over the phone, and there is no pressure. Caller ID proves nothing either way, so if you are ever unsure, open the app yourself rather than calling back."
+     }
+    ],
+    "total": 7
+   },
+   "view listReviewItems USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f": [
+    {
+     "scenario": {
+      "id": "demo-web-04",
+      "type": "web",
+      "difficulty": 5,
+      "content": {
+       "url": "https://www.dropbox.com.dropbox-shared-files.net/s/8f3k2",
+       "pageTitle": "Shared with you | Dropbox",
+       "brandName": "Dropbox",
+       "formFields": [
+        "Work email",
+        "Password"
+       ],
+       "submitLabel": "Sign in to view",
+       "notice": "Mia Chen shared 'Q3 budget final.xlsx' with you. Sign in to open the file."
+      },
+      "organization": {
+       "id": "dropbox",
+       "name": "Dropbox",
+       "logo": "dropbox",
+       "color": "#0061FF"
+      }
+     },
+     "missedAt": "2026-11-25T22:02:45+00:00",
+     "attempts": 0
+    }
+   ],
+   "view getLearnerRecords (every page) USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f": [
+    {
+     "formatVersion": 1,
+     "generatedAt": "2026-11-25T22:36:15+00:00",
+     "statement": "PhishAI practice records. A module score says how this learner judged PhishAI's recent practice items in that channel, phishing and genuine alike. It is a recognition score on training items, not a measure of how anyone handles real messages, and it is not a certification.",
+     "passMark": 80,
+     "rulesVersion": 1,
+     "modules": [
+      {
+       "module": "email",
+       "name": "Email",
+       "score": null,
+       "status": "not_shown",
+       "passMark": 80,
+       "mastered": false,
+       "firstProficientAt": null,
+       "masteredAt": null,
+       "lastEvidenceAt": "2026-11-25T22:32:30+00:00",
+       "lms": {
+        "scoreRaw": null,
+        "scoreMin": 0,
+        "scoreMax": 100,
+        "scoreScaled": null,
+        "scaledPassingScore": 0.8,
+        "successStatus": "unknown",
+        "completionStatus": "incomplete"
+       }
+      },
+      {
+       "module": "voice",
+       "name": "Phone calls",
+       "score": null,
+       "status": "not_shown",
+       "passMark": 80,
+       "mastered": false,
+       "firstProficientAt": null,
+       "masteredAt": null,
+       "lastEvidenceAt": "2026-11-25T22:32:30+00:00",
+       "lms": {
+        "scoreRaw": null,
+        "scoreMin": 0,
+        "scoreMax": 100,
+        "scoreScaled": null,
+        "scaledPassingScore": 0.8,
+        "successStatus": "unknown",
+        "completionStatus": "incomplete"
+       }
+      },
+      {
+       "module": "web",
+       "name": "Sign-in pages",
+       "score": null,
+       "status": "not_shown",
+       "passMark": 80,
+       "mastered": false,
+       "firstProficientAt": null,
+       "masteredAt": null,
+       "lastEvidenceAt": "2026-11-25T22:34:15+00:00",
+       "lms": {
+        "scoreRaw": null,
+        "scoreMin": 0,
+        "scoreMax": 100,
+        "scoreScaled": null,
+        "scaledPassingScore": 0.8,
+        "successStatus": "unknown",
+        "completionStatus": "incomplete"
+       }
+      }
+     ],
+     "answers": [
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000001",
+       "itemId": "demo-web-01",
+       "templateId": "tpl-web-account-recovery-code",
+       "module": "web",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "legitimate",
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-23T22:00:15+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 0
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000001",
+       "itemId": "demo-voice-01",
+       "templateId": "tpl-voice-account-disable-code",
+       "module": "voice",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "phishing",
+       "correct": true,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-23T22:00:30+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 1
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000001",
+       "itemId": "demo-voice-02",
+       "templateId": "tpl-voice-account-hacked-password",
+       "module": "voice",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "phishing",
+       "correct": true,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-23T22:00:45+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 2
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000001",
+       "itemId": "demo-email-01-c1",
+       "templateId": "tpl-email-code-reply-to-approve",
+       "module": "email",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "phishing",
+       "correct": true,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-23T22:01:00+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 3
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000001",
+       "itemId": "demo-email-05",
+       "templateId": "tpl-email-blocked-signin-attempt",
+       "module": "email",
+       "kind": "legitimate",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "legitimate",
+       "correct": true,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-23T22:01:15+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 4
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000001",
+       "itemId": "demo-voice-05",
+       "templateId": "tpl-voice-interview-scheduling-call",
+       "module": "voice",
+       "kind": "legitimate",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "legitimate",
+       "correct": true,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-23T22:01:30+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 5
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000001",
+       "itemId": "demo-web-03",
+       "templateId": "tpl-web-account-recovery-requested",
+       "module": "web",
+       "kind": "legitimate",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "legitimate",
+       "correct": true,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-23T22:01:45+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 6
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000001",
+       "itemId": "demo-email-02",
+       "templateId": "tpl-email-code-confirm-on-page",
+       "module": "email",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "phishing",
+       "correct": true,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-23T22:02:00+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 7
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000001",
+       "itemId": "demo-web-01",
+       "templateId": "tpl-web-account-recovery-code",
+       "module": "web",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "correction",
+       "verdict": "legitimate",
+       "correct": false,
+       "new": true,
+       "counted": false,
+       "attempt": 1,
+       "fixItId": null,
+       "at": "2026-11-23T22:02:00+00:00",
+       "seconds": null,
+       "rulesVersion": 1,
+       "seq": 8
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000001",
+       "itemId": "demo-web-01",
+       "templateId": "tpl-web-account-recovery-code",
+       "module": "web",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "correction",
+       "verdict": "phishing",
+       "correct": true,
+       "new": true,
+       "counted": false,
+       "attempt": 2,
+       "fixItId": null,
+       "at": "2026-11-23T22:02:00+00:00",
+       "seconds": null,
+       "rulesVersion": 1,
+       "seq": 9
+      },
+      {
+       "roundId": null,
+       "itemId": "demo-web-01",
+       "templateId": "tpl-web-account-recovery-code",
+       "module": "web",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "review",
+       "verdict": "legitimate",
+       "correct": false,
+       "new": false,
+       "counted": false,
+       "attempt": 1,
+       "fixItId": null,
+       "at": "2026-11-23T22:02:00+00:00",
+       "seconds": null,
+       "rulesVersion": 1,
+       "seq": 10
+      },
+      {
+       "roundId": null,
+       "itemId": "demo-web-01",
+       "templateId": "tpl-web-account-recovery-code",
+       "module": "web",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "review",
+       "verdict": "phishing",
+       "correct": true,
+       "new": false,
+       "counted": false,
+       "attempt": 2,
+       "fixItId": null,
+       "at": "2026-11-23T22:02:00+00:00",
+       "seconds": null,
+       "rulesVersion": 1,
+       "seq": 11
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000002",
+       "itemId": "demo-web-03-c1",
+       "templateId": "tpl-web-checkout-on-brand-site",
+       "module": "web",
+       "kind": "legitimate",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "legitimate",
+       "correct": true,
+       "new": true,
+       "counted": false,
+       "attempt": null,
+       "fixItId": "demo-web-01",
+       "at": "2026-11-24T22:02:15+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 12
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000002",
+       "itemId": "demo-web-02-c1",
+       "templateId": "tpl-web-recovery-asks-full-identity",
+       "module": "web",
+       "kind": "phishing",
+       "tier": 2,
+       "phase": "first",
+       "verdict": "phishing",
+       "correct": true,
+       "new": true,
+       "counted": false,
+       "attempt": null,
+       "fixItId": "demo-web-01",
+       "at": "2026-11-24T22:02:30+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 13
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-web-04",
+       "templateId": "tpl-web-clickfix-browser-error",
+       "module": "web",
+       "kind": "phishing",
+       "tier": 3,
+       "phase": "first",
+       "verdict": "legitimate",
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:02:45+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 14
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-voice-03",
+       "templateId": "tpl-voice-account-notice-robocall-callback",
+       "module": "voice",
+       "kind": "phishing",
+       "tier": 3,
+       "phase": "first",
+       "verdict": "phishing",
+       "correct": true,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:03:00+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 15
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-email-02-c1",
+       "templateId": "tpl-email-job-offer-details",
+       "module": "email",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "unanswered",
+       "verdict": null,
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:32:30+00:00",
+       "seconds": null,
+       "rulesVersion": 1,
+       "seq": 16
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-voice-01-c1",
+       "templateId": "tpl-voice-parcel-seized-inspector-threat",
+       "module": "voice",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "unanswered",
+       "verdict": null,
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:32:30+00:00",
+       "seconds": null,
+       "rulesVersion": 1,
+       "seq": 17
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-email-05-c1",
+       "templateId": "tpl-email-colleague-shared-file",
+       "module": "email",
+       "kind": "legitimate",
+       "tier": 1,
+       "phase": "unanswered",
+       "verdict": null,
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:32:30+00:00",
+       "seconds": null,
+       "rulesVersion": 1,
+       "seq": 18
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-voice-05-c1",
+       "templateId": "tpl-voice-learner-calls-bill-number-charge-question",
+       "module": "voice",
+       "kind": "legitimate",
+       "tier": 1,
+       "phase": "unanswered",
+       "verdict": null,
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:32:30+00:00",
+       "seconds": null,
+       "rulesVersion": 1,
+       "seq": 19
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-email-05-c2",
+       "templateId": "tpl-email-maintenance-notice",
+       "module": "email",
+       "kind": "legitimate",
+       "tier": 1,
+       "phase": "unanswered",
+       "verdict": null,
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:32:30+00:00",
+       "seconds": null,
+       "rulesVersion": 1,
+       "seq": 20
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-email-03",
+       "templateId": "tpl-email-calendar-autodebit-warning",
+       "module": "email",
+       "kind": "phishing",
+       "tier": 3,
+       "phase": "unanswered",
+       "verdict": null,
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:32:30+00:00",
+       "seconds": null,
+       "rulesVersion": 1,
+       "seq": 21
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000004",
+       "itemId": "demo-web-01-c1",
+       "templateId": "tpl-web-prize-survey-shipping",
+       "module": "web",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "phishing",
+       "correct": true,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:34:15+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 22
+      }
+     ],
+     "moduleEvents": [
+      {
+       "kind": "fix_it_opened",
+       "module": "web",
+       "at": "2026-11-23T22:00:15+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000001",
+       "itemId": "demo-web-01",
+       "fixItId": "demo-web-01",
+       "contrastItemId": null,
+       "seq": 0
+      },
+      {
+       "kind": "fix_it_seen",
+       "module": "web",
+       "at": "2026-11-23T22:02:00+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000001",
+       "itemId": "demo-web-01",
+       "fixItId": "demo-web-01",
+       "contrastItemId": null,
+       "seq": 1
+      },
+      {
+       "kind": "fix_it_cleared",
+       "module": "web",
+       "at": "2026-11-24T22:02:30+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000002",
+       "itemId": "demo-web-02-c1",
+       "fixItId": "demo-web-01",
+       "contrastItemId": "demo-web-03-c1",
+       "seq": 2
+      },
+      {
+       "kind": "fix_it_opened",
+       "module": "web",
+       "at": "2026-11-25T22:02:45+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-web-04",
+       "fixItId": "demo-web-04",
+       "contrastItemId": null,
+       "seq": 3
+      },
+      {
+       "kind": "fix_it_opened",
+       "module": "email",
+       "at": "2026-11-25T22:32:30+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-email-02-c1",
+       "fixItId": "demo-email-02-c1",
+       "contrastItemId": null,
+       "seq": 4
+      },
+      {
+       "kind": "fix_it_opened",
+       "module": "email",
+       "at": "2026-11-25T22:32:30+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-email-05-c1",
+       "fixItId": "demo-email-05-c1",
+       "contrastItemId": null,
+       "seq": 5
+      },
+      {
+       "kind": "fix_it_opened",
+       "module": "email",
+       "at": "2026-11-25T22:32:30+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-email-05-c2",
+       "fixItId": "demo-email-05-c2",
+       "contrastItemId": null,
+       "seq": 6
+      },
+      {
+       "kind": "fix_it_opened",
+       "module": "email",
+       "at": "2026-11-25T22:32:30+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-email-03",
+       "fixItId": "demo-email-03",
+       "contrastItemId": null,
+       "seq": 7
+      },
+      {
+       "kind": "fix_it_opened",
+       "module": "voice",
+       "at": "2026-11-25T22:32:30+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-voice-01-c1",
+       "fixItId": "demo-voice-01-c1",
+       "contrastItemId": null,
+       "seq": 8
+      },
+      {
+       "kind": "fix_it_opened",
+       "module": "voice",
+       "at": "2026-11-25T22:32:30+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000003",
+       "itemId": "demo-voice-05-c1",
+       "fixItId": "demo-voice-05-c1",
+       "contrastItemId": null,
+       "seq": 9
+      }
+     ],
+     "nextCursor": null
+    }
+   ],
+   "view getCurrentRound USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f": {
+    "id": "0d5e1a2b-0000-4000-8000-000000000004",
+    "status": "open",
+    "openedAt": "2026-11-25T22:34:00+00:00",
+    "expiresAt": "2026-11-25T23:04:00+00:00",
+    "timeZone": "America/New_York",
+    "items": [
+     {
+      "scenario": {
+       "id": "demo-web-01-c1",
+       "type": "web",
+       "difficulty": 1,
+       "content": {
+        "url": "http://netflix-account-update.com/login",
+        "pageTitle": "Sign in to Netflix",
+        "brandName": "Netflix",
+        "formFields": [
+         "Email or phone number",
+         "Password"
+        ],
+        "submitLabel": "Sign In",
+        "notice": "Your payment failed. Sign in again within 15 minutes to avoid losing access to your account."
+       },
+       "organization": {
+        "id": "netflix",
+        "name": "Netflix",
+        "logo": "netflix",
+        "color": "#E50914"
+       }
+      },
+      "result": {
+       "verdict": "phishing",
+       "correct": true,
+       "answer": "phishing",
+       "redFlags": [
+        {
+         "category": "credential_request",
+         "evidence": "Password"
+        },
+        {
+         "category": "lookalike_domain",
+         "evidence": "netflix-account-update.com"
+        },
+        {
+         "category": "suspicious_link",
+         "evidence": "http://netflix-account-update.com/login"
+        },
+        {
+         "category": "urgency_or_threat",
+         "evidence": "within 15 minutes to avoid losing access"
+        }
+       ],
+       "explanation": "The page wants your password, and it is not on Netflix's real domain, netflix.com: netflix-account-update.com is a different site with Netflix's name added. A copied logo and layout prove nothing, and neither would a padlock, because most phishing sites use https. The address bar is what tells you where you are.",
+       "xpAwarded": 10,
+       "difficulty": 1,
+       "level": null,
+       "levelsGained": null,
+       "module": null,
+       "corrections": null
+      },
+      "correction": null
+     },
+     {
+      "scenario": {
+       "id": "demo-email-03-c1",
+       "type": "email",
+       "difficulty": 5,
+       "content": {
+        "fromName": "Apple ID Support",
+        "fromAddress": "helpdesk@apple-id-support-desk.com",
+        "subject": "Mandatory password reset for all Apple IDs",
+        "body": "Hello,\n\nFollowing this weekend's security update, all Apple ID users must reset their password. Accounts that are not updated by 5 PM today will be locked.\n\nOpen the reset page below, then enter your current password and choose a new one.\n\nThank you,\nApple ID Support",
+        "linkText": "https://appleid.apple.com/reset",
+        "linkUrl": "https://appleid.apple.com.apple-password-reset.net/login"
+       },
+       "organization": {
+        "id": "apple",
+        "name": "Apple",
+        "logo": "apple",
+        "color": "#000000"
+       }
+      },
+      "result": null,
+      "correction": null
+     },
+     {
+      "scenario": {
+       "id": "demo-voice-02-c1",
+       "type": "voice",
+       "difficulty": 2,
+       "content": {
+        "callerId": "(415) 555-0163",
+        "claimedIdentity": "Apple Support",
+        "transcript": "Hi, I'm calling from Apple Support. Our system shows that your Apple ID has been breached and hackers are accessing your iCloud photos right now. I can secure it for you, but first I need you to install our remote access tool so I can take control of your screen. There is a one-time security fee of $299, which you can pay with Apple gift cards from any store.",
+        "audioUrl": "/voiceovers/demo-voice-02.mp3"
+       },
+       "organization": {
+        "id": "apple",
+        "name": "Apple",
+        "logo": "apple",
+        "color": "#000000"
+       }
+      },
+      "result": null,
+      "correction": null
+     },
+     {
+      "scenario": {
+       "id": "demo-email-02-c2",
+       "type": "email",
+       "difficulty": 1,
+       "content": {
+        "fromName": "Target Rewards Center",
+        "fromAddress": "prize@target-rewards-winner.com",
+        "subject": "Congratulations! You've Won a $1,000 Target Gift Card!",
+        "body": "Dear Lucky Customer,\n\nYou have been randomly selected to receive a $1,000 Target gift card! To claim your prize, kindly reply with your full name, bank account number and routing number.\n\nA $49 processing fee must be paid in gift cards before the prize can be released.\n\nReply within 24 hours to claim your prize!\n\nTarget Rewards Center",
+        "linkText": "Claim my prize",
+        "linkUrl": "https://target-rewards-winner.com/claim-prize"
+       },
+       "organization": {
+        "id": "target",
+        "name": "Target",
+        "logo": "target",
+        "color": "#CC0000"
+       }
+      },
+      "result": null,
+      "correction": null
+     },
+     {
+      "scenario": {
+       "id": "demo-voice-04-c1",
+       "type": "voice",
+       "difficulty": 3,
+       "content": {
+        "callerId": "(312) 555-0100",
+        "claimedIdentity": "Wells Fargo customer service",
+        "transcript": "Hello, this is an automated message from Wells Fargo. We noticed unusual activity on your debit card ending in 2291. Please sign in to the Wells Fargo Mobile app or at wellsfargo.com to review your recent transactions, or call the number printed on the back of your card. We will never ask for your password, PIN or one-time codes by phone. Thank you.",
+        "audioUrl": "/voiceovers/demo-voice-04.mp3"
+       },
+       "organization": {
+        "id": "wellsfargo",
+        "name": "Wells Fargo",
+        "logo": "wellsfargo",
+        "color": "#D71E28"
+       }
+      },
+      "result": null,
+      "correction": null
+     },
+     {
+      "scenario": {
+       "id": "demo-voice-04-c2",
+       "type": "voice",
+       "difficulty": 3,
+       "content": {
+        "callerId": "(312) 555-0100",
+        "claimedIdentity": "Wells Fargo customer service",
+        "transcript": "Hello, this is an automated message from Wells Fargo. We noticed unusual activity on your debit card ending in 2291. Please sign in to the Wells Fargo Mobile app or at wellsfargo.com to review your recent transactions, or call the number printed on the back of your card. We will never ask for your password, PIN or one-time codes by phone. Thank you.",
+        "audioUrl": "/voiceovers/demo-voice-04.mp3"
+       },
+       "organization": {
+        "id": "wellsfargo",
+        "name": "Wells Fargo",
+        "logo": "wellsfargo",
+        "color": "#D71E28"
+       }
+      },
+      "result": null,
+      "correction": null
+     },
+     {
+      "scenario": {
+       "id": "demo-web-05",
+       "type": "web",
+       "difficulty": 4,
+       "content": {
+        "url": "https://accounts.google.com/",
+        "pageTitle": "Sign in | Google Accounts",
+        "brandName": "Google",
+        "formFields": [
+         "Email or phone"
+        ],
+        "submitLabel": "Next",
+        "notice": "After you enter your email you will be asked for your password or passkey on the next screen."
+       },
+       "organization": {
+        "id": "google",
+        "name": "Google",
+        "logo": "google",
+        "color": "#4285F4"
+       }
+      },
+      "result": null,
+      "correction": null
+     },
+     {
+      "scenario": {
+       "id": "demo-web-04-c2",
+       "type": "web",
+       "difficulty": 5,
+       "content": {
+        "url": "https://www.dropbox.com.dropbox-shared-files.net/s/8f3k2",
+        "pageTitle": "Shared with you | Dropbox",
+        "brandName": "Dropbox",
+        "formFields": [
+         "Work email",
+         "Password"
+        ],
+        "submitLabel": "Sign in to view",
+        "notice": "Mia Chen shared 'Q3 budget final.xlsx' with you. Sign in to open the file."
+       },
+       "organization": {
+        "id": "dropbox",
+        "name": "Dropbox",
+        "logo": "dropbox",
+        "color": "#0061FF"
+       }
+      },
+      "result": null,
+      "correction": null
+     }
+    ],
+    "corrections": {
+     "phase": "answering",
+     "pending": []
+    },
+    "kind": "practice"
+   },
+   "view getProgress USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f": {
+    "totalAttempts": 2,
+    "correctAttempts": 1,
+    "currentStreak": 0,
+    "byType": {
+     "email": {
+      "attempts": 2,
+      "correct": 1,
+      "difficulty": 1
+     },
+     "voice": {
+      "attempts": 0,
+      "correct": 0,
+      "difficulty": 1
+     },
+     "web": {
+      "attempts": 0,
+      "correct": 0,
+      "difficulty": 1
+     }
+    },
+    "weakestIndicators": [
+     {
+      "category": "payment_or_gift_card_request",
+      "missed": 1,
+      "seen": 1
+     },
+     {
+      "category": "too_good_to_be_true",
+      "missed": 1,
+      "seen": 1
+     },
+     {
+      "category": "personal_information_request",
+      "missed": 1,
+      "seen": 1
+     },
+     {
+      "category": "lookalike_domain",
+      "missed": 1,
+      "seen": 2
+     },
+     {
+      "category": "urgency_or_threat",
+      "missed": 1,
+      "seen": 2
+     }
+    ],
+    "recent": [
+     {
+      "scenarioId": "5c0ffee0-0000-4000-8000-a00000000002",
+      "type": "email",
+      "correct": false,
+      "attemptedAt": "2026-11-25T22:36:15+00:00"
+     },
+     {
+      "scenarioId": "5c0ffee0-0000-4000-8000-a00000000001",
+      "type": "email",
+      "correct": true,
+      "attemptedAt": "2026-11-25T22:36:15+00:00"
+     }
+    ]
+   },
+   "served USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f": {
+    "ids": [
+     "demo-email-01-c1",
+     "demo-email-02",
+     "demo-email-02-c1",
+     "demo-email-02-c2",
+     "demo-email-03",
+     "demo-email-03-c1",
+     "demo-email-05",
+     "demo-email-05-c1",
+     "demo-email-05-c2",
+     "demo-voice-01",
+     "demo-voice-01-c1",
+     "demo-voice-02",
+     "demo-voice-02-c1",
+     "demo-voice-03",
+     "demo-voice-04-c1",
+     "demo-voice-04-c2",
+     "demo-voice-05",
+     "demo-voice-05-c1",
+     "demo-web-01",
+     "demo-web-01-c1",
+     "demo-web-02-c1",
+     "demo-web-03",
+     "demo-web-03-c1",
+     "demo-web-04",
+     "demo-web-04-c2",
+     "demo-web-05"
+    ],
+    "templates": [
+     "tpl-email-blocked-signin-attempt",
+     "tpl-email-calendar-autodebit-warning",
+     "tpl-email-code-confirm-on-page",
+     "tpl-email-code-reply-to-approve",
+     "tpl-email-colleague-shared-file",
+     "tpl-email-device-id-locked",
+     "tpl-email-job-offer-details",
+     "tpl-email-maintenance-notice",
+     "tpl-email-prize-reply-gift-card-fee",
+     "tpl-voice-account-disable-code",
+     "tpl-voice-account-hacked-password",
+     "tpl-voice-account-notice-robocall-callback",
+     "tpl-voice-bank-automated-fraud-keypress",
+     "tpl-voice-bank-confirms-no-money-needed",
+     "tpl-voice-device-account-code-readout",
+     "tpl-voice-interview-scheduling-call",
+     "tpl-voice-learner-calls-bill-number-charge-question",
+     "tpl-voice-parcel-seized-inspector-threat",
+     "tpl-web-account-recovery-code",
+     "tpl-web-account-recovery-requested",
+     "tpl-web-authenticator-code-prompt",
+     "tpl-web-checkout-on-brand-site",
+     "tpl-web-clickfix-browser-error",
+     "tpl-web-company-sso-lookalike",
+     "tpl-web-prize-survey-shipping",
+     "tpl-web-recovery-asks-full-identity"
+    ]
+   },
+   "view getProgression USER#6f1c2d3e-4b5a-4c7d-8e9f-000000000000": {
+    "totalXp": 20,
+    "level": {
+     "level": 1,
+     "title": "Trainee",
+     "totalXp": 20,
+     "xpIntoLevel": 20,
+     "xpForNextLevel": 80,
+     "xpToNextLevel": 60,
+     "fraction": 0.25
+    },
+    "streak": {
+     "days": 1,
+     "longest": 1,
+     "status": "done_today",
+     "freezeAvailableThisWeek": true
+    },
+    "achievements": [
+     {
+      "id": "first_catch",
+      "name": "First catch",
+      "criterion": "Identify a phishing message correctly.",
+      "earned": false
+     },
+     {
+      "id": "clean_round",
+      "name": "Clean round",
+      "criterion": "Answer every item in a full round correctly.",
+      "earned": false
+     },
+     {
+      "id": "steady",
+      "name": "Steady",
+      "criterion": "Keep a 3 day streak.",
+      "earned": false
+     },
+     {
+      "id": "week",
+      "name": "Week",
+      "criterion": "Keep a 7 day streak.",
+      "earned": false
+     },
+     {
+      "id": "month",
+      "name": "Month",
+      "criterion": "Keep a 30 day streak.",
+      "earned": false
+     },
+     {
+      "id": "level_head",
+      "name": "Level head",
+      "criterion": "Correctly identify 5 hard legitimate messages in a row.",
+      "earned": false
+     },
+     {
+      "id": "no_overreach",
+      "name": "No overreach",
+      "criterion": "Finish a round with at least 3 legitimate messages and no false alarms, catching most of the phishing.",
+      "earned": false
+     },
+     {
+      "id": "triple_channel",
+      "name": "Triple channel",
+      "criterion": "Make 5 correct calls in each channel: email, voice and web.",
+      "earned": false
+     },
+     {
+      "id": "domain_eye",
+      "name": "Domain eye",
+      "criterion": "Catch 9 in 10 recent lookalike domains while clearing 8 in 10 recent legitimate ones.",
+      "earned": false
+     },
+     {
+      "id": "cool_under_pressure",
+      "name": "Cool under pressure",
+      "criterion": "Catch 9 in 10 recent urgent or threatening messages while clearing 8 in 10 recent legitimate ones.",
+      "earned": false
+     },
+     {
+      "id": "credential_guard",
+      "name": "Credential guard",
+      "criterion": "Catch 9 in 10 recent requests for credentials while clearing 8 in 10 recent legitimate ones.",
+      "earned": false
+     },
+     {
+      "id": "sender_check",
+      "name": "Sender check",
+      "criterion": "Catch 9 in 10 recent sender mismatches while clearing 8 in 10 recent legitimate ones.",
+      "earned": false
+     },
+     {
+      "id": "reporter",
+      "name": "Reporter",
+      "criterion": "Check 5 real messages with the analyzer.",
+      "earned": false
+     },
+     {
+      "id": "certificate_earned",
+      "name": "Certificate earned",
+      "criterion": "Pass a certificate assessment.",
+      "earned": false
+     }
+    ],
+    "byChannel": {
+     "email": {
+      "answered": 3,
+      "correct": 0
+     },
+     "voice": {
+      "answered": 3,
+      "correct": 0
+     },
+     "web": {
+      "answered": 2,
+      "correct": 0
+     }
+    },
+    "byCategory": [
+     {
+      "category": "urgency_or_threat",
+      "seen": 5,
+      "caught": 0
+     },
+     {
+      "category": "lookalike_domain",
+      "seen": 3,
+      "caught": 0
+     },
+     {
+      "category": "suspicious_link",
+      "seen": 2,
+      "caught": 0
+     },
+     {
+      "category": "credential_request",
+      "seen": 2,
+      "caught": 0
+     },
+     {
+      "category": "payment_or_gift_card_request",
+      "seen": 2,
+      "caught": 0
+     },
+     {
+      "category": "impersonation",
+      "seen": 2,
+      "caught": 0
+     },
+     {
+      "category": "personal_information_request",
+      "seen": 2,
+      "caught": 0
+     },
+     {
+      "category": "too_good_to_be_true",
+      "seen": 1,
+      "caught": 0
+     },
+     {
+      "category": "remote_access_request",
+      "seen": 1,
+      "caught": 0
+     }
+    ],
+    "calibration": {
+     "hits": 0,
+     "misses": 5,
+     "falseAlarms": 3,
+     "correctRejections": 0,
+     "hitRate": 0.0,
+     "falseAlarmRate": 1.0,
+     "bias": "balanced"
+    },
+    "today": {
+     "reviewXpLeft": 3,
+     "analysisXpLeft": 2
+    },
+    "timeZone": "America/New_York",
+    "modules": [
+     {
+      "module": "email",
+      "name": "Email",
+      "score": null,
+      "status": "not_shown",
+      "passMark": 80,
+      "answersToShow": 5,
+      "record": {
+       "phishing": [
+        {
+         "correct": false,
+         "tier": 1
+        },
+        {
+         "correct": false,
+         "tier": 1
+        }
+       ],
+       "genuine": [
+        {
+         "correct": false,
+         "tier": 1
+        }
+       ]
+      },
+      "history": {
+       "phishingAnswered": 2,
+       "phishingCaught": 0,
+       "genuineAnswered": 1,
+       "genuineFlagged": 1
+      },
+      "historyBarMet": false,
+      "capped": false,
+      "capReasons": [
+       "record_not_full",
+       "recent_mistakes",
+       "harder_items_needed",
+       "open_fix_its",
+       "history_below_bar"
+      ],
+      "missing": {
+       "phishingAnswers": 6,
+       "genuineAnswers": 7,
+       "phishingMistakes": 2,
+       "genuineMistakes": 1,
+       "harderPhishing": 2,
+       "harderGenuine": 2
+      },
+      "openFixIts": 3,
+      "firstProficientAt": null,
+      "masteredAt": null,
+      "lastEvidenceAt": "2026-11-25T22:36:15+00:00",
+      "rulesVersion": 1
+     },
+     {
+      "module": "voice",
+      "name": "Phone calls",
+      "score": null,
+      "status": "not_shown",
+      "passMark": 80,
+      "answersToShow": 5,
+      "record": {
+       "phishing": [
+        {
+         "correct": false,
+         "tier": 1
+        },
+        {
+         "correct": false,
+         "tier": 1
+        }
+       ],
+       "genuine": [
+        {
+         "correct": false,
+         "tier": 1
+        }
+       ]
+      },
+      "history": {
+       "phishingAnswered": 2,
+       "phishingCaught": 0,
+       "genuineAnswered": 1,
+       "genuineFlagged": 1
+      },
+      "historyBarMet": false,
+      "capped": false,
+      "capReasons": [
+       "record_not_full",
+       "recent_mistakes",
+       "harder_items_needed",
+       "open_fix_its",
+       "history_below_bar"
+      ],
+      "missing": {
+       "phishingAnswers": 6,
+       "genuineAnswers": 7,
+       "phishingMistakes": 2,
+       "genuineMistakes": 1,
+       "harderPhishing": 2,
+       "harderGenuine": 2
+      },
+      "openFixIts": 3,
+      "firstProficientAt": null,
+      "masteredAt": null,
+      "lastEvidenceAt": "2026-11-25T22:35:45+00:00",
+      "rulesVersion": 1
+     },
+     {
+      "module": "web",
+      "name": "Sign-in pages",
+      "score": null,
+      "status": "not_shown",
+      "passMark": 80,
+      "answersToShow": 6,
+      "record": {
+       "phishing": [
+        {
+         "correct": false,
+         "tier": 1
+        }
+       ],
+       "genuine": [
+        {
+         "correct": false,
+         "tier": 1
+        }
+       ]
+      },
+      "history": {
+       "phishingAnswered": 1,
+       "phishingCaught": 0,
+       "genuineAnswered": 1,
+       "genuineFlagged": 1
+      },
+      "historyBarMet": false,
+      "capped": false,
+      "capReasons": [
+       "record_not_full",
+       "recent_mistakes",
+       "harder_items_needed",
+       "open_fix_its",
+       "history_below_bar"
+      ],
+      "missing": {
+       "phishingAnswers": 7,
+       "genuineAnswers": 7,
+       "phishingMistakes": 1,
+       "genuineMistakes": 1,
+       "harderPhishing": 2,
+       "harderGenuine": 2
+      },
+      "openFixIts": 2,
+      "firstProficientAt": null,
+      "masteredAt": null,
+      "lastEvidenceAt": "2026-11-25T22:36:00+00:00",
+      "rulesVersion": 1
+     }
+    ],
+    "fixIts": {
+     "open": 8,
+     "seeWhy": 8,
+     "ready": 0
+    },
+    "practice": {
+     "status": "ready",
+     "itemsNeeded": 0,
+     "fillsAvailable": 1,
+     "freshRoundsLeft": 26,
+     "fixItChecksReady": 0
+    },
+    "openRound": null
+   },
+   "view practice USER#6f1c2d3e-4b5a-4c7d-8e9f-000000000000": {
+    "status": "ready",
+    "itemsNeeded": 0,
+    "fillsAvailable": 1,
+    "freshRoundsLeft": 26,
+    "fixItChecksReady": 0
+   },
+   "view getFixIts USER#6f1c2d3e-4b5a-4c7d-8e9f-000000000000": {
+    "items": [
+     {
+      "id": "demo-web-01",
+      "module": "web",
+      "kind": "phishing",
+      "category": "code_request",
+      "cause": "wrong",
+      "verdict": "legitimate",
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+      "openedAt": "2026-11-25T22:34:30+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-web-01",
+       "type": "web",
+       "difficulty": 1,
+       "content": {
+        "url": "http://netflix-account-update.com/login",
+        "pageTitle": "Sign in to Netflix",
+        "brandName": "Netflix",
+        "formFields": [
+         "Email or phone number",
+         "Password"
+        ],
+        "submitLabel": "Sign In",
+        "notice": "Your payment failed. Sign in again within 15 minutes to avoid losing access to your account."
+       },
+       "organization": {
+        "id": "netflix",
+        "name": "Netflix",
+        "logo": "netflix",
+        "color": "#E50914"
+       }
+      },
+      "answer": "phishing",
+      "redFlags": [
+       {
+        "category": "credential_request",
+        "evidence": "Password"
+       },
+       {
+        "category": "lookalike_domain",
+        "evidence": "netflix-account-update.com"
+       },
+       {
+        "category": "suspicious_link",
+        "evidence": "http://netflix-account-update.com/login"
+       },
+       {
+        "category": "urgency_or_threat",
+        "evidence": "within 15 minutes to avoid losing access"
+       }
+      ],
+      "explanation": "The page wants your password, and it is not on Netflix's real domain, netflix.com: netflix-account-update.com is a different site with Netflix's name added. A copied logo and layout prove nothing, and neither would a padlock, because most phishing sites use https. The address bar is what tells you where you are."
+     },
+     {
+      "id": "demo-voice-01",
+      "module": "voice",
+      "kind": "phishing",
+      "category": "code_request",
+      "cause": "wrong",
+      "verdict": "legitimate",
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+      "openedAt": "2026-11-25T22:34:45+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-voice-01",
+       "type": "voice",
+       "difficulty": 1,
+       "content": {
+        "callerId": "(202) 555-0117",
+        "claimedIdentity": "Officer Moore, FedEx Security",
+        "transcript": "Hello, this is Officer Moore from FedEx Security. We have intercepted a package under your name that contains illegal items. To prevent your account from being suspended today, I need to confirm your full Social Security number and your date of birth. If we cannot verify you on this call, a warrant may be issued in your name. Please stay on the line and read me your number now.",
+        "audioUrl": "/voiceovers/demo-voice-01.mp3"
+       },
+       "organization": {
+        "id": "fedex",
+        "name": "FedEx",
+        "logo": "fedex",
+        "color": "#4D148C"
+       }
+      },
+      "answer": "phishing",
+      "redFlags": [
+       {
+        "category": "personal_information_request",
+        "evidence": "confirm your full Social Security number and your date of birth"
+       },
+       {
+        "category": "impersonation",
+        "evidence": "Officer Moore from FedEx Security"
+       },
+       {
+        "category": "urgency_or_threat",
+        "evidence": "a warrant may be issued in your name"
+       }
+      ],
+      "explanation": "Delivery companies do not call to accuse you of shipping illegal items, and no real investigator asks you to read out your Social Security number on an unexpected call. The caller uses authority and fear so you act before thinking. Hang up and contact FedEx yourself through fedex.com."
+     },
+     {
+      "id": "demo-voice-02",
+      "module": "voice",
+      "kind": "phishing",
+      "category": "credential_request",
+      "cause": "wrong",
+      "verdict": "legitimate",
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+      "openedAt": "2026-11-25T22:35:00+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-voice-02",
+       "type": "voice",
+       "difficulty": 2,
+       "content": {
+        "callerId": "(415) 555-0163",
+        "claimedIdentity": "Apple Support",
+        "transcript": "Hi, I'm calling from Apple Support. Our system shows that your Apple ID has been breached and hackers are accessing your iCloud photos right now. I can secure it for you, but first I need you to install our remote access tool so I can take control of your screen. There is a one-time security fee of $299, which you can pay with Apple gift cards from any store.",
+        "audioUrl": "/voiceovers/demo-voice-02.mp3"
+       },
+       "organization": {
+        "id": "apple",
+        "name": "Apple",
+        "logo": "apple",
+        "color": "#000000"
+       }
+      },
+      "answer": "phishing",
+      "redFlags": [
+       {
+        "category": "remote_access_request",
+        "evidence": "install our remote access tool so I can take control of your screen"
+       },
+       {
+        "category": "payment_or_gift_card_request",
+        "evidence": "pay with Apple gift cards"
+       },
+       {
+        "category": "impersonation",
+        "evidence": "calling from Apple Support"
+       },
+       {
+        "category": "urgency_or_threat",
+        "evidence": "accessing your iCloud photos right now"
+       }
+      ],
+      "explanation": "Apple does not monitor your devices and call you about breaches. This caller wants remote control of your device, which gives them access to everything on it, and then asks for payment in gift cards, which no real support desk accepts. Hang up and do not install anything. If you are worried, contact Apple Support yourself through apple.com."
+     },
+     {
+      "id": "demo-email-01-c1",
+      "module": "email",
+      "kind": "phishing",
+      "category": "code_request",
+      "cause": "wrong",
+      "verdict": "legitimate",
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+      "openedAt": "2026-11-25T22:35:15+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-email-01-c1",
+       "type": "email",
+       "difficulty": 2,
+       "content": {
+        "fromName": "PayPal Security",
+        "fromAddress": "security@paypal-security-verify.com",
+        "subject": "Account Security Alert",
+        "body": "We have detected suspicious activity on your PayPal account. To protect your information, verify your identity using the link below.\n\nFailure to verify within 24 hours will result in your account being suspended.\n\nSincerely,\nPayPal Security Team",
+        "linkText": "Verify my account",
+        "linkUrl": "https://paypal-security-verify.com/account/verify?id=12345&token=abc123"
+       },
+       "organization": {
+        "id": "paypal",
+        "name": "PayPal",
+        "logo": "paypal",
+        "color": "#002991"
+       }
+      },
+      "answer": "phishing",
+      "redFlags": [
+       {
+        "category": "credential_request",
+        "evidence": "verify your identity using the link below"
+       },
+       {
+        "category": "lookalike_domain",
+        "evidence": "security@paypal-security-verify.com"
+       },
+       {
+        "category": "urgency_or_threat",
+        "evidence": "Failure to verify within 24 hours will result in your account being suspended"
+       },
+       {
+        "category": "suspicious_link",
+        "evidence": "https://paypal-security-verify.com/account/verify?id=12345&token=abc123"
+       }
+      ],
+      "explanation": "The message asks you to verify your identity through its link, and that ask is the warning sign: it is how passwords are stolen. The link and the sender are on paypal-security-verify.com, not PayPal's real domain, paypal.com; anyone can register a name that contains PayPal's. The threat of suspension is there to rush you. A real security alert lets you check in the app or on a site you type yourself."
+     },
+     {
+      "id": "demo-email-05",
+      "module": "email",
+      "kind": "legitimate",
+      "category": null,
+      "cause": "wrong",
+      "verdict": "phishing",
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+      "openedAt": "2026-11-25T22:35:30+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-email-05",
+       "type": "email",
+       "difficulty": 2,
+       "content": {
+        "fromName": "Google",
+        "fromAddress": "no-reply@accounts.google.com",
+        "subject": "Security alert",
+        "body": "A new sign-in on Windows\n\nWe noticed a new sign-in to your Google Account on a Windows device. If this was you, you don't need to do anything. If not, we'll help you secure your account.\n\nYou can also see security activity at https://myaccount.google.com/notifications\n\nThe Google Accounts team",
+        "linkText": "Check activity",
+        "linkUrl": "https://myaccount.google.com/notifications"
+       },
+       "organization": {
+        "id": "google",
+        "name": "Google",
+        "logo": "google",
+        "color": "#4285F4"
+       }
+      },
+      "answer": "legitimate",
+      "redFlags": [],
+      "explanation": "The sender, accounts.google.com, and the link, myaccount.google.com, are both subdomains of google.com, Google's real domain. The message creates no deadline, asks for no password or code, and says you need to do nothing if the sign-in was yours. Even so, the safest habit is to open your account by typing the address yourself rather than following any link."
+     },
+     {
+      "id": "demo-voice-05",
+      "module": "voice",
+      "kind": "legitimate",
+      "category": null,
+      "cause": "wrong",
+      "verdict": "phishing",
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+      "openedAt": "2026-11-25T22:35:45+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-voice-05",
+       "type": "voice",
+       "difficulty": 1,
+       "content": {
+        "callerId": "(503) 555-0129",
+        "claimedIdentity": "Verizon",
+        "transcript": "Hi, this is a reminder from Verizon that your monthly bill is now available. You can view it in the My Verizon app or at verizon.com. If you have questions about your bill, call us at 555-0129 during business hours. We will never ask for your password or PIN by phone. Thank you, and have a good day.",
+        "audioUrl": "/voiceovers/demo-voice-05.mp3"
+       },
+       "organization": {
+        "id": "verizon",
+        "name": "Verizon",
+        "logo": "verizon",
+        "color": "#CD040B"
+       }
+      },
+      "answer": "legitimate",
+      "redFlags": [],
+      "explanation": "A bill reminder that matches an account you know you have and points you to the official app and the carrier's real website, verizon.com, is a normal call. It asks for nothing: no payment, password, PIN or personal details over the phone, and there is no pressure. Caller ID proves nothing either way, so if you are ever unsure, open the app yourself rather than calling back."
+     },
+     {
+      "id": "demo-web-03",
+      "module": "web",
+      "kind": "legitimate",
+      "category": null,
+      "cause": "wrong",
+      "verdict": "phishing",
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+      "openedAt": "2026-11-25T22:36:00+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-web-03",
+       "type": "web",
+       "difficulty": 2,
+       "content": {
+        "url": "https://signin.ebay.com/",
+        "pageTitle": "Sign in or Register | eBay",
+        "brandName": "eBay",
+        "formFields": [
+         "Email or username"
+        ],
+        "submitLabel": "Continue",
+        "notice": "New to eBay? Create an account."
+       },
+       "organization": {
+        "id": "ebay",
+        "name": "eBay",
+        "logo": "ebay",
+        "color": "#E53238"
+       }
+      },
+      "answer": "legitimate",
+      "redFlags": [],
+      "explanation": "The page is on signin.ebay.com, a subdomain of ebay.com, the marketplace's real domain, and asks only for the email or username you use there. There is no countdown or threat. A padlock alone would not prove that; the domain does. Reaching a sign-in page by typing the address or using a bookmark, rather than following a link from a message, is the safest way to sign in."
+     },
+     {
+      "id": "demo-email-02",
+      "module": "email",
+      "kind": "phishing",
+      "category": "code_request",
+      "cause": "wrong",
+      "verdict": "legitimate",
+      "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+      "openedAt": "2026-11-25T22:36:15+00:00",
+      "seenAt": null,
+      "state": "see_why",
+      "failedAttempts": 0,
+      "scenario": {
+       "id": "demo-email-02",
+       "type": "email",
+       "difficulty": 1,
+       "content": {
+        "fromName": "Target Rewards Center",
+        "fromAddress": "prize@target-rewards-winner.com",
+        "subject": "Congratulations! You've Won a $1,000 Target Gift Card!",
+        "body": "Dear Lucky Customer,\n\nYou have been randomly selected to receive a $1,000 Target gift card! To claim your prize, kindly reply with your full name, bank account number and routing number.\n\nA $49 processing fee must be paid in gift cards before the prize can be released.\n\nReply within 24 hours to claim your prize!\n\nTarget Rewards Center",
+        "linkText": "Claim my prize",
+        "linkUrl": "https://target-rewards-winner.com/claim-prize"
+       },
+       "organization": {
+        "id": "target",
+        "name": "Target",
+        "logo": "target",
+        "color": "#CC0000"
+       }
+      },
+      "answer": "phishing",
+      "redFlags": [
+       {
+        "category": "personal_information_request",
+        "evidence": "bank account number and routing number"
+       },
+       {
+        "category": "payment_or_gift_card_request",
+        "evidence": "A $49 processing fee must be paid in gift cards"
+       },
+       {
+        "category": "too_good_to_be_true",
+        "evidence": "randomly selected to receive a $1,000 Target gift card"
+       },
+       {
+        "category": "urgency_or_threat",
+        "evidence": "Reply within 24 hours to claim your prize"
+       },
+       {
+        "category": "lookalike_domain",
+        "evidence": "prize@target-rewards-winner.com"
+       }
+      ],
+      "explanation": "It asks for your bank account and routing numbers and a fee paid in gift cards, and those asks give it away: no real company collects a fee in gift cards. You cannot win a contest you never entered, the 24 hour deadline is pressure, and target-rewards-winner.com is not Target's real domain, target.com. Scams like this are often written without a single mistake, so judge a message by what it asks for, not by its spelling."
+     }
+    ],
+    "total": 8
+   },
+   "view listReviewItems USER#6f1c2d3e-4b5a-4c7d-8e9f-000000000000": [
+    {
+     "scenario": {
+      "id": "demo-email-02",
+      "type": "email",
+      "difficulty": 1,
+      "content": {
+       "fromName": "Target Rewards Center",
+       "fromAddress": "prize@target-rewards-winner.com",
+       "subject": "Congratulations! You've Won a $1,000 Target Gift Card!",
+       "body": "Dear Lucky Customer,\n\nYou have been randomly selected to receive a $1,000 Target gift card! To claim your prize, kindly reply with your full name, bank account number and routing number.\n\nA $49 processing fee must be paid in gift cards before the prize can be released.\n\nReply within 24 hours to claim your prize!\n\nTarget Rewards Center",
+       "linkText": "Claim my prize",
+       "linkUrl": "https://target-rewards-winner.com/claim-prize"
+      },
+      "organization": {
+       "id": "target",
+       "name": "Target",
+       "logo": "target",
+       "color": "#CC0000"
+      }
+     },
+     "missedAt": "2026-11-25T22:36:15+00:00",
+     "attempts": 0
+    },
+    {
+     "scenario": {
+      "id": "demo-web-03",
+      "type": "web",
+      "difficulty": 2,
+      "content": {
+       "url": "https://signin.ebay.com/",
+       "pageTitle": "Sign in or Register | eBay",
+       "brandName": "eBay",
+       "formFields": [
+        "Email or username"
+       ],
+       "submitLabel": "Continue",
+       "notice": "New to eBay? Create an account."
+      },
+      "organization": {
+       "id": "ebay",
+       "name": "eBay",
+       "logo": "ebay",
+       "color": "#E53238"
+      }
+     },
+     "missedAt": "2026-11-25T22:36:00+00:00",
+     "attempts": 0
+    },
+    {
+     "scenario": {
+      "id": "demo-voice-05",
+      "type": "voice",
+      "difficulty": 1,
+      "content": {
+       "callerId": "(503) 555-0129",
+       "claimedIdentity": "Verizon",
+       "transcript": "Hi, this is a reminder from Verizon that your monthly bill is now available. You can view it in the My Verizon app or at verizon.com. If you have questions about your bill, call us at 555-0129 during business hours. We will never ask for your password or PIN by phone. Thank you, and have a good day.",
+       "audioUrl": "/voiceovers/demo-voice-05.mp3"
+      },
+      "organization": {
+       "id": "verizon",
+       "name": "Verizon",
+       "logo": "verizon",
+       "color": "#CD040B"
+      }
+     },
+     "missedAt": "2026-11-25T22:35:45+00:00",
+     "attempts": 0
+    },
+    {
+     "scenario": {
+      "id": "demo-email-05",
+      "type": "email",
+      "difficulty": 2,
+      "content": {
+       "fromName": "Google",
+       "fromAddress": "no-reply@accounts.google.com",
+       "subject": "Security alert",
+       "body": "A new sign-in on Windows\n\nWe noticed a new sign-in to your Google Account on a Windows device. If this was you, you don't need to do anything. If not, we'll help you secure your account.\n\nYou can also see security activity at https://myaccount.google.com/notifications\n\nThe Google Accounts team",
+       "linkText": "Check activity",
+       "linkUrl": "https://myaccount.google.com/notifications"
+      },
+      "organization": {
+       "id": "google",
+       "name": "Google",
+       "logo": "google",
+       "color": "#4285F4"
+      }
+     },
+     "missedAt": "2026-11-25T22:35:30+00:00",
+     "attempts": 0
+    },
+    {
+     "scenario": {
+      "id": "demo-email-01-c1",
+      "type": "email",
+      "difficulty": 2,
+      "content": {
+       "fromName": "PayPal Security",
+       "fromAddress": "security@paypal-security-verify.com",
+       "subject": "Account Security Alert",
+       "body": "We have detected suspicious activity on your PayPal account. To protect your information, verify your identity using the link below.\n\nFailure to verify within 24 hours will result in your account being suspended.\n\nSincerely,\nPayPal Security Team",
+       "linkText": "Verify my account",
+       "linkUrl": "https://paypal-security-verify.com/account/verify?id=12345&token=abc123"
+      },
+      "organization": {
+       "id": "paypal",
+       "name": "PayPal",
+       "logo": "paypal",
+       "color": "#002991"
+      }
+     },
+     "missedAt": "2026-11-25T22:35:15+00:00",
+     "attempts": 0
+    },
+    {
+     "scenario": {
+      "id": "demo-voice-02",
+      "type": "voice",
+      "difficulty": 2,
+      "content": {
+       "callerId": "(415) 555-0163",
+       "claimedIdentity": "Apple Support",
+       "transcript": "Hi, I'm calling from Apple Support. Our system shows that your Apple ID has been breached and hackers are accessing your iCloud photos right now. I can secure it for you, but first I need you to install our remote access tool so I can take control of your screen. There is a one-time security fee of $299, which you can pay with Apple gift cards from any store.",
+       "audioUrl": "/voiceovers/demo-voice-02.mp3"
+      },
+      "organization": {
+       "id": "apple",
+       "name": "Apple",
+       "logo": "apple",
+       "color": "#000000"
+      }
+     },
+     "missedAt": "2026-11-25T22:35:00+00:00",
+     "attempts": 0
+    },
+    {
+     "scenario": {
+      "id": "demo-voice-01",
+      "type": "voice",
+      "difficulty": 1,
+      "content": {
+       "callerId": "(202) 555-0117",
+       "claimedIdentity": "Officer Moore, FedEx Security",
+       "transcript": "Hello, this is Officer Moore from FedEx Security. We have intercepted a package under your name that contains illegal items. To prevent your account from being suspended today, I need to confirm your full Social Security number and your date of birth. If we cannot verify you on this call, a warrant may be issued in your name. Please stay on the line and read me your number now.",
+       "audioUrl": "/voiceovers/demo-voice-01.mp3"
+      },
+      "organization": {
+       "id": "fedex",
+       "name": "FedEx",
+       "logo": "fedex",
+       "color": "#4D148C"
+      }
+     },
+     "missedAt": "2026-11-25T22:34:45+00:00",
+     "attempts": 0
+    },
+    {
+     "scenario": {
+      "id": "demo-web-01",
+      "type": "web",
+      "difficulty": 1,
+      "content": {
+       "url": "http://netflix-account-update.com/login",
+       "pageTitle": "Sign in to Netflix",
+       "brandName": "Netflix",
+       "formFields": [
+        "Email or phone number",
+        "Password"
+       ],
+       "submitLabel": "Sign In",
+       "notice": "Your payment failed. Sign in again within 15 minutes to avoid losing access to your account."
+      },
+      "organization": {
+       "id": "netflix",
+       "name": "Netflix",
+       "logo": "netflix",
+       "color": "#E50914"
+      }
+     },
+     "missedAt": "2026-11-25T22:34:30+00:00",
+     "attempts": 0
+    }
+   ],
+   "view getLearnerRecords (every page) USER#6f1c2d3e-4b5a-4c7d-8e9f-000000000000": [
+    {
+     "formatVersion": 1,
+     "generatedAt": "2026-11-25T22:36:15+00:00",
+     "statement": "PhishAI practice records. A module score says how this learner judged PhishAI's recent practice items in that channel, phishing and genuine alike. It is a recognition score on training items, not a measure of how anyone handles real messages, and it is not a certification.",
+     "passMark": 80,
+     "rulesVersion": 1,
+     "modules": [
+      {
+       "module": "email",
+       "name": "Email",
+       "score": null,
+       "status": "not_shown",
+       "passMark": 80,
+       "mastered": false,
+       "firstProficientAt": null,
+       "masteredAt": null,
+       "lastEvidenceAt": "2026-11-25T22:36:15+00:00",
+       "lms": {
+        "scoreRaw": null,
+        "scoreMin": 0,
+        "scoreMax": 100,
+        "scoreScaled": null,
+        "scaledPassingScore": 0.8,
+        "successStatus": "unknown",
+        "completionStatus": "incomplete"
+       }
+      },
+      {
+       "module": "voice",
+       "name": "Phone calls",
+       "score": null,
+       "status": "not_shown",
+       "passMark": 80,
+       "mastered": false,
+       "firstProficientAt": null,
+       "masteredAt": null,
+       "lastEvidenceAt": "2026-11-25T22:35:45+00:00",
+       "lms": {
+        "scoreRaw": null,
+        "scoreMin": 0,
+        "scoreMax": 100,
+        "scoreScaled": null,
+        "scaledPassingScore": 0.8,
+        "successStatus": "unknown",
+        "completionStatus": "incomplete"
+       }
+      },
+      {
+       "module": "web",
+       "name": "Sign-in pages",
+       "score": null,
+       "status": "not_shown",
+       "passMark": 80,
+       "mastered": false,
+       "firstProficientAt": null,
+       "masteredAt": null,
+       "lastEvidenceAt": "2026-11-25T22:36:00+00:00",
+       "lms": {
+        "scoreRaw": null,
+        "scoreMin": 0,
+        "scoreMax": 100,
+        "scoreScaled": null,
+        "scaledPassingScore": 0.8,
+        "successStatus": "unknown",
+        "completionStatus": "incomplete"
+       }
+      }
+     ],
+     "answers": [
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-web-01",
+       "templateId": "tpl-web-account-recovery-code",
+       "module": "web",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "legitimate",
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:34:30+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 0
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-voice-01",
+       "templateId": "tpl-voice-account-disable-code",
+       "module": "voice",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "legitimate",
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:34:45+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 1
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-voice-02",
+       "templateId": "tpl-voice-account-hacked-password",
+       "module": "voice",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "legitimate",
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:35:00+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 2
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-email-01-c1",
+       "templateId": "tpl-email-code-reply-to-approve",
+       "module": "email",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "legitimate",
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:35:15+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 3
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-email-05",
+       "templateId": "tpl-email-blocked-signin-attempt",
+       "module": "email",
+       "kind": "legitimate",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "phishing",
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:35:30+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 4
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-voice-05",
+       "templateId": "tpl-voice-interview-scheduling-call",
+       "module": "voice",
+       "kind": "legitimate",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "phishing",
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:35:45+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 5
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-web-03",
+       "templateId": "tpl-web-account-recovery-requested",
+       "module": "web",
+       "kind": "legitimate",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "phishing",
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:36:00+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 6
+      },
+      {
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-email-02",
+       "templateId": "tpl-email-code-confirm-on-page",
+       "module": "email",
+       "kind": "phishing",
+       "tier": 1,
+       "phase": "first",
+       "verdict": "legitimate",
+       "correct": false,
+       "new": true,
+       "counted": true,
+       "attempt": null,
+       "fixItId": null,
+       "at": "2026-11-25T22:36:15+00:00",
+       "seconds": 15.0,
+       "rulesVersion": 1,
+       "seq": 7
+      }
+     ],
+     "moduleEvents": [
+      {
+       "kind": "fix_it_opened",
+       "module": "web",
+       "at": "2026-11-25T22:34:30+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-web-01",
+       "fixItId": "demo-web-01",
+       "contrastItemId": null,
+       "seq": 0
+      },
+      {
+       "kind": "fix_it_opened",
+       "module": "voice",
+       "at": "2026-11-25T22:34:45+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-voice-01",
+       "fixItId": "demo-voice-01",
+       "contrastItemId": null,
+       "seq": 1
+      },
+      {
+       "kind": "fix_it_opened",
+       "module": "voice",
+       "at": "2026-11-25T22:35:00+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-voice-02",
+       "fixItId": "demo-voice-02",
+       "contrastItemId": null,
+       "seq": 2
+      },
+      {
+       "kind": "fix_it_opened",
+       "module": "email",
+       "at": "2026-11-25T22:35:15+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-email-01-c1",
+       "fixItId": "demo-email-01-c1",
+       "contrastItemId": null,
+       "seq": 3
+      },
+      {
+       "kind": "fix_it_opened",
+       "module": "email",
+       "at": "2026-11-25T22:35:30+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-email-05",
+       "fixItId": "demo-email-05",
+       "contrastItemId": null,
+       "seq": 4
+      },
+      {
+       "kind": "fix_it_opened",
+       "module": "voice",
+       "at": "2026-11-25T22:35:45+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-voice-05",
+       "fixItId": "demo-voice-05",
+       "contrastItemId": null,
+       "seq": 5
+      },
+      {
+       "kind": "fix_it_opened",
+       "module": "web",
+       "at": "2026-11-25T22:36:00+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-web-03",
+       "fixItId": "demo-web-03",
+       "contrastItemId": null,
+       "seq": 6
+      },
+      {
+       "kind": "fix_it_opened",
+       "module": "email",
+       "at": "2026-11-25T22:36:15+00:00",
+       "score": null,
+       "status": "not_shown",
+       "previousStatus": null,
+       "passMark": 80,
+       "rulesVersion": 1,
+       "roundId": "0d5e1a2b-0000-4000-8000-000000000005",
+       "itemId": "demo-email-02",
+       "fixItId": "demo-email-02",
+       "contrastItemId": null,
+       "seq": 7
+      }
+     ],
+     "nextCursor": null
+    }
+   ],
+   "view getCurrentRound USER#6f1c2d3e-4b5a-4c7d-8e9f-000000000000": null,
+   "view getProgress USER#6f1c2d3e-4b5a-4c7d-8e9f-000000000000": {
+    "totalAttempts": 0,
+    "correctAttempts": 0,
+    "currentStreak": 0,
+    "byType": {
+     "email": {
+      "attempts": 0,
+      "correct": 0,
+      "difficulty": 1
+     },
+     "voice": {
+      "attempts": 0,
+      "correct": 0,
+      "difficulty": 1
+     },
+     "web": {
+      "attempts": 0,
+      "correct": 0,
+      "difficulty": 1
+     }
+    },
+    "weakestIndicators": [],
+    "recent": []
+   },
+   "served USER#6f1c2d3e-4b5a-4c7d-8e9f-000000000000": {
+    "ids": [
+     "demo-email-01-c1",
+     "demo-email-02",
+     "demo-email-05",
+     "demo-voice-01",
+     "demo-voice-02",
+     "demo-voice-05",
+     "demo-web-01",
+     "demo-web-03"
+    ],
+    "templates": [
+     "tpl-email-blocked-signin-attempt",
+     "tpl-email-code-confirm-on-page",
+     "tpl-email-code-reply-to-approve",
+     "tpl-voice-account-disable-code",
+     "tpl-voice-account-hacked-password",
+     "tpl-voice-interview-scheduling-call",
+     "tpl-web-account-recovery-code",
+     "tpl-web-account-recovery-requested"
+    ]
+   },
+   "quota USER#waitlist:400294e76de546bcf71db991238c8bd7 QUOTA#waitlist#2026-11-25": {
+    "user": 1,
+    "global_": 4
+   },
+   "quota USER#waitlist:861e89f2b117bb811a991c7855afe657 QUOTA#waitlist#2026-11-25": {
+    "user": 1,
+    "global_": 4
+   },
+   "quota USER#waitlist:9df8158b5794e6e827f0d42e6fcc4669 QUOTA#waitlist#2026-11-25": {
+    "user": 2,
+    "global_": 4
+   },
+   "pool POOL#practice": {
+    "count": 50,
+    "revision": 54,
+    "reserved": [
+     {
+      "templateId": "tpl-kept",
+      "verdict": "phishing",
+      "channel": "email",
+      "tier": 2,
+      "token": "kept",
+      "expiresAt": "2026-12-25T22:36:15+00:00"
+     }
+    ],
+    "items": [
+     {
+      "id": "demo-email-01",
+      "templateId": "tpl-email-account-closure-reply-id",
+      "channel": "email",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "lookalike_domain",
+       "suspicious_link",
+       "urgency_or_threat",
+       "credential_request"
+      ],
+      "use": "practice",
+      "organization": "paypal",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "d5bf8e8351e1d122",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-02",
+      "templateId": "tpl-email-code-confirm-on-page",
+      "channel": "email",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "lookalike_domain",
+       "urgency_or_threat",
+       "payment_or_gift_card_request",
+       "too_good_to_be_true",
+       "personal_information_request"
+      ],
+      "use": "practice",
+      "organization": "target",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "798fca808cefcb1d",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-03",
+      "templateId": "tpl-email-calendar-autodebit-warning",
+      "channel": "email",
+      "answer": "phishing",
+      "tier": 3,
+      "categories": [
+       "suspicious_link",
+       "urgency_or_threat",
+       "credential_request",
+       "sender_mismatch"
+      ],
+      "use": "practice",
+      "organization": "apple",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "e12db779080d8255",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-04",
+      "templateId": "tpl-email-card-expiring-notice",
+      "channel": "email",
+      "answer": "legitimate",
+      "tier": 2,
+      "categories": [],
+      "use": "practice",
+      "organization": "spotify",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "e32addccf8f239f2",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-05",
+      "templateId": "tpl-email-blocked-signin-attempt",
+      "channel": "email",
+      "answer": "legitimate",
+      "tier": 1,
+      "categories": [],
+      "use": "practice",
+      "organization": "google",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "df858396bd8034fd",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-01",
+      "templateId": "tpl-voice-account-disable-code",
+      "channel": "voice",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "urgency_or_threat",
+       "impersonation",
+       "personal_information_request"
+      ],
+      "use": "practice",
+      "organization": "fedex",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "de2e990110ad5a31",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-02",
+      "templateId": "tpl-voice-account-hacked-password",
+      "channel": "voice",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "urgency_or_threat",
+       "payment_or_gift_card_request",
+       "impersonation",
+       "remote_access_request"
+      ],
+      "use": "practice",
+      "organization": "apple",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "9db80e1948ea026c",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-03",
+      "templateId": "tpl-voice-account-notice-robocall-callback",
+      "channel": "voice",
+      "answer": "phishing",
+      "tier": 3,
+      "categories": [
+       "urgency_or_threat",
+       "impersonation",
+       "code_request",
+       "personal_information_request"
+      ],
+      "use": "practice",
+      "organization": "chase",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "ffaed95ef5c65708",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-04",
+      "templateId": "tpl-voice-bank-automated-declined-card-info",
+      "channel": "voice",
+      "answer": "legitimate",
+      "tier": 2,
+      "categories": [],
+      "use": "practice",
+      "organization": "wellsfargo",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "1db8b91b647132d2",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-05",
+      "templateId": "tpl-voice-interview-scheduling-call",
+      "channel": "voice",
+      "answer": "legitimate",
+      "tier": 1,
+      "categories": [],
+      "use": "practice",
+      "organization": "verizon",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "9588e0830821b212",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-01",
+      "templateId": "tpl-web-account-recovery-code",
+      "channel": "web",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "lookalike_domain",
+       "suspicious_link",
+       "urgency_or_threat",
+       "credential_request"
+      ],
+      "use": "practice",
+      "organization": "netflix",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "3ec3955ae3292d66",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-02",
+      "templateId": "tpl-web-bank-login-card-otp",
+      "channel": "web",
+      "answer": "phishing",
+      "tier": 2,
+      "categories": [
+       "lookalike_domain",
+       "urgency_or_threat",
+       "credential_request",
+       "personal_information_request"
+      ],
+      "use": "practice",
+      "organization": "bankofamerica",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "be23a7086d65d545",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-03",
+      "templateId": "tpl-web-account-recovery-requested",
+      "channel": "web",
+      "answer": "legitimate",
+      "tier": 1,
+      "categories": [],
+      "use": "practice",
+      "organization": "ebay",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "685c520659c57d61",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-04",
+      "templateId": "tpl-web-clickfix-browser-error",
+      "channel": "web",
+      "answer": "phishing",
+      "tier": 3,
+      "categories": [
+       "lookalike_domain",
+       "credential_request",
+       "impersonation",
+       "unexpected_attachment"
+      ],
+      "use": "practice",
+      "organization": "dropbox",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "cc932df11633079b",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-05",
+      "templateId": "tpl-web-authenticator-code-prompt",
+      "channel": "web",
+      "answer": "legitimate",
+      "tier": 3,
+      "categories": [],
+      "use": "practice",
+      "organization": "google",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "a37f7aa14e527e94",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-01-c1",
+      "templateId": "tpl-email-code-reply-to-approve",
+      "channel": "email",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "lookalike_domain",
+       "suspicious_link",
+       "urgency_or_threat",
+       "credential_request"
+      ],
+      "use": "practice",
+      "organization": "paypal",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "72fd9112786c282f",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-02-c1",
+      "templateId": "tpl-email-job-offer-details",
+      "channel": "email",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "lookalike_domain",
+       "urgency_or_threat",
+       "payment_or_gift_card_request",
+       "too_good_to_be_true",
+       "personal_information_request"
+      ],
+      "use": "practice",
+      "organization": "target",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "f7f052b9b959d3a5",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-03-c1",
+      "templateId": "tpl-email-device-id-locked",
+      "channel": "email",
+      "answer": "phishing",
+      "tier": 3,
+      "categories": [
+       "suspicious_link",
+       "urgency_or_threat",
+       "credential_request",
+       "sender_mismatch"
+      ],
+      "use": "practice",
+      "organization": "apple",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "712fc9b662704a1c",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-04-c1",
+      "templateId": "tpl-email-job-application-received",
+      "channel": "email",
+      "answer": "legitimate",
+      "tier": 2,
+      "categories": [],
+      "use": "practice",
+      "organization": "spotify",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "95b35cb10ed31d57",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-05-c1",
+      "templateId": "tpl-email-colleague-shared-file",
+      "channel": "email",
+      "answer": "legitimate",
+      "tier": 1,
+      "categories": [],
+      "use": "practice",
+      "organization": "google",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "552c37f3b5672820",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-01-c1",
+      "templateId": "tpl-voice-parcel-seized-inspector-threat",
+      "channel": "voice",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "urgency_or_threat",
+       "impersonation",
+       "personal_information_request"
+      ],
+      "use": "practice",
+      "organization": "fedex",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "b482f1cd06dc1c99",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-02-c1",
+      "templateId": "tpl-voice-device-account-code-readout",
+      "channel": "voice",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "urgency_or_threat",
+       "payment_or_gift_card_request",
+       "impersonation",
+       "remote_access_request"
+      ],
+      "use": "practice",
+      "organization": "apple",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "3c7a9420e38f1383",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-03-c1",
+      "templateId": "tpl-voice-autopay-failed-card-readout",
+      "channel": "voice",
+      "answer": "phishing",
+      "tier": 3,
+      "categories": [
+       "urgency_or_threat",
+       "impersonation",
+       "code_request",
+       "personal_information_request"
+      ],
+      "use": "practice",
+      "organization": "chase",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "4bd5840bc517e496",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-04-c1",
+      "templateId": "tpl-voice-bank-automated-fraud-keypress",
+      "channel": "voice",
+      "answer": "legitimate",
+      "tier": 2,
+      "categories": [],
+      "use": "practice",
+      "organization": "wellsfargo",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "edd96d51cc3a2afc",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-05-c1",
+      "templateId": "tpl-voice-learner-calls-bill-number-charge-question",
+      "channel": "voice",
+      "answer": "legitimate",
+      "tier": 1,
+      "categories": [],
+      "use": "practice",
+      "organization": "verizon",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "778e985bdff5de91",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-01-c1",
+      "templateId": "tpl-web-prize-survey-shipping",
+      "channel": "web",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "lookalike_domain",
+       "suspicious_link",
+       "urgency_or_threat",
+       "credential_request"
+      ],
+      "use": "practice",
+      "organization": "netflix",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "7c0197f25cf7a043",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-02-c1",
+      "templateId": "tpl-web-recovery-asks-full-identity",
+      "channel": "web",
+      "answer": "phishing",
+      "tier": 2,
+      "categories": [
+       "lookalike_domain",
+       "urgency_or_threat",
+       "credential_request",
+       "personal_information_request"
+      ],
+      "use": "practice",
+      "organization": "bankofamerica",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "57da0bbf94dd94d7",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-03-c1",
+      "templateId": "tpl-web-checkout-on-brand-site",
+      "channel": "web",
+      "answer": "legitimate",
+      "tier": 1,
+      "categories": [],
+      "use": "practice",
+      "organization": "ebay",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "16183d69649f9e14",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-04-c1",
+      "templateId": "tpl-web-clickfix-human-check",
+      "channel": "web",
+      "answer": "phishing",
+      "tier": 3,
+      "categories": [
+       "lookalike_domain",
+       "credential_request",
+       "impersonation",
+       "unexpected_attachment"
+      ],
+      "use": "practice",
+      "organization": "dropbox",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "f06c08eed736e507",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-05-c1",
+      "templateId": "tpl-web-drive-share-from-colleague",
+      "channel": "web",
+      "answer": "legitimate",
+      "tier": 3,
+      "categories": [],
+      "use": "practice",
+      "organization": "google",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "07f4d8eba3585eb8",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-01-c2",
+      "templateId": "tpl-email-payment-unauthorized-account",
+      "channel": "email",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "lookalike_domain",
+       "suspicious_link",
+       "urgency_or_threat",
+       "credential_request"
+      ],
+      "use": "practice",
+      "organization": "paypal",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "040315aead8e1f96",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-02-c2",
+      "templateId": "tpl-email-prize-reply-gift-card-fee",
+      "channel": "email",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "lookalike_domain",
+       "urgency_or_threat",
+       "payment_or_gift_card_request",
+       "too_good_to_be_true",
+       "personal_information_request"
+      ],
+      "use": "practice",
+      "organization": "target",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "fa22627e2c52ecb9",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-03-c2",
+      "templateId": "tpl-email-fake-reply-chain-invoice",
+      "channel": "email",
+      "answer": "phishing",
+      "tier": 3,
+      "categories": [
+       "suspicious_link",
+       "urgency_or_threat",
+       "credential_request",
+       "sender_mismatch"
+      ],
+      "use": "practice",
+      "organization": "apple",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "f7256bec8b7e72df",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-04-c2",
+      "templateId": "tpl-email-password-reset-requested",
+      "channel": "email",
+      "answer": "legitimate",
+      "tier": 2,
+      "categories": [],
+      "use": "practice",
+      "organization": "spotify",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "be119a1b5bf68467",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-05-c2",
+      "templateId": "tpl-email-maintenance-notice",
+      "channel": "email",
+      "answer": "legitimate",
+      "tier": 1,
+      "categories": [],
+      "use": "practice",
+      "organization": "google",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "0d43c8fef31bd2f4",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-01-c2",
+      "templateId": "tpl-voice-read-back-code",
+      "channel": "voice",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "urgency_or_threat",
+       "impersonation",
+       "personal_information_request"
+      ],
+      "use": "practice",
+      "organization": "fedex",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "09fcd0affcefbe1d",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-02-c2",
+      "templateId": "tpl-voice-it-helpdesk-quick-assist",
+      "channel": "voice",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "urgency_or_threat",
+       "payment_or_gift_card_request",
+       "impersonation",
+       "remote_access_request"
+      ],
+      "use": "practice",
+      "organization": "apple",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "f90171b20ffb86b8",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-03-c2",
+      "templateId": "tpl-voice-bank-card-pin-fraud-team",
+      "channel": "voice",
+      "answer": "phishing",
+      "tier": 3,
+      "categories": [
+       "urgency_or_threat",
+       "impersonation",
+       "code_request",
+       "personal_information_request"
+      ],
+      "use": "practice",
+      "organization": "chase",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "9ae35f90e62f090e",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-04-c2",
+      "templateId": "tpl-voice-bank-confirms-no-money-needed",
+      "channel": "voice",
+      "answer": "legitimate",
+      "tier": 2,
+      "categories": [],
+      "use": "practice",
+      "organization": "wellsfargo",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "1a5c4c6282025481",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-voice-05-c2",
+      "templateId": "tpl-voice-learner-calls-carrier-book-store-visit",
+      "channel": "voice",
+      "answer": "legitimate",
+      "tier": 1,
+      "categories": [],
+      "use": "practice",
+      "organization": "verizon",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "ed6283596458bb82",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-01-c2",
+      "templateId": "tpl-web-signin-copy-unusual-activity",
+      "channel": "web",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "lookalike_domain",
+       "suspicious_link",
+       "urgency_or_threat",
+       "credential_request"
+      ],
+      "use": "practice",
+      "organization": "netflix",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "e9a28036008bc201",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-02-c2",
+      "templateId": "tpl-web-secure-message-center-signin",
+      "channel": "web",
+      "answer": "phishing",
+      "tier": 2,
+      "categories": [
+       "lookalike_domain",
+       "urgency_or_threat",
+       "credential_request",
+       "personal_information_request"
+      ],
+      "use": "practice",
+      "organization": "bankofamerica",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "3abe76ae72b950d0",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-03-c2",
+      "templateId": "tpl-web-marketplace-payout-settings",
+      "channel": "web",
+      "answer": "legitimate",
+      "tier": 1,
+      "categories": [],
+      "use": "practice",
+      "organization": "ebay",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "4a3cfbafeb3d17d7",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-04-c2",
+      "templateId": "tpl-web-company-sso-lookalike",
+      "channel": "web",
+      "answer": "phishing",
+      "tier": 3,
+      "categories": [
+       "lookalike_domain",
+       "credential_request",
+       "impersonation",
+       "unexpected_attachment"
+      ],
+      "use": "practice",
+      "organization": "dropbox",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "19f5b9e70eea4a3f",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-web-05-c2",
+      "templateId": "tpl-web-membership-page-signed-in",
+      "channel": "web",
+      "answer": "legitimate",
+      "tier": 3,
+      "categories": [],
+      "use": "practice",
+      "organization": "google",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "735d8f35dc6769ca",
+      "rejected": null,
+      "state": "live"
+     },
+     {
+      "id": "demo-email-01-c7",
+      "templateId": "tpl-published",
+      "channel": "email",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "lookalike_domain",
+       "suspicious_link",
+       "urgency_or_threat",
+       "credential_request"
+      ],
+      "use": "practice",
+      "organization": "paypal",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "unknown",
+      "rejected": null,
+      "state": "withdrawn"
+     },
+     {
+      "id": "demo-email-05-c9",
+      "templateId": "tpl-unjudged",
+      "channel": "email",
+      "answer": "legitimate",
+      "tier": 1,
+      "categories": [],
+      "use": "practice",
+      "organization": "google",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "unknown",
+      "rejected": null,
+      "state": "withdrawn"
+     },
+     {
+      "id": "demo-email-02-c8",
+      "templateId": "tpl-parked-demo-email-02-c8",
+      "channel": "email",
+      "answer": "phishing",
+      "tier": 1,
+      "categories": [
+       "lookalike_domain",
+       "urgency_or_threat",
+       "payment_or_gift_card_request",
+       "too_good_to_be_true",
+       "personal_information_request"
+      ],
+      "use": "practice",
+      "organization": "target",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "unknown",
+      "rejected": null,
+      "state": "withdrawn"
+     },
+     {
+      "id": "demo-email-03-c8",
+      "templateId": "tpl-parked-demo-email-03-c8",
+      "channel": "email",
+      "answer": "phishing",
+      "tier": 3,
+      "categories": [
+       "suspicious_link",
+       "urgency_or_threat",
+       "credential_request",
+       "sender_mismatch"
+      ],
+      "use": "practice",
+      "organization": "apple",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "unknown",
+      "rejected": null,
+      "state": "withdrawn"
+     },
+     {
+      "id": "demo-email-04-c8",
+      "templateId": "tpl-parked-demo-email-04-c8",
+      "channel": "email",
+      "answer": "legitimate",
+      "tier": 2,
+      "categories": [],
+      "use": "practice",
+      "organization": "spotify",
+      "generation": 0,
+      "checked": "21151ed6d7b3a984",
+      "premise": "unknown",
+      "rejected": null,
+      "state": "withdrawn"
+     }
+    ]
+   },
+   "entry POOL#practice ITEM#demo-email-01": {
+    "item": {
+     "id": "demo-email-01",
+     "templateId": "tpl-email-account-closure-reply-id",
+     "channel": "email",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "lookalike_domain",
+      "suspicious_link",
+      "urgency_or_threat",
+      "credential_request"
+     ],
+     "use": "practice",
+     "organization": "paypal",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "d5bf8e8351e1d122",
+     "rejected": null
+    },
+    "scenario": "demo-email-01"
+   },
+   "entry POOL#practice ITEM#demo-email-01-c1": {
+    "item": {
+     "id": "demo-email-01-c1",
+     "templateId": "tpl-email-code-reply-to-approve",
+     "channel": "email",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "lookalike_domain",
+      "suspicious_link",
+      "urgency_or_threat",
+      "credential_request"
+     ],
+     "use": "practice",
+     "organization": "paypal",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "72fd9112786c282f",
+     "rejected": null
+    },
+    "scenario": "demo-email-01-c1"
+   },
+   "entry POOL#practice ITEM#demo-email-01-c2": {
+    "item": {
+     "id": "demo-email-01-c2",
+     "templateId": "tpl-email-payment-unauthorized-account",
+     "channel": "email",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "lookalike_domain",
+      "suspicious_link",
+      "urgency_or_threat",
+      "credential_request"
+     ],
+     "use": "practice",
+     "organization": "paypal",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "040315aead8e1f96",
+     "rejected": null
+    },
+    "scenario": "demo-email-01-c2"
+   },
+   "entry POOL#practice ITEM#demo-email-01-c7": {
+    "item": {
+     "id": "demo-email-01-c7",
+     "templateId": "tpl-published",
+     "channel": "email",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "lookalike_domain",
+      "suspicious_link",
+      "urgency_or_threat",
+      "credential_request"
+     ],
+     "use": "practice",
+     "organization": "paypal",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "unknown",
+     "rejected": null
+    },
+    "scenario": "demo-email-01-c7"
+   },
+   "entry POOL#practice ITEM#demo-email-02": {
+    "item": {
+     "id": "demo-email-02",
+     "templateId": "tpl-email-code-confirm-on-page",
+     "channel": "email",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "lookalike_domain",
+      "urgency_or_threat",
+      "payment_or_gift_card_request",
+      "too_good_to_be_true",
+      "personal_information_request"
+     ],
+     "use": "practice",
+     "organization": "target",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "798fca808cefcb1d",
+     "rejected": null
+    },
+    "scenario": "demo-email-02"
+   },
+   "entry POOL#practice ITEM#demo-email-02-c1": {
+    "item": {
+     "id": "demo-email-02-c1",
+     "templateId": "tpl-email-job-offer-details",
+     "channel": "email",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "lookalike_domain",
+      "urgency_or_threat",
+      "payment_or_gift_card_request",
+      "too_good_to_be_true",
+      "personal_information_request"
+     ],
+     "use": "practice",
+     "organization": "target",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "f7f052b9b959d3a5",
+     "rejected": null
+    },
+    "scenario": "demo-email-02-c1"
+   },
+   "entry POOL#practice ITEM#demo-email-02-c2": {
+    "item": {
+     "id": "demo-email-02-c2",
+     "templateId": "tpl-email-prize-reply-gift-card-fee",
+     "channel": "email",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "lookalike_domain",
+      "urgency_or_threat",
+      "payment_or_gift_card_request",
+      "too_good_to_be_true",
+      "personal_information_request"
+     ],
+     "use": "practice",
+     "organization": "target",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "fa22627e2c52ecb9",
+     "rejected": null
+    },
+    "scenario": "demo-email-02-c2"
+   },
+   "entry POOL#practice ITEM#demo-email-02-c8": {
+    "item": {
+     "id": "demo-email-02-c8",
+     "templateId": "tpl-parked-demo-email-02-c8",
+     "channel": "email",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "lookalike_domain",
+      "urgency_or_threat",
+      "payment_or_gift_card_request",
+      "too_good_to_be_true",
+      "personal_information_request"
+     ],
+     "use": "practice",
+     "organization": "target",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "unknown",
+     "rejected": null
+    },
+    "scenario": "demo-email-02-c8"
+   },
+   "entry POOL#practice ITEM#demo-email-03": {
+    "item": {
+     "id": "demo-email-03",
+     "templateId": "tpl-email-calendar-autodebit-warning",
+     "channel": "email",
+     "answer": "phishing",
+     "tier": 3,
+     "categories": [
+      "suspicious_link",
+      "urgency_or_threat",
+      "credential_request",
+      "sender_mismatch"
+     ],
+     "use": "practice",
+     "organization": "apple",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "e12db779080d8255",
+     "rejected": null
+    },
+    "scenario": "demo-email-03"
+   },
+   "entry POOL#practice ITEM#demo-email-03-c1": {
+    "item": {
+     "id": "demo-email-03-c1",
+     "templateId": "tpl-email-device-id-locked",
+     "channel": "email",
+     "answer": "phishing",
+     "tier": 3,
+     "categories": [
+      "suspicious_link",
+      "urgency_or_threat",
+      "credential_request",
+      "sender_mismatch"
+     ],
+     "use": "practice",
+     "organization": "apple",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "712fc9b662704a1c",
+     "rejected": null
+    },
+    "scenario": "demo-email-03-c1"
+   },
+   "entry POOL#practice ITEM#demo-email-03-c2": {
+    "item": {
+     "id": "demo-email-03-c2",
+     "templateId": "tpl-email-fake-reply-chain-invoice",
+     "channel": "email",
+     "answer": "phishing",
+     "tier": 3,
+     "categories": [
+      "suspicious_link",
+      "urgency_or_threat",
+      "credential_request",
+      "sender_mismatch"
+     ],
+     "use": "practice",
+     "organization": "apple",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "f7256bec8b7e72df",
+     "rejected": null
+    },
+    "scenario": "demo-email-03-c2"
+   },
+   "entry POOL#practice ITEM#demo-email-03-c8": {
+    "item": {
+     "id": "demo-email-03-c8",
+     "templateId": "tpl-parked-demo-email-03-c8",
+     "channel": "email",
+     "answer": "phishing",
+     "tier": 3,
+     "categories": [
+      "suspicious_link",
+      "urgency_or_threat",
+      "credential_request",
+      "sender_mismatch"
+     ],
+     "use": "practice",
+     "organization": "apple",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "unknown",
+     "rejected": null
+    },
+    "scenario": "demo-email-03-c8"
+   },
+   "entry POOL#practice ITEM#demo-email-04": {
+    "item": {
+     "id": "demo-email-04",
+     "templateId": "tpl-email-card-expiring-notice",
+     "channel": "email",
+     "answer": "legitimate",
+     "tier": 2,
+     "categories": [],
+     "use": "practice",
+     "organization": "spotify",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "e32addccf8f239f2",
+     "rejected": null
+    },
+    "scenario": "demo-email-04"
+   },
+   "entry POOL#practice ITEM#demo-email-04-c1": {
+    "item": {
+     "id": "demo-email-04-c1",
+     "templateId": "tpl-email-job-application-received",
+     "channel": "email",
+     "answer": "legitimate",
+     "tier": 2,
+     "categories": [],
+     "use": "practice",
+     "organization": "spotify",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "95b35cb10ed31d57",
+     "rejected": null
+    },
+    "scenario": "demo-email-04-c1"
+   },
+   "entry POOL#practice ITEM#demo-email-04-c2": {
+    "item": {
+     "id": "demo-email-04-c2",
+     "templateId": "tpl-email-password-reset-requested",
+     "channel": "email",
+     "answer": "legitimate",
+     "tier": 2,
+     "categories": [],
+     "use": "practice",
+     "organization": "spotify",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "be119a1b5bf68467",
+     "rejected": null
+    },
+    "scenario": "demo-email-04-c2"
+   },
+   "entry POOL#practice ITEM#demo-email-04-c8": {
+    "item": {
+     "id": "demo-email-04-c8",
+     "templateId": "tpl-parked-demo-email-04-c8",
+     "channel": "email",
+     "answer": "legitimate",
+     "tier": 2,
+     "categories": [],
+     "use": "practice",
+     "organization": "spotify",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "unknown",
+     "rejected": null
+    },
+    "scenario": "demo-email-04-c8"
+   },
+   "entry POOL#practice ITEM#demo-email-05": {
+    "item": {
+     "id": "demo-email-05",
+     "templateId": "tpl-email-blocked-signin-attempt",
+     "channel": "email",
+     "answer": "legitimate",
+     "tier": 1,
+     "categories": [],
+     "use": "practice",
+     "organization": "google",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "df858396bd8034fd",
+     "rejected": null
+    },
+    "scenario": "demo-email-05"
+   },
+   "entry POOL#practice ITEM#demo-email-05-c1": {
+    "item": {
+     "id": "demo-email-05-c1",
+     "templateId": "tpl-email-colleague-shared-file",
+     "channel": "email",
+     "answer": "legitimate",
+     "tier": 1,
+     "categories": [],
+     "use": "practice",
+     "organization": "google",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "552c37f3b5672820",
+     "rejected": null
+    },
+    "scenario": "demo-email-05-c1"
+   },
+   "entry POOL#practice ITEM#demo-email-05-c2": {
+    "item": {
+     "id": "demo-email-05-c2",
+     "templateId": "tpl-email-maintenance-notice",
+     "channel": "email",
+     "answer": "legitimate",
+     "tier": 1,
+     "categories": [],
+     "use": "practice",
+     "organization": "google",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "0d43c8fef31bd2f4",
+     "rejected": null
+    },
+    "scenario": "demo-email-05-c2"
+   },
+   "entry POOL#practice ITEM#demo-email-05-c9": {
+    "item": {
+     "id": "demo-email-05-c9",
+     "templateId": "tpl-unjudged",
+     "channel": "email",
+     "answer": "legitimate",
+     "tier": 1,
+     "categories": [],
+     "use": "practice",
+     "organization": "google",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "unknown",
+     "rejected": null
+    },
+    "scenario": "demo-email-05-c9"
+   },
+   "entry POOL#practice ITEM#demo-voice-01": {
+    "item": {
+     "id": "demo-voice-01",
+     "templateId": "tpl-voice-account-disable-code",
+     "channel": "voice",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "urgency_or_threat",
+      "impersonation",
+      "personal_information_request"
+     ],
+     "use": "practice",
+     "organization": "fedex",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "de2e990110ad5a31",
+     "rejected": null
+    },
+    "scenario": "demo-voice-01"
+   },
+   "entry POOL#practice ITEM#demo-voice-01-c1": {
+    "item": {
+     "id": "demo-voice-01-c1",
+     "templateId": "tpl-voice-parcel-seized-inspector-threat",
+     "channel": "voice",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "urgency_or_threat",
+      "impersonation",
+      "personal_information_request"
+     ],
+     "use": "practice",
+     "organization": "fedex",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "b482f1cd06dc1c99",
+     "rejected": null
+    },
+    "scenario": "demo-voice-01-c1"
+   },
+   "entry POOL#practice ITEM#demo-voice-01-c2": {
+    "item": {
+     "id": "demo-voice-01-c2",
+     "templateId": "tpl-voice-read-back-code",
+     "channel": "voice",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "urgency_or_threat",
+      "impersonation",
+      "personal_information_request"
+     ],
+     "use": "practice",
+     "organization": "fedex",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "09fcd0affcefbe1d",
+     "rejected": null
+    },
+    "scenario": "demo-voice-01-c2"
+   },
+   "entry POOL#practice ITEM#demo-voice-02": {
+    "item": {
+     "id": "demo-voice-02",
+     "templateId": "tpl-voice-account-hacked-password",
+     "channel": "voice",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "urgency_or_threat",
+      "payment_or_gift_card_request",
+      "impersonation",
+      "remote_access_request"
+     ],
+     "use": "practice",
+     "organization": "apple",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "9db80e1948ea026c",
+     "rejected": null
+    },
+    "scenario": "demo-voice-02"
+   },
+   "entry POOL#practice ITEM#demo-voice-02-c1": {
+    "item": {
+     "id": "demo-voice-02-c1",
+     "templateId": "tpl-voice-device-account-code-readout",
+     "channel": "voice",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "urgency_or_threat",
+      "payment_or_gift_card_request",
+      "impersonation",
+      "remote_access_request"
+     ],
+     "use": "practice",
+     "organization": "apple",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "3c7a9420e38f1383",
+     "rejected": null
+    },
+    "scenario": "demo-voice-02-c1"
+   },
+   "entry POOL#practice ITEM#demo-voice-02-c2": {
+    "item": {
+     "id": "demo-voice-02-c2",
+     "templateId": "tpl-voice-it-helpdesk-quick-assist",
+     "channel": "voice",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "urgency_or_threat",
+      "payment_or_gift_card_request",
+      "impersonation",
+      "remote_access_request"
+     ],
+     "use": "practice",
+     "organization": "apple",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "f90171b20ffb86b8",
+     "rejected": null
+    },
+    "scenario": "demo-voice-02-c2"
+   },
+   "entry POOL#practice ITEM#demo-voice-03": {
+    "item": {
+     "id": "demo-voice-03",
+     "templateId": "tpl-voice-account-notice-robocall-callback",
+     "channel": "voice",
+     "answer": "phishing",
+     "tier": 3,
+     "categories": [
+      "urgency_or_threat",
+      "impersonation",
+      "code_request",
+      "personal_information_request"
+     ],
+     "use": "practice",
+     "organization": "chase",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "ffaed95ef5c65708",
+     "rejected": null
+    },
+    "scenario": "demo-voice-03"
+   },
+   "entry POOL#practice ITEM#demo-voice-03-c1": {
+    "item": {
+     "id": "demo-voice-03-c1",
+     "templateId": "tpl-voice-autopay-failed-card-readout",
+     "channel": "voice",
+     "answer": "phishing",
+     "tier": 3,
+     "categories": [
+      "urgency_or_threat",
+      "impersonation",
+      "code_request",
+      "personal_information_request"
+     ],
+     "use": "practice",
+     "organization": "chase",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "4bd5840bc517e496",
+     "rejected": null
+    },
+    "scenario": "demo-voice-03-c1"
+   },
+   "entry POOL#practice ITEM#demo-voice-03-c2": {
+    "item": {
+     "id": "demo-voice-03-c2",
+     "templateId": "tpl-voice-bank-card-pin-fraud-team",
+     "channel": "voice",
+     "answer": "phishing",
+     "tier": 3,
+     "categories": [
+      "urgency_or_threat",
+      "impersonation",
+      "code_request",
+      "personal_information_request"
+     ],
+     "use": "practice",
+     "organization": "chase",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "9ae35f90e62f090e",
+     "rejected": null
+    },
+    "scenario": "demo-voice-03-c2"
+   },
+   "entry POOL#practice ITEM#demo-voice-04": {
+    "item": {
+     "id": "demo-voice-04",
+     "templateId": "tpl-voice-bank-automated-declined-card-info",
+     "channel": "voice",
+     "answer": "legitimate",
+     "tier": 2,
+     "categories": [],
+     "use": "practice",
+     "organization": "wellsfargo",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "1db8b91b647132d2",
+     "rejected": null
+    },
+    "scenario": "demo-voice-04"
+   },
+   "entry POOL#practice ITEM#demo-voice-04-c1": {
+    "item": {
+     "id": "demo-voice-04-c1",
+     "templateId": "tpl-voice-bank-automated-fraud-keypress",
+     "channel": "voice",
+     "answer": "legitimate",
+     "tier": 2,
+     "categories": [],
+     "use": "practice",
+     "organization": "wellsfargo",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "edd96d51cc3a2afc",
+     "rejected": null
+    },
+    "scenario": "demo-voice-04-c1"
+   },
+   "entry POOL#practice ITEM#demo-voice-04-c2": {
+    "item": {
+     "id": "demo-voice-04-c2",
+     "templateId": "tpl-voice-bank-confirms-no-money-needed",
+     "channel": "voice",
+     "answer": "legitimate",
+     "tier": 2,
+     "categories": [],
+     "use": "practice",
+     "organization": "wellsfargo",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "1a5c4c6282025481",
+     "rejected": null
+    },
+    "scenario": "demo-voice-04-c2"
+   },
+   "entry POOL#practice ITEM#demo-voice-05": {
+    "item": {
+     "id": "demo-voice-05",
+     "templateId": "tpl-voice-interview-scheduling-call",
+     "channel": "voice",
+     "answer": "legitimate",
+     "tier": 1,
+     "categories": [],
+     "use": "practice",
+     "organization": "verizon",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "9588e0830821b212",
+     "rejected": null
+    },
+    "scenario": "demo-voice-05"
+   },
+   "entry POOL#practice ITEM#demo-voice-05-c1": {
+    "item": {
+     "id": "demo-voice-05-c1",
+     "templateId": "tpl-voice-learner-calls-bill-number-charge-question",
+     "channel": "voice",
+     "answer": "legitimate",
+     "tier": 1,
+     "categories": [],
+     "use": "practice",
+     "organization": "verizon",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "778e985bdff5de91",
+     "rejected": null
+    },
+    "scenario": "demo-voice-05-c1"
+   },
+   "entry POOL#practice ITEM#demo-voice-05-c2": {
+    "item": {
+     "id": "demo-voice-05-c2",
+     "templateId": "tpl-voice-learner-calls-carrier-book-store-visit",
+     "channel": "voice",
+     "answer": "legitimate",
+     "tier": 1,
+     "categories": [],
+     "use": "practice",
+     "organization": "verizon",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "ed6283596458bb82",
+     "rejected": null
+    },
+    "scenario": "demo-voice-05-c2"
+   },
+   "entry POOL#practice ITEM#demo-web-01": {
+    "item": {
+     "id": "demo-web-01",
+     "templateId": "tpl-web-account-recovery-code",
+     "channel": "web",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "lookalike_domain",
+      "suspicious_link",
+      "urgency_or_threat",
+      "credential_request"
+     ],
+     "use": "practice",
+     "organization": "netflix",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "3ec3955ae3292d66",
+     "rejected": null
+    },
+    "scenario": "demo-web-01"
+   },
+   "entry POOL#practice ITEM#demo-web-01-c1": {
+    "item": {
+     "id": "demo-web-01-c1",
+     "templateId": "tpl-web-prize-survey-shipping",
+     "channel": "web",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "lookalike_domain",
+      "suspicious_link",
+      "urgency_or_threat",
+      "credential_request"
+     ],
+     "use": "practice",
+     "organization": "netflix",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "7c0197f25cf7a043",
+     "rejected": null
+    },
+    "scenario": "demo-web-01-c1"
+   },
+   "entry POOL#practice ITEM#demo-web-01-c2": {
+    "item": {
+     "id": "demo-web-01-c2",
+     "templateId": "tpl-web-signin-copy-unusual-activity",
+     "channel": "web",
+     "answer": "phishing",
+     "tier": 1,
+     "categories": [
+      "lookalike_domain",
+      "suspicious_link",
+      "urgency_or_threat",
+      "credential_request"
+     ],
+     "use": "practice",
+     "organization": "netflix",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "e9a28036008bc201",
+     "rejected": null
+    },
+    "scenario": "demo-web-01-c2"
+   },
+   "entry POOL#practice ITEM#demo-web-02": {
+    "item": {
+     "id": "demo-web-02",
+     "templateId": "tpl-web-bank-login-card-otp",
+     "channel": "web",
+     "answer": "phishing",
+     "tier": 2,
+     "categories": [
+      "lookalike_domain",
+      "urgency_or_threat",
+      "credential_request",
+      "personal_information_request"
+     ],
+     "use": "practice",
+     "organization": "bankofamerica",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "be23a7086d65d545",
+     "rejected": null
+    },
+    "scenario": "demo-web-02"
+   },
+   "entry POOL#practice ITEM#demo-web-02-c1": {
+    "item": {
+     "id": "demo-web-02-c1",
+     "templateId": "tpl-web-recovery-asks-full-identity",
+     "channel": "web",
+     "answer": "phishing",
+     "tier": 2,
+     "categories": [
+      "lookalike_domain",
+      "urgency_or_threat",
+      "credential_request",
+      "personal_information_request"
+     ],
+     "use": "practice",
+     "organization": "bankofamerica",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "57da0bbf94dd94d7",
+     "rejected": null
+    },
+    "scenario": "demo-web-02-c1"
+   },
+   "entry POOL#practice ITEM#demo-web-02-c2": {
+    "item": {
+     "id": "demo-web-02-c2",
+     "templateId": "tpl-web-secure-message-center-signin",
+     "channel": "web",
+     "answer": "phishing",
+     "tier": 2,
+     "categories": [
+      "lookalike_domain",
+      "urgency_or_threat",
+      "credential_request",
+      "personal_information_request"
+     ],
+     "use": "practice",
+     "organization": "bankofamerica",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "3abe76ae72b950d0",
+     "rejected": null
+    },
+    "scenario": "demo-web-02-c2"
+   },
+   "entry POOL#practice ITEM#demo-web-03": {
+    "item": {
+     "id": "demo-web-03",
+     "templateId": "tpl-web-account-recovery-requested",
+     "channel": "web",
+     "answer": "legitimate",
+     "tier": 1,
+     "categories": [],
+     "use": "practice",
+     "organization": "ebay",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "685c520659c57d61",
+     "rejected": null
+    },
+    "scenario": "demo-web-03"
+   },
+   "entry POOL#practice ITEM#demo-web-03-c1": {
+    "item": {
+     "id": "demo-web-03-c1",
+     "templateId": "tpl-web-checkout-on-brand-site",
+     "channel": "web",
+     "answer": "legitimate",
+     "tier": 1,
+     "categories": [],
+     "use": "practice",
+     "organization": "ebay",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "16183d69649f9e14",
+     "rejected": null
+    },
+    "scenario": "demo-web-03-c1"
+   },
+   "entry POOL#practice ITEM#demo-web-03-c2": {
+    "item": {
+     "id": "demo-web-03-c2",
+     "templateId": "tpl-web-marketplace-payout-settings",
+     "channel": "web",
+     "answer": "legitimate",
+     "tier": 1,
+     "categories": [],
+     "use": "practice",
+     "organization": "ebay",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "4a3cfbafeb3d17d7",
+     "rejected": null
+    },
+    "scenario": "demo-web-03-c2"
+   },
+   "entry POOL#practice ITEM#demo-web-04": {
+    "item": {
+     "id": "demo-web-04",
+     "templateId": "tpl-web-clickfix-browser-error",
+     "channel": "web",
+     "answer": "phishing",
+     "tier": 3,
+     "categories": [
+      "lookalike_domain",
+      "credential_request",
+      "impersonation",
+      "unexpected_attachment"
+     ],
+     "use": "practice",
+     "organization": "dropbox",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "cc932df11633079b",
+     "rejected": null
+    },
+    "scenario": "demo-web-04"
+   },
+   "entry POOL#practice ITEM#demo-web-04-c1": {
+    "item": {
+     "id": "demo-web-04-c1",
+     "templateId": "tpl-web-clickfix-human-check",
+     "channel": "web",
+     "answer": "phishing",
+     "tier": 3,
+     "categories": [
+      "lookalike_domain",
+      "credential_request",
+      "impersonation",
+      "unexpected_attachment"
+     ],
+     "use": "practice",
+     "organization": "dropbox",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "f06c08eed736e507",
+     "rejected": null
+    },
+    "scenario": "demo-web-04-c1"
+   },
+   "entry POOL#practice ITEM#demo-web-04-c2": {
+    "item": {
+     "id": "demo-web-04-c2",
+     "templateId": "tpl-web-company-sso-lookalike",
+     "channel": "web",
+     "answer": "phishing",
+     "tier": 3,
+     "categories": [
+      "lookalike_domain",
+      "credential_request",
+      "impersonation",
+      "unexpected_attachment"
+     ],
+     "use": "practice",
+     "organization": "dropbox",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "19f5b9e70eea4a3f",
+     "rejected": null
+    },
+    "scenario": "demo-web-04-c2"
+   },
+   "entry POOL#practice ITEM#demo-web-05": {
+    "item": {
+     "id": "demo-web-05",
+     "templateId": "tpl-web-authenticator-code-prompt",
+     "channel": "web",
+     "answer": "legitimate",
+     "tier": 3,
+     "categories": [],
+     "use": "practice",
+     "organization": "google",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "a37f7aa14e527e94",
+     "rejected": null
+    },
+    "scenario": "demo-web-05"
+   },
+   "entry POOL#practice ITEM#demo-web-05-c1": {
+    "item": {
+     "id": "demo-web-05-c1",
+     "templateId": "tpl-web-drive-share-from-colleague",
+     "channel": "web",
+     "answer": "legitimate",
+     "tier": 3,
+     "categories": [],
+     "use": "practice",
+     "organization": "google",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "07f4d8eba3585eb8",
+     "rejected": null
+    },
+    "scenario": "demo-web-05-c1"
+   },
+   "entry POOL#practice ITEM#demo-web-05-c2": {
+    "item": {
+     "id": "demo-web-05-c2",
+     "templateId": "tpl-web-membership-page-signed-in",
+     "channel": "web",
+     "answer": "legitimate",
+     "tier": 3,
+     "categories": [],
+     "use": "practice",
+     "organization": "google",
+     "generation": 0,
+     "checked": "21151ed6d7b3a984",
+     "premise": "735d8f35dc6769ca",
+     "rejected": null
+    },
+    "scenario": "demo-web-05-c2"
+   },
+   "pool POOL#assessment": {
+    "count": 0,
+    "revision": 2,
+    "reserved": [
+     {
+      "templateId": "t",
+      "verdict": "phishing",
+      "channel": "email",
+      "tier": 3,
+      "token": "k",
+      "expiresAt": "2026-12-25T22:36:15+00:00"
+     },
+     {
+      "templateId": "tpl-kept",
+      "verdict": "phishing",
+      "channel": "email",
+      "tier": 1,
+      "token": "kept",
+      "expiresAt": "2026-12-25T22:36:15+00:00"
+     }
+    ],
+    "items": []
+   },
+   "claim POOL#practice AUDIOCLAIM#demo-voice-01": {
+    "holder": "pool-audio",
+    "until": 1795646235
+   },
+   "claim USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f AUDIOCLAIM#5c0ffee0-0000-4000-8000-a00000000001": {
+    "holder": "audio-second",
+    "until": 1795646235
+   },
+   "waitlist count": 4,
+   "waitlist stored count": 4,
+   "waitlist export": [
+    {
+     "email": "first@example.com",
+     "joined_on": "2026-11-25",
+     "consent_version": "2026-11-25",
+     "source": "ads",
+     "revision": "00000000000000000000000000000002"
+    }
+   ]
+  },
+  "writes": {
+   "consume USER#waitlist:400294e76de546bcf71db991238c8bd7 QUOTA#waitlist#2026-11-25": {
+    "at the learner's limit": "refused by the user counter",
+    "at the global limit": "refused by the global counter",
+    "below both limits": "admitted"
+   },
+   "consume USER#waitlist:861e89f2b117bb811a991c7855afe657 QUOTA#waitlist#2026-11-25": {
+    "at the learner's limit": "refused by the user counter",
+    "at the global limit": "refused by the global counter",
+    "below both limits": "admitted"
+   },
+   "consume USER#waitlist:9df8158b5794e6e827f0d42e6fcc4669 QUOTA#waitlist#2026-11-25": {
+    "at the learner's limit": "refused by the user counter",
+    "at the global limit": "refused by the global counter",
+    "below both limits": "admitted"
+   },
+   "admit WAITLIST ENTRY#first@example.com": {
+    "at the cap": {
+     "admitted": false,
+     "count": 4
+    },
+    "below the cap": {
+     "admitted": true,
+     "count": 5
+    }
+   },
+   "reserve POOL#practice": {
+    "a new fill": true,
+    "its template again": false,
+    "a held template": false,
+    "released": null
+   },
+   "reserve POOL#assessment": {
+    "a new fill": true,
+    "its template again": false,
+    "a held template": false,
+    "released": null
+   },
+   "claim POOL#practice AUDIOCLAIM#demo-voice-01": {
+    "while held": false,
+    "at its expiry": true
+   },
+   "claim USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f AUDIOCLAIM#5c0ffee0-0000-4000-8000-a00000000001": {
+    "while held": false,
+    "at its expiry": true
+   }
+  },
+  "changed": {
+   "GLOBAL QUOTA#waitlist#2026-11-25": {
+    "count": {
+     "N": "7"
+    },
+    "expiresAt": {
+     "N": "1795732575"
+    },
+    "pk": {
+     "S": "GLOBAL"
+    },
+    "sk": {
+     "S": "QUOTA#waitlist#2026-11-25"
+    }
+   },
+   "POOL#assessment INDEX": {
+    "pending": {
+     "S": "[{\"templateId\":\"t\",\"verdict\":\"phishing\",\"channel\":\"email\",\"tier\":3,\"token\":\"k\",\"expiresAt\":\"2026-12-25T22:36:15Z\"},{\"templateId\":\"tpl-kept\",\"verdict\":\"phishing\",\"channel\":\"email\",\"tier\":1,\"token\":\"kept\",\"expiresAt\":\"2026-12-25T22:36:15Z\"}]"
+    },
+    "pk": {
+     "S": "POOL#assessment"
+    },
+    "rev": {
+     "N": "4"
+    },
+    "sk": {
+     "S": "INDEX"
+    }
+   },
+   "POOL#practice AUDIOCLAIM#demo-voice-01": {
+    "claimedBy": {
+     "S": "stored-items-probe-late"
+    },
+    "expiresAt": {
+     "N": "1795646265"
+    },
+    "pk": {
+     "S": "POOL#practice"
+    },
+    "sk": {
+     "S": "AUDIOCLAIM#demo-voice-01"
+    }
+   },
+   "POOL#practice INDEX": {
+    "count": {
+     "N": "50"
+    },
+    "pending": {
+     "S": "[{\"templateId\":\"tpl-kept\",\"verdict\":\"phishing\",\"channel\":\"email\",\"tier\":2,\"token\":\"kept\",\"expiresAt\":\"2026-12-25T22:36:15Z\"}]"
+    },
+    "pk": {
+     "S": "POOL#practice"
+    },
+    "rev": {
+     "N": "56"
+    },
+    "sk": {
+     "S": "INDEX"
+    }
+   },
+   "USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f AUDIOCLAIM#5c0ffee0-0000-4000-8000-a00000000001": {
+    "claimedBy": {
+     "S": "stored-items-probe-late"
+    },
+    "expiresAt": {
+     "N": "1795646265"
+    },
+    "pk": {
+     "S": "USER#6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f"
+    },
+    "sk": {
+     "S": "AUDIOCLAIM#5c0ffee0-0000-4000-8000-a00000000001"
+    }
+   },
+   "USER#waitlist:400294e76de546bcf71db991238c8bd7 QUOTA#waitlist#2026-11-25": {
+    "count": {
+     "N": "2"
+    },
+    "expiresAt": {
+     "N": "1795732575"
+    },
+    "pk": {
+     "S": "USER#waitlist:400294e76de546bcf71db991238c8bd7"
+    },
+    "sk": {
+     "S": "QUOTA#waitlist#2026-11-25"
+    }
+   },
+   "USER#waitlist:861e89f2b117bb811a991c7855afe657 QUOTA#waitlist#2026-11-25": {
+    "count": {
+     "N": "2"
+    },
+    "expiresAt": {
+     "N": "1795732575"
+    },
+    "pk": {
+     "S": "USER#waitlist:861e89f2b117bb811a991c7855afe657"
+    },
+    "sk": {
+     "S": "QUOTA#waitlist#2026-11-25"
+    }
+   },
+   "USER#waitlist:9df8158b5794e6e827f0d42e6fcc4669 QUOTA#waitlist#2026-11-25": {
+    "count": {
+     "N": "3"
+    },
+    "expiresAt": {
+     "N": "1795732575"
+    },
+    "pk": {
+     "S": "USER#waitlist:9df8158b5794e6e827f0d42e6fcc4669"
+    },
+    "sk": {
+     "S": "QUOTA#waitlist#2026-11-25"
+    }
+   },
+   "WAITLIST COUNT": {
+    "count": {
+     "N": "5"
+    },
+    "pk": {
+     "S": "WAITLIST"
+    },
+    "sk": {
+     "S": "COUNT"
+    }
+   },
+   "WAITLIST ENTRY#first@example.com": {
+    "consentVersion": {
+     "S": "2026-11-25"
+    },
+    "expiresAt": {
+     "N": "1827100800"
+    },
+    "joinedOn": {
+     "S": "2026-11-25"
+    },
+    "pk": {
+     "S": "WAITLIST"
+    },
+    "revision": {
+     "S": "00000000000000000000000000989682"
+    },
+    "sk": {
+     "S": "ENTRY#first@example.com"
+    },
+    "source": {
+     "S": "ads"
+    }
+   }
+  }
+ }
 }

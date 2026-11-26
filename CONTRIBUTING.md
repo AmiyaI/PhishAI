@@ -86,9 +86,13 @@ steps 1 to 5.
   widened limit, a removed field, or anything on `Scenario` or the legacy
   profile ships in two releases: this pull request is either the reading
   release (reads and handles it, writes none) or the writing release (after
-  the reading one serves prod), and says which. A brand-new item type no
-  older release reads needs one. A diff to
-  `api/compatibility/stored-items.json` is a change to what is written.
+  the reading one serves prod), and says which. The reading release of a
+  widened limit declares it `readsOnly` (and `WRITER_CAPS` names the
+  writers' cap); a brand-new item type no older release reads, in its own
+  key space, is declared in `independentRoots`. A diff to
+  `api/compatibility/stored-items.json` is a change to what is written, or
+  (its `expected`) to what the read paths and conditional writes make of it;
+  a deliberate change there is listed in `probeDifferences`.
   Before promotion the owner's acknowledgement goes in
   `api/release-gates.json` (`docs/architecture.md`, Stored records,
   Two-step changes).

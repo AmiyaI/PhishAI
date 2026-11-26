@@ -120,7 +120,8 @@ gitleaks on every pull request and push (allowlist and reasons in
   release reads it, the next writes it. Any change to what can be stored
   shows in `api/compatibility/stored-schema.json`, and the release gate holds
   it back from `main` until the owner acknowledges it; the gate also has the
-  release before read and rewrite every raw item the change writes
+  release before read and rewrite every raw item the change writes, and make
+  the same of them through its read paths and conditional writes
   (`api/compatibility/stored-items.json`; `docs/architecture.md`, Stored
   records).
 - Write the failing test first. For a bug, reproduce it in a test that fails

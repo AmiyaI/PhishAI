@@ -94,6 +94,114 @@ def test_every_limit_of_the_snapshot_is_written_at_its_bound() -> None:
     assert len(names) > 130
 
 
+# How each layout encoding is stored (DynamoDB's type).
+_STORED_AS = {
+    "number": "N",
+    "text": "S",
+    "text-set": "SS",
+    "bool": "BOOL",
+    "json": "S",
+    "json-in-text": "S",
+    "map": "M",
+    "json-list": "L",
+    "map-list": "L",
+    "json-set": "SS",
+}
+
+
+def test_every_attribute_the_adapter_writes_is_in_the_layout() -> None:
+    """The raw layout (tests/stored_items.py, LAYOUT) is the inventory of every attribute
+    the adapter writes, which the reader reads by and the snapshot records: an attribute
+    the journey stores (or its conditional writes create) that it does not list, or lists
+    under another encoding, fails here; so does an entry nothing stores."""
+    played = _played()
+    items = [si.decode_item(i) for i in played.fixture["items"]]
+    items += [si.decode_item(i) for i in played.fixture["expected"]["changed"].values() if i]
+    written = set(played.written)
+    written |= {(*si.key_of(i), a, next(iter(v))) for i in items for a, v in i.items()}
+    assert len(written) > 100
+    unlisted: set[str] = set()
+    used: set[si.Layout] = set()
+    for pk, sk, name, kind in written:
+        if name in si.KEY_ATTRIBUTES:
+            continue
+        matching = [x for x in si.layout_of(pk, sk) if x.attribute == name]
+        assert len(matching) <= 1, matching
+        layout = matching[0] if matching else None
+        if layout is None:
+            unlisted.add(f"{pk.partition('#')[0]} {sk.partition('#')[0]} {name}")
+            continue
+        used.add(layout)
+        assert kind == _STORED_AS[layout.encoding], (pk, sk, name, kind)
+    assert not unlisted, f"list these in tests/stored_items.py, LAYOUT: {sorted(unlisted)}"
+    assert set(si.LAYOUT) - used == set(), "a layout entry nothing stores"
+    assert {x.encoding for x in si.LAYOUT} <= si.DOCUMENTS | si.RAW
+    assert all((x.model is None) is (x.encoding in si.RAW) for x in si.LAYOUT)
+
+
+def test_the_journey_records_what_its_read_paths_and_writes_make_of_its_items() -> None:
+    """The expectation the rollback target is held to: every read path and conditional
+    write the reader exercises, none refused by the release that wrote the items."""
+    expected = _played().fixture["expected"]
+    reads, writes = expected["reads"], expected["writes"]
+    refused = [k for k, v in reads.items() if isinstance(v, dict) and "refused" in v]
+    refused += [
+        f"{k} {name}"
+        for k, v in writes.items()
+        for name, outcome in v.items()
+        if isinstance(outcome, dict) and "refused" in outcome
+    ]
+    assert refused == []
+    kinds = {name.split(" ", 1)[0] for name in reads}
+    assert {"view", "served", "quota", "pool", "entry", "claim", "waitlist"} <= kinds
+    assert {name.split(" ", 1)[0] for name in writes} == {"consume", "admit", "reserve", "claim"}
+    for outcome in (v for k, v in writes.items() if k.startswith("consume ")):
+        assert outcome == {
+            "at the learner's limit": "refused by the user counter",
+            "at the global limit": "refused by the global counter",
+            "below both limits": "admitted",
+        }
+    assert expected["changed"], "the conditional writes change items"
+
+
+def test_a_difference_in_meaning_is_found_unless_acknowledged() -> None:
+    """A quota counter whose value the change recorded as more than this release reads:
+    found, by path, unless an acknowledged difference names that path (or one above it)."""
+    fixture = json.loads(_fixture_path().read_text())
+    name = next(k for k in fixture["expected"]["reads"] if k.startswith("quota "))
+    fixture["expected"]["reads"][name]["user"] += 1
+    path = f"/reads/{name}/user"
+    found = si.read_back(fixture)
+    assert any(line.startswith(f"expected {path}: this release has ") for line in found), found
+    assert not any(line.startswith(f"expected {path}") for line in si.read_back(fixture, [path]))
+    assert not any(
+        line.startswith("expected /reads/quota") for line in si.read_back(fixture, ["/reads"])
+    )
+
+
+def test_a_write_this_release_did_not_make_is_a_difference() -> None:
+    """An item the writing release's conditional writes changed must change here too: a
+    write this release could not plan, or made to no effect, is found."""
+    fixture = json.loads(_fixture_path().read_text())
+    fixture["expected"]["changed"]["USER#nobody QUOTA#model#2026-11-25"] = {"count": {"N": "1"}}
+    found = si.read_back(fixture)
+    assert (
+        "expected /changed/USER#nobody QUOTA#model#2026-11-25: this release's writes left it as"
+        " stored, the journey's changed it"
+    ) in found, found
+
+
+def test_a_limit_declared_read_only_is_checked_against_what_the_writers_produce() -> None:
+    """A reading release that widens a limit declares it read-only in its acknowledgement:
+    its boundary step writes at the old bound, and this checks its own writers keep to it."""
+    assert journey_module.reads_only_problems(journey_module.reads_only()) == []
+    assert journey_module.reads_only_problems({"PoolItem/tier maximum": 3}) == []
+    (beyond,) = journey_module.reads_only_problems({"PoolItem/tier maximum": 2})
+    assert "writers produce 3" in beyond
+    (unknown,) = journey_module.reads_only_problems({"AnswerEntry/itemId maxLength": 300})
+    assert "WRITER_CAPS" in unknown
+
+
 def test_this_release_reads_back_what_it_stores() -> None:
     """The gate's self-probe, before any release of the backend is on main: this
     release's reader over its own items."""
@@ -259,6 +367,36 @@ CHANGES: dict[str, tuple[list[tuple[str, str, str]], str]] = {
         ],
         "POOL#practice INDEX pending: refused: TypeError: stored as L",
     ),
+    # Codex, round four, 1: the quota counter's attribute renamed, count to used, in the
+    # adapter's writer and reader (and the layout). The release before reads such a counter
+    # without raising, as 0, and admits a call it must refuse.
+    "quota counter renamed": (
+        [
+            (
+                ADAPTER,
+                '"ExpressionAttributeNames": {"#count": "count", "#ttl": TTL_ATTRIBUTE},',
+                '"ExpressionAttributeNames": {"#count": "used", "#ttl": TTL_ATTRIBUTE},',
+            ),
+            (
+                ADAPTER,
+                'QuotaCounts(user=int(user.get("count", 0)),'
+                ' global_=int(everyone.get("count", 0)))',
+                'QuotaCounts(user=int(user.get("used", 0)), global_=int(everyone.get("used", 0)))',
+            ),
+            (
+                READER,
+                'Layout("USER#", "QUOTA#", "count", "number")',
+                'Layout("USER#", "QUOTA#", "used", "number")',
+            ),
+            (
+                READER,
+                'Layout(adapter.GLOBAL_PK, "QUOTA#", "count", "number")',
+                'Layout(adapter.GLOBAL_PK, "QUOTA#", "used", "number")',
+            ),
+        ],
+        "QUOTA#waitlist#2026-11-25 count: missing, and this release reads it here (USER# QUOTA#);"
+        " it holds used, which this release does not",
+    ),
     # The independent re-review, B2: a widened bound.
     "tier bound 3 to 4": (
         [
@@ -398,6 +536,26 @@ def test_each_finding_names_the_item_and_attribute(reproduced: dict[str, list[st
     for line in _only(reproduced["partial limit"], "refused"):
         assert line.startswith("USER#boundary-")
         assert " ANSWERS#0 entries[0]: " in line
+
+
+def test_a_renamed_attribute_is_found_by_what_the_release_before_makes_of_it(
+    reproduced: dict[str, list[str]],
+) -> None:
+    """Codex, round four, 1: the counter read without raising, as 0, and a call admitted
+    that the change refuses: both found, beside the missing attribute."""
+    found = reproduced["quota counter renamed"]
+    assert any(
+        line.startswith("expected /reads/quota USER#waitlist:")
+        and line.endswith("/user: this release has 0, the journey 1")
+        for line in found
+    ), found
+    assert any(
+        line.startswith("expected /writes/consume USER#waitlist:")
+        and "/at the learner's limit: this release has 'admitted', the journey 'refused by the"
+        " user counter'"
+        in line
+        for line in found
+    ), found
 
 
 def test_the_reader_needs_nothing_the_gate_does_not_install() -> None:

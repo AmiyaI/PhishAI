@@ -19,13 +19,24 @@ it with pydantic directly, writing in the storage context (STORAGE_CONTEXT below
 dump that carries unknown fields: phishai.domain.stored).
 
 With `--items FILE` (api/compatibility/stored-items.json: every raw DynamoDB item a
-release's journey stored), it also runs the release's own raw-items reader,
-`tests.stored_items.read_back` from the release's backend tree (put on the path with
-`--src`), which loads the items into moto and reads, views and rewrites them through that
-release's adapter and services (backend/tests/stored_items.py). A release without that
-reader cannot be shown to read what the change stores, and fails.
+release's journey stored, and what that release's read paths and conditional writes made
+of them), it also runs the release's own raw-items reader, `tests.stored_items.read_back`
+from the release's backend tree (put on the path with `--src`), which loads the items into
+moto, reads, views and rewrites them through that release's adapter and services, and
+compares what its read paths return and its conditional writes do with what the change's
+journey recorded (backend/tests/stored_items.py). A release without that reader cannot be
+shown to read what the change stores, and fails.
 
-Usage: python -I compat_probe.py [--src DIR]... [--items FILE] RECORDS.json [RECORDS.json]...
+With `--allow FILE` (written by release_gates.py from the acknowledgement of the change's
+stored schema, release_gates.allowances), three one-release paths: `preserved`, the
+optional fields an acknowledged change adds to tolerant models, which a "known" record may
+hold as fields the release keeps whole without knowing them; `independentRoots`, new root
+models that are independent item types, whose records the release is not asked to read,
+and whose key space (the change's layout, in the stored items) must not meet any the
+release's reader lays out; `probeDifferences`, the differences in meaning the owner
+acknowledged, by path.
+
+Usage: python -I compat_probe.py [--src DIR]... [--items FILE] [--allow FILE] RECORDS.json [RECORDS.json]...
 
 Prints one line per failing record and exits 1 when any fails. Standard library only (the
 models come from the release under test). This is the gate's second check: what the
@@ -51,8 +62,12 @@ EXPECTATIONS = ("known", "kept")
 TWO_STEPS = (
     "What a change stores must be readable by the release a rollback returns to: a change"
     " an older release would mishandle ships in two releases, the first reading and"
-    " correctly handling the new data without writing it, the second writing it"
-    " (docs/architecture.md, Stored records, Two-step changes)."
+    " correctly handling the new data without writing it, the second writing it. Only"
+    " three changes pass in one release, each acknowledged: an optional field on a tolerant"
+    " model, an independent new item type, and a limit widened for reading only (readsOnly);"
+    " a new field on a strict model, a required field, a new enum value or union"
+    " alternative written, or a removed field needs two (docs/architecture.md, Stored"
+    " records, Two-step changes)."
 )
 
 
@@ -106,9 +121,16 @@ def _nodes(value: object, document: object, at: str = "") -> Iterator[tuple[str,
             yield from _nodes(inner, part, f"{at}/{n}")
 
 
-def unknown(parsed: object, stored: object) -> list[str]:
-    """Paths of the fields the release read without knowing them."""
-    return [f"{at.rstrip('/')}/{name}" for at, node, _ in _nodes(parsed, stored) for name in (getattr(node, "__pydantic_extra__", None) or {})]
+def unknown(parsed: object, stored: object, preserved: frozenset[tuple[str, str]] = frozenset()) -> list[str]:
+    """Paths of the fields the release read without knowing them, but those `preserved`
+    names (a model's name and the field, an optional field an acknowledged change adds to
+    a tolerant model: kept whole is all a release before it can do, and enough)."""
+    return [
+        f"{at.rstrip('/')}/{name}"
+        for at, node, _ in _nodes(parsed, stored)
+        for name in (getattr(node, "__pydantic_extra__", None) or {})
+        if (type(node).__name__, name) not in preserved
+    ]
 
 
 def undeclared_additions(parsed: object, stored: object, written: object) -> list[str]:
@@ -152,7 +174,10 @@ def _paths(paths: list[str]) -> str:
     return f"{', '.join(paths[:_SHOWN])}{more}"
 
 
-def probe(records: dict[str, object], source: str = "") -> list[str]:
+def probe(records: dict[str, object], source: str = "", allow: dict[str, Any] | None = None) -> list[str]:
+    allow = allow or {}
+    preserved = frozenset((str(d), str(f)) for d, f in allow.get("preserved", ()))
+    independent = frozenset(str(r) for r in allow.get("independentRoots", ()))
     found: list[str] = []
     entries = records.get("records")
     expect = records.get("expect")
@@ -165,6 +190,8 @@ def probe(records: dict[str, object], source: str = "") -> list[str]:
         model = str(record["model"])
         name = f"{where}record {n} ({model}, {record.get('what', '')})"
         module, _, attribute = model.partition(":")
+        if attribute.rpartition(".")[2] in independent:
+            continue  # an independent item type the release before never reads
         try:
             cls = getattr(importlib.import_module(module), attribute)
         except (ImportError, AttributeError) as error:
@@ -178,7 +205,7 @@ def probe(records: dict[str, object], source: str = "") -> list[str]:
         except Exception as error:  # any refusal is the finding
             found.append(f"{name}: refused ({_first_line(error)})")
             continue
-        if expect == "known" and (fields := unknown(parsed, stored)):
+        if expect == "known" and (fields := unknown(parsed, stored, preserved)):
             found.append(f"{name}: does not know {_paths(fields)}")
             continue
         if missing := lost(stored, written):
@@ -193,9 +220,55 @@ def probe(records: dict[str, object], source: str = "") -> list[str]:
 ITEMS_READER = "tests.stored_items"
 
 
-def items_probe(path: Path) -> list[str]:
+def _meets(first: tuple[str, str], second: tuple[str, str]) -> bool:
+    """Whether two key spaces (a partition prefix; an exact sort key or a prefix ending in
+    "#") can hold one same item."""
+    (a_pk, a_sk), (b_pk, b_sk) = first, second
+    if not (a_pk.startswith(b_pk) or b_pk.startswith(a_pk)):
+        return False
+    a_prefix, b_prefix = a_sk.endswith("#"), b_sk.endswith("#")
+    if a_prefix and b_prefix:
+        return a_sk.startswith(b_sk) or b_sk.startswith(a_sk)
+    if a_prefix:
+        return b_sk.startswith(a_sk)
+    if b_prefix:
+        return a_sk.startswith(b_sk)
+    return a_sk == b_sk
+
+
+def independent_problems(fixture: dict[str, Any], reader: Any, roots: Sequence[str]) -> list[str]:
+    """Each independent root's key space (the change's layout) apart from every key space
+    the release's reader lays out (its LAYOUT), and none of its stored items under one."""
+    if not roots:
+        return []
+    found: list[str] = []
+    layout = [entry for entry in fixture.get("layout", ()) if isinstance(entry, dict)]
+    theirs = [(str(l.partition), str(l.sort)) for l in getattr(reader, "LAYOUT", ())]
+    if not theirs:
+        return ["the release's raw-items reader has no LAYOUT, so a new item type cannot be shown apart from what it reads"]
+    for root in roots:
+        spaces = {
+            (str(e["partition"]), str(e["sort"]))
+            for e in layout
+            if str(e.get("model") or "").rpartition(":")[2].rpartition(".")[2] == root
+        }
+        if not spaces:
+            found.append(f"the change's layout names no key space for {root}, so it cannot be shown apart from what the release reads")
+        for space in sorted(spaces):
+            for other in sorted({o for o in theirs if _meets(space, o)}):
+                found.append(f"{root} is stored under {' '.join(space)}, which meets {' '.join(other)}, a key space the release reads: not an independent item type")
+            for item in fixture.get("items", ()):
+                key = (item.get("pk", {}).get("S", ""), item.get("sk", {}).get("S", ""))
+                if _meets(space, key) and any(_meets(key, o) for o in theirs):
+                    found.append(f"{' '.join(key)}: an item of {root} under a key the release reads")
+    return found
+
+
+def items_probe(path: Path, allow: dict[str, Any] | None = None) -> list[str]:
     """What the release's own raw-items reader found in the stored items (empty: it reads,
-    views and safely rewrites every one)."""
+    views and safely rewrites every one, and makes of them what the change's journey
+    recorded)."""
+    allow = allow or {}
     fixture = json.loads(path.read_text())
     try:
         reader = importlib.import_module(ITEMS_READER)
@@ -204,31 +277,35 @@ def items_probe(path: Path) -> list[str]:
     read_back = getattr(reader, "read_back", None)
     if not callable(read_back):
         return [f"{path.name}: the release's {ITEMS_READER} has no read_back, so it cannot be shown to read what the change stores"]
+    found = [f"{path.name}: {line}" for line in independent_problems(fixture, reader, allow.get("independentRoots", ()))]
+    differences = list(allow.get("probeDifferences", ()))
     try:
-        found = read_back(fixture)
+        found += [f"{path.name}: {line}" for line in (read_back(fixture, differences) if differences else read_back(fixture))]
     except Exception as error:  # the reader itself failing is the finding
-        return [f"{path.name}: the release's raw-items reader failed: {_first_line(error)}"]
-    return [f"{path.name}: {line}" for line in found]
+        found.append(f"{path.name}: the release's raw-items reader failed: {_first_line(error)}")
+    return found
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0] if __doc__ else None)
     parser.add_argument("--src", action="append", default=[], type=Path, help="put first on the import path")
     parser.add_argument("--items", type=Path, help="raw DynamoDB items for the release's raw-items reader")
+    parser.add_argument("--allow", type=Path, help="what the change's acknowledgement lets through (release_gates.allowances)")
     parser.add_argument("records", type=Path, nargs="+")
     args = parser.parse_args(argv)
     for src in reversed(args.src):
         sys.path.insert(0, str(src))
     named = len(args.records) > 1
+    allow = json.loads(args.allow.read_text()) if args.allow is not None else {}
     found: list[str] = []
     knew = True
     for path in args.records:
         records = json.loads(path.read_text())
-        problems = probe(records, path.name if named else "")
+        problems = probe(records, path.name if named else "", allow)
         found += problems
         knew = knew and not (problems and records.get("expect") == "known")
     if args.items is not None:
-        problems = items_probe(args.items)
+        problems = items_probe(args.items, allow)
         found += problems
         knew = knew and not problems
     for problem in found:

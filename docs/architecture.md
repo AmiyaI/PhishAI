@@ -1258,6 +1258,13 @@ safe. It detects it:
   closure captures, followed to any depth; never an object's identity, so
   the file is the same in every process, which a test checks with two hash
   seeds). Fields never stored and titles and descriptions are left out.
+  Under `raw` it also holds the adapter's raw layout: per key space, every
+  item attribute the adapter writes, how it is stored, whether every such
+  item holds it, and a document's model (`LAYOUT` in
+  `backend/tests/stored_items.py`, the one inventory, which the reader reads
+  by; `backend/tests/adapters/test_stored_items.py` fails when the adapter
+  writes an attribute it does not list). So a renamed, retyped or added item
+  attribute is a change to the snapshot too.
   `backend/tests/stored_schema.py` generates it and
   `backend/tests/unit/test_stored_schema.py` fails while it is stale. It is
   the reviewable record of intent: a change to what a model declares shows in
@@ -1279,6 +1286,17 @@ safe. It detects it:
     "decidedBy": "<who decided: the owner>"
   }
   ```
+
+  Three optional fields open the one-release paths below, each checked:
+  `readsOnly` (`{"PoolItem/tier maximum": 3}`: a limit this change widens,
+  by its key, with the bound the release before accepts, which the gate
+  checks against that release's snapshot), `independentRoots`
+  (`["ExportReceipt"]`: roots this change adds, each an item type no older
+  release reads) and `probeDifferences` (paths, as the raw-items probe names
+  them, at which the release before may make something else of the same
+  items: a deliberate change in behaviour, reviewed). An entry whose `from`
+  and `to` are one fingerprint holds `probeDifferences` for a change whose
+  snapshot is unchanged.
 
   The gate prints the entry with everything but the statement filled in. The
   fingerprints tie it to that one difference, and `changed` must name
@@ -1327,7 +1345,31 @@ safe. It detects it:
   the records export, the open round, the profile); and a read-modify-write
   of each kind of document through its write path (the learner's state, the
   profile, the pool index's reservations, a waitlist entry), after which the
-  raw table must equal what it was but for what that write changes. A
+  raw table must equal what it was but for what that write changes. Every
+  attribute that release's layout requires on an item must be there (an
+  attribute renamed is named as missing, beside the ones it does not know).
+  Then **meaning**: the candidate's journey records, beside the items, what
+  its own read paths return from them and what its conditional writes do to
+  them (`expected`, plain JSON, written by the same function of its reader,
+  `observe`): `reads` (quota counts per kind and scope, the waitlist's count,
+  the owner script's count and export rows, each pool's descriptors with
+  their states, reservations, count and revision, each pool record, each
+  audio claim's holder and expiry, the viewers' served sets and every view:
+  progression, practice, fix-its, reviews, every records page, the open
+  round, progress); `writes` (each quota counter consumed at the learner's
+  limit and at the global one, both refused, and below both, admitted, the
+  limits being the counts the candidate read; a repeat waitlist join at the
+  cap and below it; a fill reserved on the revision read, its template
+  again and a held template, then released; each audio claim taken while
+  held and at its expiry); and `changed`, every item those writes changed,
+  as stored. The release a rollback returns to runs the same writes, planned
+  from the candidate's reads, on the same items, and must return exactly
+  those values: every value it reads must equal the expected one; a key
+  only the expectation holds is a newer release's (a response field the
+  older release has no notion of) and is not compared. A difference fails
+  with its path (`expected /writes/consume USER#… QUOTA#…/at the learner's
+  limit: this release has 'admitted', the journey 'refused by the user
+  counter'`) unless the acknowledgement lists it in `probeDifferences`. A
   failure names the item and the attribute. A release with no such reader
   fails closed.
 **What the gate guarantees, exactly.** One release back (the release a
@@ -1347,18 +1389,23 @@ rollback returns to: `main`'s commit before the change, and `metBy`):
   the candidate's journey writes, through its own adapter and services,
   computes the journey's views from them, and rewrites each kind of
   document without losing or altering anything it does not own, including
-  the values at every limit the candidate's snapshot states and the
-  extremes the candidate's own validators accept. Unknown fields on the 35
-  tolerant models are kept on every rewrite (the stored-journey tests).
-- **Neither covers** behaviour and meaning: whether the older release acts
-  correctly on what it reads (a reading and a writing release can store
-  the same bytes); write paths, values or states the journey does not
-  produce (mitigated by the coverage assertions: a new model, adapter write
-  method or limit fails the tests until the journey covers it; a new value
-  of an existing field that only some rare path writes is not); a limit
-  hidden in a model validator that spans fields; more than one release back;
-  and which release prod serves (the owner confirms that, and records
-  `metBy` when it is not `main`'s commit before the change).
+  the values at every limit the candidate writes (the candidate's own
+  bounds, or the old bound for a limit declared read-only) and the extremes
+  the candidate's own validators accept; and that every read path and
+  conditional write the reader exercises returns from those items exactly
+  what it returns in the candidate, but for the differences acknowledged.
+  Unknown fields on the 35 tolerant models are kept on every rewrite (the
+  stored-journey tests).
+- **Neither covers** meaning beyond the exercised read paths and writes:
+  whether the older release acts correctly on what it reads anywhere else
+  (a reading and a writing release can store the same bytes); write paths,
+  values or states the journey does not produce (mitigated by the coverage
+  assertions: a new model, adapter write method, limit or item attribute
+  fails the tests until the journey and the layout cover it; a new value of
+  an existing field that only some rare path writes is not); a limit hidden
+  in a model validator that spans fields; more than one release back; and
+  which release prod serves (the owner confirms that, and records `metBy`
+  when it is not `main`'s commit before the change).
 
 **Two-step changes.** A change to stored data whose meaning an older release
 would mishandle ships as a reading release, then a writing release (expand,
@@ -1375,19 +1422,40 @@ then contract):
    acknowledgement says so. A rollback of it lands on the reading release,
    which understands the data.
 
-Which changes need two releases:
+Which changes need two releases. The gate implements exactly three paths
+through one release, each with an acknowledgement
+(`backend/tests/adapters/test_one_release_paths.py` runs each through the
+real gate, and the failing cases beside them):
 
-- **One release, with an acknowledgement:** a new optional field on a
-  tolerant model, when ignoring it is correct (the older release preserves
-  it). The statement says why ignoring it is correct.
-- **Two releases:** a new enum value, a new union alternative, a widened
-  limit, a removed field (first stop depending on it, then stop writing
-  it), and anything on a strict model (`Scenario`, the legacy
-  `LearnerProfile`): its reading release first makes it tolerant.
-- **One release, said so:** a brand-new item type that no older release
-  reads (a new root under keys nothing older looks up). There is nothing
-  for a reading release to read, so step one is unnecessary; the
-  acknowledgement says that.
+- **An optional field added to a tolerant model,** when ignoring it is
+  correct. The gate recognises it from the snapshots: in a definition the
+  entry names, the change only adds properties, none required, and the model
+  allows unknown fields in both releases. For those fields the round trip's
+  "known" records check keeping instead of knowing (the older release must
+  read the record and write it back unchanged, the field included). The
+  statement says why ignoring it is correct.
+- **A new independent item type:** a new root model, listed in
+  `independentRoots`, stored in a key space no older release reads. The
+  round trip does not ask the older release to instantiate its records, and
+  the probe checks that its key space (the candidate's layout, recorded in
+  the stored items) meets none in the older release's layout, and that none
+  of its items lies under a key the older release reads.
+- **A limit widened for reading only:** the reading release of a widened
+  limit, listed in `readsOnly` with the old bound. Its boundary step writes
+  at the old bound (what it can emit, not what it accepts), and a test
+  (`reads_only_problems`, with the writers' real caps in `WRITER_CAPS` of
+  `backend/tests/stored_items_journey.py`) fails when its own writers can
+  produce a value beyond it. The writing release removes the mark; its
+  snapshot is the reading release's, so it passes once the reading release
+  is what a rollback returns to, and fails against the release before it.
+- **Everything else, two releases,** and the gate fails it in one wherever
+  the older release cannot read what the change writes, acknowledged or
+  not, with the two-step rule in the message: a field on a strict model
+  (`Scenario`, the legacy `LearnerProfile`; its reading release first makes
+  it tolerant), a required field, a removed field (first stop depending on
+  it, then stop writing it), a new enum value or union alternative once
+  written. A reading release that only reads a new value passes with an
+  acknowledgement that says it is step one, since it stores nothing new.
 
 The three waiting changes, planned this way:
 
@@ -1408,9 +1476,10 @@ The three waiting changes, planned this way:
 - **The waitlist (merged, #25).** Its items (an entry per address, the count,
   the discarded-join item) and its network quota counter are item
   attributes written by UpdateItem, not model documents, so they join no
-  model registry and no snapshot; the raw-items probe covers them (the
-  function's count, the owner script's export and count, a repeat join
-  rewriting an entry). No older release reads them: one release.
+  model registry; the snapshot's raw layout lists them, and the raw-items
+  probe covers them (the function's count, the owner script's export and
+  count, a repeat join at the cap and below it, the network counter
+  consumed at its limit).
 
 **Values in a stored document.** Documents hold JSON values only, which is
 all any release's storage dump writes: strings, booleans, null, lists, maps
@@ -1460,7 +1529,10 @@ read and safely rewrote everything the newer one's journey wrote, and every
 difference between their declared schemas was acknowledged by the owner
 with the reason a rollback across it is safe. Whether the older release
 then acts correctly on what it reads is that judgement, and the reading
-release's own tests: the gate does not prove it.
+release's own tests: the gate does not prove it. What the owner does at
+the first promotion and at the first rollback after it, while releases from
+before the probe exist, is in `infra/README.md` (Release gates,
+Bootstrapping the probe).
 
 **Changing what is stored, from now on.**
 

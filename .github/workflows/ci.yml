@@ -573,7 +573,7 @@ jobs:
   release-gates:
     name: Release gates
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15  # release_gates.py: GATE_SECONDS, plus checkout and uv
     permissions:
       contents: read
     steps:

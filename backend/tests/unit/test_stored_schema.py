@@ -9,6 +9,7 @@ that copy, and the gate's comparison must hold it back until exactly that differ
 acknowledged, while a change that stores nothing new passes.
 """
 
+import dataclasses
 import importlib.util
 import json
 import os
@@ -24,7 +25,7 @@ from typing import Any
 import pytest
 
 from phishai.domain import persisted
-from tests.stored_schema import code, fingerprint_of, snapshot
+from tests.stored_schema import code, fingerprint, fingerprint_of, snapshot
 
 BACKEND = Path(__file__).resolve().parents[2]
 REPO_ROOT = BACKEND.parent
@@ -70,6 +71,54 @@ def test_the_snapshot_holds_every_persisted_model_and_every_root() -> None:
     models = {d for d, s in built["definitions"].items() if "x-code" in s}
     assert len(models) == len(persisted.persisted_models()) == 45
     assert "Outbox" not in built["definitions"]  # LearnerState.outbox is never stored
+
+
+def test_the_snapshot_records_the_raw_layout() -> None:
+    """Every item attribute the adapter writes outside model documents (tests/stored_items.py,
+    LAYOUT) is in the snapshot, by key space."""
+    raw = snapshot()["raw"]
+    assert raw["USER# QUOTA#"]["count"] == {"encoding": "number", "required": True}
+    assert raw["POOL# INDEX"]["pending"] == {
+        "encoding": "json-in-text",
+        "model": "Reservation",
+        "required": True,
+    }
+    assert raw["WAITLIST ENTRY#"].keys() == {
+        "consentVersion",
+        "expiresAt",
+        "joinedOn",
+        "revision",
+        "source",
+    }
+
+
+def test_a_renamed_raw_attribute_changes_the_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Codex, round four, 1: the quota counter's attribute renamed, count to used, in the
+    adapter and its layout. Raw attributes are not model documents, so only the raw layout
+    shows it; the gate holds it back until it is acknowledged."""
+    from tests import stored_items  # noqa: PLC0415
+
+    before = snapshot()
+    renamed = tuple(
+        dataclasses.replace(x, attribute="used")
+        if (x.sort, x.attribute) == ("QUOTA#", "count")
+        else x
+        for x in stored_items.LAYOUT
+    )
+    monkeypatch.setattr(stored_items, "LAYOUT", renamed)
+    after = snapshot()
+    gates = _gates()
+    differences = gates.schema_differences(before, after)
+    assert set(differences) == {"raw:USER# QUOTA#", "raw:GLOBAL QUOTA#"}
+    assert any(line.startswith("/count: removed") for line in differences["raw:USER# QUOTA#"])
+    assert any(line.startswith("/used: added") for line in differences["raw:USER# QUOTA#"])
+    (problem,) = gates.compare_schemas(before, after, [], "the release before")
+    assert "Nothing acknowledges it." in problem
+
+
+def test_the_snapshot_fingerprint_is_the_gates() -> None:
+    built = snapshot()
+    assert fingerprint(built) == _gates().fingerprint(built)
 
 
 def test_every_custom_validator_on_a_stored_model_is_fingerprinted() -> None:

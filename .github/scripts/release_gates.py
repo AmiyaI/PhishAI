@@ -67,6 +67,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import tomllib
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -76,7 +77,14 @@ from typing import Any
 GATES = Path("api/release-gates.json")
 CONTRACT = Path("api/openapi.yaml")
 PROBE = Path(".github/scripts/compat_probe.py")
-PROBE_SECONDS = 600  # each step: installing the release's locked dependencies, then the probe
+# The whole gate, every release's set-up and probe together: the Release gates jobs of
+# ci.yml and deploy.yml allow 15 minutes, this plus checkout and uv (a test checks), so the
+# gate fails closed with its own message, never by the job being cancelled. Measured with an
+# empty uv cache (about 100 MB of wheels per release): 7 to 10 s per release probed on a
+# laptop; a runner also fetches the Python the release requires. Two releases at most.
+GATE_SECONDS = 12 * 60
+JOB_MINUTES = 15
+_DEADLINE: list[float] = []  # when the gate's time runs out (time.monotonic), set by problems
 _VERSION = re.compile(r"^info:\n(?:  .*\n)*?  version: ['\"]?(\d+)\.(\d+)\.(\d+)['\"]?$", re.MULTILINE)
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 
@@ -144,10 +152,15 @@ SCHEMA_RULE = (
     "A change to stored data whose meaning the release a rollback returns to would"
     " mishandle ships in two releases: a reading release, which reads and correctly handles"
     " the new data but writes none, then a writing release, after the reading one is on"
-    " main and serving. A new optional field on a tolerant model is kept by the older"
-    " release, which ignores it: say why ignoring it is correct. A new enum value or union"
-    " alternative, a widened limit, a removed field, or anything on a strict model"
-    " (Scenario, LearnerProfile) breaks or misleads the older release: two releases"
+    " main and serving. An acknowledgement lets three changes through in one release: an"
+    " optional field added to a tolerant model (the release before must keep it whole, and"
+    " the statement says why ignoring it is correct); a new root model that is an"
+    " independent item type (independentRoots: its items in a key space the release before"
+    " never reads); and a limit widened for reading only (readsOnly: this release writes"
+    " nothing beyond the old bound, and its tests check its writers). Anything else (a new"
+    " field on a strict model such as Scenario or LearnerProfile, a required field, a new"
+    " enum value or union alternative written, a removed field) still fails in one release"
+    " wherever the release before cannot read what this one writes: two releases"
     " (docs/architecture.md, Stored records, Two-step changes)."
 )
 _FINGERPRINT = re.compile(r"^[0-9a-f]{16}$")
@@ -259,22 +272,164 @@ def acknowledgement_problems(entry: Mapping[str, Any], changed: Sequence[str]) -
     return found
 
 
+# The numeric and length limits of a snapshot, by key: "<definition>/<field>[/item|/value]
+# <keyword>", as the stored-items journey names them (backend/tests/stored_items_journey.py).
+_BOUNDS = ("maxLength", "minLength", "maxItems", "minItems", "maximum", "minimum", "exclusiveMaximum", "exclusiveMinimum")
+_UPPER = frozenset({"maxLength", "maxItems", "maximum", "exclusiveMaximum"})
+
+
+def _bounds(schema: object, position: tuple[str, ...]) -> Iterator[tuple[tuple[str, ...], str, Any]]:
+    if not isinstance(schema, Mapping):
+        return
+    for keyword in _BOUNDS:
+        if keyword in schema:
+            yield position, keyword, schema[keyword]
+    for alternative in schema.get("anyOf", ()):
+        yield from _bounds(alternative, position)
+    yield from _bounds(schema.get("items"), (*position, "item"))
+    yield from _bounds(schema.get("additionalProperties"), (*position, "value"))
+
+
+def limits_of(snapshot: Snapshot) -> dict[str, Any]:
+    """Every numeric and length limit of a snapshot's definitions, by key."""
+    found: dict[str, Any] = {}
+    for name, definition in snapshot.get("definitions", {}).items():
+        for field, schema in definition.get("properties", {}).items():
+            for position, keyword, bound in _bounds(schema, ()):
+                found[f"{name}/{field}{''.join(f'/{p}' for p in position)} {keyword}"] = bound
+    return found
+
+
+def widened_limits(previous: Snapshot, candidate: Snapshot) -> dict[str, Any]:
+    """The limits the candidate accepts more widely than the previous release, each with
+    the previous release's bound."""
+    old, new = limits_of(previous), limits_of(candidate)
+    return {
+        key: bound
+        for key, bound in sorted(old.items())
+        if key in new and (new[key] > bound if key.rpartition(" ")[2] in _UPPER else new[key] < bound)
+    }
+
+
+def additive_fields(previous: Snapshot, candidate: Snapshot, name: str) -> list[str] | None:
+    """The fields a change to one definition adds, when that is all it does and the model
+    is tolerant in both releases (extra fields allowed) and every added field optional; None
+    when the change to it is anything else. In serialization mode a defaulted field is
+    listed as required: that is part of adding it."""
+    before = previous.get("definitions", {}).get(name)
+    after = candidate.get("definitions", {}).get(name)
+    if not isinstance(before, Mapping) or not isinstance(after, Mapping):
+        return None
+    if before.get("x-config", {}).get("extra") != "allow" or after.get("x-config", {}).get("extra") != "allow":
+        return None
+    added = sorted(set(after.get("properties", {})) - set(before.get("properties", {})))
+    if not added or set(after.get("required", ())) & set(added):
+        return None
+
+    def without(schema: Mapping[str, Any], *, required: bool) -> dict[str, Any]:
+        kept = {**schema, "properties": {k: v for k, v in schema.get("properties", {}).items() if k not in added}}
+        if required and "required" in kept:
+            kept["required"] = [r for r in kept["required"] if r not in added]
+        return kept
+
+    if without(after, required=False) != dict(before):
+        return None
+    written_before = previous.get("serialization", {}).get(name)
+    written_after = candidate.get("serialization", {}).get(name)
+    if (written_before is None) != (written_after is None):
+        return None
+    if written_after is not None:
+        trimmed = without(written_after, required=True)
+        if "required" not in written_before and not trimmed.get("required"):
+            trimmed.pop("required", None)
+        if trimmed != dict(written_before):
+            return None
+    return added
+
+
+def allowances(previous: Snapshot, candidate: Snapshot, entry: Mapping[str, Any]) -> dict[str, Any]:
+    """What an acknowledgement lets the round trip and the raw-items probe accept, for the
+    probe (compat_probe.py --allow): the optional fields added to tolerant models among the
+    definitions it names (checked as kept whole, not as known), the independent roots it
+    declares (not instantiated; their key space checked apart from the release's), and the
+    differences in meaning it lists."""
+    preserved = [
+        [name, field]
+        for name in entry.get("changed", ())
+        if ":" not in name and name != "roots"
+        for field in additive_fields(previous, candidate, name) or ()
+    ]
+    return {
+        "preserved": preserved,
+        "independentRoots": sorted(entry.get("independentRoots") or ()),
+        "probeDifferences": sorted(entry.get("probeDifferences") or ()),
+    }
+
+
+def _declaration_problems(entry: Mapping[str, Any], previous: Snapshot, candidate: Snapshot) -> list[str]:
+    """What is wrong with what an entry declares beyond its statement: readsOnly limits,
+    independentRoots, probeDifferences."""
+    found: list[str] = []
+    reads_only = entry.get("readsOnly") or {}
+    widened = widened_limits(previous, candidate)
+    if not isinstance(reads_only, Mapping):
+        found.append('readsOnly must map each limit to the bound the release before accepts ({"PoolItem/tier maximum": 3})')
+        reads_only = {}
+    for key, bound in sorted(reads_only.items()):
+        definition = key.partition("/")[0]
+        if key not in widened:
+            found.append(f"readsOnly names {key}, which is not a limit this change widens from the release's")
+        elif bound != widened[key]:
+            found.append(f"readsOnly gives {key} as {bound}, and the release's bound is {widened[key]}")
+        elif definition not in entry.get("changed", ()):
+            found.append(f"readsOnly names {key}, whose definition {definition} it does not name as changed")
+    old_roots = set(previous.get("roots", {}).values())
+    new_roots = set(candidate.get("roots", {}).values())
+    for root in entry.get("independentRoots") or ():
+        if root not in new_roots - old_roots:
+            found.append(f"independentRoots names {root}, which is not a root this change adds")
+    differences = entry.get("probeDifferences") or []
+    if not isinstance(differences, list) or not all(isinstance(d, str) and d.startswith("/") for d in differences):
+        found.append('probeDifferences must list paths, as the probe names them ("/reads/...")')
+    return found
+
+
+def acknowledgement_for(
+    previous: Snapshot, candidate: Snapshot, acknowledged: Sequence[Mapping[str, Any]]
+) -> tuple[Mapping[str, Any] | None, list[str]]:
+    """The entry acknowledging the difference between two snapshots (their pair of
+    fingerprints, which are one when they are identical), once it holds; or what is wrong
+    with the entries for that pair."""
+    old, new = fingerprint(previous), fingerprint(candidate)
+    changed = sorted(schema_differences(previous, candidate))
+    wrong: list[str] = []
+    for entry in (a for a in acknowledged if a.get("from") == old and a.get("to") == new):
+        found = acknowledgement_problems(entry, changed) + _declaration_problems(entry, previous, candidate)
+        if not found:
+            return entry, []
+        wrong += found
+    return None, wrong
+
+
 def compare_schemas(
     previous: Snapshot, candidate: Snapshot, acknowledged: Sequence[Mapping[str, Any]], release: str
 ) -> list[str]:
-    """Empty when the snapshots are identical, or their difference is acknowledged;
-    otherwise the one problem, with the difference, the rule and the entry to add."""
+    """Empty when the snapshots are identical (and any entry for that pair holds), or
+    their difference is acknowledged; otherwise the one problem, with the difference, the
+    rule and the entry to add."""
     old, new = fingerprint(previous), fingerprint(candidate)
+    entry, wrong = acknowledgement_for(previous, candidate, acknowledged)
     if old == new:
+        if wrong:
+            return [f"the stored schema is {release}'s, and the entry for that pair is not enough: {'; '.join(wrong)}."]
+        return []
+    if entry is not None:
         return []
     differences = schema_differences(previous, candidate)
     changed = sorted(differences)
-    pair = [a for a in acknowledged if a.get("from") == old and a.get("to") == new]
-    wrong = [p for a in pair for p in acknowledgement_problems(a, changed)]
-    if pair and not wrong:
-        return []
+    widened = widened_limits(previous, candidate)
     shown = "\n".join(f"  {name}:\n" + "\n".join(f"    {line}" for line in lines) for name, lines in differences.items())
-    entry = {
+    template = {
         "from": old,
         "to": new,
         "changed": changed,
@@ -286,11 +441,19 @@ def compare_schemas(
         if wrong
         else " Nothing acknowledges it."
     )
+    reading = (
+        "\nIt widens limits. If this release reads them but writes nothing beyond the old"
+        " bounds (a reading release), add to the entry, and its tests check the writers"
+        f" (backend/tests/stored_items_journey.py, WRITER_CAPS): \"readsOnly\": {json.dumps(widened)}"
+        if widened
+        else ""
+    )
     return [
         f"the stored schema differs from {release}'s ({old} -> {new}), in {', '.join(changed)}."
         f"{why}\n{shown}\n{SCHEMA_RULE}\nOnce the owner has judged a rollback across it safe,"
         f" add this to the gate's schemaChanges in {GATES}, the statement filled in:\n"
-        + json.dumps(entry, indent=2)
+        + json.dumps(template, indent=2)
+        + reading
     ]
 
 
@@ -300,14 +463,18 @@ def _snapshot_at(repo: Path, commit: str, schema: Path) -> Snapshot:
     return json.loads(shown.stdout) if shown.returncode == 0 else {}
 
 
-def schema_problems(repo: Path, gate: Gate, commit: str) -> list[str]:
-    """The stored schema of the change (the working tree) against the release's."""
+def schema_problems(repo: Path, gate: Gate, commit: str) -> tuple[list[str], dict[str, Any] | None]:
+    """The stored schema of the change (the working tree) against the release's, and what
+    the acknowledgement of their difference lets the probe accept (None: nothing)."""
     assert gate.schema is not None
     path = repo / gate.schema
     if not path.is_file():
-        return [f"the change has no {gate.schema}: generate it (backend/tests/stored_schema.py)."]
+        return [f"the change has no {gate.schema}: generate it (backend/tests/stored_schema.py)."], None
     candidate = json.loads(path.read_text())
-    return compare_schemas(_snapshot_at(repo, commit, gate.schema), candidate, gate.schema_changes, commit)
+    previous = _snapshot_at(repo, commit, gate.schema)
+    found = compare_schemas(previous, candidate, gate.schema_changes, commit)
+    entry, _ = acknowledgement_for(previous, candidate, gate.schema_changes)
+    return found, None if entry is None else allowances(previous, candidate, entry)
 
 
 # The Python environment of a release's own backend (its locked runtime dependencies), as
@@ -315,12 +482,20 @@ def schema_problems(repo: Path, gate: Gate, commit: str) -> list[str]:
 type PythonIn = Callable[[Path], list[str]]
 
 
+def _seconds_left() -> float:
+    """What is left of the gate's time, for the next step (never nothing: a step started
+    with no time left times out at once, and the gate fails closed)."""
+    if not _DEADLINE:
+        return float(GATE_SECONDS)
+    return max(_DEADLINE[0] - time.monotonic(), 0.001)
+
+
 class ProbeSetupError(Exception):
     """The release's environment could not be set up: the gate fails closed."""
 
 
 def _setup(command: list[str], cwd: Path) -> None:
-    ran = subprocess.run(command, capture_output=True, text=True, check=False, cwd=cwd, timeout=PROBE_SECONDS)
+    ran = subprocess.run(command, capture_output=True, text=True, check=False, cwd=cwd, timeout=_seconds_left())
     if ran.returncode != 0:
         last = (ran.stderr.strip().splitlines() or [""])[-1]
         raise ProbeSetupError(f"{' '.join(command[:3])} failed (exit {ran.returncode}): {last}")
@@ -356,11 +531,17 @@ def release_python(backend: Path) -> list[str]:
 
 
 def run_probe(
-    repo: Path, commit: str, records: Sequence[Path], python_in: PythonIn = release_python, items: Path | None = None
+    repo: Path,
+    commit: str,
+    records: Sequence[Path],
+    python_in: PythonIn = release_python,
+    items: Path | None = None,
+    allow: Mapping[str, Any] | None = None,
 ) -> list[str]:
     """What the compatibility probe found running the commit's own backend against the
     records files (empty when every record is read and written back whole) and, with
-    `items`, the commit's own raw-items reader against the change's stored items."""
+    `items`, the commit's own raw-items reader against the change's stored items; `allow`,
+    what the acknowledgement of the change lets it accept (allowances)."""
     archive = _git_bytes(repo, "archive", "--format=tar", commit, "backend")
     if archive is None:
         return [f"{commit} has no backend/ to probe."]
@@ -375,12 +556,16 @@ def run_probe(
             command = [*python_in(backend), str((repo / PROBE).resolve()), "--src", str(backend / "src"), "--src", str(backend)]
             if items is not None:
                 command += ["--items", str((repo / items).resolve())]
+            if allow:
+                allowed = Path(tmp) / "allow.json"
+                allowed.write_text(json.dumps(allow))
+                command += ["--allow", str(allowed)]
             command += files
-            ran = subprocess.run(command, capture_output=True, text=True, check=False, cwd=tmp, timeout=PROBE_SECONDS)
+            ran = subprocess.run(command, capture_output=True, text=True, check=False, cwd=tmp, timeout=_seconds_left())
         except FileNotFoundError as error:
             return [f"the compatibility probe needs {error.filename or 'uv'}, which is not installed."]
         except subprocess.TimeoutExpired:
-            return [f"the compatibility probe did not finish in {PROBE_SECONDS} s."]
+            return [f"the compatibility probe did not finish within the gate's {GATE_SECONDS} s."]
         except ProbeSetupError as error:
             return [f"the compatibility probe could not set up {commit}'s backend: {error}"]
     if ran.returncode == 0:
@@ -483,9 +668,14 @@ def _probe_gate(repo: Path, gate: Gate, base: str, held: str, python_in: PythonI
         found += [f"release gate {gate.id}: {held} {p}" for p in run_probe(repo, "HEAD", files, python_in, items=gate.items)]
         return found
     for commit in dict.fromkeys(targets):
+        allow = None
         if gate.schema is not None:
-            found += [f"release gate {gate.id}: {held} {p}" for p in schema_problems(repo, gate, commit)]
-        found += [f"release gate {gate.id}: {held} {p}" for p in run_probe(repo, commit, files, python_in, items=gate.items)]
+            schema, allow = schema_problems(repo, gate, commit)
+            found += [f"release gate {gate.id}: {held} {p}" for p in schema]
+        found += [
+            f"release gate {gate.id}: {held} {p}"
+            for p in run_probe(repo, commit, files, python_in, items=gate.items, allow=allow)
+        ]
     return found
 
 
@@ -494,6 +684,7 @@ def problems(repo: Path, branch: str, base: str, python_in: PythonIn = release_p
     `base`; empty when nothing does. `python_in` is how the probe runs a release's own
     backend."""
     version = contract_version((repo / CONTRACT).read_text())
+    _DEADLINE[:] = [time.monotonic() + GATE_SECONDS]
     found: list[str] = []
     for gate in load_gates((repo / GATES).read_text()):
         if gate.branch != branch or version < gate.from_contract:

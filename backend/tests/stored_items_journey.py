@@ -16,7 +16,13 @@ snapshot, and for every field a custom validator of ours checks, a stored record
 value at that limit (found by asking this release's own models what they accept), written
 through the adapter's own write paths. So a release that widens a limit, by a constant, a
 `functools.partial` or a closure, writes a value the release before it can be shown to
-refuse.
+refuse. A limit the release's acknowledgement declares read-only (reads_only) is written
+at the bound it declares, the release before's: the boundary witnesses are what this
+release can emit, and reads_only_problems checks its writers keep to it.
+
+Last, what this release's own read paths and conditional writes make of the items it
+stored (tests/stored_items.py, observe): the fixture's `expected`, which the release a
+rollback returns to must reproduce.
 
 `journey(dynamodb)` returns the fixture and what the journey covered; `main` writes it
 standalone (its own moto), which is how the reproductions run it from a changed copy of the
@@ -31,14 +37,13 @@ import inspect
 import json
 import math
 import os
-import secrets
 import sys
 import textwrap
-from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import FrameType, ModuleType, SimpleNamespace
+from types import FrameType, ModuleType
 from typing import Any
 
 import boto3
@@ -53,7 +58,8 @@ from phishai.domain.grading import Attempt
 from phishai.domain.models import Scenario, ScenarioType, Verdict
 from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression import learner as ln
-from phishai.domain.progression.items import ItemUse, PoolItem
+from phishai.domain.progression import pool
+from phishai.domain.progression.items import ItemUse, PoolItem, tier_for_difficulty
 from phishai.domain.progression.pool import Reservation, pool_item
 from phishai.domain.progression.records import AnswerEntry, ModuleEvent
 from phishai.ports import LearnerWrite
@@ -91,6 +97,72 @@ UNREPRESENTABLE: Mapping[str, str] = {
     "LearnerState/version minimum 0": "version 0 means never stored: a stored state is 1 on",
     "LearnerProfile/version minimum 0": "version 0 means never stored: a stored profile is 1 on",
 }
+
+# A limit widened for reading only (docs/architecture.md, Stored records, Two-step
+# changes): the reading release accepts the wider bound and writes none beyond the old one.
+# Its acknowledgement in api/release-gates.json declares it, by the limit's key and the
+# bound the release before accepts ("readsOnly": {"PoolItem/tier maximum": 3}); the gate
+# checks that bound against that release's snapshot, the boundary step writes at it, and
+# reads_only_problems checks that this release's own writers keep to it.
+GATES = Path(__file__).resolve().parents[2] / "api" / "release-gates.json"
+
+
+def reads_only() -> dict[str, Any]:
+    """The read-only limits the acknowledgement of this release's snapshot declares (an
+    entry whose `to` is this snapshot's fingerprint), by key: the bound writers keep to."""
+    if not GATES.is_file():
+        return {}
+    current = stored_schema.fingerprint(stored_schema.snapshot())
+    found: dict[str, Any] = {}
+    for gate in json.loads(GATES.read_text())["gates"]:
+        for entry in gate.get("schemaChanges", ()):
+            if entry.get("to") == current:
+                found |= entry.get("readsOnly") or {}
+    return found
+
+
+def _largest_tier_written() -> int:
+    """The largest tier any writer of this release produces: a scenario's difficulty
+    folded into its tier (pool.pool_item), and the tiers fills are planned in (pool.TIERS).
+    Every other tier stored is copied from one of these."""
+    folded = []
+    for difficulty in range(-100, 101):
+        with contextlib.suppress(ValueError):
+            folded.append(tier_for_difficulty(difficulty))
+    return max(*folded, *pool.TIERS)
+
+
+# What this release's writers produce at most (or least) for a limit, by the field and the
+# keyword: what a read-only declaration is checked against. A limit with no entry cannot be
+# declared read-only until one is added from the code that writes it.
+WRITER_CAPS: Mapping[tuple[str, str], Callable[[], int]] = {
+    ("tier", "maximum"): _largest_tier_written,
+}
+_UPPER = frozenset({"maximum", "maxLength", "maxItems"})
+_LOWER = frozenset({"minimum", "minLength", "minItems"})
+
+
+def reads_only_problems(declared: Mapping[str, Any]) -> list[str]:
+    """What is wrong with read-only declarations: a limit whose writers are not known, or
+    whose writers produce a value beyond the declared bound."""
+    found: list[str] = []
+    for key, bound in sorted(declared.items()):
+        place, _, keyword = key.rpartition(" ")
+        alias = place.partition("/")[2]
+        cap = WRITER_CAPS.get((alias, keyword))
+        if cap is None or keyword not in _UPPER | _LOWER:
+            found.append(
+                f"{key}: declared read-only, but nothing says what this release's writers"
+                " produce there (tests/stored_items_journey.py, WRITER_CAPS)"
+            )
+            continue
+        written = cap()
+        if (written > bound) if keyword in _UPPER else (written < bound):
+            found.append(
+                f"{key}: declared read-only at {bound}, but this release's writers produce"
+                f" {written}: this is the writing release, so the declaration goes"
+            )
+    return found
 
 
 # Which adapter methods write, and which the journey ran.
@@ -133,13 +205,47 @@ def write_methods() -> frozenset[str]:
     return frozenset(m for m in writes if not m.startswith("_"))
 
 
-class _Recording:
-    """The table client, recording which public adapter method each write ran under."""
+type Written = tuple[str, str, str, str]  # an item's keys, an attribute, its DynamoDB type
 
-    def __init__(self, client: Any, repo: DynamoRepository, seen: set[str]) -> None:
+
+def _written_keys(name: str, kwargs: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    if name == "put_item":
+        return [kwargs["Item"]]
+    if name in {"update_item", "delete_item"}:
+        return [kwargs["Key"]]
+    if name == "transact_write_items":
+        return [
+            op.get("Item") or op["Key"]
+            for item in kwargs["TransactItems"]
+            for op in item.values()
+            if isinstance(op, Mapping)
+        ]
+    raise AssertionError(f"the journey records no attributes for {name}")
+
+
+class _Recording:
+    """The table client, recording which public adapter method each write ran under, and
+    each attribute every write left on the items it wrote (so an attribute a later write
+    removes, such as an emptied set, is in the layout inventory too)."""
+
+    def __init__(
+        self, client: Any, repo: DynamoRepository, seen: set[str], written: set[Written]
+    ) -> None:
         self._inner = client
         self._repo = repo
         self._seen = seen
+        self._written = written
+
+    def _record(self, name: str, kwargs: Mapping[str, Any]) -> None:
+        for key in _written_keys(name, kwargs):
+            got = self._inner.get_item(
+                TableName=kwargs.get("TableName", TABLE),
+                Key={k: key[k] for k in (adapter.PARTITION_KEY, adapter.SORT_KEY)},
+                ConsistentRead=True,
+            )
+            item = got.get("Item", {})
+            pk, sk = (key[k]["S"] for k in (adapter.PARTITION_KEY, adapter.SORT_KEY))
+            self._written |= {(pk, sk, a, next(iter(v))) for a, v in item.items()}
 
     def __getattr__(self, name: str) -> Any:
         target = getattr(self._inner, name)
@@ -157,7 +263,9 @@ class _Recording:
                 frame = frame.f_back
             if outermost is not None:
                 self._seen.add(outermost)
-            return target(*args, **kwargs)
+            result = target(*args, **kwargs)
+            self._record(name, kwargs)
+            return result
 
         return recorded
 
@@ -403,22 +511,6 @@ def _waitlist_script() -> ModuleType:
     return module
 
 
-@contextlib.contextmanager
-def _fixed_revisions() -> Iterator[None]:
-    """Waitlist revisions are random (secrets.token_hex): numbered here, so the fixture is
-    stable."""
-    count = iter(range(1, 10_000))
-    real = secrets
-    numbered = SimpleNamespace(
-        token_hex=lambda n: f"{next(count):0{2 * n}x}", SystemRandom=real.SystemRandom
-    )
-    setattr(adapter, "secrets", numbered)  # noqa: B010 - the adapter's own module global
-    try:
-        yield
-    finally:
-        setattr(adapter, "secrets", real)  # noqa: B010
-
-
 # The boundary step.
 
 
@@ -446,12 +538,20 @@ class Limit:
     keyword: str
     bound: Any
     kind: str  # the JSON type at that position
+    # The bound this release's writers keep to, when narrower than the one it accepts: a
+    # limit widened for reading only (reads_only); None, the accepted bound.
+    writes: Any = None
+
+    @property
+    def key(self) -> str:
+        """The limit without its bound, as an acknowledgement's readsOnly names it."""
+        at = "".join(f"/{p}" for p in self.position)
+        return f"{self.definition}/{self.alias}{at} {self.keyword}"
 
     @property
     def name(self) -> str:
-        at = "".join(f"/{p}" for p in self.position)
         bound = self.bound if self.keyword != "search" else "the longest accepted"
-        return f"{self.definition}/{self.alias}{at} {self.keyword} {bound}"
+        return f"{self.key} {bound}"
 
 
 def _limits_in(
@@ -646,7 +746,7 @@ def _distinct(value: Json, n: int) -> Json:
 
 
 def _bound_value(limit: Limit) -> Any:
-    bound = limit.bound
+    bound = limit.bound if limit.writes is None else limit.writes
     if limit.keyword == "exclusiveMaximum":
         return bound - 1 if limit.kind == "integer" else math.nextafter(bound, -math.inf)
     if limit.keyword == "exclusiveMinimum":
@@ -803,7 +903,15 @@ def boundary_records(items: Sequence[Mapping[str, Any]]) -> tuple[list[_Pack], B
     where = occurrences(items)
     packs: list[_Pack] = []
     report = Boundary()
-    for limit in limits():
+    narrowed = reads_only()
+    for accepted in limits():
+        # A limit this release reads wider than it writes is written at the bound it
+        # writes (the release before's): its boundary witnesses are what it can emit.
+        limit = (
+            accepted
+            if accepted.key not in narrowed
+            else replace(accepted, writes=narrowed[accepted.key])
+        )
         if limit.name in UNREPRESENTABLE:
             report.refused[limit.name] = UNREPRESENTABLE[limit.name]
             continue
@@ -927,6 +1035,7 @@ class Journey:
     fixture: dict[str, Json]
     writes: frozenset[str]  # the adapter's public write methods the journey ran
     boundary: Boundary
+    written: frozenset[Written]  # every attribute a write of the adapter's left on an item
 
 
 def scan(dynamodb: Any) -> list[dict[str, Any]]:
@@ -946,9 +1055,10 @@ def journey(dynamodb: Any) -> Journey:
     repo = api.progression._store
     assert isinstance(repo, DynamoRepository)
     seen: set[str] = set()
-    repo._client = _Recording(dynamodb, repo, seen)  # type: ignore[assignment]
+    written: set[Written] = set()
+    repo._client = _Recording(dynamodb, repo, seen, written)  # type: ignore[assignment]
     api.clock[0] = NOW
-    with _fixed_revisions():
+    with si.fixed_revisions():
         _seed_pool(repo)
         _learner_a(api)
         _learner_b(api)
@@ -958,14 +1068,18 @@ def journey(dynamodb: Any) -> Journey:
         _waitlist(api, dynamodb)
         packs, report = boundary_records(scan(dynamodb))
         write_boundary(repo, packs, api.clock[0], report)
-    fixture = {
+    fixture: dict[str, Json] = {
         "description": DESCRIPTION,
         "expect": si.EXPECT,
         "now": api.clock[0].astimezone(UTC).isoformat(),
         "viewers": [USER, OTHER_USER],
+        "layout": si.layout_description(),
         "items": [si.encode_item(i) for i in scan(dynamodb)],
     }
-    return Journey(fixture, frozenset(seen), report)
+    # What this release's read paths return from those items, and what its conditional
+    # writes do to them: the rollback target must make exactly the same of them.
+    fixture["expected"] = si.observe(fixture)
+    return Journey(fixture, frozenset(seen), report, frozenset(written))
 
 
 def main(argv: Sequence[str]) -> int:

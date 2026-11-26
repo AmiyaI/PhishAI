@@ -111,7 +111,10 @@ Put each test where its layer is tested. No test reaches AWS.
   `UPDATE_FIXTURES=1 uv run pytest tests/unit/test_stored_schema.py tests/unit/test_compatibility_probe.py tests/adapters/test_stored_items.py --no-cov`.
   A new adapter method that writes, persisted model or limit must join the
   journey (`tests/stored_items_journey.py`); `tests/adapters/test_stored_items.py`
-  fails until it does. `tests/stored_items.py` is the reader the gate runs
+  fails until it does. Every item attribute the adapter writes is listed in
+  `LAYOUT` (`tests/stored_items.py`), the one inventory the reader reads by
+  and the snapshot records; the same test fails on an attribute it does not
+  list. `tests/stored_items.py` is the reader the gate runs
   from the release a rollback returns to: it imports only the runtime
   dependencies and the `probe` group (moto), never pytest.
   The gate holds the difference back from `main` until the owner

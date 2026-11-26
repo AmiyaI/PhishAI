@@ -1909,8 +1909,9 @@ release:
   `schema`) is the JSON Schema of every model the table stores, in validation
   and serialization mode, with each model's configuration, each field's
   exclusion rules and serialization alias, and a fingerprint of its custom
-  validators (what a `functools.partial` binds and a closure captures too), generated
-  from the models (`backend/tests/stored_schema.py`; a backend test fails
+  validators (what a `functools.partial` binds and a closure captures too),
+  and the adapter's raw layout (every item attribute it writes, by key
+  space), generated from the models (`backend/tests/stored_schema.py`; a backend test fails
   while it is stale). The gate compares the change's file with the one
   committed at the release a rollback returns to. Identical, it passes.
   Different, it fails, printing the difference definition by definition and
@@ -1922,7 +1923,12 @@ release:
   with the statement left to fill in, and refuses a placeholder (`TODO`,
   `TBD`, `n/a`) or a statement shorter than 40 characters and 6 words. The
   machine detects a change to what the models declare; whether a rollback
-  across it is safe is the owner's judgement, recorded there. The gate binds
+  across it is safe is the owner's judgement, recorded there. Three optional
+  fields open the one-release paths (`docs/architecture.md`, Stored records,
+  Two-step changes), each checked by the gate: `readsOnly` (a limit widened
+  for reading only, with the release's bound), `independentRoots` (a new
+  item type in a key space the release never reads) and `probeDifferences`
+  (differences in meaning the owner reviewed, by the probe's path). The gate binds
   the entry to that one change but cannot tell who wrote it: the owner's
   review of `api/release-gates.json` in the pull request is the control.
 - **The round trip.** The probe (`.github/scripts/compat_probe.py`) extracts
@@ -1952,9 +1958,13 @@ release:
   back as stored, every item read through the release's adapter, the
   journey's views computed through its services, and a read-modify-write of
   each kind of document through its adapter leaving the raw items unchanged
-  but for what that write changes. A failure names the item and the
-  attribute. A release without the reader (or without the `probe` group)
-  fails closed.
+  but for what that write changes. Then meaning: its read paths and
+  conditional writes (quota consumed at the limit, a repeat waitlist join,
+  a reservation, a claim takeover) must return from the same items exactly
+  what the change's journey recorded they return in the change
+  (`expected`), but for the acknowledged `probeDifferences`. A failure
+  names the item and the attribute, or the path of the difference. A
+  release without the reader (or without the `probe` group) fails closed.
 
 Which release is probed:
 
@@ -1974,6 +1984,29 @@ Which release is probed:
   `"metBy": {"contract": "<its version>", "commit": "<40 hex characters>"}`.
   The gate checks that the commit is on `main` and carries that contract
   version, and compares and probes it too. Otherwise `metBy` stays `null`.
+
+**Bootstrapping the probe.** The `probe` group and the reader arrive with
+the tolerant readers; a release from before them cannot be probed, and the
+gate fails closed against one (uv reports that the group `probe` is not
+defined). Today only `dev` commits from before them are such releases, and
+`dev` is never held back, so nothing blocks; running the gate by hand with
+`--base` at such a commit fails, as it should.
+
+- **At the first promotion** (`main` still holding no backend), the gate
+  takes the first-release path above: the change's own backend reads its own
+  records and raw items, in an environment of its runtime dependencies and
+  `probe` group only. The owner records nothing: `metBy` stays `null` and
+  `schemaChanges` needs no entry. From then on every backend on `main`
+  carries the reader and the group.
+- **At the first rollback after it,** the owner redeploys `main`'s previous
+  release by the runbook, which is that first release or a later one, so it
+  carries the reader. In the pull request of the next promotion the owner
+  records it as `metBy` (its contract version and commit), and the gate
+  compares and probes the change against it as well as against `main`'s
+  previous commit; once prod serves `main`'s commit again, `metBy` goes back
+  to `null`. A rollback below the first release (to the earlier app, which
+  has no backend) is outside the gate: nothing can be probed there, and it
+  is not a rollback of this backend but a restore.
 
 So the owner records nothing for an ordinary promotion that stores nothing
 new. One whose stored schema differs needs the owner's acknowledgement in
@@ -1995,9 +2028,10 @@ After a rollback, remove `metBy` once prod again serves `main`'s commit.
 (Stored records, What the gate guarantees, exactly): the snapshot detects a
 change to what the models declare; the raw-items probe proves the release
 before reads and safely rewrites what the change's journey writes, limits
-included. **What it cannot see:** behaviour and meaning (a reading and a
-writing release can store the same bytes); write paths or values the
-journey does not produce (a new model, adapter write method or limit fails
+included, and returns from them what the change's own read paths and
+conditional writes return. **What it cannot see:** meaning beyond the read
+paths and writes it exercises (a reading and a writing release can store the
+same bytes); write paths or values the journey does not produce (a new model, adapter write method or limit fails
 the backend's coverage tests until the journey covers it); which release is
 deployed and serving on every instance (GitHub's history is all it can see,
 so that is the owner's check above); and anything more than one release

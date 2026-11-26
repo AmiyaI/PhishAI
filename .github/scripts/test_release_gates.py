@@ -376,6 +376,165 @@ def test_the_snapshot_is_not_a_records_file(repo: Path) -> None:
     assert {f.name for f in files} == {"records.json", "zz-more.json"}
 
 
+# The one-release paths an acknowledgement opens (docs/architecture.md, Stored records,
+# Two-step changes); backend/tests/adapters/test_one_release_paths.py runs each end to end
+# with the real models.
+
+_TOLERANT = {"extra": "allow"}
+
+
+def _tolerant(**properties: object) -> dict[str, object]:
+    return {
+        "description": "d",
+        "roots": {"stored.models:LearnerState": "LearnerState"},
+        "definitions": {
+            "LearnerState": {
+                "properties": {"version": {"type": "integer"}, "reviews": {"items": {"type": "string"}, "maxItems": 30, "type": "array"}, **properties},
+                "required": ["version"],
+                "type": "object",
+                "x-config": _TOLERANT,
+            },
+        },
+        "serialization": {
+            "LearnerState": {"properties": {"version": {"type": "integer"}, **properties}, "required": ["version", *properties], "type": "object"},
+        },
+    }
+
+
+def test_an_optional_field_added_to_a_tolerant_model_is_additive() -> None:
+    gates = _gates()
+    before, after = _tolerant(), _tolerant(hintsEnabled={"default": False, "type": "boolean"})
+    assert gates.additive_fields(before, after, "LearnerState") == ["hintsEnabled"]
+    entry = _entry(gates, before, after, changed=["LearnerState", "serialization:LearnerState"])
+    assert gates.allowances(before, after, entry)["preserved"] == [["LearnerState", "hintsEnabled"]]
+    # Required, on a strict model, or beside any other change: not additive.
+    required = json.loads(json.dumps(after))
+    required["definitions"]["LearnerState"]["required"].append("hintsEnabled")
+    strict = json.loads(json.dumps(after))
+    strict["definitions"]["LearnerState"]["x-config"] = {"extra": "forbid"}
+    strict_before = json.loads(json.dumps(before))
+    strict_before["definitions"]["LearnerState"]["x-config"] = {"extra": "forbid"}
+    more = json.loads(json.dumps(after))
+    more["definitions"]["LearnerState"]["properties"]["version"]["maximum"] = 9
+    assert gates.additive_fields(before, required, "LearnerState") is None
+    assert gates.additive_fields(strict_before, strict, "LearnerState") is None
+    assert gates.additive_fields(before, more, "LearnerState") is None
+    assert gates.additive_fields(before, before, "LearnerState") is None
+
+
+def test_a_limit_widened_for_reading_only_is_declared_with_the_release_bound() -> None:
+    gates = _gates()
+    before = _tolerant()
+    after = json.loads(json.dumps(before))
+    after["definitions"]["LearnerState"]["properties"]["reviews"]["maxItems"] = 31
+    assert gates.widened_limits(before, after) == {"LearnerState/reviews maxItems": 30}
+    changed = sorted(gates.schema_differences(before, after))
+
+    def found(reads_only: object) -> list[str]:
+        entry = _entry(gates, before, after, changed=changed, readsOnly=reads_only)
+        return gates.compare_schemas(before, after, [entry], "it")
+
+    assert found({"LearnerState/reviews maxItems": 30}) == []
+    assert "the release's bound is 30" in found({"LearnerState/reviews maxItems": 31})[0]
+    assert "not a limit this change widens" in found({"LearnerState/version maximum": 3})[0]
+    assert "must map each limit" in found(["LearnerState/reviews maxItems"])[0]
+    # The gate prints the declaration a reading release would add.
+    (shown,) = gates.compare_schemas(before, after, [], "it")
+    assert '"readsOnly": {"LearnerState/reviews maxItems": 30}' in shown
+    assert "WRITER_CAPS" in shown
+
+
+def test_an_independent_root_must_be_one_the_change_adds() -> None:
+    gates = _gates()
+    before = _tolerant()
+    after = json.loads(json.dumps(before))
+    after["roots"]["stored.models:ExportReceipt"] = "ExportReceipt"
+    after["definitions"]["ExportReceipt"] = {"properties": {}, "type": "object"}
+    changed = sorted(gates.schema_differences(before, after))
+    ok = _entry(gates, before, after, changed=changed, independentRoots=["ExportReceipt"])
+    assert gates.compare_schemas(before, after, [ok], "it") == []
+    assert gates.allowances(before, after, ok)["independentRoots"] == ["ExportReceipt"]
+    old = _entry(gates, before, after, changed=changed, independentRoots=["LearnerState"])
+    assert "LearnerState, which is not a root this change adds" in gates.compare_schemas(before, after, [old], "it")[0]
+
+
+def test_identical_snapshots_may_carry_acknowledged_differences_in_meaning() -> None:
+    """A change that alters what a read path returns from the same items, its snapshot
+    unchanged: the entry for that pair (from and to one fingerprint) lists them."""
+    gates = _gates()
+    same = _tolerant()
+    entry = _entry(gates, same, same, changed=[], probeDifferences=["/reads/view getProgression USER#u/level"])
+    assert gates.compare_schemas(same, same, [entry], "it") == []
+    assert gates.allowances(same, same, entry)["probeDifferences"] == ["/reads/view getProgression USER#u/level"]
+    unsigned = entry | {"rollbackSafe": "TODO"}
+    (found,) = gates.compare_schemas(same, same, [unsigned], "it")
+    assert "the entry for that pair is not enough" in found
+    wrong = entry | {"probeDifferences": ["reads/x"]}
+    assert "probeDifferences must list paths" in gates.compare_schemas(same, same, [wrong], "it")[0]
+
+
+# A stand-in reader that knows `allowed` and lays out one key space, as
+# backend/tests/stored_items.py does.
+_ALLOWING_READER = """class Layout:
+    def __init__(self, partition, sort):
+        self.partition, self.sort = partition, sort
+
+
+LAYOUT = (Layout("USER#", "PROGRESSION"), Layout("USER#", "QUOTA#"))
+
+
+def read_back(fixture, allowed=()):
+    found = [("/reads/quota USER#u QUOTA#m#d/user", "this release has 0, the journey 1")]
+    return [f"expected {p}: {line}" for p, line in found if not any(p == a or p.startswith(a + "/") for a in allowed)]
+"""
+
+
+def _allowing(repo: Path, version: str, layout: list[dict[str, object]], changes: list[dict[str, object]] | None = None, snapshot: dict[str, object] | None = None) -> str:
+    _items_gate(repo, version)
+    gate = json.loads((repo / "api" / "release-gates.json").read_text())
+    gate["gates"][0] |= {"schema": "api/compatibility/stored-schema.json", "schemaChanges": changes or []}
+    (repo / "api" / "release-gates.json").write_text(json.dumps(gate))
+    (repo / "api" / "compatibility" / "stored-schema.json").write_text(json.dumps(snapshot or _SCHEMA))
+    path = repo / "api" / "compatibility" / "stored-items.json"
+    fixture = json.loads(path.read_text()) | {"layout": layout}
+    path.write_text(json.dumps(fixture))
+    (repo / "backend" / "tests" / "stored_items.py").write_text(_ALLOWING_READER)
+    subprocess.run([*GIT, "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run([*GIT, "-C", str(repo), "commit", "-q", "-m", f"{version} allowing"], check=True)
+    return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def test_the_probe_accepts_only_the_differences_in_meaning_acknowledged(repo: Path) -> None:
+    gates = _gates()
+    base = _allowing(repo, "1.7.0", [])
+    _allowing(repo, "1.8.0", [])
+    found = "\n".join(gates.problems(repo, "main", base, _local_python))
+    assert "expected /reads/quota USER#u QUOTA#m#d/user: this release has 0, the journey 1" in found
+    entry = _entry(gates, _SCHEMA, _SCHEMA, changed=[], probeDifferences=["/reads/quota USER#u QUOTA#m#d"])
+    _allowing(repo, "1.8.0", [], changes=[entry])
+    assert gates.problems(repo, "main", base, _local_python) == []
+
+
+def test_an_independent_item_type_must_keep_out_of_every_key_space_the_release_reads(repo: Path) -> None:
+    gates = _gates()
+    base = _allowing(repo, "1.7.0", [], snapshot=_SCHEMA)
+    after = json.loads(json.dumps(_SCHEMA))
+    after["roots"]["stored.models:ExportReceipt"] = "ExportReceipt"
+    after["definitions"]["ExportReceipt"] = {"properties": {}, "type": "object"}
+    entry = _entry(gates, _SCHEMA, after, changed=sorted(gates.schema_differences(_SCHEMA, after)), independentRoots=["ExportReceipt"], probeDifferences=["/reads"])
+
+    def receipt(sort: str) -> list[dict[str, object]]:
+        return [{"partition": "USER#", "sort": sort, "attribute": "receipt", "encoding": "map", "model": "stored.models:ExportReceipt", "required": True}]
+
+    _allowing(repo, "1.8.0", receipt("EXPORT#"), changes=[entry], snapshot=after)
+    assert gates.problems(repo, "main", base, _local_python) == []
+    _allowing(repo, "1.8.0", receipt("QUOTA#export#"), changes=[entry], snapshot=after)
+    found = "\n".join(gates.problems(repo, "main", base, _local_python))
+    assert "ExportReceipt is stored under USER# QUOTA#export#, which meets USER# QUOTA#" in found
+    _allowing(repo, "1.8.0", [], changes=[entry], snapshot=after)
+    assert "the change's layout names no key space for ExportReceipt" in "\n".join(gates.problems(repo, "main", base, _local_python))
+
+
 # The raw-items probe: the release's own reader (backend/tests/stored_items.py) over the
 # change's raw items. A stand-in reader here: it refuses an item holding "unreadable".
 _READER = """def read_back(fixture):
@@ -639,13 +798,14 @@ def test_this_repository_holds_main_to_the_probe_of_every_records_file(monkeypat
     assert {r["model"].rpartition(":")[2] for r in future["records"]} >= {"LearnerState", "ClosedRecord", "PoolItem"}
     assert gates.problems(REPO_ROOT, "dev", "HEAD") == []
     probed: list[tuple[str, list[Path]]] = []
-    def fake_probe(_repo: Path, commit: str, records: list[Path], _python: object, items: Path | None = None) -> list[str]:
+    def fake_probe(_repo: Path, commit: str, records: list[Path], _python: object, items: Path | None = None, allow: object = None) -> list[str]:
         assert items == gate.items
+        assert allow is None
         probed.append((commit, list(records)))
         return ["lost"]
 
     monkeypatch.setattr(gates, "run_probe", fake_probe)
-    monkeypatch.setattr(gates, "schema_problems", lambda *_args: [])
+    monkeypatch.setattr(gates, "schema_problems", lambda *_args: ([], None))
     assert gates.problems(REPO_ROOT, "main", "HEAD")
     ((commit, records),) = probed
     assert records == files
@@ -692,6 +852,36 @@ def test_the_deploy_runs_the_gate_before_it_selects_an_environment() -> None:
     (step,) = [s for s in gate["steps"] if s.get("name") == "Release gates"]
     assert step["run"] == 'python3 .github/scripts/release_gates.py --branch "$GITHUB_REF_NAME" --base "$GITHUB_SHA"'
     _uv_before(gate["steps"], step)
+
+
+def test_the_gate_stops_within_its_jobs_time() -> None:
+    """The gate's own deadline (every set-up and probe together) ends before the jobs that
+    run it are cancelled, so a slow probe fails closed with the gate's message."""
+    gates = _gates()
+    for workflow in ("ci.yml", "deploy.yml"):
+        assert _jobs(workflow)["release-gates"]["timeout-minutes"] == gates.JOB_MINUTES
+    assert gates.GATE_SECONDS + 120 <= gates.JOB_MINUTES * 60
+
+
+_SLOW_READER = """import time
+
+
+def read_back(fixture):
+    time.sleep(30)
+    return []
+"""
+
+
+def test_a_probe_past_the_gates_deadline_fails_closed(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    gates = _gates()
+    _items_gate(repo, "1.7.0")
+    (repo / "backend" / "tests" / "stored_items.py").write_text(_SLOW_READER)  # the release's
+    subprocess.run([*GIT, "-C", str(repo), "commit", "-qam", "slow"], check=True)
+    base = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    _items_gate(repo, "1.8.0")
+    monkeypatch.setattr(gates, "GATE_SECONDS", 2)
+    found = gates.problems(repo, "main", base, _local_python)
+    assert any("did not finish within the gate's 2 s" in line for line in found), found
 
 
 def _uv_before(steps: list[dict], gate: dict) -> None:

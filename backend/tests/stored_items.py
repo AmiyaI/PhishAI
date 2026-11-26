@@ -23,14 +23,27 @@ It checks, item by item and attribute by attribute:
 4. A read-modify-write of each kind of document through the adapter's own write paths (a
    learner's state, the profile, the pool index's reservations, a waitlist entry) leaves
    the raw table unchanged except for what that operation legitimately changes.
+5. Every attribute this release's layout (LAYOUT, the one inventory of what the adapter
+   writes) requires on an item is there.
+6. Meaning: the release that wrote the items recorded, beside them, what its read paths
+   return from them and what its conditional writes do to them (`expected`, made by
+   `observe` in that release's own copy of this module). This release's `observe` must
+   return exactly that from the same items: the same quota counts, waitlist count and
+   export, pool descriptors and states, claims, served sets and views; the same outcomes
+   of a quota unit consumed at its limit, a repeat waitlist join, a reservation and a claim
+   takeover, and the same items after them. Only the differences an acknowledgement lists
+   (`allowed`, by path) pass.
 
-Any failure names the item (its key) and the attribute that broke. Items under a key this
-release never reads (a brand-new item type) are not its concern and are left alone.
+Any failure names the item (its key) and the attribute that broke, or the path of the
+difference. Items under a key this release never reads (a brand-new item type) are not its
+concern and are left alone.
 
-Imports only the standard library, boto3, moto and phishai: the gate runs it in the
-release's runtime environment plus its `probe` dependency group (moto), with no pytest.
-`read_back(fixture)` is the stable entry point the gate calls
-(.github/scripts/compat_probe.py); keep its name and argument.
+Imports only the standard library, boto3, moto, pydantic and phishai: the gate runs it in
+the release's runtime environment plus its `probe` dependency group (moto), with no
+pytest. The gate's probe (.github/scripts/compat_probe.py) calls `read_back(fixture)`, or
+`read_back(fixture, allowed)` with acknowledged differences, and reads `LAYOUT` (each
+entry's `partition` and `sort`); a later release's journey calls `observe(fixture)`: keep
+those names and arguments.
 """
 
 import base64
@@ -40,19 +53,21 @@ import json
 import os
 import sys
 import traceback
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from dataclasses import dataclass, fields, is_dataclass
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
+from enum import Enum
 from functools import partial
 from pathlib import Path
 from random import Random
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import boto3
 from moto import mock_aws
 from pydantic import BaseModel
+from pydantic_core import to_jsonable_python
 
 from phishai.adapters import dynamodb as adapter
 from phishai.adapters.dynamodb import DynamoRepository
@@ -64,9 +79,10 @@ from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.pool import Reservation, live_reservations
 from phishai.domain.progression.records import AnswerEntry, ModuleEvent
+from phishai.domain.progression.standing import item_state
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
 from phishai.domain.waitlist import WaitlistEntry
-from phishai.ports import LearnerWrite
+from phishai.ports import LearnerWrite, PoolEntry
 from phishai.progression_service import ProgressionService
 from phishai.quota_gate import QuotaGate
 
@@ -129,10 +145,10 @@ def key_of(item: Mapping[str, Any]) -> tuple[str, str]:
     return item[adapter.PARTITION_KEY]["S"], item[adapter.SORT_KEY]["S"]
 
 
-def scan(client: Any) -> list[RawItem]:
+def scan(client: Any, table: str = TABLE) -> list[RawItem]:
     """Every item of the table, in key order."""
     items: list[RawItem] = []
-    kwargs: dict[str, Any] = {"TableName": TABLE}
+    kwargs: dict[str, Any] = {"TableName": table}
     while True:
         page = client.scan(**kwargs)
         items += page["Items"]
@@ -157,8 +173,9 @@ def create_table(client: Any, name: str = TABLE) -> None:
 
 
 @contextlib.contextmanager
-def isolated_table() -> Iterator[Any]:
-    """A moto DynamoDB table, with credentials that can reach nothing real."""
+def isolated_table(name: str = TABLE) -> Iterator[Any]:
+    """A moto DynamoDB table, with credentials that can reach nothing real. Deleted on the
+    way out: inside another moto context (the journey's) the tables are shared."""
     names = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE")
     saved = {n: os.environ.get(n) for n in (*names, "AWS_DEFAULT_REGION")}
     os.environ.pop("AWS_SESSION_TOKEN", None)
@@ -169,53 +186,140 @@ def isolated_table() -> Iterator[Any]:
     try:
         with mock_aws():
             client = boto3.client("dynamodb", region_name=REGION)
-            create_table(client)
-            yield client
+            create_table(client, name)
+            try:
+                yield client
+            finally:
+                client.delete_table(TableName=name)
     finally:
-        for name, value in saved.items():
+        for variable, value in saved.items():
             if value is None:
-                os.environ.pop(name, None)
+                os.environ.pop(variable, None)
             else:
-                os.environ[name] = value
+                os.environ[variable] = value
 
 
-# Where this release keeps model documents, as its adapter writes them.
+# Every attribute this release's adapter writes, item by item: the one inventory of the raw
+# layout, which this reader reads by and the stored-schema snapshot records ("raw", so a
+# renamed or retyped attribute is a change to the snapshot too). The key attributes (pk,
+# sk) are on every item. tests/adapters/test_stored_items.py fails when the journey stores
+# an attribute that is not here, or when an entry here is stored by nothing.
+
+DOCUMENTS = frozenset({"json", "map", "json-list", "map-list", "json-set", "json-in-text"})
+RAW = frozenset({"number", "text", "text-set", "bool"})
 
 
 @dataclass(frozen=True)
 class Layout:
-    """An attribute that holds model documents: on which items (a sort key prefix, or the
-    exact key), how (JSON text, a map, a list of either, a set of JSON texts), which model,
-    and whether this release writes the map without its nulls (persisted.storage_document's
-    exclude_none, as the adapter's _json does)."""
+    """One attribute: on which items (a prefix of the partition key; an exact sort key or
+    a prefix ending in "#"), how it is stored, and for a model document which model and
+    whether this release writes the map without its nulls (persisted.storage_document's
+    exclude_none, as the adapter's _json does). `required`: every such item holds it once
+    this release has written the item, so an item without it is one this release cannot
+    read as it means (the attribute renamed, say)."""
 
-    partition: str  # "USER#" or "POOL#": a prefix of the partition key
-    sort: str  # an exact sort key, or a prefix ending in "#"
+    partition: str
+    sort: str
     attribute: str
-    encoding: str  # "json", "map", "json-list", "map-list", "json-set", "json-in-text"
-    model: type[BaseModel]
+    # A document: "json" (JSON text), "map", "json-list", "map-list", "json-set" (a set of
+    # JSON texts), "json-in-text" (a list of documents in one JSON text). Raw: "number",
+    # "text", "text-set" (a string set), "bool".
+    encoding: str
+    model: type[BaseModel] | None = None
     exclude_none: bool = False
+    required: bool = True
 
     def holds(self, pk: str, sk: str) -> bool:
         if not pk.startswith(self.partition):
             return False
         return sk.startswith(self.sort) if self.sort.endswith("#") else sk == self.sort
 
+    @property
+    def space(self) -> str:
+        """The key space, as the snapshot and the findings name it."""
+        return f"{self.partition} {self.sort}"
+
+
+_TTL = adapter.TTL_ATTRIBUTE
+_WAITLIST_ENTRY = (
+    (adapter.WAITLIST_JOINED_ATTRIBUTE, "text"),
+    (adapter.WAITLIST_CONSENT_ATTRIBUTE, "text"),
+    (adapter.WAITLIST_SOURCE_ATTRIBUTE, "text"),
+    (_TTL, "number"),
+    (adapter.WAITLIST_REVISION_ATTRIBUTE, "text"),
+)
 
 LAYOUT: tuple[Layout, ...] = (
+    # A learner's progression (save_learner).
+    Layout("USER#", adapter.PROGRESSION_SK, "version", "number"),
     Layout("USER#", adapter.PROGRESSION_SK, "state", "json", ln.LearnerState),
+    Layout("USER#", adapter.SERVED_PREFIX, "ids", "text-set"),
+    Layout("USER#", adapter.SERVED_PREFIX, "templates", "text-set"),
+    Layout("USER#", adapter.SERVED_PREFIX, "templateDays", "text-set", required=False),
     Layout("USER#", adapter.ROUND_PREFIX, "record", "json", ln.ClosedRecord),
+    Layout("USER#", adapter.ROUND_PREFIX, _TTL, "number"),
     Layout("USER#", adapter.ANSWERS_PREFIX, "entries", "json-list", AnswerEntry),
     Layout("USER#", adapter.MODULE_EVENTS_PREFIX, "entries", "json-list", ModuleEvent),
+    # Attempts, the profile, generated scenarios (save_attempt, put_scenario).
     Layout("USER#", "ATTEMPT#", "attempt", "map", Attempt, exclude_none=True),
+    Layout("USER#", "PROFILE", "version", "number"),
     Layout("USER#", "PROFILE", "profile", "map", LearnerProfile, exclude_none=True),
     Layout("USER#", "SCENARIO#", "scenario", "map", Scenario, exclude_none=True),
+    Layout("USER#", "SCENARIO#", _TTL, "number"),
+    # Daily quota counters: a learner's (or a network's, USER#waitlist:...) and everyone's.
+    Layout("USER#", "QUOTA#", "count", "number"),
+    Layout("USER#", "QUOTA#", _TTL, "number"),
+    Layout(adapter.GLOBAL_PK, "QUOTA#", "count", "number"),
+    Layout(adapter.GLOBAL_PK, "QUOTA#", _TTL, "number"),
+    # Audio claims: a learner's scenario's, and a pool item's.
+    Layout("USER#", "AUDIOCLAIM#", "claimedBy", "text"),
+    Layout("USER#", "AUDIOCLAIM#", _TTL, "number"),
+    Layout("POOL#", "AUDIOCLAIM#", "claimedBy", "text"),
+    Layout("POOL#", "AUDIOCLAIM#", _TTL, "number"),
+    # The shared pool.
+    Layout("POOL#", adapter.POOL_INDEX_SK, "rev", "number"),
     Layout("POOL#", adapter.POOL_INDEX_SK, "pending", "json-in-text", Reservation),
+    Layout("POOL#", adapter.POOL_INDEX_SK, "count", "number", required=False),
     Layout("POOL#", "INDEX#", "items", "map-list", PoolItem),
     Layout("POOL#", "ITEM#", "scenario", "map", Scenario, exclude_none=True),
     Layout("POOL#", "ITEM#", "item", "map", PoolItem),
-    Layout("POOL#", adapter.POOL_PARKED_SK, "items", "json-set", PoolItem),
+    Layout("POOL#", "TEMPLATE#", "itemId", "text"),
+    Layout("POOL#", "TEMPLATE#", "indexed", "bool", required=False),  # once published
+    # An empty set is no attribute: the parked list, all adopted, keeps only its keys.
+    Layout("POOL#", adapter.POOL_PARKED_SK, "items", "json-set", PoolItem, required=False),
+    # The waitlist: the count, an entry per address, the discarded joins' item.
+    Layout(
+        adapter.WAITLIST_PK, adapter.WAITLIST_COUNT_SK, adapter.WAITLIST_COUNT_ATTRIBUTE, "number"
+    ),
+    *(Layout(adapter.WAITLIST_PK, "ENTRY#", name, kind) for name, kind in _WAITLIST_ENTRY),
+    *(
+        Layout(adapter.WAITLIST_PK, adapter.WAITLIST_DISCARDED_SK, name, kind)
+        for name, kind in _WAITLIST_ENTRY
+    ),
 )
+KEY_ATTRIBUTES = frozenset({adapter.PARTITION_KEY, adapter.SORT_KEY})
+
+
+def layout_of(pk: str, sk: str) -> list[Layout]:
+    """The attributes this release writes on the item with these keys."""
+    return [layout for layout in LAYOUT if layout.holds(pk, sk)]
+
+
+def layout_description() -> list[dict[str, Any]]:
+    """The layout as plain JSON: what a fixture records of the release that wrote it."""
+    return [
+        {
+            "partition": layout.partition,
+            "sort": layout.sort,
+            "attribute": layout.attribute,
+            "encoding": layout.encoding,
+            "model": None
+            if layout.model is None
+            else f"{layout.model.__module__}:{layout.model.__qualname__}",
+            "required": layout.required,
+        }
+        for layout in LAYOUT
+    ]
 
 
 @dataclass(frozen=True)
@@ -242,7 +346,7 @@ def documents(items: Sequence[Mapping[str, Any]]) -> Iterator[Document]:
     for item in items:
         pk, sk = key_of(item)
         for layout in LAYOUT:
-            if not layout.holds(pk, sk) or layout.attribute not in item:
+            if layout.model is None or not layout.holds(pk, sk) or layout.attribute not in item:
                 continue
             value = item[layout.attribute]
             match layout.encoding:
@@ -263,6 +367,7 @@ def read(document: Document) -> Any:
     """The document read as this release's adapter reads it: a model, or (pending) a tuple
     of them."""
     layout, stored = document.layout, document.stored
+    assert layout.model is not None  # documents() yields model documents only
     if layout.encoding in {"json", "json-list", "json-set"}:
         return persisted.read_json(layout.model, _text(stored))
     if layout.encoding == "json-in-text":
@@ -722,20 +827,25 @@ def _dumped(view: object) -> object:
     return view
 
 
+def _view_calls(
+    repo: DynamoRepository, service: ProgressionService, user: str
+) -> dict[str, Callable[[], object]]:
+    return {
+        "getProgression": partial(service.progression, user),
+        "practice": partial(service.practice, user),
+        "getFixIts": partial(service.fix_its, user),
+        "listReviewItems": partial(service.reviews, user),
+        "getLearnerRecords (every page)": partial(_every_record_page, service, user),
+        "getCurrentRound": partial(_open_round, service, user),
+        "getProgress": partial(_progress, repo, user),
+    }
+
+
 def _views(repo: DynamoRepository, stored: Stored, problems: Problems) -> None:
     service = _service(repo, stored.now)
     for user in stored.viewers:
         at = f"USER#{user}"
-        views: dict[str, Callable[[], object]] = {
-            "getProgression": partial(service.progression, user),
-            "practice": partial(service.practice, user),
-            "getFixIts": partial(service.fix_its, user),
-            "listReviewItems": partial(service.reviews, user),
-            "getLearnerRecords (every page)": partial(_every_record_page, service, user),
-            "getCurrentRound": partial(_open_round, service, user),
-            "getProgress": partial(_progress, repo, user),
-        }
-        for name, view in views.items():
+        for name, view in _view_calls(repo, service, user).items():
             problems.check(f"{at}: the view {name}", partial(_dumped_view, view))
 
 
@@ -748,7 +858,7 @@ def _every_record_page(service: ProgressionService, user: str) -> list[object]:
     cursor: str | None = None
     for _ in range(10_000):
         page = service.records(user, cursor)
-        pages.append(_dumped(page))
+        pages.append(page)
         cursor = page.next_cursor
         if cursor is None:
             return pages
@@ -760,6 +870,387 @@ def _open_round(service: ProgressionService, user: str) -> object:
         return service.current_round(user)
     except ln.RoundNotOpenError:
         return None
+
+
+# 5. The raw layout: every attribute this release requires on an item it reads is there.
+
+
+def _layout_checks(items: Sequence[RawItem], problems: Problems) -> None:
+    for item in items:
+        pk, sk = key_of(item)
+        held = layout_of(pk, sk)
+        if not held:
+            continue  # a key this release never writes, so never reads
+        known = {layout.attribute for layout in held}
+        others = sorted(set(item) - known - KEY_ATTRIBUTES)
+        for layout in held:
+            if layout.required and layout.attribute not in item:
+                besides = (
+                    f"; it holds {', '.join(others)}, which this release does not" if others else ""
+                )
+                problems.add(
+                    f"{pk} {sk} {layout.attribute}: missing, and this release reads it here"
+                    f" ({layout.space}){besides}"
+                )
+
+
+# 6. Meaning: what this release's read paths and conditional writes make of the items.
+#
+# The release that wrote the items records, beside them, what its own read paths return
+# from them and what its conditional writes do to them (`expected`, written by this very
+# function in that release). This release must return exactly that from the same items.
+# Each read and write is this release's own adapter, services and owner script, so a
+# renamed or re-encoded attribute that this release reads without raising, but reads as
+# something else (a quota counter read as 0), is found by what it returns.
+
+OBSERVED = f"{TABLE}-observed"
+
+
+def plain(value: Any) -> Json:  # noqa: PLR0911 (one return per kind of value)
+    """A value as plain JSON, the same in every process: a model as a response dumps it
+    (by alias), a set sorted, a time in ISO 8601, an enum by its value."""
+    if isinstance(value, BaseModel):
+        return plain(value.model_dump(mode="python", by_alias=True))
+    if isinstance(value, Mapping):
+        return {str(getattr(k, "value", k)): plain(v) for k, v in value.items()}
+    if isinstance(value, set | frozenset):
+        return sorted((plain(v) for v in value), key=lambda v: json.dumps(v, sort_keys=True))
+    if isinstance(value, list | tuple):
+        return [plain(v) for v in value]
+    if isinstance(value, Enum):
+        return plain(value.value)
+    if isinstance(value, datetime | date | time):
+        return value.isoformat()
+    if isinstance(value, timedelta):
+        return value.total_seconds()
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else str(value)
+    if is_dataclass(value) and not isinstance(value, type):
+        return plain({f.name: getattr(value, f.name) for f in fields(value)})
+    if value is None or isinstance(value, bool | int | float | str):
+        return value
+    return to_jsonable_python(value)
+
+
+def _outcome(run: Callable[[], object]) -> Json:
+    """What a read or write returned, as plain JSON; a refusal as {"refused": why}."""
+    try:
+        return plain(run())
+    except Exception as error:  # noqa: BLE001 - a refusal is an outcome to compare
+        return {"refused": f"{_error(error)}{_where_failed(error)}"}
+
+
+@contextlib.contextmanager
+def fixed_revisions(first: int = 1) -> Iterator[None]:
+    """Waitlist revisions are random (secrets.token_hex): numbered here from `first`, so
+    what the writes store is the same in every run."""
+    count = iter(range(first, first + 1_000_000))
+    real = adapter.secrets  # type: ignore[attr-defined]
+    numbered = SimpleNamespace(
+        token_hex=lambda n: f"{next(count):0{2 * n}x}", SystemRandom=real.SystemRandom
+    )
+    setattr(adapter, "secrets", numbered)  # noqa: B010 - the adapter's own module global
+    try:
+        yield
+    finally:
+        setattr(adapter, "secrets", real)  # noqa: B010
+
+
+def _claim_read(repo: DynamoRepository, pk: str, sk: str) -> Json:
+    values = repo._get(pk, sk) or {}
+    return {"holder": values.get("claimedBy"), "until": values.get(adapter.TTL_ATTRIBUTE)}
+
+
+def _pool_read(repo: DynamoRepository, use: ItemUse) -> Json:
+    snapshot = repo.get_pool(use)
+    return {
+        "count": snapshot.count,
+        "revision": snapshot.revision,
+        "reserved": plain(snapshot.reserved),
+        "items": [plain(i) | {"state": plain(item_state(i))} for i in snapshot.items],
+    }
+
+
+def _pool_entry_read(repo: DynamoRepository, use: ItemUse, item_id: str) -> Json:
+    entry = _found(repo.get_pool_entry(use, item_id))
+    assert isinstance(entry, PoolEntry)
+    return {"item": plain(entry.item), "scenario": entry.scenario.id}
+
+
+def _served_read(repo: DynamoRepository, user: str) -> Json:
+    state = repo.get_learner(user)
+    return plain(repo.get_served(user, state.served_count))
+
+
+def _observed_reads(repo: DynamoRepository, client: Any, stored: Stored) -> dict[str, Json]:
+    """Every read path the journey exercises, by a stable name."""
+    reads: dict[str, Json] = {}
+    service = _service(repo, stored.now)
+    for user in stored.viewers:
+        at = f"USER#{user}"
+        for name, view in _view_calls(repo, service, user).items():
+            reads[f"view {name} {at}"] = _outcome(view)
+        reads[f"served {at}"] = _outcome(partial(_served_read, repo, user))
+    kinds = {k.value: k for k in QuotaKind}
+    for pk, sk in stored.keys("USER#", "QUOTA#"):
+        kind, _, day = sk.removeprefix("QUOTA#").partition("#")
+        if kind in kinds:
+            user = pk.removeprefix("USER#")
+            reads[f"quota {pk} {sk}"] = _outcome(partial(repo.quota_counts, user, kinds[kind], day))
+    for use in ItemUse:
+        pk = adapter.pool_pk(use)
+        if stored.item(pk, adapter.POOL_INDEX_SK) is not None:
+            reads[f"pool {pk}"] = _outcome(partial(_pool_read, repo, use))
+        for _, sk in stored.keys(pk, "ITEM#"):
+            item_id = sk.removeprefix("ITEM#")
+            reads[f"entry {pk} {sk}"] = _outcome(partial(_pool_entry_read, repo, use, item_id))
+    for pk, sk in stored.keys("", "AUDIOCLAIM#"):
+        reads[f"claim {pk} {sk}"] = _outcome(partial(_claim_read, repo, pk, sk))
+    if stored.keys(adapter.WAITLIST_PK):
+        script = _waitlist_script()
+        reads["waitlist count"] = _outcome(repo._count_after)
+        reads["waitlist stored count"] = _outcome(lambda: script.stored_count(client, OBSERVED))
+        reads["waitlist export"] = _outcome(
+            lambda: list(script.entries(client, OBSERVED, stored.now))
+        )
+    return reads
+
+
+def _number_in(plan: Mapping[str, Json], name: str, *path: str) -> int | None:
+    value: Json = plan.get(name)
+    for step in path:
+        value = value.get(step) if isinstance(value, dict) else None
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _consume(
+    repo: DynamoRepository,
+    user: str,
+    kind: QuotaKind,
+    day: str,
+    *,
+    limits: tuple[int, int],
+    expires: int,
+) -> str:
+    scope = repo.consume_quota(user, kind, day, QuotaLimits(*limits), expires)
+    return "admitted" if scope is None else f"refused by the {scope.value} counter"
+
+
+def _quota_writes(
+    repo: DynamoRepository, stored: Stored, plan: Mapping[str, Json], writes: dict[str, Json]
+) -> None:
+    """Each counter consumed at its limit (refused), and below both limits (admitted). The
+    limits are the counts the writing release read, so a release that reads the counter
+    as something else admits a call it must refuse."""
+    expires = int(stored.now.timestamp()) + 86_400
+    kinds = {k.value: k for k in QuotaKind}
+    for pk, sk in stored.keys("USER#", "QUOTA#"):
+        kind, _, day = sk.removeprefix("QUOTA#").partition("#")
+        mine = _number_in(plan, f"quota {pk} {sk}", "user")
+        everyone = _number_in(plan, f"quota {pk} {sk}", "global_")
+        if kind not in kinds or mine is None or everyone is None:
+            continue
+        user = pk.removeprefix("USER#")
+        trials = {
+            "at the learner's limit": (max(mine, 1), everyone + 1_000),
+            "at the global limit": (mine + 1_000, max(everyone, 1)),
+            "below both limits": (mine + 1_000, everyone + 1_000),
+        }
+        writes[f"consume {pk} {sk}"] = {
+            name: _outcome(
+                partial(_consume, repo, user, kinds[kind], day, limits=limits, expires=expires)
+            )
+            for name, limits in trials.items()
+        }
+
+
+def _waitlist_writes(
+    repo: DynamoRepository, stored: Stored, plan: Mapping[str, Json], writes: dict[str, Json]
+) -> None:
+    """A repeat join of the first entry: refused at the cap (the count the writing release
+    read), admitted below it."""
+    count = _number_in(plan, "waitlist count")
+    for pk, sk in stored.keys(adapter.WAITLIST_PK, "ENTRY#")[:1]:
+        if count is None:
+            break
+        entry = WaitlistEntry(
+            email=sk.removeprefix("ENTRY#"),
+            joined_at=stored.now,
+            consent_version="probe",
+            source=None,
+        )
+        writes[f"admit {pk} {sk}"] = {
+            name: _outcome(partial(repo.admit_waitlist_join, entry, cap, store=True))
+            for name, cap in (("at the cap", max(count, 1)), ("below the cap", count + 1))
+        }
+
+
+def _reservation_writes(
+    repo: DynamoRepository, stored: Stored, plan: Mapping[str, Json], writes: dict[str, Json]
+) -> None:
+    """A fill reserved on the revision the writing release read, the same template again
+    (refused), a template it read as held (refused), then the fill released."""
+    for use in ItemUse:
+        pk = adapter.pool_pk(use)
+        pool = plan.get(f"pool {pk}")
+        revision = _number_in(plan, f"pool {pk}", "revision")
+        if stored.item(pk, adapter.POOL_INDEX_SK) is None or revision is None:
+            continue
+        assert isinstance(pool, dict)
+        held = [r.get("templateId") for r in pool.get("reserved", []) if isinstance(r, dict)]
+        expires = stored.now + timedelta(minutes=5)
+
+        def fill(
+            template: str,
+            token: str,
+            at: int,
+            use: ItemUse = use,
+            expires: datetime = expires,
+        ) -> bool:
+            probe = Reservation(
+                template_id=template,
+                verdict=Verdict.PHISHING,
+                channel=ScenarioType.EMAIL,
+                tier=1,
+                token=token,
+                expires_at=expires,
+            )
+            return repo.reserve_fill(use, probe, at, stored.now)
+
+        outcome = {
+            "a new fill": _outcome(partial(fill, PROBE_ID, PROBE_ID, revision)),
+            "its template again": _outcome(partial(fill, PROBE_ID, f"{PROBE_ID}-2", revision + 1)),
+        }
+        if held and isinstance(held[0], str):
+            outcome["a held template"] = _outcome(
+                partial(fill, held[0], f"{PROBE_ID}-3", revision + 1)
+            )
+        outcome["released"] = _outcome(partial(repo.release_fill, use, PROBE_ID, stored.now))
+        writes[f"reserve {pk}"] = outcome
+
+
+def _claim_writes(
+    repo: DynamoRepository, stored: Stored, plan: Mapping[str, Json], writes: dict[str, Json]
+) -> None:
+    """Each audio claim taken while it is still held (refused), and at its expiry (taken
+    over), by the expiry the writing release read."""
+    for pk, sk in stored.keys("", "AUDIOCLAIM#"):
+        until = _number_in(plan, f"claim {pk} {sk}", "until")
+        if until is None:
+            continue
+        scenario = sk.removeprefix("AUDIOCLAIM#")
+        if pk.startswith("USER#"):
+            claim: Callable[..., bool] = partial(repo.claim_audio, pk.removeprefix("USER#"))
+        elif pk.startswith("POOL#"):
+            claim = partial(repo.claim_pool_audio, ItemUse(pk.removeprefix("POOL#")))
+        else:
+            continue
+        held, expired = (datetime.fromtimestamp(t, UTC) for t in (until - 1, until))
+        writes[f"claim {pk} {sk}"] = {
+            "while held": _outcome(
+                partial(claim, scenario, f"{PROBE_ID}-held", held, held + timedelta(seconds=30))
+            ),
+            "at its expiry": _outcome(
+                partial(
+                    claim, scenario, f"{PROBE_ID}-late", expired, expired + timedelta(seconds=30)
+                )
+            ),
+        }
+
+
+def observe(fixture: Mapping[str, Any], plan: Mapping[str, Json] | None = None) -> dict[str, Json]:
+    """What this release makes of a fixture's items, as plain JSON: `reads`, every read
+    path's result; `writes`, each conditional write's outcome; `changed`, every item those
+    writes changed or created, as stored. The writes are planned from `plan` (the reads of
+    the release that wrote the items, so both releases make the same writes), or from this
+    release's own reads."""
+    items = tuple(decode_item(i) for i in fixture["items"])
+    stored = Stored(
+        items=items,
+        now=datetime.fromisoformat(fixture["now"]).astimezone(UTC),
+        viewers=tuple(fixture.get("viewers", ())),
+    )
+    # Numbered apart from the journey's own, so a write's new revision is a change.
+    with isolated_table(OBSERVED) as client, fixed_revisions(first=10_000_001):
+        for item in items:
+            client.put_item(TableName=OBSERVED, Item=item)
+        repo = DynamoRepository(client, OBSERVED, sleep=lambda _: None)
+        reads = _observed_reads(repo, client, stored)
+        before = {key_of(i): encode_item(i) for i in scan(client, OBSERVED)}
+        writes: dict[str, Json] = {}
+        for step in (_quota_writes, _waitlist_writes, _reservation_writes, _claim_writes):
+            step(repo, stored, reads if plan is None else plan, writes)
+        after = {key_of(i): encode_item(i) for i in scan(client, OBSERVED)}
+    changed = {
+        f"{pk} {sk}": after.get((pk, sk))
+        for pk, sk in sorted(before.keys() | after.keys())
+        if before.get((pk, sk)) != after.get((pk, sk))
+    }
+    observed: dict[str, Json] = json.loads(
+        json.dumps({"reads": reads, "writes": writes, "changed": changed})
+    )
+    return observed
+
+
+def compare(observed: Json, expected: Json, at: str = "") -> list[tuple[str, str]]:
+    """Where this release's observation differs from the expected one, by path, each with
+    what differs. Every value this release reads must be the expected one; a key only the
+    expectation holds is a newer release's (a response field this release has no notion
+    of) and is not this release's to read."""
+    if isinstance(observed, dict) and isinstance(expected, dict):
+        found: list[tuple[str, str]] = []
+        for key in sorted(observed):
+            path = f"{at}/{key}"
+            if key in expected:
+                found += compare(observed[key], expected[key], path)
+            else:
+                found.append(
+                    (path, f"this release has {_short(observed[key])}, the journey nothing")
+                )
+        return found
+    if isinstance(observed, list) and isinstance(expected, list):
+        if len(observed) != len(expected):
+            return [
+                (
+                    at or "/",
+                    f"this release has {len(observed)} entries, the journey {len(expected)}",
+                )
+            ]
+        return [
+            p
+            for n, (o, e) in enumerate(zip(observed, expected, strict=True))
+            for p in compare(o, e, f"{at}/{n}")
+        ]
+    if type(observed) is not type(expected) or observed != expected:
+        return [(at or "/", f"this release has {_short(observed)}, the journey {_short(expected)}")]
+    return []
+
+
+def allowed_by(path: str, allowed: Collection[str]) -> bool:
+    """Whether an acknowledged difference (a path, or a path above it) covers this one."""
+    return any(path == a or path.startswith(a.rstrip("/") + "/") for a in allowed)
+
+
+def _meaning(fixture: Mapping[str, Any], allowed: Collection[str], problems: Problems) -> None:
+    expected = fixture.get("expected")
+    if not isinstance(expected, dict) or not isinstance(expected.get("reads"), dict):
+        problems.add(
+            "the stored-items file records no expected results (expected: reads, writes,"
+            " changed): regenerate it with the release that wrote it"
+        )
+        return
+    observed = observe(fixture, plan=expected["reads"])
+    found = compare(observed, expected)
+    # Every item the writing release's conditional writes changed, this release's must
+    # change too: the writes are planned alike, so one it did not make (or could not plan)
+    # is a difference, never a newer release's key to pass over.
+    found += [
+        (f"/changed/{key}", "this release's writes left it as stored, the journey's changed it")
+        for key in sorted(set(expected.get("changed") or {}) - set(observed["changed"]))
+    ]
+    for path, line in found:
+        if not allowed_by(path, allowed):
+            problems.add(f"expected {path}: {line}")
 
 
 # 4. Read-modify-writes through the adapter's write paths.
@@ -951,9 +1442,11 @@ def _rewrite_waitlist(repo: DynamoRepository, email: str, now: datetime) -> bool
 # The entry point.
 
 
-def read_back(fixture: Mapping[str, Any]) -> list[str]:
+def read_back(fixture: Mapping[str, Any], allowed: Collection[str] = ()) -> list[str]:
     """Every problem this release has reading, and safely rewriting, the items of a
-    stored-items fixture; empty when it has none."""
+    stored-items fixture, and every way what it makes of them differs from what the
+    release that wrote them recorded (but those under a path in `allowed`, the differences
+    an acknowledgement lists); empty when it has none."""
     if fixture.get("expect") != EXPECT:
         return [f'the stored-items file must say "expect": "{EXPECT}"']
     items = tuple(decode_item(i) for i in fixture["items"])
@@ -967,10 +1460,12 @@ def read_back(fixture: Mapping[str, Any]) -> list[str]:
         for item in items:
             client.put_item(TableName=TABLE, Item=item)
         repo = DynamoRepository(client, TABLE, sleep=lambda _: None)
+        _layout_checks(items, problems)
         _document_rewrites(items, problems)
         _reads(repo, client, stored, problems)
         _views(repo, stored, problems)
         _rewrites(repo, client, stored, problems)
+    _meaning(fixture, allowed, problems)
     return problems.found
 
 
