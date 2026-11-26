@@ -7,7 +7,7 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 export default defineConfig(
-  globalIgnores(['dist', '.e2e', 'playwright-report', 'test-results', 'src/api/schema.d.ts']),
+  globalIgnores(['dist', '.e2e', 'playwright-report', 'blob-report', 'test-results', 'src/api/schema.d.ts']),
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   tseslint.configs.stylisticTypeChecked,
