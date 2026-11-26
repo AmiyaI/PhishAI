@@ -14,12 +14,16 @@ import { formatAward, levelName, levelProgressLine, nextLevelLine } from '../../
 import { LADDER, stepStyle } from '../../reward/ladder.ts'
 import { summaryMoment, type Reveal } from '../../reward/moments.ts'
 import { momentMotion, useMomentPlayback } from '../../reward/playback.ts'
+import { useMomentSound } from '../../reward/sound/useMomentSound.ts'
 import { useCountUp } from '../../reward/useCountUp.ts'
+
+/** The summary’s first parts (the heading, the score, the level and its bar): on screen from the first frame, they only settle into place. */
+const LEAD_PARTS = 3
 
 /** A part of the summary that rises into place in reading order. */
 function Rise({ order, className = '', children }: { order: number; className?: string; children: ReactNode }) {
   return (
-    <div className={`moment-rise ${className}`} style={{ '--order': order } as CSSProperties}>
+    <div className={`moment-rise ${className}`} data-lead={order < LEAD_PARTS ? '' : undefined} style={{ '--order': order } as CSSProperties}>
       {children}
     </div>
   )
@@ -91,10 +95,12 @@ type Props = {
   /** The learner is going elsewhere: the summary need not be drawn again after a reload. */
   onLeave: () => void
   /**
-   * Whether this summary was just earned here (the round played on this page reached its end).
-   * A summary drawn again after a reload, or one closed elsewhere, shows its final state calmly.
+   * Whether this summary was just earned here (this tab moved the round from open to complete,
+   * and its moment has not played). Any other shows its final state calmly.
    */
   celebrate: boolean
+  /** Its moment started: it never celebrates again, in any tab. */
+  onCelebrate?: () => void
 }
 
 /**
@@ -109,11 +115,14 @@ type Props = {
  * everything at once (playback.ts). All of it is in the page and legible without motion, and
  * follows the site's motion controller (useSectionMotion).
  */
-export function RoundSummary({ summary, itemCount, claim, onNextRound, next, startError, onLeave, celebrate }: Props) {
+export function RoundSummary({ summary, itemCount, claim, onNextRound, next, startError, onLeave, celebrate, onCelebrate }: Props) {
   const stage = useRef<HTMLElement>(null)
-  const playback = useMomentPlayback(`summary:${summary.roundId}`, { celebrate })
+  const event = `summary:${summary.roundId}`
+  const playback = useMomentPlayback(event, { celebrate, onStart: onCelebrate })
   const motion = momentMotion(useSectionMotion(stage), playback)
   const moment = useMemo(() => summaryMoment(summary, itemCount), [summary, itemCount])
+  // The screen's one sound, its one step's (when the learner turned sound on), once as the moment starts.
+  useMomentSound(event, playback, moment.step)
   const timing = LADDER[moment.step].motion
   const { right, answered } = score(summary.calibration)
   const note = roundStatusNote(summary.status)

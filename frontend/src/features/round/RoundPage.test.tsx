@@ -1,8 +1,8 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { onlineManager } from '@tanstack/react-query'
 import { HttpResponse, http } from 'msw/http'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryKeys } from '../../api/queryKeys.ts'
 import type { Round, RoundSummary, Verdict } from '../../api/types.ts'
 import { deferred } from '../../test/deferred.ts'
@@ -13,6 +13,10 @@ import { renderApp } from '../../test/render.tsx'
 import { formatXp } from '../../progression/levels.ts'
 import { answersXp } from './roundState.ts'
 import { gatewayError, problem, quotaExceeded, server } from '../../test/server.ts'
+
+/** The synthesiser, as the round plays it: which step, how far up (sound/engine.ts). */
+const soundEngine = vi.hoisted(() => ({ play: vi.fn(), stop: vi.fn() }))
+vi.mock('../../reward/sound/engine.ts', async (original) => ({ ...(await original<typeof import('../../reward/sound/engine.ts')>()), createEngine: () => soundEngine }))
 
 type Calls = { starts: { roundId: string; timeZone: string }[]; answers: { itemId: string; verdict: Verdict }[]; completions: number; fills: number; audio: string[] }
 
@@ -1589,5 +1593,238 @@ describe('the summary after a reload, when reading it back fails', () => {
     expect(await heading('No round in progress')).toBeInTheDocument()
     expect(window.sessionStorage.getItem(KEY)).toBeNull()
     expect(completions()).toBe(1)
+  })
+})
+
+describe('who celebrates a completed round', () => {
+  const stage = () => screen.getByRole('region', { name: 'Round complete' })
+
+  it('celebrates only in the tab that moved the round from open to complete: a second tab completing it too shows it calmly', async () => {
+    roundServer({ open: roundWith({ answered: 8 }) })
+    const first = renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    await heading('Round complete')
+    await waitFor(() => {
+      expect(stage()).toHaveAttribute('data-motion', 'running')
+    })
+    first.unmount()
+    // Another tab: its own session storage, and it still shows the round it read before the first tab completed it.
+    window.sessionStorage.clear()
+    roundServer({ open: roundWith({ answered: 8 }) })
+    renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    await heading('Round complete')
+    expect(stage()).toHaveAttribute('data-motion', 'still')
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(stage()).toHaveAttribute('data-motion', 'still')
+  })
+
+  it('keeps the summary through a reload while the completion was on its way, and celebrates it there once', async () => {
+    let closed = false
+    const never = deferred()
+    roundServer({ open: roundWith({ answered: 8 }) })
+    server.use(
+      http.post(`${API_URL}/v1/rounds/:roundId/completion`, async () => {
+        // The server closes the round, then its answer never arrives: the learner reloads first.
+        closed = true
+        await never.promise
+        return HttpResponse.json(summaryOf({ xpBefore: regularLearner.totalXp }))
+      }),
+    )
+    const before = renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    await waitFor(() => {
+      expect(closed).toBe(true)
+    })
+    before.unmount()
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')),
+      http.post(`${API_URL}/v1/rounds/:roundId/completion`, ({ params }) => HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: String(params['roundId']) })),
+    )
+    const reloaded = renderRound()
+    expect(await heading('Round complete')).toBeInTheDocument()
+    // It never played, so it plays now.
+    await waitFor(() => {
+      expect(stage()).toHaveAttribute('data-motion', 'running')
+    })
+    reloaded.unmount()
+    renderRound()
+    await heading('Round complete')
+    expect(stage()).toHaveAttribute('data-motion', 'still')
+    never.release()
+  })
+})
+
+describe('sound in a round', () => {
+  class RunningContext {
+    state: AudioContextState = 'suspended'
+    constructor() {
+      contexts.push(this)
+    }
+    resume() {
+      this.state = 'running'
+      return Promise.resolve()
+    }
+    close() {
+      return Promise.resolve()
+    }
+  }
+  let contexts: RunningContext[] = []
+  const soundOn = () => {
+    window.localStorage.setItem('phishai-sound', 'on')
+  }
+  const played = () => soundEngine.play.mock.calls.map(([step, lift]) => `${String(step)}:${String(lift)}`)
+
+  beforeEach(() => {
+    contexts = []
+    soundEngine.play.mockClear()
+    soundEngine.stop.mockClear()
+    vi.stubGlobal('AudioContext', RunningContext)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('is silent unless turned on: no audio is even started', async () => {
+    roundServer({ open: roundWith() })
+    renderRound()
+    await heading('Message 1 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { name: 'Correct' })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(contexts).toHaveLength(0)
+    expect(soundEngine.play).not.toHaveBeenCalled()
+  })
+
+  it('with sound on, plays a right answer once, as its moment starts, after the answer’s own press started the audio', async () => {
+    soundOn()
+    roundServer({ open: roundWith() })
+    renderRound()
+    await heading('Message 1 of 8')
+    expect(contexts).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    expect(contexts).toHaveLength(1)
+    await screen.findByRole('heading', { name: 'Correct' })
+    await waitFor(() => {
+      expect(played()).toEqual(['tick:0'])
+    })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(played()).toEqual(['tick:0'])
+  })
+
+  it('a moment skipped before it starts is silent; one skipped as it sounds stops at once', async () => {
+    soundOn()
+    roundServer({ open: roundWith() })
+    renderRound()
+    await heading('Message 1 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { name: 'Correct' })
+    fireEvent.keyDown(window, { key: 'Shift' })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(soundEngine.play).not.toHaveBeenCalled()
+    expect(soundEngine.stop).toHaveBeenCalled()
+  })
+
+  it('climbs with a run: a tick a degree higher for the second right answer, the third’s glint higher still', async () => {
+    soundOn()
+    roundServer({ open: roundWith() })
+    renderRound()
+    for (const [index, planned] of PLANNED.slice(0, 3).entries()) {
+      await heading(`Message ${String(index + 1)} of 8`)
+      await userEvent.click(screen.getByRole('button', { name: planned.answer === 'phishing' ? 'Phishing' : 'Legitimate' }))
+      await screen.findByRole('heading', { name: 'Correct' })
+      await waitFor(() => {
+        expect(soundEngine.play).toHaveBeenCalledTimes(index + 1)
+      })
+      await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
+    }
+    expect(played()).toEqual(['tick:0', 'tick:1', 'glint:1'])
+  })
+
+  it('plays the summary’s one step once; drawn again after a reload, it is silent', async () => {
+    soundOn()
+    roundServer({ open: roundWith({ answered: 8 }) })
+    const view = renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    const stage = await screen.findByRole('region', { name: 'Round complete' })
+    await waitFor(() => {
+      expect(played()).toEqual([`${String(stage.getAttribute('data-step'))}:0`])
+    })
+    view.unmount()
+    soundEngine.play.mockClear()
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')),
+      http.post(`${API_URL}/v1/rounds/:roundId/completion`, ({ params }) => HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: String(params['roundId']) })),
+    )
+    renderRound()
+    await heading('Round complete')
+    fireEvent.pointerDown(document.body)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(soundEngine.play).not.toHaveBeenCalled()
+  })
+
+  it('offers sound once, after the first right answer (not a miss), below the feedback and without taking focus', async () => {
+    roundServer({ open: roundWith() })
+    const view = renderRound()
+    const offer = () => screen.queryByRole('group', { name: 'Sound can mark right answers and milestones. It is off now.' })
+    await heading('Message 1 of 8')
+    // A miss first: no offer.
+    await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
+    await screen.findByRole('heading', { name: 'Not quite' })
+    expect(offer()).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
+    await heading('Message 2 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
+    const correct = await screen.findByRole('heading', { name: 'Correct' })
+    expect(offer()).toBeInTheDocument()
+    expect(correct).toHaveFocus()
+    await userEvent.click(within(offer() ?? document.body).getByRole('button', { name: 'No thanks' }))
+    const line = screen.getByText(/Sound stays off/)
+    expect(line).toHaveFocus()
+    expect(window.localStorage.getItem('phishai-sound')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Next message' }))
+    await heading('Message 3 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { name: 'Correct' })
+    expect(offer()).toBeNull()
+    // Never again, after a reload either.
+    view.unmount()
+    renderRound()
+    await heading('Message 4 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
+    await screen.findByRole('heading', { name: 'Correct' })
+    expect(offer()).toBeNull()
+  })
+
+  it('turns sound on from the offer in one press: the audio starts there, a tick says so, and the speaker shows it on', async () => {
+    roundServer({ open: roundWith() })
+    renderRound()
+    await heading('Message 1 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { name: 'Correct' })
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on sound' }))
+    expect(contexts).toHaveLength(1)
+    await waitFor(() => {
+      expect(played()).toContain('tick:0')
+    })
+    expect(screen.getByText(/Sound is on/)).toHaveFocus()
+    expect(screen.getAllByRole('switch', { name: 'Sound' })[0]).toBeChecked()
+    expect(window.localStorage.getItem('phishai-sound')).toBe('on')
+    // Said once, outside the round's own region.
+    expect(screen.getByText('Sound on.')).toBeInTheDocument()
+    expect(document.querySelectorAll('main [aria-live="polite"]')).toHaveLength(1)
+  })
+
+  it('keeps playing with the animations paused: motion and sound are separate settings', async () => {
+    soundOn()
+    roundServer({ open: roundWith() })
+    renderRound()
+    await heading('Message 1 of 8')
+    await userEvent.click(within(screen.getByRole('contentinfo')).getByRole('button', { name: 'Pause animations' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { name: 'Correct' })
+    await waitFor(() => {
+      expect(played()).toEqual(['tick:0'])
+    })
   })
 })

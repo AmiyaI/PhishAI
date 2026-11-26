@@ -133,6 +133,113 @@ describe('a reward moment’s playback', () => {
     expect(motion('answer:2')).toBe('still')
   })
 
+  it('counts a moment as played only once it starts: one left before it ran plays when shown again', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      render(
+        <MomentLedger>
+          <Toggle event="summary:left-early" />
+        </MomentLedger>,
+      )
+      // Gone before the page settled: it never ran.
+      act(() => {
+        vi.advanceTimersByTime(40)
+      })
+      expect(motion('summary:left-early')).toBe('paused')
+      fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
+      fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
+      expect(screen.getByTestId('moment-summary:left-early')).toHaveAttribute('data-fresh', 'true')
+      act(() => {
+        vi.advanceTimersByTime(200)
+      })
+      expect(motion('summary:left-early')).toBe('running')
+      // Once it ran, it is played: shown again, it is still.
+      fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
+      fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
+      expect(screen.getByTestId('moment-summary:left-early')).toHaveAttribute('data-fresh', 'false')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('counts a skipped moment as played: its final state was shown', () => {
+    render(
+      <MomentLedger>
+        <Toggle event="answer:skipped" />
+      </MomentLedger>,
+    )
+    fireEvent.keyDown(window, { key: 'Shift' })
+    expect(motion('answer:skipped')).toBe('still')
+    fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
+    fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
+    expect(screen.getByTestId('moment-answer:skipped')).toHaveAttribute('data-fresh', 'false')
+  })
+
+  it('tells its owner once when the moment starts, and never for one shown again', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const started = vi.fn()
+      function Owned({ event }: { event: string }) {
+        const playback = useMomentPlayback(event, { onStart: started })
+        return <p data-testid="owned" data-motion={momentMotion('running', playback)} />
+      }
+      const { rerender } = render(
+        <MomentLedger>
+          <Owned event="summary:owned" />
+        </MomentLedger>,
+      )
+      expect(started).not.toHaveBeenCalled()
+      act(() => {
+        vi.advanceTimersByTime(200)
+      })
+      expect(started).toHaveBeenCalledTimes(1)
+      rerender(
+        <MomentLedger>
+          <Owned event="summary:owned" />
+        </MomentLedger>,
+      )
+      act(() => {
+        vi.advanceTimersByTime(200)
+      })
+      expect(started).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('forgets what it decided when its event goes: A, then none, then A again is not fresh twice', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      function Switch() {
+        const [event, setEvent] = useState<string | null>('answer:A')
+        const playback = useMomentPlayback(event)
+        return (
+          <>
+            <button type="button" onClick={() => { setEvent((value) => (value === null ? 'answer:A' : null)) }}>
+              switch
+            </button>
+            <p data-testid="switch" data-fresh={String(playback.fresh)} />
+          </>
+        )
+      }
+      render(
+        <MomentLedger>
+          <Switch />
+        </MomentLedger>,
+      )
+      act(() => {
+        vi.advanceTimersByTime(200)
+      })
+      expect(screen.getByTestId('switch')).toHaveAttribute('data-fresh', 'true')
+      fireEvent.click(screen.getByRole('button', { name: 'switch' }))
+      expect(screen.getByTestId('switch')).toHaveAttribute('data-fresh', 'false')
+      fireEvent.click(screen.getByRole('button', { name: 'switch' }))
+      expect(screen.getByTestId('switch')).toHaveAttribute('data-fresh', 'false')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('gives every moment of one event the same answer, so the feedback and the counter skip together', () => {
     const playback: Playback = { fresh: true, skipped: true, ready: true }
     expect(momentMotion('running', playback)).toBe('still')

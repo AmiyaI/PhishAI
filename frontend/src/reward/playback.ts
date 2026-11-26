@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useLayoutEffect, useState } from 'react'
+import { createContext, use, useEffect, useEffectEvent, useLayoutEffect, useState } from 'react'
 import type { SectionMotion } from '../motion/motionStore.ts'
 
 /**
@@ -6,7 +6,8 @@ import type { SectionMotion } from '../motion/motionStore.ts'
  * counter; the summary's stage and its count up), so they start, skip and settle together:
  *
  * - Once per earned event. A moment celebrates the first time this page shows its event (an
- *   answer just graded, a round just completed). Shown again (a screen mounted again, a refreshed
+ *   answer just graded, a round just completed), and counts as played once it starts (or is
+ *   skipped), not when it mounts: one the learner left before it ran plays when shown again. Shown again (a screen mounted again, a refreshed
  *   copy of the same result, a total that moved because another device earned XP), it shows its
  *   final state at once. A caller that knows the event was not earned here (a summary drawn
  *   again after a reload) passes `celebrate: false`.
@@ -45,22 +46,43 @@ export function momentMotion(section: SectionMotion, playback: Playback): Sectio
   return section
 }
 
-export function useMomentPlayback(event: string | null, { celebrate = true }: { celebrate?: boolean } = {}): Playback {
+export type PlaybackOptions = {
+  /** False when the event was not earned here (a summary drawn again after a reload): it shows its final state at once. */
+  celebrate?: boolean
+  /** Called once, when this event's moment starts (the page settled) or is skipped before it could: it has been seen. Never for one shown again. */
+  onStart?: (() => void) | undefined
+}
+
+export function useMomentPlayback(event: string | null, { celebrate = true, onStart }: PlaybackOptions = {}): Playback {
   const shared = use(LedgerContext)
   const [own] = useState(() => new Set<string>())
   const ledger = shared ?? own
-  /** What this component decided for the event it shows, so its own later renders keep playing it. */
+  /** What this component decided for the event it shows, so its own later renders keep playing it. Forgotten when the event goes. */
   const [decided, setDecided] = useState<{ event: string; fresh: boolean } | null>(null)
   const first = event !== null && celebrate && !ledger.has(event)
-  if (event !== null && decided?.event !== event) setDecided({ event, fresh: first })
+  if (event === null ? decided !== null : decided?.event !== event) setDecided(event === null ? null : { event, fresh: first })
   const fresh = event !== null && (decided?.event === event ? decided.fresh : first)
   const [settled, setSettled] = useState<string | null>(null)
   const [skipped, setSkipped] = useState<string | null>(null)
+  const ready = event !== null && (!fresh || settled === event)
+  const wasSkipped = event !== null && skipped === event
+  const started = useEffectEvent(() => {
+    onStart?.()
+  })
 
+  // Played once it was seen: a moment shown at its final state at once (not fresh) is seen as it
+  // mounts; a fresh one only when it starts, or is skipped. One that leaves before either (the
+  // learner navigated away while the page settled) has not played, and plays when shown again.
   useLayoutEffect(() => {
-    if (event !== null) ledger.add(event)
-  }, [event, ledger])
-
+    if (event === null || ledger.has(event)) return
+    if (!fresh) {
+      ledger.add(event)
+      return
+    }
+    if (!ready && !wasSkipped) return
+    ledger.add(event)
+    started()
+  }, [event, ledger, fresh, ready, wasSkipped])
   // Held until the page stops scrolling (the focus handoff's scroll into view).
   useEffect(() => {
     if (event === null || !fresh) return
@@ -97,5 +119,5 @@ export function useMomentPlayback(event: string | null, { celebrate = true }: { 
     }
   }, [event, fresh])
 
-  return { fresh, skipped: event !== null && skipped === event, ready: event !== null && (!fresh || settled === event) }
+  return { fresh, skipped: wasSkipped, ready }
 }

@@ -1,11 +1,16 @@
 import { SignOutIcon } from '@phosphor-icons/react'
-import { useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import { Outlet, ScrollRestoration } from 'react-router'
 import { useAuth } from '../auth/useAuth.ts'
-import { Footer } from './Footer.tsx'
+import { MotionToggle } from '../motion/MotionToggle.tsx'
+import { SoundProvider } from '../reward/sound/SoundProvider.tsx'
+import { Footer, FOOTER_ACTION } from './Footer.tsx'
 import { SiteHeader, type NavItem } from './SiteHeader.tsx'
 import { SkipLink, SkipMotion } from './SkipLink.tsx'
 import { useRouteFocus } from './useRouteFocus.ts'
+
+/** Sound and motion, in the footer: loaded with the signed in pages, so the landing page's first load never carries it. The motion control stands in until it arrives. */
+const SoundAndMotion = lazy(async () => ({ default: (await import('../reward/sound/SoundSettings.tsx')).SoundAndMotion }))
 
 const ITEMS: readonly NavItem[] = [
   { label: 'Home', to: '/app', alsoCurrentOn: ['/app/round'] },
@@ -31,7 +36,8 @@ export function AppLayout() {
   }
 
   return (
-    <>
+    // The learner's sound and vibration, for every signed in page (off unless turned on).
+    <SoundProvider>
       <SkipLink />
       <SkipMotion />
       <p className="sr-only" role="status" aria-live="polite">
@@ -61,9 +67,15 @@ export function AppLayout() {
         <main id="main" ref={main} tabIndex={-1} className="mx-auto w-full max-w-4xl flex-1 px-4 mt-8 pt-24 focus:outline-none sm:px-6">
           <Outlet />
         </main>
-        <Footer />
+        <Footer
+          preferences={
+            <Suspense fallback={<MotionToggle className={`${FOOTER_ACTION} inline-flex items-center gap-2 self-start sm:self-end`} />}>
+              <SoundAndMotion action={FOOTER_ACTION} />
+            </Suspense>
+          }
+        />
       </div>
       <ScrollRestoration />
-    </>
+    </SoundProvider>
   )
 }

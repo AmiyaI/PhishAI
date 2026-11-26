@@ -304,6 +304,17 @@ describe('design rules', () => {
     expect(caught('.moment-stage .x { background: radial-gradient(color-mix(in srgb, var(--glow-violet) var(--halo-core), transparent), transparent); }')).not.toEqual([])
     expect(caught('.moment-stage .x { background: linear-gradient(90deg, transparent, var(--glow-violet), transparent); }')).not.toEqual([])
     expect(caught('.moment-bar .moment-run { background-image: linear-gradient(color-mix(in srgb, var(--glow-cyan) 60%, transparent), transparent); }')).not.toEqual([])
+    // A flat colour behind text, not a gradient (Codex's review of #29).
+    expect(caught('.moment-stage .moment-light { background-color: color-mix(in srgb, var(--glow-violet) 90%, transparent); }')).not.toEqual([])
+    expect(caught('.moment-answer .x { background: var(--glow-blue); }')).not.toEqual([])
+    // A capped strength overridden under a moment root, past the theme's cap (Codex's review of #29).
+    expect(caught('.moment-stage { --moment-glow-a: 90%; }')).not.toEqual([])
+    expect(caught(":root[data-theme='light'] .moment-answer { --moment-cyan: 40%; }")).not.toEqual([])
+    // A light stop kept in a custom property of a moment root, to be painted behind text through it.
+    expect(caught('.moment-stage { --lit: color-mix(in srgb, var(--glow-violet) 90%, transparent); }')).not.toEqual([])
+    // The capped strengths are set only by the themes' own roots, which the cap test above reads.
+    expect(caught(":root[data-theme='light'] { --moment-glow-a: 18%; }")).toEqual([])
+    expect(caught('.moment-stage .x { background-color: color-mix(in srgb, var(--glow-violet) var(--moment-glow-b), transparent); }')).toEqual([])
     // A part where no text sits may be at full strength; the real thing passes.
     expect(caught('.moment-stage .moment-edge::before { background: linear-gradient(90deg, transparent, var(--glow-violet) 30%, transparent); }')).toEqual([])
     expect(caught('.moment-stage .x { background: radial-gradient(color-mix(in srgb, var(--glow-violet) var(--moment-glow-a), transparent), transparent); }')).toEqual([])

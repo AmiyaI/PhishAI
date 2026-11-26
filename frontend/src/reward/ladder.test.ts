@@ -12,6 +12,8 @@ describe('the intensity ladder', () => {
     for (const step of STEPS) {
       expect(Object.isFrozen(LADDER[step]), step).toBe(true)
       expect(Object.isFrozen(LADDER[step].motion), step).toBe(true)
+      expect(Object.isFrozen(LADDER[step].sound), step).toBe(true)
+      expect(Object.isFrozen(LADDER[step].sound.notes), step).toBe(true)
     }
     expect(() => {
       ;(LADDER.tick.motion as { duration: number }).duration = 900
@@ -69,11 +71,61 @@ describe('the intensity ladder', () => {
     for (const step of STEPS) expect(LADDER[step].motion.total, step).toBeLessThanOrEqual(2000)
   })
 
-  it('has one slot per step for a sound and a vibration, empty until those ship behind their setting', () => {
+  /** Each step's sound length and vibration, from the approved proposal (sections 2 and 8). */
+  const SOUND: Record<string, { duration: number; notes: number; haptic: readonly number[] | null }> = {
+    // One soft, low, round note, 140 ms; no vibration for a miss.
+    steady: { duration: 140, notes: 1, haptic: null },
+    // One short high glass note, 120 ms, quiet; a 10 ms tap.
+    tick: { duration: 120, notes: 1, haptic: [10] },
+    // Two notes, the second higher, 200 ms; a 15 ms tap.
+    glint: { duration: 200, notes: 2, haptic: [15] },
+    // Three rising notes, 450 ms; 15, pause 40, 15.
+    glow: { duration: 450, notes: 3, haptic: [15, 40, 15] },
+    // Three notes and a soft shimmer, 700 ms; 15, 40, 25.
+    refraction: { duration: 700, notes: 3, haptic: [15, 40, 25] },
+    // A gentle four-note chord that swells and fades, 1.2 s; 20, 50, 20, 50, 40.
+    spectrum: { duration: 1200, notes: 4, haptic: [20, 50, 20, 50, 40] },
+  }
+
+  it('gives every step exactly one sound and one vibration, each within the step’s own length', () => {
+    expect(Object.keys(SOUND)).toEqual([...STEPS])
     for (const step of STEPS) {
-      expect(LADDER[step], step).toHaveProperty('sound', null)
-      expect(LADDER[step], step).toHaveProperty('haptic', null)
+      const { sound, haptic } = LADDER[step]
+      const approved = SOUND[step]
+      if (!approved) throw new Error(`No approved sound for ${step}`)
+      expect(sound.duration, `${step} sound length`).toBeLessThanOrEqual(approved.duration)
+      expect(sound.notes, `${step} notes`).toHaveLength(approved.notes)
+      expect(haptic, `${step} vibration`).toEqual(approved.haptic)
+      for (const note of sound.notes) {
+        // Every note is struck and has rung out inside the step's length; the room's tail is cut there too (synth.ts).
+        expect(note.at, step).toBeGreaterThanOrEqual(0)
+        expect(note.at + Math.max(note.ring, sound.swell), `${step} note at ${String(note.at)}`).toBeLessThanOrEqual(sound.duration)
+        expect(note.level, step).toBeGreaterThan(0)
+        expect(note.level, step).toBeLessThanOrEqual(1)
+      }
+      expect(sound.shimmerAt === null || sound.shimmerAt < sound.duration, step).toBe(true)
+      expect(sound.room, step).toBeLessThan(sound.duration)
+      expect(sound.gain, step).toBeGreaterThan(0)
+      expect(sound.gain, step).toBeLessThanOrEqual(0.5)
+      // A vibration is a few short taps, never a buzz.
+      for (const [index, part] of (haptic ?? []).entries()) if (index % 2 === 0) expect(part, step).toBeLessThanOrEqual(40)
     }
+  })
+
+  it('sounds like what it is: rising notes for success, a lower round note for a miss (how loud each is, as heard, is measured by the offline render in e2e/reward-sound.spec.ts)', () => {
+    const top = (step: (typeof STEPS)[number]) => Math.max(...LADDER[step].sound.notes.map((note) => note.degree))
+    expect(LADDER.steady.sound.timbre).toBe('round')
+    for (const step of STEPS.filter((name) => name !== 'steady')) {
+      expect(LADDER[step].sound.timbre, step).toBe('glass')
+      expect(top(step), step).toBeGreaterThan(top('steady'))
+      const degrees = LADDER[step].sound.notes.map((note) => note.degree)
+      // Each phrase rises (or is a chord built up from its root), never falls.
+      expect(degrees, step).toEqual([...degrees].sort((a, b) => a - b))
+    }
+    // Only the two rare peaks shimmer.
+    expect(STEPS.filter((step) => LADDER[step].sound.shimmerAt !== null)).toEqual(['refraction', 'spectrum'])
+    // Every sound is under a second but the rarest one.
+    expect(STEPS.filter((step) => LADDER[step].sound.duration > 1000)).toEqual(['spectrum'])
   })
 
   it('caps a round at three glints and keeps steps 3 and up for when something closes', () => {

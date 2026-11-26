@@ -214,6 +214,13 @@ export const MOMENT_NO_TEXT = ['moment-segment', 'moment-level-glint', 'moment-e
 export function momentGlowViolations(rules: readonly FlatRule[], capped: readonly string[]): string[] {
   const found: string[] = []
   const strength = new RegExp(`^color-mix\\(in srgb, var\\(--glow-[a-z]+\\) var\\((${capped.map((token) => token.replace(/[-]/g, '\\-')).join('|')})\\), transparent\\)$`)
+  // A capped strength is set by the themes' own roots alone, where the cap test reads it: set anywhere else, it would escape the cap.
+  for (const rule of rules) {
+    if (isThemeRoot(rule.selector)) continue
+    for (const { property } of rule.declarations) {
+      if (capped.includes(property)) found.push(`${rule.selector} { ${property} } sets a capped strength outside a theme's root`)
+    }
+  }
   for (const rule of rules) {
     if (isKeyframes(rule)) continue
     const section = sectionOf(rule.selector)
@@ -221,19 +228,23 @@ export function momentGlowViolations(rules: readonly FlatRule[], capped: readonl
     const target = topLevel(rule.selector, ',').map((part) => part.trim().split(/\s+/).at(-1) ?? '')
     if (target.every((part) => MOMENT_NO_TEXT.some((name) => new RegExp(`\\.${name}(?![\\w-])`).test(part)))) continue
     for (const { property, value } of rule.declarations) {
-      if (!/^background(?:-image)?$/.test(property)) continue
-      for (const gradient of gradientsIn(value)) {
-        // Every colour-mix of a light stop, and every bare light stop left once those are taken out.
-        const mixes = [...gradient.matchAll(/color-mix\((?:[^()]|\([^()]*\))*\)/g)].map((match) => match[0])
-        for (const mix of mixes) {
-          if (mix.includes('var(--glow-') && !strength.test(mix.replace(/\s+/g, ' '))) found.push(`${rule.selector} { ${property} } puts ${mix} behind text: take the strength from a capped token`)
-        }
-        const bare = mixes.reduce((rest, mix) => rest.replace(mix, ' '), gradient)
-        if (bare.includes('var(--glow-')) found.push(`${rule.selector} { ${property} } puts a light stop at full strength behind text`)
+      // Every way of painting a colour behind the part (a gradient or a flat colour), and a light kept in a custom property to be painted through it.
+      if (!/^background(?:-image|-color)?$/.test(property) && !property.startsWith('--')) continue
+      // Every colour-mix of a light stop, and every bare light stop left once those are taken out.
+      const mixes = [...value.matchAll(/color-mix\((?:[^()]|\([^()]*\))*\)/g)].map((match) => match[0])
+      for (const mix of mixes) {
+        if (mix.includes('var(--glow-') && !strength.test(mix.replace(/\s+/g, ' '))) found.push(`${rule.selector} { ${property} } puts ${mix} behind text: take the strength from a capped token`)
       }
+      const bare = mixes.reduce((rest, mix) => rest.replace(mix, ' '), value)
+      if (bare.includes('var(--glow-')) found.push(`${rule.selector} { ${property} } puts a light stop at full strength behind text`)
     }
   }
   return found
+}
+
+/** A theme's own root rule (`:root`, or `:root` in either theme), whose custom properties `themeTokens` reads. */
+function isThemeRoot(selector: string): boolean {
+  return topLevel(selector, ',').every((part) => /^:root(?:\[data-theme=["'](?:dark|light)["']\])?$/.test(part.trim()))
 }
 
 const OFF_LIMITS = /^(?:color|border(?:-[\w-]+)?|outline(?:-color)?|caret-color|text-decoration(?:-color)?|fill|accent-color|column-rule(?:-color)?)$/

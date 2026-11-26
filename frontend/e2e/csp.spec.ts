@@ -13,7 +13,7 @@ import { SHIPPED_DEMO_AUDIO_URL, callScenario } from '../src/test/fixtures.ts'
 import { parseCsp, readSiteHeaders, serializeCsp, siteAppRoot } from '../scripts/hosting.ts'
 import { E2E_API_URL, E2E_AUDIO_ORIGIN } from './env.ts'
 import { POOL_AUDIO_URL } from './learner.ts'
-import { json, mockApi, signIn } from './support.ts'
+import { json, learner, mockApi, signIn } from './support.ts'
 
 function testPolicy(): string {
   const deployed = readSiteHeaders(siteAppRoot()).get('content-security-policy')
@@ -172,6 +172,40 @@ test('the signed in app runs under the deployed policy, including call audio', a
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
     expect(await violations(page)).toEqual([])
   }
+  expect(browserErrors).toEqual([])
+})
+
+test('the reward sounds play under the deployed policy, and no audio starts before a press', async ({ page }) => {
+  // Synthesised in the page (src/reward/sound): no audio file, so no media-src entry and no change to the policy.
+  await page.addInitScript(() => {
+    window.localStorage.setItem('phishai-sound', 'on')
+    window.localStorage.setItem('phishai-rounds-note', 'seen')
+    const audio = { made: [] as boolean[], notes: 0 }
+    Object.assign(window, { audioLog: audio })
+    const Native = window.AudioContext
+    window.AudioContext = class extends Native {
+      constructor(options?: AudioContextOptions) {
+        super(options)
+        audio.made.push(navigator.userActivation.isActive)
+      }
+      override createOscillator() {
+        audio.notes += 1
+        return super.createOscillator()
+      }
+    }
+  })
+  const fake = learner({ openAnswered: 0 })
+  await mockApi(page, { learner: fake })
+  await page.goto('/app/round')
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 1 of 8' })).toBeVisible()
+  const log = () => page.evaluate(() => (window as unknown as { audioLog: { made: boolean[]; notes: number } }).audioLog)
+  expect(await log()).toEqual({ made: [], notes: 0 })
+  await page.getByRole('group', { name: 'Your answer' }).getByRole('button', { name: fake.answerOf(0) === 'phishing' ? 'Phishing' : 'Legitimate' }).click()
+  await expect(page.getByRole('heading', { name: 'Correct' })).toBeVisible()
+  // One context, made inside the answer's press; the right answer's tick is synthesised once its moment starts.
+  await expect.poll(async () => (await log()).notes).toBeGreaterThan(0)
+  expect((await log()).made).toEqual([true])
+  expect(await violations(page)).toEqual([])
   expect(browserErrors).toEqual([])
 })
 
