@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import type { AttemptResult, Practice, ProblemCode, ProblemQuota, Scenario, ScenarioType, Verdict } from '../src/api/types.ts'
+import type { AttemptResult, KnownProblemCode, Practice, ProblemQuota, Scenario, ScenarioType, Verdict } from '../src/api/types.ts'
 import {
   BUSY_RETRY_AFTER_SECONDS,
   DEFAULT_QUOTA,
@@ -58,6 +58,7 @@ export type ApiOverrides = Partial<{
   poolAudio: Handler
   reviews: Handler
   reviewAnswer: Handler
+  waitlist: Handler
   /** Fail the test on a request nothing serves (the default). Only a test of that very check turns it off. */
   strict: boolean
 }>
@@ -99,7 +100,7 @@ export function json(route: Route, body: unknown, status = 200) {
 export function problem(
   route: Route,
   status: number,
-  code: ProblemCode,
+  code: KnownProblemCode,
   requestId = 'req-e2e',
   headers: Record<string, string> = {},
   practice?: Practice,
@@ -122,7 +123,7 @@ export function quotaExceeded(route: Route, requestId = 'req-e2e', quota: Proble
   })
 }
 
-/** Storage stayed busy: nothing was saved or counted, retry after Retry-After seconds. */
+/** Storage stayed busy: nothing was saved, retry after Retry-After seconds. */
 export function serviceUnavailable(route: Route, requestId = 'req-e2e') {
   return problem(route, 503, 'service_unavailable', requestId, { 'Retry-After': String(BUSY_RETRY_AFTER_SECONDS) })
 }
@@ -135,7 +136,7 @@ export function gatewayError(route: Route, status: number, message: string) {
 /** Sends what the fake answered: a body, or the problem the contract names (with its quota or Retry-After). */
 export function respond(route: Route, answer: Answer) {
   if (answer.status < 400) return json(route, answer.body, answer.status)
-  const { code, practice } = answer.body as { code: ProblemCode; practice?: Practice }
+  const { code, practice } = answer.body as { code: KnownProblemCode; practice?: Practice }
   if (answer.quota) return quotaExceeded(route, 'req-e2e', answer.quota)
   if (answer.status === 503) return serviceUnavailable(route)
   return problem(route, answer.status, code, 'req-e2e', {}, practice)
@@ -200,6 +201,9 @@ export async function mockApi(page: Page, overrides: ApiOverrides = {}): Promise
     if (method === 'POST' && path === '/v1/analyses') {
       return overrides.analyze ? overrides.analyze(route) : json(route, fake.analyze())
     }
+    if (method === 'POST' && path === '/v1/waitlist') {
+      return overrides.waitlist ? overrides.waitlist(route) : json(route, { status: 'received' }, 202)
+    }
     return unrecognised(route, fake, overrides.strict)
   })
   await page.route(/cognito-idp\..*\.amazonaws\.com/, (route) =>
@@ -207,6 +211,39 @@ export async function mockApi(page: Page, overrides: ApiOverrides = {}): Promise
   )
   return fake
 }
+
+/** A Cognito answer: a success body, or an error by its exception name. */
+export type CognitoAnswer = { body: object } | { error: string; message?: string }
+
+/**
+ * Answers the user pool's API by operation (the X-Amz-Target of each call, such as
+ * SignUp or ConfirmSignUp), the way Cognito does, for tests about sign up and the steps
+ * of an existing account. Registered after mockApi, so it takes over from mockApi's
+ * refusal; an operation it does not name still fails the call. Returns the operations
+ * the page called, in order.
+ */
+export async function mockCognito(page: Page, answers: Partial<Record<string, CognitoAnswer>>): Promise<string[]> {
+  const calls: string[] = []
+  await page.route(/cognito-idp\..*\.amazonaws\.com/, async (route) => {
+    const operation = (route.request().headers()['x-amz-target'] ?? '').replace('AWSCognitoIdentityProviderService.', '')
+    calls.push(operation)
+    const answer = answers[operation] ?? { error: 'UnexpectedCall' }
+    if ('body' in answer) {
+      await route.fulfill({ status: 200, contentType: 'application/x-amz-json-1.1', body: JSON.stringify(answer.body) })
+      return
+    }
+    await route.fulfill({
+      status: 400,
+      contentType: 'application/x-amz-json-1.1',
+      headers: { 'x-amzn-errortype': `${answer.error}:` },
+      body: JSON.stringify({ __type: answer.error, message: answer.message ?? answer.error }),
+    })
+  })
+  return calls
+}
+
+/** Where Cognito says it sent a code. */
+export const CODE_SENT = { CodeDeliveryDetails: { AttributeName: 'email', DeliveryMedium: 'EMAIL', Destination: 'd***@example.com' } }
 
 function base64Url(value: object): string {
   return Buffer.from(JSON.stringify(value)).toString('base64url')

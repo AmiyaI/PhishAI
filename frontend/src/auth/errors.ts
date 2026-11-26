@@ -1,6 +1,7 @@
 export type AuthErrorCode =
   | 'invalid-credentials'
   | 'account-exists'
+  | 'signup-closed'
   | 'invalid-password'
   | 'invalid-input'
   | 'wrong-code'
@@ -20,6 +21,12 @@ export const NETWORK_MESSAGE = 'Could not reach the sign in service. Check your 
  * file, or the browser kept the failed fetch). Waiting does not fix this; reloading does.
  */
 export const LOAD_FAILED_MESSAGE = 'The sign in code could not be loaded. Reload the page to try again.'
+
+/**
+ * Sign up refused because the user pool takes no new accounts (signup_mode waitlist): the
+ * site learns the live mode from it (src/site/signupMode.ts) and leads to the waitlist.
+ */
+export const SIGNUP_CLOSED_MESSAGE = 'Sign up is closed right now. Join the waitlist instead.'
 
 export class AuthError extends Error {
   override name = 'AuthError'

@@ -34,6 +34,8 @@ locals {
     alerts_topic                 = "${local.name}-alerts"
     upstream_model_failures      = "${local.name}-upstream-model-failures"
     pool_items_unverified        = "${local.name}-pool-items-unverified"
+    waitlist_near_capacity       = "${local.name}-waitlist-near-capacity"
+    waitlist_daily_limit_reached = "${local.name}-waitlist-daily-limit-reached"
     pool_filler_rule             = "${local.name}-pool-filler"
     health_canary_rule           = "${local.name}-health-canary"
     lambda_boundary_policy       = "${local.name}-lambda-boundary"
@@ -44,12 +46,14 @@ locals {
   }
 
   alarms = {
-    lambda_errors           = "${local.name}-api-errors"
-    lambda_throttles        = "${local.name}-api-throttles"
-    api_5xx                 = "${local.name}-api-5xx"
-    upstream_model_failures = "${local.name}-upstream-model-failures"
-    pool_filler_failures    = "${local.name}-pool-filler-failures"
-    pool_items_unverified   = "${local.name}-pool-items-unverified"
+    lambda_errors                = "${local.name}-api-errors"
+    lambda_throttles             = "${local.name}-api-throttles"
+    api_5xx                      = "${local.name}-api-5xx"
+    upstream_model_failures      = "${local.name}-upstream-model-failures"
+    pool_filler_failures         = "${local.name}-pool-filler-failures"
+    pool_items_unverified        = "${local.name}-pool-items-unverified"
+    waitlist_near_capacity       = "${local.name}-waitlist-near-capacity"
+    waitlist_daily_limit_reached = "${local.name}-waitlist-daily-limit-reached"
   }
 
   api_domain_name = "${local.environment.apiHost}.${var.domain_name}"

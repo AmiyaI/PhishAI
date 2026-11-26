@@ -24,8 +24,18 @@ here, not computed at run time, and tests/unit/test_content_rules.py recomputes 
 change to any rule or fact that could change a stored scenario's verdict fails CI until the
 pin is updated, which is the version bump: after the deploy that carries a new pin, the
 owner runs --backfill (docs/progression.md, Withdrawn items). The fingerprint is
-deliberately broad (a change to a prompt or a weight moves it too): a needless
-revalidation costs one free run, a missed one would serve content the rules now refuse.
+deliberately broad within what validation reads (a change to a prompt or a weight moves
+it too): a needless revalidation costs one free run, a missed one would serve content the
+rules now refuse.
+
+It covers content and nothing else. The modules in its closure are listed by name, each
+with why a verdict can depend on it (CLOSURE in tests/unit/test_content_rules.py), so a
+module that holds no content rule cannot join it unnoticed: an import that pulls one in
+fails that test. Quota kinds, problem codes and the errors the API maps are not content
+(phishai.domain.quota, phishai.domain.errors): the one type validation shares with the
+errors, SchemaProblem, lives in phishai.domain.output_schema, so a new quota kind or error
+leaves the pin and the practice pool alone. Before the waitlist moved it there, adding a
+quota kind moved the pin through domain.errors and made every pooled item unverified.
 
 What the rules cannot judge is whether a stored text follows its entry's premise: a
 corrected premise ("regular renewal", not "yearly") leaves the old text valid. That is the
@@ -34,4 +44,4 @@ PoolItem.premise): an item written from an earlier version of its entry is withd
 re-judged.
 """
 
-CONTENT_RULES = "edeee0f74bb355c6"
+CONTENT_RULES = "21151ed6d7b3a984"

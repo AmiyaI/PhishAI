@@ -4,13 +4,13 @@
 // production renders: real logos and colours. Every domain is reserved for documentation
 // (.test, example.*), matching docs/architecture.md, and phone numbers are fictional.
 import type {
+  KnownProblemCode,
   Analysis,
   AttemptResult,
   EmailScenario,
   GatewayError,
   Organization,
   Problem,
-  ProblemCode,
   Scenario,
   ScenarioType,
   VoiceContent,
@@ -146,7 +146,7 @@ export const analysisWithXp: Analysis = {
   },
 }
 
-const PROBLEM_TITLES: Record<ProblemCode, string> = {
+const PROBLEM_TITLES: Record<KnownProblemCode, string> = {
   validation_error: 'Invalid request',
   unauthenticated: 'Not signed in',
   not_found: 'Not found',
@@ -161,6 +161,8 @@ const PROBLEM_TITLES: Record<ProblemCode, string> = {
   corrections_pending: 'Conflict',
   attempt_out_of_step: 'Conflict',
   open_round_mismatch: 'Conflict',
+  signup_open: 'Conflict',
+  waitlist_full: 'Conflict',
 }
 
 /** The limit a quota refusal names when a test does not say: the learner's own model calls. */
@@ -169,7 +171,7 @@ export const DEFAULT_QUOTA: NonNullable<Problem['quota']> = { kind: 'model', sco
 /** An RFC 9457 body exactly as the backend writes it: quota_exceeded always names its limit. */
 export function problemBody(
   status: number,
-  code: ProblemCode,
+  code: KnownProblemCode,
   extra: Pick<Partial<Problem>, 'detail' | 'requestId' | 'quota' | 'practice'> = {},
 ): Problem {
   const quota = code === 'quota_exceeded' ? { quota: DEFAULT_QUOTA } : {}

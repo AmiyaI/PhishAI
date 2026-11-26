@@ -64,7 +64,7 @@ class GradedView(DomainModel):
     red_flags: tuple[RedFlag, ...]
     explanation: Text
     xp_awarded: Count
-    # The item's difficulty, told with its grade (1.8.0): a round's item not answered yet
+    # The item's difficulty, told with its grade (1.9.0): a round's item not answered yet
     # will stop carrying it, so a hard catch is told from here.
     difficulty: Difficulty
     level: LevelProgress | None = None

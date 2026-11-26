@@ -38,7 +38,7 @@ export function levelAt(totalXp: number): LevelProgress {
   return { level, title: titleFor(level), totalXp, xpIntoLevel: into, xpForNextLevel: step, xpToNextLevel: step - into, fraction: into / step }
 }
 
-/** `difficulty` stands in for the scenario's when the round serves it without one (contract 1.8.0, an item not answered yet). */
+/** `difficulty` stands in for the scenario's when the round serves it without one (contract 1.9.0, an item not answered yet). */
 type Planned = { scenario: Scenario; answer: Verdict; redFlags: RoundAnswerResult['redFlags']; explanation: string; difficulty?: number }
 
 const phishingEmail: Planned = {

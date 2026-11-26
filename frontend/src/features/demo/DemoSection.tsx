@@ -17,7 +17,9 @@ import { ResultPanel } from '../../scenario/ResultPanel.tsx'
 import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
 import { VerdictButtons } from '../../scenario/VerdictButtons.tsx'
+import { signUpPath, useSignupMode } from '../../site/signupMode.ts'
 import { demo } from '../landing/content.ts'
+import { waitlistEntry } from '../waitlist/content.ts'
 import { demoReducer, initialDemoState, score, type ChannelProgress, type DemoAction } from './demoProgress.ts'
 
 const LOAD_ERRORS: ErrorCopy = {
@@ -75,6 +77,9 @@ function Finished({
   onSwitch: (type: ScenarioType) => void
 }) {
   const { state } = useAuth()
+  const mode = useSignupMode()
+  // A signed in learner already has an account, so the waitlist is only for visitors.
+  const waitlist = mode === 'waitlist' && state.status !== 'signed-in'
   const others = SCENARIO_TYPES.filter((type) => type !== channel)
   return (
     <div className="enter flex flex-col gap-6 rounded-2xl bg-surface-2 p-6 sm:p-8">
@@ -83,16 +88,17 @@ function Finished({
           You spotted {score(progress)} of {total} {CHANNEL_PLURALS[channel]}
         </h3>
         <p className="body-3 text-ink-muted">
-          Real scams adapt to what works on you. An account gives you new scenarios aimed at the warning signs you
-          missed, and harder ones as you improve.
+          {waitlist
+            ? waitlistEntry.demoBody
+            : 'Real scams adapt to what works on you. An account gives you new scenarios aimed at the warning signs you missed, and harder ones as you improve.'}
         </p>
       </div>
       {state.status === 'unavailable' ? (
         <p className="body-5">Sign in is not available right now, so adaptive training is switched off on this site.</p>
       ) : (
         <div>
-          <Link to={state.status === 'signed-in' ? '/app' : '/sign-up'} className="btn btn-primary">
-            {state.status === 'signed-in' ? 'Continue training' : 'Create a free account'}
+          <Link to={state.status === 'signed-in' ? '/app' : signUpPath(mode)} className="btn btn-primary">
+            {state.status === 'signed-in' ? 'Continue training' : waitlist ? waitlistEntry.demoCta : 'Create a free account'}
             <ArrowRightIcon aria-hidden size={18} weight="bold" />
           </Link>
         </div>

@@ -502,7 +502,7 @@ describe('a level reached by an answer', () => {
   })
 })
 
-/** A scenario as a round's item not answered yet comes from contract 1.8.0 on: without its difficulty. */
+/** A scenario as a round's item not answered yet comes from contract 1.9.0 on: without its difficulty. */
 function withoutDifficulty(scenario: Scenario): Scenario {
   const copy = { ...scenario }
   delete copy.difficulty
@@ -531,7 +531,7 @@ describe('reward moments', () => {
   })
 
   it('tags and celebrates a hard catch from the answer alone, when the item no longer carries its difficulty', async () => {
-    // An API from 1.8.0 on (PR B): a round's item comes without its difficulty until answered.
+    // An API from 1.9.0 on (PR B): a round's item comes without its difficulty until answered.
     const unrated = hardItems(0).map((planned) => ({ ...planned, scenario: withoutDifficulty(planned.scenario), difficulty: plannedDifficulty(planned) }))
     roundServer({ open: roundWith({ items: unrated }), planned: unrated })
     renderRound()
@@ -830,7 +830,7 @@ describe('the next round after a start that may have gone through', () => {
   it.each([
     ['the network drops', () => HttpResponse.error(), 'Could not reach PhishAI.'],
     ['the service answers 503', () => problem(503, 'service_unavailable'), 'PhishAI is busy right now'],
-    ['the gateway answers 504', () => gatewayError(504, 'Gateway Timeout'), 'Your round did not start'],
+    ['the gateway answers 504', () => gatewayError(504, 'Gateway Timeout'), 'PhishAI could not confirm that your round started'],
   ])('retries with the same round id when %s, and shows the error on the summary', async (_, fail, message) => {
     const calls = await toSummary()
     const ids: string[] = []

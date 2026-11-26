@@ -1,6 +1,32 @@
-"""Failures the API maps to documented problem responses."""
+"""Failures the API maps to documented problem responses.
 
+Not content: nothing stored-scenario validation (phishai.domain.generation) reads imports
+this module, so a new error or quota kind never moves CONTENT_RULES
+(phishai.domain.content_rules). The one type validation shares with these errors,
+SchemaProblem, lives in phishai.domain.output_schema.
+"""
+
+from phishai.domain.output_schema import SchemaProblem
 from phishai.domain.quota import QuotaKind, QuotaScope
+
+__all__ = [
+    "BUSY_RETRY_AFTER_SECONDS",
+    "ContentBlockedError",
+    "CountedNotSavedError",
+    "InvalidModelOutputError",
+    "ModelOutputError",
+    "NotAVoiceScenarioError",
+    "PhishAIError",
+    "QuotaExceededError",
+    "ScenarioNotFoundError",
+    "SchemaProblem",
+    "ServiceBusyError",
+    "SignupOpenError",
+    "UpstreamError",
+    "UpstreamUnavailableError",
+    "WaitlistBusyError",
+    "WaitlistFullError",
+]
 
 # How long a client is asked to wait after storage stayed contended. Contention clears in
 # milliseconds once the competing request finishes, so a short wait is enough.
@@ -47,6 +73,19 @@ class CountedNotSavedError(ServiceBusyError):
     saved (nothing else was written). The count is not refunded; retry later."""
 
 
+class WaitlistBusyError(ServiceBusyError):
+    """A waitlist join passed the daily limits, which counted it, but storage stayed busy
+    through every retry of its admission: nothing was stored. Retry later."""
+
+
+class SignupOpenError(PhishAIError):
+    """The waitlist was asked for while sign up is open in this environment."""
+
+
+class WaitlistFullError(PhishAIError):
+    """The waitlist holds its maximum number of entries. Nothing was stored."""
+
+
 class ContentBlockedError(PhishAIError):
     """A guardrail or content filter stopped the request or the answer."""
 
@@ -61,12 +100,6 @@ class UpstreamUnavailableError(UpstreamError):
 
 class ModelOutputError(UpstreamError):
     """The model answered, but not with output that passes validation."""
-
-
-# Where a schema check failed (field path, with aliases) and its rule, such as
-# (("content", "WebContent", "submitLabel"), "string_too_short"). Never the value, and
-# never a key the model wrote: any other name is output_schema.UNEXPECTED_FIELD.
-SchemaProblem = tuple[tuple[str | int, ...], str]
 
 
 class InvalidModelOutputError(ModelOutputError):

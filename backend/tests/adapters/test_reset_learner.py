@@ -163,6 +163,10 @@ _OTHER_KEYS = {
     "pool_page_sort_key": adapter.pool_page_sort_key(0),
     "pool_item_sort_key": adapter.pool_item_sort_key("scn-1"),
     "pool_template_sort_key": adapter.pool_template_sort_key("tpl-1"),
+    # The waitlist's items, under the WAITLIST partition: never a learner's.
+    "WAITLIST_COUNT_SK": adapter.WAITLIST_COUNT_SK,
+    "WAITLIST_DISCARDED_SK": adapter.WAITLIST_DISCARDED_SK,
+    "waitlist_entry_sort_key": adapter.waitlist_entry_sort_key("ada@example.com"),
 }
 
 

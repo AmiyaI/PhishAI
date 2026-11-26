@@ -3,6 +3,7 @@ import { ConfirmPage } from '../features/auth/ConfirmPage.tsx'
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage.tsx'
 import { SignInPage } from '../features/auth/SignInPage.tsx'
 import { SignUpPage } from '../features/auth/SignUpPage.tsx'
+import { WaitlistPage } from '../features/waitlist/WaitlistPage.tsx'
 import { privacy, terms } from '../features/legal/content.ts'
 import { LegalPage } from '../features/legal/LegalPage.tsx'
 import { NotFoundPage } from '../features/notfound/NotFoundPage.tsx'
@@ -34,7 +35,10 @@ export const routes: RouteObject[] = [
           // route the shell's preload script fetches it alongside the app's bundle (vite.config.ts).
           { index: true, lazy: async () => ({ Component: (await import('../features/landing/LandingPage.tsx')).LandingPage }) },
           { path: 'sign-in', element: <SignInPage /> },
+          // In waitlist mode the sign up route sends visitors to the waitlist, and in open
+          // mode the waitlist route sends them to sign up (src/site/signupMode.ts).
           { path: 'sign-up', element: <SignUpPage /> },
+          { path: 'waitlist', element: <WaitlistPage /> },
           { path: 'confirm', element: <ConfirmPage /> },
           { path: 'forgot-password', element: <ForgotPasswordPage /> },
           { path: 'privacy', element: <LegalPage document={privacy} /> },

@@ -94,6 +94,23 @@ describe('createAmplifyAuth', () => {
     await expect(auth.signUp('dana@example.com', 'pw')).rejects.toMatchObject({ code: 'account-exists' })
   })
 
+  it('reads a SignUp refused as not authorized as sign up being closed, whatever the message says', async () => {
+    // A user pool with self sign up disabled (signup_mode waitlist, AllowAdminCreateUserOnly)
+    // refuses SignUp with NotAuthorizedException. The app client is public (no secret), so
+    // on SignUp that exception has no other cause: map it by operation, not by its text.
+    const auth = createAmplifyAuth(config)
+    for (const message of ['SignUp is not permitted for this user pool', 'some other wording']) {
+      amplify.signUp.mockRejectedValueOnce(cognitoError('NotAuthorizedException', message))
+      await expect(auth.signUp('dana@example.com', 'Correct horse 1!')).rejects.toMatchObject({
+        code: 'signup-closed',
+        message: 'Sign up is closed right now. Join the waitlist instead.',
+      })
+    }
+    // On sign in the same exception still means a wrong email or password.
+    amplify.signIn.mockRejectedValueOnce(cognitoError('NotAuthorizedException'))
+    await expect(auth.signIn('dana@example.com', 'wrong')).rejects.toMatchObject({ code: 'invalid-credentials' })
+  })
+
   it('passes Cognito password policy messages through', async () => {
     const auth = createAmplifyAuth(config)
     amplify.signUp.mockRejectedValueOnce(

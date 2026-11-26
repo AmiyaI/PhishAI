@@ -1,5 +1,5 @@
 {
-  "description": "What the infrastructure provides to the API function and what the backend may rely on. infra/tests/security.tftest.hcl asserts the Terraform against this file, and the stack reads logMetrics and internalTasks from it; backend/tests/contract/test_function_contract.py asserts the backend's settings, table keys, AWS calls, audio URL origin, log records and internal tasks against the same file, and every deploy compares the live function's environment variable names with environment (.github/scripts/deploy_guards.py). Change it, the Terraform and the backend together.",
+  "description": "What the infrastructure provides to the API function and what the backend may rely on. infra/tests/security.tftest.hcl asserts the Terraform against this file, and the stack reads logMetrics and internalTasks from it; backend/tests/contract/test_function_contract.py asserts the backend's settings, table keys, AWS calls, audio URL origin, log records and internal tasks against the same file, and every deploy compares the live function's environment variable names with environment (.github/scripts/deploy_guards.py). Change it, the Terraform and the backend together. settings states the values the function accepts for each setting (bounds, choices and the rules between them): the stack refuses to plan values outside them (lambda.tf, a precondition), so a value Terraform accepts can never stop the function at cold start.",
   "function": {
     "handler": "phishai.handler.lambda_handler",
     "runtime": "python3.14",
@@ -21,6 +21,11 @@
     "USER_DAILY_POOL_QUOTA",
     "GLOBAL_DAILY_POOL_QUOTA",
     "POOL_FILLER_DAILY_QUOTA",
+    "SIGNUP_MODE",
+    "WAITLIST_IP_DAILY_QUOTA",
+    "WAITLIST_GLOBAL_DAILY_QUOTA",
+    "WAITLIST_MAX_ENTRIES",
+    "WAITLIST_NETWORK_KEY",
     "LOG_LEVEL"
   ],
   "table": {
@@ -32,8 +37,13 @@
     "quotaKinds": [
       "model",
       "audio",
-      "pool"
-    ]
+      "pool",
+      "waitlist"
+    ],
+    "waitlistPartitionKey": "WAITLIST",
+    "waitlistEntrySortKey": "ENTRY#<email>",
+    "waitlistCountSortKey": "COUNT",
+    "waitlistDiscardedSortKey": "DISCARDED"
   },
   "permissions": {
     "dynamodbTable": [
@@ -71,6 +81,100 @@
     "poolItemsUnverified": {
       "message": "pool items unverified",
       "metricName": "PoolItemsUnverified"
+    },
+    "waitlistNearCapacity": {
+      "message": "waitlist near capacity",
+      "unknownCountMessage": "waitlist count unreadable",
+      "metricName": "WaitlistNearCapacity"
+    },
+    "waitlistDailyLimitReached": {
+      "message": "waitlist daily limit reached",
+      "metricName": "WaitlistDailyLimitReached"
     }
+  },
+  "settings": {
+    "bounds": {
+      "USER_DAILY_QUOTA": {
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "GLOBAL_DAILY_QUOTA": {
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "USER_DAILY_AUDIO_QUOTA": {
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "GLOBAL_DAILY_AUDIO_QUOTA": {
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "USER_DAILY_POOL_QUOTA": {
+        "minimum": 6,
+        "maximum": 1000000
+      },
+      "GLOBAL_DAILY_POOL_QUOTA": {
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "POOL_FILLER_DAILY_QUOTA": {
+        "minimum": 0,
+        "maximum": 1000000
+      },
+      "WAITLIST_IP_DAILY_QUOTA": {
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "WAITLIST_GLOBAL_DAILY_QUOTA": {
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "WAITLIST_MAX_ENTRIES": {
+        "minimum": 1,
+        "maximum": 1000000
+      }
+    },
+    "choices": {
+      "SIGNUP_MODE": [
+        "open",
+        "waitlist"
+      ],
+      "POLLY_ENGINE": [
+        "generative",
+        "neural",
+        "long-form",
+        "standard"
+      ],
+      "LOG_LEVEL": [
+        "DEBUG",
+        "INFO",
+        "WARNING",
+        "ERROR"
+      ]
+    },
+    "atMost": [
+      [
+        "USER_DAILY_QUOTA",
+        "GLOBAL_DAILY_QUOTA"
+      ],
+      [
+        "USER_DAILY_AUDIO_QUOTA",
+        "GLOBAL_DAILY_AUDIO_QUOTA"
+      ],
+      [
+        "WAITLIST_IP_DAILY_QUOTA",
+        "WAITLIST_GLOBAL_DAILY_QUOTA"
+      ]
+    ],
+    "sumAtMost": [
+      {
+        "terms": [
+          "POOL_FILLER_DAILY_QUOTA",
+          "USER_DAILY_POOL_QUOTA"
+        ],
+        "limit": "GLOBAL_DAILY_POOL_QUOTA"
+      }
+    ]
   }
 }

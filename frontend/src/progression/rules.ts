@@ -18,6 +18,6 @@ export const ROUND_ABOUT_MINUTES = 3
  * The lowest scenario difficulty (1 to 5) in the hardest tier: tier 3 holds difficulties 4 and 5.
  * The round shows a "Hard" tag on these items once they are answered, never before, and a right
  * answer on one is a hard catch (src/reward/moments.ts). The answer tells the difficulty
- * (contract 1.8.0; an API before it sent it on the item); the tier is the rule.
+ * (contract 1.9.0; an API before it sent it on the item); the tier is the rule.
  */
 export const HARD_DIFFICULTY = 4

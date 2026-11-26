@@ -3,6 +3,8 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../../auth/useAuth.ts'
 import { Field } from '../../components/Field.tsx'
 import { Message } from '../../components/Message.tsx'
+import { SIGN_UP_PATH, WAITLIST_PATH, useSignupMode } from '../../site/signupMode.ts'
+import { waitlistEntry } from '../waitlist/content.ts'
 import { AuthCard } from './AuthCard.tsx'
 import { AuthLoadFailed } from './AuthLoadFailed.tsx'
 import { AuthUnavailable } from './AuthUnavailable.tsx'
@@ -12,6 +14,7 @@ import { emailError, requiredError } from './validation.ts'
 
 export function SignInPage() {
   const { state, service, refresh } = useAuth()
+  const mode = useSignupMode()
   const location = useLocation()
   const navigate = useNavigate()
   const routeState = readAuthRouteState(location.state)
@@ -52,12 +55,21 @@ export function SignInPage() {
       title="Sign in"
       description="Pick up your training where you left off."
       footer={
-        <>
-          New to PhishAI?{' '}
-          <Link to="/sign-up" className="text-link">
-            Create an account
-          </Link>
-        </>
+        mode === 'waitlist' ? (
+          <>
+            {waitlistEntry.signInPrompt}{' '}
+            <Link to={WAITLIST_PATH} className="text-link">
+              {waitlistEntry.signInLink}
+            </Link>
+          </>
+        ) : (
+          <>
+            New to PhishAI?{' '}
+            <Link to={SIGN_UP_PATH} className="text-link">
+              Create an account
+            </Link>
+          </>
+        )
       }
     >
       <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4">

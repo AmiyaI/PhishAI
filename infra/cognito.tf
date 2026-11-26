@@ -26,8 +26,14 @@ resource "aws_cognito_user_pool" "main" {
     }
   }
 
+  # Self sign up is the environment's signup_mode, enforced here, at the user
+  # pool: in waitlist mode Cognito refuses the SignUp API ("SignUp is not
+  # permitted for this user pool") for every caller, whatever the site shows.
+  # Existing users still sign in and reset their password; only new accounts
+  # are closed. Changing it updates the pool in place (UpdateUserPool).
+  # https://docs.aws.amazon.com/cognito/latest/developerguide/signing-up-users-in-your-app.html
   admin_create_user_config {
-    allow_admin_create_user_only = false
+    allow_admin_create_user_only = var.signup_mode == "waitlist"
   }
 
   user_attribute_update_settings {
