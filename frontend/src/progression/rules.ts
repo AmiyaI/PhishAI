@@ -14,3 +14,9 @@ export const ROUND_ITEMS = 8
 export const ROUND_MINUTES = 30
 /** How long playing a round takes, as the screens say it ("about 3 minutes"). Not a rule: a promise to keep honest in usability. */
 export const ROUND_ABOUT_MINUTES = 3
+/**
+ * The lowest scenario difficulty (1 to 5) in the hardest tier: tier 3 holds difficulties 4 and 5.
+ * The round shows a "Hard" tag on these items before the answer, and a right answer on one is a
+ * hard catch (src/reward/moments.ts). The API sends each item's difficulty; the tier is the rule.
+ */
+export const HARD_DIFFICULTY = 4

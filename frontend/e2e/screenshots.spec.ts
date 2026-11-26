@@ -6,6 +6,7 @@ import { stakes } from '../src/features/landing/stakes.ts'
 import { outOfPractice } from '../src/test/progression.ts'
 import { served } from '../src/test/served.ts'
 import { BRAND_CASES } from './brands.ts'
+import { HARD_ROUND_ITEMS } from './learner.ts'
 import { E2E_API_URL } from './env.ts'
 import { ORGANIZATIONS, SHIPPED_DEMO, json, learner, mockApi, revealAll, signIn } from './support.ts'
 
@@ -172,6 +173,29 @@ test('round', async ({ page }, testInfo) => {
   await capture(page, 'round-feedback', project)
 })
 
+test('round moments', async ({ page }, testInfo) => {
+  await signIn(page)
+  const project = testInfo.project.name
+  // A hard item caught as the third right answer in a row: the "Hard" tag, then the glint and the run's label.
+  const fake = learner({ openAnswered: 2 }, HARD_ROUND_ITEMS)
+  await mockApi(page, { learner: fake })
+  await page.goto('/app/round')
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 3 of 8' })).toBeVisible()
+  await expect(page.getByText('Hard', { exact: true })).toBeVisible()
+  await capture(page, 'round-hard', project)
+  await page.getByRole('group', { name: 'Your answer' }).getByRole('button', { name: fake.answerOf(2) === 'phishing' ? 'Phishing' : 'Legitimate' }).click()
+  await expect(page.getByText('Hard one. You caught it.', { exact: true })).toBeVisible()
+  await page.waitForTimeout(900)
+  await capture(page, 'round-hard-caught', project)
+  // A miss: no light and no red, the explanation first.
+  await page.getByRole('button', { name: 'Next message' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Message 4 of 8' })).toBeVisible()
+  await page.getByRole('group', { name: 'Your answer' }).getByRole('button', { name: fake.answerOf(3) === 'phishing' ? 'Legitimate' : 'Phishing' }).click()
+  await expect(page.getByRole('heading', { level: 2, name: 'Not quite' })).toBeVisible()
+  await page.waitForTimeout(600)
+  await capture(page, 'round-miss', project)
+})
+
 test('round on a short laptop screen', async ({ page }, testInfo) => {
   test.skip(!testInfo.project.name.startsWith('desktop'), 'A laptop size only applies on desktop.')
   await signIn(page)
@@ -199,8 +223,9 @@ test('round summary', async ({ page }, testInfo) => {
   }
   // The regular learner is at 262 XP and level 4 starts at 300: this round levels up.
   await expect(page.getByRole('heading', { level: 1, name: 'Round complete' })).toBeVisible()
-  await expect(page.getByRole('note', { name: 'Level reached' })).toBeVisible()
-  await page.waitForTimeout(1500)
+  await expect(page.getByText('New level', { exact: true })).toBeVisible()
+  // The whole moment, after the page settles: about 1.8 s at most (src/reward/ladder.ts).
+  await page.waitForTimeout(2200)
   await capture(page, 'round-summary', testInfo.project.name)
 })
 
