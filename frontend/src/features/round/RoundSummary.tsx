@@ -1,10 +1,11 @@
 import { ArrowCounterClockwiseIcon, ArrowRightIcon, ArrowUpIcon, CalendarCheckIcon } from '@phosphor-icons/react'
-import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useId, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { ErrorDescription } from '../../api/errorMessage.ts'
 import type { RoundSummary as Summary } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
-import { handOffFocus } from '../../components/focusHandoff.ts'
+import type { FocusClaim } from '../../components/focusHandoff.ts'
+import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
 import { AchievementMark } from '../../progression/AchievementMark.tsx'
 import { calibrationLine, roundStatusNote, score, streakChangeLine } from '../../progression/copy.ts'
@@ -38,6 +39,8 @@ type Props = {
   summary: Summary
   /** Items the round served, for the score's "of". */
   itemCount: number
+  /** The claim of what led to the summary (See your results, an arrival after a reload), retained by the page across the completion. */
+  claim: FocusClaim
   onNextRound: () => void
   /**
    * Whether Next round can be pressed: only once this visit read whether a round is open
@@ -58,9 +61,8 @@ type Props = {
  * gone when the visitor pauses animations or prefers reduced motion. Focus lands on the
  * heading, and the next round is one press away from the first moment.
  */
-export function RoundSummary({ summary, itemCount, onNextRound, next, startError, onLeave }: Props) {
+export function RoundSummary({ summary, itemCount, claim, onNextRound, next, startError, onLeave }: Props) {
   const stage = useRef<HTMLElement>(null)
-  const heading = useRef<HTMLHeadingElement>(null)
   const motion = useSectionMotion(stage)
   const { right, answered } = score(summary.calibration)
   const gained = levelsGainedLine(summary.levelsGained)
@@ -69,10 +71,10 @@ export function RoundSummary({ summary, itemCount, onNextRound, next, startError
   const phishing = summary.calibration.hits + summary.calibration.misses
   const genuine = summary.calibration.correctRejections + summary.calibration.falseAlarms
 
-  // The results arrive after the completion: focus moves to them unless the learner moved it meanwhile.
-  useEffect(() => {
-    handOffFocus(heading.current, null)
-  }, [])
+  // The results arrive after the completion: focus moves to them unless the learner moved it or
+  // pressed anything else meanwhile, and then they are announced instead (focusHandoff.ts).
+  const total = answered === 0 ? itemCount : answered
+  const { ref: heading, said: arrived } = useFocusHandoff<HTMLHeadingElement>(claim, `Round complete. ${String(right)} of ${String(total)} right, ${formatAward(summary.xp.total)} earned this round.`, 'summary')
 
   const breakdown = [
     { label: 'Right answers', xp: summary.xp.answers },
@@ -83,13 +85,16 @@ export function RoundSummary({ summary, itemCount, onNextRound, next, startError
   return (
     <section ref={stage} aria-labelledby="summary-heading" className="moment-stage flex flex-col gap-4" data-motion={motion}>
       <title>Round complete · PhishAI</title>
+      <p className="sr-only" role="status" aria-live="polite">
+        {arrived}
+      </p>
       {/* The lit panel holds everything the first screen needs: the score, the XP, a level reached and the way on. The detail follows below. */}
       <div className="relative isolate flex flex-col gap-4 overflow-hidden rounded-3xl border border-line bg-surface px-4 pb-6 pt-6 sm:gap-6 sm:px-8 sm:pb-8 sm:pt-8">
         <div aria-hidden className="moment-light">
           <div className="moment-grain" />
         </div>
         <Rise order={0}>
-          <h1 id="summary-heading" ref={heading} tabIndex={-1} className="heading-4 sm:heading-3 focus:outline-none">
+          <h1 data-focus-handoff id="summary-heading" ref={heading} tabIndex={-1} className="heading-4 sm:heading-3 focus:outline-none">
             Round complete
           </h1>
         </Rise>
@@ -97,7 +102,7 @@ export function RoundSummary({ summary, itemCount, onNextRound, next, startError
           <p className="flex flex-col">
             <span className="heading-3 tabular-nums">
               {right}
-              <span className="heading-6"> of {answered === 0 ? itemCount : answered}</span>
+              <span className="heading-6"> of {total}</span>
             </span>
             <span className="body-5">right</span>
           </p>

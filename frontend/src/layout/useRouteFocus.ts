@@ -1,6 +1,6 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useLocation } from 'react-router'
-import { focusIsUnclaimed, placeFocus } from '../components/focusHandoff.ts'
+import { claimArrival, handOffFocus, placeFocus } from '../components/focusHandoff.ts'
 
 /**
  * Moves focus to the new page when the path changes, once. The link that was pressed is gone
@@ -8,11 +8,15 @@ import { focusIsUnclaimed, placeFocus } from '../components/focusHandoff.ts'
  * replaced another unless focus lands in it: the page's first heading is focused (it is read
  * out), or the main region when the page has none yet (still loading). A page that already put
  * focus somewhere in the main region on its own (a round opening at its message heading) keeps
- * it, and the first render, which is a page load, is left to the browser.
+ * it, and so does a heading the page hands focus to itself (`data-focus-handoff`). The first
+ * render, which is a page load, is left to the browser. Returns what the layout's polite
+ * status says: the heading of a page that loaded late when it could not take focus, and
+ * nothing otherwise (a focused heading is read out itself).
  */
-export function useRouteFocus(main: RefObject<HTMLElement | null>) {
+export function useRouteFocus(main: RefObject<HTMLElement | null>): string {
   const { pathname } = useLocation()
   const previous = useRef(pathname)
+  const [late, setLate] = useState<{ pathname: string; heading: string } | null>(null)
   useEffect(() => {
     if (previous.current === pathname) return
     previous.current = pathname
@@ -30,20 +34,21 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>) {
       focusHeading(heading)
       return
     }
-    // Still loading: main holds focus for now, placed there by the app, and the heading takes it
-    // once the page has one, only if focus is still where this left it (focusHandoff.ts): a
-    // learner who moved on keeps it, also one who went back to main with Skip to content.
+    // Still loading: main holds focus for now, placed there by the app, and the route change's
+    // claim is taken at that moment (an arrival, focusHandoff.ts). The heading takes focus once
+    // the page has one, only for that claim: a learner who moved on keeps focus (also one who
+    // went back to main with Skip to content), and so does one who pressed anything meanwhile,
+    // even a control that moves no focus; the heading is announced to them instead.
     placeFocus(region)
+    const claim = claimArrival()
     const watch = new MutationObserver(() => {
-      if (!focusIsUnclaimed(null)) {
-        watch.disconnect()
-        return
-      }
-      const late = region.querySelector<HTMLElement>('h1')
-      if (late) {
-        watch.disconnect()
-        focusHeading(late)
-      }
+      const heading = region.querySelector<HTMLElement>('h1')
+      if (!heading) return
+      watch.disconnect()
+      // A screen that hands focus to its own heading for the action that led to it (useFocusHandoff) decides, and announces, itself.
+      if (heading.hasAttribute('data-focus-handoff')) return
+      if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1
+      if (document.activeElement !== heading && !handOffFocus(heading, claim)) setLate({ pathname, heading: heading.textContent })
     })
     watch.observe(region, { childList: true, subtree: true })
     const stop = setTimeout(() => {
@@ -54,4 +59,5 @@ export function useRouteFocus(main: RefObject<HTMLElement | null>) {
       watch.disconnect()
     }
   }, [pathname, main])
+  return late?.pathname === pathname ? late.heading : ''
 }

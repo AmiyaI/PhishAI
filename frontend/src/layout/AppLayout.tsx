@@ -20,7 +20,8 @@ export function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const main = useRef<HTMLElement>(null)
-  useRouteFocus(main)
+  /** A page that loaded late and could not take focus, said instead (useRouteFocus). */
+  const arrived = useRouteFocus(main)
 
   async function handleSignOut(close: () => void) {
     setSigningOut(true)
@@ -33,6 +34,9 @@ export function AppLayout() {
     <>
       <SkipLink />
       <SkipMotion />
+      <p className="sr-only" role="status" aria-live="polite">
+        {arrived}
+      </p>
       <SiteHeader
         label="App"
         items={ITEMS}

@@ -704,6 +704,117 @@ describe('focus never falls to the page', () => {
     })
   })
 
+  /** A press that moves no DOM focus (a switch, or a screen reader activating a control): the theme toggle in the header. */
+  function pressWithoutMovingFocus() {
+    const [toggle] = screen.getAllByRole('button', { name: /^Switch to .* theme$/ })
+    if (!toggle) throw new Error('No theme toggle.')
+    act(() => {
+      toggle.click()
+    })
+  }
+  /** Whether a polite status says what a declined handoff would have shown. */
+  const announced = (text: string | RegExp) =>
+    screen.getAllByRole('status').some((element) => (typeof text === 'string' ? element.textContent === text : text.test(element.textContent)))
+
+  describe('a newer press that moves no focus while waiting (a switch, a screen reader activating another control)', () => {
+    it('keeps the round a start opens from taking focus, and announces it instead', async () => {
+      roundServer()
+      const gate = deferred()
+      server.use(
+        http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+          await gate.promise
+          const { roundId } = (await request.json()) as { roundId: string }
+          return HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 201 })
+        }),
+      )
+      renderRound()
+      await userEvent.click(await screen.findByRole('button', { name: 'Start a round' }))
+      await screen.findByRole('status', { name: 'Starting your round' })
+      pressWithoutMovingFocus()
+      gate.release()
+      const first = await heading('Message 1 of 8')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(first).not.toHaveFocus()
+      await waitFor(() => {
+        expect(announced('Message 1 of 8.')).toBe(true)
+      })
+    })
+
+    it('keeps the summary a completion opens from taking focus, and announces it instead', async () => {
+      roundServer({ open: roundWith({ answered: 8 }) })
+      const gate = deferred()
+      server.use(
+        http.post(`${API_URL}/v1/rounds/:roundId/completion`, async ({ params }) => {
+          await gate.promise
+          return HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: String(params['roundId']) })
+        }),
+      )
+      renderRound()
+      await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+      pressWithoutMovingFocus()
+      gate.release()
+      const summary = await heading('Round complete')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(summary).not.toHaveFocus()
+      await waitFor(() => {
+        expect(announced(/^Round complete\. \d+ of \d+ right/)).toBe(true)
+      })
+    })
+  })
+
+  describe('the ordinary keyboard path, with the response held', () => {
+    it('Start pressed with the keyboard lands on the round, with nothing announced over it', async () => {
+      roundServer()
+      const gate = deferred()
+      server.use(
+        http.post(`${API_URL}/v1/rounds`, async ({ request }) => {
+          await gate.promise
+          const { roundId } = (await request.json()) as { roundId: string }
+          return HttpResponse.json({ round: { ...roundWith(), id: roundId } }, { status: 201 })
+        }),
+      )
+      renderRound()
+      ;(await screen.findByRole('button', { name: 'Start a round' })).focus()
+      await userEvent.keyboard('{Enter}')
+      await screen.findByRole('status', { name: 'Starting your round' })
+      gate.release()
+      expect(await heading('Message 1 of 8')).toHaveFocus()
+      expect(announced('Message 1 of 8.')).toBe(false)
+    })
+
+    it('See your results pressed with the keyboard lands on the summary, with nothing announced over it', async () => {
+      roundServer({ open: roundWith({ answered: 8 }) })
+      const gate = deferred()
+      server.use(
+        http.post(`${API_URL}/v1/rounds/:roundId/completion`, async ({ params }) => {
+          await gate.promise
+          return HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: String(params['roundId']) })
+        }),
+      )
+      renderRound()
+      ;(await screen.findByRole('button', { name: 'See your results' })).focus()
+      await userEvent.keyboard('{Enter}')
+      gate.release()
+      expect(await heading('Round complete')).toHaveFocus()
+      expect(announced(/^Round complete\./)).toBe(false)
+    })
+
+    it('on a first load, lands on the round once its read arrives', async () => {
+      roundServer({ open: roundWith({ answered: 1 }) })
+      const gate = deferred()
+      server.use(
+        http.get(`${API_URL}/v1/rounds/current`, async () => {
+          await gate.promise
+          return HttpResponse.json(roundWith({ answered: 1 }))
+        }),
+      )
+      renderRound()
+      await screen.findByRole('status', { name: 'Loading your round' })
+      gate.release()
+      expect(await heading('Message 2 of 8')).toHaveFocus()
+    })
+  })
+
   it('is not taken back when the learner moved on while the next round started', async () => {
     roundServer({ open: roundWith({ answered: 8 }) })
     renderRound()

@@ -86,6 +86,55 @@ describe('focus on a route change in the app', () => {
     expect(document.activeElement).toBe(moved)
   })
 
+  it('hands focus to the heading of a page that loads late after a header link was pressed', async () => {
+    const gate = deferred()
+    server.use(
+      http.get(`${API_URL}/v1/me/progression`, async () => {
+        await gate.promise
+        return HttpResponse.json(regularLearner)
+      }),
+    )
+    openApp('/app/review')
+    await screen.findByRole('heading', { level: 1, name: 'Review' })
+    await userEvent.click(first(screen.getAllByRole('link', { name: 'Home' })))
+    await waitFor(() => {
+      expect(document.activeElement).toBe(document.getElementById('main'))
+    })
+    gate.release()
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Level 3 · Observer' })
+    await waitFor(() => {
+      expect(document.activeElement).toBe(heading)
+    })
+    expect(screen.getAllByRole('status').some((element) => element.textContent === 'Level 3 · Observer')).toBe(false)
+  })
+
+  it('does not take focus to a page that loads late after a newer press that moved no focus, and announces it instead', async () => {
+    const gate = deferred()
+    server.use(
+      http.get(`${API_URL}/v1/me/progression`, async () => {
+        await gate.promise
+        return HttpResponse.json(regularLearner)
+      }),
+    )
+    const { router } = openApp('/app/review')
+    await screen.findByRole('heading', { level: 1, name: 'Review' })
+    await act(() => router.navigate('/app'))
+    const main = document.getElementById('main')
+    expect(document.activeElement).toBe(main)
+    // A switch or a screen reader activating the theme toggle: a press, with no DOM focus change.
+    act(() => {
+      first(screen.getAllByRole('button', { name: /^Switch to .* theme$/ })).click()
+    })
+    gate.release()
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Level 3 · Observer' })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(heading).not.toHaveFocus()
+    expect(document.activeElement).toBe(main)
+    await waitFor(() => {
+      expect(screen.getAllByRole('status').some((element) => element.textContent === 'Level 3 · Observer')).toBe(true)
+    })
+  })
+
   it('leaves focus on the main region when the learner went there with Skip to content while the page loaded', async () => {
     const gate = deferred()
     server.use(

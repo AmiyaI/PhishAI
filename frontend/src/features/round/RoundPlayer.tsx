@@ -1,10 +1,11 @@
 import { ArrowUpIcon, XIcon } from '@phosphor-icons/react'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { describeError } from '../../api/errorMessage.ts'
 import type { Round, Verdict } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
-import { handOffFocus, type FocusClaim } from '../../components/focusHandoff.ts'
+import type { FocusClaim } from '../../components/focusHandoff.ts'
+import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
 import { formatAward, formatXp, levelsGainedLine } from '../../progression/levels.ts'
 import { CallAudioButton } from '../../scenario/CallAudioButton.tsx'
 import { ResultPanel } from '../../scenario/ResultPanel.tsx'
@@ -39,28 +40,29 @@ type Props = {
   /** The verdict this learner sent for this item, if any (to tell an answer kept from another device). */
   submitted: Verdict | undefined
   answerError: unknown
-  onAnswer: (verdict: Verdict) => void
+  /** The claim of what led to this message being shown (Start, Next message, an arrival here), retained by the page across the wait for it. */
+  claim: FocusClaim
+  /** With the answer's own claim, taken when it was pressed. */
+  onAnswer: (verdict: Verdict, claim: FocusClaim) => void
   onNext: () => void
   completing: boolean
   completeError: unknown
 }
 
 /** One item of a round: the message in its frame, the two answers, then the server's feedback. */
-export function RoundPlayer({ round, index, last, pending, submitted, answerError, onAnswer, onNext, completing, completeError }: Props) {
+export function RoundPlayer({ round, index, last, pending, submitted, answerError, claim, onAnswer, onNext, completing, completeError }: Props) {
   const item = round.items[index]
-  const headingRef = useRef<HTMLHeadingElement>(null)
   const scenario = item?.scenario
   const audio = useCallAudio(scenario, (id, session) => session.api.createPoolItemAudio(id))
-  /** When this item's answer was pressed, for its feedback's focus (ResultPanel); none for an answer kept from another device. */
+  /** When this item's answer was pressed, for its feedback's focus (ResultPanel). */
   const [answered, setAnswered] = useState<{ itemId: string; claim: FocusClaim } | null>(null)
 
   // On entering the round and on every move to another message, focus goes to its heading: the
   // control that led here (Start, Next message) is gone, and the heading is what a screen reader
   // reads out. A round that arrives late finds the learner where they were: if they moved focus
-  // meanwhile, it stays there (focusHandoff.ts). The same heading is not focused again for its own feedback.
-  useEffect(() => {
-    handOffFocus(headingRef.current, null)
-  }, [round.id, index])
+  // or pressed anything else meanwhile, it stays there and the message is announced instead
+  // (focusHandoff.ts). The same heading is not focused again for its own feedback.
+  const { ref: headingRef, said: arrived } = useFocusHandoff<HTMLHeadingElement>(claim, `Message ${String(index + 1)} of ${String(round.items.length)}.`, `${round.id}:${String(index)}`)
 
   if (!item || !scenario) return null
   const result = item.result
@@ -73,7 +75,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
       {/* One row above the message, so on a laptop the frame and both answers fit the first screen. */}
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <h1 ref={headingRef} tabIndex={-1} className="heading-6 focus:outline-none">
+          <h1 data-focus-handoff ref={headingRef} tabIndex={-1} className="heading-6 focus:outline-none">
             Message {index + 1} of {round.items.length}
           </h1>
           <div className="flex items-center gap-1">
@@ -103,9 +105,9 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
       </div>
       <CallAudioButton audio={audio} />
 
-      {/* Results and XP for screen readers, once per answer; the focus moves to the outcome too. */}
+      {/* Results and XP for screen readers, once per answer; the focus moves to the outcome too. Before an answer, the message when its heading could not take focus. */}
       <p className="sr-only" role="status" aria-live="polite">
-        {result ? `${result.xpAwarded > 0 ? `${formatAward(result.xpAwarded)}.` : 'No XP for this one.'} ${String(done)} of ${String(round.items.length)} answered.${gained ? ` ${gained} reached.` : ''}` : ''}
+        {result ? `${result.xpAwarded > 0 ? `${formatAward(result.xpAwarded)}.` : 'No XP for this one.'} ${String(done)} of ${String(round.items.length)} answered.${gained ? ` ${gained} reached.` : ''}` : arrived}
       </p>
 
       {result ? (
@@ -117,7 +119,8 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
           nextLabel={last || done === round.items.length ? 'See your results' : 'Next message'}
           nextPending={completing}
           onNext={onNext}
-          focusClaim={answered?.itemId === scenario.id ? answered.claim : null}
+          // An answer shown with no press here (kept from another device) follows what led to the message.
+          focusClaim={answered?.itemId === scenario.id ? answered.claim : claim}
           award={result.xpAwarded > 0 ? <span className="caption-1 text-accent-ink tabular-nums">{formatAward(result.xpAwarded)}</span> : undefined}
         >
           {gained && (
@@ -133,9 +136,9 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
           {answerError !== null && <ErrorMessage error={describeError(answerError, ANSWER_ERRORS)} />}
           <VerdictButtons
             pending={pending}
-            onAnswer={(verdict, claim) => {
-              setAnswered({ itemId: scenario.id, claim })
-              onAnswer(verdict)
+            onAnswer={(verdict, pressed) => {
+              setAnswered({ itemId: scenario.id, claim: pressed })
+              onAnswer(verdict, pressed)
             }}
           />
         </>

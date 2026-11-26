@@ -13,7 +13,8 @@ import { useVisitRead } from '../../api/useVisitRead.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { useSignedInUser } from '../../auth/useAuth.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
-import { handOffFocus, placeFocus } from '../../components/focusHandoff.ts'
+import { claimArrival, claimFocus, handOffFocus, placeFocus, type FocusClaim } from '../../components/focusHandoff.ts'
+import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
 import { roundClosesLine, roundLengthLine } from '../../progression/copy.ts'
 import { forgetCompletedRound, recallCompletedRound, rememberCompletedRound } from '../../progression/lastRound.ts'
 import { ROUND_ITEMS } from '../../progression/rules.ts'
@@ -38,17 +39,18 @@ const MAX_PREPARES = 3
 /** Where the learner came from asked for a new round (Home's start button), as router state. */
 type RoundIntent = { start?: boolean } | null
 
-function Panel({ title, children, icon }: { title: string; children: ReactNode; icon?: ReactNode }) {
-  const heading = useRef<HTMLHeadingElement>(null)
-  // The button that led here is gone: take focus to what this screen is, once per screen, unless the learner moved it while it loaded.
-  useEffect(() => {
-    handOffFocus(heading.current, null)
-  }, [title])
+/** `claim`: of what led to the screen (RoundPage's `led`), for its focus. */
+function Panel({ title, claim, children, icon }: { title: string; claim: FocusClaim; children: ReactNode; icon?: ReactNode }) {
+  // The button that led here is gone: take focus to what this screen is, once per screen, unless the learner moved it or pressed anything else while it loaded; then it is announced.
+  const { ref: heading, said: arrived } = useFocusHandoff<HTMLHeadingElement>(claim, `${title}.`, title)
   return (
     <section aria-labelledby="round-panel-heading" className="enter flex flex-col items-start gap-4 rounded-2xl border border-line bg-surface p-6 sm:p-8">
       <title>{`${title} · PhishAI`}</title>
+      <p className="sr-only" role="status" aria-live="polite">
+        {arrived}
+      </p>
       {icon}
-      <h1 id="round-panel-heading" ref={heading} tabIndex={-1} className="heading-5 text-balance focus:outline-none">
+      <h1 data-focus-handoff id="round-panel-heading" ref={heading} tabIndex={-1} className="heading-5 text-balance focus:outline-none">
         {title}
       </h1>
       {children}
@@ -56,11 +58,14 @@ function Panel({ title, children, icon }: { title: string; children: ReactNode; 
   )
 }
 
-function RoundSkeleton({ label }: { label: string }) {
+function RoundSkeleton({ label, claim }: { label: string; claim: FocusClaim }) {
   const stage = useRef<HTMLDivElement>(null)
-  // Whatever was pressed to get here (Next round, Start) is gone: keep focus on the page, not the body. Focus placed here is the app's, so what loads next may take it (focusHandoff.ts).
+  // Whatever was pressed to get here (Next round, Start) is gone: keep focus on the page, not the body. The handoff keeps the claim, so what loads next for it may take focus on (focusHandoff.ts). The skeleton's own status says what is loading.
+  const handOff = useEffectEvent(() => {
+    handOffFocus(stage.current, claim)
+  })
   useEffect(() => {
-    handOffFocus(stage.current, null)
+    handOff()
   }, [])
   return (
     <div ref={stage} tabIndex={-1} className="flex flex-col gap-4 focus:outline-none">
@@ -81,23 +86,36 @@ function RoundSkeleton({ label }: { label: string }) {
  * recording it loaded and the place in it survive the retry. Focus that was in the player goes
  * to the error; after the retry it goes back to the message, unless the learner moved it.
  */
-function RoundStage({ failure, children }: { failure: ReactNode; children: ReactNode }) {
+function RoundStage({ failure, claim, children }: { failure: ReactNode; claim: FocusClaim; children: ReactNode }) {
   const stage = useRef<HTMLDivElement>(null)
   const notice = useRef<HTMLDivElement>(null)
   const failed = failure !== null
+  const wasFailed = useRef(failed)
+  /** The message's heading, when it could not take focus back after the retry. */
+  const [back, setBack] = useState('')
+  // After the retry (its press is `claim`), back to the message's heading; the player itself focuses it when it first shows.
+  const handBack = useEffectEvent((region: HTMLElement) => {
+    const heading = region.querySelector<HTMLElement>('h1')
+    setBack(document.activeElement === heading || handOffFocus(heading, claim) ? '' : (heading?.textContent ?? ''))
+  })
   useEffect(() => {
     const region = stage.current
+    const recovered = wasFailed.current && !failed
+    wasFailed.current = failed
     if (!region) return
     if (failed) {
       for (const audio of region.querySelectorAll('audio')) audio.pause()
       const heading = notice.current?.querySelector<HTMLElement>('h1')
       if (heading && region.contains(document.activeElement)) placeFocus(heading)
-    } else {
-      handOffFocus(region.querySelector<HTMLElement>('h1'), null)
+    } else if (recovered) {
+      handBack(region)
     }
   }, [failed])
   return (
     <>
+      <p className="sr-only" role="status" aria-live="polite">
+        {failed ? '' : back}
+      </p>
       {failed && <div ref={notice}>{failure}</div>}
       <div ref={stage} hidden={failed} inert={failed}>
         {children}
@@ -140,6 +158,18 @@ export function RoundPage() {
   // (startIdOutlives): a retry (after preparing, or after a failure that may have started the
   // round) sends the same id, so the API returns that round instead of abandoning it for another.
   const startId = useRef<string | null>(null)
+  /**
+   * The claim of what led to the screen shown now, or to the one on its way, kept across the
+   * wait for it (focusHandoff.ts): the press that asked for it (Start, See your results, Next,
+   * an answer, Try again), or an arrival nothing here pressed for (this page loading, Home's
+   * start, the round's timer). Every screen below hands focus on with it, never with a claim
+   * taken when it arrives, so a press elsewhere meanwhile keeps focus where it was.
+   */
+  const [led, setLed] = useState<FocusClaim>(claimArrival)
+  /** In a press handler: what it leads to takes focus for this press. */
+  const pressed = () => {
+    setLed(claimFocus())
+  }
 
   const start = useSessionMutation({
     mutationFn: async (roundId: string, session) => {
@@ -218,6 +248,8 @@ export function RoundPage() {
     if (wait <= 0) return
     const timer = setTimeout(
       () => {
+        // Nothing was pressed: the timed out screen arrives on its own.
+        setLed(claimArrival())
         setNow(Date.now())
       },
       Math.min(wait + 50, 2_147_000_000),
@@ -296,14 +328,17 @@ export function RoundPage() {
   const roundOpen = view.kind === 'item' || view.kind === 'finish'
   // From the start's own error (one state with it, so no render shows anything in between), or from preparing.
   const noPracticeLeft = outOfPractice || (startError instanceof ApiError && startError.code === 'out_of_practice')
-  const retryRead = () => void current.refetch()
+  const retryRead = () => {
+    pressed()
+    void current.refetch()
+  }
 
   /** The player for an item, shown, or held out of sight under `failure` (RoundStage). */
   function player(at: Extract<RoundView, { kind: 'item' }>, failure: ReactNode) {
     const playing = at.round
     const itemId = playing.items[at.index]?.scenario.id ?? ''
     return (
-      <RoundStage failure={failure}>
+      <RoundStage failure={failure} claim={led}>
         {failure === null && <title>{`Message ${String(at.index + 1)} of ${String(playing.items.length)} · PhishAI`}</title>}
         <RoundPlayer
           round={playing}
@@ -314,14 +349,18 @@ export function RoundPage() {
           answerError={answer.isError ? answer.error : null}
           completing={complete.isPending}
           completeError={complete.isError ? complete.error : null}
-          onAnswer={(verdict) => {
+          claim={led}
+          onAnswer={(verdict, claim) => {
             // One answer at a time; the API also keeps only the first per item.
             if (answer.isPending) return
+            // A refusal that closes the round replaces the message: that screen follows this press.
+            setLed(claim)
             // Hold this item on screen: once graded, its feedback stays until the learner moves on.
             setPosition(at.index)
             answer.mutate({ roundId: playing.id, itemId, verdict })
           }}
           onNext={() => {
+            pressed()
             next(round ?? playing, at.index)
           }}
         />
@@ -329,11 +368,11 @@ export function RoundPage() {
     )
   }
 
-  if (start.isPending) return <RoundSkeleton label="Starting your round" />
+  if (start.isPending) return <RoundSkeleton label="Starting your round" claim={led} />
 
   if (!roundOpen && noPracticeLeft) {
     return (
-      <Panel title="You have seen every message we have for now">
+      <Panel title="You have seen every message we have for now" claim={led}>
         <p className="body-3 max-w-[680px] text-ink-muted">
           Rounds only use messages that are new to you, and you have met them all. More rounds open up when new messages are added.
         </p>
@@ -345,11 +384,11 @@ export function RoundPage() {
   if (!roundOpen && practice) {
     if (prepares > MAX_PREPARES) {
       return (
-        <Panel title="Your round is not ready yet">
+        <Panel title="Your round is not ready yet" claim={led}>
           <ErrorMessage
             error={{ message: 'New messages were written, but a round still could not be put together. Try again in a few minutes.', reference: null }}
             action={
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setPrepares(0); beginStart() }}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => { pressed(); setPrepares(0); beginStart() }}>
                 Try again
               </button>
             }
@@ -365,6 +404,7 @@ export function RoundPage() {
         // send a second fill.
         key={start.submittedAt}
         practice={practice}
+        claim={led}
         onReady={() => {
           beginStart()
         }}
@@ -377,13 +417,20 @@ export function RoundPage() {
 
   if (view.kind === 'none' && restoring !== null) {
     // The summary of the round completed before the reload is on its way, or could not be read: nothing is offered over it until it is.
-    if (restoreError === null) return <RoundSkeleton label="Loading your results" />
+    if (restoreError === null) return <RoundSkeleton label="Loading your results" claim={led} />
     return (
-      <Panel title="Your results did not load">
+      <Panel title="Your results did not load" claim={led}>
         <ErrorMessage
           error={describeError(restoreError, RESTORE_ERRORS)}
           action={
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void restored.refetch()}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                pressed()
+                void restored.refetch()
+              }}
+            >
               Try again
             </button>
           }
@@ -403,10 +450,10 @@ export function RoundPage() {
 
   switch (view.kind) {
     case 'loading':
-      return held ? player(held, <RoundSkeleton label="Loading your round" />) : <RoundSkeleton label="Loading your round" />
+      return held ? player(held, <RoundSkeleton label="Loading your round" claim={led} />) : <RoundSkeleton label="Loading your round" claim={led} />
     case 'failed': {
       const failure = (
-        <Panel title="Your round did not load">
+        <Panel title="Your round did not load" claim={led}>
           <ErrorMessage
             error={describeError(view.error, LOAD_ERRORS)}
             action={
@@ -424,6 +471,7 @@ export function RoundPage() {
         <RoundSummary
           summary={view.summary}
           itemCount={view.itemCount}
+          claim={led}
           next={
             entry.kind === 'failed'
               ? { kind: 'failed', error: describeError(entry.error, LOAD_ERRORS), onRetry: retryRead }
@@ -433,6 +481,7 @@ export function RoundPage() {
           }
           startError={startError === null ? null : describeError(startError, START_ERRORS)}
           onNextRound={() => {
+            pressed()
             // A round is open already (a start closed a finished one and opened it, or another device did): go to it. Otherwise start one.
             if (entry.kind === 'open' || entry.kind === 'finished') {
               forgetCompletedRound(userId)
@@ -449,11 +498,11 @@ export function RoundPage() {
       )
     case 'none':
       return (
-        <Panel title="No round in progress">
+        <Panel title="No round in progress" claim={led}>
           <p className="body-3 max-w-[680px] text-ink-muted">A round is {roundLengthLine()} Your answers are saved as you go.</p>
           {startError && <ErrorMessage error={describeError(startError, START_ERRORS)} />}
           <div className="flex flex-wrap gap-3">
-            <button type="button" className="btn btn-primary btn-lg" onClick={beginStart}>
+            <button type="button" className="btn btn-primary btn-lg" onClick={() => { pressed(); beginStart() }}>
               {startError ? 'Try again' : 'Start a round'}
               <ArrowRightIcon aria-hidden size={18} weight="bold" />
             </button>
@@ -465,13 +514,13 @@ export function RoundPage() {
       )
     case 'expired':
       return (
-        <Panel title="This round timed out" icon={<TimerIcon aria-hidden size={32} weight="duotone" className="text-accent-ink" />}>
+        <Panel title="This round timed out" claim={led} icon={<TimerIcon aria-hidden size={32} weight="duotone" className="text-accent-ink" />}>
           <p className="body-3 max-w-[680px] text-ink-muted">
             {roundClosesLine()} You answered {answeredCount(view.round)} of {view.round.items.length}, and those answers kept their XP. A new round starts fresh.
           </p>
           {startError && <ErrorMessage error={describeError(startError, START_ERRORS)} />}
           <div className="flex flex-wrap gap-3">
-            <button type="button" className="btn btn-primary btn-lg" onClick={beginStart}>
+            <button type="button" className="btn btn-primary btn-lg" onClick={() => { pressed(); beginStart() }}>
               Start a new round
               <ArrowRightIcon aria-hidden size={18} weight="bold" />
             </button>
@@ -483,7 +532,7 @@ export function RoundPage() {
       )
     case 'finish':
       return (
-        <Panel title={`All ${String(view.round.items.length)} answered`}>
+        <Panel title={`All ${String(view.round.items.length)} answered`} claim={led}>
           <p className="body-3 max-w-[680px] text-ink-muted">Your answers are saved. See what the round earned.</p>
           {complete.isError && <ErrorMessage error={describeError(complete.error, COMPLETE_ERRORS)} />}
           <button
@@ -492,7 +541,9 @@ export function RoundPage() {
             aria-disabled={complete.isPending}
             aria-busy={complete.isPending}
             onClick={() => {
-              if (!complete.isPending) complete.mutate(view.round)
+              if (complete.isPending) return
+              pressed()
+              complete.mutate(view.round)
             }}
           >
             {complete.isPending ? 'Adding it up' : 'See your results'}

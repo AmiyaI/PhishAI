@@ -6,7 +6,8 @@ import { describeError, quotaResetMessage, type ErrorCopy } from '../../api/erro
 import type { Practice } from '../../api/types.ts'
 import { useApi } from '../../api/useApi.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
-import { handOffFocus } from '../../components/focusHandoff.ts'
+import type { FocusClaim } from '../../components/focusHandoff.ts'
+import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
 import { useProgressionChanged } from '../../progression/queries.ts'
 import { OtherWays } from './OtherWays.tsx'
 import { fillEvent, fillProgress, fillReducer, startFilling } from './poolFill.ts'
@@ -21,6 +22,8 @@ const FILL_ERRORS: ErrorCopy = {
 
 type Props = {
   practice: Practice
+  /** The claim of the start that found the pool short, retained by the page across it. */
+  claim: FocusClaim
   /** Enough scenarios exist: start the round. */
   onReady: () => void
   /** Nothing new is left to write for this learner. */
@@ -32,18 +35,16 @@ type Props = {
  * request at a time, within today's limits, and starts the round the moment it can.
  * Progress is the server's own count. It never spins: every stop says why and what to do.
  */
-export function PreparingRound({ practice, onReady, onOutOfPractice }: Props) {
+export function PreparingRound({ practice, claim, onReady, onOutOfPractice }: Props) {
   const api = useApi()
   const changed = useProgressionChanged()
   const [state, dispatch] = useReducer(fillReducer, practice, (initial) => startFilling(initial.itemsNeeded, initial.fillsAvailable))
   const inFlight = useRef(false)
   const alive = useRef(true)
-  const heading = useRef<HTMLHeadingElement>(null)
 
-  // Whatever led here is gone: focus the screen's heading, unless the learner moved focus while the start was on its way.
-  useEffect(() => {
-    handOffFocus(heading.current, null)
-  }, [])
+  // Whatever led here is gone: focus the screen's heading, unless the learner moved focus or
+  // pressed anything else while the start was on its way; then the screen is announced instead.
+  const { ref: heading, said: arrived } = useFocusHandoff<HTMLHeadingElement>(claim, 'Preparing your round.', 'preparing')
 
   useEffect(() => {
     alive.current = true
@@ -108,8 +109,11 @@ export function PreparingRound({ practice, onReady, onOutOfPractice }: Props) {
   return (
     <section aria-labelledby="preparing-heading" className="flex flex-col items-start gap-6 rounded-2xl border border-line bg-surface p-6 sm:p-8">
       <title>Preparing your round · PhishAI</title>
+      <p className="sr-only" role="status" aria-live="polite">
+        {arrived}
+      </p>
       <div className="flex flex-col gap-3">
-        <h1 id="preparing-heading" ref={heading} tabIndex={-1} className="heading-5 focus:outline-none">
+        <h1 data-focus-handoff id="preparing-heading" ref={heading} tabIndex={-1} className="heading-5 focus:outline-none">
           {working ? 'Preparing your round' : 'Your round is not ready yet'}
         </h1>
         <p className="body-3 max-w-[680px] text-pretty text-ink-muted">

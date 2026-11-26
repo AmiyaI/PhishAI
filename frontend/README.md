@@ -230,20 +230,29 @@ e2e/            Playwright specs and API mocks
   again) is dropped by the API client and runs no mutation callback
   (`src/api/useSessionMutation.ts`). The id of the round completed last is kept
   in session storage, for the signed in account only, to redraw its summary
-  after a reload. Focus that moves after a wait does so only for the newest
-  action, and only if the page saw no focus change by the learner since it
-  began (`src/components/focusHandoff.ts`). Every press of a control starts the
-  newest action. A handler that hands focus on later takes `claimFocus`, which
-  any newer press, claim or app placement supersedes. `handOffFocus` requires the
-  claim, and so does `ResultPanel` (`focusClaim`), so no caller can drop it. A
-  caller with no claim (`null`: the round after Start, the summary after See your
-  results) is measured against the newest press. It moves focus only if the page
-  saw no learner change since, and only from the page, a gone element or where
-  the app placed it. The page sees `focusin`, pointer presses and the window
-  losing focus. It cannot see a screen reader's virtual cursor or touch
-  exploration that moves no DOM focus. When a handoff
-  is declined, the outcome or the ready recording is announced through a polite
-  status instead (`ResultPanel`, `CallAudioButton`). When the pool is short (`pool_exhausted`) the round is prepared with
+  after a reload. Focus that moves after a wait does so only for the claim of
+  the action that started the wait, taken when that action happened and kept
+  across it, and only while nothing newer happened and the page saw no focus
+  change by the learner since (`src/components/focusHandoff.ts`). There is no
+  handoff without a claim, and two kinds, so every caller says which it holds.
+  A press (`claimFocus`) is taken in the handler of the control pressed: Start,
+  See your results, an answer, a recording. An arrival (`claimArrival`) is
+  taken when something arrives that no press asked for: a page load, a route
+  change, a round's timer; it moves focus only from the page, a gone element or
+  where the app placed it. Every press of any control voids older claims, also
+  one that moves no DOM focus (a switch or a screen reader activating it). The
+  round page keeps the claim of what led to its next screen across the start,
+  the completion or the read (`led` in `src/features/round/RoundPage.tsx`), and the route change
+  takes its own when it places focus on the main region
+  (`src/layout/useRouteFocus.ts`). `handOffFocus` requires the claim, and so
+  does `ResultPanel` (`focusClaim`), so no caller can drop it. The page sees
+  `focusin`, pointer presses, clicks and the window losing focus. It cannot see
+  a screen reader's virtual cursor or touch exploration that moves no DOM
+  focus. When a handoff is declined, what arrived is announced through a polite
+  status instead, and only then: the screen's heading (`useFocusHandoff`, for
+  the round, the summary, preparing and the round's panels; the layout's
+  status for a page that loaded late), the outcome or the ready recording
+  (`ResultPanel`, `CallAudioButton`). When the pool is short (`pool_exhausted`) the round is prepared with
   one `addPracticePoolItem` at a time, within the fills today's limits allowed,
   waiting out a busy answer for its `Retry-After` and stopping after three, on a
   quota refusal or on `out_of_practice` (`features/round/poolFill.ts`), so it

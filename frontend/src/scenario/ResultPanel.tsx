@@ -23,11 +23,12 @@ type Props = {
   headingLevel?: 2 | 3
   /**
    * Taken when the answer was pressed (VerdictButtons): the outcome takes focus only while that
-   * answer is still the newest action and the learner made no focus change since. Without one
-   * (`null`: an answer kept from another device, shown with no press), it is measured against
-   * the newest action (focusHandoff.ts). Required, so no caller can drop the answer's claim.
+   * answer is still the newest action and the learner made no focus change since. An outcome
+   * shown with no press of its answer here (one kept from another device, one shown again on
+   * coming back) carries the claim of what led to it being shown instead (focusHandoff.ts).
+   * Required, so no caller can drop the answer's claim.
    */
-  focusClaim: FocusClaim | null
+  focusClaim: FocusClaim
 }
 
 const VERDICT_WORDS: Record<Verdict, string> = { phishing: 'phishing', legitimate: 'legitimate' }

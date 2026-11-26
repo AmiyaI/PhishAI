@@ -57,10 +57,11 @@ export function ReviewPage() {
   const heading = useRef<HTMLHeadingElement>(null)
   const [handoffs, setHandoffs] = useState(0)
   /** When the learner did what leads to the handoff (an answer, Next): any focus change of theirs since keeps focus where they put it. */
-  const handoffFrom = useRef<FocusClaim | undefined>(undefined)
+  const handoffFrom = useRef<FocusClaim | null>(null)
   useEffect(() => {
-    // Also after a refused answer came back: only if focus is still where the learner left it (focusHandoff.ts).
-    if (handoffs > 0) handOffFocus(heading.current, handoffFrom.current ?? null)
+    // Also after a refused answer came back, for that answer's press: only if focus is still where the learner left it (focusHandoff.ts).
+    const claim = handoffFrom.current
+    if (handoffs > 0 && claim) handOffFocus(heading.current, claim)
   }, [handoffs])
 
   const queue = useMemo(
@@ -75,12 +76,14 @@ export function ReviewPage() {
 
   const answer = useScopedMutation({
     scope: scenario?.id ?? '',
-    mutationFn: async ({ id, verdict }: { id: string; verdict: Verdict; claim: FocusClaim }, session) => {
+    mutationFn: async ({ id, verdict, claim }: { id: string; verdict: Verdict; claim: FocusClaim }, session) => {
       try {
         return await session.api.answerReviewItem(id, verdict)
       } catch (error) {
         // 404: it already left the list (answered right on another device). Refresh the list and move on.
         if (error instanceof ApiError && error.status === 404 && sameSession()) {
+          // The next message replaces the one answered: its heading follows this answer's press.
+          handoffFrom.current = claim
           setGone(true)
           setTried((previous) => new Set(previous).add(id))
           setHandoffs((count) => count + 1)
