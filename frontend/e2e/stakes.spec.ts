@@ -58,6 +58,8 @@ type Sampled = { stakesSampling?: Promise<Frame[]> }
  * part of any character reaches into its label (the lower of the character's
  * box and the figure's clip, against the label's top; above zero is an
  * overlap), and `clipped` how far any character's box reaches past the clip.
+ * The last frame is taken once every animation of the figures has finished, so
+ * it is the settled figure however slow the machine.
  */
 async function sampleFigures(page: Page, selector: string, ms: number, act: () => Promise<unknown>): Promise<Frame[]> {
   await page.evaluate(
@@ -65,9 +67,9 @@ async function sampleFigures(page: Page, selector: string, ms: number, act: () =
       ;(window as Sampled).stakesSampling = (async () => {
         const frames: Frame[] = []
         const end = performance.now() + duration
-        while (performance.now() < end) {
+        const measure = (): Frame => {
           const shown = [...document.querySelectorAll(figures)]
-          frames.push({
+          return {
             texts: shown.map((node) => node.textContent),
             // The figure fades in whole; its characters only rise. Lowest opacity of the figure, and of any one character.
             lowest: Math.min(1, ...shown.map((node) => Number(getComputedStyle(node).opacity))),
@@ -90,9 +92,15 @@ async function sampleFigures(page: Page, selector: string, ms: number, act: () =
               },
               { intrusion: -Infinity, clipped: -Infinity },
             ),
-          })
+          }
+        }
+        while (performance.now() < end) {
+          frames.push(measure())
           await new Promise((resolve) => requestAnimationFrame(resolve))
         }
+        const running = [...document.querySelectorAll(figures)].flatMap((node) => node.getAnimations({ subtree: true }))
+        await Promise.all(running.map((animation) => animation.finished.catch(() => undefined)))
+        frames.push(measure())
         return frames
       })()
     },
