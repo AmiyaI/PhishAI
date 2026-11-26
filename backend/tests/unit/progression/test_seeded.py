@@ -28,6 +28,8 @@ CHANGED_SINCE_SEED = frozenset(
         "tpl-email-booking-confirmation",
         "tpl-email-colleague-shared-file",
         "tpl-email-delivery-exception-notice",
+        # One story, not two: "is locked or storage is full" became "is locked".
+        "tpl-email-device-id-locked",
         "tpl-email-item-sold-notice",
         "tpl-email-maintenance-notice",
         "tpl-email-open-enrollment-notice",

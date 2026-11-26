@@ -1264,6 +1264,28 @@ item.
     dev's 145 seeded templates still in the catalog, 24 changed premise (13
     emails, 6 pages, 5 calls). The function never reads stored scenarios
     for any of this.
+  - *The backfill's floor.* Rounds are composed by answer, not by channel,
+    so a channel whose live items a learner has not met are all of one
+    answer gives that answer away to that learner. A backfill that withdraws
+    many items of one channel and answer makes that likelier until the
+    top-up replaces them, so it first judges every descriptor in memory,
+    with reads only, and refuses, writing nothing, when it would leave fewer
+    than 20 live items (`BACKFILL_FLOOR`; `--floor` is the owner's explicit
+    override) of any channel and answer. At about 8 / 6 items of each
+    channel and answer a round, 20 is about 15 rounds of play: a margin, not
+    a proof. The proof is a composition guard that never serves a channel
+    offering one answer, which is a separate change.
+  - *The audit.* `--audit` (free, read-only) prints what the next
+    revalidation would withdraw (template, company, channel, answer, the
+    rule and at most 40 characters of what the rule quotes), the live items
+    left of each channel and answer, the floor, and the top-up's estimate
+    and the `--max-calls` cap it needs. It reads the pool with the code it
+    runs, so it can run before the deploy that moves `CONTENT_RULES`.
+  - *Rollout after a `CONTENT_RULES` change.* `--audit`; the owner approves
+    the cap it prints; deploy; `--backfill` at once (refused if the floor
+    does not hold, and then nothing changes and the pool stays unverified
+    until the owner decides); then at once `--dry-run` and the capped
+    `--all-templates --max-calls <cap> --confirm-cost` top-up.
 - **Tiers.** An item keeps the tier it was published at, also when new
   entries later narrow its entry's windows so that its cell at that tier no
   longer holds the template: the tier is the difficulty the scenario was

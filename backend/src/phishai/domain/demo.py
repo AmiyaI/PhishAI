@@ -9,7 +9,10 @@ the content safety checks (one host parser, http(s) only, documentation IP addre
 fictional phone numbers, no hidden characters), the company named in the identity field,
 true domains in both directions, red flag evidence quoting one field (models.Scenario),
 and red flags that agree with the content (generation.check_red_flags: a phishing
-scenario names its ask, and nothing flags a link or lookalike it does not have).
+scenario names its ask, and nothing flags a link or lookalike it does not have;
+generation.check_flag_evidence: each category is listed once and each domain flag quotes
+its host), and the structural rules of a finished message (generation.check_content_quality:
+no template leftover, no date field holding only a relative offset).
 
 The demo differs from generated content only where it is curated:
 
@@ -40,6 +43,8 @@ from pydantic import TypeAdapter
 from phishai.domain.analyzer.urls import extract_urls, parse_url
 from phishai.domain.generation import (
     NamedHost,
+    check_content_quality,
+    check_flag_evidence,
     check_organization,
     check_red_flags,
     check_safe_content,
@@ -94,9 +99,11 @@ def _organization(scenario: Scenario) -> Organization:
 def _check(scenario: Scenario, org: Organization) -> None:
     content = scenario.content
     hosts = check_safe_content(content)
+    check_content_quality(content)
     if scenario.answer is Verdict.LEGITIMATE:
         check_organization(content, org, scenario.answer, hosts)
         check_red_flags(scenario.red_flags, org, scenario.answer, hosts)
+        check_flag_evidence(scenario.red_flags, org, hosts, content)
         return
     # Hosts written only in an email's link label, which may show the true address.
     unlabelled = check_safe_content(_without_link_label(content))
@@ -106,6 +113,7 @@ def _check(scenario: Scenario, org: Organization) -> None:
         check_attacker_host(org, host.name)
         _check_brand_spelled(content, org, host)
     check_red_flags(scenario.red_flags, org, scenario.answer, hosts)
+    check_flag_evidence(scenario.red_flags, org, hosts, content)
 
 
 def _without_link_label(content: Content) -> Content:

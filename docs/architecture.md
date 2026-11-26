@@ -671,6 +671,27 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   The six request categories added in contract 1.5.0 joined it in the
   release after that one (Deploys and versions, below).
 - **Dates** follow the plan's date, taken from the service clock.
+- **Finished messages** (`domain/content_quality.py`, and the sender fit in
+  `generation.py`). Exact rules over the fields a scenario already has, for
+  generated, stored and demo scenarios alike: no template leftover
+  (`{first_name}`, `[Customer Name]`, `<name>`, `[ORDER_ID]`); no date field
+  (a labelled line whose label names a point in time) whose whole value is
+  a relative offset ("Check-in: in 10 days", also with the value on the next
+  line or in number words), while a window or an estimate ("Delivery
+  estimate: within 3 days") and any relative time in a sentence pass; each
+  red flag category listed once; a domain flag (lookalike, link, sender)
+  quoting the host it is about; and a genuine email's mailbox and display
+  name fitting its entry (`pretexts.mailbox_fits`: a repair confirmation
+  never from statements@), which the plan's draw of mailboxes keeps too. The
+  prompt asks for the entry's register (`pretexts.automated_sender`, read
+  from the entry's sender: an automated notice is signed with the company's
+  or a team's name, a recording names no person unless it hands the learner
+  to one) instead of a named agent for every message. What needs reading for
+  meaning (a genuine message that asks for a secret back, an explanation
+  that contradicts the verdict, whether a quote shows its category, one
+  coherent story, the register as written, a reference to something absent)
+  has no exact rule here: keyword rules for those both missed real cases and
+  refused good text.
 - **One regeneration.** Output that fails validation is sent back once with
   the reason, through a client that makes a single attempt and only starts
   while its worst case still fits the time budget (`wiring.py`). That covers

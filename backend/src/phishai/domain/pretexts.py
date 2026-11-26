@@ -7,13 +7,19 @@ answers use weigh more, so the kind of story rarely gives the answer away, and p
 that can show an indicator the learner keeps missing weigh more, with the genuine stories
 of the same kinds (pretext_weights).
 Names, mailboxes and caller ids are drawn here too, so two scenarios rarely share them; the
-model is told to use them as given. The attacker's domain is built in phishai.domain.lookalikes.
+model is told to use them as given. A mailbox is drawn only where its name fits the entry's
+message (mailbox_fits), and whether the entry's sender is a system or a person
+(automated_sender) is read from the entry's sender. The attacker's domain is built in
+phishai.domain.lookalikes.
 """
 
-from collections.abc import Callable, Collection, Sequence
+import re
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from functools import cache
 from random import Random
+from types import MappingProxyType
 
 from phishai.domain.call_statements import says_never_calls, statement_for
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
@@ -24,11 +30,14 @@ from phishai.domain.pretext_model import MAX_DIFFICULTY, Channel, Family, Pretex
 __all__ = [
     "PRETEXTS",
     "Identities",
+    "MailboxRole",
     "Pretext",
+    "automated_sender",
     "carries",
     "channel_organizations",
     "choose_pretext",
     "draw_identities",
+    "mailbox_fits",
     "never_calls_organizations",
     "pretext_weights",
     "pretexts_for",
@@ -77,10 +86,112 @@ class Identities:
     caller_id: str
 
 
-def draw_identities(verdict: Verdict, rng: Random) -> Identities:
+class MailboxRole(StrEnum):
+    """What a mailbox's name says its mail is about. A genuine repair confirmation from
+    statements@ (a live review of dev's pool found one) tells the learner something false
+    about how the company writes, so a mailbox or display name with a role is drawn, and
+    accepted (phishai.domain.generation), only for a message of that role. Names without a
+    role (no-reply, notifications, updates) fit any message."""
+
+    STATEMENTS = "statements"
+    BILLING = "billing"
+    SECURITY = "security"
+    SUPPORT = "support"
+    CAREERS = "careers"
+
+
+# The role a mailbox's local part or a display name carries, by the words in it.
+_ROLE_WORDS: Mapping[MailboxRole, re.Pattern[str]] = MappingProxyType(
+    {
+        MailboxRole.STATEMENTS: re.compile(r"\bstatements?\b", re.I),
+        MailboxRole.BILLING: re.compile(r"\bbilling\b|\binvoic", re.I),
+        MailboxRole.SECURITY: re.compile(r"\bsecurity\b|\bverif|\bfraud\b", re.I),
+        MailboxRole.SUPPORT: re.compile(r"\bsupport\b|\bhelp[ .-]?(?:desk|center)\b", re.I),
+        MailboxRole.CAREERS: re.compile(r"\bcareers?\b|\brecruit|\bjobs?\b|\btalent\b", re.I),
+    }
+)
+# The entries each role fits, read from the entry's own sender and story (the library's
+# data, never the generated text), and its family for the account stories, whose wording
+# varies: a statement mailbox sends statements and bills, a billing one money matters, a
+# security one sign-in, code, recovery and fraud notices, a support one replies about
+# support, tickets, repairs and orders, a careers one jobs.
+_ACCOUNT_STORIES = frozenset(
+    {
+        Family.ACCOUNT_SECURITY,
+        Family.ONE_TIME_CODE,
+        Family.ACCOUNT_RECOVERY,
+        Family.BANK_FRAUD_ALERT,
+    }
+)
+_ROLE_FITS: Mapping[MailboxRole, re.Pattern[str]] = MappingProxyType(
+    {
+        MailboxRole.STATEMENTS: re.compile(r"\bstatements?\b|\bbills?\b", re.I),
+        MailboxRole.BILLING: re.compile(
+            r"\bbill|invoice|renew|receipt|payment|\bpaid\b|\bprice|\bcharge|\bcard\b|\bplan\b|"
+            r"trial|refund|subscri|purchase|\bfee\b|\bpay\b|overpa",
+            re.I,
+        ),
+        MailboxRole.SECURITY: re.compile(
+            r"sign-in|sign in|security|secure|password|passkey|\bcode\b|fraud|recovery|locked|"
+            r"verif",
+            re.I,
+        ),
+        MailboxRole.SUPPORT: re.compile(
+            r"support|ticket|\bcase\b|repair|\bhelp\b|question|complaint|\bIT\b|\border", re.I
+        ),
+        MailboxRole.CAREERS: re.compile(r"\bjob|career|recruit|interview|applica", re.I),
+    }
+)
+
+
+def mailbox_roles(name: str) -> frozenset[MailboxRole]:
+    """The roles a mailbox local part or display name carries ("statements", "Billing"):
+    none for a name that says nothing about the mail (no-reply)."""
+    words = re.sub(r"[._-]+", " ", name)
+    return frozenset(r for r, pattern in _ROLE_WORDS.items() if pattern.search(words))
+
+
+def fitting_roles(pretext: Pretext) -> frozenset[MailboxRole]:
+    """The roles a message of this entry may be sent under."""
+    about = f"{pretext.sender_role}. {pretext.story}"
+    fits = {r for r, pattern in _ROLE_FITS.items() if pattern.search(about)}
+    if pretext.family in _ACCOUNT_STORIES:
+        fits.add(MailboxRole.SECURITY)
+    if pretext.family is Family.JOB_OFFER:
+        fits.add(MailboxRole.CAREERS)
+    return frozenset(fits)
+
+
+def mailbox_fits(name: str, pretext: Pretext) -> bool:
+    """A mailbox local part or display name fits a message of this entry: every role its
+    words carry is one the message may be sent under."""
+    return mailbox_roles(name) <= fitting_roles(pretext)
+
+
+# A sender that is a system, not a person: what the entry's sender says it is (an automated
+# or recorded message, a notice, receipt, alert or reminder, a system). Read from
+# Pretext.sender_role only, the library's own words for who sends it: never from the story
+# (a person's call may mention a receipt) and never from the generated text.
+_AUTOMATED_SENDER = re.compile(
+    r"\bautomated\b|\brecord(?:ed|ing)\b|\brobocall|\b(?:notices?|receipts?|alerts?|"
+    r"reminders?|notifications?|system)\b",
+    re.IGNORECASE,
+)
+
+
+def automated_sender(pretext: Pretext) -> bool:
+    """The entry's sender is a system (an automated notice or a recording), not a person,
+    by its sender_role. The prompt asks for that register (phishai.domain.generation)."""
+    return _AUTOMATED_SENDER.search(pretext.sender_role) is not None
+
+
+def draw_identities(verdict: Verdict, rng: Random, pretext: Pretext) -> Identities:
+    """The fictional people and line of a plan, with a mailbox whose name fits the entry's
+    message (mailbox_fits): a statement mailbox only for a statement."""
     learner = rng.choice(GIVEN_NAMES)
     agent = f"{rng.choice([n for n in GIVEN_NAMES if n != learner])} {rng.choice(FAMILY_NAMES)}"
-    mailboxes = LEGITIMATE_LOCAL_PARTS if verdict is Verdict.LEGITIMATE else ATTACKER_LOCAL_PARTS
+    names = LEGITIMATE_LOCAL_PARTS if verdict is Verdict.LEGITIMATE else ATTACKER_LOCAL_PARTS
+    mailboxes = [m for m in names if mailbox_fits(m, pretext)]
     line = rng.choice(FICTIONAL_LINES)
     return Identities(
         learner_name=learner,

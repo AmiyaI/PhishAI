@@ -154,9 +154,14 @@ PRETEXTS: tuple[Pretext, ...] = (
         _F.ACCOUNT_SECURITY,
         _A.SIGN_IN,
         "a device maker's account team",
+        # One story: the account is locked (Apple's page, E11: scammers "claim that someone
+        # broke into your iPhone or iCloud account"). "Or storage is full" offered a second
+        # problem, which the model told alongside the first; the sender, the premise and the
+        # ask are unchanged, so the id stays, and the premise fingerprint withdraws the
+        # items written from the earlier wording.
         (
-            "a notice that the learner's device-maker account is locked or storage is full and "
-            "must be unlocked by signing in through a link"
+            "a notice that the learner's device-maker account is locked and must be unlocked "
+            "by signing in through a link"
         ),
         {_S.ONLINE_ACCOUNT},
         (2, 3),
@@ -372,7 +377,12 @@ PRETEXTS: tuple[Pretext, ...] = (
             "a giveaway message saying the learner won a rare in-game item and must reply with "
             "the login code just sent to their phone to claim it"
         ),
-        {_S.GAMING, _S.SOCIAL},
+        # An in-game item is a game company's to give (the basis, E37, counts sites that
+        # mimic gaming platforms among the most imitated): a social network giving one
+        # away is a story no learner would believe of that company, so the entry fits
+        # gaming companies only. Sectors are judged from the current facts, so the id stays
+        # and items about a social network are withdrawn by their company.
+        {_S.GAMING},
         (2, 3),
         {_I.CODE_REQUEST, _I.IMPERSONATION, _I.TOO_GOOD_TO_BE_TRUE, _I.URGENCY_OR_THREAT},
         link=False,
@@ -954,7 +964,10 @@ PRETEXTS: tuple[Pretext, ...] = (
         ),
         {_S.RETAIL, _S.STREAMING, _S.TELECOM, _S.ONLINE_ACCOUNT},
         (2, 3),
-        {_I.PERSONAL_INFORMATION_REQUEST, _I.IMPERSONATION, _I.TOO_GOOD_TO_BE_TRUE},
+        # A refund owed for a duplicate charge is ordinary, not too good to be true: the
+        # sign is the ask (the basis: real refunds go back to the original payment method,
+        # E42), so the entry plans no too_good_to_be_true flag for the model to stretch.
+        {_I.PERSONAL_INFORMATION_REQUEST, _I.IMPERSONATION},
         link=False,
         basis=(
             "FTC phishing guidance (messages that ask for account or financial details); Amazon, "
@@ -1046,9 +1059,15 @@ PRETEXTS: tuple[Pretext, ...] = (
         _F.SUBSCRIPTION,
         _A.SIGN_IN,
         "the company's membership team",
+        # A story every streaming company with a subscription can tell (the basis, P2:
+        # lookalike "payments" domains of a streaming brand used in phishing emails).
+        # "Profiles and viewing history" are a video membership's, and the entry reached
+        # Twitch and Spotify, which have neither. The sender, the premise (the membership
+        # is on hold) and the ask are unchanged, so the id stays, and the premise
+        # fingerprint withdraws the items written from the earlier wording.
         (
-            "a notice that the learner's membership is on hold and their profiles and "
-            "history will be deleted unless they sign in through a link to restore it"
+            "a notice that the learner's membership is on hold and will be cancelled unless "
+            "they sign in through a link to restore it"
         ),
         {_S.STREAMING},
         (1, 3),
