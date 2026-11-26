@@ -9,8 +9,9 @@ export const BADGE_SIZES = [24, 40, 64, 128] as const
 export type BadgeSize = (typeof BADGE_SIZES)[number]
 
 /**
- * How much each size draws. The smallest is a shape and its glyph; detail arrives as the
- * size can carry it (the approved proposal, section 5, Sizes).
+ * How much each size draws. The smallest is a silhouette and its glyph; detail arrives as the
+ * size can carry it (the approved proposal, section 5, Sizes): 40 keeps the body, the highlight
+ * and the fringe; 64 and 128 carry the full glass.
  */
 export type Detail = {
   /** Empty space round the outline, in pixels: room for the rim light and, at the larger sizes, the cast light. */
@@ -19,19 +20,24 @@ export type Detail = {
   readonly face: number
   /** The corner radius as a share of the size. */
   readonly corner: number
-  /** The rim light's width, in pixels. */
+  /** The rim's width, in pixels. */
   readonly rim: number
   /** The glyph's box as a share of the size, before each group's own optical correction. */
   readonly glyph: number
-  readonly weight: 'bold' | 'regular' | 'light'
-  /** A deep copy of the glyph under it, a pixel down: the line reads as cut into the glass. */
-  readonly engraved: boolean
+  /** The glyph's weight: bold where a fine line would blur. */
+  readonly weight: 'bold' | 'regular'
+  /** The glyph is cut into the glass: a lit lower edge (from 40) and a shaded upper one (from 64). */
+  readonly engraved: 0 | 1 | 2
   /** The soft light the glass casts on the surface under it. */
   readonly cast: boolean
-  /** The glass's upper gloss. */
-  readonly gloss: boolean
-  /** A hairline just inside the outline: the glass's thickness. */
-  readonly lip: boolean
+  /** The specular highlight along the bevel facing the light, and its width in pixels (0: none). */
+  readonly highlight: number
+  /** The dispersion fringe on the edge the light leaves by, and its width in pixels (0: none). Split in two lines from 64. */
+  readonly fringe: number
+  /** The caustic: light gathered along the inside of the far lower wall, brightest toward the exit side. */
+  readonly caustic: boolean
+  /** The glass's depth: a highlight that tapers and breaks, as on a real bevel. */
+  readonly depth: boolean
   /** The small facets under the art that count the tiers, and the height of their strip in pixels (0: none at this size). */
   readonly facets: number
   /** The progress arc's width, in pixels. */
@@ -39,10 +45,10 @@ export type Detail = {
 }
 
 export const DETAIL: Readonly<Record<BadgeSize, Detail>> = {
-  24: { margin: 1, face: 1, corner: 0.075, rim: 1, glyph: 0.58, weight: 'bold', engraved: false, cast: false, gloss: false, lip: false, facets: 0, arc: 2 },
-  40: { margin: 1.5, face: 0.78, corner: 0.085, rim: 1, glyph: 0.48, weight: 'bold', engraved: false, cast: false, gloss: true, lip: false, facets: 8, arc: 2.5 },
-  64: { margin: 3, face: 0.78, corner: 0.085, rim: 1.25, glyph: 0.42, weight: 'bold', engraved: true, cast: true, gloss: true, lip: true, facets: 8, arc: 2.5 },
-  128: { margin: 8, face: 0.8, corner: 0.075, rim: 1.5, glyph: 0.4, weight: 'regular', engraved: true, cast: true, gloss: true, lip: true, facets: 12, arc: 3 },
+  24: { margin: 0.5, face: 1, corner: 0.07, rim: 1, glyph: 0.62, weight: 'bold', engraved: 0, cast: false, highlight: 0.75, fringe: 0, caustic: false, depth: false, facets: 0, arc: 2 },
+  40: { margin: 1, face: 0.8, corner: 0.08, rim: 1, glyph: 0.48, weight: 'bold', engraved: 1, cast: false, highlight: 1.2, fringe: 1.5, caustic: false, depth: false, facets: 8, arc: 2.5 },
+  64: { margin: 3, face: 0.8, corner: 0.08, rim: 1, glyph: 0.42, weight: 'bold', engraved: 2, cast: true, highlight: 1.25, fringe: 1.5, caustic: true, depth: true, facets: 8, arc: 2.5 },
+  128: { margin: 8, face: 0.82, corner: 0.07, rim: 1, glyph: 0.4, weight: 'regular', engraved: 2, cast: true, highlight: 1.75, fringe: 2.25, caustic: true, depth: true, facets: 12, arc: 3 },
 }
 
 /**
@@ -59,15 +65,15 @@ const hexagon = (radius: number): Point[] =>
   })
 
 export const OUTLINES: Readonly<Record<BadgeGroup, Outline>> = {
-  // An equilateral triangle as wide as the box allows, set low so it sits where the eye expects it.
-  skill: { kind: 'polygon', points: [[0.5, 0.075], [0.97, 0.89], [0.03, 0.89]] },
+  // An equilateral triangle the full width of the box, set low so it sits where the eye expects it (it holds less than the other shapes, so it takes all the room it can).
+  skill: { kind: 'polygon', points: [[0.5, 0.045], [1, 0.91], [0, 0.91]] },
   mastery: { kind: 'polygon', points: hexagon(0.5) },
   consistency: { kind: 'circle', radius: 0.47 },
   discovery: { kind: 'polygon', points: [[0.5, 0.01], [0.96, 0.5], [0.5, 0.99], [0.04, 0.5]] },
 }
 
 /** The glyph's box relative to the size's own (Detail.glyph): each outline holds a different square. */
-export const GLYPH_SCALE: Readonly<Record<BadgeGroup, number>> = { skill: 0.74, mastery: 1, consistency: 1, discovery: 0.86 }
+export const GLYPH_SCALE: Readonly<Record<BadgeGroup, number>> = { skill: 0.82, mastery: 1, consistency: 1, discovery: 0.86 }
 
 /** How much wider each group's face is than the size's own (Detail.face): the triangle's narrow interior needs room for its glyph. */
 const FACE_BONUS: Readonly<Record<BadgeGroup, number>> = { skill: 0.06, mastery: 0, consistency: 0, discovery: 0.02 }
@@ -126,11 +132,33 @@ export function circlePath(cx: number, cy: number, radius: number): string {
   return `M${pt([cx, cy - radius])} A${String(fixed(radius))} ${String(fixed(radius))} 0 1 1 ${pt([cx, cy + radius])} A${String(fixed(radius))} ${String(fixed(radius))} 0 1 1 ${pt([cx, cy - radius])} Z`
 }
 
-/** The inner cut's size as a share of the face. */
-const CUT = 0.86
+/** The table (the small flat top of a faceted face) as a share of the face: the facets of the higher tiers are broad planes from it to the face's edge. */
+const TABLE = 0.2
 
-/** How far inside the outline the lip runs, in pixels. */
-const LIP_INSET = 2.25
+/** How far inside the outline the light runs along its edges, in pixels: just inside the rim. */
+const RUN_INSET: Readonly<Record<BadgeSize, number>> = { 24: 1.6, 40: 2, 64: 2.5, 128: 4 }
+
+/** The fringe's second line, its pink, this much further inside than its cyan: the light split in two. */
+const SPLIT: Readonly<Record<BadgeSize, number>> = { 24: 0, 40: 0, 64: 2, 128: 3.5 }
+
+/**
+ * Where the light meets each outline, as positions along it: for a polygon, k is its k-th corner
+ * clockwise from the top and k + 0.5 the middle of the edge after it; for the ring, turns clockwise
+ * from twelve o'clock. One light, from the upper left: the specular highlight runs along the bevel
+ * facing it, and the light leaves by the far side, where it splits into the fringe, cyan at the top
+ * turning pink toward the bottom (the prism's own motif: light in on the left, the spectrum out on
+ * the right, as along the glass fish's back and tail).
+ */
+export const LIGHT_RUNS: Readonly<Record<BadgeGroup, { readonly highlight: readonly [number, number]; readonly fringe: readonly [number, number]; readonly caustic: readonly [number, number] }>> = {
+  // Corners: top, lower right, lower left. The highlight climbs the left side to the apex; the fringe runs down the right side and round its corner; the caustic lies along the inside of the base.
+  skill: { highlight: [2.25, 2.97], fringe: [0.1, 1.2], caustic: [1.12, 1.7] },
+  // Corners: top, upper right, lower right, bottom, lower left, upper left.
+  mastery: { highlight: [4.3, 5.82], fringe: [0.45, 2.7], caustic: [2.3, 3.45] },
+  // Corners: top, right, bottom, left.
+  discovery: { highlight: [3.1, 3.9], fringe: [0.3, 1.88], caustic: [1.45, 2.3] },
+  // Turns from twelve o'clock.
+  consistency: { highlight: [0.67, 0.95], fringe: [0.06, 0.45], caustic: [0.36, 0.6] },
+}
 
 function distanceToLine(point: Point, from: Point, to: Point): number {
   const length = Math.hypot(to[0] - from[0], to[1] - from[1])
@@ -138,49 +166,146 @@ function distanceToLine(point: Point, from: Point, to: Point): number {
   return Math.abs((to[0] - from[0]) * (from[1] - point[1]) - (from[0] - point[0]) * (to[1] - from[1])) / length
 }
 
+/** A run of light along a polygon's edges from position `start` to `end` (LIGHT_RUNS), its corners rounded by `radius`. */
+export function runAlong(points: readonly Point[], start: number, end: number, radius: number): { d: string; from: Point; to: Point } {
+  const count = points.length
+  const at = (position: number): Point => {
+    const index = Math.floor(position)
+    const from = points[((index % count) + count) % count] ?? [0, 0]
+    const to = points[(((index + 1) % count) + count) % count] ?? from
+    return lerp(from, to, position - index)
+  }
+  const from = at(start)
+  const to = at(end)
+  let d = `M${pt(from)}`
+  for (let corner = Math.floor(start) + 1; corner < end; corner++) {
+    const vertex = at(corner)
+    const before = at(corner - 1)
+    const after = at(corner + 1)
+    const toward = (target: Point) => {
+      const length = Math.hypot(target[0] - vertex[0], target[1] - vertex[1])
+      return lerp(vertex, target, length === 0 ? 0 : Math.min(radius, length / 2) / length)
+    }
+    d += ` L${pt(toward(before))} Q${pt(vertex)} ${pt(toward(after))}`
+  }
+  d += ` L${pt(to)}`
+  return { d, from, to }
+}
+
+/** A run of light along a circle, from `start` to `end` turns clockwise from twelve o'clock. */
+export function arcAlong(cx: number, cy: number, radius: number, start: number, end: number): { d: string; from: Point; to: Point } {
+  const at = (turn: number): Point => [cx + radius * Math.sin(turn * 2 * Math.PI), cy - radius * Math.cos(turn * 2 * Math.PI)]
+  const from = at(start)
+  const to = at(end)
+  return { d: `M${pt(from)} A${String(fixed(radius))} ${String(fixed(radius))} 0 ${end - start > 0.5 ? 1 : 0} 1 ${pt(to)}`, from, to }
+}
+
+/** A stroke of light: its path, and where it starts and ends, so its gradient can run along it. */
+export type Run = { readonly d: string; readonly from: Point; readonly to: Point }
+
 export type Geometry = {
   /** The outline, in pixels of the size. */
   readonly outer: string
   /** The inner face (the outline drawn smaller about its centre), or null where the size draws no bevel. */
   readonly face: string | null
-  /** A second, inner cut on the face: the stepped bevel of the higher tiers. Null where the size draws no bevel. */
-  readonly cut: string | null
-  /** A hairline just inside the outline, where the glass's thickness catches the light; null where the size is too small for it. */
-  readonly lip: string | null
+  /** The specular highlight along the bevel facing the light. */
+  readonly highlight: Run
+  /** The fringe along the edge the light leaves by, and its second, inner line (the split), where the size has room for it. */
+  readonly fringe: Run
+  readonly split: Run | null
+  /** The facets of the higher tiers, between the table and the face's edge, clockwise from the top; the one the light leaves by is `exit`. Empty where the size draws no bevel. */
+  readonly facets: readonly string[]
+  readonly exit: number
+  /** The table of a faceted face, or null where the size draws no bevel. */
+  readonly table: string | null
+  /** The caustic: a crescent of gathered light along the inside of the far lower wall, just within the face's edge. */
+  readonly caustic: Run
   /** The glyph's centre and box, in pixels. */
   readonly glyph: { readonly x: number; readonly y: number; readonly size: number }
 }
 
-/** The outline, face and glyph box of one group at one size. */
+/** The direction the light leaves by (lower right), for choosing the facet it lights. */
+const EXIT: Point = [0.85, 0.53]
+
+/** The outline, face, light and glyph box of one group at one size. */
 export function geometryOf(group: BadgeGroup, size: BadgeSize): Geometry {
   const detail = DETAIL[size]
   const outline = OUTLINES[group]
+  const runs = LIGHT_RUNS[group]
   const span = size - detail.margin * 2
   const place = (point: Point): Point => [detail.margin + point[0] * span, detail.margin + point[1] * span]
   const centre = place(centreOf(outline))
   const faceShare = Math.min(detail.face + FACE_BONUS[group], 1)
   const glyphSize = Math.round(size * detail.glyph * GLYPH_SCALE[group])
   const glyph = { x: centre[0], y: centre[1], size: glyphSize }
+  const bevelled = detail.face < 1
+  const pickExit = (middles: readonly Point[]) =>
+    middles.reduce((best, middle, index) => {
+      const score = (point: Point) => {
+        const length = Math.hypot(point[0] - centre[0], point[1] - centre[1]) || 1
+        return ((point[0] - centre[0]) * EXIT[0] + (point[1] - centre[1]) * EXIT[1]) / length
+      }
+      return score(middle) > score(middles[best] ?? centre) ? index : best
+    }, 0)
+
   if (outline.kind === 'circle') {
     const radius = outline.radius * span
+    const inset = RUN_INSET[size]
+    const faceRadius = radius * faceShare
+    const tableRadius = faceRadius * TABLE
+    const wedges = 8
+    const facets = bevelled
+      ? Array.from({ length: wedges }, (_, index) => {
+          const a0 = index / wedges
+          const a1 = (index + 1) / wedges
+          const on = (r: number, turn: number) => pt([centre[0] + r * Math.sin(turn * 2 * Math.PI), centre[1] - r * Math.cos(turn * 2 * Math.PI)])
+          return `M${on(faceRadius, a0)} A${String(fixed(faceRadius))} ${String(fixed(faceRadius))} 0 0 1 ${on(faceRadius, a1)} L${on(tableRadius, a1)} A${String(fixed(tableRadius))} ${String(fixed(tableRadius))} 0 0 0 ${on(tableRadius, a0)} Z`
+        })
+      : []
+    const middles = Array.from({ length: wedges }, (_, index): Point => {
+      const turn = (index + 0.5) / wedges
+      return [centre[0] + Math.sin(turn * 2 * Math.PI), centre[1] - Math.cos(turn * 2 * Math.PI)]
+    })
     return {
       outer: circlePath(centre[0], centre[1], radius),
-      face: detail.face < 1 ? circlePath(centre[0], centre[1], radius * faceShare) : null,
-      cut: detail.face < 1 ? circlePath(centre[0], centre[1], radius * faceShare * CUT) : null,
-      lip: detail.lip ? circlePath(centre[0], centre[1], radius - LIP_INSET) : null,
+      face: bevelled ? circlePath(centre[0], centre[1], faceRadius) : null,
+      highlight: arcAlong(centre[0], centre[1], radius - inset, runs.highlight[0], runs.highlight[1]),
+      fringe: arcAlong(centre[0], centre[1], radius - inset, runs.fringe[0], runs.fringe[1]),
+      split: SPLIT[size] > 0 ? arcAlong(centre[0], centre[1], radius - inset - SPLIT[size], (runs.fringe[0] + runs.fringe[1]) / 2, runs.fringe[1] - 0.01) : null,
+      facets,
+      exit: pickExit(middles),
+      table: bevelled ? circlePath(centre[0], centre[1], tableRadius) : null,
+      caustic: arcAlong(centre[0], centre[1], faceRadius * 0.93, runs.caustic[0], runs.caustic[1]),
       glyph,
     }
   }
   const points = outline.points.map(place)
   const corner = size * detail.corner
-  // The lip sits the same few pixels inside every edge: scale by that share of the distance from the centre to the edges.
   const inradius = Math.min(...points.map((point, index) => distanceToLine(centre, point, points[(index + 1) % points.length] ?? point)))
-  const inset = (share: number) => roundedPolygon(points.map((point) => lerp(centre, point, share)), corner * share)
+  const scaled = (share: number) => points.map((point) => lerp(centre, point, share))
+  const inset = (share: number) => roundedPolygon(scaled(share), corner * share)
+  const runShare = 1 - RUN_INSET[size] / inradius
+  const splitShare = 1 - (RUN_INSET[size] + SPLIT[size]) / inradius
+  const faceCorners = scaled(faceShare * 0.985)
+  const tableCorners = scaled(faceShare * TABLE)
+  const facets = bevelled
+    ? faceCorners.map((point, index) => {
+        const next = (index + 1) % faceCorners.length
+        const quad = [point, faceCorners[next] ?? point, tableCorners[next] ?? point, tableCorners[index] ?? point]
+        return `M${quad.map(pt).join(' L')} Z`
+      })
+    : []
+  const middles = points.map((point, index) => lerp(point, points[(index + 1) % points.length] ?? point, 0.5))
   return {
     outer: roundedPolygon(points, corner),
-    face: detail.face < 1 ? inset(faceShare) : null,
-    cut: detail.face < 1 ? inset(faceShare * CUT) : null,
-    lip: detail.lip ? inset(1 - LIP_INSET / inradius) : null,
+    face: bevelled ? inset(faceShare) : null,
+    highlight: runAlong(scaled(runShare), runs.highlight[0], runs.highlight[1], corner * runShare),
+    fringe: runAlong(scaled(runShare), runs.fringe[0], runs.fringe[1], corner * runShare),
+    split: SPLIT[size] > 0 ? runAlong(scaled(splitShare), (runs.fringe[0] + runs.fringe[1]) / 2, runs.fringe[1] - 0.04, corner * splitShare) : null,
+    facets,
+    exit: pickExit(middles),
+    table: bevelled ? inset(faceShare * TABLE) : null,
+    caustic: runAlong(scaled(faceShare * 0.92), runs.caustic[0], runs.caustic[1], corner * faceShare),
     glyph,
   }
 }

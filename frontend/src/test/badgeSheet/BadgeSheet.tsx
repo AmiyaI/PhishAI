@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { isHidden } from '../../progression/achievements.ts'
+import { AchievementShelf } from '../../progression/badges/AchievementShelf.tsx'
 import { BadgeArt } from '../../progression/badges/BadgeArt.tsx'
 import type { BadgeProgress, BadgeState } from '../../progression/badges/state.ts'
 import { BADGE_GROUPS, BADGES, GROUP_COPY, TIER_NAMES, TIERS, tierLine } from '../../progression/badges/catalogue.ts'
@@ -74,7 +76,7 @@ export function BadgeSheet() {
       <section className="flex flex-col gap-6 rounded-3xl bg-surface p-6" aria-label="Tiers">
         <h2 className="title-2">Tiers: Clear, Prism, Spectrum</h2>
         {BADGE_GROUPS.map((group) => {
-          const id = (Object.keys(BADGES) as (keyof typeof BADGES)[]).find((candidate) => BADGES[candidate].group === group && BADGES[candidate].hidden !== true) ?? 'clean_round'
+          const id = (Object.keys(BADGES) as (keyof typeof BADGES)[]).find((candidate) => BADGES[candidate].group === group && !isHidden({ id: candidate })) ?? 'clean_round'
           return (
             <div key={group} className="flex flex-wrap items-end gap-8">
               <span className="body-6 self-center" style={{ width: 140 }}>{GROUP_COPY[group].title}</span>
@@ -121,6 +123,18 @@ export function BadgeSheet() {
         <p className="flex items-center gap-2 body-6">
           <BadgeArt id="clean_round" state="earned" size={24} /> Clean round, inline at 24 px.
         </p>
+      </section>
+
+      <section className="flex flex-col gap-4" aria-label="Shelf">
+        <h2 className="title-2">The shelf on Progress (the phones' look is in the Progress screenshots)</h2>
+        <div className="flex flex-wrap items-start gap-6">
+          {[820].map((width) => (
+            <div key={width} className="flex flex-col gap-4 rounded-2xl bg-surface p-4" style={{ width }}>
+              <h3 className="title-2">Achievements</h3>
+              <AchievementShelf achievements={achievements(['first_catch', 'no_overreach', 'domain_eye', 'reporter', 'steady']).filter((entry) => entry.id !== 'certificate_earned')} />
+            </div>
+          ))}
+        </div>
       </section>
     </main>
   )

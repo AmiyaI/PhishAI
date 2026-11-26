@@ -21,6 +21,7 @@ import {
   type Icon,
 } from '@phosphor-icons/react'
 import type { AchievementId } from '../../api/types.ts'
+import { isHidden, isRetiring } from '../achievements.ts'
 
 /** The four groups, each with its own shape (shapes.ts). */
 export const BADGE_GROUPS = ['skill', 'mastery', 'discovery', 'consistency'] as const
@@ -37,13 +38,6 @@ export const GROUP_COPY: Readonly<Record<BadgeGroup, { readonly title: string; r
 export type BadgeSpec = {
   readonly group: BadgeGroup
   readonly glyph: Icon
-  /** Hidden until earned: its locked silhouette never shows the glyph. */
-  readonly hidden?: boolean
-  /**
-   * Drawn plainly: no cast light, and never featured. The three streak achievements, which
-   * count days and will be retired.
-   */
-  readonly plain?: boolean
 }
 
 /** Every achievement the contract names today, mapped to its art. One table, one place. */
@@ -56,13 +50,13 @@ export const BADGES: Readonly<Record<AchievementId, BadgeSpec>> = {
   cool_under_pressure: { group: 'mastery', glyph: TimerIcon },
   credential_guard: { group: 'mastery', glyph: KeyIcon },
   sender_check: { group: 'mastery', glyph: AtIcon },
-  comeback: { group: 'mastery', glyph: TrendUpIcon, hidden: true },
+  comeback: { group: 'mastery', glyph: TrendUpIcon },
   triple_channel: { group: 'discovery', glyph: StackIcon },
   reporter: { group: 'discovery', glyph: MagnifyingGlassIcon },
   certificate_earned: { group: 'discovery', glyph: ScrollIcon },
-  steady: { group: 'consistency', glyph: CalendarCheckIcon, plain: true },
-  week: { group: 'consistency', glyph: CalendarDotsIcon, plain: true },
-  month: { group: 'consistency', glyph: CalendarStarIcon, plain: true },
+  steady: { group: 'consistency', glyph: CalendarCheckIcon },
+  week: { group: 'consistency', glyph: CalendarDotsIcon },
+  month: { group: 'consistency', glyph: CalendarStarIcon },
 }
 
 /** The art for an id, or null for one this build does not know (drawn as the generic ring). */
@@ -85,28 +79,32 @@ export function tierLine(tier: number, count: number): string | null {
   return count > 1 ? `Tier ${String(tier)} of ${String(count)}, ${TIER_NAMES[tierOf(tier)]}` : null
 }
 
-/** Whether a badge may be featured (the Home card's highlights): every one but the plain ones. */
-export function featured(achievement: { readonly id: string }): boolean {
-  return badgeFor(achievement.id)?.plain !== true
+/** An achievement's group, or 'other' for an id this build does not know (shelved last). */
+function groupOf(achievement: { readonly id: string }): BadgeGroup | 'other' {
+  return badgeFor(achievement.id)?.group ?? 'other'
 }
 
+const GROUP_ORDER: readonly (BadgeGroup | 'other')[] = [...BADGE_GROUPS, 'other']
+
 /**
- * The shelf: achievements grouped in the groups' order, earned ones first within a group and
- * otherwise in the order the API sends them (the catalogue's), so a place never reshuffles as
- * more are earned. Ids this build does not know form a last group of their own.
+ * The earned ones, as the shelf's trophies: by group in the groups' order, and within a group in
+ * the order the API sends them (the catalogue's), so a trophy's place never reshuffles; the day
+ * streaks being retired come last, after everything that shows a skill.
  */
-export function shelfOf<T extends { readonly id: string; readonly earned: boolean }>(achievements: readonly T[]): { group: BadgeGroup | 'other'; items: T[] }[] {
-  const groups: (BadgeGroup | 'other')[] = [...BADGE_GROUPS, 'other']
-  return groups
-    .map((group) => {
-      const inGroup = achievements.filter((achievement) => (badgeFor(achievement.id)?.group ?? 'other') === group)
-      return { group, items: [...inGroup.filter((item) => item.earned), ...inGroup.filter((item) => !item.earned)] }
-    })
-    .filter((entry) => entry.items.length > 0)
+export function trophiesOf<T extends { readonly id: string; readonly earned: boolean }>(achievements: readonly T[]): T[] {
+  const earned = achievements.filter((achievement) => achievement.earned)
+  const rank = (achievement: T) => (isRetiring(achievement) ? GROUP_ORDER.length : GROUP_ORDER.indexOf(groupOf(achievement)))
+  return earned.map((achievement, index) => ({ achievement, index })).sort((a, b) => rank(a.achievement) - rank(b.achievement) || a.index - b.index).map((entry) => entry.achievement)
+}
+
+/** What is still to earn, grouped in the groups' order, each group in the API's order. Ids this build does not know form a last group of their own. */
+export function toEarnOf<T extends { readonly id: string; readonly earned: boolean }>(achievements: readonly T[]): { group: BadgeGroup | 'other'; items: T[] }[] {
+  const locked = achievements.filter((achievement) => !achievement.earned)
+  return GROUP_ORDER.map((group) => ({ group, items: locked.filter((achievement) => groupOf(achievement) === group) })).filter((entry) => entry.items.length > 0)
 }
 
 /** How many hidden achievements the learner has not found yet: hidden ones arrive only once earned. */
 export function hiddenRemaining(achievements: readonly { readonly id: string }[]): number {
   const present = new Set<string>(achievements.map((achievement) => achievement.id))
-  return (Object.keys(BADGES) as AchievementId[]).filter((id) => BADGES[id].hidden === true && !present.has(id)).length
+  return (Object.keys(BADGES) as AchievementId[]).filter((id) => isHidden({ id }) && !present.has(id)).length
 }

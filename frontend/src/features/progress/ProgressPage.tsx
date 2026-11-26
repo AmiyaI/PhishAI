@@ -194,19 +194,11 @@ function LeanSection({ calibration }: { calibration: Progression['calibration'] 
   )
 }
 
-/**
- * The shelf: by group, earned first within each and otherwise in the catalog's order, so a place
- * changes only when it is earned. Each achievement opens its detail.
- */
+/** The shelf: its count, the earned ones as trophies, then what is still to earn. Each achievement opens its detail. */
 function AchievementSection({ achievements }: { achievements: Progression['achievements'] }) {
-  const shown = shownAchievements(achievements)
-  const earned = shown.filter((achievement) => achievement.earned).length
   return (
     <Section id="achievements" title="Achievements">
-      <p className="body-6 text-ink-muted tabular-nums">
-        {`${String(earned)} of ${String(shown.length)} earned`}
-      </p>
-      <AchievementShelf achievements={shown} />
+      <AchievementShelf achievements={shownAchievements(achievements)} />
     </Section>
   )
 }

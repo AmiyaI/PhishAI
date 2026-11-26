@@ -1,37 +1,75 @@
 import { CheckIcon } from '@phosphor-icons/react'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { Achievement } from '../../api/types.ts'
+import { placeFocus } from '../../components/focusHandoff.ts'
+import { lockScroll } from '../../components/scrollLock.ts'
 import '../../styles/badges.css'
+import { isHidden } from '../achievements.ts'
 import { BadgeArt } from './BadgeArt.tsx'
-import { GROUP_COPY, badgeFor, hiddenRemaining, shelfOf } from './catalogue.ts'
+import { GROUP_COPY, badgeFor, hiddenRemaining, toEarnOf, trophiesOf } from './catalogue.ts'
 import { stateLabel } from './state.ts'
 
+type Open = (achievement: Achievement, from: HTMLButtonElement) => void
+
+function groupTitle(achievement: Achievement): string {
+  const spec = badgeFor(achievement.id)
+  return spec ? GROUP_COPY[spec.group].title : 'More'
+}
+
 /**
- * One achievement on the shelf. Its name is the button that opens the detail, described by its
- * state; the whole row is the button's target (styles/badges.css), so the art and the words are
- * one press away, and the rule and state are read as the text they are.
+ * One earned achievement, a trophy: its badge at 64 with its light, its name and its group. The
+ * name is the button that opens the detail, and the whole tile is its target (styles/badges.css).
+ * A screen reader hears the name, then "Earned", the group and the rule.
  */
-function ShelfItem({ achievement, onOpen }: { achievement: Achievement; onOpen: (achievement: Achievement, from: HTMLButtonElement) => void }) {
-  const stateId = useId()
+function Trophy({ achievement, onOpen }: { achievement: Achievement; onOpen: Open }) {
+  const ids = useId()
+  return (
+    <li className="achievement-tile">
+      <BadgeArt id={achievement.id} state="earned" size={64} />
+      <button
+        type="button"
+        className="achievement-open mt-1 title-4"
+        aria-haspopup="dialog"
+        aria-describedby={`${ids}-about`}
+        onClick={(event) => {
+          onOpen(achievement, event.currentTarget)
+        }}
+      >
+        {achievement.name}
+      </button>
+      <span className="caption-2 text-ink-muted">{groupTitle(achievement)}</span>
+      <span id={`${ids}-about`} hidden>{`Earned. ${groupTitle(achievement)}. ${achievement.criterion}`}</span>
+    </li>
+  )
+}
+
+/**
+ * One achievement still to earn: its calm outline at 40, its name (the button that opens the
+ * detail, the whole row its target) and its rule, always on screen. The state is said once for
+ * the section; a screen reader still hears it with each one.
+ */
+function ToEarn({ achievement, onOpen }: { achievement: Achievement; onOpen: Open }) {
+  const ids = useId()
   return (
     <li className="achievement-row">
-      <BadgeArt id={achievement.id} state={achievement.earned ? 'earned' : 'locked'} size={40} />
+      <BadgeArt id={achievement.id} state="locked" size={40} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <button
           type="button"
-          className={`achievement-open title-4 ${achievement.earned ? '' : 'text-ink-muted'}`}
+          className="achievement-open self-start text-start title-4 text-ink-muted"
           aria-haspopup="dialog"
-          aria-describedby={stateId}
+          aria-describedby={`${ids}-state ${ids}-rule`}
           onClick={(event) => {
             onOpen(achievement, event.currentTarget)
           }}
         >
           {achievement.name}
         </button>
-        <p className="caption-2 text-ink-muted">{achievement.criterion}</p>
-        <p id={stateId} className={`flex items-center gap-1 ${achievement.earned ? 'caption-3 text-accent-ink' : 'caption-2 text-ink-muted'}`}>
-          {achievement.earned && <CheckIcon aria-hidden size={12} weight="bold" />}
-          {stateLabel(achievement)}
+        <span id={`${ids}-state`} hidden>
+          Not earned yet.
+        </span>
+        <p id={`${ids}-rule`} className="caption-2 text-ink-muted">
+          {achievement.criterion}
         </p>
       </div>
     </li>
@@ -39,46 +77,53 @@ function ShelfItem({ achievement, onOpen }: { achievement: Achievement; onOpen: 
 }
 
 /**
- * One achievement up close, in a modal dialog: the art at 128 pixels, its name, what it shows in
- * one line and its state. The API sends no dates yet, so it says no date. The browser's dialog
- * keeps focus inside and the page behind inert; Escape or Close shut it, and focus returns to the
- * achievement that opened it.
+ * One achievement up close, in the browser's modal dialog: the art at 128 pixels, its group,
+ * name, rule and state. The API sends no dates yet, so it says no date. The dialog is named by
+ * the achievement and described by its rule and state, so a screen reader reads them on open
+ * although focus starts on Close. While it is open the page behind is inert and holds still.
+ * Escape and Close both close it through the dialog's one `close` event, and focus goes back to
+ * the achievement that opened it.
  */
 function AchievementDetail({ achievement, onClose }: { achievement: Achievement | null; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
+  const ids = useId()
   useEffect(() => {
     const element = dialog.current
-    if (!element) return
-    if (achievement && !element.open) element.showModal()
-    if (!achievement && element.open) element.close()
+    if (!element || !achievement) return
+    if (!element.open) element.showModal()
+    // The page behind holds still while the dialog is open, and scrolls again when it closes or unmounts.
+    return lockScroll()
   }, [achievement])
   const spec = achievement ? badgeFor(achievement.id) : null
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={titleId}
-      onClose={onClose}
-      className="achievement-dialog"
-    >
+    <dialog ref={dialog} aria-labelledby={`${ids}-name`} aria-describedby={`${ids}-rule ${ids}-state`} onClose={onClose} className="achievement-dialog">
       {achievement && (
         <div className="enter flex flex-col items-center gap-4 p-6 text-center">
           <BadgeArt id={achievement.id} state={achievement.earned ? 'earned' : 'locked'} size={128} />
           <div className="flex flex-col items-center gap-2">
             <p className="caption-2 text-ink-muted">
               {spec ? GROUP_COPY[spec.group].title : 'Achievement'}
-              {spec?.hidden && achievement.earned ? ' · found' : ''}
+              {isHidden(achievement) && achievement.earned ? ' · found' : ''}
             </p>
-            <h2 id={titleId} className="heading-5">
+            <h2 id={`${ids}-name`} className="heading-5">
               {achievement.name}
             </h2>
-            <p className="body-5 text-ink-muted">{achievement.criterion}</p>
-            <p className={`flex items-center gap-1 title-4 ${achievement.earned ? 'text-accent-ink' : 'text-ink-muted'}`}>
+            <p id={`${ids}-rule`} className="body-5 text-ink-muted">
+              {achievement.criterion}
+            </p>
+            <p id={`${ids}-state`} className={`flex items-center gap-1 title-4 ${achievement.earned ? 'text-accent-ink' : 'text-ink-muted'}`}>
               {achievement.earned && <CheckIcon aria-hidden size={16} weight="bold" />}
               {stateLabel(achievement)}
             </p>
           </div>
-          <button type="button" className="btn btn-secondary btn-sm mt-2" onClick={onClose}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm mt-2"
+            onClick={() => {
+              // Closing goes through the dialog's own close event, as Escape does: one path, run once.
+              dialog.current?.close()
+            }}
+          >
             Close
           </button>
         </div>
@@ -88,52 +133,85 @@ function AchievementDetail({ achievement, onClose }: { achievement: Achievement 
 }
 
 /**
- * The achievement shelf: grouped by what they show (skill, mastery, discovery, consistency),
- * each group a list under its heading, earned ones first and the rest calm and locked, every
- * one with its name, rule and state in words. A hidden achievement arrives only once earned, so
- * the shelf says that some exist without naming them.
+ * The achievement shelf. Its header counts what is earned, in words and as one segment per
+ * achievement. The earned ones are a grid of trophies, the badges at their full glass; what is
+ * still to earn follows, grouped by what it shows, each with its rule. A hidden achievement
+ * arrives only once earned, so the shelf says that some exist without naming them. Nothing
+ * ranks what is "next": the API sends no progress to rank by.
  */
 export function AchievementShelf({ achievements }: { achievements: readonly Achievement[] }) {
-  const groups = shelfOf(achievements)
+  const trophies = trophiesOf(achievements)
+  const toEarn = toEarnOf(achievements)
   const hidden = hiddenRemaining(achievements)
   const [open, setOpen] = useState<Achievement | null>(null)
   const opener = useRef<HTMLButtonElement | null>(null)
   const ids = useId()
+  const onOpen: Open = (chosen, from) => {
+    opener.current = from
+    setOpen(chosen)
+  }
+  // The segments: the earned ones lit, first, then the rest, so the row reads as how far along the shelf is.
+  const lit = trophies.length
 
   return (
     <div className="flex flex-col gap-6">
-      {groups.map(({ group, items }) => {
-        const headingId = `${ids}-${group}`
-        const copy = group === 'other' ? null : GROUP_COPY[group]
-        return (
-          <div key={group} className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h3 id={headingId} className="title-3">
-                {copy ? copy.title : 'More'}
-              </h3>
-              {copy && <p className="caption-2 text-ink-muted">{copy.line}</p>}
-            </div>
-            <ul aria-labelledby={headingId} className="achievement-list grid gap-x-4 sm:grid-cols-2">
-              {items.map((achievement) => (
-                <ShelfItem
-                  key={achievement.id}
-                  achievement={achievement}
-                  onOpen={(chosen, from) => {
-                    opener.current = from
-                    setOpen(chosen)
-                  }}
-                />
-              ))}
-            </ul>
+      <div className="flex flex-col gap-2">
+        <p className="body-6 text-ink-muted tabular-nums">{`${String(lit)} of ${String(achievements.length)} earned`}</p>
+        <div aria-hidden className="achievement-segments">
+          {achievements.map((achievement, index) => (
+            <span key={achievement.id} className="achievement-segment" data-lit={index < lit ? '' : undefined} />
+          ))}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-3">
+        <h3 id={`${ids}-earned`} className="title-3">
+          Earned
+        </h3>
+        {trophies.length > 0 ? (
+          <ul aria-labelledby={`${ids}-earned`} className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3">
+            {trophies.map((achievement) => (
+              <Trophy key={achievement.id} achievement={achievement} onOpen={onOpen} />
+            ))}
+          </ul>
+        ) : (
+          <p className="body-6 text-ink-muted">Badges you earn collect here.</p>
+        )}
+      </div>
+
+      {toEarn.length > 0 && (
+        <section aria-labelledby={`${ids}-rest`} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <h3 id={`${ids}-rest`} className="title-3">
+              Still to earn
+            </h3>
+            <p className="caption-2 text-ink-muted">Not earned yet. Each one says what earns it.</p>
           </div>
-        )
-      })}
+          {toEarn.map(({ group, items }) => {
+            const headingId = `${ids}-${group}`
+            return (
+              <div key={group} className="flex flex-col gap-1">
+                <h4 id={headingId} className="title-4 text-ink-muted">
+                  {group === 'other' ? 'More' : GROUP_COPY[group].title}
+                </h4>
+                <ul aria-labelledby={headingId} className="achievement-list grid gap-x-4 sm:grid-cols-2">
+                  {items.map((achievement) => (
+                    <ToEarn key={achievement.id} achievement={achievement} onOpen={onOpen} />
+                  ))}
+                </ul>
+              </div>
+            )
+          })}
+        </section>
+      )}
       {hidden > 0 && <p className="caption-2 text-ink-muted">Some achievements appear only once you earn them.</p>}
+
       <AchievementDetail
         achievement={open}
         onClose={() => {
           setOpen(null)
-          opener.current?.focus()
+          // Back to the achievement that opened it, as the app's own move (the learner's action closed it).
+          if (opener.current?.isConnected) placeFocus(opener.current)
         }}
       />
     </div>

@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { SCHEMAS } from '../../api/responseSchemas.ts'
 import { achievements } from '../../test/progression.ts'
 import { BadgeArt } from './BadgeArt.tsx'
-import { BADGE_GROUPS, BADGES, GROUP_COPY, TIERS, TIER_NAMES, badgeFor, featured, hiddenRemaining, shelfOf, tierLine, tierOf } from './catalogue.ts'
-import { BADGE_SIZES, DETAIL, OUTLINES, circlePath, geometryOf, roundedPolygon } from './shapes.ts'
+import { featured, isHidden, isRetiring } from '../achievements.ts'
+import { BADGE_GROUPS, BADGES, GROUP_COPY, TIERS, TIER_NAMES, badgeFor, hiddenRemaining, tierLine, tierOf, toEarnOf, trophiesOf } from './catalogue.ts'
+import { BADGE_SIZES, DETAIL, OUTLINES, centreOf, circlePath, geometryOf, roundedPolygon } from './shapes.ts'
 import { progressShare, stateLabel } from './state.ts'
 
 /** Every achievement id the contract names today (the generated schema, from api/openapi.yaml). */
@@ -51,9 +52,9 @@ describe('the data behind the art', () => {
     expect(badgeFor('__proto__')).toBeNull()
   })
 
-  it('hides Comeback until earned and keeps the day streaks plain and unfeatured', () => {
-    expect((Object.keys(BADGES) as (keyof typeof BADGES)[]).filter((id) => BADGES[id].hidden)).toEqual(['comeback'])
-    expect((Object.keys(BADGES) as (keyof typeof BADGES)[]).filter((id) => BADGES[id].plain).sort()).toEqual(['month', 'steady', 'week'])
+  it('hides Comeback until earned and keeps the day streaks plain and unfeatured, from the one shared list', () => {
+    expect((Object.keys(BADGES) as (keyof typeof BADGES)[]).filter((id) => isHidden({ id }))).toEqual(['comeback'])
+    expect((Object.keys(BADGES) as (keyof typeof BADGES)[]).filter((id) => isRetiring({ id })).sort()).toEqual(['month', 'steady', 'week'])
     expect(featured({ id: 'steady' })).toBe(false)
     expect(featured({ id: 'clean_round' })).toBe(true)
     expect(featured({ id: 'something_new' })).toBe(true)
@@ -71,20 +72,23 @@ describe('the data behind the art', () => {
     expect(JSON.stringify(TIER_NAMES)).not.toMatch(/bronze|silver|gold|platinum/i)
   })
 
-  it('shelves by group in order, earned first, the API’s order kept otherwise, unknown ids last', () => {
+  it('shelves the trophies by group in the API’s order with the day streaks last, and what is left by group', () => {
     const list = [
       { id: 'first_catch', earned: false },
       { id: 'steady', earned: true },
       { id: 'clean_round', earned: false },
       { id: 'level_head', earned: true },
       { id: 'domain_eye', earned: false },
-      { id: 'field_guide', earned: true },
+      { id: 'reporter', earned: true },
+      { id: 'future_badge', earned: true },
+      { id: 'week', earned: false },
+      { id: 'no_overreach', earned: true },
     ]
-    expect(shelfOf(list).map(({ group, items }) => [group, items.map((item) => item.id)])).toEqual([
-      ['skill', ['level_head', 'first_catch', 'clean_round']],
+    expect(trophiesOf(list).map((item) => item.id)).toEqual(['level_head', 'no_overreach', 'reporter', 'future_badge', 'steady'])
+    expect(toEarnOf(list).map(({ group, items }) => [group, items.map((item) => item.id)])).toEqual([
+      ['skill', ['first_catch', 'clean_round']],
       ['mastery', ['domain_eye']],
-      ['consistency', ['steady']],
-      ['other', ['field_guide']],
+      ['consistency', ['week']],
     ])
   })
 
@@ -118,7 +122,13 @@ describe('the geometry', () => {
     expect(DETAIL[24].cast).toBe(false)
     expect(DETAIL[40].cast).toBe(false)
     expect(DETAIL[64].cast).toBe(true)
-    expect(DETAIL[128].engraved).toBe(true)
+    expect(DETAIL[128].engraved).toBe(2)
+    // 24 is a silhouette and a legible glyph; 40 keeps the body, the highlight and the fringe; 64 and 128 carry everything.
+    expect(DETAIL[24]).toMatchObject({ fringe: 0, caustic: false, depth: false, engraved: 0, weight: 'bold' })
+    expect(DETAIL[40]).toMatchObject({ caustic: false, depth: false })
+    expect(DETAIL[40].highlight).toBeGreaterThan(0)
+    expect(DETAIL[40].fringe).toBeGreaterThan(0)
+    for (const size of [64, 128] as const) expect(DETAIL[size]).toMatchObject({ caustic: true, depth: true, engraved: 2, cast: true })
     for (const size of BADGE_SIZES) {
       for (const group of BADGE_GROUPS) {
         const geometry = geometryOf(group, size)
@@ -137,6 +147,41 @@ describe('the geometry', () => {
       expect(Math.max(...numbers)).toBeLessThanOrEqual(128)
     }
     expect(Object.keys(OUTLINES).sort()).toEqual([...BADGE_GROUPS].sort())
+  })
+
+  it('lights every shape from the upper left: the highlight on the side facing the light, the fringe on the far side, the caustic low', () => {
+    for (const size of BADGE_SIZES) {
+      for (const group of BADGE_GROUPS) {
+        const geometry = geometryOf(group, size)
+        const [cx, cy] = centreOf(OUTLINES[group]).map((share) => DETAIL[size].margin + share * (size - DETAIL[size].margin * 2)) as [number, number]
+        const label = `${group} ${String(size)}`
+        // The highlight runs on the left of the centre and climbs toward the top.
+        expect(Math.max(geometry.highlight.from[0], geometry.highlight.to[0]), label).toBeLessThan(cx)
+        expect(geometry.highlight.to[1], label).toBeLessThan(geometry.highlight.from[1])
+        // The fringe leaves by the right, below the light's entry.
+        expect(Math.min(geometry.fringe.from[0], geometry.fringe.to[0]), label).toBeGreaterThan(cx - size * 0.1)
+        expect(geometry.fringe.to[1], label).toBeGreaterThan(geometry.highlight.to[1])
+        // The caustic gathers low in the face, inside the box, running toward the side the light leaves by.
+        expect(Math.min(geometry.caustic.from[1], geometry.caustic.to[1]), label).toBeGreaterThan(cy)
+        expect(Math.max(geometry.caustic.from[1], geometry.caustic.to[1]), label).toBeLessThan(size)
+        // The fringe splits in two from 64; the facets exist wherever there is a bevel, one of them the light's exit.
+        expect(geometry.split !== null, label).toBe(size >= 64)
+        expect(geometry.facets.length > 0, label).toBe(size > 24)
+        if (geometry.facets.length > 0) expect(geometry.exit, label).toBeLessThan(geometry.facets.length)
+      }
+    }
+  })
+
+  it('places the 24 px triangle’s glyph where it has room: inside the triangle’s inscribed circle', () => {
+    const geometry = geometryOf('skill', 24)
+    const points = OUTLINES.skill.kind === 'polygon' ? OUTLINES.skill.points.map(([x, y]) => [0.5 + x * 23, 0.5 + y * 23] as const) : []
+    const [a, b, c] = points as [readonly [number, number], readonly [number, number], readonly [number, number]]
+    const side = (p: readonly [number, number], q: readonly [number, number]) => Math.hypot(p[0] - q[0], p[1] - q[1])
+    const area = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2
+    const inradius = (2 * area) / (side(a, b) + side(b, c) + side(c, a))
+    expect(geometry.glyph.size).toBeGreaterThanOrEqual(11)
+    // A Phosphor glyph fills about 80% of its box: its drawn part fits the inscribed circle.
+    expect(geometry.glyph.size * 0.8).toBeLessThanOrEqual(inradius * 2)
   })
 })
 
@@ -190,11 +235,59 @@ describe('BadgeArt', () => {
     expect(root.dataset).toMatchObject({ group: 'mastery', state: 'earned', tier: 'clear', size: '128' })
     expect(root.querySelector('.badge-cast')).not.toBeNull()
     expect(root.querySelectorAll('.ba-glyph')).toHaveLength(1)
-    expect(root.querySelector('.ba-glyph-depth')).not.toBeNull()
-    expect(root.querySelector('linearGradient')).not.toBeNull()
     expect(root.querySelector('.ba-arc, .ba-locked, .badge-facets')).toBeNull()
-    // No filter anywhere: the glass is gradients only.
-    expect(root.querySelector('filter')).toBeNull()
+    // The glass in its layers: body, core and bevel; the caustic, the highlight and the split fringe; the glyph cut in (lit and shaded edges).
+    expect(root.querySelector('.ba-glass')?.children.length).toBeGreaterThanOrEqual(4)
+    for (const part of ['.ba-caustic', '.ba-highlight', '.ba-fringe', '.ba-rim', '.ba-glyph-lit', '.ba-glyph-shade']) expect(root.querySelector(part), part).not.toBeNull()
+    expect(root.querySelectorAll('.ba-fringe path')).toHaveLength(2)
+    // The body is tinted glass, never a flat fill: its paint is a gradient whose stops the stylesheet keeps translucent.
+    expect(root.querySelector('.ba-glass path')?.getAttribute('fill')).toMatch(/^url\(#ba/)
+    // No filter or mask anywhere: the glass is gradients only.
+    expect(root.querySelector('filter, mask')).toBeNull()
+  })
+
+  it('draws less as the size shrinks, and stays cheap where many are shown', () => {
+    const count = (size: (typeof BADGE_SIZES)[number]) => {
+      const { container, unmount } = render(<BadgeArt id="domain_eye" state="earned" size={size} />)
+      const root = art(container)
+      const parts = {
+        elements: root.querySelectorAll('*').length,
+        caustic: root.querySelector('.ba-caustic') !== null,
+        fringe: root.querySelectorAll('.ba-fringe path').length,
+        highlight: root.querySelector('.ba-highlight') !== null,
+        engraved: root.querySelectorAll('.ba-glyph-lit, .ba-glyph-shade').length,
+      }
+      unmount()
+      return parts
+    }
+    expect(count(24)).toMatchObject({ caustic: false, fringe: 0, highlight: true, engraved: 0 })
+    expect(count(40)).toMatchObject({ caustic: false, fringe: 1, highlight: true, engraved: 1 })
+    expect(count(64)).toMatchObject({ caustic: true, fringe: 2, engraved: 2 })
+    // About 30 elements at 40 px (the shelf and Home show many), no more than the first version.
+    expect(count(24).elements).toBeLessThanOrEqual(22)
+    expect(count(40).elements).toBeLessThanOrEqual(34)
+  })
+
+  it('makes the three tiers three materials: smooth Clear, faceted Prism with one band of split light, Spectrum through every facet', () => {
+    const { container } = render(
+      <>
+        {[1, 2, 3].map((tier) => (
+          <BadgeArt key={tier} id="domain_eye" state="earned" size={64} tier={tier} tierCount={3} />
+        ))}
+      </>,
+    )
+    const [clear, prism, spectrum] = [...container.querySelectorAll<HTMLElement>('.badge-art')]
+    const facets = (root: HTMLElement | undefined) => [...(root?.querySelectorAll('.ba-glass path') ?? [])].filter((path) => /^M[\d.]+ [\d.]+ L/.test(path.getAttribute('d') ?? ''))
+    expect(facets(clear)).toHaveLength(0)
+    expect(clear?.querySelector('.ba-table')).toBeNull()
+    // The hexagon: six facets round a table. Prism lights one with the band, the rest alternate light and shade.
+    expect(facets(prism)).toHaveLength(6)
+    expect(facets(prism).filter((path) => path.getAttribute('fill')?.endsWith('-band)'))).toHaveLength(1)
+    expect(facets(prism).filter((path) => path.classList.contains('ba-facet-light') || path.classList.contains('ba-facet-shade'))).toHaveLength(5)
+    // Spectrum: every facet carries a light stop, all four of them.
+    const hues = facets(spectrum).map((path) => /-(\w+)\)$/.exec(path.getAttribute('fill') ?? '')?.[1])
+    expect(hues).toHaveLength(6)
+    expect(new Set(hues)).toEqual(new Set(['violet', 'blue', 'cyan', 'pink']))
   })
 
   it('draws a plain badge without its cast light', () => {
@@ -263,7 +356,7 @@ describe('BadgeArt', () => {
       </>,
     )
     const [spectrum, forming, locked] = [...container.querySelectorAll<HTMLElement>('.badge-art')]
-    expect(spectrum?.querySelector('.ba-fringe-3')).not.toBeNull()
+    expect(spectrum?.querySelector('.ba-pink-0')).not.toBeNull()
     expect(spectrum?.querySelector('.ba-sheen')).toBeNull()
     expect(forming?.querySelector('.ba-sheen')).not.toBeNull()
     expect(locked?.querySelector('.ba-sheen')).toBeNull()

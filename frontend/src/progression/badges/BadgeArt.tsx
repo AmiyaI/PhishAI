@@ -1,7 +1,8 @@
 import { useId } from 'react'
 import '../../styles/badges.css'
+import { isHidden, isRetiring } from '../achievements.ts'
 import { badgeFor, tierOf, type BadgeSpec, type Tier } from './catalogue.ts'
-import { DETAIL, geometryOf, type BadgeSize } from './shapes.ts'
+import { DETAIL, geometryOf, type BadgeSize, type Run } from './shapes.ts'
 import { progressShare, type BadgeProgress, type BadgeState } from './state.ts'
 
 type Props = {
@@ -31,15 +32,14 @@ type Props = {
  * The art for one achievement, drawn from data: the group's shape, the achievement's glyph and
  * the tier's glass, in its state, designed for the size it is shown at (shapes.ts, DETAIL).
  *
- * Earned, it is a piece of the prism: a bevelled glass face with a violet core, a cool rim light
- * from above, a highlight on the upper edge and the refracted light leaving the lower one, its
- * glyph cut into the glass; at 64 and 128 it casts a soft light on the surface under it, at the
- * capped strengths (design rules B4: `badge-art` is a luminous root). Locked, it is an unlit
- * outline with its glyph muted, and a hidden achievement's outline shows no glyph at all. In
- * progress, an arc lights along the edge for the share done.
+ * Earned, it is a piece of the prism: cut glass with light passing through it, in the landing
+ * page's glass fish's family (EarnedGlass has its layers); at 64 and 128 it casts a soft light on
+ * the surface under it, at the capped strengths (design rules B4: `badge-art` is a luminous root).
+ * Locked, it is an unlit outline with its glyph muted, and a hidden achievement's outline shows
+ * no glyph at all. In progress, an arc lights along the edge for the share done.
  *
- * Pure SVG with no filter, every gradient id unique to the instance, a fixed box (no layout
- * shift), and still: the round summary forms it (styles/moments.css). Decoration only: the name
+ * Pure SVG with no filter or mask, every gradient id unique to the instance, a fixed box (no layout
+ * shift), and still: the round summary assembles it (styles/moments.css). Decoration only: the name
  * and the state are always text beside it.
  */
 export function BadgeArt({ id, state, size, tier = 1, tierCount = 1, progress, forming = false, className = '' }: Props) {
@@ -60,10 +60,10 @@ export function BadgeArt({ id, state, size, tier = 1, tierCount = 1, progress, f
       data-state={shown}
       data-tier={material}
       data-size={size}
-      data-plain={spec?.plain ? '' : undefined}
+      data-plain={isRetiring({ id }) ? '' : undefined}
     >
       {spec ? (
-        <Glass spec={spec} state={shown} size={size} material={material} tier={tier} facetCount={facetCount} facetStrip={facetStrip} share={share} forming={forming} />
+        <Glass spec={spec} hidden={isHidden({ id })} plain={isRetiring({ id })} state={shown} size={size} material={material} tier={tier} facetCount={facetCount} facetStrip={facetStrip} share={share} forming={forming} />
       ) : (
         <UnknownRing size={size} />
       )}
@@ -83,6 +83,10 @@ function UnknownRing({ size }: { size: BadgeSize }) {
 
 type GlassProps = {
   spec: BadgeSpec
+  /** Hidden until earned: locked, it never shows its glyph. */
+  hidden: boolean
+  /** Drawn plainly, without its cast light: an achievement being retired. */
+  plain: boolean
   state: BadgeState
   size: BadgeSize
   material: Tier
@@ -93,138 +97,206 @@ type GlassProps = {
   forming: boolean
 }
 
-function Glass({ spec, state, size, material, tier, facetCount, facetStrip, share, forming }: GlassProps) {
+/** The spectrum's four light stops, in the order a prism spreads them. */
+const SPECTRUM = ['violet', 'blue', 'cyan', 'pink'] as const
+
+function Glass({ spec, hidden, plain, state, size, material, tier, facetCount, facetStrip, share, forming }: GlassProps) {
   const uid = `ba${useId().replace(/[^a-zA-Z0-9]/g, '')}`
-  const detail = DETAIL[size]
-  const ref = (name: string) => `url(#${uid}-${name})`
-  const box = `0 0 ${String(size)} ${String(size)}`
-  const geometry = geometryOf(spec.group, size)
-  const Glyph = spec.glyph
-  const glyphAt = { x: Math.round(geometry.glyph.x - geometry.glyph.size / 2), y: Math.round(geometry.glyph.y - geometry.glyph.size / 2) }
   const lit = state === 'earned'
-  const showGlyph = lit || spec.hidden !== true
-  const casts = lit && detail.cast && spec.plain !== true
   const arc = share === null ? null : state === 'progress' || lit ? share : null
-  const sheen = lit && forming && size >= 64
+  return (
+    <>
+      {lit ? <EarnedGlass spec={spec} plain={plain} size={size} material={material} arc={arc} forming={forming} uid={uid} /> : <UnlitGlass spec={spec} hidden={hidden} size={size} arc={arc} uid={uid} />}
+      {facetStrip > 0 && <Facets size={size} height={facetStrip} count={facetCount} lit={Math.min(Math.max(Math.round(tier), 0), facetCount)} earned={lit} />}
+    </>
+  )
+}
+
+/**
+ * Earned: a piece of cut glass with light passing through it, in layers from the back.
+ *
+ * - The body: tinted glass you see the surface through, deeper toward the shaded lower left and
+ *   clearer where the light leaves, lower right; a violet core glows low inside it.
+ * - The bevel: one band round the face, bright where it faces the light and holding the violet
+ *   on the far side, as thick glass holds its colour in its walls.
+ * - The tier: Clear is smooth; Prism cuts the face into facets round a table and one facet carries
+ *   a band of split light; Spectrum carries the spectrum through every facet.
+ * - The light: from 64 the caustic, light gathered along the inside of the far lower wall,
+ *   brightest toward the side the light leaves by, white turning cyan; a thin specular highlight along the bevel facing the light, and on the far edge the
+ *   dispersion fringe, cyan with pink split just inside it (the prism's own motif).
+ * - The glyph, cut into the glass: its lit lower edge, its shaded upper edge, then the cut itself.
+ *
+ * Pure SVG, no filter or mask; small sizes draw less (shapes.ts, DETAIL).
+ */
+function EarnedGlass({ spec, plain, size, material, arc, forming, uid }: { spec: BadgeSpec; plain: boolean; size: BadgeSize; material: Tier; arc: number | null; forming: boolean; uid: string }) {
+  const detail = DETAIL[size]
+  const geometry = geometryOf(spec.group, size)
+  const ref = (name: string) => `url(#${uid}-${name})`
+  const Glyph = spec.glyph
+  const glyphAt = { x: geometry.glyph.x - geometry.glyph.size / 2, y: geometry.glyph.y - geometry.glyph.size / 2 }
+  const engrave = Math.max(0.5, size / 96)
+  const casts = detail.cast && !plain
+  const sheen = forming && size >= 64
+  const faceted = material !== 'clear' && geometry.facets.length > 0
+  const along = (run: Run) => ({ gradientUnits: 'userSpaceOnUse' as const, x1: run.from[0], y1: run.from[1], x2: run.to[0], y2: run.to[1] })
+  const glyphProps = { width: geometry.glyph.size, height: geometry.glyph.size, weight: detail.weight }
 
   return (
     <>
       {casts && <span className="badge-cast" />}
-      <svg className="badge-svg" width={size} height={size} viewBox={box} focusable="false">
-        {lit ? (
-          <>
-            <defs>
-              {/* One light, from the top left: the bevel facing it is bright, the one facing away falls to depth. */}
-              <linearGradient id={`${uid}-bevel`} x1="0.15" y1="0" x2="0.75" y2="1">
-                <stop offset="0" className="ba-bevel-0" />
-                <stop offset="0.3" className="ba-bevel-1" />
-                <stop offset="0.66" className="ba-bevel-2" />
-                <stop offset="1" className="ba-bevel-3" />
+      <svg className="badge-svg" width={size} height={size} viewBox={`0 0 ${String(size)} ${String(size)}`} focusable="false">
+        <defs>
+          {/* The body: shaded toward the lower left, clearer where the light leaves, lower right. */}
+          <linearGradient id={`${uid}-body`} x1="0.35" y1="0" x2="0.5" y2="1">
+            <stop offset="0" className="ba-body-0" />
+            <stop offset="0.62" className="ba-body-1" />
+            <stop offset="1" className="ba-body-2" />
+          </linearGradient>
+          {/* The core: violet light gathered low in the glass. */}
+          <radialGradient id={`${uid}-core`} cx="0.55" cy="0.96" r="0.56">
+            <stop offset="0" className="ba-core-0" />
+            <stop offset="1" className="ba-core-1" />
+          </radialGradient>
+          {geometry.face && (
+            <linearGradient id={`${uid}-bevel`} x1="0.1" y1="0" x2="0.9" y2="1">
+              <stop offset="0" className="ba-bevel-0" />
+              <stop offset="0.45" className="ba-bevel-1" />
+              <stop offset="1" className="ba-bevel-2" />
+            </linearGradient>
+          )}
+          {geometry.face && (
+            // From 40 the rim itself carries the iridescence of thick glass: cyan where the light enters, pink where it leaves.
+            <linearGradient id={`${uid}-rim`} x1="0.15" y1="0" x2="0.85" y2="1">
+              <stop offset="0" className="ba-rim-0" />
+              <stop offset="0.5" className="ba-rim-1" />
+              <stop offset="1" className="ba-rim-2" />
+            </linearGradient>
+          )}
+          {detail.depth && (
+            <linearGradient id={`${uid}-highlight`} {...along(geometry.highlight)}>
+              <stop offset="0" className="ba-highlight-0" />
+              <stop offset="0.4" className="ba-highlight-1" />
+              <stop offset="0.82" className="ba-highlight-2" />
+              <stop offset="1" className="ba-highlight-3" />
+            </linearGradient>
+          )}
+          {detail.caustic && (
+            <linearGradient id={`${uid}-caustic`} {...along(geometry.caustic)}>
+              <stop offset="0" className="ba-caustic-0" />
+              <stop offset="0.62" className="ba-caustic-1" />
+              <stop offset="0.8" className="ba-caustic-2" />
+              <stop offset="1" className="ba-caustic-3" />
+            </linearGradient>
+          )}
+          {detail.fringe > 0 && (
+            <linearGradient id={`${uid}-fringe`} {...along(geometry.fringe)}>
+              <stop offset="0" className="ba-fringe-0" />
+              <stop offset="0.18" className="ba-fringe-1" />
+              <stop offset="0.82" className="ba-fringe-2" />
+              <stop offset="1" className="ba-fringe-3" />
+            </linearGradient>
+          )}
+          {geometry.split && detail.fringe > 0 && (
+            <linearGradient id={`${uid}-split`} {...along(geometry.split)}>
+              <stop offset="0" className="ba-split-0" />
+              <stop offset="0.4" className="ba-split-1" />
+              <stop offset="1" className="ba-split-2" />
+            </linearGradient>
+          )}
+          {faceted &&
+            (material === 'prism' ? ['band'] : SPECTRUM).map((hue) => (
+              <linearGradient key={hue} id={`${uid}-${hue}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" className={`ba-${hue}-0`} />
+                <stop offset="1" className={`ba-${hue}-1`} />
               </linearGradient>
-              {/* The core glows low in the glass, where the light gathers; the well behind the glyph stays deep, so the glyph holds. */}
-              <radialGradient id={`${uid}-core`} cx="0.5" cy="0.96" r="0.92">
-                <stop offset="0" className="ba-core-0" />
-                <stop offset="0.42" className="ba-core-1" />
-                <stop offset="1" className="ba-core-2" />
-              </radialGradient>
-              <linearGradient id={`${uid}-rim`} x1="0.2" y1="0" x2="0.8" y2="1">
-                <stop offset="0" className="ba-rim-0" />
-                <stop offset="0.5" className="ba-rim-1" />
-                <stop offset="1" className="ba-rim-2" />
+            ))}
+          {arc !== null && <ArcGradient id={`${uid}-arc`} />}
+          {sheen && (
+            <>
+              <clipPath id={`${uid}-shape`}>
+                <path d={geometry.outer} />
+              </clipPath>
+              <linearGradient id={`${uid}-sheen`} x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0" className="ba-sheen-0" />
+                <stop offset="0.5" className="ba-sheen-1" />
+                <stop offset="1" className="ba-sheen-0" />
               </linearGradient>
-              {detail.gloss && (
-                <linearGradient id={`${uid}-gloss`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" className="ba-gloss-0" />
-                  <stop offset="0.52" className="ba-gloss-1" />
-                </linearGradient>
-              )}
-              {geometry.lip && (
-                <linearGradient id={`${uid}-lip`} x1="0" y1="0" x2="0.5" y2="1">
-                  <stop offset="0" className="ba-lip-0" />
-                  <stop offset="0.36" className="ba-lip-1" />
-                </linearGradient>
-              )}
-              {geometry.face && (
-                <linearGradient id={`${uid}-edge`} x1="0.1" y1="0" x2="0.9" y2="1">
-                  <stop offset="0" className="ba-edge-0" />
-                  <stop offset="0.34" className="ba-edge-1" />
-                  <stop offset="0.66" className="ba-edge-2" />
-                  <stop offset="1" className="ba-edge-3" />
-                </linearGradient>
-              )}
-              {material === 'spectrum' && (
-                <>
-                  <linearGradient id={`${uid}-fringe`} x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0" className="ba-fringe-0" />
-                    <stop offset="0.3" className="ba-fringe-1" />
-                    <stop offset="0.6" className="ba-fringe-2" />
-                    <stop offset="0.9" className="ba-fringe-3" />
-                  </linearGradient>
-                  <clipPath id={`${uid}-low`}>
-                    <rect x="0" y={Math.round(size * 0.55)} width={size} height={size} />
-                  </clipPath>
-                </>
-              )}
-              {arc !== null && <ArcGradient id={`${uid}-arc`} />}
-              {sheen && (
-                <>
-                  <clipPath id={`${uid}-shape`}>
-                    <path d={geometry.outer} />
-                  </clipPath>
-                  <linearGradient id={`${uid}-sheen`} x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0" className="ba-sheen-0" />
-                    <stop offset="0.5" className="ba-sheen-1" />
-                    <stop offset="1" className="ba-sheen-0" />
-                  </linearGradient>
-                </>
-              )}
-            </defs>
-            {/* The glass: the bevel round the face, the face with its violet core, the gloss on its upper half. */}
-            <path d={geometry.outer} fill={ref(geometry.face ? 'bevel' : 'core')} />
-            {geometry.face && <path d={geometry.face} fill={ref('core')} />}
-            {detail.gloss && <path d={geometry.face ?? geometry.outer} fill={ref('gloss')} />}
-            {/* The face's edge: a highlight where light enters at the top, the refracted light leaving at the bottom. */}
-            {geometry.face && <path d={geometry.face} fill="none" stroke={ref('edge')} strokeWidth={size >= 64 ? 1 : 0.75} />}
-            {/* Prism and Spectrum cut a second step into the face: the tier shows in the glass's structure, not by colour alone. */}
-            {geometry.cut && material !== 'clear' && <path className="ba-cut" d={geometry.cut} fill="none" strokeWidth={size >= 64 ? 0.75 : 0.5} />}
-            {geometry.lip && <path d={geometry.lip} fill="none" stroke={ref('lip')} strokeWidth={0.75} />}
-            <path d={geometry.outer} fill="none" stroke={ref('rim')} strokeWidth={detail.rim} />
-            {/* Spectrum: the light leaving the glass splits along the face's lower edge, inside the bevel, never as a coloured outline. */}
-            {material === 'spectrum' && <path d={geometry.face ?? geometry.outer} fill="none" stroke={ref('fringe')} strokeWidth={size >= 64 ? 1.5 : 1} clipPath={ref('low')} />}
-            {detail.engraved && <Glyph className="ba-glyph-depth" x={glyphAt.x} y={glyphAt.y + 1} width={geometry.glyph.size} height={geometry.glyph.size} weight={detail.weight} />}
-            <Glyph className="ba-glyph" x={glyphAt.x} y={glyphAt.y} width={geometry.glyph.size} height={geometry.glyph.size} weight={detail.weight} />
-            {arc !== null && <Arc d={geometry.outer} share={arc} width={Math.max(detail.arc - 1, 1)} stroke={ref('arc')} />}
-            {sheen && (
-              <g clipPath={ref('shape')}>
-                <g transform={`skewX(-18) translate(${String(size * -0.1)} 0)`}>
-                  <rect className="ba-sheen" x={-size * 0.4} y="0" width={size * 0.4} height={size} fill={ref('sheen')} />
-                </g>
-              </g>
-            )}
-          </>
-        ) : (
-          <>
-            {arc !== null && (
-              <defs>
-                <ArcGradient id={`${uid}-arc`} />
-              </defs>
-            )}
-            {/* Unlit glass: a calm smoked silhouette, its outline, the bevel and its upper edge only hinted. */}
-            <path className="ba-locked" d={geometry.outer} strokeWidth={detail.rim} />
-            {geometry.face && size >= 64 && <path className="ba-locked-face" d={geometry.face} fill="none" strokeWidth={0.75} />}
-            {geometry.lip && <path className="ba-locked-lip" d={geometry.lip} fill="none" strokeWidth={0.75} />}
-            {showGlyph ? (
-              <Glyph className="ba-glyph-locked" x={glyphAt.x} y={glyphAt.y} width={geometry.glyph.size} height={geometry.glyph.size} weight={detail.weight} />
-            ) : (
-              // A hidden achievement: one small facet where its glyph will be, so the shape reads as waiting, never as missing art.
-              <path className="ba-veil" d={facetPath(geometry.glyph.x, geometry.glyph.y, Math.max(3, size * 0.07))} />
-            )}
-            {arc !== null && <Arc d={geometry.outer} share={arc} width={detail.arc} stroke={ref('arc')} />}
-          </>
+            </>
+          )}
+        </defs>
+
+        {/* The glass itself: body, core, bevel and the tier's cut. */}
+        <g className="ba-glass">
+          <path d={geometry.outer} fill={ref('body')} />
+          <path d={geometry.face ?? geometry.outer} fill={ref('core')} />
+          {geometry.face && <path d={`${geometry.outer} ${geometry.face}`} fillRule="evenodd" fill={ref('bevel')} />}
+          {faceted &&
+            geometry.facets.map((facet, index) => (
+              <path
+                key={index}
+                d={facet}
+                className={material === 'spectrum' ? 'ba-facet-hue' : index === geometry.exit ? 'ba-facet-band' : index % 2 === 0 ? 'ba-facet-light' : 'ba-facet-shade'}
+                fill={material === 'spectrum' ? ref(SPECTRUM[index % SPECTRUM.length] ?? 'violet') : index === geometry.exit ? ref('band') : undefined}
+              />
+            ))}
+          {faceted && geometry.table && <path className="ba-table" d={geometry.table} fill="none" strokeWidth={size >= 64 ? 0.75 : 0.5} />}
+          <path className="ba-rim" d={geometry.outer} fill="none" stroke={geometry.face ? ref('rim') : undefined} strokeWidth={detail.rim} />
+        </g>
+
+        {/* The light through it: the caustic, the specular highlight, the fringe. */}
+        {detail.caustic && <path className="ba-caustic" d={geometry.caustic.d} fill="none" stroke={ref('caustic')} strokeWidth={size >= 128 ? 2.5 : 1.5} strokeLinecap="round" />}
+        {detail.highlight > 0 && (
+          // From 64 the reflection breaks once, as a reflection on a bevel does.
+          <path className="ba-highlight" d={geometry.highlight.d} fill="none" stroke={detail.depth ? ref('highlight') : undefined} strokeWidth={detail.highlight} strokeLinecap="round" {...(detail.depth ? { pathLength: 100, strokeDasharray: '64 9 27 100' } : {})} />
+        )}
+        {detail.fringe > 0 && (
+          <g className="ba-fringe">
+            <path d={geometry.fringe.d} fill="none" stroke={ref('fringe')} strokeWidth={detail.fringe} strokeLinecap="round" />
+            {geometry.split && <path d={geometry.split.d} fill="none" stroke={ref('split')} strokeWidth={detail.fringe * 0.8} strokeLinecap="round" />}
+          </g>
+        )}
+
+        {/* The glyph, cut into the glass: the cut's lit lower edge, its shaded upper edge, then the cut. */}
+        {detail.engraved >= 1 && <Glyph className="ba-glyph-lit" x={glyphAt.x + engrave * 0.6} y={glyphAt.y + engrave} {...glyphProps} />}
+        {detail.engraved >= 2 && <Glyph className="ba-glyph-shade" x={glyphAt.x - engrave * 0.4} y={glyphAt.y - engrave * 0.6} {...glyphProps} />}
+        <Glyph className="ba-glyph" x={glyphAt.x} y={glyphAt.y} {...glyphProps} />
+
+        {arc !== null && <Arc d={geometry.outer} share={arc} width={Math.max(detail.arc - 1, 1)} stroke={ref('arc')} />}
+        {sheen && (
+          <g clipPath={ref('shape')}>
+            <g transform={`skewX(-18) translate(${String(size * -0.1)} 0)`}>
+              <rect className="ba-sheen" x={-size * 0.4} y="0" width={size * 0.4} height={size} fill={ref('sheen')} />
+            </g>
+          </g>
         )}
       </svg>
-      {facetStrip > 0 && <Facets size={size} height={facetStrip} count={facetCount} lit={Math.min(Math.max(Math.round(tier), 0), facetCount)} earned={lit} />}
     </>
+  )
+}
+
+/** Locked or in progress: no glass and no light. A calm silhouette, its outline at 3:1 or more; a hidden achievement shows no glyph. */
+function UnlitGlass({ spec, hidden, size, arc, uid }: { spec: BadgeSpec; hidden: boolean; size: BadgeSize; arc: number | null; uid: string }) {
+  const detail = DETAIL[size]
+  const geometry = geometryOf(spec.group, size)
+  const Glyph = spec.glyph
+  const glyphAt = { x: geometry.glyph.x - geometry.glyph.size / 2, y: geometry.glyph.y - geometry.glyph.size / 2 }
+  return (
+    <svg className="badge-svg" width={size} height={size} viewBox={`0 0 ${String(size)} ${String(size)}`} focusable="false">
+      {arc !== null && (
+        <defs>
+          <ArcGradient id={`${uid}-arc`} />
+        </defs>
+      )}
+      <path className="ba-locked" d={geometry.outer} strokeWidth={detail.rim} />
+      {geometry.face && size >= 64 && <path className="ba-locked-face" d={geometry.face} fill="none" strokeWidth={0.75} />}
+      {hidden ? (
+        // A hidden achievement: one small facet where its glyph will be, so the shape reads as waiting, never as missing art.
+        <path className="ba-veil" d={facetPath(geometry.glyph.x, geometry.glyph.y, Math.max(3, size * 0.07))} />
+      ) : (
+        <Glyph className="ba-glyph-locked" x={glyphAt.x} y={glyphAt.y} width={geometry.glyph.size} height={geometry.glyph.size} weight={detail.weight} />
+      )}
+      {arc !== null && <Arc d={geometry.outer} share={arc} width={detail.arc} stroke={`url(#${uid}-arc)`} />}
+    </svg>
   )
 }
 

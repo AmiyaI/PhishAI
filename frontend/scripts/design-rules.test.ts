@@ -5,6 +5,7 @@ import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   BADGE_ROOTS,
+  badgePaintViolations,
   LANDING_ROOTS,
   MOMENT_ROOTS,
   SECTION_ROOTS,
@@ -144,6 +145,26 @@ describe('design rules', () => {
     expect(files.filter((file) => file.text.includes("styles/badges.css'")).map((file) => file.path).sort()).toEqual(['progression/badges/AchievementShelf.tsx', 'progression/badges/BadgeArt.tsx'])
   })
 
+  it('paints the badge art only from the tokens and keeps its light at the theme’s caps (B4)', () => {
+    expect(badgePaintViolations(RULES, MOMENT_TEXT_GLOW)).toEqual([])
+    const caught = (css: string) => badgePaintViolations(parseRules(css), MOMENT_TEXT_GLOW)
+    // A literal colour in an SVG paint, which the gradient checks never see (Codex's review of #33).
+    expect(caught('.badge-art .ba-core-0 { stop-color: #ff0000; }')).not.toEqual([])
+    expect(caught('.badge-art .x { fill: red; }')).not.toEqual([])
+    expect(caught(":root[data-theme='light'] .badge-art .x { stroke: rgb(255 0 0); }")).not.toEqual([])
+    expect(caught('.badge-art .x { color: oklch(70% 0.2 30); }')).not.toEqual([])
+    // Or kept in a custom property, to be painted through it.
+    expect(caught('.badge-art .badge-svg { --ba-x: hsl(0 100% 50%); }')).not.toEqual([])
+    expect(caught('.badge-art { --ba-x: color-mix(in oklab, var(--glow-violet) 30%, gold); }')).not.toEqual([])
+    // A capped strength raised for the badge alone, past the cap the theme's root holds (Codex's review of #33).
+    expect(caught(':root[data-theme=light] .badge-art { --moment-glow-a: 100%; }')).not.toEqual([])
+    expect(caught('.badge-art .badge-cast { --moment-cyan: 40%; }')).not.toEqual([])
+    // The real thing passes: tokens, mixes of tokens, the highlight's white, transparent and currentColor.
+    expect(caught('.badge-art .ba-core-0 { stop-color: var(--glow-violet); stop-opacity: 0.9; }')).toEqual([])
+    expect(caught('.badge-art .badge-svg { --ba-lilac: color-mix(in oklab, var(--glow-violet) 30%, white); --ba-tint-mid: 0.42; }')).toEqual([])
+    expect(caught('.badge-art .ba-highlight { stroke: white; } .badge-art .x { fill: currentColor; stroke: transparent; }')).toEqual([])
+  })
+
   it('keeps the badge art still: it never animates itself, and a forming badge is the round summary’s moment (B4, B7)', () => {
     const badgeRules = RULES.filter((rule) => BADGE_ROOTS.some((root) => sectionOf(rule.selector) === root))
     expect(badgeRules.length).toBeGreaterThan(10)
@@ -151,7 +172,11 @@ describe('design rules', () => {
     expect(badgeRules.filter((rule) => rule.declarations.some((d) => d.property.startsWith('transition'))).map((rule) => rule.selector)).toEqual([])
     expect(BADGES_CSS).not.toMatch(/@keyframes/)
     // A badge forms only in the summary's reveal, timed by the summary's step, under its root.
-    expect(MOMENTS_CSS).toMatch(/\.moment-reveal-badge \{[^}]*animation: moment-badge-form calc\(var\(--step-duration\)/)
+    expect(MOMENTS_CSS).toMatch(/\.moment-reveal-badge \{[^}]*animation: moment-badge-settle calc\(var\(--step-duration\)/)
+    // Its glass assembles there, part by part, each under the summary's root: the body, the band, the highlight, the caustic, the fringe last.
+    for (const part of ['ba-glass', 'ba-sheen', 'ba-highlight', 'ba-caustic', 'ba-fringe']) {
+      expect(MOMENTS_CSS, part).toMatch(new RegExp(`\\.moment-reveal-badge \\.${part} \\{[^}]*animation: moment-badge-[a-z]+ calc\\(var\\(--step-duration\\)`))
+    }
   })
 
   it('reads the stylesheet as the browser resolves it, nested rules included', () => {

@@ -60,7 +60,7 @@ review screenshots in `docs/screenshots/` for every page in both themes at
 shipped demo scenario plus the stress cases in `e2e/brands.ts` (very light and
 black brand colours, wordmark companies). It also captures `badges.png` in the
 two desktop looks: every achievement's badge art in every state at 24, 40, 64
-and 128 pixels, the three tier materials and badges in place. That sheet
+and 128 pixels, the three tier materials, badges in place and the shelf. That sheet
 (`src/test/badgeSheet/`) is served by the dev server on port 4179, which the
 run starts only with `SCREENSHOTS=1`; it is never part of a build.
 
@@ -69,13 +69,22 @@ run starts only with `SCREENSHOTS=1`; it is never part of a build.
 Achievements are drawn by one component, `src/progression/badges/BadgeArt.tsx`,
 from data in `catalogue.ts`: a shape per group (skill a triangle, mastery a
 hexagon, discovery a rhombus, consistency a ring), a Phosphor glyph per
-achievement, and a tier material (Clear, Prism, Spectrum). It draws locked, in
-progress (only from progress the API sends) and earned, designs each of the
-four sizes on its own (`shapes.ts`), and draws an id it does not know as a
-plain ring. A new achievement id fails the type check until it has a row in
-`BADGES`. The art is SVG with no filters and is still; a badge forms only in
-the round summary's reveal (`styles/moments.css`). Its styles are in
-`styles/badges.css`, a luminous root under design rule B4.
+achievement, and a tier material (Clear, Prism, Spectrum). Earned, it is cut
+glass in the landing page's glass fish's family: a tinted body the page shows
+through, a lit bevel, a caustic, a specular highlight and a cyan and pink
+fringe where the light leaves, the glyph cut in. It draws locked, in progress
+(only from progress the API sends) and earned, designs each of the four sizes
+on its own (`shapes.ts`: 24 a silhouette, 40 the body, highlight and fringe, 64
+and 128 everything), and draws an id it does not know as a plain ring. A new
+achievement id fails the type check until it has a row in `BADGES`; which
+achievements are hidden or being retired is said once, in
+`src/progression/achievements.ts`. The art is SVG with no filter or mask and is
+still; a badge assembles only in the round summary's reveal
+(`styles/moments.css`). Its styles are in `styles/badges.css`, a luminous root
+under design rule B4. On Progress, `AchievementShelf.tsx` shows the earned ones
+as a grid of trophies and lists the rest by group with their rules; each opens
+its detail in the browser's modal dialog, which holds the page still
+(`src/components/scrollLock.ts`, shared with the menu).
 
 ## Toolchain notes
 

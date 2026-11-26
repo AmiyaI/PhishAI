@@ -60,24 +60,25 @@ describe('progress page', () => {
 
     const earned = await region('Achievements')
     expect(earned.getByText('3 of 13 earned')).toBeInTheDocument()
-    expect(earned.getAllByText('Earned')).toHaveLength(3)
-    expect(earned.getAllByText('Not earned yet')).toHaveLength(10)
-    expect(earned.getByText('Identify a phishing message correctly.')).toBeInTheDocument()
+    expect(within(earned.getByRole('list', { name: 'Earned' })).getAllByRole('listitem')).toHaveLength(3)
+    expect(within(earned.getByRole('region', { name: 'Still to earn' })).getAllByRole('listitem')).toHaveLength(10)
+    expect(earned.getByText('Correctly identify 5 hard legitimate messages in a row.')).toBeInTheDocument()
     expect(document.getElementById('achievements')).toBeInTheDocument()
   })
 
-  it('shelves the achievements by group, earned first, each a named button with its state', async () => {
+  it('shelves the earned ones as trophies first, then what is still to earn by group, each a named button with its state', async () => {
     openProgress()
     const shelf = await region('Achievements')
-    // regularLearner has First catch, Steady and No overreach. The groups, in order, each a list under its heading.
-    expect(shelf.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Skill', 'Mastery', 'Discovery', 'Consistency'])
-    const skill = shelf.getByRole('list', { name: 'Skill' })
-    expect(within(skill).getAllByRole('button').map((button) => button.textContent)).toEqual(['First catch', 'No overreach', 'Clean round', 'Level head'])
-    const consistency = shelf.getByRole('list', { name: 'Consistency' })
-    expect(within(consistency).getAllByRole('button').map((button) => button.textContent)).toEqual(['Steady', 'Week', 'Month'])
-    // Every name carries its state for a screen reader, not only the art.
-    expect(within(skill).getByRole('button', { name: 'First catch' })).toHaveAccessibleDescription('Earned')
-    expect(within(skill).getByRole('button', { name: 'Level head' })).toHaveAccessibleDescription('Not earned yet')
+    // regularLearner has First catch, Steady and No overreach: trophies by group, the day streak last.
+    expect(shelf.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Earned', 'Still to earn'])
+    const earned = shelf.getByRole('list', { name: 'Earned' })
+    expect(within(earned).getAllByRole('button').map((button) => button.textContent)).toEqual(['First catch', 'No overreach', 'Steady'])
+    expect(within(earned).getByRole('button', { name: 'First catch' })).toHaveAccessibleDescription('Earned. Skill. Identify a phishing message correctly.')
+    const rest = shelf.getByRole('region', { name: 'Still to earn' })
+    expect(within(rest).getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual(['Skill', 'Mastery', 'Discovery', 'Consistency'])
+    const skill = within(rest).getByRole('list', { name: 'Skill' })
+    expect(within(skill).getAllByRole('button').map((button) => button.textContent)).toEqual(['Clean round', 'Level head'])
+    expect(within(skill).getByRole('button', { name: 'Level head' })).toHaveAccessibleDescription('Not earned yet. Correctly identify 5 hard legitimate messages in a row.')
     // Comeback is hidden until earned: the shelf says some exist without naming them.
     expect(shelf.getByText('Some achievements appear only once you earn them.')).toBeInTheDocument()
     expect(shelf.queryByText('Comeback')).not.toBeInTheDocument()

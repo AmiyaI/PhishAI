@@ -1,5 +1,5 @@
 // The badge art in a real browser (src/progression/badges, design rules B4), in all four looks:
-// the achievement shelf on Progress (grouped lists, each badge named with its state, the art
+// the achievement shelf on Progress (the earned ones as trophies, then what is still to earn, the art
 // crisp and in its fixed box) and the detail dialog (the browser's modal: focus inside, Escape,
 // focus back), each checked with axe and for overflow at phone width.
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -16,75 +16,91 @@ test.beforeEach(async ({ page }) => {
 async function openShelf(page: Page): Promise<Locator> {
   await page.goto('/app/progress')
   const shelf = page.getByRole('region', { name: 'Achievements' })
-  await expect(shelf.getByRole('heading', { level: 3, name: 'Skill' })).toBeVisible()
+  await expect(shelf.getByRole('heading', { level: 3, name: 'Earned' })).toBeVisible()
   return shelf
 }
 
-test('the shelf groups the achievements, earned first, each named with its state', async ({ page }) => {
+test('the shelf shows the earned ones as trophies, then what is still to earn, each named with its state', async ({ page }) => {
   const shelf = await openShelf(page)
   await expect(shelf.getByText('6 of 14 earned')).toBeVisible()
-  await expect(shelf.getByRole('heading', { level: 3 })).toHaveText(['Skill', 'Mastery', 'Discovery', 'Consistency'])
-  const mastery = shelf.getByRole('list', { name: 'Mastery' })
-  await expect(mastery.getByRole('listitem')).toHaveCount(5)
-  await expect(mastery.getByRole('button')).toHaveText(['Domain eye', 'Comeback', 'Cool under pressure', 'Credential guard', 'Sender check'])
-  // Every badge says its state in words, beside the art and to a screen reader.
-  await expect(mastery.getByRole('button', { name: 'Domain eye' })).toHaveAccessibleDescription('Earned')
-  await expect(mastery.getByRole('button', { name: 'Sender check' })).toHaveAccessibleDescription('Not earned yet')
+  await expect(shelf.locator('.achievement-segment')).toHaveCount(14)
+  await expect(shelf.locator('.achievement-segment[data-lit]')).toHaveCount(6)
+  // The trophies: by group, the day streak last, each a button that says its state, group and rule.
+  const earned = shelf.getByRole('list', { name: 'Earned' })
+  await expect(earned.getByRole('button')).toHaveText(['First catch', 'No overreach', 'Domain eye', 'Comeback', 'Reporter', 'Steady'])
+  await expect(earned.getByRole('button', { name: 'Domain eye' })).toHaveAccessibleDescription(/^Earned\. Mastery\. /)
+  // Still to earn: by group, the rule on screen, the state said once and to a screen reader with each.
+  const rest = shelf.getByRole('region', { name: 'Still to earn' })
+  await expect(rest.getByRole('heading', { level: 4 })).toHaveText(['Skill', 'Mastery', 'Discovery', 'Consistency'])
+  await expect(rest.getByRole('list', { name: 'Mastery' }).getByRole('button')).toHaveText(['Cool under pressure', 'Credential guard', 'Sender check'])
+  await expect(rest.getByRole('button', { name: 'Sender check' })).toHaveAccessibleDescription(/^Not earned yet\. Catch 9 in 10/)
   // Every hidden achievement is found here, so the shelf does not say more exist.
   await expect(shelf.getByText('Some achievements appear only once you earn them.')).toHaveCount(0)
 
-  // The art: one per achievement, decoration only, in its fixed box, earned glass and locked outlines.
-  const art = shelf.locator('.badge-art')
-  await expect(art).toHaveCount(14)
-  for (const badge of await art.all()) {
-    await expect(badge).toHaveAttribute('aria-hidden', 'true')
-    const box = await badge.boundingBox()
-    expect(box?.width).toBe(40)
-    expect(box?.height).toBe(40)
+  // The art: decoration only, in its fixed box: trophies at 64 with their glass, the rest calm outlines at 40.
+  for (const [state, size, count] of [['earned', 64, 6], ['locked', 40, 8]] as const) {
+    const art = shelf.locator(`.badge-art[data-state="${state}"]`)
+    await expect(art).toHaveCount(count)
+    for (const badge of await art.all()) {
+      await expect(badge).toHaveAttribute('aria-hidden', 'true')
+      const box = await badge.boundingBox()
+      expect(box?.width).toBe(size)
+      expect(box?.height).toBe(size)
+    }
   }
-  await expect(shelf.locator('.badge-art[data-state="earned"]')).toHaveCount(6)
-  await expect(shelf.locator('.badge-art[data-state="locked"]')).toHaveCount(8)
   // Every gradient id on the page is unique.
   const duplicates = await page.evaluate(() => {
     const ids = [...document.querySelectorAll('.badge-art [id]')].map((element) => element.id)
     return ids.filter((id, index) => ids.indexOf(id) !== index)
   })
   expect(duplicates).toEqual([])
-  // The glass is painted: the earned face is the violet core, not an unresolved paint.
-  const face = shelf.locator('.badge-art[data-state="earned"] svg path').nth(1)
-  expect(await face.evaluate((element) => getComputedStyle(element).fill)).toMatch(/^url\("?#ba/)
+  // The glass is painted: the earned body is a gradient the page shows through, not an unresolved paint.
+  const body = shelf.locator('.badge-art[data-state="earned"] .ba-glass path').first()
+  expect(await body.evaluate((element) => getComputedStyle(element).fill)).toMatch(/^url\("?#ba/)
+  const tint = await shelf.locator('.badge-art[data-state="earned"] .ba-body-1').first().evaluate((element) => Number(getComputedStyle(element).stopOpacity))
+  expect(tint).toBeGreaterThan(0)
+  expect(tint).toBeLessThan(1)
 
   await expectAccessible(page)
   await expectNoHorizontalOverflow(page)
 })
 
-test('a badge opens its detail: the art large, its rule and state, Escape and Close return to it', async ({ page }) => {
+test('a badge opens its detail: the art large, its rule and state read, the page held still, Escape and Close return to it', async ({ page }) => {
   const shelf = await openShelf(page)
   const trigger = shelf.getByRole('button', { name: 'Reporter' })
+  await trigger.scrollIntoViewIfNeeded()
+  const scrolled = await page.evaluate(() => window.scrollY)
   await trigger.focus()
   await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Reporter' })
   await expect(dialog).toBeVisible()
+  await expect(dialog).toHaveAccessibleDescription('Check 5 real messages with the analyzer. Earned')
   await expect(dialog.getByText('Discovery')).toBeVisible()
-  await expect(dialog.getByText('Check 5 real messages with the analyzer.')).toBeVisible()
-  await expect(dialog.getByText('Earned', { exact: true })).toBeVisible()
   const art = dialog.locator('.badge-art[data-size="128"][data-state="earned"]')
   await expect(art).toBeVisible()
   const box = await art.boundingBox()
   expect(box?.width).toBe(128)
-  // Modal: focus is inside, the page behind is out of reach.
+  // Modal: focus is inside, the page behind is out of reach and does not scroll under the dialog.
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused()
-  // Tab never reaches the page behind (it is inert): focus stays in the dialog or leaves for the browser's own controls.
   for (let press = 0; press < 3; press++) {
     await page.keyboard.press('Tab')
     expect(await page.evaluate(() => document.activeElement === document.body || document.activeElement?.closest('dialog') !== null)).toBe(true)
   }
+  await page.mouse.move(10, 10)
+  await page.mouse.wheel(0, 800)
+  await page.waitForTimeout(200)
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled)
   await dialog.getByRole('button', { name: 'Close' }).focus()
   await expectAccessible(page)
   await expectNoHorizontalOverflow(page)
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
   await expect(trigger).toBeFocused()
+  // Closed, the page scrolls again.
+  const closedAt = await page.evaluate(() => window.scrollY)
+  expect(await page.evaluate(() => document.body.style.overflow)).toBe('')
+  await page.mouse.wheel(0, closedAt > 400 ? -400 : 400)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).not.toBe(closedAt)
 
   // A locked one, by pointer on its art (the whole row is the target), closed with its button.
   const cleanArt = shelf.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Clean round' }) }).locator('.badge-art')
@@ -140,10 +156,12 @@ test('an achievement earned in a round forms its badge in the summary, within th
   const step = (await stage.getAttribute('data-step')) as keyof typeof LADDER
   const badge = card.locator('.moment-reveal-badge .badge-art[data-size="64"][data-state="earned"][data-group="skill"]')
   await expect(badge).toBeAttached()
-  // It forms (and its glass catches the band of light) within the summary's own step.
+  // Its glass assembles within the summary's own step: it settles as the body gathers round its glyph, then the caustic, the highlight and the fringe light, and the band of light crosses it.
   const { found, end } = await declaredEnd(page, '.moment-reveal-badge')
-  expect(found).toEqual(['moment-badge-form', 'moment-badge-sheen'])
+  expect(found).toEqual(['moment-badge-settle', 'moment-badge-glass', 'moment-badge-caustic', 'moment-badge-light', 'moment-badge-light', 'moment-badge-sheen'])
   expect(end).toBeLessThanOrEqual(LADDER[step].motion.total)
+  // Its glyph never waits for the glass: it is drawn whole from the first frame, whatever arrives with it.
+  expect(await card.locator('.ba-glyph').evaluate((element) => getComputedStyle(element).opacity)).not.toBe('0')
   // And then rests whole: full size and opacity, the sheen gone.
   await expect.poll(() => page.evaluate(() => document.getAnimations().filter((animation) => animation.playState === 'running').length)).toBe(0)
   const [opacity, transform] = await card.locator('.moment-reveal-badge').evaluate((element) => [getComputedStyle(element).opacity, getComputedStyle(element).transform])
@@ -151,6 +169,9 @@ test('an achievement earned in a round forms its badge in the summary, within th
   // The animation fills forward at its own end, the identity.
   expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(transform)
   expect(await card.locator('.ba-sheen').evaluate((element) => getComputedStyle(element).opacity)).toBe('0')
+  for (const part of ['.ba-glass', '.ba-highlight', '.ba-caustic', '.ba-fringe']) {
+    expect(await card.locator(part).evaluate((element) => getComputedStyle(element).opacity), part).toBe('1')
+  }
   await expectAccessible(page)
 })
 
@@ -174,6 +195,8 @@ test('the shelf says hidden achievements exist without naming them, and Home fea
   await mockApi(page, { learner: learner({ earned: ['first_catch', 'steady', 'week'] }) })
   const shelf = await openShelf(page)
   await expect(shelf.getByText('Some achievements appear only once you earn them.')).toBeVisible()
+  // The day streaks are trophies too, after everything that shows a skill.
+  await expect(shelf.getByRole('list', { name: 'Earned' }).getByRole('button')).toHaveText(['First catch', 'Steady', 'Week'])
   await expect(shelf.getByRole('button', { name: 'Comeback' })).toHaveCount(0)
   await page.goto('/app')
   const card = page.getByRole('region', { name: 'Achievements' })

@@ -208,11 +208,12 @@ export function gradientViolations(rules: readonly FlatRule[]): string[] {
 }
 
 /**
- * The parts of the app's moments where no text sits, so their light may be at full strength
- * (design rules B4): a round bar segment, the level bar's glint, and the glass edges along a
- * panel's border. Everything else in a moment root sits behind or beside text.
+ * The parts of the app's luminous roots where no text sits, so their light may be at full
+ * strength (design rules B4): a round bar segment, the level bar's glint, the glass edges along a
+ * panel's border, and the badge art's drawing. Everything else in those roots sits behind or
+ * beside text.
  */
-export const MOMENT_NO_TEXT = ['moment-segment', 'moment-level-glint', 'moment-edge', 'moment-answer-edge', 'moment-reveal-edge'] as const
+export const MOMENT_NO_TEXT = ['moment-segment', 'moment-level-glint', 'moment-edge', 'moment-answer-edge', 'moment-reveal-edge', 'badge-svg'] as const
 
 /**
  * Light behind text in the app's luminous roots (the moments and the badge art) that does not take its strength from a capped token:
@@ -385,4 +386,42 @@ export function themeTokens(rules: readonly FlatRule[]): { dark: Map<string, str
     dark: read((selector) => selector.includes(":root[data-theme=\"dark\"]") || selector.includes(":root[data-theme='dark']")),
     light: read((selector) => selector === ':root[data-theme="light"]' || selector === ":root[data-theme='light']"),
   }
+}
+
+/** The properties that paint the badge art (its SVG and its flat parts), and the custom properties that carry colours to them. */
+const BADGE_PAINTS = /^(?:stop-color|fill|stroke|color|flood-color|lighting-color|background-color|border(?:-[\w-]+)?-color|outline-color|--[\w-]+)$/
+
+/** The only words a badge paint may hold once its tokens are taken out: colour-mix syntax, units, the keywords that are no colour of their own, and the highlight's white and the shade's black. */
+const BADGE_PAINT_WORDS = new Set(['color', 'mix', 'in', 'srgb', 'oklab', 'transparent', 'currentcolor', 'none', 'calc', 'px', 'rem', 'em', 'ms', 's', 'deg', 'turn', 'white', 'black'])
+
+/**
+ * The badge art (BADGE_ROOTS) painted with anything but the tokens, or with its own caps.
+ *
+ * Its SVG takes colours through `stop-color`, `fill` and `stroke`, which the gradient checks
+ * never read. Every paint there, and every custom property that may carry one, holds only
+ * tokens (`var(--…)`), mixes of them, `transparent`, `currentColor`, and the white of a specular
+ * highlight or the black of shade (by name or as #fff and #000; the reader writes transparent as #0000). A capped strength (`capped`, held to B4's caps on the themes' own roots) is never set
+ * under the badge root, in either theme, where it would escape the cap.
+ */
+export function badgePaintViolations(rules: readonly FlatRule[], capped: readonly string[]): string[] {
+  const found: string[] = []
+  for (const rule of rules) {
+    if (isKeyframes(rule)) continue
+    const section = sectionOf(rule.selector)
+    if (!section || !(BADGE_ROOTS as readonly string[]).includes(section)) continue
+    for (const { property, value } of rule.declarations) {
+      if (capped.includes(property)) {
+        found.push(`${rule.selector} { ${property} } sets a capped strength for the badge alone`)
+        continue
+      }
+      if (!BADGE_PAINTS.test(property)) continue
+      const bare = value.replace(/var\(--[\w-]+\)/g, ' ')
+      const literals = (bare.match(/#[0-9a-f]{3,8}\b/gi) ?? []).filter((hex) => !/^#(?:f{3}|f{6}|0{3,4}|0{6}|0{8})$/i.test(hex))
+      const functions = bare.match(/\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/gi) ?? []
+      const words = (bare.replace(/#[0-9a-f]{3,8}\b/gi, ' ').match(/[a-z]+/gi) ?? []).filter((word) => !BADGE_PAINT_WORDS.has(word.toLowerCase()))
+      const strangers = [...literals, ...functions, ...new Set(words)]
+      if (strangers.length > 0) found.push(`${rule.selector} { ${property} } paints the badge with ${strangers.join(', ')}: take it from a token`)
+    }
+  }
+  return found
 }
