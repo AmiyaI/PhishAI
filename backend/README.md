@@ -85,7 +85,12 @@ the copy in the Lambda runtime.
 Every variable is required; the names are shared with the infrastructure. A
 missing or invalid value raises `ConfigurationError` when the module is
 imported, so a misconfigured function fails at cold start instead of on a
-request.
+request. A health canary (`infra/scheduler.tf`) invokes the function every
+minute with exactly `{"phishai": {"task": "health-check"}}`, which
+`phishai.handler` answers with `{"status": "ok"}` and no AWS call, so a
+function that cannot start raises its error alarm even while nobody uses the
+API. The internal task names are in `infra/function-contract.json`
+(`internalTasks`).
 
 | Variable | Meaning | Terraform default |
 |---|---|---|

@@ -16,6 +16,8 @@ locals {
       state_lock_arn    = "${aws_s3_bucket.state.arn}/${module.names[e].state_key}.tflock"
       # The topic and its subscriptions (topic ARN plus ":<id>").
       topic_arns = [module.names[e].arns.alerts_topic, "${module.names[e].arns.alerts_topic}:*"]
+      # The EventBridge rules the stack owns (infra/scheduler.tf).
+      scheduled_rule_arns = [module.names[e].arns.pool_filler_rule, module.names[e].arns.health_canary_rule]
       # Only the environment that owns the app level settings
       # (manageHostingApp, prod) may read or update the app itself.
       hosting_read_arns = cfg.manageHostingApp ? [module.names[e].arns.amplify_app, module.names[e].arns.amplify_branch] : [module.names[e].arns.amplify_branch]
@@ -147,10 +149,11 @@ locals {
           Resource = v.arns.alarms
         },
         {
-          Sid      = "ReadPoolFillerRule"
+          # The pool filler and the health canary (infra/scheduler.tf).
+          Sid      = "ReadScheduledRules"
           Effect   = "Allow"
           Action   = ["events:DescribeRule", "events:ListTargetsByRule", "events:ListTagsForResource"]
-          Resource = v.arns.pool_filler_rule
+          Resource = v.scheduled_rule_arns
         },
         {
           Sid      = "ReadAlertsTopic"
@@ -218,9 +221,25 @@ locals {
 
   # A second line behind the allowlist: if a broader policy is ever attached
   # to a deploy role, it still cannot read application data, secrets or code.
-  # Terraform reads none of these, except the environment's own state objects
-  # and its own function (GetFunction returns its configuration and a code
-  # location).
+  # Terraform calls none of these itself, except on the environment's own
+  # state objects and its own function (GetFunction returns its configuration
+  # and a code location). The KMS key actions are not in this list: they are
+  # denied below (function_environment_key_actions) everywhere except where
+  # Lambda performs them for the role on this environment's own function.
+  #
+  # A deny here also applies inside any service call that performs the action
+  # with the role's identity (forward access sessions,
+  # https://docs.aws.amazon.com/IAM/latest/UserGuide/access_forward_access_sessions.html),
+  # and that service call may still report success. Of the stack's resource
+  # types (infra/*.tf), only the function's environment variables are handled
+  # that way during a deploy: both buckets are SSE-S3, DynamoDB uses the
+  # table's AWS managed key itself, and SNS, CloudWatch Logs, Cognito,
+  # Amplify, the guardrail, the EventBridge rules, ACM and API Gateway use no
+  # key on the caller's behalf. The stack has no layers
+  # (lambda:GetLayerVersion), no code read from S3 (s3:GetObject*) and no
+  # secrets or parameters. Before this was fixed, the kms:Decrypt calls Lambda
+  # made for the deploy roles were the only explicit denials CloudTrail
+  # recorded for them in a deploy (docs/incidents.md).
   data_plane_reads = [
     "s3:GetObject*",
     "dynamodb:GetItem",
@@ -236,9 +255,6 @@ locals {
     "ssm:GetParameters",
     "ssm:GetParametersByPath",
     "ssm:GetParameterHistory",
-    "kms:Decrypt",
-    "kms:ReEncrypt*",
-    "kms:GenerateDataKey*",
     "bedrock:Invoke*",
     "bedrock:Retrieve*",
     "bedrock:ApplyGuardrail",
@@ -262,6 +278,52 @@ locals {
     "kinesis:GetRecords",
     "athena:GetQueryResults",
   ]
+
+  # Lambda encrypts and decrypts a function's environment variables with the
+  # AWS managed key aws/lambda, calling AWS KMS with the identity of the
+  # principal that calls GetFunction, GetFunctionConfiguration or
+  # UpdateFunctionConfiguration (CloudTrail records the deploy role, invoked
+  # by lambda.amazonaws.com). When that is denied, GetFunction still succeeds,
+  # with Environment.Error and no variables: the provider reads the
+  # environment as empty, every plan proposes adding all of it, and the
+  # update is reported as applied while the stored environment stays as it
+  # was (docs/incidents.md).
+  #
+  # So these actions are denied unless both hold:
+  # - kms:ViaService is Lambda in this Region: Lambda makes the request for
+  #   the role, the role never calls AWS KMS itself
+  #   (https://docs.aws.amazon.com/kms/latest/developerguide/conditions-kms.html#conditions-kms-via-service);
+  # - the encryption context aws:lambda:FunctionArn, which Lambda sets on
+  #   these requests, is this environment's own function (its unqualified
+  #   ARN, as CloudTrail records it)
+  #   (https://docs.aws.amazon.com/kms/latest/developerguide/conditions-kms.html#conditions-kms-encryption-context).
+  # Two statements, because every condition of one statement must match for
+  # it to apply: a request that fails either check is denied. A negated
+  # operator (StringNotEquals) matches a request that lacks the key, so a
+  # request with no encryption context, or not made through a service, is
+  # denied too
+  # (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition_operators.html).
+  #
+  # Both statements are load bearing. The live aws/lambda key policy (an AWS
+  # managed key policy, read with kms:GetKeyPolicy) has two allows for the
+  # account's principals: use through Lambda (kms:ViaService and
+  # kms:CallerAccount), and a direct kms:Decrypt with only the
+  # aws:lambda:FunctionArn encryption context and no kms:ViaService. That
+  # second allow is why DenyKeyUseOutsideLambda exists: with only the context
+  # statement, a deploy role could call kms:Decrypt itself, outside Lambda,
+  # with its function's context. Never drop it as redundant.
+  #
+  # No Allow is added: the aws/lambda key policy allows every principal of
+  # the account to use the key through Lambda (kms:ViaService and
+  # kms:CallerAccount), and "No AWS KMS permissions are required for your
+  # user or the function's execution role to use the default encryption key"
+  # (https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html).
+  # kms:Encrypt, which an update uses, was never denied. The plan role keeps
+  # the exemption as well, or every plan shows the same phantom change: the
+  # variables are resource names and settings, never secrets (infra/lambda.tf,
+  # CKV_AWS_173), and the plan role already reads them in the state.
+  function_environment_key_actions = ["kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*"]
+
   deny_data_plane_reads_policies = {
     for e, v in local.envs : e => jsonencode({
       Version = "2012-10-17"
@@ -283,6 +345,20 @@ locals {
           Effect      = "Deny"
           Action      = "lambda:GetFunction"
           NotResource = v.arns.functions
+        },
+        {
+          Sid       = "DenyKeyUseOutsideLambda"
+          Effect    = "Deny"
+          Action    = local.function_environment_key_actions
+          Resource  = "*"
+          Condition = { StringNotEquals = { "kms:ViaService" = "lambda.${local.r}.amazonaws.com" } }
+        },
+        {
+          Sid       = "DenyKeyUseOutsideOwnFunctionEnvironment"
+          Effect    = "Deny"
+          Action    = local.function_environment_key_actions
+          Resource  = "*"
+          Condition = { StringNotEquals = { "kms:EncryptionContext:aws:lambda:FunctionArn" = v.arns.function } }
         },
       ]
     })
@@ -742,8 +818,9 @@ resource "aws_iam_role_policy" "apply" {
         ]
         Resource = each.value.topic_arns
       },
+      # The pool filler and the health canary (infra/scheduler.tf).
       {
-        Sid    = "PoolFillerRule"
+        Sid    = "ScheduledRules"
         Effect = "Allow"
         Action = [
           "events:PutRule",
@@ -755,7 +832,7 @@ resource "aws_iam_role_policy" "apply" {
           "events:EnableRule",
           "events:DisableRule",
         ]
-        Resource = each.value.arns.pool_filler_rule
+        Resource = each.value.scheduled_rule_arns
       },
       {
         Sid      = "Alarms"

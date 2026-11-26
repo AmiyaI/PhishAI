@@ -115,6 +115,27 @@ phone asks for it once. The branch also builds with
 `VITE_ENVIRONMENT=dev`, which the site can use to show a preview badge (the
 badge itself is a frontend task).
 
+**Changing the preview password is not verified by the deploy.** Amplify
+returns the credentials transformed, so every dev plan shows
+`basic_auth_credentials` as changed and the converge check excuses exactly
+that difference ([Deploy](#deploy)). A new password that did not take effect
+looks the same to it. After a deploy that changes
+`SITE_BASIC_AUTH_PASSWORD_DEV`, check by hand that the new password opens
+the site and the old one no longer does (passwords on stdin, never as
+arguments):
+
+```sh
+. "$HOME/.config/phishai/runbook.env"
+# The old password, if you kept it, in a file of its own (mode 600).
+for pw_file in "$PREVIEW_PASSWORD_FILE" "$HOME/.config/phishai/dev-preview-password.old"; do
+  [ -f "$pw_file" ] || continue
+  code=$(printf 'user = "preview:%s"\n' "$(cat "$pw_file")" | curl -K - -sS -o /dev/null -w '%{http_code}' "$DEV_URL/")
+  echo "$pw_file: $code"   # 200 for the new password, 401 for the old one
+done
+```
+
+Then delete the old file.
+
 The API is not behind basic auth: the site calls it from the browser. It is
 protected exactly as prod's is, with dev's own resources: every signed in
 route needs an access token of dev's user pool (the JWT authorizer with the
@@ -195,7 +216,16 @@ the configured model.
   `pool items unverified` record per pool read that finds any. The
   topic accepts exactly its environment's six alarms, by ARN. A new alarm
   widens the apply role's alarm scope, which bootstrap grants by name, so
-  bootstrap is re-applied before the change that adds one deploys.
+  bootstrap is re-applied before the change that adds one deploys. A health
+  canary rule (`<project>-<environment>-health-canary`, `scheduler.tf`)
+  invokes the function every minute with a free task, so the function error
+  alarm has data on an idle API: it stays in ALARM while the function cannot
+  start and treats a period with no data (the canary stopped) as breaching.
+  The 5xx alarm keeps its state through idle periods. Both rules are granted
+  to the deploy roles by name, like the alarms. When the error alarm's
+  setting first changes, or an environment is first applied, it can report
+  ALARM once until the canary's first run (docs/architecture.md,
+  Monitoring, with the cost).
 - **Rate and spend limits.** Each route has its own throttling bucket (demo
   and signed-in limits are separate variables), the function has reserved
   concurrency above twice the global paid call quotas (two UTC days overlap
@@ -304,7 +334,17 @@ the configured model.
   SSM parameters, KMS decrypt, Bedrock invoke, retrieve and guardrail,
   Polly, Lambda invoke and other functions' code and layers, log events and
   queries, Cognito users, SQS messages, Kinesis records, Athena results), so
-  a broader policy attached later still cannot read them, and bootstrap
+  a broader policy attached later still cannot read them. KMS decrypt,
+  re-encrypt and data key generation are denied by two conditional
+  statements instead of the blanket one: Lambda reads and writes a
+  function's environment variables with the caller's identity, so the roles
+  may use a key only when the request comes through Lambda in the stack's
+  Region (`kms:ViaService`) for their own function's environment (encryption
+  context `aws:lambda:FunctionArn`); a blanket deny once left dev's function
+  without the variables every deploy reported as applied
+  (`function_environment_key_actions` in `bootstrap/iam.tf`,
+  `docs/incidents.md`). No Allow is involved: the AWS managed `aws/lambda`
+  key's policy grants that use to principals of the account. Bootstrap
   removes any managed or inline policy it did not create
   (`aws_iam_role_policy_attachments_exclusive`,
   `aws_iam_role_policies_exclusive`). A resource type added to the stack
@@ -653,6 +693,45 @@ the region and that model invocation logging is **off**:
 aws bedrock get-model-invocation-logging-configuration --region us-east-1 --query loggingConfig --output json
 # Must print null (no loggingConfig). The deploy fails otherwise.
 ```
+
+### Changing bootstrap
+
+Deploys run with the roles bootstrap last applied, and no deploy role can
+change bootstrap. When a change touches both (a new resource type, a new
+permission), apply bootstrap **before** the merge, from the reviewed pull
+request's head:
+
+1. Check out the reviewed pull request's head commit, once its reviews are
+   done and CI is green. Bootstrap can be applied from a reviewed branch: the
+   new policies must be a superset of what the current `dev` code needs (no
+   permission the running code uses is removed), so the deploys of the
+   current code keep working under them. If that does not hold, split the
+   change.
+2. Apply bootstrap from `infra/bootstrap` with owner credentials
+   (`terraform plan -out=tfplan`, read it: only the deploy roles' and
+   boundary's policies should change, then `terraform apply tfplan`).
+3. Optional: re-run the latest deploy of the branch (Actions, deploy, the
+   last run, Re-run all jobs) to repair the environment now with the current
+   code, if the change fixes a deploy role.
+4. Merge. The merge's deploy runs with the new roles and must pass every
+   check after the apply ([Deploy](#deploy)), then publishes the site.
+
+If the pull request changes after step 2, apply bootstrap again from its new
+head before merging. A mismatch fails closed (AccessDenied in the apply, or
+the converge check), never silently.
+
+**In the wrong order** (merged before bootstrap is applied), the merge's
+deploy runs with the old roles. It applies what they allow and stops at
+what they refuse, so the stack is half applied: AccessDenied in the apply
+(for example on a new resource), or the converge check failing on what the
+old roles cannot read or write. No site is published; the previous one
+stays live. A half apply can leave a setting that depends on a part that
+was refused, such as an alarm that treats missing data as breaching without
+the canary that feeds it: it sits in ALARM and emails until the deploy
+completes. To recover, apply bootstrap from the merged branch (step 2
+above, on `dev` itself), then run the deploy again (Actions, deploy, Run
+workflow on the branch). It must pass every check and publish the site,
+and the alarm returns to OK within five minutes.
 
 ## First deploy of dev
 
@@ -1384,8 +1463,103 @@ logging guard and the release guard are written once:
    `backend/<env>.s3.tfbackend` and `environments/<env>.tfvars`.
 4. **Apply** runs in the environment's GitHub environment (`production`
    waits for approval), assumes its apply role, plans again, refuses to apply
-   unless the change list is the one the plan job showed, applies, then
-   builds and publishes the environment's site branch.
+   unless the change list is the one the plan job showed (resources, actions
+   and the names of the attributes an update changes), applies, checks what
+   AWS now runs (below), then builds and publishes the environment's site
+   branch.
+
+After the apply, and before the site is built, three checks
+(`.github/scripts/deploy_guards.py`, tested by
+`.github/scripts/test_deploy_guards.py`) must pass. A backend that did not
+converge or does not answer never gets a new site; the previous one stays
+live. Each prints names and verdicts, never values.
+
+1. **Converge.** `terraform plan -detailed-exitcode` right after the apply
+   must have nothing left to change. One difference is excused, in one shape
+   only: `aws_amplify_branch.site` (that exact address), an in-place update
+   whose only changed attribute is `basic_auth_credentials`, with basic auth
+   on before and after and known, non-empty credentials on both sides.
+   Amplify returns the credentials transformed, so the provider (v6.73)
+   shows that on every dev plan (`ALLOWED_PERSISTENT_DIFFS`, with its
+   proof). Anything else fails: another branch, the credentials removed,
+   emptied or unknown, basic auth turned off, another attribute beside them,
+   a replace or an import. The cost: a preview password change cannot be
+   verified by this check ([Access to dev](#access-to-dev) says how to
+   check it by hand). This check is what makes a change planned again on
+   every deploy impossible to miss: the reviewed plan check compares two
+   plans made before the apply, so a phantom change passes it every time,
+   but it cannot survive this check.
+2. **Live function.** `get-function-configuration` must have no
+   `Environment.Error`, state `Active`, last update `Successful`, and exactly
+   the environment variable names of `function-contract.json`.
+3. **Smoke test.** `GET /v1/demo/scenarios?type=email` (the demo is served
+   from the package: no model or speech call) must answer 200 with
+   scenarios, and `GET /v1/me/progress` without a token must get the JWT
+   authorizer's refusal: 401, `WWW-Authenticate: Bearer` and
+   `{"message":"Unauthorized"}`. A 401 from the function itself (problem
+   details, code `unauthenticated`) fails: the route has lost its
+   authorizer. A 5xx, a gateway error body (`{"message": ...}`) on the
+   public route, or any other answer fails after six attempts ten seconds
+   apart, each with a 30 second timeout, which covers a cold start. The two
+   routes are checked one after the other, so the worst case is 2 x 230
+   seconds, 7 minutes 40 seconds (`SMOKE_BUDGET_SECONDS`); the step's own
+   limit of 9 minutes is the hard stop. That every signed-in route has the
+   authorizer is pinned by `tests/security.tftest.hcl`, and the converge
+   check proves the live routes match the code.
+
+A failed check says which of the sections below to follow.
+
+### Deploy did not converge
+
+The converge check lists each resource and attribute still planned. If the
+same change appears in every deploy's plan (the step summary lists it), the
+deploy roles cannot read or write what they manage, and the apply reports
+success without changing it. Find the denial in CloudTrail (read only, owner
+credentials), for the last run's sessions:
+
+```sh
+aws cloudtrail lookup-events --region us-east-1 --lookup-attributes AttributeKey=EventName,AttributeValue=Decrypt --max-results 20 --query 'Events[].CloudTrailEvent' --output json | jq -r '.[] | fromjson | select(.errorCode != null) | [.eventTime, .userIdentity.sessionContext.sessionIssuer.userName, .userIdentity.invokedBy, .errorCode] | @tsv'
+```
+
+Use the event name the plan points at (`Decrypt` for a function's
+environment). Fix the role in `infra/bootstrap/iam.tf` with a test, have it
+reviewed, apply bootstrap (owner), then run the deploy again
+([Changing bootstrap](#changing-bootstrap)). A change that differs only
+once (state or AWS changed between the apply and the check) passes on the
+next run.
+
+### Function cannot start
+
+Signs: the live function check reports `Environment.Error` or missing
+variable names; the smoke test sees 500 `{"message":"Internal Server
+Error"}` from the public route; the `<project>-<env>-api-errors` alarm is
+in ALARM (the health canary fails every minute); the function's log shows
+`ConfigurationError` at import. To see the live variable names (never the
+values):
+
+```sh
+aws lambda get-function-configuration --region us-east-1 --function-name "phishai-$ENV-api" --query '{error: Environment.Error.ErrorCode, names: keys(Environment.Variables || `{}`)}' --output json
+```
+
+- `error` is set (`AccessDeniedException` or a KMS error): the caller
+  cannot use the function's key. Run it with owner credentials too: if the
+  owner sees no error, it is the deploy roles (see the section above and
+  `docs/incidents.md`). Deploys cannot repair the function until bootstrap
+  is fixed and applied.
+- Names are missing: the environment was not written. Restore it with
+  owner credentials by the local apply in this section's parent,
+  [Deploy](#deploy), for that environment (the plan must show only the
+  environment's variables and the site branch's release commit), then
+  confirm the smoke test's two calls by hand:
+
+```sh
+curl -sS -o /dev/null -w '%{http_code}\n' "https://$API_HOST/v1/demo/scenarios?type=email"   # 200
+curl -sS -D - -o /dev/null "https://$API_HOST/v1/me/progress" | grep -iE '^HTTP|^www-authenticate'   # 401 and www-authenticate: Bearer
+```
+
+`API_HOST` is `api-dev.<domain>` for dev, `api.<domain>` for prod
+(`environments.json`). The error alarm returns to OK within five minutes of
+the canary succeeding again.
 
 Concurrency is per branch (`deploy-<branch>`), never cancelling: a dev deploy
 never waits for or cancels a prod one, and the newer commit of a branch
@@ -1455,9 +1629,11 @@ Deploys and versions). To satisfy it, the owner:
    requests, from `dev`, reviewed as usual);
 2. confirms prod serves it: the `deploy` workflow run of that commit on
    `main` (Actions, deploy) finished green through **Apply**, which applies
-   the function built from that commit and publishes the site only for that
-   commit (above), no later prod deploy failed or was rolled back, and a
-   round started and answered on prod after it works;
+   the function built from that commit, checks that the apply converged, that
+   the live function matches the contract and that the API answers (its smoke
+   test), and publishes the site only for that commit (above); no later prod
+   deploy failed or was rolled back; and a round started and answered on prod
+   after it works;
 3. in the pull request that promotes 1.7.0, sets `metBy` to that release's
    contract version and the full id of its commit on `main`:
    `"metBy": {"contract": "1.6.1", "commit": "<40 hex characters>"}`.
