@@ -51,6 +51,28 @@ def test_the_scheduled_filler_event_runs_one_stock_run(monkeypatch: pytest.Monke
     assert len(runs) == 1
 
 
+def test_the_health_canary_event_answers_without_running_anything(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The canary's fixed input (infra/scheduler.tf) needs only a function that started:
+    no stock run, no HTTP app, no AWS call (no table or bucket exists here)."""
+    handler = _import_handler(monkeypatch, VALID)
+    monkeypatch.setattr(handler.progression, "stock_pool", lambda: pytest.fail("ran"))
+    monkeypatch.setattr(handler.app, "resolve", lambda *_: pytest.fail("resolved"))
+    event = {"phishai": {"task": "health-check"}}
+    assert handler.lambda_handler(event, FakeLambdaContext()) == {"status": "ok"}
+
+
+def test_the_health_canary_fails_when_the_configuration_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The failure the canary exists to catch: a function without its environment cannot
+    import, so every canary run is a function error the error alarm counts."""
+    without_pool_quota = {k: v for k, v in VALID.items() if k != "GLOBAL_DAILY_POOL_QUOTA"}
+    with pytest.raises(ConfigurationError):
+        _import_handler(monkeypatch, without_pool_quota)
+
+
 def test_an_unknown_internal_task_fails_and_runs_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     handler = _import_handler(monkeypatch, VALID)
     monkeypatch.setattr(handler.progression, "stock_pool", lambda: pytest.fail("ran"))

@@ -937,6 +937,31 @@ whose output validation still rejected after the one regeneration. A log metric 
 those records and the alarm fires on the first one, so a retired or
 inaccessible model, which caused the original outage, is noticed at once.
 
+An idle API produces no metrics, and an alarm fed only by requests cannot
+tell "nobody called" from "every call fails" (`docs/incidents.md`). A health
+canary, an EventBridge scheduled rule, invokes the function every minute
+with `{"phishai": {"task": "health-check"}}`, which needs only a function
+that started (its configuration is validated at import) and makes no AWS
+call. Every five minute period of the function error alarm therefore has
+data: the alarm stays in ALARM while the function cannot start and reads a
+period without data (the canary stopped) as breaching. The 5xx alarm,
+which only requests feed, keeps its last state through idle periods. The
+canary needs no IAM role and adds no permission to the function role (the
+function's resource policy admits the rule).
+
+Cost, per environment and month: about 43,200 invocations of a few
+milliseconds at 512 MB, under 0.01 USD for requests and under 0.01 USD for
+compute at the arm64 price, and about 20 MB of platform log lines (START,
+END, REPORT) at 0.50 USD per GB ingested, about 0.01 USD: a few cents in all,
+and within the Lambda free tier where the account still has it. The
+EventBridge pricing page lists no charge for scheduled rules; were each run
+billed as a custom event (1.00 USD per million) it would add 0.04 USD. No
+alarm is added. The paid alternative, a CloudWatch Synthetics canary calling the
+public API through API Gateway, would also catch routing and certificate
+faults, but at 0.0012 USD per run it costs about 10.70 USD a month every
+five minutes (0.86 USD hourly) plus its Lambda, S3 and log charges, so it is
+not used; the deploy's smoke test covers the route at each release.
+
 ## Repository layout
 
 ```

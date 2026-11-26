@@ -43,6 +43,17 @@ Keep each of these intact; a change to one needs the owner's review.
   cutover.
 - The plan role is read only. The apply job plans again and stops if its
   change list differs from the reviewed plan.
+- After the apply, and before the site is built, the deploy requires a
+  fresh plan with nothing left to change, the live function's environment
+  readable with the contract's variable names, and the API answering
+  (`../.github/scripts/deploy_guards.py`). Never add an excused difference
+  to `ALLOWED_PERSISTENT_DIFFS` without its proof, and key it by the exact
+  resource address and the shape the proof covers, never by type.
+- A change that needs bootstrap applies bootstrap from the reviewed pull
+  request's head before the merge (`README.md`, Changing bootstrap).
+- The deploy roles' deny policy must never deny an action a service performs
+  with the role's identity during a deploy (Lambda's KMS calls for the
+  function's environment, `bootstrap/iam.tf`; `../docs/incidents.md`).
 - The deploy refuses to run while Bedrock model invocation logging is on.
 - A site branch builds only the commit the deploy released: `../amplify.yml`
   checks `PHISHAI_RELEASE_COMMIT`, tested by
