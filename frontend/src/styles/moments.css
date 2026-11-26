@@ -359,6 +359,36 @@
     .moment-reveal-words {
       animation: moment-form calc(var(--step-duration) * 0.5) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.9) both;
     }
+    /*
+     * An achievement's badge arrives with its words (they share one element, so the
+     * mark never shows alone), whatever else is already in the card, and its glass
+     * assembles round its glyph: the glyph is whole from the start, the glass
+     * gathers as the badge settles from 86% to its size, the band of light crossing
+     * the card crosses the glass too (BadgeArt's sheen, which rests unseen), the
+     * highlight catches along the bevel as it passes, the caustic gathers, and the
+     * fringe lights last.
+     */
+    .moment-reveal-badge {
+      display: block;
+      animation: moment-badge-settle calc(var(--step-duration) * 0.6) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.9) both;
+    }
+    .moment-reveal-badge .ba-glass {
+      animation: moment-badge-glass calc(var(--step-duration) * 0.5) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.9) both;
+    }
+    .moment-reveal-badge .ba-sheen {
+      animation: moment-badge-sheen calc(var(--step-duration) * 0.5) var(--ease-sine) calc(var(--step-stagger) * 2 + var(--step-count) * 1) both;
+    }
+    .moment-reveal-badge .ba-highlight {
+      animation: moment-badge-light calc(var(--step-duration) * 0.3) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 1.05) both;
+    }
+    .moment-reveal-badge .ba-caustic {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: moment-badge-caustic calc(var(--step-duration) * 0.35) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 1.1) both;
+    }
+    .moment-reveal-badge .ba-fringe {
+      animation: moment-badge-light calc(var(--step-duration) * 0.4) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 1.25) both;
+    }
     .moment-reveal-edge {
       position: absolute;
       inset: 0;
@@ -397,8 +427,22 @@
   .moment-stage[data-wraps] .moment-reveal-edge {
     animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.25);
   }
-  .moment-stage[data-wraps] .moment-reveal-band {
+  .moment-stage[data-wraps] .moment-reveal-badge,
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-glass {
+    animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.25);
+  }
+  .moment-stage[data-wraps] .moment-reveal-band,
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-sheen {
     animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.35);
+  }
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-highlight {
+    animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.4);
+  }
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-caustic {
+    animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.45);
+  }
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-fringe {
+    animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.6);
   }
   /* A refraction's band takes longer to pass: the one moment a learner meets only a few times. */
   .moment-stage[data-step='refraction'] .moment-reveal-band {
@@ -584,6 +628,40 @@
     from {
       opacity: 0;
       transform: translateY(calc(var(--spacing) * 1)) scale(0.97);
+    }
+  }
+  @keyframes moment-badge-settle {
+    from {
+      transform: scale(0.86);
+    }
+  }
+  @keyframes moment-badge-glass {
+    from {
+      opacity: 0.15;
+    }
+  }
+  @keyframes moment-badge-light {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes moment-badge-caustic {
+    from {
+      opacity: 0;
+      transform: scale(0.4);
+    }
+  }
+  @keyframes moment-badge-sheen {
+    0% {
+      opacity: 0;
+      transform: translateX(0);
+    }
+    25% {
+      opacity: 0.9;
+    }
+    100% {
+      opacity: 0;
+      transform: translateX(420%);
     }
   }
 

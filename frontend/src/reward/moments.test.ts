@@ -191,6 +191,21 @@ describe('the round summary', () => {
     expect(found.said).toBe(`8 of 8 right, +${String(base.xp.total)} XP earned this round. Clean round. Achievement earned: Comeback. Achievement earned: First catch.`)
   })
 
+  it('reveals a featured achievement before a day streak earned with it, and a streak only when it is all there is', () => {
+    const base = summaryOf({ xpBefore: 180, earned: [] })
+    // The catalogue's order puts Steady first; the reveal skips it for Level head and lists Steady once.
+    const both = summaryMoment({ ...base, achievementsEarned: [achievement('steady'), achievement('level_head')] }, 8)
+    expect(both.reveal).toMatchObject({ kind: 'achievement', hidden: false, achievement: achievement('level_head') })
+    expect(both.also).toEqual([achievement('steady')])
+    // A hidden one found still comes first, ahead of any featured one.
+    const found = summaryMoment({ ...base, achievementsEarned: [achievement('steady'), achievement('level_head'), achievement('comeback')] }, 8)
+    expect(found.reveal).toMatchObject({ kind: 'achievement', hidden: true, achievement: achievement('comeback') })
+    // Streaks alone: the first is revealed.
+    const streaks = summaryMoment({ ...base, achievementsEarned: [achievement('week'), achievement('steady')] }, 8)
+    expect(streaks.reveal).toMatchObject({ kind: 'achievement', achievement: achievement('week') })
+    expect(streaks.also).toEqual([achievement('steady')])
+  })
+
   it('is not clean when anything was missed, or when the round did not count', () => {
     expect(summaryMoment(summaryOf({ right: 7, earned: [] }), 8).clean).toBe(false)
     expect(summaryMoment(summaryOf({ status: 'too_few_fresh' }), 8).clean).toBe(false)
