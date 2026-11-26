@@ -23,6 +23,7 @@ from phishai.domain.models import DomainModel, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant
 from phishai.domain.progression.items import Seconds, Tier
 from phishai.domain.progression.modules import ModuleStatus
+from phishai.domain.stored import StoredModel
 
 Score = Annotated[int, Field(ge=0, le=100)]
 
@@ -34,7 +35,7 @@ class AnswerPhase(StrEnum):
     REVIEW = "review"  # a review of a past miss
 
 
-class AnswerEntry(DomainModel):
+class AnswerEntry(StoredModel):
     round_id: Text | None = None
     item_id: Text
     template_id: Text
@@ -61,7 +62,7 @@ class ModuleEventKind(StrEnum):
     FIX_IT_CLEARED = "fix_it_cleared"
 
 
-class ModuleEvent(DomainModel):
+class ModuleEvent(StoredModel):
     kind: ModuleEventKind
     module: ScenarioType
     at: Instant

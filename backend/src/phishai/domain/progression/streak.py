@@ -34,11 +34,12 @@ from phishai.domain.progression.rounds import (
     RoundRules,
     RoundStatus,
 )
+from phishai.domain.stored import StoredModel, revised
 
 MILESTONES: Sequence[int] = (3, 7, 30, 100)
 
 
-class StreakState(DomainModel):
+class StreakState(StoredModel):
     current: Count = 0
     longest: Count = 0
     day: DayMark | None = None  # the last counted day
@@ -118,7 +119,8 @@ def record_completion(
         return StreakUpdate(state=state, change=change, day=step.day)
     current = 1 if change is StreakChange.RESET else state.current + 1
     frozen = step.missed_day if change is StreakChange.FREEZE_USED else None
-    new_state = StreakState(
+    new_state = revised(
+        state,
         current=current,
         longest=max(state.longest, current),
         day=step.mark,

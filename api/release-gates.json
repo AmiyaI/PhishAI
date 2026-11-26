@@ -1,13 +1,12 @@
 {
-  "description": "Contract versions held back from a branch until a precondition is met. .github/scripts/release_gates.py fails every change headed to the branch at fromContract or later until metBy records the release that meets it: {\"contract\": its version, \"commit\": its full commit id on that branch}. The recorded commit must be on the branch, carry exactly compatibilityContract, and pass the probe: its own backend must read every stored record in the probe file and write it back whole. infra/README.md, Release gates.",
+  "description": "Contract versions held back from a branch until a precondition is met. .github/scripts/release_gates.py fails every change headed to the branch at fromContract or later until it holds. A gate with a probe is checked by what the release a rollback returns to does: the branch's commit before the change, and metBy when the owner records one ({\"contract\": its version, \"commit\": its full commit id on the branch}: the release prod serves, when that is not the branch's previous commit), each with its own backend, must read every stored record in the probe's files and write it back whole; before any release of the backend is on the branch, the change's own backend must. infra/README.md, Release gates.",
   "gates": [
     {
-      "id": "compatibility-release-before-1.7.0",
+      "id": "tolerant-readers-before-new-stored-fields",
       "branch": "main",
       "fromContract": "1.7.0",
-      "compatibilityContract": "1.6.1",
-      "probe": "api/compatibility/progression-1.7.0.json",
-      "requires": "the 1.6.1 compatibility release is on main and serving prod: its stored progression models (LearnerState, OpenRound, RecordedAnswer, ClosedRecord) accept and write back fields they do not know, so rolling 1.7.0 back keeps every learner's module state and log counts (docs/architecture.md, Deploys and versions).",
+      "probe": "api/compatibility/",
+      "requires": "the release a rollback returns to (main's commit before the change, and the recorded metBy, the release prod serves, when that differs) reads every stored record in api/compatibility/ and writes it back whole: the records each release stores and future-records.json, every stored model with fields no release knows at every depth. Before any release of the backend is on main, the change's own backend must, so that it can be rolled back to (docs/architecture.md, Stored records).",
       "metBy": null
     }
   ]

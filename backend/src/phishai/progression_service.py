@@ -120,6 +120,10 @@ from phishai.quota_gate import QuotaGate
 # content rules in force (standing.ItemState.UNVERIFIED); infra/function-contract.json
 # (logMetrics) names it for the alarm.
 POOL_ITEMS_UNVERIFIED = "pool items unverified"
+# Logged (with the count only) on every pool read that finds items a newer release marked
+# with meaning this release does not know (standing.ItemState.HELD): expected only while an
+# older release serves after a rollback, so it is a record, not an alarm.
+POOL_ITEMS_HELD = "pool items held"
 MAX_WRITE_RETRIES = 4
 WRITE_CONFLICT_BACKOFF_SECONDS = 0.025  # times 2^retry, with full jitter
 # A closed round is kept this long so a retried completion or answer returns what was
@@ -379,9 +383,11 @@ class ProgressionService:
         (infra/function-contract.json, logMetrics), until the owner's revalidation
         (seed_practice_pool.py --backfill) has judged them."""
         snapshot = self._store.get_pool(PRACTICE)
-        unverified = sum(item_state(i) is ItemState.UNVERIFIED for i in snapshot.items)
-        if unverified:
+        states = [item_state(i) for i in snapshot.items]
+        if unverified := states.count(ItemState.UNVERIFIED):
             logger.warning(POOL_ITEMS_UNVERIFIED, extra={"pool_items": unverified})
+        if held := states.count(ItemState.HELD):
+            logger.warning(POOL_ITEMS_HELD, extra={"pool_items": held})
         return snapshot
 
     def _seen(self, user_id: str, served_from: int) -> ServedSets:

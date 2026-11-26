@@ -1,5 +1,5 @@
 {
-  "description": "Stored progression records as contract 1.7.0 writes them (LearnerState, with its OpenRound and RecordedAnswer; ClosedRecord), each the JSON the DynamoDB adapter stores. The release gate compatibility-release-before-1.7.0 has the recorded compatibility release's own models read each and write it back whole (.github/scripts/compat_probe.py). Built and checked by backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it).",
+  "description": "Stored progression records as contract 1.7.0 writes them (LearnerState, with its OpenRound and RecordedAnswer; ClosedRecord), each the JSON the DynamoDB adapter stores. The release gate tolerant-readers-before-new-stored-fields has the release a rollback returns to read each with its own models and write it back whole (.github/scripts/compat_probe.py). Built and checked by backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it).",
   "contract": "1.7.0",
   "records": [
     {

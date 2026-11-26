@@ -9,7 +9,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from phishai.domain.analysis import Analysis
 from phishai.domain.grading import grade
@@ -331,11 +331,18 @@ class ModuleExportView(DomainModel):
     lms: LmsView
 
 
+# The log entries as the records export returns them. Built on the stored entries, but
+# response models: strict about fields, as every response model is (docs/architecture.md,
+# Stored records); built from an entry's ordinary dump, which never carries unknown fields.
 class AnswerRecordView(AnswerEntry):
+    model_config = ConfigDict(extra="forbid")
+
     seq: Count
 
 
 class ModuleEventRecordView(ModuleEvent):
+    model_config = ConfigDict(extra="forbid")
+
     seq: Count
 
 

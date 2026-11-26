@@ -42,10 +42,11 @@ from typing import Annotated, Self
 
 from pydantic import Field, model_validator
 
-from phishai.domain.models import DomainModel, ScenarioType
+from phishai.domain.models import ScenarioType
 from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import TIERS, AnsweredItem
 from phishai.domain.progression.rounds import ClosedRound
+from phishai.domain.stored import StoredModel, revised
 
 
 def _default_tier_ratings() -> Mapping[int, float]:
@@ -89,13 +90,13 @@ class SkillRules:
 DEFAULT_SKILL_RULES = SkillRules()
 
 
-class ChannelSkill(DomainModel):
+class ChannelSkill(StoredModel):
     rating: Annotated[float, Field(allow_inf_nan=False)]
     uncertainty: Annotated[float, Field(gt=0, allow_inf_nan=False)]
     last_played_at: Instant | None = None
 
 
-class SkillEstimate(DomainModel):
+class SkillEstimate(StoredModel):
     channels: dict[ScenarioType, ChannelSkill]
 
     @model_validator(mode="after")
@@ -151,12 +152,13 @@ def record_answer(
     skill = as_of(estimate.channels[channel], answered_at, rules)
     expected = expected_success(skill.rating, answered.item.tier, rules)
     outcome = 1.0 if answered.correct else 0.0
-    updated = ChannelSkill(
+    updated = revised(
+        skill,
         rating=skill.rating + step_size(skill.uncertainty, rules) * (outcome - expected),
         uncertainty=max(rules.min_uncertainty, skill.uncertainty * rules.shrink_per_answer),
         last_played_at=answered_at,
     )
-    return SkillEstimate(channels={**estimate.channels, channel: updated})
+    return revised(estimate, channels={**estimate.channels, channel: updated})
 
 
 def record_round(

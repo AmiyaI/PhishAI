@@ -12,6 +12,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID, uuid5
 
@@ -37,6 +38,12 @@ from phishai.domain.progression.standing import (
     revalidated,
 )
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
+from phishai.domain.stored import (
+    STORAGE_CONTEXT,
+    require_actionable,
+    storage_document,
+    storage_json,
+)
 from phishai.observability import logger
 from phishai.ports import (
     AttemptAlreadyRecordedError,
@@ -174,16 +181,44 @@ def _key(pk: str, sk: str) -> Item:
     return {PARTITION_KEY: {"S": pk}, SORT_KEY: {"S": sk}}
 
 
+def _number(value: Any) -> Any:
+    """A document value with JSON numbers where DynamoDB holds them: a stored model's
+    document is a JSON document (stored.storage_document), and a number read back is a
+    Decimal, which a dump would turn into a string. So an integral number reads as an int
+    and any other as a float, and _dynamo writes a float back as the number it was."""
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, dict):
+        return {k: _number(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_number(v) for v in value]
+    return value
+
+
+def _dynamo(value: Any) -> Any:
+    """The inverse of _number for writing: a float (which TypeSerializer refuses) becomes
+    the Decimal of its shortest exact text, so a fractional number a newer release stored
+    is written back as stored."""
+    if isinstance(value, float):
+        return Decimal(repr(value))
+    if isinstance(value, dict):
+        return {k: _dynamo(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_dynamo(v) for v in value]
+    return value
+
+
 def _serialize(values: Mapping[str, Any]) -> Item:
-    return {k: _serializer.serialize(v) for k, v in values.items()}
+    return {k: _serializer.serialize(_dynamo(v)) for k, v in values.items()}
 
 
 def _deserialize(item: Mapping[str, Any]) -> dict[str, Any]:
-    return {k: _deserializer.deserialize(v) for k, v in item.items()}
+    return {k: _number(_deserializer.deserialize(v)) for k, v in item.items()}
 
 
 def _json(model: Scenario | Attempt | LearnerProfile) -> dict[str, Any]:
-    return model.model_dump(mode="json", exclude_none=True)
+    """A record stored as a map, unknown fields included (phishai.domain.stored)."""
+    return storage_document(model, exclude_none=True)
 
 
 def _error_code(error: ClientError) -> str:
@@ -303,8 +338,6 @@ class DynamoRepository:
         """
         attempt_item = _key(_user(user_id), f"ATTEMPT#{attempt.scenario_id}")
         attempt_item |= _serialize({"attempt": _json(attempt)})
-        profile_item = _key(_user(user_id), "PROFILE")
-        profile_item |= _serialize({"version": profile.version, "profile": _json(profile)})
         attempt_put: TransactWriteItemTypeDef = {
             "Put": {
                 "TableName": self._table,
@@ -312,26 +345,14 @@ class DynamoRepository:
                 "ConditionExpression": "attribute_not_exists(pk)",
             }
         }
-        profile_put: TransactWriteItemTypeDef = (
-            {
-                "Put": {
-                    "TableName": self._table,
-                    "Item": profile_item,
-                    "ConditionExpression": "attribute_not_exists(pk)",
-                }
-            }
-            if expected_version == 0
-            else {
-                "Put": {
-                    "TableName": self._table,
-                    "Item": profile_item,
-                    "ConditionExpression": "version = :expected",
-                    "ExpressionAttributeValues": {":expected": {"N": str(expected_version)}},
-                }
-            }
+        profile_write = self._versioned(
+            _key(_user(user_id), "PROFILE"),
+            {"profile": _json(profile)},
+            profile.version,
+            expected_version,
         )
         try:
-            self._client.transact_write_items(TransactItems=[attempt_put, profile_put])
+            self._client.transact_write_items(TransactItems=[attempt_put, profile_write])
         except ClientError as error:
             reasons = _cancellation_reasons(error)
             if reasons is None:
@@ -341,6 +362,33 @@ class DynamoRepository:
             if reasons[1:2] == [_CONDITION_FAILED] or _CONTENTION.intersection(reasons):
                 raise ProfileVersionConflictError from error
             raise
+
+    def _versioned(
+        self, key: Item, values: Mapping[str, Any], version: int, expected: int
+    ) -> TransactWriteItemTypeDef:
+        """Write a versioned item's attributes if its stored version is still `expected` (0:
+        the item must not exist yet). An UpdateItem that sets only the attributes this
+        release writes, never a Put of the whole item, so an attribute a newer release
+        added to the item survives this release rewriting it (docs/architecture.md, Stored
+        records)."""
+        attributes = {"version": version, **values}
+        serialized = _serialize(attributes)
+        names = {f"#a{n}": name for n, name in enumerate(attributes)}
+        bound: Item = {f":a{n}": serialized[name] for n, name in enumerate(attributes)}
+        condition = "attribute_not_exists(pk)"
+        if expected:
+            condition = "#a0 = :expected"
+            bound[":expected"] = {"N": str(expected)}
+        return {
+            "Update": {
+                "TableName": self._table,
+                "Key": key,
+                "UpdateExpression": "SET " + ", ".join(f"{n} = :{n[1:]}" for n in names),
+                "ConditionExpression": condition,
+                "ExpressionAttributeNames": names,
+                "ExpressionAttributeValues": bound,
+            }
+        }
 
     def claim_audio(
         self, user_id: str, scenario_id: str, token: str, now: datetime, expires_at: datetime
@@ -367,21 +415,25 @@ class DynamoRepository:
     def _claim(
         self, pk: str, scenario_id: str, token: str, now: datetime, expires_at: datetime
     ) -> bool:
-        """One conditional PutItem: it succeeds when no claim exists or the existing one has
-        expired. DynamoDB deletes expired items lazily, so expiry is checked in the condition
-        and not left to TTL; the TTL attribute only cleans the item up afterwards. Returns
-        False when another request holds a live claim. Throttling past the SDK's retries is
-        ServiceBusyError; any other error propagates (fail closed).
+        """One conditional UpdateItem: it succeeds when no claim exists or the existing one
+        has expired. DynamoDB deletes expired items lazily, so expiry is checked in the
+        condition and not left to TTL; the TTL attribute only cleans the item up afterwards.
+        An update, not a Put, so taking over an expired claim sets only what this release
+        writes. Returns False when another request holds a live claim. Throttling past the
+        SDK's retries is ServiceBusyError; any other error propagates (fail closed).
         """
-        item = _key(pk, audio_claim_sort_key(scenario_id))
-        item |= _serialize({"claimedBy": token, TTL_ATTRIBUTE: int(expires_at.timestamp())})
         try:
-            self._client.put_item(
+            self._client.update_item(
                 TableName=self._table,
-                Item=item,
+                Key=_key(pk, audio_claim_sort_key(scenario_id)),
+                UpdateExpression="SET claimedBy = :token, #ttl = :expires",
                 ConditionExpression="attribute_not_exists(pk) OR #ttl <= :now",
                 ExpressionAttributeNames={"#ttl": TTL_ATTRIBUTE},
-                ExpressionAttributeValues={":now": {"N": str(int(now.timestamp()))}},
+                ExpressionAttributeValues={
+                    ":now": {"N": str(int(now.timestamp()))},
+                    ":token": {"S": token},
+                    ":expires": {"N": str(int(expires_at.timestamp()))},
+                },
             )
         except ClientError as error:
             code = _error_code(error)
@@ -495,28 +547,16 @@ class DynamoRepository:
         return ServedSets(ids=frozenset(ids), templates=frozenset(templates))
 
     def save_learner(self, user_id: str, write: LearnerWrite) -> None:
-        state_item = _key(_user(user_id), PROGRESSION_SK) | _serialize(
-            {"version": write.state.version, "state": write.state.model_dump_json()}
+        # A learner a newer release marked with meaning this release does not know is
+        # never written by this one (fail closed: StoredRecordTooNewError, a 503).
+        require_actionable(write.state, "learner")
+        state_write = self._versioned(
+            _key(_user(user_id), PROGRESSION_SK),
+            {"state": storage_json(write.state)},
+            write.state.version,
+            write.expected_version,
         )
-        state_put: TransactWriteItemTypeDef = (
-            {
-                "Put": {
-                    "TableName": self._table,
-                    "Item": state_item,
-                    "ConditionExpression": "attribute_not_exists(pk)",
-                }
-            }
-            if write.expected_version == 0
-            else {
-                "Put": {
-                    "TableName": self._table,
-                    "Item": state_item,
-                    "ConditionExpression": "version = :expected",
-                    "ExpressionAttributeValues": {":expected": {"N": str(write.expected_version)}},
-                }
-            }
-        )
-        items: list[TransactWriteItemTypeDef] = [state_put]
+        items: list[TransactWriteItemTypeDef] = [state_write]
         pages: dict[int, list[PoolItem]] = {}
         for offset, served in enumerate(write.served):
             pages.setdefault((write.served_from + offset) // SERVED_PAGE, []).append(served)
@@ -549,7 +589,7 @@ class DynamoRepository:
                 raise ValueError("a closed round is stored with its expiry")
             record = _key(_user(user_id), round_sort_key(write.closed.round.id)) | _serialize(
                 {
-                    "record": write.closed.model_dump_json(),
+                    "record": storage_json(write.closed),
                     TTL_ATTRIBUTE: int(write.closed_expires_at.timestamp()),
                 }
             )
@@ -592,7 +632,7 @@ class DynamoRepository:
         already guarantees. Entries are JSON text; nothing ever edits one."""
         pages: dict[int, list[str]] = {}
         for offset, entry in enumerate(entries):
-            pages.setdefault((first + offset) // LOG_PAGE, []).append(entry.model_dump_json())
+            pages.setdefault((first + offset) // LOG_PAGE, []).append(storage_json(entry))
         appends: list[TransactWriteItemTypeDef] = []
         for page, texts in pages.items():
             before = max(0, first - page * LOG_PAGE)
@@ -700,7 +740,9 @@ class DynamoRepository:
         names = {"#rev": "rev", "#pending": "pending"}
         values: Item = {
             ":next": {"N": str(revision + 1)},
-            ":pending": {"S": _RESERVATIONS.dump_json(reserved).decode()},
+            ":pending": {
+                "S": _RESERVATIONS.dump_json(reserved, context=dict(STORAGE_CONTEXT)).decode()
+            },
         }
         if revision:
             values[":rev"] = {"N": str(revision)}
@@ -767,7 +809,7 @@ class DynamoRepository:
         if item.id != scenario.id or item.use is not use:
             raise ValueError("a pool descriptor describes its own scenario and pool")
         stored = _key(pool_pk(use), pool_item_sort_key(item.id)) | _serialize(
-            {"scenario": _json(scenario), "item": item.model_dump(mode="json")}
+            {"scenario": _json(scenario), "item": storage_document(item)}
         )
         put: TransactWriteItemTypeDef = {
             "Put": {
@@ -790,9 +832,7 @@ class DynamoRepository:
     ) -> PoolAddOutcome | None:
         """The publishing transaction, retried on contention; None when contention
         outlasted the retries (nothing was written)."""
-        template = _key(
-            pool_pk(use), pool_template_sort_key(item.template_id, item.generation)
-        ) | _serialize({"itemId": item.id, "indexed": True})
+        template = _key(pool_pk(use), pool_template_sort_key(item.template_id, item.generation))
         for attempt in range(POOL_WRITE_RETRIES):
             if attempt:
                 self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
@@ -802,14 +842,20 @@ class DynamoRepository:
             items: list[TransactWriteItemTypeDef] = [
                 first,
                 {
-                    "Put": {
+                    # An update, not a Put: a claim this item took while parked keeps any
+                    # attribute a newer release added to it.
+                    "Update": {
                         "TableName": self._table,
-                        "Item": template,
+                        "Key": template,
+                        "UpdateExpression": "SET #item = :item, #indexed = :indexed",
                         # Unclaimed, or claimed by this very item while it was parked.
                         "ConditionExpression": "attribute_not_exists(pk)"
                         " OR (#item = :item AND attribute_not_exists(#indexed))",
                         "ExpressionAttributeNames": {"#item": "itemId", "#indexed": "indexed"},
-                        "ExpressionAttributeValues": {":item": {"S": item.id}},
+                        "ExpressionAttributeValues": {
+                            ":item": {"S": item.id},
+                            ":indexed": {"BOOL": True},
+                        },
                     }
                 },
                 self._index_update(use, index, kept, count=count + 1),
@@ -822,7 +868,7 @@ class DynamoRepository:
                         "ExpressionAttributeNames": {"#items": "items"},
                         "ExpressionAttributeValues": {
                             ":empty": {"L": []},
-                            ":new": {"L": [_serializer.serialize(item.model_dump(mode="json"))]},
+                            ":new": {"L": [_serializer.serialize(_dynamo(storage_document(item)))]},
                         },
                     }
                 },
@@ -887,7 +933,7 @@ class DynamoRepository:
                     "Key": _key(pool_pk(use), POOL_PARKED_SK),
                     "UpdateExpression": "ADD #items :item",
                     "ExpressionAttributeNames": {"#items": "items"},
-                    "ExpressionAttributeValues": {":item": {"SS": [item.model_dump_json()]}},
+                    "ExpressionAttributeValues": {":item": {"SS": [storage_json(item)]}},
                 }
             },
         ]
@@ -920,16 +966,16 @@ class DynamoRepository:
             entry = self.get_pool_entry(use, item.id)
             outcome = PoolAddOutcome.DUPLICATE
             if entry is not None:
-                # A Put of the same content that requires the item to exist: no new IAM
-                # action (ConditionCheck would need one) and nothing changes if it does.
-                stored = _key(pool_pk(use), pool_item_sort_key(item.id)) | _serialize(
-                    {"scenario": _json(entry.scenario), "item": entry.item.model_dump(mode="json")}
-                )
+                # An update that sets the descriptor to itself and requires the item to
+                # exist: no new IAM action (ConditionCheck would need one), and nothing of
+                # the item changes, including what a newer release stored on it.
                 exists: TransactWriteItemTypeDef = {
-                    "Put": {
+                    "Update": {
                         "TableName": self._table,
-                        "Item": stored,
+                        "Key": _key(pool_pk(use), pool_item_sort_key(item.id)),
+                        "UpdateExpression": "SET #item = #item",
                         "ConditionExpression": "attribute_exists(pk)",
+                        "ExpressionAttributeNames": {"#item": "item"},
                     }
                 }
                 found = self._publish(use, entry.item, exists, None)

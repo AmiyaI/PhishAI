@@ -1,0 +1,382 @@
+"""Every write path of the DynamoDB adapter keeps what a newer release stored (phishai.domain.
+stored, docs/architecture.md, Stored records), on moto: unknown fields at every depth of a
+record's document, and attributes this release does not write on the item itself, survive
+transactions, conditional updates and partial updates; numbers come back as the numbers
+they were; and a learner a newer release marked beyond this one is never written.
+"""
+
+import json
+import random
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from mypy_boto3_dynamodb import DynamoDBClient
+
+from phishai.adapters.dynamodb import (
+    POOL_INDEX_SK,
+    POOL_PAGE,
+    POOL_PARKED_SK,
+    PROGRESSION_SK,
+    DynamoRepository,
+    _key,
+    answer_log_sort_key,
+    audio_claim_sort_key,
+    pool_item_sort_key,
+    pool_page_sort_key,
+    pool_pk,
+    pool_template_sort_key,
+    round_sort_key,
+)
+from phishai.domain.demo import load_demo_pool
+from phishai.domain.grading import Attempt
+from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.profile import LearnerProfile
+from phishai.domain.progression import learner as ln
+from phishai.domain.progression.items import ItemUse, PoolItem
+from phishai.domain.progression.pool import Reservation, pool_item
+from phishai.domain.progression.records import AnswerEntry, ModuleEvent
+from phishai.domain.stored import (
+    READER_LEVEL,
+    StoredRecordTooNewError,
+    storage_document,
+    storage_json,
+)
+from phishai.ports import LearnerWrite
+from tests.conftest import TABLE
+from tests.stored_records import sample_records, with_unknown_fields
+
+USER = "8d1f6a2e-0000-4000-8000-000000000001"
+NOW = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
+PRACTICE = ItemUse.PRACTICE
+SCENARIOS = load_demo_pool()
+SEED = 20261126
+
+
+@pytest.fixture
+def repo(dynamodb: DynamoDBClient) -> DynamoRepository:
+    return DynamoRepository(dynamodb, TABLE, sleep=lambda _: None)
+
+
+def _raw(dynamodb: DynamoDBClient, pk: str, sk: str) -> dict[str, Any]:
+    return dict(dynamodb.get_item(TableName=TABLE, Key=_key(pk, sk))["Item"])
+
+
+def _add_attribute(dynamodb: DynamoDBClient, pk: str, sk: str, name: str) -> None:
+    """What a newer release might add to an item beside the attributes this one writes."""
+    dynamodb.update_item(
+        TableName=TABLE,
+        Key=_key(pk, sk),
+        UpdateExpression="SET #n = :v",
+        ExpressionAttributeNames={"#n": name},
+        ExpressionAttributeValues={":v": {"M": {"level": {"N": "2"}, "note": {"S": "x"}}}},
+    )
+
+
+def _first[M](kind: type[M]) -> M:
+    return next(r for r in sample_records() if isinstance(r, kind))
+
+
+def _future[M: Any](model: M, rng: random.Random) -> tuple[M, dict[str, Any]]:
+    """The model as a newer release would store it, and its document."""
+    _, future = with_unknown_fields(model, rng)
+    return type(model).model_validate(future), future
+
+
+# The learner
+
+
+def test_a_learner_keeps_what_a_newer_release_stored_through_every_rewrite(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    rng = random.Random(SEED)
+    states = [r for r in sample_records() if isinstance(r, ln.LearnerState)]
+    open_state = next(s for s in states if s.open_round is not None)
+    state, future = _future(open_state.model_copy(update={"version": 1}), rng)
+    repo.save_learner(USER, LearnerWrite(state=state, expected_version=0))
+    _add_attribute(dynamodb, f"USER#{USER}", PROGRESSION_SK, "revisitIndex")
+    read = repo.get_learner(USER)
+    assert json.loads(storage_json(read)) == future
+    # This release's own event, written over the newer record: the transition keeps the
+    # unknown fields of what it changed (tests/unit/test_stored_records.py) and the write
+    # keeps the item's other attributes.
+    assert read.open_round is not None
+    closed_state, record = ln.close_open_round(read, read.open_round.round.expires_at)
+    assert record is not None
+    stored, outbox = closed_state.drained()
+    stored = stored.model_copy(update={"version": 2})
+    repo.save_learner(
+        USER,
+        LearnerWrite(
+            state=stored,
+            expected_version=1,
+            closed=record,
+            closed_expires_at=NOW + timedelta(days=30),
+            answers=outbox.answers,
+            answers_from=read.answer_log_count,
+            events=outbox.events,
+            events_from=read.module_event_count,
+        ),
+    )
+    item = _raw(dynamodb, f"USER#{USER}", PROGRESSION_SK)
+    assert item["revisitIndex"] == {"M": {"level": {"N": "2"}, "note": {"S": "x"}}}
+    again = repo.get_learner(USER)
+    assert again == stored
+    unknown = {k for k in future if k not in storage_document(open_state)}
+    assert unknown
+    assert unknown <= set(json.loads(storage_json(again)))
+    closed = repo.get_closed_round(USER, record.round.id)
+    assert closed is not None
+    assert json.loads(storage_json(closed)) == json.loads(storage_json(record))
+    assert json.loads(storage_json(closed))["round"] == future["openRound"]["round"]
+
+
+def test_a_learner_a_newer_release_marked_is_never_written(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """Fail closed: the write is refused before anything is sent, so the record stays as
+    the newer release wrote it."""
+    newer = ln.LearnerState.model_validate({"version": 1, "minReader": READER_LEVEL + 1})
+    dynamodb.put_item(  # as the newer release wrote it
+        TableName=TABLE,
+        Item=_key(f"USER#{USER}", PROGRESSION_SK)
+        | {"version": {"N": "1"}, "state": {"S": storage_json(newer)}},
+    )
+    before = _raw(dynamodb, f"USER#{USER}", PROGRESSION_SK)
+    read = repo.get_learner(USER)
+    assert read.min_reader == READER_LEVEL + 1
+    with pytest.raises(StoredRecordTooNewError):
+        repo.save_learner(
+            USER,
+            LearnerWrite(state=read.model_copy(update={"version": 2}), expected_version=1),
+        )
+    assert _raw(dynamodb, f"USER#{USER}", PROGRESSION_SK) == before
+
+
+def test_log_entries_and_closed_rounds_keep_unknown_fields(repo: DynamoRepository) -> None:
+    rng = random.Random(SEED)
+    answer, answer_doc = _future(_first(AnswerEntry), rng)
+    event, event_doc = _future(_first(ModuleEvent), rng)
+    record, record_doc = _future(_first(ln.ClosedRecord), rng)
+    state = ln.LearnerState(version=1, answer_log_count=1, module_event_count=1)
+    repo.save_learner(
+        USER,
+        LearnerWrite(
+            state=state,
+            expected_version=0,
+            answers=(answer,),
+            events=(event,),
+            closed=record,
+            closed_expires_at=NOW + timedelta(days=30),
+        ),
+    )
+    (read_answer,) = repo.get_answer_log(USER, 0, 1)
+    (read_event,) = repo.get_module_events(USER, 0, 1)
+    read_record = repo.get_closed_round(USER, record.round.id)
+    assert read_record is not None
+    assert json.loads(storage_json(read_answer)) == answer_doc
+    assert json.loads(storage_json(read_event)) == event_doc
+    assert json.loads(storage_json(read_record)) == record_doc
+
+
+def test_the_progression_items_this_release_reads_are_keyed_as_documented(
+    dynamodb: DynamoDBClient, repo: DynamoRepository
+) -> None:
+    repo.save_learner(
+        USER,
+        LearnerWrite(state=ln.LearnerState(version=1), expected_version=0, answers=()),
+    )
+    assert _raw(dynamodb, f"USER#{USER}", PROGRESSION_SK)["version"] == {"N": "1"}
+    assert round_sort_key("r") == "ROUND#r"
+    assert answer_log_sort_key(0) == "ANSWERS#0"
+
+
+# Attempts and the profile
+
+
+def test_an_attempt_keeps_unknown_fields_and_the_profile_item_its_other_attributes(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    rng = random.Random(SEED)
+    attempt, future = _future(_first(Attempt), rng)
+    repo.save_attempt(USER, attempt, LearnerProfile(version=1), expected_version=0)
+    read = repo.get_attempt(USER, attempt.scenario_id)
+    assert read is not None
+    assert storage_document(read, exclude_none=True) == {
+        k: v for k, v in future.items() if v is not None or k not in storage_document(attempt)
+    }
+    _add_attribute(dynamodb, f"USER#{USER}", "PROFILE", "certificates")
+    second = attempt.model_copy(update={"scenario_id": "s-2"})
+    repo.save_attempt(USER, second, LearnerProfile(version=2), expected_version=1)
+    assert "certificates" in _raw(dynamodb, f"USER#{USER}", "PROFILE")
+    assert repo.get_profile(USER).version == 2
+
+
+# The pool
+
+
+def _future_item(rng: random.Random, n: int = 0) -> tuple[PoolItem, dict[str, Any]]:
+    scenario = SCENARIOS[n]
+    descriptor = pool_item(scenario, f"tpl-{scenario.id}", PRACTICE)
+    return _future(descriptor, rng)
+
+
+def test_a_pool_item_keeps_unknown_fields_in_its_page_and_its_record(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """Including numbers: an integer comes back an integer, a fraction the same fraction,
+    and a null and nested objects as they were."""
+    rng = random.Random(SEED)
+    item, future = _future_item(rng)
+    item = item.model_copy(update={"min_reader": 0})
+    future |= {"reviewScore": 0.25, "big": 2**53, "held": None, "nested": {"a": [1, 2.5]}}
+    item = PoolItem.model_validate(future)
+    repo.add_pool_item(PRACTICE, SCENARIOS[0], item)
+    (paged,) = repo.get_pool(PRACTICE).items
+    entry = repo.get_pool_entry(PRACTICE, item.id)
+    assert entry is not None
+    assert storage_document(paged) == future
+    assert storage_document(entry.item) == future
+    raw = _raw(dynamodb, pool_pk(PRACTICE), pool_item_sort_key(item.id))["item"]["M"]
+    assert raw["reviewScore"] == {"N": "0.25"}
+    assert raw["big"] == {"N": str(2**53)}
+    assert raw["held"] == {"NULL": True}
+
+
+def test_parking_and_adoption_keep_unknown_fields_and_other_attributes(
+    repo: DynamoRepository, dynamodb: DynamoDBClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rng = random.Random(SEED)
+    item, future = _future_item(rng, 1)
+    with monkeypatch.context() as patch:
+        patch.setattr(repo, "_publish", lambda *_args: None)
+        repo.add_pool_item(PRACTICE, SCENARIOS[1], item)
+    (parked,) = repo._parked(PRACTICE)
+    assert storage_document(parked) == future
+    record_key = (pool_pk(PRACTICE), pool_item_sort_key(item.id))
+    claim_key = (pool_pk(PRACTICE), pool_template_sort_key(item.template_id))
+    _add_attribute(dynamodb, *record_key, "reviewedBy")
+    _add_attribute(dynamodb, *claim_key, "claimNote")
+    record_before = _raw(dynamodb, *record_key)
+    assert repo.adopt_parked(PRACTICE) == 1
+    assert _raw(dynamodb, *record_key) == record_before  # adoption changes nothing of it
+    assert "claimNote" in _raw(dynamodb, *claim_key)
+    assert _raw(dynamodb, *claim_key)["indexed"] == {"BOOL": True}
+    (paged,) = repo.get_pool(PRACTICE).items
+    assert storage_document(paged) == future
+    assert "items" not in _raw(dynamodb, pool_pk(PRACTICE), POOL_PARKED_SK)
+
+
+def test_revalidation_writes_its_judgement_beside_unknown_fields(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """The backfill's partial updates set the judgement's fields only: every other field of
+    the page entry and of the record, known or not, stays."""
+    rng = random.Random(SEED)
+    item, future = _future_item(rng, 2)
+    unjudged = item.model_copy(update={"checked": None})
+    repo.add_pool_item(PRACTICE, SCENARIOS[2], unjudged)
+    _add_attribute(dynamodb, pool_pk(PRACTICE), pool_page_sort_key(0), "pageNote")
+    done = repo.revalidate_pool(PRACTICE)
+    assert done.checked == 1
+    (paged,) = repo.get_pool(PRACTICE).items
+    entry = repo.get_pool_entry(PRACTICE, item.id)
+    assert entry is not None
+    unknown = {k: v for k, v in future.items() if k not in PoolItem.model_fields}
+    unknown = {k: v for k, v in unknown.items() if k not in {"templateId", "minReader"}}
+    for judged in (paged, entry.item):
+        document = storage_document(judged)
+        assert {k: document[k] for k in unknown} == unknown
+        assert judged.checked is not None
+    assert "pageNote" in _raw(dynamodb, pool_pk(PRACTICE), pool_page_sort_key(0))
+
+
+def test_a_pool_item_a_newer_release_marked_is_never_judged(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    rng = random.Random(SEED)
+    item, _ = _future_item(rng, 3)
+    marked = item.model_copy(update={"checked": None, "min_reader": READER_LEVEL + 1})
+    repo.add_pool_item(PRACTICE, SCENARIOS[3], marked)
+    before = _raw(dynamodb, pool_pk(PRACTICE), pool_item_sort_key(item.id))
+    assert repo.revalidate_pool(PRACTICE).checked == 0
+    assert _raw(dynamodb, pool_pk(PRACTICE), pool_item_sort_key(item.id)) == before
+
+
+def test_reservations_keep_unknown_fields_through_reserve_publish_and_release(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    rng = random.Random(SEED)
+    newer, future = _future(
+        Reservation(
+            template_id="tpl-newer",
+            verdict=Verdict.PHISHING,
+            channel=ScenarioType.EMAIL,
+            tier=1,
+            token="newer",
+            expires_at=NOW + timedelta(minutes=5),
+        ),
+        rng,
+    )
+    assert repo.reserve_fill(PRACTICE, newer, 0, NOW)
+    mine = Reservation(
+        template_id="tpl-mine",
+        verdict=Verdict.LEGITIMATE,
+        channel=ScenarioType.WEB,
+        tier=2,
+        token="mine",
+        expires_at=NOW + timedelta(minutes=5),
+    )
+    assert repo.reserve_fill(PRACTICE, mine, 1, NOW)
+    item, _ = _future_item(rng, 4)
+    repo.add_pool_item(PRACTICE, SCENARIOS[4], item, "mine")
+    repo.release_fill(PRACTICE, "absent", NOW)
+    (kept,) = repo.get_pool(PRACTICE).reserved
+    assert storage_document(kept) == future
+    pending = json.loads(_raw(dynamodb, pool_pk(PRACTICE), POOL_INDEX_SK)["pending"]["S"])
+    assert pending == [future]
+
+
+def test_an_audio_claim_taken_over_keeps_other_attributes(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    assert repo.claim_audio(USER, "s-1", "first", NOW, NOW + timedelta(seconds=30))
+    _add_attribute(dynamodb, f"USER#{USER}", audio_claim_sort_key("s-1"), "voice")
+    later = NOW + timedelta(minutes=1)
+    assert repo.claim_audio(USER, "s-1", "second", later, later + timedelta(seconds=30))
+    item = _raw(dynamodb, f"USER#{USER}", audio_claim_sort_key("s-1"))
+    assert item["claimedBy"] == {"S": "second"}
+    assert "voice" in item
+
+
+# Size
+
+
+def test_tolerance_adds_nothing_to_what_this_release_stores() -> None:
+    """Keeping unknown fields costs no bytes of its own: a record without them is stored
+    exactly as before (the marker at 0 is left out), so every pinned worst case
+    (tests/adapters/test_progression_store.py) is unchanged. A release that adds a stored
+    field grows those cases itself and must keep them under DynamoDB's 400 KB item limit.
+    The tightest is a pool index page: a full page of the largest descriptors, every field
+    set, leaves about 40 bytes per descriptor, so a release that adds a descriptor field
+    longer than that needs a new page layout first: readers compute a page's key from the
+    count (count // POOL_PAGE), so the page size cannot change in place (docs/architecture.md,
+    Data model)."""
+    largest = PoolItem(
+        id="x" * 64,
+        template_id="tpl-" + "f" * 24,
+        channel=ScenarioType.EMAIL,
+        answer=Verdict.LEGITIMATE,
+        tier=3,
+        categories=tuple(IndicatorCategory),
+        use=ItemUse.ASSESSMENT,
+        organization="o" * 32,
+        checked="c" * 16,
+        premise="p" * 16,
+        rejected="r" * 32,
+    )
+    assert storage_json(largest) == largest.model_dump_json()
+    page = len(json.dumps([storage_document(largest)] * POOL_PAGE).encode())
+    assert page < 400_000
+    headroom_per_descriptor = (400_000 - page) // POOL_PAGE
+    assert 0 < headroom_per_descriptor < 64

@@ -94,6 +94,17 @@ Put each test where its layer is tested. No test reaches AWS.
   as generated scenarios (`src/phishai/domain/demo.py`). Changing a call
   transcript makes its recording stale, and re-rendering it is a paid Polly
   run that needs the owner's approval.
+- Stored records survive a rollback (`../docs/architecture.md`, Stored
+  records). Every model the table stores derives from `StoredModel`
+  (`src/phishai/domain/stored.py`): it keeps fields it does not know, and only
+  the storage dump (`storage_json`, `storage_document`) writes them. An event
+  changes an object it read through `stored.revised` or `model_copy`, never a
+  new object built from known fields; a rewrite of an item is an UpdateItem of
+  this release's attributes, a Put only creates. A new stored field gets a
+  default, a records file under `../api/compatibility/` for the release gate,
+  and, if an older release acting without it would be wrong, a `READER_LEVEL`
+  bump and `minReader` on the records that carry it.
+  `tests/unit/test_stored_records.py` enforces the rest.
 - A new environment variable or AWS call also needs
   `../infra/function-contract.json` and the Terraform that grants it, in the
   same pull request.

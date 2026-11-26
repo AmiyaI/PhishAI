@@ -1,24 +1,29 @@
 """Release gates: a contract version that may reach a branch only once a precondition is met.
 
-Some releases cannot be rolled back safely until an earlier one is live: contract 1.7.0
-writes progression records that 1.6.0 refuses, so before 1.7.0 reaches `main` (production)
-a 1.6.x compatibility release must be on `main` first (docs/architecture.md, Deploys and
-versions). A gate in api/release-gates.json names the branch, the first contract version
-it holds back and what must be true first. Until the owner records the release that meets
-it (`metBy`: its contract version and its commit on that branch), any change headed to the
-branch at that contract version or later fails here with what to do. CI runs this on every
-pull request and push (its `ci-ok` gate needs it) and the deploy workflow runs it before it
-deploys anything (infra/README.md, Release gates).
+A rollback hands the records a release stored to the release before it, so a release that
+stores something new may reach `main` (production) only when the release it would roll
+back to reads every record it stores and writes it back whole (docs/architecture.md,
+Stored records). A gate in api/release-gates.json names the branch, the first contract
+version it holds back (`fromContract`) and what must be true (`requires`); CI runs this on
+every pull request and push (its `ci-ok` gate needs it) and the deploy workflow runs it
+before it deploys anything (infra/README.md, Release gates).
 
-A recorded `metBy` is verified, not trusted. Its commit must be on the branch already (an
-ancestor of the branch's commit given); when the gate names the exact compatibility
-version (`compatibilityContract`), the commit's `api/openapi.yaml` and `metBy.contract`
-must both carry it; and when the gate names a probe (`probe`: stored records a later
-contract writes, api/compatibility/), that commit's own backend, with its locked
-dependencies (`uv run --frozen`), must read every record and write it back whole
-(.github/scripts/compat_probe.py). What this cannot prove is that the release was
-deployed and is serving: the operator confirms that before recording it
+A gate with a probe (`probe`: a records file, or a directory of them, api/compatibility/)
+is checked by what the release a rollback returns to does, not by its version label: that
+release's own backend, with its locked dependencies (`uv run --frozen`), must read every
+record of the change under test and write it back whole (.github/scripts/compat_probe.py).
+That release is the branch's commit before the change (`--base` for a pull request; its
+first parent when `--base` is the change itself, as in the deploy run), and also `metBy`
+when the owner records one: the release prod serves, when that is not the branch's
+previous commit (after a rollback, or a deploy that did not finish). When no release of
+the backend has reached the branch yet there is nothing to roll back to, and the change's
+own backend must pass instead, so that it is a release a later one can roll back to. What
+this cannot see is which release is deployed and serving: the operator confirms that
 (infra/README.md, Release gates).
+
+A gate without a probe, or one that names an exact compatibility version
+(`compatibilityContract`), is met only by a recorded `metBy` below `fromContract` that is
+on the branch, carries that version and passes the probe, as before.
 
 Usage (from the repository root, with the history fetched):
 
@@ -59,7 +64,7 @@ class Gate:
     requires: str
     met_by: dict[str, str] | None
     compatibility_contract: Version | None = None  # the exact version that meets it
-    probe: Path | None = None  # stored records the release must read and write back whole
+    probe: Path | None = None  # stored records (a file, or a directory of them) kept whole
 
 
 def parse_version(text: str) -> Version:
@@ -90,6 +95,12 @@ def load_gates(text: str) -> list[Gate]:
     ]
 
 
+def records_files(repo: Path, probe: Path) -> list[Path]:
+    """The records files a probe names: the file, or every JSON file in the directory."""
+    path = repo / probe
+    return sorted(path.glob("*.json")) if path.is_dir() else [path]
+
+
 # The Python environment of a release's own backend: its locked dependencies, no dev group.
 type PythonIn = Callable[[Path], list[str]]
 
@@ -98,17 +109,20 @@ def release_python(backend: Path) -> list[str]:
     return ["uv", "run", "--frozen", "--no-dev", "--project", str(backend), "python", "-I"]
 
 
-def run_probe(repo: Path, commit: str, records: Path, python_in: PythonIn = release_python) -> list[str]:
+def run_probe(repo: Path, commit: str, records: Sequence[Path], python_in: PythonIn = release_python) -> list[str]:
     """What the compatibility probe found running the commit's own backend against the
-    records (empty when every record is read and written back whole)."""
+    records files (empty when every record is read and written back whole)."""
     archive = _git_bytes(repo, "archive", "--format=tar", commit, "backend")
     if archive is None:
         return [f"{commit} has no backend/ to probe."]
+    if not records:
+        return ["the probe names no records files."]
     with tempfile.TemporaryDirectory() as tmp:
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(tmp, filter="data")
         backend = Path(tmp) / "backend"
-        command = [*python_in(backend), str((repo / PROBE).resolve()), "--src", str(backend / "src"), str((repo / records).resolve())]
+        files = [str((repo / r).resolve()) for r in records]
+        command = [*python_in(backend), str((repo / PROBE).resolve()), "--src", str(backend / "src"), *files]
         try:
             ran = subprocess.run(command, capture_output=True, text=True, check=False, cwd=tmp, timeout=PROBE_SECONDS)
         except FileNotFoundError:
@@ -130,8 +144,87 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False)
 
 
+def _commit(repo: Path, revision: str) -> str | None:
+    ran = _git(repo, "rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}")
+    return ran.stdout.strip() if ran.returncode == 0 else None
+
+
+def previous_release(repo: Path, base: str) -> str | None:
+    """The branch's commit before the change under test (HEAD): `base` itself for a pull
+    request, whose base is the branch; its first parent when `base` is the change, as in
+    the deploy run of a push; None when the branch had no commit before it."""
+    head, at = _commit(repo, "HEAD"), _commit(repo, base)
+    if at is None or at != head:
+        return at
+    return _commit(repo, f"{at}^1")
+
+
+def _has_backend(repo: Path, commit: str | None) -> bool:
+    return commit is not None and _git(repo, "cat-file", "-e", f"{commit}:backend").returncode == 0
+
+
 def _show(v: Version) -> str:
     return ".".join(str(p) for p in v)
+
+
+def _recorded(repo: Path, gate: Gate, base: str, held: str) -> tuple[str | None, list[str]]:
+    """The recorded `metBy` commit, once it is verified as far as history can verify it,
+    or what is wrong with the record."""
+    met = gate.met_by or {}
+    commit, recorded = met.get("commit", ""), met.get("contract", "")
+    if not _COMMIT.match(commit):
+        return None, [f"release gate {gate.id}: metBy.commit must be a full commit id."]
+    if _git(repo, "merge-base", "--is-ancestor", commit, base).returncode != 0:
+        return None, [
+            f"release gate {gate.id}: {held} The recorded commit {commit} is not on"
+            f" {gate.branch} (not an ancestor of {base}), so the release that meets it is not"
+            " live there yet."
+        ]
+    shown = _git(repo, "show", f"{commit}:{CONTRACT}")
+    if shown.returncode != 0:
+        return None, [f"release gate {gate.id}: {commit} has no {CONTRACT}."]
+    at_commit = contract_version(shown.stdout)
+    exact = gate.compatibility_contract
+    # A probe gate's record is the release prod serves, at any version: the probe is the
+    # evidence. Any other record is a release below the gate's first version.
+    below = (gate.probe is not None and exact is None) or at_commit < gate.from_contract
+    if not below or _show(at_commit) != recorded:
+        return None, [
+            f"release gate {gate.id}: the recorded commit {commit} carries contract"
+            f" {_show(at_commit)}, not the recorded {recorded or '(none)'}"
+            + ("." if gate.probe is not None and exact is None else f" below {_show(gate.from_contract)}.")
+        ]
+    if exact is not None and at_commit != exact:
+        return None, [
+            f"release gate {gate.id}: the recorded commit {commit} carries contract"
+            f" {_show(at_commit)}, not the compatibility release {_show(exact)} the gate"
+            " waits for."
+        ]
+    return commit, []
+
+
+def _probe_gate(repo: Path, gate: Gate, base: str, held: str, python_in: PythonIn) -> list[str]:
+    """A probe gate: the releases a rollback can return to keep every record whole."""
+    assert gate.probe is not None
+    files = records_files(repo, gate.probe)
+    previous = previous_release(repo, base)
+    targets: list[str] = []
+    found: list[str] = []
+    if gate.met_by is not None:
+        commit, found = _recorded(repo, gate, base, held)
+        if commit is None:
+            return found
+        targets.append(commit)
+    if _has_backend(repo, previous):
+        assert previous is not None
+        targets.insert(0, previous)
+    elif not targets:
+        # No release of the backend is on the branch: there is nothing to roll back to, and
+        # this change is what the next one rolls back to, so it must keep the records itself.
+        targets.append("HEAD")
+    for commit in dict.fromkeys(targets):
+        found += [f"release gate {gate.id}: {held} {p}" for p in run_probe(repo, commit, files, python_in)]
+    return found
 
 
 def problems(repo: Path, branch: str, base: str, python_in: PythonIn = release_python) -> list[str]:
@@ -147,47 +240,23 @@ def problems(repo: Path, branch: str, base: str, python_in: PythonIn = release_p
             f"{CONTRACT} is {_show(version)}, and contract {_show(gate.from_contract)} or later"
             f" may reach {branch} only after this is true: {gate.requires}"
         )
-        met = gate.met_by
-        if met is None:
+        if gate.probe is not None and gate.compatibility_contract is None:
+            found += _probe_gate(repo, gate, base, held, python_in)
+            continue
+        if gate.met_by is None:
             found.append(
                 f"release gate {gate.id}: {held} Once that release is on {branch}, record it in"
                 f" {GATES} as metBy (its contract version and its commit on {branch});"
                 " infra/README.md, Release gates."
             )
             continue
-        commit, recorded = met.get("commit", ""), met.get("contract", "")
-        if not _COMMIT.match(commit):
-            found.append(f"release gate {gate.id}: metBy.commit must be a full commit id.")
-            continue
-        if _git(repo, "merge-base", "--is-ancestor", commit, base).returncode != 0:
-            found.append(
-                f"release gate {gate.id}: {held} The recorded commit {commit} is not on"
-                f" {branch} (not an ancestor of {base}), so the release that meets it is not"
-                " live there yet."
-            )
-            continue
-        shown = _git(repo, "show", f"{commit}:{CONTRACT}")
-        if shown.returncode != 0:
-            found.append(f"release gate {gate.id}: {commit} has no {CONTRACT}.")
-            continue
-        at_commit = contract_version(shown.stdout)
-        if at_commit >= gate.from_contract or _show(at_commit) != recorded:
-            found.append(
-                f"release gate {gate.id}: the recorded commit {commit} carries contract"
-                f" {_show(at_commit)}, not the recorded {recorded or '(none)'} below"
-                f" {_show(gate.from_contract)}."
-            )
-            continue
-        wanted = gate.compatibility_contract
-        if wanted is not None and at_commit != wanted:
-            found.append(
-                f"release gate {gate.id}: the recorded commit {commit} carries contract"
-                f" {_show(at_commit)}, not the compatibility release {_show(wanted)} the gate"
-                " waits for."
-            )
-            continue
-        if gate.probe is not None:
-            found += [f"release gate {gate.id}: {p}" for p in run_probe(repo, commit, gate.probe, python_in)]
+        commit, wrong = _recorded(repo, gate, base, held)
+        found += wrong
+        if commit is not None and gate.probe is not None:
+            found += [
+                f"release gate {gate.id}: {p}"
+                for p in run_probe(repo, commit, records_files(repo, gate.probe), python_in)
+            ]
     return found
 
 

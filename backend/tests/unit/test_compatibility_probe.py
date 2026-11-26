@@ -6,8 +6,10 @@ itself; run with UPDATE_FIXTURES=1 to rewrite them after a deliberate change to 
 model (a new field then fails test_the_records_are_what_this_contract_stores until then).
 """
 
+import importlib
 import json
 import os
+import random
 import subprocess
 import sys
 from collections.abc import Collection, Sequence
@@ -22,6 +24,15 @@ from phishai.domain.models import IndicatorCategory, ScenarioType
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import PoolItem
 from phishai.domain.progression.rounds import ServedItem
+from phishai.domain.stored import READER_LEVEL, StoredRecord, storage_document
+from tests.stored_records import (
+    instances,
+    persisted_roots,
+    pin_closure_models,
+    sample_records,
+    tolerant_models,
+    with_unknown_fields,
+)
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, T0, item, other
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -36,9 +47,19 @@ STORED: tuple[type[BaseModel], ...] = (
 )
 
 
-def _records_path() -> Path:
+def _probe_dir() -> Path:
     (gate,) = [g for g in json.loads(GATES.read_text())["gates"] if g["fromContract"] == "1.7.0"]
     return REPO_ROOT / str(gate["probe"])
+
+
+def _records_path() -> Path:
+    """The records 1.7.0 stores, one of the files the gate's probe reads."""
+    return _probe_dir() / "progression-1.7.0.json"
+
+
+def _future_path() -> Path:
+    """Every stored model with fields no release knows, at every depth."""
+    return _probe_dir() / "future-records.json"
 
 
 def _records() -> list[dict[str, Any]]:
@@ -124,9 +145,9 @@ def _built() -> dict[str, Any]:
         "description": (
             "Stored progression records as contract 1.7.0 writes them (LearnerState, with its"
             " OpenRound and RecordedAnswer; ClosedRecord), each the JSON the DynamoDB adapter"
-            " stores. The release gate compatibility-release-before-1.7.0 has the recorded"
-            " compatibility release's own models read each and write it back whole"
-            " (.github/scripts/compat_probe.py). Built and checked by"
+            " stores. The release gate tolerant-readers-before-new-stored-fields has the"
+            " release a rollback returns to read each with its own models and write it back"
+            " whole (.github/scripts/compat_probe.py). Built and checked by"
             " backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it)."
         ),
         "contract": "1.7.0",
@@ -188,7 +209,9 @@ def test_the_records_set_every_field_of_the_four_stored_models() -> None:
     for model in STORED:
         assert instances[model], model.__name__
         for name, field in model.model_fields.items():
-            if field.exclude:
+            # The marker (phishai.domain.stored) is a later field, left out at 0, which
+            # 1.7.0 never writes; future-records.json sets it.
+            if field.exclude or name in StoredRecord.model_fields:
                 continue
             key = field.alias or name
             assert any(i.get(key) not in (None, {}, []) for i in instances[model]), (
@@ -207,8 +230,102 @@ def _probe(records: Path, *src: Path) -> subprocess.CompletedProcess[str]:
 
 
 def test_this_release_passes_its_own_probe() -> None:
-    ran = _probe(_records_path(), SRC)
-    assert (ran.returncode, ran.stdout) == (0, "")
+    """Every records file the gate probes, as the gate runs it on the release a rollback
+    returns to: so this release, once on main, is one a later release can roll back to."""
+    files = sorted(_probe_dir().glob("*.json"))
+    assert {f.name for f in files} == {"progression-1.7.0.json", "future-records.json"}
+    for records in files:
+        ran = _probe(records, SRC)
+        assert (ran.returncode, ran.stdout) == (0, ""), records.name
+
+
+# Future records: every stored model with fields no release knows, at every depth, and the
+# three kinds of field later releases add (docs/architecture.md, Stored records).
+
+FUTURE_SEED = 20261126
+# Fields of the three changes that showed the need, as such a release might store them:
+# module scores (1.7.0) are in progression-1.7.0.json; spaced revisits mark a served item;
+# content quality records a scenario's structure and review on its pool descriptor, and a
+# held item carries the marker, so a release that cannot judge the review never serves it.
+_REVISIT = {"revisit": {"of": "round-1", "dueOn": "2026-12-01", "interval": 7}}
+_QUALITY = {
+    "structure": {"beats": ["pretext", "ask", "deadline"], "version": 2},
+    "reviewed": {"by": "rubric-3", "at": "2026-11-25T10:00:00Z", "passed": True},
+}
+
+
+def _cover(records: Sequence[BaseModel]) -> list[BaseModel]:
+    """The fewest sample records (greedily) that between them hold every tolerant model."""
+    wanted = set(tolerant_models())
+    chosen: list[BaseModel] = []
+    while wanted:
+        best = max(records, key=lambda r: len(wanted & {type(i) for i in instances(r)}))
+        held = {type(i) for i in instances(best)}
+        assert wanted & held, sorted(m.__name__ for m in wanted)
+        chosen.append(best)
+        wanted -= held
+    return chosen
+
+
+def _future_built() -> dict[str, Any]:
+    rng = random.Random(FUTURE_SEED)
+    records: list[tuple[BaseModel, dict[str, Any], str]] = []
+    for record in _cover(sample_records()):
+        _, future = with_unknown_fields(record, rng)
+        records.append((record, future, "unknown fields on every model object"))
+    state = next(r for r in sample_records() if isinstance(r, ln.LearnerState) and r.open_round)
+    revisits = storage_document(state)
+    for served in revisits["openRound"]["round"]["items"][:2]:
+        served.update(_REVISIT)
+    records.append((state, revisits, "spaced revisits: served items marked as revisits"))
+    pool = item("pool-quality", categories=(IndicatorCategory.CODE_REQUEST,))
+    records.append((pool, storage_document(pool) | _QUALITY, "content quality: a reviewed item"))
+    held = storage_document(pool) | _QUALITY | {"minReader": READER_LEVEL + 1}
+    records.append((pool, held, "content quality: an item held by a rule this release lacks"))
+    return {
+        "description": (
+            "Stored records as a release after this one might write them: every stored model"
+            " the DynamoDB adapter persists (except the scenario and the legacy profile, which"
+            " stay strict until the release that moves the content-rules pin), with fields no"
+            " release knows on every model object at every depth, and the fields of spaced"
+            " revisits and content quality. The release gate"
+            " tolerant-readers-before-new-stored-fields has the release a rollback returns to"
+            " read each and write it back whole (.github/scripts/compat_probe.py). Built and"
+            " checked by backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1"
+            " rewrites it)."
+        ),
+        "records": [
+            {
+                "model": f"{type(model).__module__}:{type(model).__name__}",
+                "what": what,
+                "stored": future,
+            }
+            for model, future, what in records
+        ],
+    }
+
+
+def test_the_future_records_are_built_by_this_release() -> None:
+    built = _future_built()
+    if os.environ.get("UPDATE_FIXTURES"):
+        _future_path().write_text(json.dumps(built, indent=2, ensure_ascii=False) + "\n")
+    assert json.loads(_future_path().read_text()) == built
+
+
+def test_the_future_records_hold_every_tolerant_model_with_unknown_fields() -> None:
+    records = json.loads(_future_path().read_text())["records"]
+    models = {r["model"] for r in records}
+    assert models == {f"{m.__module__}:{m.__name__}" for m in persisted_roots()} - {
+        f"{m.__module__}:{m.__name__}" for m in pin_closure_models()
+    }
+    held: set[type[BaseModel]] = set()
+    for record in records:
+        module, _, name = record["model"].partition(":")
+        model = getattr(importlib.import_module(module), name)
+        parsed = model.model_validate(record["stored"])
+        assert storage_document(parsed) == record["stored"]
+        held |= {type(i) for i in instances(parsed) if i.__pydantic_extra__}
+    assert held == set(tolerant_models())
 
 
 _STAND_IN = """from pydantic import BaseModel, ConfigDict

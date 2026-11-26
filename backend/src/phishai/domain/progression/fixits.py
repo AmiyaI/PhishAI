@@ -71,11 +71,12 @@ from datetime import datetime, timedelta, tzinfo
 from enum import StrEnum
 from functools import cache, partial
 
-from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
+from phishai.domain.models import IndicatorCategory, ScenarioType, Text, Verdict
 from phishai.domain.pretext_model import ASK_CATEGORY, Ask, Family
 from phishai.domain.progression.days import DayMark, Instant, mark_day, utc
 from phishai.domain.progression.items import Count, PoolItem
 from phishai.domain.progression.standing import NewItems, library_entry
+from phishai.domain.stored import StoredModel
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +112,7 @@ class FixItState(StrEnum):
     WAITING_FOR_CONTENT = "waiting_for_content"
 
 
-class FixIt(DomainModel):
+class FixIt(StoredModel):
     id: Text  # the item it was opened for; one fix-it per item
     module: ScenarioType
     kind: Verdict

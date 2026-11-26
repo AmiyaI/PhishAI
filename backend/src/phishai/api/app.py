@@ -58,6 +58,7 @@ from phishai.domain.progression.pool import (
     PoolExhaustedError,
 )
 from phishai.domain.quota import QuotaKind, QuotaScope
+from phishai.domain.stored import READER_LEVEL, StoredRecordTooNewError
 from phishai.observability import error_fields, logger
 from phishai.progression_service import (
     OpenRoundBelief,
@@ -66,6 +67,10 @@ from phishai.progression_service import (
     RecordsCursorError,
 )
 from phishai.service import TrainingService
+
+# Logged when a newer release's record is refused (phishai.domain.stored): the 503 it
+# answers is counted by the API's 5xx alarm; this record says why.
+STORED_RECORD_TOO_NEW = "stored record too new"
 
 
 def _json(status: HTTPStatus, payload: object) -> Response[str]:
@@ -127,6 +132,24 @@ def _retry_later_problem(error: PhishAIError) -> Documented | None:
                 ProblemCode.SERVICE_UNAVAILABLE,
                 "PhishAI is busy right now and could not save the new scenario. It counted"
                 " toward today's limit; try again shortly.",
+                _retry_after(error.retry_after_seconds),
+                None,
+            )
+        case StoredRecordTooNewError():
+            # A rollback is serving records a newer release marked (phishai.domain.stored):
+            # refused, closed, until the newer release is back. Counts and levels only.
+            logger.error(
+                STORED_RECORD_TOO_NEW,
+                extra={
+                    "record_kind": error.kind,
+                    "min_reader": error.min_reader,
+                    "reader_level": READER_LEVEL,
+                },
+            )
+            return (
+                ProblemCode.SERVICE_UNAVAILABLE,
+                "PhishAI is being updated and cannot save this right now. Nothing was saved"
+                " or counted; try again shortly.",
                 _retry_after(error.retry_after_seconds),
                 None,
             )

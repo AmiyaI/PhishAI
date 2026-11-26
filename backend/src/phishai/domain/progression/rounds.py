@@ -52,6 +52,7 @@ from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, 
 from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import AnsweredItem, Count, PoolItem, Seconds
 from phishai.domain.progression.standing import NewItems
+from phishai.domain.stored import StoredModel
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,12 +208,12 @@ def compose_round(
 # Playing
 
 
-class ServedItem(DomainModel):
+class ServedItem(StoredModel):
     item: PoolItem
     fresh: bool  # never served to this learner before, by scenario or by template
 
 
-class Round(DomainModel):
+class Round(StoredModel):
     """An open round: its declared items, in the order served."""
 
     id: Text
@@ -368,7 +369,7 @@ class Bias(StrEnum):
 BIAS_MARGIN = Fraction(1, 3)
 
 
-class Calibration(DomainModel):
+class Calibration(StoredModel):
     """The answered items in signal detection terms, for the round summary. A rate is None
     when no item of its class was answered, and then so is the bias."""
 

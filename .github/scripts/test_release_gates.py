@@ -1,5 +1,6 @@
-"""The release gates: contract 1.7.0 cannot reach main until the compatibility release it
-needs is recorded, and a recorded release is checked against main's history.
+"""The release gates: a change reaches main only when the release a rollback returns to
+keeps every record it stores (the probe gate), and a gate that waits for a recorded
+compatibility release checks that record against main's history.
 
 Run against throwaway repositories, and against this repository's own gate file and
 workflows: CI's ci-ok gate needs the job that runs it, and the deploy runs it first.
@@ -36,16 +37,19 @@ def _openapi(version: str) -> str:
     return f"openapi: 3.1.0\ninfo:\n  title: T\n  description: >\n    text\n  version: {version}\npaths: {{}}\n"
 
 
-def _gate_file(met_by: dict[str, str] | None, *, evidence: bool = True) -> str:
+def _gate_file(met_by: dict[str, str] | None, *, evidence: bool = True, probe_gate: bool = False) -> str:
     gate: dict[str, object] = {"id": "g", "branch": "main", "fromContract": "1.7.0", "requires": "the compatibility release.", "metBy": met_by}
-    if evidence:
+    if probe_gate:
+        gate |= {"probe": "api/compatibility/"}
+    elif evidence:
         gate |= {"compatibilityContract": "1.6.1", "probe": "api/compatibility/records.json"}
     return json.dumps({"gates": [gate]})
 
 
 # Stand-ins for a release's stored models, without pydantic (these tests run on the standard
 # library and pyyaml): "forbid" refuses a field it does not know, as 1.6.0's models do;
-# "ignore" drops it on the way back; "keep" writes it back, as the compatibility release must.
+# "ignore" drops it on the way back; "keep" writes it back, as a tolerant release does. The
+# probe writes back in the storage context (compat_probe.STORAGE_CONTEXT), as the adapter does.
 _MODELS = """import json
 
 
@@ -66,12 +70,15 @@ class LearnerState:
             data = {{k: v for k, v in data.items() if k in cls.FIELDS}}
         return cls(data)
 
-    def model_dump_json(self):
+    def model_dump_json(self, context=None):
+        assert context == {{"phishai.storage": True}}
         return json.dumps(self.data)
 """
 
-# What the later contract writes: a field the release under test does not know, nested.
+# What a later release writes: a field the release under test does not know, nested.
 _RECORDS = {"records": [{"model": "stored.models:LearnerState", "what": "t", "stored": {"version": 3, "totalXp": 10, "openRound": {"check": {"fixItId": "x"}}}}]}
+# A second records file, as a later release adds one to api/compatibility/.
+_MORE = {"records": [{"model": "stored.models:LearnerState", "what": "more", "stored": {"version": 4, "revisits": [1]}}]}
 
 
 def _local_python(_backend: Path) -> list[str]:
@@ -79,18 +86,33 @@ def _local_python(_backend: Path) -> list[str]:
     return [sys.executable, "-I"]
 
 
-def _commit(repo: Path, version: str, met_by: dict[str, str] | None = None, *, models: str = "keep", evidence: bool = True) -> str:
+def _commit(
+    repo: Path,
+    version: str,
+    met_by: dict[str, str] | None = None,
+    *,
+    models: str | None = "keep",
+    evidence: bool = True,
+    probe_gate: bool = False,
+) -> str:
+    """A commit of the gate file, records and probe, with a backend whose stored models
+    behave as `models` says, or none (`models=None`: no release of the backend yet)."""
     (repo / "api" / "compatibility").mkdir(parents=True, exist_ok=True)
     (repo / "api" / "openapi.yaml").write_text(_openapi(version))
-    (repo / "api" / "release-gates.json").write_text(_gate_file(met_by, evidence=evidence))
+    (repo / "api" / "release-gates.json").write_text(_gate_file(met_by, evidence=evidence, probe_gate=probe_gate))
     (repo / "api" / "compatibility" / "records.json").write_text(json.dumps(_RECORDS))
+    if probe_gate:
+        (repo / "api" / "compatibility" / "zz-more.json").write_text(json.dumps(_MORE))
     (repo / ".github" / "scripts").mkdir(parents=True, exist_ok=True)
     (repo / ".github" / "scripts" / "compat_probe.py").write_text((SCRIPT.parent / "compat_probe.py").read_text())
-    (repo / "backend" / "src" / "stored").mkdir(parents=True, exist_ok=True)
-    (repo / "backend" / "src" / "stored" / "__init__.py").write_text("")
-    (repo / "backend" / "src" / "stored" / "models.py").write_text(_MODELS.format(mode=models))
+    if models is None:
+        subprocess.run([*GIT, "-C", str(repo), "rm", "-rq", "--ignore-unmatch", "backend"], check=True)
+    else:
+        (repo / "backend" / "src" / "stored").mkdir(parents=True, exist_ok=True)
+        (repo / "backend" / "src" / "stored" / "__init__.py").write_text("")
+        (repo / "backend" / "src" / "stored" / "models.py").write_text(_MODELS.format(mode=models))
     subprocess.run([*GIT, "-C", str(repo), "add", "."], check=True)
-    subprocess.run([*GIT, "-C", str(repo), "commit", "-q", "-m", version], check=True)
+    subprocess.run([*GIT, "-C", str(repo), "commit", "-q", "--allow-empty", "-m", version], check=True)
     return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
 
 
@@ -98,6 +120,105 @@ def _commit(repo: Path, version: str, met_by: dict[str, str] | None = None, *, m
 def repo(tmp_path: Path) -> Path:
     subprocess.run([*GIT, "init", "-q", "-b", "main", str(tmp_path)], check=True)
     return tmp_path
+
+
+# The probe gate: the release a rollback returns to must keep every record.
+
+
+def test_the_first_release_of_the_backend_must_keep_records_itself(repo: Path) -> None:
+    """main holds no release of the backend (prod serves none): nothing to roll back to,
+    so the change's own backend must pass, to be a release the next one can roll back to."""
+    gates = _gates()
+    base = _commit(repo, "1.0.0", models=None, probe_gate=True)
+    _commit(repo, "1.7.0", models="keep", probe_gate=True)
+    assert gates.problems(repo, "main", base, _local_python) == []
+    _commit(repo, "1.7.0", models="forbid", probe_gate=True)
+    (found, *more) = gates.problems(repo, "main", base, _local_python)
+    assert "the compatibility probe failed against HEAD" in found
+    assert "refused (ValueError: 1 validation errors for LearnerState)" in found
+    assert len(more) == 1  # the second records file, named
+    assert "zz-more.json: record 0" in more[0]
+
+
+def test_a_change_is_held_back_while_the_release_before_it_loses_records(repo: Path) -> None:
+    """The precise rule: the release on main before a change that stores new fields must
+    read them and write them back whole. A release that refuses them (1.6.0's strict
+    models) or drops them holds every later change back until a tolerant one is there."""
+    gates = _gates()
+    for models, finding in (("forbid", "refused (ValueError"), ("ignore", "not written back whole: /openRound")):
+        strict = _commit(repo, "1.6.0", models=models, probe_gate=True)
+        _commit(repo, "1.7.0", models="keep", probe_gate=True)
+        found = gates.problems(repo, "main", strict, _local_python)
+        assert found, models
+        assert all(f"the compatibility probe failed against {strict}" in f for f in found)
+        assert finding in found[0]
+        assert "may reach main only after this is true: the compatibility release." in found[0]
+    tolerant = _commit(repo, "1.7.0", models="keep", probe_gate=True)
+    _commit(repo, "1.8.0", models="keep", probe_gate=True)
+    assert gates.problems(repo, "main", tolerant, _local_python) == []
+
+
+def test_the_deploy_run_probes_the_release_before_the_pushed_commit(repo: Path) -> None:
+    """The deploy passes the pushed commit itself as the base: the release a rollback
+    returns to is then its first parent, not the change."""
+    gates = _gates()
+    _commit(repo, "1.6.0", models="forbid", probe_gate=True)
+    head = _commit(repo, "1.7.0", models="keep", probe_gate=True)
+    (found, *_) = gates.problems(repo, "main", head, _local_python)
+    assert "failed against" in found
+    assert head not in found
+    assert gates.previous_release(repo, head) != head
+
+
+def test_the_release_prod_serves_is_probed_too_when_it_is_recorded(repo: Path) -> None:
+    """After a rollback prod may serve an older commit than main's: the owner records it as
+    metBy, and it must keep the records as well, at any contract version (the probe is
+    the evidence)."""
+    gates = _gates()
+    serving = _commit(repo, "1.7.0", models="forbid", probe_gate=True)
+    base = _commit(repo, "1.7.0", models="keep", probe_gate=True)
+    _commit(repo, "1.8.0", {"contract": "1.7.0", "commit": serving}, probe_gate=True)
+    found = gates.problems(repo, "main", base, _local_python)
+    assert found
+    assert all(f"failed against {serving}" in f for f in found)
+    fixed = _commit(repo, "1.7.0", models="keep", probe_gate=True)
+    _commit(repo, "1.8.0", {"contract": "1.7.0", "commit": fixed}, probe_gate=True)
+    assert gates.problems(repo, "main", fixed, _local_python) == []
+    _commit(repo, "1.8.0", {"contract": "1.6.9", "commit": fixed}, probe_gate=True)
+    (wrong,) = gates.problems(repo, "main", fixed, _local_python)
+    assert "carries contract 1.7.0, not the recorded 1.6.9." in wrong
+
+
+def test_a_recorded_serving_release_must_be_on_main(repo: Path) -> None:
+    gates = _gates()
+    base = _commit(repo, "1.7.0", probe_gate=True)
+    subprocess.run([*GIT, "-C", str(repo), "checkout", "-q", "-b", "elsewhere"], check=True)
+    off_main = _commit(repo, "1.7.0", probe_gate=True)
+    subprocess.run([*GIT, "-C", str(repo), "checkout", "-q", "main"], check=True)
+    _commit(repo, "1.8.0", {"contract": "1.7.0", "commit": off_main}, probe_gate=True)
+    (found,) = gates.problems(repo, "main", base, _local_python)
+    assert "is not on main" in found
+
+
+def test_the_probe_gate_spares_dev_and_contracts_below_it(repo: Path) -> None:
+    gates = _gates()
+    _commit(repo, "1.6.0", models="forbid", probe_gate=True)
+    head = _commit(repo, "1.6.5", models="forbid", probe_gate=True)
+    assert gates.problems(repo, "main", head, _local_python) == []  # below fromContract
+    head = _commit(repo, "1.7.0", models="forbid", probe_gate=True)
+    assert gates.problems(repo, "dev", head, _local_python) == []  # the gate is for main only
+
+
+def test_without_uv_the_probe_gate_fails_closed(repo: Path) -> None:
+    gates = _gates()
+    base = _commit(repo, "1.7.0", probe_gate=True)
+    _commit(repo, "1.8.0", probe_gate=True)
+    (found,) = gates.problems(repo, "main", base, lambda _: ["no-such-python-for-the-probe"])
+    assert "the compatibility probe needs no-such-python-for-the-probe, which is not installed." in found
+
+
+# A gate that waits for a recorded compatibility release (no such gate is live; the script
+# keeps the rule for one that names an exact version).
 
 
 def test_1_7_0_is_held_back_from_main_until_the_compatibility_release_is_recorded(repo: Path) -> None:
@@ -194,30 +315,40 @@ def test_a_recorded_release_that_is_not_on_main_or_not_below_the_gate_is_refused
     assert "full commit id" in gates.problems(repo, "main", too_new)[0]
 
 
-def test_this_repository_holds_1_7_0_back_from_main_until_the_gate_is_met() -> None:
-    """The gate is live: while api/release-gates.json records no compatibility release, a
-    change headed to main at contract 1.7.0 or later fails, and dev never does."""
-    gates = _gates()
-    recorded = json.loads((REPO_ROOT / "api" / "release-gates.json").read_text())
-    (gate,) = [g for g in recorded["gates"] if g["fromContract"] == "1.7.0"]
-    assert gate["branch"] == "main"
-    assert gates.problems(REPO_ROOT, "dev", "HEAD") == []
-    if gate["metBy"] is None:
-        assert gates.problems(REPO_ROOT, "main", "HEAD")
+# This repository's gate.
 
 
-def test_this_repository_wants_the_exact_compatibility_release_and_its_probe() -> None:
-    """The gate names the version the docs name, and a probe of the records 1.7.0 writes
-    (backend/tests/unit/test_compatibility_probe.py checks they are those records)."""
-    gates = _gates()
+def _live_gate(gates: ModuleType) -> object:
     (gate,) = [g for g in gates.load_gates((REPO_ROOT / "api" / "release-gates.json").read_text()) if g.from_contract == (1, 7, 0)]
-    assert gate.compatibility_contract == (1, 6, 1)
-    assert gate.probe == Path("api/compatibility/progression-1.7.0.json")
-    records = json.loads((REPO_ROOT / gate.probe).read_text())
-    assert {r["model"].rpartition(":")[2] for r in records["records"]} == {"LearnerState", "ClosedRecord"}
-    # The runbook that tells the owner how to meet it (under infra/, which runs this suite;
-    # the guides under docs/ never do, test_ci_docs_job.py).
-    assert "the 1.6.1 compatibility release" in " ".join((REPO_ROOT / "infra" / "README.md").read_text().split())
+    return gate
+
+
+def test_this_repository_holds_main_to_the_probe_of_every_records_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The live gate is a probe gate for main over every file in api/compatibility/: the
+    records each release stores and the future records. Dev is never held back. Whatever
+    release main holds before the change is what is probed (the probe itself is stubbed
+    here: this suite has no backend environment)."""
+    gates = _gates()
+    gate = _live_gate(gates)
+    assert gate.branch == "main"
+    assert gate.compatibility_contract is None
+    assert gate.probe == Path("api/compatibility")
+    files = gates.records_files(REPO_ROOT, gate.probe)
+    assert {f.name for f in files} == {"progression-1.7.0.json", "future-records.json"}
+    future = json.loads((REPO_ROOT / "api" / "compatibility" / "future-records.json").read_text())
+    assert {r["model"].rpartition(":")[2] for r in future["records"]} >= {"LearnerState", "ClosedRecord", "PoolItem"}
+    assert gates.problems(REPO_ROOT, "dev", "HEAD") == []
+    probed: list[tuple[str, list[Path]]] = []
+    monkeypatch.setattr(gates, "run_probe", lambda _repo, commit, records, _python: probed.append((commit, list(records))) or ["lost"])
+    assert gates.problems(REPO_ROOT, "main", "HEAD")
+    ((commit, records),) = probed
+    assert records == files
+    assert commit in {gates.previous_release(REPO_ROOT, "HEAD"), "HEAD"}
+    # The runbook that tells the owner what to record and when (under infra/, which runs
+    # this suite; the guides under docs/ never do, test_ci_docs_job.py).
+    runbook = " ".join((REPO_ROOT / "infra" / "README.md").read_text().split())
+    assert "the release a rollback returns to" in runbook
+    assert "future-records.json" in runbook
 
 
 def _jobs(workflow: str) -> dict:
@@ -250,7 +381,7 @@ def test_the_deploy_runs_the_gate_before_it_selects_an_environment() -> None:
 
 
 def _uv_before(steps: list[dict], gate: dict) -> None:
-    """The probe runs a recorded release with uv, set up uncached before the gate."""
+    """The probe runs a release's own backend with uv, set up uncached before the gate."""
     (uv,) = [s for s in steps if str(s.get("uses", "")).startswith("astral-sh/setup-uv@")]
     assert steps.index(uv) < steps.index(gate)
     assert uv["with"]["enable-cache"] is False

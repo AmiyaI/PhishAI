@@ -562,9 +562,10 @@ jobs:
         run: '"$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --no-banner --exit-code 1 --log-opts="--full-history --diff-filter=tuxdb HEAD" .'
 
   # Contract versions held back from a branch until a precondition is met
-  # (api/release-gates.json, .github/scripts/release_gates.py): contract 1.7.0
-  # reaches main only after the compatibility release it needs is recorded
-  # there, and a recorded release is checked against the branch's history.
+  # (api/release-gates.json, .github/scripts/release_gates.py): from contract
+  # 1.7.0 a change reaches main only when the release a rollback returns to
+  # (main's commit before it, and a recorded metBy) keeps every stored record
+  # in api/compatibility/, probed with that release's own backend.
   # Every pull request and push, whatever changed, so no change headed to main
   # skips it (infra/README.md, Release gates).
   release-gates:

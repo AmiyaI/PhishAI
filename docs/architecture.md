@@ -866,26 +866,16 @@ which applies the older API first while the newer site is still live.
   `main` for the site that acknowledges them (below).
   **Rollback:** the progression item and closed round records that 1.7.0
   writes carry fields 1.6.0 refuses (its models forbid unknown fields), so
-  once 1.7.0 has served learners, rolling the API back below it breaks those
+  once 1.7.0 has served learners, rolling the API back to 1.6.0 breaks those
   learners' progression requests until it is rolled forward again. On dev,
   roll forward instead (the owner accepted this; dev test accounts are reset
-  after the merge). **Before 1.7.0 reaches production the 1.6.1 compatibility
-  release is required** (not built): a 1.6.1 on `main` whose stored models
-  (`LearnerState`, `OpenRound`, `RecordedAnswer`, `ClosedRecord`) accept and
-  write back fields they do not know, so a rollback from 1.7.0 keeps every
-  learner's module state and log counts (answers given while rolled back are
-  simply missing from the module records and logs). A reader that merely ignored unknown fields
-  would be worse than none: writing back without them would reset the log
-  counts, and on rolling forward every such learner would fail as
-  `progression log out of step`. **This is enforced:** `api/release-gates.json`
-  holds contract 1.7.0 back from `main`, and `.github/scripts/release_gates.py`
-  fails every pull request and push headed to `main` at 1.7.0 or later (CI's
-  `ci-ok` needs it) and stops the deploy before it selects an environment,
-  until the owner records the compatibility release there. A recorded one is
-  checked, not trusted: it must be on `main`, carry exactly 1.6.1, and its own
-  backend must read the records 1.7.0 writes (`api/compatibility/`) and write
-  them back whole; that it is deployed and serving, the gate cannot see, so
-  the owner confirms it first (`infra/README.md`, Release gates).
+  after the merge). Production never ran 1.6.0 or 1.7.0: the release with
+  tolerant readers (Stored records, below) is on `dev` before either can reach
+  `main`, and the release gate holds `main` to it, so the first release of
+  this backend in production already reads and keeps what later ones store.
+  This replaces the planned 1.6.1 compatibility release, which was needed
+  only if 1.6.0 had reached production first.
+
 - **A new red flag category ships in two releases.** The first adds it to the
   contract, the site's labels and the backend enum, and emits nothing new;
   the second adds it to `EMITTED_CATEGORIES`. A site built with the open
@@ -920,6 +910,156 @@ which applies the older API first while the newer site is still live.
   with a branded page and a way to recover (`frontend/src/app/routes.tsx`),
   which also covers a page chunk that disappeared with a deploy, and a boundary
   around the app catches anything outside the routes.
+
+## Stored records
+
+The table outlives every release, and a rollback hands the records a newer
+release stored to an older one. Three changes in one week showed what that
+breaks when stored models forbid unknown fields: 1.7.0's module scores, a
+`revisit` field on served items (spaced revisits) and `structure` and
+`reviewed` on scenarios and pool items (content quality, also inside the
+learner's rounds and history). Each made the release before it refuse every
+learner or pool item written since.
+
+**The policy.** Every model the DynamoDB adapter persists derives from one
+base, `StoredModel` (`backend/src/phishai/domain/stored.py`):
+
+- **Readers tolerate.** A stored model accepts fields it does not know, at
+  every depth. Fields it knows are validated exactly as before: a wrong type,
+  or a value a known enum does not have, is still refused (which is why a
+  stored enum value ships in two releases, above).
+- **Writers preserve.** The unknown fields ride on the model (`model_copy`
+  keeps them) and the one storage dump (`storage_json`, `storage_document`,
+  in the storage context) writes them back, so a read, modify and write keeps
+  what a newer release recorded on every object it did not replace. An event
+  that changes an object it read changes a copy (`stored.revised`, validated
+  as a new object would be), never a new object built from the known fields.
+  The adapter's writes keep the item's other attributes too: every rewrite is
+  an UpdateItem that sets only the attributes this release owns (the learner's
+  state and the profile, a template claim, an audio claim taken over, an
+  adopted pool item); a Put only ever creates an item.
+- **Nothing unknown reaches a client.** Every dump other than the storage
+  dump, the API's response serializer above all, leaves unknown fields out;
+  response models stay strict (the records export's entry views forbid
+  unknown fields). Request bodies are unchanged: strict.
+- **No opt out.** `backend/tests/unit/test_stored_records.py` enumerates every
+  model the adapter persists, from the adapter's own imports and their nested
+  fields, and fails if one does not derive from `StoredModel`, overrides its
+  config or serializer, or loses an arbitrary unknown field, scalar or nested,
+  through a read and a write. It also plays a learner through every event
+  that rewrites the progression item with a unique unknown field on every
+  object and names any event that drops one.
+  `backend/tests/adapters/test_stored_round_trip.py` does the same for every
+  write path on moto (transactions, conditional and partial updates, parking
+  and adoption, the backfill's judgement, reservations), including numbers
+  (an integer stays an integer, a fraction the same fraction).
+
+**What it guarantees, and what it does not.** Preserving unknown fields makes
+an older release *safe*: it neither refuses nor destroys what a newer one
+stored. It does not make it *correct*: it acts without the meaning of the
+fields it carries. It would ignore module scores, or serve an item a newer
+release held back through a new field. So a record can say an older release
+must not act on it. A `StoredRecord` (the learner's progression state and a
+pool descriptor) carries `minReader`, left out of what is stored while it is
+0: a release that gives a record meaning an older release must not override
+raises `READER_LEVEL` by one and sets `minReader` to it on exactly the records
+that carry that meaning. A release whose `READER_LEVEL` is lower fails closed
+for that record:
+
+| Record | Rewritten by | An older release, when `minReader` is above its level |
+|---|---|---|
+| Learner progression (`PROGRESSION`) | every event | refuses every write (`save_learner`): a 503 `service_unavailable` with `Retry-After: 60`, logged as `stored record too new` with the record kind and both levels, counted by the API's 5xx alarm; nothing is written. Reads, which write nothing, still answer with what it knows. |
+| Pool descriptor (index page, item record, parked list) | the backfill, adoption | holds the item (`ItemState.HELD`): never serves it, judges it or replaces it, its template still taken; each pool read that finds any logs `pool items held` with the count. |
+| Closed round, answer and module event logs, generated scenario, attempt | never: written once | nothing to refuse; an older reader returns what it knows. |
+| Pool index reservations | every fill (minutes) | keeps a reservation it does not understand as the lock it is. |
+
+The three changes would use it this way:
+
+- **Module scores (1.7.0).** No marker: an older release keeps the module
+  records and log counts, and answers given while rolled back are missing
+  from them, which the owner accepted. A reader that ignored unknown fields
+  would have been worse than none: writing back without the log counts, and
+  on rolling forward every such learner fails as `progression log out of
+  step`.
+- **Spaced revisits.** The `revisit` field on a served item survives in the
+  open round, closed rounds and history. If an older release scoring a
+  revisit as a fresh item would corrupt the learner's record, that release
+  sets the learner's `minReader`, and the older release refuses that learner's
+  writes until it is back; otherwise no marker.
+- **Content quality.** `structure` and `reviewed` survive on pool
+  descriptors and inside rounds. An item the newer release holds back or
+  withdraws by a rule the older release lacks carries `minReader`, so the
+  older release never serves it. Its scenario's own fields need the scenario
+  to be tolerant, below.
+
+**Limits that remain.**
+
+- The stored scenario (`Scenario` and its content, red flags and company)
+  and the legacy learner profile (`LearnerProfile` and its parts) stay strict
+  for now: their modules are inside the content-rules fingerprint
+  (`backend/src/phishai/domain/content_rules.py`), so changing them moves the
+  pin and leaves the practice pool unverified until the owner's backfill.
+  They become tolerant in the release that moves the pin anyway; the guard
+  test lists exactly these and fails if any other model is strict. Until
+  then a release that adds a field to a stored scenario (content quality) is
+  held back from `main` by the release gate, whose probe the release before
+  it fails.
+- An object an event replaces whole by design starts without the unknown
+  fields of the one it replaces: a new learner day's mark and ledger, a new
+  round. A newer release's own replacement starts from its defaults too.
+- A stored enum still refuses a value it does not know: a new value ships in
+  two releases (Deploys and versions, above).
+- Numbers in a record stored as a DynamoDB map come back exactly up to the
+  17 significant digits of a float. Values are JSON values: a newer release
+  stores in a model's document only what `storage_document` produces (no
+  sets or binary inside a document).
+- Only releases from this one on are tolerant: a rollback below it, once a
+  later release stored anything new, breaks as before.
+- Reviews of past misses still show a held item, as they show a withdrawn
+  one: served history stays valid (`docs/progression.md`, Withdrawn pool items).
+- Tolerance cannot make the older release understand anything; the marker
+  only stops it acting. Whether to set the marker is the newer release's
+  decision, made in its review.
+
+**Rollback, before and after this release.** Before it, a rollback below the
+first release of a new stored field (1.7.0 to 1.6.0) broke every learner
+written since, so the rule was to roll forward. From this release on, a
+rollback to any release at or after it keeps every record whole; learners and
+items a newer release marked are refused or held, with the 503s and
+`pool items held` records saying so, until the newer release is back. To
+roll back: redeploy the older release's commit by the runbook
+(`infra/README.md`), expect those 503s for marked learners only, and roll
+forward when the cause is fixed; nothing needs repairing afterwards. A
+rollback below this release is never safe once a later release has stored
+anything new.
+
+**Adding a stored field from now on.** The release before yours already
+keeps it; what you add is the evidence and, when needed, the marker:
+
+1. Add the field with a default (optional, or the value the older release
+   would also have assumed). A change to an object an event read goes
+   through `stored.revised` or `model_copy`, never a new object built from
+   the known fields: `tests/unit/test_stored_records.py` follows every event
+   and fails on one that drops an unknown field.
+2. Add a records file under `api/compatibility/` with realistic records
+   carrying the field, built by a test as `progression-1.7.0.json` is
+   (`backend/tests/unit/test_compatibility_probe.py`, `UPDATE_FIXTURES=1`),
+   so the release gate probes the release a rollback returns to with them.
+3. Decide whether an older release acting without the field's meaning would
+   be wrong. If so, raise `READER_LEVEL` by one and set `minReader` on exactly
+   the records that carry the meaning, and say why in the pull request.
+4. A new stored model derives from `StoredModel` (`StoredRecord` for a record
+   an older release could act on wrongly): the guard test fails until it does.
+5. A new value in a stored enum ships in two releases (above), and a new
+   pool descriptor field must fit the index page: a full page of the largest
+   descriptors leaves about 40 bytes per descriptor of DynamoDB's 400 KB
+   (`backend/tests/adapters/test_stored_round_trip.py`).
+
+The release gate (`api/release-gates.json`) enforces the first part on
+`main`: a change may reach `main` only when the release a rollback returns to
+reads every record in `api/compatibility/` (each release's records and
+`future-records.json`, every stored model with fields no release knows at
+every depth) and writes it back whole (`infra/README.md`, Release gates).
 
 ## Data model
 

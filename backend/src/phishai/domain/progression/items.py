@@ -20,6 +20,7 @@ from typing import Annotated, Self
 from pydantic import Field, model_validator
 
 from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
+from phishai.domain.stored import StoredRecord
 
 MIN_TIER = 1
 MAX_TIER = 3
@@ -50,7 +51,7 @@ class ItemUse(StrEnum):
     ASSESSMENT = "assessment"
 
 
-class PoolItem(DomainModel):
+class PoolItem(StoredRecord):
     id: Text
     template_id: Text
     channel: ScenarioType

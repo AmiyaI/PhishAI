@@ -110,6 +110,7 @@ from phishai.domain.progression.standing import (
     template_id,
     withdrawn,
 )
+from phishai.domain.stored import StoredModel
 
 if TYPE_CHECKING:
     from phishai.domain.progression.views import PracticeView
@@ -248,7 +249,7 @@ class FillTarget(DomainModel):
     tier: Tier
 
 
-class Reservation(DomainModel):
+class Reservation(StoredModel):
     """A fill in progress: its template and cell, the token of the request that holds it,
     and when it lapses if that request dies before publishing."""
 

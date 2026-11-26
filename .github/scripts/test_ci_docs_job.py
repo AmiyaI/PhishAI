@@ -71,6 +71,7 @@ READS = {
         "api/openapi.yaml",  # tests/contract
         "api/release-gates.json",  # tests/unit/test_compatibility_probe.py
         "api/compatibility/progression-1.7.0.json",  # the same
+        "api/compatibility/future-records.json",  # the same
         ".github/scripts/compat_probe.py",  # the same, run with real pydantic models
         "infra/function-contract.json",  # tests/contract/test_function_contract.py
         "frontend/public/voiceovers/demo-voice-01.mp3",  # tests/unit/test_demo_audio.py
@@ -88,6 +89,7 @@ READS = {
         "api/openapi.yaml",  # test_runbook.py
         "api/release-gates.json",  # test_release_gates.py
         "api/compatibility/progression-1.7.0.json",  # the same
+        "api/compatibility/future-records.json",  # the same
         "frontend/public/voiceovers/demo-voice-01.mp3",  # test_runbook.py
     ],
 }
