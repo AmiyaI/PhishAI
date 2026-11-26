@@ -1,0 +1,338 @@
+/*
+ * The badge art (design rules B4: `badge-art` is a luminous root, rendered by
+ * one component, src/progression/badges/BadgeArt.tsx). An earned badge is a
+ * piece of the prism: glass with a violet core, a cool blue rim light, a
+ * highlight where light enters at the top and the refracted light leaving at
+ * the bottom. Its light sits inside the glass, where no text does; the only
+ * light outside it is the soft cast under the larger sizes, which takes its
+ * strength from the capped tokens alone (--moment-glow-a and -b: B4's 35% in
+ * dark, 18% in light), and stays within the badge's own box.
+ *
+ * Tiers are materials named for what the prism does: Clear (clear glass, a
+ * violet core), Prism (violet to blue light along the bevels) and Spectrum
+ * (the full fringe along the base: violet, blue, cyan and pink). A locked
+ * badge has no glass and no light: a calm silhouette and an outline at more
+ * than 3:1 against the page (WCAG 1.4.11).
+ *
+ * Still: nothing here animates. The round summary forms a badge it reveals
+ * (styles/moments.css), timed by its ladder step.
+ *
+ * BadgeArt.tsx and AchievementShelf.tsx import this file, so it arrives with
+ * the signed in pages' chunks and never weighs on the landing page. The design
+ * rule guards read it with the other stylesheets.
+ */
+@layer components {
+  .badge-art {
+    /* The glass's colours, all from the brand light stops and the theme. */
+    --ba-lilac: color-mix(in oklab, var(--glow-violet) 34%, white);
+    --ba-light: color-mix(in oklab, var(--glow-violet) 70%, white);
+    --ba-deep: color-mix(in oklab, var(--glow-violet) 50%, black);
+    --ba-night: color-mix(in oklab, var(--glow-violet) 38%, black);
+    --ba-rim-low: var(--glow-violet);
+    /* Locked: smoked glass on the page, its outline calm but above 3:1 on the surfaces it sits on. */
+    --ba-locked-fill: color-mix(in oklab, var(--surface-3) 70%, var(--surface));
+    --ba-locked-line: color-mix(in oklab, var(--ink-muted) 70%, var(--surface));
+
+    position: relative;
+    display: inline-block;
+    flex: none;
+    isolation: isolate;
+    line-height: 0;
+
+    .badge-svg,
+    .badge-facets {
+      position: relative;
+      display: block;
+      overflow: visible;
+    }
+
+    /* The light the glass casts on the surface under it: violet over most of it, a little blue, capped. */
+    .badge-cast {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(44% 20% at 50% 78%, color-mix(in srgb, var(--glow-violet) var(--moment-glow-a), transparent), transparent),
+        radial-gradient(46% 46% at 50% 50%, color-mix(in srgb, var(--glow-blue) var(--moment-glow-b), transparent), transparent);
+    }
+
+    /* Clear: the bevel catches the light at the top and deepens toward the base. */
+    .ba-bevel-0 {
+      stop-color: var(--ba-lilac);
+    }
+    .ba-bevel-1 {
+      stop-color: var(--ba-light);
+    }
+    .ba-bevel-2 {
+      stop-color: var(--glow-violet);
+    }
+    .ba-bevel-3 {
+      stop-color: color-mix(in oklab, var(--ba-deep) 84%, var(--glow-pink));
+    }
+    /* The face: the violet core glows low in the glass and the edges fall to depth. */
+    .ba-core-0 {
+      stop-color: var(--ba-light);
+    }
+    .ba-core-1 {
+      stop-color: var(--glow-violet);
+    }
+    .ba-core-2 {
+      stop-color: var(--ba-night);
+    }
+    .ba-gloss-0 {
+      stop-color: white;
+      stop-opacity: 0.28;
+    }
+    .ba-gloss-1 {
+      stop-color: white;
+      stop-opacity: 0;
+    }
+    /* The rim: cool light from above, falling to violet below. */
+    .ba-rim-0 {
+      stop-color: var(--glow-cyan);
+      stop-opacity: 0.95;
+    }
+    .ba-rim-1 {
+      stop-color: var(--glow-blue);
+      stop-opacity: 0.6;
+    }
+    .ba-rim-2 {
+      stop-color: var(--ba-rim-low);
+      stop-opacity: 0.5;
+    }
+    /* The lip: the glass's thickness catching the light along its upper edges. */
+    .ba-lip-0 {
+      stop-color: white;
+      stop-opacity: 0.9;
+    }
+    .ba-lip-1 {
+      stop-color: white;
+      stop-opacity: 0;
+    }
+    /* The face's edge: a highlight where the light enters, the refracted light where it leaves. */
+    .ba-edge-0 {
+      stop-color: white;
+      stop-opacity: 0.9;
+    }
+    .ba-edge-1 {
+      stop-color: white;
+      stop-opacity: 0;
+    }
+    .ba-edge-2 {
+      stop-color: var(--glow-cyan);
+      stop-opacity: 0;
+    }
+    .ba-edge-3 {
+      stop-color: var(--glow-cyan);
+      stop-opacity: 0.85;
+    }
+    .ba-glyph {
+      color: white;
+    }
+    .ba-glyph-depth {
+      color: var(--ba-night);
+      opacity: 0.75;
+    }
+
+    /* Spectrum's fringe along the base. */
+    .ba-fringe-0 {
+      stop-color: var(--glow-violet);
+    }
+    .ba-fringe-1 {
+      stop-color: var(--glow-blue);
+    }
+    .ba-fringe-2 {
+      stop-color: var(--glow-cyan);
+    }
+    .ba-fringe-3 {
+      stop-color: var(--glow-pink);
+    }
+
+    /* The band of light the round summary passes through a forming badge (styles/moments.css). At rest it is unseen. */
+    .ba-sheen {
+      opacity: 0;
+      transform-box: fill-box;
+    }
+    .ba-sheen-0 {
+      stop-color: white;
+      stop-opacity: 0;
+    }
+    .ba-sheen-1 {
+      stop-color: white;
+      stop-opacity: 0.55;
+    }
+
+    /* Locked: no glass, no light. */
+    .ba-locked {
+      fill: var(--ba-locked-fill);
+      stroke: var(--ba-locked-line);
+    }
+    .ba-locked-face {
+      stroke: var(--ba-locked-line);
+      opacity: 0.35;
+    }
+    .ba-locked-lip {
+      stroke: white;
+      opacity: 0.08;
+    }
+    .ba-glyph-locked {
+      color: var(--ba-locked-line);
+    }
+    .ba-veil {
+      fill: var(--ba-locked-line);
+      opacity: 0.6;
+    }
+    /* The higher tiers' second cut in the face. */
+    .ba-cut {
+      stroke: white;
+      opacity: 0.3;
+    }
+
+    /* Progress: light along the edge for the share done. */
+    .ba-arc-0 {
+      stop-color: var(--glow-violet);
+    }
+    .ba-arc-1 {
+      stop-color: var(--glow-blue);
+    }
+
+    /* The tier facets: lit for the tiers reached, outlined for the rest. */
+    .ba-facet-lit {
+      fill: var(--ink);
+    }
+    .ba-facet {
+      fill: var(--ba-locked-line);
+      opacity: 0.5;
+    }
+
+    /* An achievement this build does not know yet: a plain ring, its name beside it. */
+    .ba-unknown {
+      stroke: var(--ba-locked-line);
+    }
+  }
+  .badge-art[data-state='earned'] .ba-unknown {
+    stroke: var(--accent-ink);
+  }
+
+  /* Prism: violet to blue light along the bevels, a bluer rim. */
+  .badge-art:is([data-tier='prism'], [data-tier='spectrum']) {
+    .ba-bevel-2 {
+      stop-color: color-mix(in oklab, var(--glow-violet) 55%, var(--glow-blue));
+    }
+    .ba-bevel-3 {
+      stop-color: color-mix(in oklab, var(--glow-blue) 60%, black);
+    }
+    .ba-rim-0 {
+      stop-color: white;
+    }
+    .ba-rim-1 {
+      stop-color: var(--glow-blue);
+      stop-opacity: 0.95;
+    }
+    .ba-rim-2 {
+      stop-color: var(--glow-blue);
+      stop-opacity: 0.7;
+    }
+    .ba-edge-2,
+    .ba-edge-3 {
+      stop-color: var(--glow-blue);
+    }
+  }
+
+  /* Light: tinted glass with a deeper violet edge, so it holds its shape on a pale page. */
+  :root[data-theme='light'] .badge-art {
+    --ba-locked-fill: var(--canvas);
+    --ba-locked-line: color-mix(in oklab, var(--ink-muted) 78%, var(--surface));
+    --ba-lilac: color-mix(in oklab, var(--glow-violet) 26%, white);
+    --ba-light: color-mix(in oklab, var(--glow-violet) 60%, white);
+    --ba-deep: var(--accent-hover);
+    --ba-night: var(--accent-hover);
+    --ba-rim-low: var(--accent-hover);
+
+    .ba-gloss-0 {
+      stop-opacity: 0.22;
+    }
+    .ba-glyph-depth {
+      color: color-mix(in oklab, var(--accent-hover) 70%, black);
+    }
+    /* On a pale page the cast is a restrained pool under the glass only, no halo. */
+    .badge-cast {
+      background: radial-gradient(40% 16% at 50% 84%, color-mix(in srgb, var(--glow-violet) var(--moment-glow-a), transparent), transparent);
+    }
+
+    .ba-rim-0 {
+      stop-color: white;
+    }
+    .ba-rim-1 {
+      stop-color: var(--glow-violet);
+      stop-opacity: 0.7;
+    }
+    .ba-rim-2 {
+      stop-opacity: 1;
+    }
+  }
+  :root[data-theme='light'] .badge-art:is([data-tier='prism'], [data-tier='spectrum']) .ba-bevel-3 {
+    stop-color: color-mix(in oklab, var(--glow-blue) 60%, var(--accent-hover));
+  }
+
+  /*
+   * The achievement shelf and its detail (AchievementShelf.tsx): flat surfaces
+   * with no light of their own, kept here so they arrive with the badges and
+   * never reach the landing page's stylesheet.
+   */
+  .achievement-list {
+    margin-inline: calc(var(--spacing) * -3);
+  }
+  /* A whole row is the achievement's button: its art, name, rule and state. */
+  .achievement-row {
+    display: flex;
+    position: relative;
+    align-items: flex-start;
+    gap: calc(var(--spacing) * 3);
+    border-radius: var(--radius-2xl);
+    padding: calc(var(--spacing) * 3);
+    transition: background-color 300ms var(--ease-base);
+  }
+  .achievement-row:hover {
+    background-color: var(--surface-2);
+  }
+  .achievement-row:has(.achievement-open:focus-visible) {
+    background-color: var(--surface-2);
+  }
+  :root[data-motion='still'] .achievement-row {
+    transition: none;
+  }
+  /* The name is the button; its target covers the row, and its focus ring goes round the row. */
+  .achievement-open {
+    align-self: flex-start;
+    text-align: start;
+  }
+  .achievement-open::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-2xl);
+  }
+  .achievement-open:focus-visible {
+    outline: none;
+  }
+  .achievement-open:focus-visible::after {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: 2px;
+  }
+  .achievement-dialog {
+    margin: auto;
+    width: min(calc(100% - var(--spacing) * 8), 400px);
+    max-height: calc(100dvh - var(--spacing) * 8);
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-3xl);
+    background-color: var(--surface);
+    padding: 0;
+    color: var(--ink);
+  }
+  .achievement-dialog::backdrop {
+    background-color: var(--scrim);
+  }
+}

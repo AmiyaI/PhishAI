@@ -359,6 +359,18 @@
     .moment-reveal-words {
       animation: moment-form calc(var(--step-duration) * 0.5) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.9) both;
     }
+    /*
+     * An achievement's badge forms in the card just ahead of its words: it fades in
+     * and grows from 92% to its size, and as the card's band passes, a band of
+     * light crosses the glass itself (BadgeArt's sheen, which rests unseen).
+     */
+    .moment-reveal-badge {
+      display: block;
+      animation: moment-badge-form calc(var(--step-duration) * 0.7) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.8) both;
+    }
+    .moment-reveal-badge .ba-sheen {
+      animation: moment-badge-sheen calc(var(--step-duration) * 0.5) var(--ease-sine) calc(var(--step-stagger) * 2 + var(--step-count) * 1) both;
+    }
     .moment-reveal-edge {
       position: absolute;
       inset: 0;
@@ -397,7 +409,11 @@
   .moment-stage[data-wraps] .moment-reveal-edge {
     animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.25);
   }
-  .moment-stage[data-wraps] .moment-reveal-band {
+  .moment-stage[data-wraps] .moment-reveal-badge {
+    animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.15);
+  }
+  .moment-stage[data-wraps] .moment-reveal-band,
+  .moment-stage[data-wraps] .moment-reveal-badge .ba-sheen {
     animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.35);
   }
   /* A refraction's band takes longer to pass: the one moment a learner meets only a few times. */
@@ -584,6 +600,25 @@
     from {
       opacity: 0;
       transform: translateY(calc(var(--spacing) * 1)) scale(0.97);
+    }
+  }
+  @keyframes moment-badge-form {
+    from {
+      opacity: 0;
+      transform: scale(0.92);
+    }
+  }
+  @keyframes moment-badge-sheen {
+    0% {
+      opacity: 0;
+      transform: translateX(0);
+    }
+    30% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translateX(420%);
     }
   }
 

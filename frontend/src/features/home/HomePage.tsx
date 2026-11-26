@@ -9,7 +9,8 @@ import { useSignedInUser } from '../../auth/useAuth.ts'
 import type { Achievement, OpenRound, Progression, ReviewItem } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { shownAchievements } from '../../progression/achievements.ts'
-import { AchievementMark } from '../../progression/AchievementMark.tsx'
+import { BadgeArt } from '../../progression/badges/BadgeArt.tsx'
+import { featured } from '../../progression/badges/catalogue.ts'
 import { BIAS_LABELS, calibrationLine, calibrationRatesLine, freezeLine, otherXpLine, reviewXpLine, roundClosesLine, roundLengthLine, streakStatusLine } from '../../progression/copy.ts'
 import { LevelBar } from '../../progression/LevelMeter.tsx'
 import { levelName } from '../../progression/levels.ts'
@@ -257,8 +258,10 @@ function ReviewCard({ items, xpLeft, failed }: { items: readonly ReviewItem[] | 
 function AchievementsCard({ achievements }: { achievements: readonly Achievement[] }) {
   const shown = shownAchievements(achievements)
   const earned = shown.filter((achievement) => achievement.earned)
-  // The API gives no dates, so the latest are the last earned in the catalog's order.
-  const highlight = earned.length > 0 ? earned.slice(-3).reverse() : shown.filter((achievement) => !achievement.earned).slice(0, 1)
+  // The API gives no dates, so the latest are the last earned in the catalog's order. The plain
+  // ones (the day streaks, to be retired) stay on the shelf and are never featured here.
+  const featuredEarned = earned.filter(featured)
+  const highlight = featuredEarned.length > 0 ? featuredEarned.slice(-3).reverse() : shown.filter((achievement) => !achievement.earned && featured(achievement)).slice(0, 1)
   return (
     <Card title="Achievements">
       <p className="caption-2 text-ink-muted tabular-nums">
@@ -267,7 +270,7 @@ function AchievementsCard({ achievements }: { achievements: readonly Achievement
       <ul className="grid gap-3 sm:grid-cols-3">
         {highlight.map((achievement) => (
           <li key={achievement.id} className="flex items-center gap-3">
-            <AchievementMark achievement={achievement} />
+            <BadgeArt id={achievement.id} state={achievement.earned ? 'earned' : 'locked'} size={40} />
             <div className="flex min-w-0 flex-col">
               <span className="title-4">
                 {achievement.name}

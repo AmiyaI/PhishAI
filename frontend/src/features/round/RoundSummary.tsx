@@ -8,7 +8,7 @@ import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import type { FocusClaim } from '../../components/focusHandoff.ts'
 import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
-import { AchievementMark } from '../../progression/AchievementMark.tsx'
+import { BadgeArt } from '../../progression/badges/BadgeArt.tsx'
 import { calibrationLine, roundStatusNote, score, streakChangeLine } from '../../progression/copy.ts'
 import { formatAward, levelName, levelProgressLine, nextLevelLine } from '../../progression/levels.ts'
 import { LADDER, stepStyle } from '../../reward/ladder.ts'
@@ -45,7 +45,10 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
 function RevealCard({ reveal }: { reveal: Reveal }) {
   const icon =
     reveal.kind === 'achievement' ? (
-      <AchievementMark achievement={reveal.achievement} />
+      // The badge forms in its glass as the words do (styles/moments.css, timed by the step).
+      <span className="moment-reveal-badge shrink-0">
+        <BadgeArt id={reveal.achievement.id} state="earned" size={64} forming />
+      </span>
     ) : (
       <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-on-accent">
         <TriangleIcon size={20} weight="bold" />
@@ -321,7 +324,7 @@ export function RoundSummary({ summary, itemCount, claim, onNextRound, next, sta
               <ul className="flex flex-col gap-3">
                 {moment.also.map((achievement) => (
                   <li key={achievement.id} className="flex items-center gap-3">
-                    <AchievementMark achievement={achievement} />
+                    <BadgeArt id={achievement.id} state="earned" size={40} />
                     <div className="flex min-w-0 flex-col">
                       <span className="title-4">{achievement.name}</span>
                       <span className="caption-2 text-ink-muted">{achievement.criterion}</span>

@@ -93,8 +93,18 @@ export const LANDING_ROOTS = ['hero-stage', 'stakes-stage', 'benefits-stage', 's
  */
 export const MOMENT_ROOTS = ['moment-stage', 'moment-answer', 'moment-bar'] as const
 
+/**
+ * The badge art (styles/badges.css, BadgeArt.tsx): an earned badge is glass that holds light.
+ * Its light sits inside the glass; the soft cast under it is the only light outside, and it
+ * takes the capped strengths, as the moments' light behind text does. It never animates itself.
+ */
+export const BADGE_ROOTS = ['badge-art'] as const
+
+/** The signed in app's luminous roots: light there is earned, and behind text it takes only the capped strengths. */
+export const APP_ROOTS = [...MOMENT_ROOTS, ...BADGE_ROOTS] as const
+
 /** Every luminous root: light, gradients and animation beyond the interface's own states live only under these. */
-export const SECTION_ROOTS = [...LANDING_ROOTS, ...MOMENT_ROOTS] as const
+export const SECTION_ROOTS = [...LANDING_ROOTS, ...APP_ROOTS] as const
 
 const ROOT = new RegExp(`^(?:(?::root|html)(?:\\[[^\\]]*\\])*\\s+)?\\.(${SECTION_ROOTS.join('|')})(?![\\w-])`)
 
@@ -205,7 +215,7 @@ export function gradientViolations(rules: readonly FlatRule[]): string[] {
 export const MOMENT_NO_TEXT = ['moment-segment', 'moment-level-glint', 'moment-edge', 'moment-answer-edge', 'moment-reveal-edge'] as const
 
 /**
- * Light behind text in the app's moments that does not take its strength from a capped token:
+ * Light behind text in the app's luminous roots (the moments and the badge art) that does not take its strength from a capped token:
  * a brand light stop in a background gradient must be `color-mix(in srgb, var(--glow-…) var(--capped), transparent)`
  * with a token from `capped` (whose per theme values the caller holds to B4's caps). A literal
  * percentage, a calculation, an uncapped token or a bare full strength stop is caught, in either
@@ -217,7 +227,7 @@ export function momentGlowViolations(rules: readonly FlatRule[], capped: readonl
   for (const rule of rules) {
     if (isKeyframes(rule)) continue
     const section = sectionOf(rule.selector)
-    if (!section || !(MOMENT_ROOTS as readonly string[]).includes(section)) continue
+    if (!section || !(APP_ROOTS as readonly string[]).includes(section)) continue
     const target = topLevel(rule.selector, ',').map((part) => part.trim().split(/\s+/).at(-1) ?? '')
     if (target.every((part) => MOMENT_NO_TEXT.some((name) => new RegExp(`\\.${name}(?![\\w-])`).test(part)))) continue
     for (const { property, value } of rule.declarations) {

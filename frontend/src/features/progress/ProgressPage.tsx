@@ -6,7 +6,7 @@ import type { Progression, ScenarioType } from '../../api/types.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { PageHeader } from '../../layout/PageHeader.tsx'
 import { shownAchievements } from '../../progression/achievements.ts'
-import { AchievementMark } from '../../progression/AchievementMark.tsx'
+import { AchievementShelf } from '../../progression/badges/AchievementShelf.tsx'
 import { BIAS_LABELS, calibrationLine, calibrationSample, freezeLine, percent, streakStatusLine } from '../../progression/copy.ts'
 import { LevelBar } from '../../progression/LevelMeter.tsx'
 import { MAX_LEVEL, TITLE_BANDS, formatXp, levelName, type TitleBand } from '../../progression/levels.ts'
@@ -194,7 +194,10 @@ function LeanSection({ calibration }: { calibration: Progression['calibration'] 
   )
 }
 
-/** In the catalog's order, so a place stays put and the list never reshuffles as things are earned. */
+/**
+ * The shelf: by group, earned first within each and otherwise in the catalog's order, so a place
+ * changes only when it is earned. Each achievement opens its detail.
+ */
 function AchievementSection({ achievements }: { achievements: Progression['achievements'] }) {
   const shown = shownAchievements(achievements)
   const earned = shown.filter((achievement) => achievement.earned).length
@@ -203,21 +206,7 @@ function AchievementSection({ achievements }: { achievements: Progression['achie
       <p className="body-6 text-ink-muted tabular-nums">
         {`${String(earned)} of ${String(shown.length)} earned`}
       </p>
-      <ul className="grid gap-4 sm:grid-cols-2">
-        {shown.map((achievement) => (
-          <li key={achievement.id} className="flex items-start gap-3">
-            <AchievementMark achievement={achievement} />
-            <div className="flex min-w-0 flex-col gap-1">
-              <p className={achievement.earned ? 'body-4' : 'body-4 text-ink-muted'}>
-                {achievement.name}
-                {!achievement.earned && <span className="sr-only"> (not earned yet)</span>}
-              </p>
-              <p className="caption-2 text-ink-muted">{achievement.criterion}</p>
-              {achievement.earned && <p className="caption-2 text-accent-ink">Earned</p>}
-            </div>
-          </li>
-        ))}
-      </ul>
+      <AchievementShelf achievements={shown} />
     </Section>
   )
 }

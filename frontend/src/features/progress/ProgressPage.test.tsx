@@ -61,9 +61,48 @@ describe('progress page', () => {
     const earned = await region('Achievements')
     expect(earned.getByText('3 of 13 earned')).toBeInTheDocument()
     expect(earned.getAllByText('Earned')).toHaveLength(3)
-    expect(earned.getAllByText(/not earned yet/)).toHaveLength(10)
+    expect(earned.getAllByText('Not earned yet')).toHaveLength(10)
     expect(earned.getByText('Identify a phishing message correctly.')).toBeInTheDocument()
     expect(document.getElementById('achievements')).toBeInTheDocument()
+  })
+
+  it('shelves the achievements by group, earned first, each a named button with its state', async () => {
+    openProgress()
+    const shelf = await region('Achievements')
+    // regularLearner has First catch, Steady and No overreach. The groups, in order, each a list under its heading.
+    expect(shelf.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Skill', 'Mastery', 'Discovery', 'Consistency'])
+    const skill = shelf.getByRole('list', { name: 'Skill' })
+    expect(within(skill).getAllByRole('button').map((button) => button.textContent)).toEqual(['First catch', 'No overreach', 'Clean round', 'Level head'])
+    const consistency = shelf.getByRole('list', { name: 'Consistency' })
+    expect(within(consistency).getAllByRole('button').map((button) => button.textContent)).toEqual(['Steady', 'Week', 'Month'])
+    // Every name carries its state for a screen reader, not only the art.
+    expect(within(skill).getByRole('button', { name: 'First catch' })).toHaveAccessibleDescription('Earned')
+    expect(within(skill).getByRole('button', { name: 'Level head' })).toHaveAccessibleDescription('Not earned yet')
+    // Comeback is hidden until earned: the shelf says some exist without naming them.
+    expect(shelf.getByText('Some achievements appear only once you earn them.')).toBeInTheDocument()
+    expect(shelf.queryByText('Comeback')).not.toBeInTheDocument()
+  })
+
+  it('opens one achievement in a dialog with its art large, its rule and its state, and closes back to it', async () => {
+    const user = userEvent.setup()
+    openProgress()
+    const shelf = await region('Achievements')
+    const trigger = shelf.getByRole('button', { name: 'No overreach' })
+    await user.click(trigger)
+    const dialog = screen.getByRole('dialog', { name: 'No overreach' })
+    expect(dialog).toHaveTextContent('Skill')
+    expect(dialog).toHaveTextContent('Finish a round with at least 3 legitimate messages and no false alarms, catching most of the phishing.')
+    expect(dialog).toHaveTextContent('Earned')
+    expect(dialog.querySelector('.badge-art[data-size="128"][data-state="earned"][data-group="skill"]')).not.toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(dialog).not.toHaveAttribute('open')
+    expect(dialog).toBeEmptyDOMElement()
+    expect(trigger).toHaveFocus()
+    // A locked one says so, in words.
+    await user.click(shelf.getByRole('button', { name: 'Domain eye' }))
+    const locked = screen.getByRole('dialog', { name: 'Domain eye' })
+    expect(locked).toHaveTextContent('Not earned yet')
+    expect(locked.querySelector('.badge-art[data-state="locked"]')).not.toBeNull()
   })
 
   it('marks reached, current and ahead bands in the ladder', async () => {

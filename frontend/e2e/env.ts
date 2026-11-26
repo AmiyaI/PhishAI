@@ -10,3 +10,10 @@ export const E2E_COGNITO = {
 
 /** Host of the presigned audio URLs the e2e API mock returns (src/test/fixtures.ts). */
 export const E2E_AUDIO_ORIGIN = 'https://audio.phishai.test'
+
+/**
+ * The badge art's review sheet (src/test/badgeSheet), served by the dev server on this port only
+ * while the review screenshots are captured (SCREENSHOTS=1): it is never part of a build.
+ */
+export const BADGE_SHEET_PORT = 4179
+export const BADGE_SHEET_URL = `http://localhost:${String(BADGE_SHEET_PORT)}/src/test/badgeSheet/index.html`

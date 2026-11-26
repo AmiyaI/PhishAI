@@ -58,7 +58,24 @@ python3 ../.github/scripts/check_e2e_coverage.py expected-skips --ran test-resul
 review screenshots in `docs/screenshots/` for every page in both themes at
 390px and 1280px, and in `docs/screenshots/<look>/brands/` one shot of every
 shipped demo scenario plus the stress cases in `e2e/brands.ts` (very light and
-black brand colours, wordmark companies).
+black brand colours, wordmark companies). It also captures `badges.png` in the
+two desktop looks: every achievement's badge art in every state at 24, 40, 64
+and 128 pixels, the three tier materials and badges in place. That sheet
+(`src/test/badgeSheet/`) is served by the dev server on port 4179, which the
+run starts only with `SCREENSHOTS=1`; it is never part of a build.
+
+## Badge art
+
+Achievements are drawn by one component, `src/progression/badges/BadgeArt.tsx`,
+from data in `catalogue.ts`: a shape per group (skill a triangle, mastery a
+hexagon, discovery a rhombus, consistency a ring), a Phosphor glyph per
+achievement, and a tier material (Clear, Prism, Spectrum). It draws locked, in
+progress (only from progress the API sends) and earned, designs each of the
+four sizes on its own (`shapes.ts`), and draws an id it does not know as a
+plain ring. A new achievement id fails the type check until it has a row in
+`BADGES`. The art is SVG with no filters and is still; a badge forms only in
+the round summary's reveal (`styles/moments.css`). Its styles are in
+`styles/badges.css`, a luminous root under design rule B4.
 
 ## Toolchain notes
 
