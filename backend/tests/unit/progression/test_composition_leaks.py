@@ -4,7 +4,7 @@ The invariant (docs/progression.md, Rounds): for any learner history and pool st
 adversary who knows the serving rules, the learner's whole history and every pre-answer
 observable of the current round (each item's channel, company and position, how many items
 it holds, and the grades of the items already answered in it; an item's difficulty is told
-only with its answer, contract 1.8.0), but not the item text, cannot predict an item's
+only with its answer, contract 1.9.0), but not the item text, cannot predict an item's
 verdict better than the base rate (one half).
 
 Each leak an independent review reproduced is a test here, through the public composer,

@@ -3,6 +3,7 @@ import { relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { isRewrittenToIndex, readSpaRewrite } from '../scripts/hosting.ts'
+import { CONTACT_EMAIL } from '../src/site/contact.ts'
 import { expectAccessible, expectNoHorizontalOverflow, mockApi } from './support.ts'
 
 test.beforeEach(async ({ page }) => {
@@ -28,10 +29,8 @@ test('sharing and canonical URLs are absolute, from VITE_SITE_URL', async ({ pag
   expect(image.headers()['content-type']).toBe('image/png')
   await page.goto('/privacy')
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `${baseURL}/privacy`)
-  await expect(page.getByRole('link', { name: 'open an issue on GitHub' })).toHaveAttribute(
-    'href',
-    'https://github.com/AmiyaI/PhishAI/issues',
-  )
+  const questions = page.locator('section').filter({ has: page.getByRole('heading', { level: 2, name: 'Questions' }) })
+  await expect(questions.getByRole('link', { name: CONTACT_EMAIL })).toHaveAttribute('href', `mailto:${CONTACT_EMAIL}`)
   await page.goto('/a-link-that-does-not-exist')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await expect(page.locator('link[rel="canonical"]')).toHaveCount(0)

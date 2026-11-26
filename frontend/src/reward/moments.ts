@@ -22,7 +22,7 @@ export function isHard(difficulty: number | undefined): boolean {
 }
 
 /**
- * How hard an item was, told only once it is answered: its answer carries it (contract 1.8.0); an
+ * How hard an item was, told only once it is answered: its answer carries it (contract 1.9.0); an
  * API before that sent it on the item, which is read then. Undefined before the answer, whatever
  * the item carries, so nothing shown before an answer says how hard it is (docs/progression.md,
  * Rounds: nothing seen before answering tells the answer).

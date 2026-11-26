@@ -66,7 +66,7 @@ class GradedView(DomainModel):
     red_flags: tuple[RedFlag, ...]
     explanation: Text
     xp_awarded: Count
-    # The item's difficulty, told with its grade (1.8.0): a round's item not answered yet
+    # The item's difficulty, told with its grade (1.9.0): a round's item not answered yet
     # will stop carrying it, so a hard catch is told from here.
     difficulty: Difficulty
     level: LevelProgress | None = None
@@ -139,7 +139,7 @@ class CorrectionView(DomainModel):
 
 
 class UnansweredScenarioView(DomainModel):
-    """A round's item not answered yet, as shown (contract 1.8.0): all a ScenarioView has but
+    """A round's item not answered yet, as shown (contract 1.9.0): all a ScenarioView has but
     its difficulty, which its answer tells (GradedView.difficulty). Nothing seen before
     answering may tell an item's answer, and rounds keep the difficulty following the
     learner inside each kind (docs/progression.md, Rounds), so it is not shown before."""

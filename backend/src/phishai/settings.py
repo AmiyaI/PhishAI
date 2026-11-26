@@ -3,13 +3,17 @@
 The variable names are shared with the infrastructure (infra/lambda.tf) and must match it.
 """
 
+import base64
+import binascii
 from collections.abc import Mapping
 from typing import Annotated, Literal, Self
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
+    SecretBytes,
     StringConstraints,
     ValidationError,
     model_validator,
@@ -17,17 +21,40 @@ from pydantic import (
 
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
+from phishai.domain.waitlist import MIN_NETWORK_KEY_BYTES, SignupMode
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-DailyLimit = Annotated[int, Field(ge=1, le=1_000_000)]
+# The bounds infra/function-contract.json states (settings), which Terraform enforces
+# before it plans; tests/contract/test_function_contract.py holds these to it.
+MAX_DAILY_LIMIT = 1_000_000
+DailyLimit = Annotated[int, Field(ge=1, le=MAX_DAILY_LIMIT)]
+# One learner can always fill what an empty pool needs before a first round
+# (RoundRules.first_round_items, 12: an item of each kind behind each of a counting round's
+# 6 places) within FIRST_ROUND_DAYS of their quota; one short of it after a day's fills is
+# told to come back tomorrow, never refused.
+FIRST_ROUND_DAYS = 2
+MIN_USER_DAILY_POOL_QUOTA = -(-DEFAULT_ROUND_RULES.first_round_items // FIRST_ROUND_DAYS)
+
+
+def _network_key(raw: object) -> bytes:
+    """WAITLIST_NETWORK_KEY: standard base64 of at least MIN_NETWORK_KEY_BYTES random
+    bytes (Terraform's random_bytes, infra/lambda.tf). Errors never repeat the value."""
+    if not isinstance(raw, str):
+        raise TypeError("is not text")
+    try:
+        key = base64.b64decode(raw.strip(), validate=True)
+    except binascii.Error:
+        raise ValueError("is not base64") from None
+    if len(key) < MIN_NETWORK_KEY_BYTES:
+        raise ValueError(f"must decode to at least {MIN_NETWORK_KEY_BYTES} bytes")
+    return key
+
+
+NetworkKey = Annotated[SecretBytes, BeforeValidator(_network_key)]
 
 
 class ConfigurationError(RuntimeError):
     """Configuration is missing or invalid. Raised at import so the function never serves."""
-
-
-# The days of one learner's pool quota a first round may take on an empty pool.
-FIRST_ROUND_DAYS = 2
 
 
 class Settings(BaseModel):
@@ -48,30 +75,68 @@ class Settings(BaseModel):
     global_daily_quota: DailyLimit = Field(alias="GLOBAL_DAILY_QUOTA")
     user_daily_audio_quota: DailyLimit = Field(alias="USER_DAILY_AUDIO_QUOTA")
     global_daily_audio_quota: DailyLimit = Field(alias="GLOBAL_DAILY_AUDIO_QUOTA")
-    user_daily_pool_quota: DailyLimit = Field(alias="USER_DAILY_POOL_QUOTA")
+    user_daily_pool_quota: Annotated[
+        int, Field(ge=MIN_USER_DAILY_POOL_QUOTA, le=MAX_DAILY_LIMIT)
+    ] = Field(alias="USER_DAILY_POOL_QUOTA")
     global_daily_pool_quota: DailyLimit = Field(alias="GLOBAL_DAILY_POOL_QUOTA")
     # The scheduled pool filler's own daily cap within the global pool limit (0 when the
     # filler is off). It never takes the room a learner's fills need: see _pool_room.
-    pool_filler_daily_quota: Annotated[int, Field(ge=0, le=1_000_000)] = Field(
+    pool_filler_daily_quota: Annotated[int, Field(ge=0, le=MAX_DAILY_LIMIT)] = Field(
         alias="POOL_FILLER_DAILY_QUOTA"
     )
+    # How the environment takes new accounts (Terraform's signup_mode, which also sets
+    # Cognito self sign up and the site build). Required, never defaulted: a function that
+    # cannot tell whether sign up is closed refuses to start.
+    signup_mode: SignupMode = Field(alias="SIGNUP_MODE")
+    waitlist_ip_daily_quota: DailyLimit = Field(alias="WAITLIST_IP_DAILY_QUOTA")
+    waitlist_global_daily_quota: DailyLimit = Field(alias="WAITLIST_GLOBAL_DAILY_QUOTA")
+    # The most entries the list may ever hold, so a flood cannot grow it without bound.
+    waitlist_max_entries: Annotated[int, Field(ge=1, le=MAX_DAILY_LIMIT)] = Field(
+        alias="WAITLIST_MAX_ENTRIES"
+    )
+    # The secret the waitlist keys each network's hash with (domain/waitlist.py). Held as
+    # SecretBytes, so neither repr nor a validation error ever shows it.
+    waitlist_network_key: NetworkKey = Field(alias="WAITLIST_NETWORK_KEY", repr=False)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(alias="LOG_LEVEL")
 
     @model_validator(mode="after")
     def _pool_room(self) -> Self:
-        """One learner can always fill what a first round needs within two days
-        (RoundRules.first_round_items: an item of each kind behind every place of the
-        smallest round that counts, 12; a learner short of it after one day's fills is told
-        to come back tomorrow, never refused), and the filler can never use that room: its
-        cap plus a learner's limit fits in the global limit."""
-        start = -(-DEFAULT_ROUND_RULES.first_round_items // FIRST_ROUND_DAYS)
-        if self.user_daily_pool_quota < start:
-            raise ValueError(f"USER_DAILY_POOL_QUOTA must be at least {start}")
+        """The filler can never use the room a learner's fills need: its cap plus a
+        learner's limit fits in the global limit."""
         if self.pool_filler_daily_quota + self.user_daily_pool_quota > self.global_daily_pool_quota:
             raise ValueError(
                 "POOL_FILLER_DAILY_QUOTA plus USER_DAILY_POOL_QUOTA must not exceed"
                 " GLOBAL_DAILY_POOL_QUOTA"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _one_caller_within_everyone(self) -> Self:
+        """No caller may be allowed more than everyone together (function-contract.json,
+        settings.atMost)."""
+        pairs = (
+            (
+                "USER_DAILY_QUOTA",
+                self.user_daily_quota,
+                "GLOBAL_DAILY_QUOTA",
+                self.global_daily_quota,
+            ),
+            (
+                "USER_DAILY_AUDIO_QUOTA",
+                self.user_daily_audio_quota,
+                "GLOBAL_DAILY_AUDIO_QUOTA",
+                self.global_daily_audio_quota,
+            ),
+            (
+                "WAITLIST_IP_DAILY_QUOTA",
+                self.waitlist_ip_daily_quota,
+                "WAITLIST_GLOBAL_DAILY_QUOTA",
+                self.waitlist_global_daily_quota,
+            ),
+        )
+        broken = [f"{low} must not exceed {high}" for low, a, high, b in pairs if a > b]
+        if broken:
+            raise ValueError("; ".join(broken))
         return self
 
     @classmethod
@@ -93,6 +158,9 @@ class Settings(BaseModel):
             rules = "; ".join(sorted({str(e["ctx"]["error"]) for e in errors}))
             raise ConfigurationError(f"invalid environment variables: {rules}") from None
 
+    def network_key(self) -> bytes:
+        return self.waitlist_network_key.get_secret_value()
+
     def quota_policy(self) -> QuotaPolicy:
         return QuotaPolicy(
             {
@@ -104,6 +172,10 @@ class Settings(BaseModel):
                 ),
                 QuotaKind.POOL: QuotaLimits(
                     per_user=self.user_daily_pool_quota, global_=self.global_daily_pool_quota
+                ),
+                QuotaKind.WAITLIST: QuotaLimits(
+                    per_user=self.waitlist_ip_daily_quota,
+                    global_=self.waitlist_global_daily_quota,
                 ),
             }
         )

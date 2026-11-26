@@ -23,7 +23,7 @@ describe('a hard item', () => {
     expect(isHard(undefined)).toBe(false)
   })
 
-  it('is told only once answered: from the answer, or from the item for an API before 1.8.0', () => {
+  it('is told only once answered: from the answer, or from the item for an API before 1.9.0', () => {
     expect(answeredDifficulty({ scenario: { difficulty: 5 } })).toBeUndefined()
     expect(answeredDifficulty({ scenario: { difficulty: 5 }, result: {} })).toBe(5)
     expect(answeredDifficulty({ scenario: {}, result: { difficulty: 4 } })).toBe(4)

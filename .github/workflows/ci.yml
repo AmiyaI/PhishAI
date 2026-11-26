@@ -245,6 +245,7 @@ jobs:
           VITE_COGNITO_USER_POOL_ID: us-east-1_CItest000
           VITE_COGNITO_CLIENT_ID: citestclient00000000000000
           VITE_AWS_REGION: us-east-1
+          VITE_SIGNUP_MODE: open
         run: pnpm build
 
   # The whole Playwright suite, every project, split by test across the

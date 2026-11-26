@@ -4,7 +4,7 @@ Composition. Nothing a learner can see before answering tells an item's answer
 (docs/progression.md, Rounds): not its channel, its company, its place in the round, how
 many items the round holds, nor the grades of the items already answered. An item's
 difficulty is not seen before its answer (the API tells it with the answer, contract
-1.8.0), so it can follow the learner without telling anything. A round is made in this
+1.9.0), so it can follow the learner without telling anything. A round is made in this
 order:
 1. The places. A round has `size` places (8), or fewer when the learner's new items offer
    fewer (standing.Supply.capacity), and none when they offer fewer than `min_size` (6),

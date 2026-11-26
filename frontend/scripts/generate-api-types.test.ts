@@ -30,6 +30,7 @@ describe('generated response schemas', () => {
       'post /v1/scenarios/{scenarioId}/audio 200',
       'get /v1/me/progress 200',
       'post /v1/analyses 200',
+      'post /v1/waitlist 202',
     ]) {
       expect(rendered).toContain(JSON.stringify(key))
     }
@@ -53,10 +54,14 @@ describe('open enums (x-open-enum)', () => {
 
   it('type as the known values or any other string, and only the open ones', async () => {
     const rendered = await renderApiTypes()
+    // Exactly the contract's open enums (backend/tests/contract/test_contract.py, OPEN_ENUMS).
     expect(rendered).toMatch(/IndicatorCategory: \("lookalike_domain" \| [^\n]*\) \| \(string & Record<never, never>\);/)
+    expect(rendered).toMatch(/ProblemCode: \("validation_error" \| [^\n]*\) \| \(string & Record<never, never>\);/)
+    expect(rendered).toMatch(/QuotaKind: \("model" \| [^\n]*\) \| \(string & Record<never, never>\);/)
     expect(rendered).toMatch(/ModuleStatus: \("not_shown" \| [^\n]*\) \| \(string & Record<never, never>\);/)
     expect(rendered).toContain('Verdict: "phishing" | "legitimate";')
-    // IndicatorCategory and the seven progression enums of 1.7.0 (src/api/contract.test.ts).
-    expect(rendered.match(/string & Record<never, never>/g)).toHaveLength(8)
+    // IndicatorCategory, the seven progression enums of 1.7.0 and ProblemCode and
+    // QuotaKind of 1.8.0 (src/api/contract.test.ts).
+    expect(rendered.match(/string & Record<never, never>/g)).toHaveLength(10)
   })
 })

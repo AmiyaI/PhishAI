@@ -117,7 +117,7 @@ item text, cannot predict an item's verdict better than one half. Exactly,
 for everything the composer chooses by (the channel, the size, the order,
 the grades); within the library's own bound for the company, which
 generation binds to an item (below). An item's difficulty is not shown
-before its answer (contract 1.8.0: a round's item not answered yet comes
+before its answer (contract 1.9.0: a round's item not answered yet comes
 without it, and the answer tells it, so the site's "Hard" tag appears once
 the item is answered); rounds keep it following the learner inside each
 kind, so shown before the answer it could tell the answer. Three reviewed

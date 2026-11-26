@@ -268,6 +268,59 @@ describe('a response that belongs to a previous session', () => {
   })
 })
 
+// The waitlist is public: it follows #20's transport rule for public calls (no session is
+// needed, no token is ever taken, and its answer never ends a session), under the session
+// current when it starts, a bound one, or none at all.
+describe('the public waitlist call', () => {
+  const JOIN = { email: 'dana@example.com', consentVersion: '2026-11-25' } as const
+
+  function captureJoin(answer: () => Response = () => HttpResponse.json({ status: 'received' }, { status: 202 })) {
+    const seen: (string | null)[] = []
+    server.use(
+      http.post(`${API_URL}/v1/waitlist`, ({ request }) => {
+        seen.push(request.headers.get('Authorization'))
+        return answer()
+      }),
+    )
+    return seen
+  }
+
+  it.each([
+    ['signed in', () => DANA],
+    ['signed out', () => null],
+  ])('takes no token while %s', async (_, currentSession) => {
+    const getAccessToken = vi.fn(() => Promise.resolve(TEST_ACCESS_TOKEN))
+    const seen = captureJoin()
+    await expect(makeClient({ getAccessToken, currentSession }).joinWaitlist(JOIN)).resolves.toEqual({ status: 'received' })
+    expect(seen).toEqual([null])
+    expect(getAccessToken).not.toHaveBeenCalled()
+  })
+
+  it('is sent when bound to no session, and when bound to one that has ended', async () => {
+    const seen = captureJoin()
+    const client = makeClient({ currentSession: () => null })
+    await client.bindTo(null).joinWaitlist(JOIN)
+    await client.bindTo(DANA).joinWaitlist(JOIN)
+    expect(seen).toEqual([null, null])
+  })
+
+  it('never ends a session, whatever it is answered', async () => {
+    const onUnauthorized = vi.fn()
+    captureJoin(() => gatewayError(401, 'Unauthorized'))
+    await expect(makeClient({ onUnauthorized }).joinWaitlist(JOIN)).rejects.toBeInstanceOf(ApiError)
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('answers whatever the session does meanwhile', async () => {
+    let current: { userId: string } | null = DANA
+    captureJoin(() => {
+      current = { userId: 'user-b' }
+      return HttpResponse.json({ status: 'received' }, { status: 202 })
+    })
+    await expect(makeClient({ currentSession: () => current }).joinWaitlist(JOIN)).resolves.toEqual({ status: 'received' })
+  })
+})
+
 describe('errors', () => {
   it('parses RFC 9457 problem details with their code', async () => {
     server.use(
@@ -329,6 +382,7 @@ describe('errors', () => {
     const error = (await makeClient()
       .analyzeMessage({ kind: 'sms', content: 'Hi' })
       .catch((e: unknown) => e)) as ApiError
+    expect(error).not.toBeInstanceOf(ContractError)
     expect(error.problem).toBeNull()
     expect(error.quota).toBeNull()
   })
@@ -397,6 +451,9 @@ describe('errors', () => {
     )
     const error = (await makeClient().getProgression().catch((e: unknown) => e)) as ApiError
     expect(error.status).toBe(418)
+    // Never a contract error: ProblemCode is open (x-open-enum), and every build since
+    // 1.6.0 reads a code it does not know this way (docs/architecture.md).
+    expect(error).not.toBeInstanceOf(ContractError)
     expect(error.problem).toBeNull()
     expect(error.code).toBeNull()
   })
