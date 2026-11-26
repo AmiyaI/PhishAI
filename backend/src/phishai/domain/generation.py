@@ -33,13 +33,7 @@ from phishai.domain.analyzer.urls import (
     registrable_domain,
 )
 from phishai.domain.call_statements import CallStatement, statement_for
-from phishai.domain.content_quality import (
-    Problem,
-    explanation_problem,
-    flag_problem,
-    outbound_opening,
-    unfilled_content,
-)
+from phishai.domain.content_quality import Problem, flag_problem, unfilled_content
 from phishai.domain.errors import SchemaProblem
 from phishai.domain.lookalikes import (
     CHANNEL_TECHNIQUES,
@@ -1468,7 +1462,8 @@ def check_red_flags(
 def check_flag_evidence(
     red_flags: Sequence[RedFlag], org: Organization, hosts: Sequence[NamedHost], content: Content
 ) -> None:
-    """Each red flag category is listed once and each domain flag quotes its host, for any
+    """No quote is flagged twice under one category (different quotes may share one) and
+    each domain flag quotes its host, for any
     scenario, generated, stored or demo (content_quality.flag_problem): a lookalike flag
     quotes a host that imitates the company, a link flag the link's host or its text, a
     sender flag the sender's domain. Whether the words of another category show it is not
@@ -1490,14 +1485,12 @@ def check_flag_evidence(
     )
 
 
-def check_content_quality(content: Content, red_flags: Sequence[RedFlag], explanation: str) -> None:
+def check_content_quality(content: Content, red_flags: Sequence[RedFlag]) -> None:
     """The structural rules of a finished message, for any scenario, generated, stored or
-    demo (content_quality.unfilled_content, explanation_problem): no unfilled template slot
-    where content stands (one a red flag quotes is shown on purpose), no point-in-time field
-    holding only a relative offset, and an explanation that speaks to the reader about what
-    the message shows."""
+    demo (content_quality.unfilled_content): no unfilled template slot where content stands
+    (one a red flag quotes is shown on purpose), and no point-in-time field holding only a
+    relative offset."""
     _raise(unfilled_content(content, red_flags))
-    _raise(explanation_problem(explanation, content))
 
 
 def _written(hosts: Iterable[NamedHost]) -> list[str]:
@@ -1512,34 +1505,21 @@ def _raise(problem: Problem | None) -> None:
 
 
 def _check_sender_fits(content: Content, plan: GenerationPlan) -> None:
-    """A genuine email's mailbox and display name fit what it is about, by the type of
-    message of the plan's entry (phishai.domain.pretexts.mailbox_fits): a specialised
-    mailbox only on its type (a repair confirmation never from statements@), a general one
-    (no-reply, support, security) on any. The company's own names are left out of the
-    display name first, longest first, so "Apple Rewards" as a company name is not read for
-    a role."""
+    """A genuine email's mailbox address fits the type of message of the plan's entry
+    (phishai.domain.pretexts.mailbox_fits): a specialised local part (statements@,
+    shipping@, careers@, rewards@) never on an entry family it certainly does not serve, a
+    general one (no-reply, support, security) on any. The display name is not judged: a
+    name such as "Verizon Billing" or "Steam Support" says too little about the message."""
     if plan.verdict is not Verdict.LEGITIMATE or not isinstance(content, EmailContent):
         return
     local = content.from_address.strip().rpartition("@")[0]
-    name = content.from_name
-    # Longest first, so a name that holds another ("Apple Rewards", "Apple") goes whole.
-    for org_name in sorted(plan.organization.names, key=len, reverse=True):
-        name = re.sub(rf"(?i)(?<!\w){re.escape(org_name)}(?!\w)", " ", name)
-    for field, written in (("fromAddress", local), ("fromName", name)):
-        if not mailbox_fits(written, plan.pretext):
-            raise GenerationRejectedError(
-                "sender_role_mismatch",
-                f"the {field} {written.strip()!r} names a specialised mailbox that never "
-                f"sends this message ({plan.pretext.sender_role}); use one that fits it, or "
-                "a general one (no-reply, support, the company's name)",
-            )
-
-
-def _check_answered_call(content: Content, plan: GenerationPlan) -> None:
-    """A call the learner placed (pretexts.learner_placed) is answered: its opening never
-    presents it as a call the company placed (content_quality.outbound_opening)."""
-    if isinstance(content, VoiceContent) and learner_placed(plan.pretext):
-        _raise(outbound_opening(content.transcript))
+    if not mailbox_fits(local, plan.pretext):
+        raise GenerationRejectedError(
+            "sender_role_mismatch",
+            f"the fromAddress mailbox {local!r} is a specialised mailbox that never sends "
+            f"this message ({plan.pretext.sender_role}); use a general one (no-reply, "
+            "support) or one that fits it",
+        )
 
 
 def _imitates(host: NamedHost, org: Organization) -> bool:
@@ -1712,10 +1692,9 @@ def build_scenario(
     if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
         _check_planned_ask(generated, plan)
     check_flag_evidence(generated.red_flags, plan.organization, hosts, generated.content)
-    check_content_quality(generated.content, generated.red_flags, generated.explanation)
+    check_content_quality(generated.content, generated.red_flags)
     if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
         _check_sender_fits(generated.content, plan)
-        _check_answered_call(generated.content, plan)
     _check_teaching_point(generated, plan)
     if plan.today is None:
         _check_no_calendar_dates(generated)

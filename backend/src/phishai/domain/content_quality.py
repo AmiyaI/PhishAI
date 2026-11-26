@@ -14,24 +14,23 @@ flaw; a text a careful writer could have meant passes:
   [ORDER_ID]"). Brackets and braces that are finished content pass ("Open [Date and time]
   in Settings", "the template variable is {name}"), and so does a slot a red flag quotes,
   which the scenario shows on purpose;
-- a point-in-time field (a check-in, an appointment, a date, a departure) holding only a
-  relative offset ("Check-in: in 10 days"), which reads as a field never filled in. A
+- a point-in-time field, a colon-labelled line (a check-in, an appointment, a date, a
+  departure), holding only a relative offset ("Check-in: in 10 days"), which reads as a
+  field never filled in. Only colon-labelled lines are fields here: a table cell or a dash
+  ("| Check-in | in 10 days |", "Check-in - in 10 days") is not read. A
   deadline or countdown ("Expires: in 24 hours", "Payment due: in 5 days") is finished, and
   in phishing a deliberate pressure cue; so is a window, an estimate or any relative time
   in a sentence;
 - the same words flagged twice under one category (two different quotes may share one: a
   page that asks for a password and a recovery phrase shows two credential asks);
 - a domain flag (lookalike_domain, suspicious_link, sender_mismatch) quoting the host it is
-  about, as the browser resolves it, as it shows it, or its registrable domain;
-- an explanation that speaks of "the learner" instead of to them, or names one of the
-  plan's drawn people the message never mentions;
-- in a call the learner placed, an opening that presents the call as one the company
-  placed ("I'm calling", "this is Ben calling from UPS").
+  about, as the browser resolves it, as it shows it, or its registrable domain.
 
 What needs reading for meaning (whether a genuine message asks for a secret, whether the
-explanation contradicts the verdict, whether a quote shows urgency, one coherent story, a
-reference to something absent) is not decided here: a keyword rule for those both misses
-real cases and refuses good text.
+explanation contradicts the verdict or speaks of "the learner", whether a quote shows
+urgency, which way a call goes and who speaks, one coherent story, a reference to something
+absent) is not decided here: a word pattern over prose both misses real cases and refuses
+good text.
 
 Each check returns the rule broken as (code, reason for the model), or None; the caller
 raises it (generation.GenerationRejectedError), so a generated scenario that breaks one is
@@ -50,8 +49,6 @@ from phishai.domain.models import (
     VoiceContent,
     WebContent,
 )
-from phishai.domain.organizations import ORGANIZATIONS
-from phishai.domain.pretexts import GIVEN_NAMES
 
 type Problem = tuple[str, str]
 
@@ -167,7 +164,8 @@ def _field_slots(text: str, *, prose: bool) -> Iterator[str]:
 
 # Point-in-time fields. The product rule, once: a point in time given as a relative offset
 # ("in 10 days") as the whole value of a field that holds a date reads as a template never
-# filled in. A labelled line ("Check-in: ...") is a field, and its label says what it holds:
+# filled in. A colon-labelled line ("Check-in: ...") is a field, and its label says what it
+# holds (no other layout is read as one: a table cell or a dash is not):
 # a label naming a point in time (a date, a check-in or check-out, an appointment, a
 # departure or arrival, a pickup or drop-off, a start or an end, a reservation) holds a
 # date, unless it also names a deadline or a countdown ("Due date", "Expiration date"),
@@ -283,66 +281,6 @@ def unfilled_content(content: Content, red_flags: Sequence[RedFlag] = ()) -> Pro
                         "as the value of a date field",
                     )
     return None
-
-
-# The explanation speaks to the learner ("you"), and about the message. "The learner" is
-# the product's word for its audience, never the message's, and the plan's drawn people are
-# fictional names the explanation can only have met in the message.
-_AUDIENCE = re.compile(r"\bthe learner(?:s|'s|s')?\b", re.IGNORECASE)
-_COMPANY_WORDS = frozenset(w for o in ORGANIZATIONS for n in o.names for w in re.findall(r"\w+", n))
-_DRAWN_NAMES = tuple(n for n in GIVEN_NAMES if n not in _COMPANY_WORDS)
-
-
-def _says(text: str, name: str) -> bool:
-    return re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text) is not None
-
-
-def explanation_problem(explanation: str, content: Content) -> Problem | None:
-    """An explanation that speaks of "the learner" (unless the message itself says
-    "learner"), or names a drawn person (pretexts.GIVEN_NAMES) the message never mentions."""
-    said = _plain(explanation)
-    shown = " ".join(text for text, _ in visible_fields(content))
-    audience = _AUDIENCE.search(said)
-    if audience is not None and "learner" not in shown.casefold():
-        return (
-            "internal_reference",
-            f"the explanation says {audience.group(0)!r}: speak to the reader as you",
-        )
-    for name in _DRAWN_NAMES:
-        if _says(said, name) and not _says(shown, name):
-            return (
-                "internal_reference",
-                f"the explanation names {name}, who is not in the message: explain only "
-                "what the message shows",
-            )
-    return None
-
-
-# A call the learner placed is answered: its opening never presents it as a call the
-# company placed. Only first-person outbound words count ("I'm calling", "we're reaching
-# out", "I'm returning your call", "this is Ben calling from UPS"); "thank you for calling"
-# and "you're calling about" are an answer's words.
-_OUTBOUND = re.compile(
-    r"\b(?:I|we)(?:'m|'re|\s+am|\s+are)\s+(?:calling|reaching out|returning your call)\b"
-    r"|\bthis is\b[^.!?\n]{1,60}?(?<!for )\bcalling\s+(?:from|about|on behalf of|with)\b",
-    re.IGNORECASE,
-)
-# The opening: the first sentences of the transcript.
-_OPENING_SENTENCES = 3
-
-
-def outbound_opening(transcript: str) -> Problem | None:
-    """In a call the learner placed: the first sentences present the call as outbound."""
-    sentences = re.split(r"(?<=[.!?])\s+", _plain(transcript).strip())
-    opening = " ".join(sentences[:_OPENING_SENTENCES])
-    found = _OUTBOUND.search(opening)
-    if found is None:
-        return None
-    return (
-        "outbound_opening",
-        f"the learner placed this call, so {found.group(0)!r} is wrong: the company's agent "
-        "answers it (such as: thank you for calling), never as a call the company placed",
-    )
 
 
 def _quotes_a_host(evidence: str, hosts: Iterable[str]) -> bool:

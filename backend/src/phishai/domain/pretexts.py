@@ -7,11 +7,11 @@ answers use weigh more, so the kind of story rarely gives the answer away, and p
 that can show an indicator the learner keeps missing weigh more, with the genuine stories
 of the same kinds (pretext_weights).
 Names, mailboxes and caller ids are drawn here too, so two scenarios rarely share them; the
-model is told to use them as given. A specialised mailbox (statements@, billing@) is drawn
-only for an entry of its type (mailbox_fits); whether the entry's sender is a system or a
-person (automated_sender) is read from the entry's sender, and whether the learner placed a
-call (learner_placed) from the entry's own data. The attacker's domain is built in
-phishai.domain.lookalikes.
+model is told to use them as given. A specialised mailbox (statements@, billing@) is
+drawn only for an entry family it may serve (mailbox_fits); whether the entry's sender is a
+system or a person (automated_sender) is read from the entry's sender, and whether the
+learner placed a call (learner_placed) from the entry's declaration. The attacker's domain
+is built in phishai.domain.lookalikes.
 """
 
 import re
@@ -91,27 +91,28 @@ class Identities:
 
 
 class MailboxRole(StrEnum):
-    """A specialised mailbox: one whose name says it sends one type of message. A genuine
-    repair confirmation from statements@ (a live review of dev's pool found one) tells the
-    learner something false about how the company writes, so a specialised mailbox or
-    display name is drawn, and accepted (phishai.domain.generation), only on an entry of
-    its type (MAILBOX_FAMILIES). A general-purpose name (no-reply, support, help, account,
-    security, notifications, the company's name) fits any message: companies send codes from
-    support@ and security notices as "Support" (Steam's own Guard page lists
-    support@steampowered.com and noreply@steampowered.com for its code emails)."""
+    """A specialised mailbox: one whose address says what its mail is about. A genuine
+    sign-in alert from statements@ (a live review of dev's pool found such mail) tells the
+    learner something false about how the company writes, so a specialised local part is
+    drawn, and accepted (phishai.domain.generation), only on an entry family it may serve
+    (mailbox_fits). The rule is about the address alone, and refuses only what is certain:
+    a general mailbox (no-reply, support, help, account, security, notifications) fits any
+    message, as companies use them (Steam's Guard page lists support@steampowered.com and
+    noreply@steampowered.com for its code emails), and a display name is never judged
+    ("Verizon Billing" may well send a statement)."""
 
-    STATEMENTS = "statements"
-    BILLING = "billing"
+    MONEY = "money"  # statements, billing, invoices, renewals: one family in practice
     SHIPPING = "shipping"
     CAREERS = "careers"
     REWARDS = "rewards"
 
 
-# The words that make a mailbox local part or a display name specialised.
+# The words that make a mailbox local part specialised.
 _ROLE_WORDS: Mapping[MailboxRole, re.Pattern[str]] = MappingProxyType(
     {
-        MailboxRole.STATEMENTS: re.compile(r"\bstatements?\b", re.I),
-        MailboxRole.BILLING: re.compile(r"\bbilling\b|\binvoic(?:e|es|ing)\b", re.I),
+        MailboxRole.MONEY: re.compile(
+            r"\bstatements?\b|\bbilling\b|\binvoic(?:e|es|ing)\b|\brenewals?\b", re.I
+        ),
         MailboxRole.SHIPPING: re.compile(
             r"\bshipping\b|\bshipments?\b|\bdeliver(?:y|ies)\b|\btracking\b", re.I
         ),
@@ -121,27 +122,38 @@ _ROLE_WORDS: Mapping[MailboxRole, re.Pattern[str]] = MappingProxyType(
         MailboxRole.REWARDS: re.compile(r"\brewards?\b|\bloyalty\b", re.I),
     }
 )
-# The types of message (the entry's family, the library's own data) each specialised
-# mailbox sends: statements and bills; bills, renewals, payment methods, subscriptions,
-# refunds and purchase receipts; parcels, orders, sales to ship and shipping receipts;
-# jobs; rewards. A family not listed for a mailbox never gets it.
 _F = Family
+# The genuine families with no money and no account-statement aspect at all: sign-in and
+# account notices, codes, recovery, shared documents, policy notices, job applications and
+# parcel notices ("nothing to pay"). A money mailbox may write about anything else.
+_NO_MONEY = frozenset(
+    {
+        _F.ACCOUNT_SECURITY,
+        _F.ONE_TIME_CODE,
+        _F.ACCOUNT_RECOVERY,
+        _F.DOCUMENT_SHARE,
+        _F.POLICY_VIOLATION,
+        _F.JOB_OFFER,
+        _F.PARCEL_DELIVERY,
+    }
+)
+# The entry families each specialised mailbox may serve, as data on the family: money
+# mailboxes every family but those; shipping ones anything a parcel is part of (deliveries,
+# orders, sales to ship, shipping and return receipts, support about them); careers ones
+# hiring; rewards ones rewards. Conservative: a family is left out only where the mailbox
+# certainly never writes.
 MAILBOX_FAMILIES: Mapping[MailboxRole, frozenset[Family]] = MappingProxyType(
     {
-        MailboxRole.STATEMENTS: frozenset(
-            {_F.STATEMENT_OR_NOTICE, _F.INVOICE_OR_RENEWAL, _F.PAYROLL_OR_HR}
-        ),
-        MailboxRole.BILLING: frozenset(
-            {
-                _F.INVOICE_OR_RENEWAL,
-                _F.PAYMENT_METHOD,
-                _F.SUBSCRIPTION,
-                _F.REFUND_OR_OVERPAYMENT,
-                _F.GAMING_ITEM,
-            }
-        ),
+        MailboxRole.MONEY: frozenset(Family) - _NO_MONEY,
         MailboxRole.SHIPPING: frozenset(
-            {_F.PARCEL_DELIVERY, _F.ORDER_PROBLEM, _F.MARKETPLACE_TRADE, _F.INVOICE_OR_RENEWAL}
+            {
+                _F.PARCEL_DELIVERY,
+                _F.ORDER_PROBLEM,
+                _F.MARKETPLACE_TRADE,
+                _F.INVOICE_OR_RENEWAL,
+                _F.REFUND_OR_OVERPAYMENT,
+                _F.CUSTOMER_SUPPORT,
+            }
         ),
         MailboxRole.CAREERS: frozenset({_F.JOB_OFFER}),
         MailboxRole.REWARDS: frozenset({_F.PRIZE_OR_REWARD}),
@@ -149,17 +161,17 @@ MAILBOX_FAMILIES: Mapping[MailboxRole, frozenset[Family]] = MappingProxyType(
 )
 
 
-def mailbox_roles(name: str) -> frozenset[MailboxRole]:
-    """The specialised mailboxes a local part or display name names ("statements", "Apple
-    Billing"): none for a general-purpose one (no-reply, Support)."""
-    words = re.sub(r"[._-]+", " ", name)
+def mailbox_roles(local_part: str) -> frozenset[MailboxRole]:
+    """The specialised mailboxes a local part names ("statements", "shipping-updates"):
+    none for a general-purpose one (no-reply, support)."""
+    words = re.sub(r"[._+-]+", " ", local_part)
     return frozenset(r for r, pattern in _ROLE_WORDS.items() if pattern.search(words))
 
 
-def mailbox_fits(name: str, pretext: Pretext) -> bool:
-    """A mailbox local part or display name fits a message of this entry: every specialised
-    mailbox it names sends this entry's type of message."""
-    return all(pretext.family in MAILBOX_FAMILIES[r] for r in mailbox_roles(name))
+def mailbox_fits(local_part: str, pretext: Pretext) -> bool:
+    """A mailbox local part fits a message of this entry: every specialised mailbox it
+    names may serve this entry's family."""
+    return all(pretext.family in MAILBOX_FAMILIES[r] for r in mailbox_roles(local_part))
 
 
 # A sender that is a system, not a person: what the entry's sender says it is (an automated
@@ -186,23 +198,17 @@ def automated_sender(pretext: Pretext) -> bool:
     return _AUTOMATED_SENDER.search(_sender_head(pretext.sender_role)) is not None
 
 
-# A call the learner placed: the entry says so (Pretext.learner_calls), or its story, the
-# library's own words, opens as one ("a call the learner placed to ...").
-_PLACED_STORY = re.compile(r"^an? call (?:the learner plac(?:ed|es)|placed by the learner)\b")
-
-
 def learner_placed(pretext: Pretext) -> bool:
-    """The learner placed the call, so the company's side answers it: the prompt asks for an
-    answer, and generation refuses an outbound opening (phishai.domain.generation). Read
-    from learner_calls and the story only, so no entry's premise fingerprint moves."""
-    return pretext.channel is Channel.VOICE and (
-        pretext.learner_calls or _PLACED_STORY.match(pretext.story) is not None
-    )
+    """The learner placed the call, by the entry's own declaration (Pretext.learner_calls
+    for a phishing call to a planted number, Pretext.placed_by_learner for a genuine call
+    to the company's own number), so the prompt has the company's side answer it
+    (phishai.domain.generation)."""
+    return pretext.channel is Channel.VOICE and (pretext.learner_calls or pretext.placed_by_learner)
 
 
 def draw_identities(verdict: Verdict, rng: Random, pretext: Pretext) -> Identities:
-    """The fictional people and line of a plan, with a mailbox whose name fits the entry's
-    message (mailbox_fits): a statement mailbox only for a statement."""
+    """The fictional people and line of a plan, with a mailbox that fits the entry's family
+    (mailbox_fits): never statements@ or billing@ for a sign-in notice."""
     learner = rng.choice(GIVEN_NAMES)
     agent = f"{rng.choice([n for n in GIVEN_NAMES if n != learner])} {rng.choice(FAMILY_NAMES)}"
     names = LEGITIMATE_LOCAL_PARTS if verdict is Verdict.LEGITIMATE else ATTACKER_LOCAL_PARTS

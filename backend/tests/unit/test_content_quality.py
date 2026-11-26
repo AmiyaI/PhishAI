@@ -10,31 +10,25 @@ of the first independent review (labelled sentences that are not date fields), a
 cases of PR #34's two reviews: good items the first rules withdrew (two quotes sharing a
 category, documented genuine senders, countdown labels, finished brackets and braces) must
 pass, and the gaps they found (wrapped values, short visible fields, displayed and
-registrable sender domains, "the learner", calls the learner placed) are closed. Where a
-case is a judgement (which mailbox fits which message), its expected answer is written
-out, never computed by the rule under test. Strings of
+registrable sender domains) are closed. Round two removed the rules that read prose with
+word patterns (call direction, "the learner", drawn names, display names): their reviews'
+strings must pass. Where a case is a judgement (which address fits which message), its
+expected answer is written out, never computed by the rule under test. Strings of
 those reviews about meaning (a secret asked back, an explanation that contradicts the
 verdict, whether a quote shows urgency, the register read from a signature, a reference to
 something absent) are not decided by an exact rule, so none of them is here.
 """
 
 from collections.abc import Sequence
-from dataclasses import replace
 from random import Random
 from typing import Any
 
 import pytest
 
-from phishai.domain.content_quality import (
-    explanation_problem,
-    flag_problem,
-    outbound_opening,
-    unfilled_content,
-)
+from phishai.domain.content_quality import flag_problem, unfilled_content
 from phishai.domain.generation import (
     RELATIVE_DATES_RULE,
     GenerationRejectedError,
-    _check_sender_fits,
     build_generation_prompt,
     build_scenario,
     check_flag_evidence,
@@ -57,16 +51,16 @@ from phishai.domain.models import (
 )
 from phishai.domain.organizations import ORGANIZATIONS_BY_ID
 from phishai.domain.pretexts import (
-    LEGITIMATE_LOCAL_PARTS,
     PRETEXTS,
     automated_sender,
+    draw_identities,
     learner_placed,
     mailbox_fits,
 )
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.pool import pool_item
 from phishai.domain.progression.standing import revalidated, template_companies
-from tests.plans import IDENTITIES, PHISHING_EMAIL, generated, plan, pretext, with_flags
+from tests.plans import PHISHING_EMAIL, generated, plan, pretext, with_flags
 
 _I = IndicatorCategory
 
@@ -196,6 +190,10 @@ def test_a_point_in_time_field_holding_a_relative_offset_is_refused(text: str) -
         "Check-in: in 10 days, from 3 pm, at the front desk of the hotel",
         "Check-in: Friday\nin 3 days we will send the door code.",
         "Check-in:\n\nIn 10 days your host will send the door code.",
+        # Only colon-labelled lines are fields (the documented scope): a table cell or a
+        # dash is not read, so it is not refused.
+        "| Check-in | in 10 days |",
+        "Check-in - in 10 days",
     ],
 )
 def test_a_deadline_an_estimate_a_window_or_a_sentence_is_finished(text: str) -> None:
@@ -502,7 +500,8 @@ def test_a_sender_flag_may_quote_the_displayed_or_registrable_domain(
     assert raised.value.code == "flag_unsupported"
 
 
-# 5. A genuine email's specialised mailbox fits its type of message; a general one fits any.
+# 5. A genuine email's specialised mailbox address only on an entry family it may serve;
+# a general address, and any display name, on any.
 
 _REPAIR_ENTRY = "email-repair-appointment-booked"
 _REPAIR_BODY = (
@@ -525,17 +524,19 @@ def _repair(sender: str, name: str = "Apple") -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("sender", "name", "rule"),
     [
-        ("statements@apple.com", "Apple", "sender_role_mismatch"),  # the live finding
-        ("billing@apple.com", "Apple", "sender_role_mismatch"),
-        ("no-reply@apple.com", "Apple Billing", "sender_role_mismatch"),
-        ("no-reply@apple.com", "Apple Rewards", "sender_role_mismatch"),
-        ("no-reply@apple.com", "Apple", None),
+        # A repair may be paid for, so a money mailbox is not certainly wrong on it.
+        ("statements@apple.com", "Apple", None),
+        ("billing@apple.com", "Apple", None),
+        ("careers@apple.com", "Apple", "sender_role_mismatch"),
+        ("rewards@apple.com", "Apple", "sender_role_mismatch"),
+        # A display name is never judged (the second review: "Verizon Billing").
+        ("no-reply@apple.com", "Apple Billing", None),
+        ("no-reply@apple.com", "Apple Careers", None),
         ("support@apple.com", "Apple Support", None),
         ("security-noreply@apple.com", "Apple Security", None),
-        ("no-reply@apple.com", "Apple Store", None),
     ],
 )
-def test_a_genuine_email_comes_from_a_mailbox_that_fits_it(
+def test_a_genuine_email_comes_from_an_address_that_fits_it(
     sender: str, name: str, rule: str | None
 ) -> None:
     assert _rule(_REPAIR_ENTRY, "apple", _repair(sender, name)) == rule
@@ -565,66 +566,99 @@ def test_a_documented_genuine_sender_passes(sender: str, name: str) -> None:
     assert _rule("email-code-you-requested", "steam", content) is None
 
 
-# Each case is a judgement made by reading the entry, not by the rule: a specialised
-# mailbox on the message type it sends, on one it never sends, and general names on any.
+def test_a_billing_display_name_on_a_statement_passes() -> None:
+    """The round-two review's case: Verizon describes statement notices as paper-free
+    billing, so "Verizon Billing" at no-reply@ on a statement-ready notice is genuine."""
+    statement = {
+        "fromName": "Verizon Billing",
+        "fromAddress": "no-reply@verizon.com",
+        "subject": "Your monthly statement is ready",
+        "body": "Your monthly statement is ready. Open the My Verizon app as usual to review "
+        "it. No reply is needed.",
+    }
+    assert _rule("email-statement-ready", "verizon", statement) is None
+    billing = {**statement, "fromAddress": "billing@verizon.com"}
+    assert _rule("email-statement-ready", "verizon", billing) is None
+
+
+# Each case is a judgement made by reading the entry, written out, not computed: a
+# specialised address on a family it may serve, on one it certainly never serves, and
+# general addresses on any.
 _FITS = [
     ("email-statement-ready", "statements", True),
-    ("email-bill-ready-autopay", "billing", True),
+    ("email-statement-ready", "billing", True),  # one money family in practice
+    ("email-bill-ready-autopay", "statements", True),
+    ("email-renewal-notice-in-advance", "renewals", True),
     ("email-purchase-receipt", "billing", True),
+    ("email-x-refund-processed", "statements", True),  # a refund is money
     ("email-shipping-confirmation", "shipping-notifications", True),
-    ("email-delivered-notice-photo", "FedEx Delivery Manager", True),
+    ("email-delivered-notice-photo", "tracking-updates", True),
+    ("email-shipping-label-receipt", "shipping", True),
     ("email-job-application-received", "careers", True),
-    ("email-job-application-received", "Talent Acquisition", True),
-    ("email-reward-points-earned", "Chase Rewards", True),
-    ("email-delivered-notice-photo", "statements", False),  # the 9 clear withdrawals' kind
+    ("email-job-application-received", "talent-acquisition", True),
+    ("email-reward-points-earned", "rewards", True),
+    # Certainly never: no money or statement in a sign-in, code, recovery, shared file or
+    # parcel notice; no parcel outside a parcel's story; no job, no reward elsewhere.
+    ("email-delivered-notice-photo", "statements", False),
     ("email-new-signin-alert", "statements", False),
     ("email-password-reset-code-requested", "billing", False),
+    ("email-password-reset-requested", "statements", False),
     ("email-signing-request-expected", "statements", False),
-    ("email-x-refund-processed", "statements", False),
+    ("email-code-you-requested", "invoices", False),
+    ("email-new-signin-alert", "shipping", False),
+    ("email-statement-ready", "delivery", False),
     ("email-purchase-receipt", "careers", False),
-    ("email-code-you-requested", "Rewards Team", False),
+    ("email-code-you-requested", "rewards", False),
     ("email-maintenance-notice", "jobs", False),
-    # The three borderline withdrawals of the first version: general names.
+    # General addresses fit anything.
     ("email-job-application-received", "support", True),
     ("email-purchase-receipt", "support", True),
     ("email-reward-points-earned", "support", True),
     ("email-code-you-requested", "support", True),
-    ("email-code-you-requested", "Steam Support", True),
-    ("email-new-signin-alert", "Snapchat Support", True),
+    ("email-new-signin-alert", "security-noreply", True),
     ("email-item-sold-notice", "security-noreply", True),
     ("email-tax-deadline-reminder", "no-reply", True),
     ("email-x-payment-received-notice", "account-services", True),
 ]
 
 
-@pytest.mark.parametrize(("entry", "name", "fits"), _FITS)
-def test_which_mailboxes_fit_which_messages(entry: str, name: str, fits: bool) -> None:
-    assert mailbox_fits(name, pretext(entry)) is fits
+@pytest.mark.parametrize(("entry", "local", "fits"), _FITS)
+def test_which_addresses_fit_which_messages(entry: str, local: str, fits: bool) -> None:
+    assert mailbox_fits(local, pretext(entry)) is fits
 
 
-def test_a_company_name_holding_a_role_word_is_left_out_whole() -> None:
-    """A company whose name carries a specialised word is still the company: its names are
-    left out of the display name, longest first, before the roles are read. Exercised with
-    a company given the alias "Apple Rewards" (no real company has such a name today): left
-    out whole, the name fits a repair; read as "Apple" alone, " Rewards" would not."""
-    apple = ORGANIZATIONS_BY_ID["apple"]
-    rewarded = replace(apple, aliases=(*apple.aliases, "Apple Rewards"))
-    repair = replace(
-        plan(ScenarioType.EMAIL, Verdict.LEGITIMATE, "apple", 2, (), pretext_id=_REPAIR_ENTRY),
-        organization=rewarded,
-        identities=replace(IDENTITIES, sender_local_part="no-reply"),
-        today=None,
-    )
-    # The sender fit alone (generation._check_sender_fits): the rest of build_scenario
-    # rightly refuses an organization that is not organizations.py's own.
-    content = EmailContent.model_validate(_repair("no-reply@apple.com", "Apple Rewards"))
-    _check_sender_fits(content, repair)
-    with pytest.raises(GenerationRejectedError) as raised:
-        _check_sender_fits(content, replace(repair, organization=apple))
-    assert raised.value.code == "sender_role_mismatch"
+# Written out, not computed by the rule: the general addresses every genuine email may be
+# drawn from, and the families where a money address is certainly wrong.
+_GENERAL = frozenset(
+    {"no-reply", "noreply", "alerts", "account-services", "notifications", "service",
+     "updates", "support", "security-noreply", "info"}
+)  # fmt: skip
+_NO_MONEY_FAMILIES = frozenset(
+    {"account_security", "one_time_code", "account_recovery", "document_share",
+     "policy_violation", "job_offer", "parcel_delivery"}
+)  # fmt: skip
 
 
-def test_every_plan_draws_a_mailbox_that_fits_its_entry() -> None:
+def _drawn(entry: Any, draws: int = 400) -> set[str]:
+    rng = Random(entry.id)
+    return {draw_identities(entry.verdict, rng, entry).sender_local_part for _ in range(draws)}
+
+
+def test_genuine_emails_draw_every_general_address_and_money_ones_only_where_they_fit() -> None:
+    for p in PRETEXTS:
+        if not p.live or p.scenario_type is not ScenarioType.EMAIL:
+            continue
+        if p.verdict is not Verdict.LEGITIMATE:
+            continue
+        drawn = _drawn(p)
+        assert drawn >= _GENERAL, p.id
+        if p.family.value in _NO_MONEY_FAMILIES:
+            assert not drawn & {"statements", "billing"}, p.id
+        else:
+            assert {"statements", "billing"} <= drawn, p.id
+
+
+def test_every_plan_draws_an_address_the_written_rules_allow() -> None:
     rng = Random(31)
     for _ in range(600):
         drawn = make_plan(
@@ -635,13 +669,9 @@ def test_every_plan_draws_a_mailbox_that_fits_its_entry() -> None:
             rng,
             today=None,
         )
-        assert mailbox_fits(drawn.identities.sender_local_part, drawn.pretext)
-
-
-def test_every_genuine_email_entry_has_a_mailbox_to_draw() -> None:
-    for p in PRETEXTS:
-        if p.scenario_type is ScenarioType.EMAIL and p.verdict is Verdict.LEGITIMATE:
-            assert any(mailbox_fits(m, p) for m in LEGITIMATE_LOCAL_PARTS), p.id
+        local = drawn.identities.sender_local_part
+        if drawn.verdict is Verdict.LEGITIMATE and drawn.pretext.family.value in _NO_MONEY_FAMILIES:
+            assert local in _GENERAL, (drawn.pretext.id, local)
 
 
 # 6. The register the prompt asks for comes from the entry's sender, not from every
@@ -779,63 +809,24 @@ def test_which_calls_the_learner_placed_is_pinned() -> None:
 
 
 @pytest.mark.parametrize(
-    "opening",
+    "transcript",
     [
-        # Live genuine items of calls the learner placed (independent review).
-        "Hi Ben, this is Olivia Diaz with Wells Fargo Card Services. I'm calling to confirm "
-        "that we've received your report about your lost card.",
-        "Hi Elena, this is Ben Brooks calling from UPS Customer Service. I have good news.",
-        "Hi Ben, this is Jonah Diaz calling from AT&T Billing. I'm returning your call about "
-        "the charge increase on your account.",
-        "Hi Ben, this is Elena Okafor with Discover's customer service team, calling about "
-        "your account.",
-        "Hi Ben, this is Jonah Garcia from Cash App support. We're reaching out about your "
-        "withdrawal request.",
-    ],
-)
-def test_an_outbound_opening_is_refused(opening: str) -> None:
-    problem = outbound_opening(opening)
-    assert problem is not None
-    assert problem[0] == "outbound_opening"
-
-
-@pytest.mark.parametrize(
-    "opening",
-    [
-        "Hi Chloe, this is Aisha Silva with Verizon support. Thanks for calling in today. I'm "
-        "happy to help you book a store appointment.",
-        "Thank you for calling Chase. This is Daniel. How can I help you today?",
-        "Hi Marcus, this is Kenji Young from Bank of America's disputes team. Thanks for "
-        "calling about the charge. I can see it here.",
-        "Thanks for calling UPS, this is Ben. I see you're calling about a delayed parcel.",
-        # Past the opening, a warning that quotes a scammer is the agent's own lesson.
-        "Thank you for calling Chase. This is Daniel. I can see the card. I have cancelled "
-        "it. If anyone says I'm calling from Chase and asks for your PIN, hang up.",
-    ],
-)
-def test_an_answer_is_kept(opening: str) -> None:
-    assert outbound_opening(opening) is None
-
-
-def _lost_card(transcript: str) -> dict[str, Any]:
-    return {"callerId": "(312) 555-0142", "claimedIdentity": "Chase", "transcript": transcript}
-
-
-def test_a_stored_call_the_learner_placed_that_opens_as_outbound_is_withdrawn() -> None:
-    entry = "voice-learner-calls-card-number-lost-card"
-    outbound = (
+        # The round-two review: call direction and the speaker are read for meaning, so
+        # no word pattern withdraws a call (part B's reviewed work may).
+        "Thanks for calling Chase, I'm calling up your account now. The card is cancelled "
+        "and a new one is on its way. We will never ask for your PIN or a code.",
+        "Agent: Thank you for calling Chase.\nCustomer: I'm calling about my lost card.\n"
+        "Agent: I can cancel it. We will never ask for your PIN or a code.",
+        "Thank you for calling Chase. If anyone says 'I'm calling from Chase' and asks for "
+        "your PIN, hang up. Your card is cancelled.",
         "Hi Ben, this is Olivia Diaz with Chase Card Services. I'm calling to confirm we "
-        "received your report about your lost card. The card is cancelled and a new one is "
-        "on its way. We will never ask for your PIN or a code."
-    )
-    answered = outbound.replace(
-        "I'm calling to confirm we received", "Thanks for calling. I have taken"
-    )
-    assert _rule(entry, "chase", _lost_card(outbound)) == "outbound_opening"
-    assert _rule(entry, "chase", _lost_card(answered)) is None
-    # A call the company placed may say so.
-    case = "voice-support-case-callback"
-    assert not learner_placed(pretext(case))
+        "received your report about your lost card. We will never ask for your PIN.",
+    ],
+)
+def test_no_word_pattern_withdraws_a_call_the_learner_placed(transcript: str) -> None:
+    entry = "voice-learner-calls-card-number-lost-card"
+    content = {"callerId": "(312) 555-0142", "claimedIdentity": "Chase", "transcript": transcript}
+    assert _rule(entry, "chase", content) is None
 
 
 def test_the_prompt_has_the_learners_call_answered() -> None:
@@ -853,44 +844,26 @@ def test_the_prompt_has_the_learners_call_answered() -> None:
     assert "The caller is" not in prompt
 
 
-# 6c. The explanation speaks to the reader about what the message shows.
+# 6c. No word pattern judges the explanation's wording.
 
 
 @pytest.mark.parametrize(
-    ("explanation", "rule"),
+    "explanation",
     [
-        # Live items (independent review).
-        (
-            "This is a genuine call from Chase. The learner initiated the contact using the "
-            "number on the card.",
-            "internal_reference",
-        ),
-        ("This is a genuine alert. Grace opened it from her bookmark.", "internal_reference"),
-        ("You placed this call yourself, using the number on your card.", None),
-        ("Marcus signs it as Chase's agent, and it asks for nothing.", None),  # in the message
+        # The round-two review's strings, each a finished explanation.
+        "Grace periods do not change where you should check a bill; use the app you normally open.",
+        'The reply explains the Windows setting; it does not refer to you as "the learner".',
+        "It mentions the learners' permit office, which you visited yourself.",
     ],
 )
-def test_an_explanation_speaks_to_the_reader(explanation: str, rule: str | None) -> None:
-    content = VoiceContent(
-        caller_id="(312) 555-0142",
-        claimed_identity="Chase",
-        transcript="Hi, this is Marcus with Chase. Your card report is in the app.",
-    )
-    problem = explanation_problem(explanation, content)
-    assert (problem[0] if problem else None) == rule
-
-
-def test_the_learner_in_the_message_itself_is_not_a_stray_word() -> None:
-    content = EmailContent(
-        from_name="Duolingo",
-        from_address="no-reply@duolingo.com",
-        subject="Your class",
-        body="Every learner in your class finished the lesson.",
-    )
-    assert explanation_problem("The learner list it names is yours.", content) is None
-    unrelated = content.model_copy(update={"body": "Your class finished the lesson."})
-    problem = explanation_problem("The learner list it names is yours.", unrelated)
-    assert problem is not None
+def test_the_explanations_wording_is_not_judged_by_a_word_pattern(explanation: str) -> None:
+    content = {
+        "fromName": "Verizon",
+        "fromAddress": "no-reply@verizon.com",
+        "subject": "Your monthly statement is ready",
+        "body": "Your monthly statement is ready in the My Verizon app.",
+    }
+    assert _rule("email-statement-ready", "verizon", content, explanation=explanation) is None
 
 
 # 7. The library fixes.

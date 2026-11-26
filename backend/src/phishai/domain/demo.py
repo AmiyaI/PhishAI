@@ -13,7 +13,7 @@ scenario names its ask, and nothing flags a link or lookalike it does not have;
 generation.check_flag_evidence: no quote flagged twice under one category and each domain
 flag quoting its host), and the structural rules of a finished message
 (generation.check_content_quality: no unfilled template slot, no point-in-time field
-holding only a relative offset, an explanation that speaks to the reader).
+holding only a relative offset).
 
 The demo differs from generated content only where it is curated:
 
@@ -100,7 +100,7 @@ def _organization(scenario: Scenario) -> Organization:
 def _check(scenario: Scenario, org: Organization) -> None:
     content = scenario.content
     hosts = check_safe_content(content)
-    check_content_quality(content, scenario.red_flags, scenario.explanation)
+    check_content_quality(content, scenario.red_flags)
     if scenario.answer is Verdict.LEGITIMATE:
         check_organization(content, org, scenario.answer, hosts)
         check_red_flags(scenario.red_flags, org, scenario.answer, hosts)

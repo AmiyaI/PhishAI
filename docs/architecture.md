@@ -671,11 +671,11 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   The six request categories added in contract 1.5.0 joined it in the
   release after that one (Deploys and versions, below).
 - **Dates** follow the plan's date, taken from the service clock.
-- **Finished messages** (`domain/content_quality.py`, and the sender fit and
-  the answered call in `generation.py`). Exact rules over the fields a
-  scenario already has, for generated, stored and demo scenarios alike. A
-  rule here withdraws a stored item, so it refuses only what is certainly a
-  flaw:
+- **Finished messages** (`domain/content_quality.py`, and the sender fit in
+  `generation.py`). Exact rules over the fields a scenario already has, for
+  generated, stored and demo scenarios alike. A rule here withdraws a stored
+  item, so it refuses only what is certainly a flaw, and none reads prose
+  for its meaning:
   - an unfilled template slot where content stands: anywhere in a short
     visible field (sender or caller name, subject, page title, form label,
     button), and in prose only as the name in a greeting, sign-off or
@@ -684,40 +684,43 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
     braces that are finished content pass ("Open [Date and time] in
     Settings", "the template variable is {name}"), and so does a slot a red
     flag quotes;
-  - a point-in-time field (check-in or check-out, appointment, date,
-    departure or arrival, pickup, start or end, reservation) whose whole
-    value is a relative offset ("Check-in: in 10 days", also on the next
-    line after blank ones, wrapped across lines, or in number words). A
-    deadline or countdown ("Expires: in 24 hours", "Payment due: in 5
-    days") is finished content, and in phishing a deliberate pressure cue;
-    a window, an estimate and any relative time in a sentence pass too;
+  - a point-in-time field, a colon-labelled line (check-in or check-out,
+    appointment, date, departure or arrival, pickup, start or end,
+    reservation), whose whole value is a relative offset ("Check-in: in 10
+    days", also on the next line after blank ones, wrapped across lines, or
+    in number words). Only colon-labelled lines are fields: a table cell or
+    a dash is not read. A deadline or countdown ("Expires: in 24 hours",
+    "Payment due: in 5 days") is finished content, and in phishing a
+    deliberate pressure cue; a window, an estimate and any relative time in
+    a sentence pass too;
   - the same words flagged twice under one category (two different quotes
     may share one: a password and a recovery phrase are two credential
     asks, and scoring counts a category once);
   - a domain flag (lookalike, link, sender) quoting the host it is about,
     as the browser resolves it, as it shows it (Unicode) or its registrable
     domain;
-  - an explanation that speaks of "the learner" instead of to them, or
-    names one of the plan's drawn people the message never mentions;
-  - in a call the learner placed (`pretexts.learner_placed`), an opening
-    that presents it as outbound ("I'm calling", "this is Ben calling from
-    UPS"): the prompt asks for the company's agent to answer the call;
-  - a genuine email from a specialised mailbox or display name (statements,
-    billing, shipping, careers, rewards) on an entry whose family it never
-    sends (`pretexts.MAILBOX_FAMILIES`: a delivery notice never from
-    statements@). A general-purpose name (no-reply, support, security, the
-    company's name) fits any message, as real companies use them: Steam
-    sends its Guard codes from support@ and noreply@.
+  - a genuine email from a specialised mailbox address (statements,
+    billing, invoices and renewals as one money family; shipping, delivery
+    and tracking; careers, jobs and recruiting; rewards and loyalty) on an
+    entry family it certainly never serves (`pretexts.MAILBOX_FAMILIES`: no
+    money address on a sign-in, code, recovery, shared-file, policy, job or
+    parcel notice). A general address (no-reply, support, security) fits any
+    message, as real companies use them (Steam sends its Guard codes from
+    support@ and noreply@), and a display name is never judged ("Verizon
+    Billing" may send a statement).
 
   The prompt asks for the entry's register (`pretexts.automated_sender`,
   read from the head of the entry's sender: an automated notice is signed
   with the company's or a team's name, a recording names no person unless it
-  hands the learner to one) instead of a named agent for every message. What
-  needs reading for meaning (a genuine message that asks for a secret back,
-  an explanation that contradicts the verdict, whether a quote shows its
-  category, one coherent story, the register as written, a reference to
-  something absent) has no exact rule here: keyword rules for those both
-  missed real cases and refused good text.
+  hands the learner to one) instead of a named agent for every message, and
+  for a call the learner placed (declared on the entry:
+  `Pretext.placed_by_learner`, or `learner_calls` for a phishing call to a
+  planted number) has the company's agent answer it. What needs reading for
+  meaning (which way a call goes and who speaks, an explanation that speaks
+  of "the learner" or contradicts the verdict, a genuine message that asks
+  for a secret back, whether a quote shows its category, one coherent story,
+  a reference to something absent) has no exact rule here: word patterns for
+  those both missed real cases and refused good text.
 - **One regeneration.** Output that fails validation is sent back once with
   the reason, through a client that makes a single attempt and only starts
   while its worst case still fits the time budget (`wiring.py`). That covers
