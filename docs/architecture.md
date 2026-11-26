@@ -85,14 +85,15 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   `quota` member naming which limit (kind, and user or global), and
   increments neither. The six limits are Terraform variables: 20 model calls
   per learner and 30 across all learners per UTC day, 3 syntheses per learner
-  and 5 across all learners per UTC day, 12 pool calls per learner and 18
+  and 5 across all learners per UTC day, 6 pool calls per learner and 12
   across all learners and the filler per UTC day, of which the filler may
   use at most 6 (`pool_filler_daily_quota`; Terraform and the function's
-  settings refuse a cap that, with one learner's 12, would exceed the global
-  18, so the filler can never starve a learner's fill, and a learner can
-  always fill the 12 items an empty pool needs before a first round in a day:
-  6 places, each in a cell holding one item of each kind,
-  `docs/progression.md`, Rounds). The global counters
+  settings refuse a cap that, with one learner's 6, would exceed the global
+  12, so the filler can never starve a learner's fill, and a learner can
+  always fill the 12 items an empty pool needs before a first round within
+  two days: 6 places, each with an item of each kind behind it,
+  `docs/progression.md`, Rounds; a learner short of it after a day's fills
+  is told to come back tomorrow, never refused). The global counters
   are the ceiling on paid spend, because creating more accounts does not
   raise them. A call that then fails upstream still counts.
 - The quota check fails closed: if a counter cannot be updated, the call is
@@ -189,10 +190,10 @@ month adds a thirtieth). The quotas cap paid model and speech calls only:
 |---|---|---|
 | `model` (30 and 15 a day, about 3.5 cents each with guardrail units) | about 31.40 | about 15.70 |
 | `audio` (5 and 3 syntheses a day, at most 8.4 cents each) | 12.60 | 7.56 |
-| `pool` (prod: the filler's 6 a day, at worst all clips, plus learners' 12 fills; dev: 12 learner fills, no filler) | 24.12 | 9.00 |
-| Monthly ceiling | **about 68 US dollars** | **about 32** |
+| `pool` (prod: the filler's 6 a day, at worst all clips, plus learners' 6 fills; dev: 6 learner fills, no filler) | 19.62 | 4.50 |
+| Monthly ceiling | **about 64 US dollars** | **about 28** |
 
-Both environments together: about 100 US dollars a month, against the one
+Both environments together: about 91 US dollars a month, against the one
 account wide 10 dollar budget alert. The one-time seed of an environment
 costs at most 235 fills x 2.5 cents (5.88, at most 470 Converse calls) plus
 65 clips x 8.4 cents (5.46): **about 11.34 US dollars**, typically under half (most fills need one call). That estimate pays for each
@@ -888,17 +889,6 @@ which applies the older API first while the newer site is still live.
   backend must read the records 1.7.0 writes (`api/compatibility/`) and write
   them back whole; that it is deployed and serving, the gate cannot see, so
   the owner confirms it first (`infra/README.md`, Release gates).
-- **Rounds composed cell before kind changed no stored field** (still contract
-  1.7.0: a round's items, answers and records are stored as before, only the
-  rule that chooses them and when a round counts changed). Rolling back to
-  the release before reads every record it writes: learner states, closed
-  rounds, pool descriptors and reservations of simulated play loaded with
-  that release's models and written back unchanged. What a rollback changes
-  is a rule, not a record: a round still open then closes under the earlier
-  rule, which counts a round only with 3 new items of each kind, so one
-  holding fewer earns no round bonus or streak day (its answers keep their
-  XP and their place in the records); closed rounds keep the status stored
-  with them.
 - **1.8.0 (difficulty told after the answer) ships in two releases.** Nothing a
   learner sees before answering may tell an item's answer (`docs/progression.md`,
   Rounds), and an item's difficulty is seen before answering, so the API stops
@@ -914,6 +904,16 @@ which applies the older API first while the newer site is still live.
   deployed and tabs opened before it are reloaded. Rolling the second back is
   safe (the API sends the field again); rolling the first back below 1.8.0
   while the second is live is not.
+- **Rounds composed channel before kind (the second 1.8.0 release) changed no
+  stored field.** A round's items, answers and records are stored as before; the
+  rule that chooses them and when a round counts changed. The release before it
+  reads every record it writes: learner states, closed rounds, pool descriptors
+  and reservations of simulated play loaded with that release's models and
+  written back unchanged. What a rollback changes is a rule, not a record: a
+  round still open then closes under the earlier rule, which counts a round
+  only with 3 new items of each kind, so one holding fewer earns no round bonus
+  or streak day (its answers keep their XP and their place in the records);
+  closed rounds keep the status stored with them.
 - **A new red flag category ships in two releases.** The first adds it to the
   contract, the site's labels and the backend enum, and emits nothing new;
   the second adds it to `EMITTED_CATEGORIES`. A site built with the open
@@ -1082,10 +1082,10 @@ state, resources, user pool, guardrail, alarms and deploy roles, defined in
 | Site | `https://dev.<app id>.amplifyapp.com` (and `dev.phishai.co` once associated), basic auth, `noindex` | `phishai.co`, `www.phishai.co` |
 | API | `api-dev.phishai.co` | `api.phishai.co` |
 | Limits | lower quotas, throttles and concurrency (`infra/environments/dev.tfvars`) | the defaults above |
-| Worst case paid spend a month at list prices | about 32 US dollars (Cost controls: 15.70 model, 7.56 speech, 9.00 pool) | about 68 US dollars (31.40 model, 12.60 speech, 24.12 pool) |
+| Worst case paid spend a month at list prices | about 28 US dollars (Cost controls: 15.70 model, 7.56 speech, 4.50 pool) | about 64 US dollars (31.40 model, 12.60 speech, 19.62 pool) |
 
 The two add up: with both environments live the worst case of paid calls is
-about 100 US dollars a month, against the one account wide 10 dollar budget
+about 91 US dollars a month, against the one account wide 10 dollar budget
 alert (request volume is bounded by the route throttles, Cost controls).
 The alert is a notice, not a cap; the global quotas of each environment are
 the caps, and lowering dev's in `infra/environments/dev.tfvars` lowers its

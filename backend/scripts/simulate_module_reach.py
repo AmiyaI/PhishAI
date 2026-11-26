@@ -13,8 +13,8 @@ hours behind it), then plays rounds; the learner stops when no round can be made
 fix-it can ever be checked.
 
 Rules (`--rules`):
-- after: today's composer (rounds.compose_round: every place's cell first, then its kind
-  by a coin of its own);
+- after: today's composer (rounds.compose_round: every place's channel first, then its
+  kind by a coin of its own, then the item nearest the learner's tier);
 - before: the composer before it (compose_by_class below, kept here only to replay it:
   the split of 3 to 5 genuine items drawn first, then each class's items by tier, a round
   served whenever it holds 3 of each class).
@@ -68,6 +68,7 @@ from random import Random
 
 from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.pretexts import never_calls_organizations
 from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression import modules as md
@@ -80,14 +81,9 @@ from phishai.domain.progression.pool import (
     template_catalog,
     unavailable_templates,
 )
-from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, compose_round, kinds_drawn
+from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, compose_round
 from phishai.domain.progression.skill import preferred_tiers
-from phishai.domain.progression.standing import (
-    NewItems,
-    current_premise,
-    new_to_learner,
-    one_per_template,
-)
+from phishai.domain.progression.standing import NewItems, current_premise, new_to_learner
 
 # Midnight and a half: a same-day learner's rounds, 35 minutes apart, all fit in the day.
 START = datetime(2026, 12, 1, 0, 30, tzinfo=UTC)
@@ -110,11 +106,6 @@ class Way(StrEnum):
 class Rules(StrEnum):
     AFTER = "after"
     BEFORE = "before"
-    # A what-if, not served: the same rule with difficulty shown only after an answer, so a
-    # place's cell is its channel alone and each kind's item is the nearest the preferred
-    # tier (compose_by_channel). It needs the contract to stop showing difficulty before
-    # an answer, which a minor version cannot do (docs/progression.md, Rounds).
-    HIDDEN_DIFFICULTY = "hidden-difficulty"
 
 
 class Player(StrEnum):
@@ -268,37 +259,6 @@ def compose_by_class(
     return tuple(items)
 
 
-def compose_by_channel(
-    fresh: NewItems, tiers: Mapping[ScenarioType, int], rng: Random
-) -> tuple[PoolItem, ...]:
-    """The what-if: places by channel only (in proportion to the smaller of a channel's
-    two kinds), each place's kind a coin, then the item of that channel and kind nearest
-    the preferred tier."""
-    items = list(one_per_template(fresh))
-    rng.shuffle(items)
-    left = {
-        (c, v): sorted(
-            (i for i in items if i.channel is c and i.answer is v),
-            key=lambda i: abs(i.tier - tiers[i.channel]),
-        )
-        for c in ScenarioType
-        for v in Verdict
-    }
-    room = {c: min(len(left[c, v]) for v in Verdict) for c in ScenarioType}
-    places = min(_SIZE, sum(room.values()))
-    if places < DEFAULT_ROUND_RULES.min_size:
-        return ()
-    channels = []
-    for _ in range(places):
-        live = [c for c in ScenarioType if room[c]]
-        (channel,) = rng.choices(live, weights=[room[c] for c in live])
-        room[channel] -= 1
-        channels.append(channel)
-    chosen = [left[c, v].pop(0) for c, v in zip(channels, kinds_drawn(rng, places), strict=True)]
-    rng.shuffle(chosen)
-    return tuple(chosen)
-
-
 # The strongest blind play within a round
 
 
@@ -353,13 +313,9 @@ class Reach:
     # Every ordinary round served: its items in order, and what the learner's new items
     # held when it was made (per channel, tier, company and kind), for the answer-leak audit.
     rounds_served: list[tuple[PoolItem, ...]] = field(default_factory=list)
-    census: list[Counter[tuple[ScenarioType, int, str | None, Verdict]]] = field(
-        default_factory=list
-    )
+    census: list[Counter[tuple[ScenarioType, str | None, Verdict]]] = field(default_factory=list)
     round_answers_right: int = 0
     round_answers: int = 0
-    # Fix-it checks whose two items differ in tier (the Hard tag could tell them apart).
-    checks_split_by_tier: int = 0
 
 
 @dataclass
@@ -420,17 +376,13 @@ class _Learner:
         tiers = preferred_tiers(self.state.skill)
         if self.rules is Rules.BEFORE:
             items = compose_by_class(fresh, weak, tiers, self.streams.compose)
-        elif self.rules is Rules.HIDDEN_DIFFICULTY:
-            items = compose_by_channel(fresh, tiers, self.streams.compose)
         else:
             items = compose_round(
                 fresh, weak_categories=weak, tiers=tiers, rng=self.streams.compose
             ).items
         if items and self.keep_rounds:
             self.reach.rounds_served.append(items)
-            self.reach.census.append(
-                Counter((i.channel, i.tier, i.organization, i.answer) for i in fresh)
-            )
+            self.reach.census.append(Counter((i.channel, i.organization, i.answer) for i in fresh))
         return items or None
 
     def _right(self, item: PoolItem, seen: Sequence[PoolItem], size: int, *, check: bool) -> bool:
@@ -521,7 +473,6 @@ class _Learner:
             fix_it_id=fix_it.id, similar_id=pair.similar.id, contrast_id=pair.contrast.id
         )
         self.reach.checks += 1
-        self.reach.checks_split_by_tier += pair.similar.tier != pair.contrast.tier
         at = self.play_round(items, now, check=of)
         if all(f.id != fix_it.id for f in self.state.fix_its):
             self.reach.checks_cleared += 1
@@ -610,23 +561,31 @@ def run(job: Job) -> Reach:
 @dataclass(frozen=True, slots=True)
 class Audit:
     """Over every item of every ordinary round served: how far the phishing share strays
-    from one half in the worst cell (channel and tier) and the worst position, in standard
-    deviations, and how often each adversary that never reads an item is right."""
+    from one half in the worst channel and the worst position, in standard deviations, and
+    how often each adversary that never reads an item is right."""
 
     items: int
-    worst_cell_sd: float
+    worst_channel_sd: float
     worst_position_sd: float
-    hard_tag: float  # "Hard means phishing, otherwise genuine"
-    # By company, with the library as the generator draws it (company frequencies per kind,
-    # channel and tier, learned from pools built from other seeds): what knowing the
-    # library and the rules is worth.
+    # By company, with the library as the generator draws it (company frequencies per kind
+    # and channel, learned from pools built from other seeds): what knowing the library
+    # and the rules is worth; overall, on the calls about a company that says it never
+    # phones (always phishing: the lesson those calls teach), and on every other item (any
+    # part that is the pool's composition rather than the lesson).
     company_by_library: float
-    # By company, knowing this learner's new items by channel, tier, company and kind when
-    # the round was made: an answer key for any company the learner has one item of a kind
-    # for. A second account in the shared pool learns more (every item's answer), so this
-    # is the bound a shared pool sets, not one the composer could close.
+    company_never_calls: float
+    company_rest: float
+    never_calls_share: float  # of the items served
+    # By company, knowing this learner's new items by channel, company and kind when the
+    # round was made: an answer key for any company the learner has one item of a kind for.
+    # A second account in the shared pool learns more (every item's answer), so this is the
+    # bound a shared pool sets, not one the composer could close.
     company_by_census: float
-    checks_split_by_tier: float  # checks whose two items differ in tier
+    # How often "Hard means phishing, otherwise genuine" would be right if the difficulty
+    # were shown before the answer. Rounds keep each kind near the learner's tier, so on a
+    # pool whose kinds sit at different tiers it would tell the answer (the re-review's
+    # 800 of 800); that is why it is told only with the answer.
+    hard_rule_if_shown: float
 
 
 def _call(item: PoolItem, score: Mapping[Verdict, Fraction]) -> Fraction:
@@ -643,53 +602,48 @@ def _sd_off_half(phishing: int, n: int) -> float:
 
 
 @cache
-def _library_company_counts(pools: int) -> Counter[tuple[ScenarioType, int, str | None, Verdict]]:
-    counts: Counter[tuple[ScenarioType, int, str | None, Verdict]] = Counter()
+def _library_company_counts(pools: int) -> Counter[tuple[ScenarioType, str | None, Verdict]]:
+    counts: Counter[tuple[ScenarioType, str | None, Verdict]] = Counter()
     for k in range(pools):
-        counts.update(
-            (i.channel, i.tier, i.organization, i.answer) for i in filler_pool(f"library:{k}")
-        )
+        counts.update((i.channel, i.organization, i.answer) for i in filler_pool(f"library:{k}"))
     return counts
 
 
-def audit(results: Sequence[Reach], *, library_pools: int = 12, min_cell: int = 200) -> Audit:
+def audit(results: Sequence[Reach], *, library_pools: int = 12) -> Audit:
     """The audit of these learners' rounds (played with keep_rounds)."""
     library = _library_company_counts(library_pools)
-    per_kind: Counter[tuple[ScenarioType, int, Verdict]] = Counter()
-    for (channel, tier, _, verdict), n in library.items():
-        per_kind[channel, tier, verdict] += n
-    companies = len({c for _, _, c, _ in library})
-    cells: Counter[tuple[ScenarioType, int, Verdict]] = Counter()
+    never = {o.id for o in never_calls_organizations(ScenarioType.VOICE)}
+    per_kind: Counter[tuple[ScenarioType, Verdict]] = Counter()
+    for (channel, _, verdict), n in library.items():
+        per_kind[channel, verdict] += n
+    companies = len({c for _, c, _ in library})
+    channels: Counter[tuple[ScenarioType, Verdict]] = Counter()
     positions: Counter[tuple[int, Verdict]] = Counter()
-    hard = by_library = by_census = Fraction(0)
+    hard = by_census = Fraction(0)
+    by_library: dict[bool, Fraction] = {True: Fraction(0), False: Fraction(0)}
+    lane: Counter[bool] = Counter()
     items = 0
     for reach in results:
         for served, census in zip(reach.rounds_served, reach.census, strict=True):
             for position, i in enumerate(served):
                 items += 1
-                cells[i.channel, i.tier, i.answer] += 1
+                channels[i.channel, i.answer] += 1
                 positions[position, i.answer] += 1
                 hard += (i.tier == MAX_TIER) is (i.answer is Verdict.PHISHING)
-
-                key = (i.channel, i.tier, i.organization)
-                by_library += _call(
+                key = (i.channel, i.organization)
+                in_lane = i.channel is ScenarioType.VOICE and i.organization in never
+                lane[in_lane] += 1
+                by_library[in_lane] += _call(
                     i,
                     {
-                        v: Fraction(
-                            library[*key, v] + 1, per_kind[i.channel, i.tier, v] + companies
-                        )
+                        v: Fraction(library[*key, v] + 1, per_kind[i.channel, v] + companies)
                         for v in Verdict
                     },
                 )
                 by_census += _call(i, {v: Fraction(census[*key, v]) for v in Verdict})
-    worst_cell = max(
-        (
-            _sd_off_half(cells[c, t, Verdict.PHISHING], n)
-            for c in ScenarioType
-            for t in (1, 2, MAX_TIER)
-            if (n := cells[c, t, Verdict.PHISHING] + cells[c, t, Verdict.LEGITIMATE]) >= min_cell
-        ),
-        default=0.0,
+    worst_channel = max(
+        _sd_off_half(channels[c, Verdict.PHISHING], sum(channels[c, v] for v in Verdict))
+        for c in ScenarioType
     )
     worst_position = max(
         _sd_off_half(
@@ -698,17 +652,20 @@ def audit(results: Sequence[Reach], *, library_pools: int = 12, min_cell: int = 
         )
         for k in range(DEFAULT_ROUND_RULES.size)
     )
-    checks = sum(r.checks for r in results)
+
+    def share(part: Fraction, n: int) -> float:
+        return float(part / n) if n else 0.0
+
     return Audit(
         items=items,
-        worst_cell_sd=worst_cell,
+        worst_channel_sd=worst_channel,
         worst_position_sd=worst_position,
-        hard_tag=float(hard / items) if items else 0.0,
-        company_by_library=float(by_library / items) if items else 0.0,
-        company_by_census=float(by_census / items) if items else 0.0,
-        checks_split_by_tier=sum(r.checks_split_by_tier for r in results) / checks
-        if checks
-        else 0.0,
+        company_by_library=share(by_library[True] + by_library[False], items),
+        company_never_calls=share(by_library[True], lane[True]),
+        company_rest=share(by_library[False], lane[False]),
+        never_calls_share=share(Fraction(lane[True]), items),
+        company_by_census=share(by_census, items),
+        hard_rule_if_shown=share(hard, items),
     )
 
 
@@ -842,13 +799,14 @@ def main(argv: Sequence[str] | None = None) -> None:
                 ]
                 found = audit(every(jobs))
                 _out(
-                    f"  {rules.value}: {found.items} items; worst cell"
-                    f" {found.worst_cell_sd:.1f} SD and worst position"
-                    f" {found.worst_position_sd:.1f} SD from half phishing; right by the Hard"
-                    f" tag {found.hard_tag:.3f}, by company knowing the library"
-                    f" {found.company_by_library:.3f}, by company knowing the learner's new"
-                    f" items {found.company_by_census:.3f}; checks split by tier"
-                    f" {found.checks_split_by_tier:.3f}"
+                    f"  {rules.value}: {found.items} items; worst channel"
+                    f" {found.worst_channel_sd:.1f} SD and worst position"
+                    f" {found.worst_position_sd:.1f} SD from half phishing; right by company"
+                    f" knowing the library {found.company_by_library:.3f} (calls about a"
+                    f" company that never phones, {found.never_calls_share:.1%} of items:"
+                    f" {found.company_never_calls:.3f}; the rest {found.company_rest:.3f}),"
+                    f" knowing the learner's new items {found.company_by_census:.3f};"
+                    f" the Hard tag, were it shown, {found.hard_rule_if_shown:.3f}"
                 )
     _out("When the learner stopped, what stood between a module and Mastered:")
     for line in blocked:

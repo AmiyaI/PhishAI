@@ -27,7 +27,7 @@ from phishai.domain.progression.rounds import (
     open_round,
     start_round,
 )
-from phishai.domain.progression.standing import NewItems, cell_of, supply_of
+from phishai.domain.progression.standing import NewItems, supply_of
 
 from .factories import LEGITIMATE, PHISHING, SLOW, T0, answered, answers_of, closed, item
 
@@ -175,16 +175,20 @@ def test_items_are_at_the_preferred_tier(tier: int) -> None:
 
 
 def test_the_nearest_tier_is_used_when_the_chosen_one_runs_out() -> None:
-    """Tier 3 holds two of each kind, so two places there; the rest go a tier away."""
+    """Tier 3 holds two of each kind: a kind's first two places take them, its others a
+    tier away, never two tiers while one tier away is left."""
     pool = [item(f"{v.value}3-{n}", answer=v, tier=3) for v in Verdict for n in range(2)]
     pool += [item(f"{v.value}2-{n}", answer=v, tier=2) for v in Verdict for n in range(10)]
     pool += [item(f"{v.value}1-{n}", answer=v, tier=1) for v in Verdict for n in range(10)]
     for seed in range(30):
-        tiers = Counter(i.tier for i in compose(pool, seed=seed, tier=3).items)
-        assert tiers == Counter({3: 2, 2: 6}), seed
+        plan = compose(pool, seed=seed, tier=3)
+        for verdict in Verdict:
+            tiers = Counter(i.tier for i in plan.items if i.answer is verdict)
+            placed = sum(tiers.values())
+            assert tiers == Counter({3: min(2, placed), 2: max(0, placed - 2)}), seed
 
 
-def test_a_cell_holding_one_kind_gets_no_place_and_a_short_supply_a_smaller_round() -> None:
+def test_a_channel_holding_one_kind_gets_no_place_and_a_short_supply_a_smaller_round() -> None:
     """Twenty phishing emails and two genuine ones offer two places; four of each kind in
     calls offer four more: a round of six, never more than two emails."""
     pool = [item(f"p{n}", answer=PHISHING) for n in range(20)]
@@ -230,7 +234,7 @@ def _random_cells_pool(rng: Random) -> list[PoolItem]:
 
 
 def test_adding_an_item_to_the_pool_never_shrinks_a_round() -> None:
-    """An item of a new template only ever adds to a cell, so to the round."""
+    """An item of a new template only ever adds to a channel, so to the round."""
     rng = Random(5)
     for case in range(400):
         pool = _random_cells_pool(rng)
@@ -243,19 +247,16 @@ def test_items_of_one_template_count_once_by_the_smallest_id() -> None:
     """The pool holds at most one servable item of a template (a replacement is written
     only once every earlier item is withdrawn: pool.unavailable_templates), so this never
     decides anything in practice; when two are there the smallest id stands for the
-    template, in its cell, for composition and readiness alike."""
+    template, for composition and readiness alike."""
     pool = [item(f"x{v.value}{n}", answer=v) for v in Verdict for n in range(6)]
     twin = item("a-twin", answer=PHISHING, tier=3, template=pool[0].template_id)
     supply = supply_of([*pool, twin])
-    assert supply.have[cell_of(twin), PHISHING] == 1
-    assert supply.capacity == 5
-    assert compose([*pool, twin]).items == ()
+    assert supply.have[ScenarioType.EMAIL, PHISHING] == 6
+    assert supply.capacity == 6
     for seed in range(10):
-        plan = compose(
-            [*pool, twin, item("p-extra", answer=PHISHING), item("l-extra", answer=LEGITIMATE)],
-            seed=seed,
-        )
+        plan = compose([*pool, twin], seed=seed)
         assert len({i.template_id for i in plan.items}) == len(plan.items) == 6
+        assert pool[0] not in plan.items  # the twin, smaller id, stands for the template
 
 
 @pytest.mark.parametrize(
@@ -301,8 +302,8 @@ def test_round_invariants_over_random_pools() -> None:
         supply = supply_of(fresh)
         expected = min(rules.size, supply.capacity)
         assert len(ids) == (expected if expected >= rules.min_size else 0), case
-        for cell, n in Counter(cell_of(i) for i in plan.items).items():
-            assert n <= supply.both(cell), case
+        for channel, n in Counter(i.channel for i in plan.items).items():
+            assert n <= supply.both(channel), case
 
 
 # Playing a round
@@ -426,7 +427,7 @@ def test_round_rules_accept_their_edge_values(rules: RoundRules) -> None:
 
 def test_exactly_the_focus_share_targets_weak_categories() -> None:
     """Three weak categories: half the phishing places (rounded up) take weak items, one
-    per category in turn, and the rest of the cell's order fills the others."""
+    per category in turn, and the rest of the channel's order fills the others."""
     weak = (C.LOOKALIKE_DOMAIN, C.SENDER_MISMATCH, C.IMPERSONATION)
     weak_items = [
         item(f"w{category.value}{n}", answer=PHISHING, categories=(category,))

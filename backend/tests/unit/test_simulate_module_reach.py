@@ -108,15 +108,15 @@ def test_the_strongest_blind_guesser_is_right_half_the_time_now_and_more_before(
         assert all(not r.mastered for r in reaches)
 
 
-def test_in_simulated_play_cells_positions_and_the_hard_tag_say_nothing() -> None:
-    """Honest learners over every round they play: in every cell (channel and tier) with
-    enough items and at every position the phishing share is one half within 4 standard
-    deviations, and "Hard means phishing" is right half the time."""
+def test_in_simulated_play_channels_and_positions_say_nothing() -> None:
+    """Honest learners over every round they play: in every channel and at every position
+    the phishing share is one half within 4 standard deviations."""
     found = SIM.audit([_run(n, 0.9, keep_rounds=True) for n in range(10)])
     assert found.items > 1500
-    assert found.worst_cell_sd < 4
+    assert found.worst_channel_sd < 4
     assert found.worst_position_sd < 4
-    assert abs(found.hard_tag - 0.5) <= 4 * math.sqrt(0.25 / found.items)
+    # A call about a company that says it never phones is phishing: the lesson, not a leak.
+    assert found.company_never_calls > 0.99
 
 
 def test_the_table_and_the_audit_print(capsys: pytest.CaptureFixture[str]) -> None:
@@ -124,4 +124,4 @@ def test_the_table_and_the_audit_print(capsys: pytest.CaptureFixture[str]) -> No
     out = capsys.readouterr().out
     assert "all 100" in out
     assert "90%" in out
-    assert "by company knowing the library" in out
+    assert "right by company knowing the library" in out

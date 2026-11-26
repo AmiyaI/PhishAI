@@ -26,6 +26,10 @@ class ConfigurationError(RuntimeError):
     """Configuration is missing or invalid. Raised at import so the function never serves."""
 
 
+# The days of one learner's pool quota a first round may take on an empty pool.
+FIRST_ROUND_DAYS = 2
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore", validate_by_alias=True)
 
@@ -55,11 +59,12 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def _pool_room(self) -> Self:
-        """One learner can always fill what a first round needs in one day (an item of
-        each kind behind every place of the smallest round that counts, so its cells can
-        serve whatever kinds its coins draw: RoundRules.first_round_items), and the filler
-        can never use that room: its cap plus a learner's limit fits in the global limit."""
-        start = DEFAULT_ROUND_RULES.first_round_items
+        """One learner can always fill what a first round needs within two days
+        (RoundRules.first_round_items: an item of each kind behind every place of the
+        smallest round that counts, 12; a learner short of it after one day's fills is told
+        to come back tomorrow, never refused), and the filler can never use that room: its
+        cap plus a learner's limit fits in the global limit."""
+        start = -(-DEFAULT_ROUND_RULES.first_round_items // FIRST_ROUND_DAYS)
         if self.user_daily_pool_quota < start:
             raise ValueError(f"USER_DAILY_POOL_QUOTA must be at least {start}")
         if self.pool_filler_daily_quota + self.user_daily_pool_quota > self.global_daily_pool_quota:

@@ -21,10 +21,10 @@ EASIEST_OF_TIER_1 = 2  # a scenario difficulty of tier 1 (items.tier_for_difficu
 @cache
 def practice_demo_pool() -> tuple[Scenario, ...]:
     """The demo scenarios as the practice pool the service and route tests stock: each at
-    tier 1 (a difficulty above 2 lowered to 2), so in every channel one cell holds both
-    kinds. A round places items only in cells holding both kinds (docs/progression.md,
-    Rounds), and the demo pool's own tiers leave four such places, too few for a round;
-    at tier 1 the 15 offer six (two per channel: three of one kind and two of the other)."""
+    tier 1 (a difficulty above 2 lowered to 2), so a right answer pays 10 XP whichever
+    items a round's coins pick and the tests can state what a round earns. In each channel
+    three of one kind and two of the other: six places (a round places items only where
+    both kinds are left: docs/progression.md, Rounds)."""
     return tuple(
         s.model_copy(update={"difficulty": min(s.difficulty, EASIEST_OF_TIER_1)})
         for s in load_demo_pool()

@@ -105,8 +105,8 @@ API. The internal task names are in `infra/function-contract.json`
 | `GLOBAL_DAILY_QUOTA` | Model calls across all learners per UTC day | `30` |
 | `USER_DAILY_AUDIO_QUOTA` | Speech syntheses per learner per UTC day | `3` |
 | `GLOBAL_DAILY_AUDIO_QUOTA` | Speech syntheses across all learners per UTC day | `5` |
-| `USER_DAILY_POOL_QUOTA` | Practice pool fills per learner per UTC day (`addPracticePoolItem`); at least 12, what an empty pool needs before a first round | `12` |
-| `GLOBAL_DAILY_POOL_QUOTA` | Practice pool paid calls across all learners and the scheduled filler per UTC day | `18` |
+| `USER_DAILY_POOL_QUOTA` | Practice pool fills per learner per UTC day (`addPracticePoolItem`); at least 6, half of what an empty pool needs before a first round (12), so a first round within two days | `6` |
+| `GLOBAL_DAILY_POOL_QUOTA` | Practice pool paid calls across all learners and the scheduled filler per UTC day | `12` |
 | `POOL_FILLER_DAILY_QUOTA` | The scheduled filler's own cap per UTC day (fills and voice clips) within the global pool limit; with `USER_DAILY_POOL_QUOTA` it must fit `GLOBAL_DAILY_POOL_QUOTA`; 0 refuses every filler call | `6` |
 | `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` | `INFO` |
 

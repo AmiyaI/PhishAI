@@ -2,9 +2,10 @@
 
 The invariant (docs/progression.md, Rounds): for any learner history and pool state, an
 adversary who knows the serving rules, the learner's whole history and every pre-answer
-observable of the current round (each item's channel, difficulty, company and position,
-how many items it holds, and the grades of the items already answered in it), but not the
-item text, cannot predict an item's verdict better than the base rate (one half).
+observable of the current round (each item's channel, company and position, how many items
+it holds, and the grades of the items already answered in it; an item's difficulty is told
+only with its answer, contract 1.8.0), but not the item text, cannot predict an item's
+verdict better than the base rate (one half).
 
 Each leak an independent review reproduced is a test here, through the public composer,
 before the exact proofs of the rule that closes them.
@@ -23,7 +24,7 @@ from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.progression import rounds as rounds_module
 from phishai.domain.progression.items import PoolItem
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundPlan, compose_round
-from phishai.domain.progression.standing import Cell, NewItems, cell_of, supply_of
+from phishai.domain.progression.standing import NewItems, supply_of
 
 from .factories import LEGITIMATE, PHISHING, item
 
@@ -78,34 +79,17 @@ def test_a_channel_whose_genuine_items_are_used_up_says_nothing_about_its_items(
         _assert_half(kinds, channel.value)
 
 
-def _hard_rule(served: Sequence[PoolItem]) -> float:
-    """How often "Hard means phishing, otherwise genuine" is right."""
-    return sum((i.tier == 3) == (i.answer is PHISHING) for i in served) / len(served)
-
-
-def test_the_hard_tag_never_tells_the_answer() -> None:
-    """The re-review's reproduction (PR #30, blocker 1): with five tier 3 phishing emails
-    and five tier 1 genuine emails left, choosing each kind's tier separately made "Hard
-    means phishing" right on 800 of 800 items. Difficulty is now chosen before the kind,
-    so those emails (each cell one kind) are never served; with calls of both kinds at
-    both tiers beside them, the tag is right half the time."""
+def test_the_hard_items_of_one_kind_stay_unserved_beside_the_other_kind_of_their_channel() -> None:
+    """The re-review's reproduction (PR #30, blocker 1) was "Hard means phishing" right on
+    800 of 800 items, the difficulty shown before the answer. It is no longer shown (the
+    service test checks the API), so the composer may keep each kind's items near the
+    learner's tier; what it must not do is let the channel tell the kind: hard phishing
+    emails and easy genuine emails are served, half and half, as emails."""
     emails = _items("hard", PHISHING, EMAIL, 3, 5) + _items("easy", LEGITIMATE, EMAIL, 1, 5)
-    for tiers in (EASY, dict.fromkeys(ScenarioType, 3)):
-        assert not _served(emails, 100, tiers)
-    calls = []
-    for tier in (1, 3):
-        calls += _items(f"p{tier}", PHISHING, VOICE, tier, 6) + _items(
-            f"l{tier}", LEGITIMATE, VOICE, tier, 6
-        )
-    for tiers in (EASY, dict.fromkeys(ScenarioType, 3), dict.fromkeys(ScenarioType, 2)):
-        served = _served(emails + calls, 300, tiers)
-        assert served
-        assert {i.channel for i in served} == {VOICE}
-        for hard in (True, False):
-            kinds = [i.answer for i in served if (i.tier == 3) is hard]
-            if kinds:
-                _assert_half(kinds, f"hard {hard}")
-        assert abs(_hard_rule(served) - 0.5) <= 4 * math.sqrt(0.25 / len(served))
+    calls = _items("pv", PHISHING, VOICE, 1, 6) + _items("lv", LEGITIMATE, VOICE, 1, 6)
+    served = _served(emails + calls, 300, dict.fromkeys(ScenarioType, 3))
+    for channel in (EMAIL, VOICE):
+        _assert_half([i.answer for i in served if i.channel is channel], channel.value)
 
 
 def _adaptive_guess(seen: Sequence[Verdict], rng: Random) -> Verdict:
@@ -237,9 +221,9 @@ def forced_kinds(
 def test_what_a_round_shows_is_the_same_whatever_kinds_are_drawn(
     forced_kinds: Callable[[list[Verdict] | None], None],
 ) -> None:
-    """Exact, over random pool states (one-sided cells included) and every one of the 2^8
-    kind vectors: the round has the same size and the same cell (channel and tier) at
-    every position, and every vector can be filled. So the size, the cells, the positions
+    """Exact, over random pool states (one-sided channels included) and every one of the
+    2^8 kind vectors: the round has the same size and the same channel at every position,
+    and every vector can be filled. So the size, the channels, the positions
     and the grades of earlier items say nothing about any item's kind."""
     rng = Random(11)
     composed = 0
@@ -250,7 +234,7 @@ def test_what_a_round_shows_is_the_same_whatever_kinds_are_drawn(
         for vector in product([PHISHING, LEGITIMATE], repeat=SIZE):
             forced_kinds(list(vector))
             plan = _compose(pool, case, tiers)
-            shown.add(tuple(cell_of(i) for i in plan.items))
+            shown.add(tuple(i.channel for i in plan.items))
             places = len(plan.items)
             if places:
                 drawn = Counter(i.answer for i in plan.items)
@@ -260,26 +244,26 @@ def test_what_a_round_shows_is_the_same_whatever_kinds_are_drawn(
     assert composed > 20
 
 
-def test_a_cell_never_holds_more_places_than_it_has_of_either_kind() -> None:
+def test_a_channel_never_holds_more_places_than_it_has_of_either_kind() -> None:
     rng = Random(3)
     for case in range(300):
         pool = _random_pool(rng)
         supply = supply_of(NewItems(tuple(pool)))
         plan = _compose(pool, case, {c: rng.randint(1, 3) for c in ScenarioType})
-        places = Counter(cell_of(i) for i in plan.items)
-        for cell, n in places.items():
-            assert n <= supply.both(cell), (case, cell)
+        places = Counter(i.channel for i in plan.items)
+        for channel, n in places.items():
+            assert n <= supply.both(channel), (case, channel)
         assert len(plan.items) == (
             min(SIZE, supply.capacity) if supply.capacity >= DEFAULT_ROUND_RULES.min_size else 0
         )
 
 
-def test_every_cell_served_holds_both_kinds_half_the_time_over_random_pools() -> None:
+def test_every_channel_served_is_half_phishing_over_random_pools() -> None:
     rng = Random(5)
-    by_cell: dict[Cell, list[Verdict]] = {}
+    by_channel: dict[ScenarioType, list[Verdict]] = {}
     for case in range(1500):
         pool = _random_pool(rng)
         for i in _compose(pool, case, {c: rng.randint(1, 3) for c in ScenarioType}).items:
-            by_cell.setdefault(cell_of(i), []).append(i.answer)
-    for cell, kinds in by_cell.items():
-        _assert_half(kinds, str(cell))
+            by_channel.setdefault(i.channel, []).append(i.answer)
+    for channel, kinds in by_channel.items():
+        _assert_half(kinds, channel.value)

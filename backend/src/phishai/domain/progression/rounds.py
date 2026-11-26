@@ -1,27 +1,28 @@
 """Rounds: composing one from the shared pool, and the round as played and closed.
 
 Composition. Nothing a learner can see before answering tells an item's answer
-(docs/progression.md, Rounds): not its channel, its difficulty (the site's Hard tag), its
-company, its place in the round, how many items the round holds, nor the grades of the
-items already answered. So a round is made in this order:
+(docs/progression.md, Rounds): not its channel, its company, its place in the round, how
+many items the round holds, nor the grades of the items already answered. An item's
+difficulty is not seen before its answer (the API tells it with the answer, contract
+1.8.0), so it can follow the learner without telling anything. A round is made in this
+order:
 1. The places. A round has `size` places (8), or fewer when the learner's new items offer
    fewer (standing.Supply.capacity), and none when they offer fewer than `min_size` (6),
    which is not a round that counts (below), so the caller should generate items rather
    than serve it.
-2. Each place's cell (its channel and tier: what the composer chooses by that the learner
-   sees), from the cells that hold both kinds for this learner, never more places in a
-   cell than it holds items of either kind (standing.Supply.both), so every place can be
-   filled whatever its kind turns out to be. The cells at the tier the skill estimate
-   prefers for their channel come first, then the nearest; among cells equally near, each
-   place goes to a cell in proportion to the places it can still take. A cell that holds
-   one kind gets no place.
+2. Each place's channel, from the channels that hold both kinds for this learner, never
+   more places in a channel than it holds items of either kind (standing.Supply.both), so
+   every place can be filled whatever its kind turns out to be; each place goes to a
+   channel in proportion to the places it can still take. A channel that holds one kind
+   gets no place.
 3. Each place's kind: one bit of a single uniform draw (kinds_drawn), a fair coin of its
-   own, drawn after the cells and independent of them and of every other place. So the
+   own, drawn after the channels and independent of them and of every other place. So the
    number of genuine items is anything from 0 to 8 (binomial, half on average), and no
    bound a learner could count on lets the grades so far tell the rest.
-4. Each place's item: a new item of its cell and kind, at most one item of a template.
+4. Each place's item: a new item of its channel and kind, at most one item of a template,
+   at the tier the skill estimate prefers for the channel or as near as the pool has.
    About half the places of each kind (weak_focus_share, rounded up) take an item carrying
-   the learner's weakest red flag categories, in turn from the weakest, when the cell has
+   the learner's weakest red flag categories, in turn from the weakest, when there is
    one. The company is never looked at: it was drawn when the item was generated, from
    the same weights for both kinds.
 5. The items are shuffled.
@@ -62,14 +63,7 @@ from pydantic import Field, model_validator
 from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import AnsweredItem, Count, PoolItem, Seconds
-from phishai.domain.progression.standing import (
-    Cell,
-    NewItems,
-    Supply,
-    cell_of,
-    one_per_template,
-    supply_of,
-)
+from phishai.domain.progression.standing import NewItems, Supply, one_per_template, supply_of
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +88,8 @@ class RoundRules:
     @property
     def first_round_items(self) -> int:
         """The new items an empty pool needs before a first round: min_size places, each
-        in a cell holding one item of each kind (standing.Supply)."""
+        in a channel holding one item of each kind behind it (standing.Supply), whatever
+        the channels: a place's kind is drawn after it, so either kind must be there."""
         return 2 * self.min_size
 
 
@@ -115,43 +110,40 @@ def kinds_drawn(rng: Random, places: int) -> list[Verdict]:
     return [Verdict.PHISHING if bits >> k & 1 else Verdict.LEGITIMATE for k in range(places)]
 
 
-def _cells(
-    supply: Supply, places: int, tiers: Mapping[ScenarioType, int], rng: Random
-) -> list[Cell]:
-    """Each place's cell, chosen before any kind: the nearest cells to the preferred tier
-    first, and among those, each place in proportion to the places a cell can still take
-    (the smaller of its two counts less the places it has)."""
-    room = {cell: supply.both(cell) for cell in sorted(supply.cells) if supply.both(cell)}
-    chosen: list[Cell] = []
-    for distance in sorted({abs(c.tier - tiers[c.channel]) for c in room}):
-        level = [c for c in room if abs(c.tier - tiers[c.channel]) == distance]
-        while len(chosen) < places and any(room[c] for c in level):
-            (cell,) = rng.choices(level, weights=[room[c] for c in level])
-            room[cell] -= 1
-            chosen.append(cell)
+def _channels(supply: Supply, places: int, rng: Random) -> list[ScenarioType]:
+    """Each place's channel, chosen before any kind: each place in proportion to the
+    places a channel can still take (the smaller of its two counts less the places it
+    has)."""
+    room = {c: supply.both(c) for c in ScenarioType if supply.both(c)}
+    chosen: list[ScenarioType] = []
+    while len(chosen) < places:
+        live = [c for c in room if room[c]]
+        (channel,) = rng.choices(live, weights=[room[c] for c in live])
+        room[channel] -= 1
+        chosen.append(channel)
     return chosen
 
 
 def _fill(
     order: Sequence[PoolItem],
-    cells: Sequence[Cell],
-    kinds: Sequence[Verdict],
+    places: Sequence[tuple[ScenarioType, Verdict]],
+    tiers: Mapping[ScenarioType, int],
     weak: Sequence[IndicatorCategory],
     share: Fraction,
 ) -> list[PoolItem]:
-    """Each place's item, of its cell and kind, in `order` (shuffled) among equals; the
-    first places of each kind, about `share` of them, take an item carrying the weakest
-    categories in turn when their cell has one."""
-    left: dict[tuple[Cell, Verdict], list[PoolItem]] = defaultdict(list)
-    for item in order:
-        left[cell_of(item), item.answer].append(item)
-    focus = {v: math.ceil(sum(k is v for k in kinds) * share) for v in Verdict}
+    """Each place's item, of its channel and kind, the nearest the preferred tier (the
+    shuffled order among equals); the first places of each kind, about `share` of them,
+    take the nearest carrying the weakest categories in turn when there is one."""
+    left: dict[tuple[ScenarioType, Verdict], list[PoolItem]] = defaultdict(list)
+    for item in sorted(order, key=lambda i: abs(i.tier - tiers[i.channel])):  # stable
+        left[item.channel, item.answer].append(item)
+    focus = {v: math.ceil(sum(k is v for _, k in places) * share) for v in Verdict}
     categories = list(dict.fromkeys(weak))
     turn = dict.fromkeys(Verdict, 0)
     items = []
-    for cell, kind in zip(cells, kinds, strict=True):
-        candidates = left[cell, kind]
-        pick = candidates[0]  # the cell holds one of this kind for every place it has
+    for channel, kind in places:
+        candidates = left[channel, kind]
+        pick = candidates[0]  # the channel holds one of this kind for every place it has
         if focus[kind] and categories:
             focus[kind] -= 1
             for step in range(len(categories)):
@@ -187,9 +179,10 @@ def compose_round(
         return RoundPlan(items=())
     order = list(items)
     rng.shuffle(order)  # among equals, the shuffled order decides
-    cells = _cells(supply, places, tiers, rng)
-    kinds = kinds_drawn(rng, places)  # after the cells, and independent of them
-    chosen = _fill(order, cells, kinds, weak_categories, rules.weak_focus_share)
+    channels = _channels(supply, places, rng)
+    kinds = kinds_drawn(rng, places)  # after the channels, and independent of them
+    placed = list(zip(channels, kinds, strict=True))
+    chosen = _fill(order, placed, tiers, weak_categories, rules.weak_focus_share)
     rng.shuffle(chosen)
     return RoundPlan(items=tuple(chosen))
 

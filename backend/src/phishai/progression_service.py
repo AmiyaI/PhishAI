@@ -98,6 +98,7 @@ from phishai.domain.progression.views import (
     RoundStartView,
     RoundState,
     RoundView,
+    UnansweredScenarioView,
     XpChange,
 )
 from phishai.domain.quota import QuotaKind
@@ -412,9 +413,10 @@ class ProgressionService:
             recorded = answers.get(served.item.id)
             result = GradedView.of(scenario, recorded.verdict, recorded.xp) if recorded else None
             correction = (corrections or {}).get(served.item.id)
+            view = scenario.view()
             items.append(
                 RoundItemView(
-                    scenario=scenario.view(),
+                    scenario=view if recorded else UnansweredScenarioView.of(view),
                     result=result,
                     correction=ItemCorrectionView.of(correction) if correction else None,
                 )
