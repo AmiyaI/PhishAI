@@ -188,12 +188,17 @@ jobs:
       - name: Test
         run: uv run pytest
 
+  # The frontend is three jobs, so the end to end suite, most of its time,
+  # runs split across machines while this one runs the static checks. Between
+  # them they run the commands frontend/package.json defines (its "check"
+  # script), in its order: typecheck, lint, test, build here, then test:e2e in
+  # frontend-e2e, with frontend-e2e-report merging the shards' reports.
   frontend:
     name: Frontend
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     permissions:
       contents: read
     defaults:
@@ -212,8 +217,6 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-      # The commands frontend/package.json defines (its "check" script), in its
-      # order: typecheck, lint, test, build, test:e2e.
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: Type check
@@ -225,7 +228,8 @@ jobs:
       # A production build fails on a missing or invalid VITE_* value
       # (frontend/.env.example), so CI builds with explicit test values: none
       # is real, the hosts use the reserved .test TLD. The end-to-end tests
-      # build their own sites (frontend/playwright.config.ts).
+      # build their own sites (frontend/playwright.config.ts), in seconds, so
+      # the shards build those rather than wait for this job.
       - name: Build
         env:
           VITE_API_URL: https://api.phishai.test
@@ -236,12 +240,102 @@ jobs:
           VITE_COGNITO_CLIENT_ID: citestclient00000000000000
           VITE_AWS_REGION: us-east-1
         run: pnpm build
+
+  # The whole Playwright suite, every project, split by test across the
+  # matrix: E2E_SHARD=<shard>/<number of shards> is Playwright's --shard
+  # (frontend/e2e/shard.ts). Each shard writes a blob report, traces and
+  # screenshots of failures included, for frontend-e2e-report to merge. To
+  # add a shard, add the next number: the total is the matrix size.
+  frontend-e2e:
+    name: Frontend end-to-end ${{ matrix.shard }}/${{ strategy.job-total }}
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      # Every shard runs to the end, so one failure does not hide another.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install
+        run: pnpm install --frozen-lockfile
       # Every Playwright project runs Desktop Chrome but one: Firefox with scroll
       # driven animations switched off, for the landing page's fallback path.
+      # Any shard can draw those tests, so every shard installs both.
       - name: Install Playwright browsers
         run: pnpm exec playwright install --with-deps chromium firefox
       - name: End-to-end tests
+        env:
+          E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: pnpm test:e2e
+      # Also on failure: the merged report is where a failure is read. The
+      # report job merges these minutes later, so they are kept one day.
+      - name: Upload blob report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-blob-${{ matrix.shard }}
+          path: ${{ github.workspace }}/frontend/blob-report/
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # One HTML report from every shard, and the proof that the shards together
+  # ran the whole suite once: every test `playwright test --list` selects is
+  # in the merged run, exactly once (.github/scripts/check_e2e_coverage.py).
+  # It runs when a shard failed too, so that run's report is there to read,
+  # and then fails.
+  frontend-e2e-report:
+    name: Frontend end-to-end report
+    needs: [changes, frontend-e2e]
+    if: ${{ !cancelled() && needs.changes.outputs.frontend == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Download the shard reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: playwright-blob-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/blob-report
+      - name: Merge the shard reports
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/e2e-ran.json
+        run: pnpm exec playwright merge-reports --reporter=html,json "$RUNNER_TEMP/blob-report"
       # Also on success: a test that failed and then passed on retry is a flake
       # worth reading in the report.
       - name: Upload Playwright report
@@ -252,6 +346,22 @@ jobs:
           path: ${{ github.workspace }}/frontend/playwright-report/
           retention-days: 7
           if-no-files-found: ignore
+      # The config's own selection, every project, no shard.
+      - name: List the suite
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/e2e-listed.json
+        run: pnpm exec playwright test --list --reporter=json
+      - name: Require every listed test to have run once
+        run: python3 ../.github/scripts/check_e2e_coverage.py "$RUNNER_TEMP/e2e-listed.json" "$RUNNER_TEMP/e2e-ran.json"
+      - name: Require every shard to pass
+        if: ${{ !cancelled() }}
+        env:
+          SHARDS: ${{ needs.frontend-e2e.result }}
+        run: |
+          if [ "$SHARDS" != success ]; then
+            echo "::error::The end-to-end shards finished with '$SHARDS'."
+            exit 1
+          fi
 
   infra:
     name: Infrastructure
@@ -412,7 +522,7 @@ jobs:
 
   ci-ok:
     name: ci-ok
-    needs: [changes, api, backend, frontend, infra, workflows, docs, secrets]
+    needs: [changes, api, backend, frontend, frontend-e2e, frontend-e2e-report, infra, workflows, docs, secrets]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -429,3 +539,32 @@ jobs:
               *) echo "::error::A required job finished with '$result'."; exit 1 ;;
             esac
           done
+      # A job may skip only when Detect changes left its component out. One
+      # that always runs, or whose component changed, must have succeeded, so
+      # a job skipped by a wrong condition, or a shard matrix that never
+      # started, fails the gate. Each line is: job, the component output its
+      # `if` reads (or "always"), its result
+      # (.github/scripts/test_ci_gate.py holds this list to the jobs).
+      - name: Require every selected job to have run and passed
+        env:
+          JOBS: |
+            changes always ${{ needs.changes.result }}
+            api ${{ needs.changes.outputs.api }} ${{ needs.api.result }}
+            backend ${{ needs.changes.outputs.backend }} ${{ needs.backend.result }}
+            frontend ${{ needs.changes.outputs.frontend }} ${{ needs.frontend.result }}
+            frontend-e2e ${{ needs.changes.outputs.frontend }} ${{ needs.frontend-e2e.result }}
+            frontend-e2e-report ${{ needs.changes.outputs.frontend }} ${{ needs.frontend-e2e-report.result }}
+            infra ${{ needs.changes.outputs.infra }} ${{ needs.infra.result }}
+            workflows ${{ needs.changes.outputs.workflows }} ${{ needs.workflows.result }}
+            docs ${{ needs.changes.outputs.docs }} ${{ needs.docs.result }}
+            secrets always ${{ needs.secrets.result }}
+        run: |
+          fail=false
+          while read -r job selected result; do
+            [ -n "$job" ] || continue
+            case "$selected/$result" in
+              */success|false/skipped) echo "$job: $result (selected: $selected)" ;;
+              *) echo "::error::$job finished with '${result:-no result}' (selected: ${selected:-unknown})."; fail=true ;;
+            esac
+          done <<< "$JOBS"
+          [ "$fail" = false ]

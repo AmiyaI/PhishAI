@@ -117,8 +117,11 @@ terraform test
 ## Running the checks
 
 CI runs each component's checks when its files change, plus a secret scan of
-the full history on every pull request. A final job, `ci-ok`, passes only when
-every other job passed or was skipped, and it is the one check a merge needs.
+the full history on every pull request. The frontend's end to end suite runs
+split across machines, and a report job merges their reports and checks
+every test ran. A final job, `ci-ok`, passes only when every other job passed,
+or was skipped because its component did not change, and it is the one check
+a merge needs.
 The exact commands, the same for people and coding agents, are in
 [AGENTS.md](AGENTS.md#commands); `pnpm check` runs the whole frontend suite.
 

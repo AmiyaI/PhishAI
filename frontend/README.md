@@ -28,6 +28,13 @@ API contract is `../api/openapi.yaml`.
 
 Run `pnpm exec playwright install chromium firefox` once before the end to end tests (Firefox runs one project: the landing page without scroll driven animations).
 
+CI splits the end to end suite across machines: each runs `pnpm test:e2e` with
+`E2E_SHARD=<shard>/<shards>` (`e2e/shard.ts`, the same split as Playwright's
+`--shard`) and writes a blob report, and a last job merges them into one HTML
+report (the `playwright-report` artifact, traces and screenshots of failures
+included) and fails unless every test `pnpm exec playwright test --list`
+selects ran exactly once. Unset, as locally, the whole suite runs.
+
 `SCREENSHOTS=1 pnpm exec playwright test e2e/screenshots.spec.ts` refreshes the
 review screenshots in `docs/screenshots/` for every page in both themes at
 390px and 1280px, and in `docs/screenshots/<look>/brands/` one shot of every
