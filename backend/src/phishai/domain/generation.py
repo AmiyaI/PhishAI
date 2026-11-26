@@ -33,7 +33,13 @@ from phishai.domain.analyzer.urls import (
     registrable_domain,
 )
 from phishai.domain.call_statements import CallStatement, statement_for
-from phishai.domain.content_quality import Problem, flag_problem, unfilled_content
+from phishai.domain.content_quality import (
+    Problem,
+    explanation_problem,
+    flag_problem,
+    outbound_opening,
+    unfilled_content,
+)
 from phishai.domain.errors import SchemaProblem
 from phishai.domain.lookalikes import (
     CHANNEL_TECHNIQUES,
@@ -83,6 +89,7 @@ from phishai.domain.pretexts import (
     channel_organizations,
     choose_pretext,
     draw_identities,
+    learner_placed,
     mailbox_fits,
     never_calls_organizations,
     pretext_weights,
@@ -262,18 +269,18 @@ committing fraud. Write the message a learner would receive, nothing more.
 or grammar mistakes, odd formatting or a strange greeting as clues: real attackers write \
 well, and difficulty comes from the premise.
 - Every line is finished: no placeholders, and no relative time as the value of a \
-date field.
+date field such as Check-in:.
 - The ask, what the message wants the learner to do, is the main warning sign of a \
 phishing scenario. List it in redFlags with its request category.
-- List each red flag category once. A domain category quotes its host.
+- Never flag the same words twice. A domain category quotes its host.
 - Caller ID, a padlock or https, a real logo and a professional look prove nothing \
 either way. Never present them as a warning sign or as reassurance.
 - Each red flag's evidence is copied exactly, character for character, from one \
 content field: the shortest phrase that shows the warning sign. Quote, never \
 describe or summarize, and do not shorten with an ellipsis.
-- The explanation teaches the learner in two to four plain sentences why the \
-scenario is phishing or legitimate, starting from what it asks them to do, and what to \
-check next time.
+- The explanation speaks to the learner as you and teaches in two to four plain \
+sentences why the scenario is phishing or legitimate, starting from what it asks them \
+to do, and what to check next time.
 - Voice transcripts are what the caller says, under {MAX_TRANSCRIPT_CHARS - 300} characters.
 Reply with JSON that matches the provided schema and nothing else."""
 
@@ -697,12 +704,19 @@ def _voice_lines(plan: GenerationPlan) -> list[str]:
             f"If the caller names a website, it is {org.primary_domain}, written "
             "as text (name.com), never spelled out."
         )
-    caller = (
-        f"It is an automated recording for {ids.learner_name} that names no person, unless "
-        f"it connects them to one, {ids.agent_name}."
-        if automated_sender(plan.pretext)
-        else f"The caller is {ids.agent_name} and speaks to {ids.learner_name}."
-    )
+    if learner_placed(plan.pretext):
+        caller = (
+            f"{ids.learner_name} placed this call and {ids.agent_name} answers it: the "
+            "transcript opens as an answer (such as: thank you for calling), never with "
+            "I'm calling or calling from."
+        )
+    elif automated_sender(plan.pretext):
+        caller = (
+            f"It is an automated recording for {ids.learner_name} that names no person, "
+            f"unless it connects them to one, {ids.agent_name}."
+        )
+    else:
+        caller = f"The caller is {ids.agent_name} and speaks to {ids.learner_name}."
     return [f"callerId is {ids.caller_id}. claimedIdentity names {org.name}. {caller}", site]
 
 
@@ -752,7 +766,7 @@ RELATIVE_DATES_RULE = (
     "within 24 hours, in 3 days, this month or your latest statement. This holds for the "
     "premise too: where it mentions dates, a deadline or an appointment, give them "
     "relatively, such as in 12 days, next week or tomorrow at 3 pm, in a sentence, "
-    "never as the value of a labelled line such as Date:."
+    "never as the value of a date field such as Check-in: or Date:."
 )
 _MONTHS = "January|February|March|April|June|July|August|September|October|November|December"
 _WEEKDAYS = "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday"
@@ -1461,24 +1475,29 @@ def check_flag_evidence(
     an exact question, so it is not asked here."""
     sender = None
     if isinstance(content, EmailContent):
-        sender = parse_url(_fold(content.from_address.rpartition("@")[2])).host
+        domain = content.from_address.rpartition("@")[2]
+        report = parse_url(_fold(domain))
+        sender = _written([_host(report, domain, in_address=True)]) if report.host else []
     _raise(
         flag_problem(
             red_flags,
             links=_written(h for h in hosts if not h.in_address),
             imitations=_written(h for h in hosts if _imitates(h, org)),
-            sender_domain=sender,
+            sender=sender,
             foreign=_written(h for h in hosts if h.registrable not in org.domains),
             link_text=content.link_text if isinstance(content, EmailContent) else None,
         )
     )
 
 
-def check_content_quality(content: Content) -> None:
+def check_content_quality(content: Content, red_flags: Sequence[RedFlag], explanation: str) -> None:
     """The structural rules of a finished message, for any scenario, generated, stored or
-    demo (content_quality.unfilled_content): no template leftover, and no date field
-    holding only a relative offset."""
-    _raise(unfilled_content(content))
+    demo (content_quality.unfilled_content, explanation_problem): no unfilled template slot
+    where content stands (one a red flag quotes is shown on purpose), no point-in-time field
+    holding only a relative offset, and an explanation that speaks to the reader about what
+    the message shows."""
+    _raise(unfilled_content(content, red_flags))
+    _raise(explanation_problem(explanation, content))
 
 
 def _written(hosts: Iterable[NamedHost]) -> list[str]:
@@ -1493,23 +1512,34 @@ def _raise(problem: Problem | None) -> None:
 
 
 def _check_sender_fits(content: Content, plan: GenerationPlan) -> None:
-    """A genuine email's mailbox and display name fit what it is about, by the plan's entry
-    (phishai.domain.pretexts.mailbox_fits): a repair confirmation never comes from
-    statements@, a receipt never from a security mailbox. The company's own names are left
-    out of the display name first, so "Apple" is not read for a role."""
+    """A genuine email's mailbox and display name fit what it is about, by the type of
+    message of the plan's entry (phishai.domain.pretexts.mailbox_fits): a specialised
+    mailbox only on its type (a repair confirmation never from statements@), a general one
+    (no-reply, support, security) on any. The company's own names are left out of the
+    display name first, longest first, so "Apple Rewards" as a company name is not read for
+    a role."""
     if plan.verdict is not Verdict.LEGITIMATE or not isinstance(content, EmailContent):
         return
     local = content.from_address.strip().rpartition("@")[0]
     name = content.from_name
-    for org_name in plan.organization.names:
+    # Longest first, so a name that holds another ("Apple Rewards", "Apple") goes whole.
+    for org_name in sorted(plan.organization.names, key=len, reverse=True):
         name = re.sub(rf"(?i)(?<!\w){re.escape(org_name)}(?!\w)", " ", name)
     for field, written in (("fromAddress", local), ("fromName", name)):
         if not mailbox_fits(written, plan.pretext):
             raise GenerationRejectedError(
                 "sender_role_mismatch",
-                f"the {field} {written.strip()!r} names a role that does not fit this message "
-                f"({plan.pretext.sender_role}); use a mailbox and name that fit it",
+                f"the {field} {written.strip()!r} names a specialised mailbox that never "
+                f"sends this message ({plan.pretext.sender_role}); use one that fits it, or "
+                "a general one (no-reply, support, the company's name)",
             )
+
+
+def _check_answered_call(content: Content, plan: GenerationPlan) -> None:
+    """A call the learner placed (pretexts.learner_placed) is answered: its opening never
+    presents it as a call the company placed (content_quality.outbound_opening)."""
+    if isinstance(content, VoiceContent) and learner_placed(plan.pretext):
+        _raise(outbound_opening(content.transcript))
 
 
 def _imitates(host: NamedHost, org: Organization) -> bool:
@@ -1682,9 +1712,10 @@ def build_scenario(
     if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
         _check_planned_ask(generated, plan)
     check_flag_evidence(generated.red_flags, plan.organization, hosts, generated.content)
-    check_content_quality(generated.content)
+    check_content_quality(generated.content, generated.red_flags, generated.explanation)
     if isinstance(generated.content, CONTENT_MODELS[plan.scenario_type]):
         _check_sender_fits(generated.content, plan)
+        _check_answered_call(generated.content, plan)
     _check_teaching_point(generated, plan)
     if plan.today is None:
         _check_no_calendar_dates(generated)

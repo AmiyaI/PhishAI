@@ -47,14 +47,16 @@ a deploy that changes the rules, such items are not served or replaced, the func
 them as "pool items unverified" (the stack's alarm counts it), and a paid run refuses, since
 what is left is not known.
 
-The backfill's floor. Rounds compose by answer, not by channel, so a channel whose live
-items a learner has not met are all of one answer gives that answer away to that learner
-(a composition guard that never serves such a channel is a separate change). Withdrawing
-many items of one channel and answer at once makes that likelier until the top-up replaces
-them, so --backfill first judges every descriptor in memory, with reads only, and refuses,
-writing nothing and exiting 2, when the pool it would leave holds fewer than --floor live
-items (BACKFILL_FLOOR unless given) of any channel and answer. --backfill --dry-run prints
-the same judgement and whether the floor holds, and writes nothing.
+The backfill's floor, a second guard. A channel whose live items a learner has not met
+are all of one answer gives that answer away to that learner; the round composition is
+what prevents that for every learner (a separate change, fix/round-composition-no-leak,
+which must be in force before a backfill on any environment learners use). A global count
+cannot: it does not know what a learner has met. It only stops a backfill that would leave
+a channel and answer nearly empty for everyone: --backfill first judges every descriptor in
+memory, with reads only, and refuses, writing nothing and exiting 2, when the pool it would
+leave holds fewer than --floor distinct templates with a live item (BACKFILL_FLOOR unless
+given) in any channel and answer. --backfill --dry-run prints the same judgement and
+whether the floor holds, and writes nothing.
 
 --audit (free, read-only, writes nothing) prints, for the pool as the next revalidation
 would leave it, the live items of each channel and answer, every item it would withdraw
@@ -64,8 +66,8 @@ so the owner can see what the rules in force withdraw before approving anything.
 
 Rollout after a deploy that moves CONTENT_RULES (docs/progression.md): --audit (it reads the
 pool with this code, so it can run before the deploy), the owner approves the cap it
-prints, --backfill (refused if the floor does not hold), then at once --dry-run and the
-capped --all-templates top-up.
+prints, the composition change is deployed first, --backfill (refused if the floor does not
+hold), then at once --dry-run and the capped --all-templates top-up.
 
 Logs and output carry counts only, never scenario text, except --audit's fragments of at
 most MAX_FRAGMENT_CHARS characters.
@@ -163,12 +165,10 @@ SPEECH_USD_PER_MILLION_CHARS: Mapping[str, float] = {
     "generative": 30.0,
     "long-form": 100.0,
 }
-# The fewest live items of one channel and answer --backfill may leave. A round of 8 serves
-# about 8 / 6 items of each channel and answer, so with 20 live a channel can turn one-sided
-# only for a learner who has met all 20 of one answer there, about 15 rounds of play before
-# the top-up replaces what was withdrawn. A margin, not a proof: the composition guard that
-# never serves a one-sided channel is the proof; until it is in force, a lower --floor is
-# the owner's explicit choice.
+# The fewest distinct templates with a live item of one channel and answer --backfill may
+# leave: a second guard against emptying a channel for everyone, not a proof for any one
+# learner (a learner who has met them all still sees one answer there); the round
+# composition is that proof. A lower --floor is the owner's explicit choice.
 BACKFILL_FLOOR = 20
 # The longest scenario fragment --audit prints: enough to find the flaw, never the scenario.
 MAX_FRAGMENT_CHARS = 40
@@ -391,10 +391,17 @@ def live_by_cell(items: list[PoolItem]) -> Counter[Cell]:
     return Counter((i.channel, i.answer) for i in items if item_state(i) is ItemState.LIVE)
 
 
+def live_templates_by_cell(items: list[PoolItem]) -> Counter[Cell]:
+    """Distinct templates with a live item, by channel and answer: what a learner can still
+    meet there (two items of one template are one story, served to a learner once)."""
+    live = {(i.channel, i.answer, i.template_id) for i in items if item_state(i) is ItemState.LIVE}
+    return Counter((channel, answer) for channel, answer, _ in live)
+
+
 def short_cells(judged: list[Judged], floor: int) -> list[tuple[Cell, int]]:
-    """The channels and answers the revalidation would leave with fewer than `floor` live
-    items, with how many it would leave."""
-    live = live_by_cell([j.after for j in judged])
+    """The channels and answers the revalidation would leave with fewer than `floor`
+    templates with a live item, with how many it would leave."""
+    live = live_templates_by_cell([j.after for j in judged])
     return [(cell, live[cell]) for cell in _cells() if live[cell] < floor]
 
 
@@ -405,11 +412,13 @@ def _name(cell: Cell) -> str:
 def cell_table(judged: list[Judged]) -> str:
     """Live items by channel and answer once the revalidation has run, and how many it
     withdraws of each (those --audit lists)."""
-    live = live_by_cell([j.after for j in judged])
+    after = [j.after for j in judged]
+    live, templates = live_by_cell(after), live_templates_by_cell(after)
     gone = Counter((j.item.channel, j.item.answer) for j in _newly_withdrawn(judged))
     return "\n".join(
-        f"  {_name(cell)}: {live[cell]} live after, {gone[cell]} newly withdrawn,"
-        f" {len(template_catalog(cell[1], cell[0]))} catalog templates"
+        f"  {_name(cell)}: {live[cell]} live after ({templates[cell]} templates),"
+        f" {gone[cell]} newly withdrawn, {len(template_catalog(cell[1], cell[0]))} catalog"
+        " templates"
         for cell in _cells()
     )
 
@@ -455,14 +464,17 @@ def _reason(after: PoolItem) -> str:
 
 
 def floor_report(judged: list[Judged], floor: int) -> tuple[bool, str]:
-    """Whether the pool the revalidation leaves keeps `floor` live items of every channel
-    and answer, and the lines that say so."""
+    """Whether the pool the revalidation leaves keeps `floor` templates with a live item in
+    every channel and answer, and the lines that say so."""
     short = short_cells(judged, floor)
     if not short:
-        return True, f"Floor: every channel and answer keeps at least {floor} live items."
+        return True, (
+            f"Floor: every channel and answer keeps at least {floor} templates with a live item."
+        )
     cells = ", ".join(f"{_name(cell)} ({n})" for cell, n in short)
     return False, (
-        f"Floor: refusing. The revalidation would leave fewer than {floor} live items of"
+        f"Floor: refusing. The revalidation would leave fewer than {floor} templates with a"
+        " live item in"
         f" {cells}, which could give the answer away by channel until the top-up replaces"
         " them. Nothing was written."
     )
@@ -671,6 +683,14 @@ def paid_run_refusal(args: argparse.Namespace, left: Left) -> str | None:
     return None
 
 
+def _non_negative(value: str) -> int:
+    """--floor: a count, so 0 or more (0 is the owner's explicit choice to waive it)."""
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError(f"{value} is negative: give 0 or more")
+    return number
+
+
 def main(argv: list[str]) -> int:
     region, defined = environments()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
@@ -693,14 +713,15 @@ def main(argv: list[str]) -> int:
         help="judge every pool item not checked under the rules in force again, from its stored"
         " scenario, and record the premise it was written from, withdrawing those that fail or"
         " whose entry changed (free, idempotent); refused, with nothing written, when it would"
-        " leave a channel and answer below --floor live items; with --dry-run, writes nothing",
+        " leave a channel and answer below --floor templates with a live item; with --dry-run,"
+        " writes nothing",
     )
     parser.add_argument(
         "--floor",
-        type=int,
+        type=_non_negative,
         default=BACKFILL_FLOOR,
-        help=f"fewest live items of each channel and answer --backfill may leave (default"
-        f" {BACKFILL_FLOOR})",
+        help=f"fewest templates with a live item of each channel and answer --backfill may"
+        f" leave (default {BACKFILL_FLOOR}; 0 or more)",
     )
     parser.add_argument(
         "--audit",

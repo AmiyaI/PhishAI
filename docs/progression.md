@@ -1264,17 +1264,17 @@ item.
     dev's 145 seeded templates still in the catalog, 24 changed premise (13
     emails, 6 pages, 5 calls). The function never reads stored scenarios
     for any of this.
-  - *The backfill's floor.* Rounds are composed by answer, not by channel,
-    so a channel whose live items a learner has not met are all of one
-    answer gives that answer away to that learner. A backfill that withdraws
-    many items of one channel and answer makes that likelier until the
-    top-up replaces them, so it first judges every descriptor in memory,
-    with reads only, and refuses, writing nothing, when it would leave fewer
-    than 20 live items (`BACKFILL_FLOOR`; `--floor` is the owner's explicit
-    override) of any channel and answer. At about 8 / 6 items of each
-    channel and answer a round, 20 is about 15 rounds of play: a margin, not
-    a proof. The proof is a composition guard that never serves a channel
-    offering one answer, which is a separate change.
+  - *The backfill's floor, a second guard.* A channel whose live items a
+    learner has not met are all of one answer gives that answer away to
+    that learner. The round composition prevents that for every learner (a
+    separate change, `fix/round-composition-no-leak`), and it must be in
+    force before a backfill on an environment learners use: a global count
+    cannot, since it does not know what a learner has met. The floor only
+    stops a backfill that would leave a channel nearly empty for everyone:
+    it first judges every descriptor in memory, with reads only, and
+    refuses, writing nothing, when it would leave fewer than 20 distinct
+    templates with a live item (`BACKFILL_FLOOR`; `--floor`, 0 or more, is
+    the owner's explicit override) in any channel and answer.
   - *The audit.* `--audit` (free, read-only) prints what the next
     revalidation would withdraw (template, company, channel, answer, the
     rule and at most 40 characters of what the rule quotes), the live items
@@ -1282,7 +1282,8 @@ item.
     and the `--max-calls` cap it needs. It reads the pool with the code it
     runs, so it can run before the deploy that moves `CONTENT_RULES`.
   - *Rollout after a `CONTENT_RULES` change.* `--audit`; the owner approves
-    the cap it prints; deploy; `--backfill` at once (refused if the floor
+    the cap it prints; the composition change is in force; deploy;
+    `--backfill` at once (refused if the floor
     does not hold, and then nothing changes and the pool stays unverified
     until the owner decides); then at once `--dry-run` and the capped
     `--all-templates --max-calls <cap> --confirm-cost` top-up.

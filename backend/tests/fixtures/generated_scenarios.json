@@ -19,6 +19,10 @@
       },
       {
         "category": "urgency_or_threat",
+        "evidence": "Your account will be limited today"
+      },
+      {
+        "category": "urgency_or_threat",
         "evidence": "We can’t hold it open"
       },
       {
@@ -50,6 +54,10 @@
       {
         "category": "code_request",
         "evidence": "Read me the code we just texted\nyou"
+      },
+      {
+        "category": "urgency_or_threat",
+        "evidence": "right now"
       },
       {
         "category": "urgency_or_threat",

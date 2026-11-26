@@ -965,13 +965,15 @@ PRETEXTS: tuple[Pretext, ...] = (
         {_S.RETAIL, _S.STREAMING, _S.TELECOM, _S.ONLINE_ACCOUNT},
         (2, 3),
         # A refund owed for a duplicate charge is ordinary, not too good to be true: the
-        # sign is the ask (the basis: real refunds go back to the original payment method,
-        # E42), so the entry plans no too_good_to_be_true flag for the model to stretch.
+        # sign is the ask (E42: impostors want "bank information", and Amazon asks for no
+        # payment or bank transfer by email or phone), so the entry plans no
+        # too_good_to_be_true flag for the model to stretch.
         {_I.PERSONAL_INFORMATION_REQUEST, _I.IMPERSONATION},
         link=False,
         basis=(
             "FTC phishing guidance (messages that ask for account or financial details); Amazon, "
-            "how to avoid scams (real refunds go back to the original payment method)"
+            "how to avoid scams (impostors seek bank information; Amazon never asks for payment "
+            "or a bank transfer by email or phone)"
         ),
         sources=("V6", "E42"),
     ),

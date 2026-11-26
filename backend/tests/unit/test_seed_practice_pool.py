@@ -603,7 +603,7 @@ def test_the_backfill_refuses_below_its_floor(
     code, _ = _main(script, monkeypatch, store, "--backfill")
     assert code == 0
     out = capsys.readouterr().out
-    assert f"at least {script.BACKFILL_FLOOR} live items" in out
+    assert f"at least {script.BACKFILL_FLOOR} templates with a live item" in out
     assert f"Revalidation: {over - 1} pool items judged" in out
     assert sum(withdrawn(i) for i in _snapshot(store)) == over - 1
 
@@ -636,7 +636,10 @@ def test_the_audit_lists_what_the_backfill_withdraws_and_the_top_up_cap_for_free
     out = capsys.readouterr().out
     assert out.count("| voice | legitimate | scenario_mismatch") == len(failed) == 3
     assert "3 newly withdrawn from 3 templates. By rule: scenario_mismatch 3" in out
-    assert f"voice legitimate: {GENUINE_CALLS - 3} live after, 3 newly withdrawn" in out
+    assert (
+        f"voice legitimate: {GENUINE_CALLS - 3} live after ({GENUINE_CALLS - 3} templates),"
+        " 3 newly withdrawn"
+    ) in out
     assert "Top-up after the backfill: 3 replacements and 0 new templates (3 of them calls" in out
     assert "= 0.33 USD at list prices" in out  # 3 fills x 0.025 + 3 clips x 0.084
     assert "Cap to approve: --max-calls 6." in out
@@ -644,12 +647,52 @@ def test_the_audit_lists_what_the_backfill_withdraws_and_the_top_up_cap_for_free
     assert generator.calls == 0
 
 
+def test_the_floor_counts_distinct_templates_not_items(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nit: a second live item of a template a learner can meet once is not a second story,
+    so it does not hold the floor up. With enough genuine calls withdrawn to break the floor,
+    adding a second live item to each surviving template still refuses."""
+    over = GENUINE_CALLS - script.BACKFILL_FLOOR + 1
+    store = FakeProgressionStore()
+    failed = set(_live_pool(store, failing=over))
+    calls = [
+        e
+        for e in store.pool[ItemUse.PRACTICE]
+        if (e.item.channel, e.item.answer) == (ScenarioType.VOICE, Verdict.LEGITIMATE)
+        and e.item.id not in failed
+    ]
+    for n, e in enumerate(calls):
+        twin = e.scenario.model_copy(update={"id": f"twin-{n:03d}"})
+        item = pool_item(twin, e.item.template_id, ItemUse.PRACTICE)
+        store.add(ItemUse.PRACTICE, twin, item.model_copy(update={"generation": 1}))
+    code, _ = _main(script, monkeypatch, store, "--backfill", "--dry-run")
+    assert code == 2
+    out = capsys.readouterr().out
+    assert f"voice legitimate ({script.BACKFILL_FLOOR - 1})" in out
+    left = script.BACKFILL_FLOOR - 1
+    assert f"{2 * left} live after ({left} templates)" in out
+
+
+@pytest.mark.parametrize("floor", ["-1", "-20"])
+def test_a_negative_floor_is_refused(
+    script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], floor: str
+) -> None:
+    store = FakeProgressionStore()
+    _live_pool(store, failing=0)
+    with pytest.raises(SystemExit) as exited:
+        _main(script, monkeypatch, store, "--backfill", "--floor", floor)
+    assert exited.value.code == 2
+    assert "is negative" in capsys.readouterr().err
+
+
 def test_the_audit_quotes_at_most_a_short_fragment(
     script: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The fragment is what the rule's reason quotes, cut to MAX_FRAGMENT_CHARS: enough to
-    find the flaw, never the scenario."""
-    long_value = "Check-in: in 10 days at 3:00 PM."
+    find the flaw, never the scenario. The quoted field here is longer than the limit."""
+    long_value = "Check-in date: in one hundred and twenty days at 10:30 AM."
+    assert len(long_value) > 40
     body = f"Hi Ines,\n\nReference: B4K-7829\n{long_value}\n\nAirbnb"
     scenario = stored("email-booking-confirmation", "airbnb", booking(body))
     item = pool_item(scenario, "tpl-email-booking-confirmation", ItemUse.PRACTICE)
@@ -657,7 +700,8 @@ def test_the_audit_quotes_at_most_a_short_fragment(
     store.add(ItemUse.PRACTICE, scenario, item.model_copy(update={"checked": None}))
     assert _main(script, monkeypatch, store, "--audit", "--floor", "0")[0] == 0
     out = capsys.readouterr().out
-    assert "| relative_field_value | 'Check-in: in 10 days at 3:00 PM.'" in out
     assert script.MAX_FRAGMENT_CHARS == 40
+    assert f"| relative_field_value | {long_value[:40]!r}" in out
+    assert long_value[40:] not in out
     assert "Hi Ines" not in out
     assert "B4K-7829" not in out

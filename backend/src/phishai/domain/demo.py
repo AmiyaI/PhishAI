@@ -10,9 +10,10 @@ fictional phone numbers, no hidden characters), the company named in the identit
 true domains in both directions, red flag evidence quoting one field (models.Scenario),
 and red flags that agree with the content (generation.check_red_flags: a phishing
 scenario names its ask, and nothing flags a link or lookalike it does not have;
-generation.check_flag_evidence: each category is listed once and each domain flag quotes
-its host), and the structural rules of a finished message (generation.check_content_quality:
-no template leftover, no date field holding only a relative offset).
+generation.check_flag_evidence: no quote flagged twice under one category and each domain
+flag quoting its host), and the structural rules of a finished message
+(generation.check_content_quality: no unfilled template slot, no point-in-time field
+holding only a relative offset, an explanation that speaks to the reader).
 
 The demo differs from generated content only where it is curated:
 
@@ -99,7 +100,7 @@ def _organization(scenario: Scenario) -> Organization:
 def _check(scenario: Scenario, org: Organization) -> None:
     content = scenario.content
     hosts = check_safe_content(content)
-    check_content_quality(content)
+    check_content_quality(content, scenario.red_flags, scenario.explanation)
     if scenario.answer is Verdict.LEGITIMATE:
         check_organization(content, org, scenario.answer, hosts)
         check_red_flags(scenario.red_flags, org, scenario.answer, hosts)

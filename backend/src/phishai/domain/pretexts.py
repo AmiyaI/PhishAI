@@ -7,9 +7,10 @@ answers use weigh more, so the kind of story rarely gives the answer away, and p
 that can show an indicator the learner keeps missing weigh more, with the genuine stories
 of the same kinds (pretext_weights).
 Names, mailboxes and caller ids are drawn here too, so two scenarios rarely share them; the
-model is told to use them as given. A mailbox is drawn only where its name fits the entry's
-message (mailbox_fits), and whether the entry's sender is a system or a person
-(automated_sender) is read from the entry's sender. The attacker's domain is built in
+model is told to use them as given. A specialised mailbox (statements@, billing@) is drawn
+only for an entry of its type (mailbox_fits); whether the entry's sender is a system or a
+person (automated_sender) is read from the entry's sender, and whether the learner placed a
+call (learner_placed) from the entry's own data. The attacker's domain is built in
 phishai.domain.lookalikes.
 """
 
@@ -28,6 +29,7 @@ from phishai.domain.pretext_library import PRETEXTS
 from phishai.domain.pretext_model import MAX_DIFFICULTY, Channel, Family, Pretext
 
 __all__ = [
+    "MAILBOX_FAMILIES",
     "PRETEXTS",
     "Identities",
     "MailboxRole",
@@ -37,7 +39,9 @@ __all__ = [
     "channel_organizations",
     "choose_pretext",
     "draw_identities",
+    "learner_placed",
     "mailbox_fits",
+    "mailbox_roles",
     "never_calls_organizations",
     "pretext_weights",
     "pretexts_for",
@@ -87,93 +91,84 @@ class Identities:
 
 
 class MailboxRole(StrEnum):
-    """What a mailbox's name says its mail is about. A genuine repair confirmation from
-    statements@ (a live review of dev's pool found one) tells the learner something false
-    about how the company writes, so a mailbox or display name with a role is drawn, and
-    accepted (phishai.domain.generation), only for a message of that role. Names without a
-    role (no-reply, notifications, updates) fit any message."""
+    """A specialised mailbox: one whose name says it sends one type of message. A genuine
+    repair confirmation from statements@ (a live review of dev's pool found one) tells the
+    learner something false about how the company writes, so a specialised mailbox or
+    display name is drawn, and accepted (phishai.domain.generation), only on an entry of
+    its type (MAILBOX_FAMILIES). A general-purpose name (no-reply, support, help, account,
+    security, notifications, the company's name) fits any message: companies send codes from
+    support@ and security notices as "Support" (Steam's own Guard page lists
+    support@steampowered.com and noreply@steampowered.com for its code emails)."""
 
     STATEMENTS = "statements"
     BILLING = "billing"
-    SECURITY = "security"
-    SUPPORT = "support"
+    SHIPPING = "shipping"
     CAREERS = "careers"
+    REWARDS = "rewards"
 
 
-# The role a mailbox's local part or a display name carries, by the words in it.
+# The words that make a mailbox local part or a display name specialised.
 _ROLE_WORDS: Mapping[MailboxRole, re.Pattern[str]] = MappingProxyType(
     {
         MailboxRole.STATEMENTS: re.compile(r"\bstatements?\b", re.I),
-        MailboxRole.BILLING: re.compile(r"\bbilling\b|\binvoic", re.I),
-        MailboxRole.SECURITY: re.compile(r"\bsecurity\b|\bverif|\bfraud\b", re.I),
-        MailboxRole.SUPPORT: re.compile(r"\bsupport\b|\bhelp[ .-]?(?:desk|center)\b", re.I),
-        MailboxRole.CAREERS: re.compile(r"\bcareers?\b|\brecruit|\bjobs?\b|\btalent\b", re.I),
+        MailboxRole.BILLING: re.compile(r"\bbilling\b|\binvoic(?:e|es|ing)\b", re.I),
+        MailboxRole.SHIPPING: re.compile(
+            r"\bshipping\b|\bshipments?\b|\bdeliver(?:y|ies)\b|\btracking\b", re.I
+        ),
+        MailboxRole.CAREERS: re.compile(
+            r"\bcareers?\b|\brecruit(?:ing|ment|ers?)?\b|\bjobs?\b|\btalent\b|\bhiring\b", re.I
+        ),
+        MailboxRole.REWARDS: re.compile(r"\brewards?\b|\bloyalty\b", re.I),
     }
 )
-# The entries each role fits, read from the entry's own sender and story (the library's
-# data, never the generated text), and its family for the account stories, whose wording
-# varies: a statement mailbox sends statements and bills, a billing one money matters, a
-# security one sign-in, code, recovery and fraud notices, a support one replies about
-# support, tickets, repairs and orders, a careers one jobs.
-_ACCOUNT_STORIES = frozenset(
+# The types of message (the entry's family, the library's own data) each specialised
+# mailbox sends: statements and bills; bills, renewals, payment methods, subscriptions,
+# refunds and purchase receipts; parcels, orders, sales to ship and shipping receipts;
+# jobs; rewards. A family not listed for a mailbox never gets it.
+_F = Family
+MAILBOX_FAMILIES: Mapping[MailboxRole, frozenset[Family]] = MappingProxyType(
     {
-        Family.ACCOUNT_SECURITY,
-        Family.ONE_TIME_CODE,
-        Family.ACCOUNT_RECOVERY,
-        Family.BANK_FRAUD_ALERT,
-    }
-)
-_ROLE_FITS: Mapping[MailboxRole, re.Pattern[str]] = MappingProxyType(
-    {
-        MailboxRole.STATEMENTS: re.compile(r"\bstatements?\b|\bbills?\b", re.I),
-        MailboxRole.BILLING: re.compile(
-            r"\bbill|invoice|renew|receipt|payment|\bpaid\b|\bprice|\bcharge|\bcard\b|\bplan\b|"
-            r"trial|refund|subscri|purchase|\bfee\b|\bpay\b|overpa",
-            re.I,
+        MailboxRole.STATEMENTS: frozenset(
+            {_F.STATEMENT_OR_NOTICE, _F.INVOICE_OR_RENEWAL, _F.PAYROLL_OR_HR}
         ),
-        MailboxRole.SECURITY: re.compile(
-            r"sign-in|sign in|security|secure|password|passkey|\bcode\b|fraud|recovery|locked|"
-            r"verif",
-            re.I,
+        MailboxRole.BILLING: frozenset(
+            {
+                _F.INVOICE_OR_RENEWAL,
+                _F.PAYMENT_METHOD,
+                _F.SUBSCRIPTION,
+                _F.REFUND_OR_OVERPAYMENT,
+                _F.GAMING_ITEM,
+            }
         ),
-        MailboxRole.SUPPORT: re.compile(
-            # "IT" (an IT team) in capitals only: the word "it" is in most stories.
-            r"support|ticket|\bcase\b|repair|\bhelp\b|question|complaint|(?-i:\bIT\b)|\border",
-            re.I,
+        MailboxRole.SHIPPING: frozenset(
+            {_F.PARCEL_DELIVERY, _F.ORDER_PROBLEM, _F.MARKETPLACE_TRADE, _F.INVOICE_OR_RENEWAL}
         ),
-        MailboxRole.CAREERS: re.compile(r"\bjob|career|recruit|interview|applica", re.I),
+        MailboxRole.CAREERS: frozenset({_F.JOB_OFFER}),
+        MailboxRole.REWARDS: frozenset({_F.PRIZE_OR_REWARD}),
     }
 )
 
 
 def mailbox_roles(name: str) -> frozenset[MailboxRole]:
-    """The roles a mailbox local part or display name carries ("statements", "Billing"):
-    none for a name that says nothing about the mail (no-reply)."""
+    """The specialised mailboxes a local part or display name names ("statements", "Apple
+    Billing"): none for a general-purpose one (no-reply, Support)."""
     words = re.sub(r"[._-]+", " ", name)
     return frozenset(r for r, pattern in _ROLE_WORDS.items() if pattern.search(words))
 
 
-def fitting_roles(pretext: Pretext) -> frozenset[MailboxRole]:
-    """The roles a message of this entry may be sent under."""
-    about = f"{pretext.sender_role}. {pretext.story}"
-    fits = {r for r, pattern in _ROLE_FITS.items() if pattern.search(about)}
-    if pretext.family in _ACCOUNT_STORIES:
-        fits.add(MailboxRole.SECURITY)
-    if pretext.family is Family.JOB_OFFER:
-        fits.add(MailboxRole.CAREERS)
-    return frozenset(fits)
-
-
 def mailbox_fits(name: str, pretext: Pretext) -> bool:
-    """A mailbox local part or display name fits a message of this entry: every role its
-    words carry is one the message may be sent under."""
-    return mailbox_roles(name) <= fitting_roles(pretext)
+    """A mailbox local part or display name fits a message of this entry: every specialised
+    mailbox it names sends this entry's type of message."""
+    return all(pretext.family in MAILBOX_FAMILIES[r] for r in mailbox_roles(name))
 
 
 # A sender that is a system, not a person: what the entry's sender says it is (an automated
 # or recorded message, a notice, receipt, alert or reminder, a system). Read from
 # Pretext.sender_role only, the library's own words for who sends it: never from the story
-# (a person's call may mention a receipt) and never from the generated text.
+# (a person's call may mention a receipt) and never from the generated text. The sender is
+# the role before a clause after a comma or "on behalf of": "a buyer for the learner's
+# listed item, forwarding a payment notice" is a buyer, while "an apparent colleague via a
+# file-sharing notice" arrives as the service's notice.
 _AUTOMATED_SENDER = re.compile(
     r"\bautomated\b|\brecord(?:ed|ing)\b|\brobocall|\b(?:notices?|receipts?|alerts?|"
     r"reminders?|notifications?|system)\b",
@@ -181,10 +176,28 @@ _AUTOMATED_SENDER = re.compile(
 )
 
 
+def _sender_head(sender_role: str) -> str:
+    return re.split(r",| on behalf of ", sender_role, maxsplit=1)[0]
+
+
 def automated_sender(pretext: Pretext) -> bool:
     """The entry's sender is a system (an automated notice or a recording), not a person,
     by its sender_role. The prompt asks for that register (phishai.domain.generation)."""
-    return _AUTOMATED_SENDER.search(pretext.sender_role) is not None
+    return _AUTOMATED_SENDER.search(_sender_head(pretext.sender_role)) is not None
+
+
+# A call the learner placed: the entry says so (Pretext.learner_calls), or its story, the
+# library's own words, opens as one ("a call the learner placed to ...").
+_PLACED_STORY = re.compile(r"^an? call (?:the learner plac(?:ed|es)|placed by the learner)\b")
+
+
+def learner_placed(pretext: Pretext) -> bool:
+    """The learner placed the call, so the company's side answers it: the prompt asks for an
+    answer, and generation refuses an outbound opening (phishai.domain.generation). Read
+    from learner_calls and the story only, so no entry's premise fingerprint moves."""
+    return pretext.channel is Channel.VOICE and (
+        pretext.learner_calls or _PLACED_STORY.match(pretext.story) is not None
+    )
 
 
 def draw_identities(verdict: Verdict, rng: Random, pretext: Pretext) -> Identities:
