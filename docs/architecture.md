@@ -886,25 +886,33 @@ which applies the older API first while the newer site is still live.
   backend must read the records 1.7.0 writes (`api/compatibility/`) and write
   them back whole; that it is deployed and serving, the gate cannot see, so
   the owner confirms it first (`infra/README.md`, Release gates).
-- **1.8.0 (spaced revisits)** is additive over 1.7.0: a `revisit` member
+- **1.9.0 (spaced revisits; rounds composed per channel)** is additive over
+  1.7.0 (1.8.0 is the waitlist release, PR #25): a `revisit` member
   (`Revisit`: `lastSeenOn`, `daysSinceSeen`) on the answer result, only once
   an item is graded, and on an answer record of the export; `revisit` on a
-  module record's answer; `nextRevisitAt` on `Practice`. No new operation,
-  request field, problem code or enum value: a revisit is a round item like
-  any other, so a 1.7.0 site plays revisits without knowing them (it shows
-  them as ordinary messages, and `ready` with `freshRoundsLeft` 0 is a state
-  it already handles). Answers are logged with rules version 2. The stored
-  models gain the same fields with defaults (the open and closed rounds' served
-  items, the module record's answers, the log entries), so 1.8.0 reads
-  everything 1.7.0 stored. **Rollback:** 1.7.0's models forbid unknown
-  fields, so once 1.8.0 has served a revisit, rolling the API back to 1.7.0
-  breaks that learner's progression requests until it rolls forward (on dev,
-  roll forward, as for 1.7.0). The release gate is unchanged and still
-  correct: it holds 1.7.0 and every later contract from `main` until the
-  1.6.1 compatibility release is recorded, and its probe records
-  (`api/compatibility/`, rebuilt by the test that builds them) now include a
-  revisit in an open round and in a module record, so the compatibility
-  release is proved to keep 1.8.0's fields too.
+  module record's answer; `nextRevisitAt` on `Practice`; `new_answers_needed`
+  on the open `CapReason` enum and `newPhishing`, `newGenuine` on a module's
+  `missing`. No new operation, request field or problem code: a revisit is a
+  round item like any other, so a 1.7.0 site plays revisits without knowing
+  them (it shows them as ordinary messages, and `ready` with
+  `freshRoundsLeft` 0 is a state it already handles). Answers are logged with
+  rules version 2. Behaviour a 1.7.0 site sees: `itemsNeeded` counts per
+  channel and kind (10 from an empty pool, not 6), and rounds hold no item of
+  a channel that offers the learner one kind only. **Rollback:** every field
+  added since 1.7.0 (`revisit` on served items, module record answers and log
+  entries, `newRun` in a module's history) is written only when set
+  (`items.omit_unset`), so a learner never served a revisit is stored exactly
+  as 1.7.0 stores them and 1.7.0 reads them (checked against origin/dev's
+  models with `compat_probe.py`; `test_compatibility_probe.py` pins the stored
+  fields against 1.7.0's). A learner who has been served a revisit is stored
+  with fields 1.7.0 refuses, so rolling the API back to 1.7.0 breaks that
+  learner's progression requests until it rolls forward (on dev, roll
+  forward, as for 1.7.0). The release gate is unchanged and still correct: it
+  holds 1.7.0 and every later contract from `main` until the 1.6.1
+  compatibility release is recorded, and its probe records
+  (`api/compatibility/`, rebuilt by the test that builds them) hold a revisit
+  in an open round, a module record's answer and `newRun`, so the 1.6.1
+  compatibility release is proved to keep 1.9.0's fields too.
 - **A new red flag category ships in two releases.** The first adds it to the
   contract, the site's labels and the backend enum, and emits nothing new;
   the second adds it to `EMITTED_CATEGORIES`. A site built with the open

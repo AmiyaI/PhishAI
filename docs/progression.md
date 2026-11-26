@@ -48,10 +48,14 @@ API yet.
   it earns no XP, moves no rating and advances no achievement. This is
   correctness, not a penalty: rounds are composed of fresh items, so an
   honest learner meets a repeat only on review. The one exception is a spaced
-  revisit (below): once a class has nothing new left, a premise met at least
-  three weeks before may come back, at most twice, as another item about
-  another company, and its first answer counts as a new item's (never in the
-  module's history).
+  revisit (below): once no round of new items can be made for the learner, a
+  premise met at least three weeks before may come back, at most twice, as
+  another item about another company, in a round of revisits only; its first
+  answer earns XP and enters the module's record, never its history or the
+  new answers that 100 needs.
+- Nothing a learner can see before answering says which kind an item is:
+  not its channel, not whether its story is one they met, not when or where a
+  returning story appears. Every round is composed so (Rounds, below).
 
 ## Time (`days.py`)
 
@@ -117,16 +121,29 @@ zone).
 - 8 items. The number of legitimate items is drawn from 3 to 5: half on
   average, never a fixed split a learner could count on.
 - Only practice items the learner has never been served, by scenario or by
-  template, and at most one item of a template. The class counts come first,
-  from the templates each class has (a template with items in both classes
-  serves one of them, never both), and a template's item is picked only
-  while filling a class, so adding an item to the pool never shrinks a round
-  (property tested).
-- The split is drawn before the pool is looked at, so it never depends on
-  what the pool holds.
-- About half of each class (rounded up) carries the learner's weakest red
-  flag categories, taken in turn from the weakest. For legitimate items the
-  categories are the warning signs they resemble without being one.
+  template, and at most one item of a template.
+- **Channel before kind** (1.9.0, the content review of PR #31 and the
+  review of PR #30). The split is drawn first. Then each of the 8 places is
+  given a channel (module) before any kind: channels are drawn in proportion
+  to the places each offers, a place per template of its scarcer kind
+  (`standing.balanced_capacity`), or the whole round once it holds 5 of each
+  (a round holds at most 5 of a kind: `rounds.places_offered`). Then the
+  drawn kinds are shuffled over the places, and only then are items chosen.
+  So whatever kinds the split gives a channel's places, each can be filled,
+  and **an item's channel never shifts the odds of its kind from the
+  split's**: a channel whose genuine items the learner has used up, or that
+  a content backfill has withdrawn, holds no place at all (before, its
+  rounds kept the verdict balance with every one of its items phishing: 100
+  seeded rounds, 161 emails, all phishing). The layout of a round (how many
+  items of each channel and kind) is the same, seed for seed, for the
+  learner's items and their mirror with every kind swapped
+  (`test_rounds.py`, `test_revisits.py`), and an adversary who knows exactly
+  how many items of each kind the learner has left in each channel guesses
+  an item's kind from its channel no better than half the time.
+- About half of each channel's places of a kind (rounded up) carry the
+  learner's weakest red flag categories, taken in turn from the weakest. For
+  legitimate items the categories are the warning signs they resemble without
+  being one.
 - Items are at the tier the skill estimate prefers for their channel
   (`skill.preferred_tiers`), or the nearest the pool has; a weak category slot
   takes the nearest item with that category, which can be a tier away.
@@ -136,14 +153,17 @@ zone).
   withdrawn or unverified one, or an alias of an entry the learner met. It
   takes them as a type only that function returns, so the type checker
   proves every caller read them through it.
-- In a class with nothing new left for the learner, spaced revisits
-  (`standing.revisits_for_learner`, Spaced revisits below) fill what the new
-  items cannot, so the drawn split is kept; every new item of the class comes
-  first.
-- A short pool gives a smaller plan, never a crash, and reports each class
-  that fell short. A plan with fewer than 3 items of a class makes a round
-  that does not count, so the caller should generate items instead of
-  serving it.
+- When no round of new items can be made for the learner, now or by a fill,
+  a round of spaced revisits only (`rounds.compose_revisits`, Spaced
+  revisits below), composed the same way.
+- A pool whose channels offer fewer than 8 places gives an empty plan with
+  its shortfalls, never a smaller or one-sided round: the caller generates
+  what is short (`pool.fill_target` writes a cell of the cheapest way to a
+  round, so a one-sided channel's other kind first). What the next round can
+  be made of is one answer, `pool.practice_supply` (new items now, after
+  fills, revisits now, or none), which startRound, the practice status, its
+  `itemsNeeded` (the fewest new items that make 8 places: 10 from nothing,
+  five of each kind in one channel) and fill admission all read.
 - Deterministic: the same pool order, inputs and seed give the same plan.
 
 **Playing.** A `Round` is the declared list of served items, each marked
@@ -391,8 +411,8 @@ until 8 newer answers of its kind push it out.
 | Rule | |
 |---|---|
 | Shown | once the record holds 4 of each kind (`answersToShow` says how many more) |
-| 100 | also needs at least 2 right answers of tier 2 or 3 of each kind in the module (counted over the module's cycle, not the record, so a right easy answer can never push one out) and no open fix-it in the module; until then a record that alone scores 100 shows 87 (`capped`) |
-| Proficient | the score is at least the pass mark, 80. The score also needs the whole history to beat guessing: over every new item ever answered in the module, caught share minus flagged share at least 0.5. Until it does, the score shows at most 79 (`capped`, `history_below_bar`), so 80 or more always means Proficient |
+| 100 | also needs at least 2 right answers of tier 2 or 3 of each kind in the module (counted over the module's cycle, not the record, so a right easy answer can never push one out), the last 8 new first answers of each kind right (1.9.0, `new_answers_needed`: counted apart from the record once a spaced revisit enters it, `History.new_run`, which revisits never touch, so Mastered is always proved on material the learner had never seen) and no open fix-it in the module; until then a record that alone scores 100 shows 87 (`capped`) |
+| Proficient | the score is at least the pass mark, 80. The score also needs the whole history to beat guessing: over every new item ever answered blind in the module (first answers in rounds and, from 1.9.0, the first answer of each fix-it check of new items, Fix-its below), caught share minus flagged share at least 0.5. Until it does, the score shows at most 79 (`capped`, `history_below_bar`), so 80 or more always means Proficient |
 | Mastered | the module reached 100 while proficient; the status stays for the module's cycle even if a later slip lowers the number (refresh cycles arrive with the next release, so for now the cycle is the module's life, and Mastered does not expire). The number is always the live record's |
 | Pending answers | Mastered, and the first time Proficient, are never granted while the learner's open round still holds items of the module that would count as wrong if it expired: the status shows Proficient with `answers_pending` until they are answered (Rounds left open, below) |
 | Settled state | a permanent milestone (the first Proficient, Mastered, and any added later) is decided only on the state a transition leaves, with nothing of the module pending: a transition enters every change to the module's record and fix-its first, then decides the module once (`learner._decided`, the only place a milestone is stamped) |
@@ -463,10 +483,13 @@ independent review reproduced it: the old design let a known fix-it item be
 picked out of its round and answered blind). A pair holds one item of each
 kind in random order, and nothing says which place holds which:
 
-- Neither answer of a check enters the module's record, its history or its
-  harder evidence, pays XP, or moves the tallies, the skill estimate or
-  achievements, and a wrong one opens no fix-it: a check proves its fix-it
-  and nothing else (below).
+- Neither answer of a check enters the module's record, its harder evidence
+  or the run of right new answers 100 needs, pays XP, or moves the tallies,
+  the skill estimate or achievements, and a wrong one opens no fix-it: a
+  check proves its fix-it (below). From 1.9.0 its **first** answer (the item
+  served first, as wrong, when the check closes with none) enters the
+  module's history, the condition for 80, and only for a check of new items
+  (D5 of the review of PR #30, below).
 - Nothing about the check is told before both items are graded
   (`fixItCleared` is false on the first answer, whatever it was).
 - So a learner who answers without reading the items clears at most half of
@@ -496,6 +519,46 @@ push an old mistake out. Two ways were weighed:
 
 Only (i) meets both, so it is built. It costs reach (each check uses two new
 items of its module that no longer enter the record; Known limits, below).
+
+**The history takes a check's first answer, not both** (1.9.0). Both items
+of a check are new and answered blind, so the review of PR #30 proposed
+counting both in the history (never the record, where the learner could
+choose which counts). The first answer is blind; the second is not: once the
+first is graded, the learner knows the second is the other kind (the
+strongest blind play the bounds above already recognise), so a guesser would
+put 75 percent right answers into the history, exactly the bar's 0.5.
+Simulated with that guesser, on the same learners (one round a day; 200
+honest learners per row, 600 guessers that remember every premise; Spaced
+revisits, below):
+
+| A check's answers in the history | Honest stuck below 80 in some module, 85 / 90% right | Guesser at 80 in some module |
+|---|---|---|
+| none (before 1.9.0) | 30% / 4% | 0.3% |
+| the first (built) | 18% / 2% | 0.2% |
+| both (the review's proposal) | 13% / 0.5% | 2% |
+
+Both would lift honest learners a little more but raise a guesser's reach
+sevenfold, so the first answer counts: it lowers stuck honest learners and
+gives a guesser nothing. The history stays over the whole history (a window of
+recent answers was weighed by the first review and did not help), and
+revisits never enter it.
+
+**A returning pair when no new pair is left** (1.9.0, the second review's
+finding 2). A learner who has used up a module's new items of a kind had no
+pair left for a fix-it there, so it waited for content for good and the
+module could never show 100. Such a fix-it is held a returning pair
+(`fixits.holds`, `returning`): two spaced revisits of its module
+(`standing.revisits_for_learner` in any module: premises last met at least 21
+days before, at companies not met for them, never on the learner's lists, so
+never the premise of this or another fix-it), one similar and one of the
+other kind, chosen by the same rules as a new pair, both to be answered right
+on a later day. Only when no new pair is left, never one new item and one
+revisit (the familiar one would be of the kind the learner used up:
+`learner.start` refuses it), and rounds never serve a premise held for a
+check. A returning check's answers enter nothing but its fix-it (revisits
+never enter the history). A fix-it waits for content only while no new pair
+is left and no returning one is due; it stays for good only once every item
+of a kind in its module has been served to the learner three times.
 
 **Holding back.** Ordinary rounds never serve the items held for open
 fix-its, seen or not (`fixits.holds`): for each, oldest first, the most
@@ -543,7 +606,7 @@ graded, or closed unanswered and can never be answered for credit) and a
 | `see_why` | the first step is not done |
 | `waiting` | a check pair is held; the check opens at the end of the learner day of the mistake or the last failed try, and 8 hours or more after it |
 | `ready` | a check can start now |
-| `waiting_for_content` | seen, but no pair is left for the learner in the pool (no new item of its module and kind, or none of the other kind); it waits for the library to grow |
+| `waiting_for_content` | seen, but no pair is left for the learner now: no new pair, and no returning pair of spaced revisits due (above); it waits for revisits to come due or the library to grow |
 
 `fixIts.ready` (getProgression) and `practice.fixItChecksReady` count exactly
 the fix-its whose check can start now, so the API never says a fix-it is
@@ -565,23 +628,20 @@ confused with spaced revisits, below, which count).
 ## Spaced revisits (`standing.py`)
 
 The owner's decision (2026-11-25): keep the pass mark at 80, and let a
-learner who has used up the library keep earning it with spaced revisits that
-count as fresh evidence. The library is finite (235 templates), and before
-revisits a learner who ran out of it below 80 stayed there for good: at 85
-percent right, one round a day, 19 percent never reached 80 in Email, 33 in
-Phone calls and 27 in Sign-in pages (the tables below). Revisits are also
+learner who has used up the library keep earning it with spaced revisits. The
+library is finite (235 templates), and before revisits a learner who ran out
+of it below 80 stayed there for good (the tables below). Revisits are also
 retrieval practice: a premise met weeks ago, met again in another guise, is a
 real test of what was learned.
 
 A **revisit** is a premise (a library entry, the template) the learner met at
 least three weeks before, served again as **another pool item about another
-company**. Its first answer counts as a new item's.
+company**.
 
 **What may come back** (`standing.revisits_for_learner`, the one rule, beside
 `new_to_learner`; both apply the same servable rule, `_servable_practice`).
 A pool item is a revisit for the learner now when all of these hold, and the
-round composer takes only the type this function returns (`RevisitItems`,
-beside `NewItems`), so the type checker proves no path bypasses it:
+composer takes only the type this function returns (`RevisitItems`):
 
 - It is servable as a new item would be: a practice item, not withdrawn or
   unverified, so never an alias's or a retired entry's item (The shared pool,
@@ -601,183 +661,215 @@ beside `NewItems`), so the type checker proves no path bypasses it:
 - It is not on the learner's lists: no open fix-it and no pending review of
   the premise. A fix-it shows its item with the answer and a review can be
   answered to see it, so a premise there would be answered by looking it up.
-- Its class has nothing new left for the learner (`pool.nothing_new_to_make`):
-  no template of that class they have not met is left to generate or is being
-  generated. A learner is never served an old premise where a fill could make
-  a new one.
-- Its module's history holds at least 16 new answers of each kind, two full
-  records (`RevisitRules.history_min`, `learner.revisit_modules`). Revisits
-  refresh a record that new items earned; they never stand in for it. The
-  history bar is over new items only, and on a small history a guesser
-  passes it by luck (on 10 of each kind about 1 in 48 times, on 16 about 1 in
-  290); a guesser who then remembered every answer would fill the record with
-  right revisits. Honest learners hold 16 of each in 178 of 180 modules when
-  the library runs out (85 percent right, simulated); guessers, whose misses
-  hold check pairs back, in 6 of 180. Revisits never add to the history, so
-  they cannot open a module to more of them.
+- In a round, its module's history holds at least 16 new answers of each kind
+  (`RevisitRules.history_min`, `learner.revisit_modules`; Why these numbers,
+  below). A fix-it check with no new pair left may take a returning pair in
+  any module (Fix-its, above).
 
-**How a round takes them** (`rounds.compose_round`). The split of 3 to 5
-genuine items is drawn first, as always. Within each class every new item is
-taken before any revisit, and revisits fill only the rest of the drawn split,
-at most one item of a template (so never two of one premise). Taking revisits
-for the split, rather than more new items of the other class, keeps the split
-random: a learner who has used up genuine messages still meets 3 to 5 of
-them, never a 5 and 3 they could count on. With no revisits the composer is
-exactly what it was (`test_revisits.py` compares them seed by seed), and a
-round of revisits alone is a round like any other (`rounds.can_compose`).
+**When a round of revisits comes** (`pool.practice_supply`). Only when no
+round of new items can be made for the learner, now or by a fill: a learner
+is never served an old premise where a new one could be made, and a fill
+that would only add new items no round can use is refused
+(`PoolAlreadySufficientError` while a round of revisits can start, and
+readiness, `itemsNeeded` and fill admission all read the same answer, the
+second review's finding 3). The round is **revisits only** and composed like
+any round (`rounds.compose_revisits`: the split drawn first, each place's
+module drawn before its kind, in proportion to the places each module offers
+of both kinds, then the kinds shuffled over the places). A module whose due
+premises are all of one kind holds no place. When too few are due for a
+round, the learner is `out_of_practice` and `nextRevisitAt` says when enough
+will be (the pool and the learner's lists as they are now); the site says so.
 
-**How a revisit counts.** Everywhere a new item's first answer counts: its XP,
-the round's status (a round of revisits is a real round, with its bonus and
-streak day), the skill estimate, achievements and tallies, the module's
-record, and a miss (or an item left unanswered when the round closes) opens a
-fix-it and joins the review list, like any miss. Two exceptions:
+**How a revisit counts.** Its XP, the round's status (a round of revisits is
+a real round, with its bonus and streak day), the skill estimate,
+achievements and tallies, and the module's record, as a new item's first
+answer; a miss (or an item left unanswered when the round closes) opens a
+fix-it and joins the review list, like any miss. Three exceptions, so that
+what memory can do is bounded:
 
-- **Never the module's history** (`modules.record_answer`, `revisit`): the
-  history bar that 80 needs (caught minus flagged at least 0.5 over every new
-  item ever answered) and the harder answers that 100 needs are earned on
-  items new to the learner only. So however well a learner remembers
-  premises, 80 still means they beat guessing on material they had never
-  seen, and a guesser cannot pass the bar with remembered answers.
-- **Never a fix-it check item.** Checks draw only on `new_to_learner`, and
-  `learner.start` refuses a check whose items are not both new. A check
-  proves a fix-it by telling a new similar item from its opposite; an item of
-  a premise the learner met, with its answer once shown, is not that proof.
+- **Never the module's history**: the history bar that 80 needs and the
+  harder answers that 100 needs are earned on items new to the learner.
+- **Never the new answers 100 needs**: 100 also needs the last 8 new first
+  answers of each kind right, counted where revisits never reach
+  (`History.new_run`, Modules, above). A right answer never lowers it and a
+  wrong one never raises it, so the direction rule holds (the property tests
+  in `test_revisits.py` draw new answers, revisits and check answers in any
+  order).
+- **A fix-it check takes revisits only as a returning pair**, two of them,
+  and only when no new pair is left (Fix-its, above).
 
 The record says which answers were revisits (`RecordAnswer.revisit`), the
 answer log and the records export carry `revisit` (the UTC date the premise
-was last met and the days since), and answers are logged under rules version
-2. A right revisit never lowers a score and a wrong one never raises it, as
-for any answer (property test in `test_revisits.py`): it enters the record as
-an answer does and leaves the history alone.
+was last met and the days since, "N days ago" by calendar date), and answers
+are logged under rules version 2.
 
-**What is stored.** Nothing new. When a premise was last met comes from the
-served pages' `templateDays` (kept since #18 for this), which items and
-companies from the served `ids` and the pool's descriptors, and how often it
-was met from how many of its items were served. A served page grows by at
-most one day entry per served item; the worst page is under 375 KB
-(`tests/adapters`). A premise with an open fix-it is never revisited, so the
-open fix-its stay at most one per template and the state's bound
-(`test_the_state_stays_small_with_a_fix_it_for_every_template`) holds. The
-function still uses only GetItem, PutItem, UpdateItem and transactions.
+**What is stored.** One field per kind and module, `History.new_run`, written
+only once a revisit has entered that kind's record (until then the record
+holds new answers only and says it). When a premise was last met comes from
+the served pages' `templateDays`, which items and companies from the served
+`ids` and the pool's descriptors, and how often it was met from how many of
+its items were served. Every field added since 1.7.0 is left out of what is
+stored while it holds its default (`items.omit_unset`), so a learner never
+served a revisit is stored exactly as 1.7.0 stores them
+(`test_compatibility_probe.py` pins the stored fields against 1.7.0's). A
+served page grows by at most one day entry per served item; the worst page is
+under 375 KB (`tests/adapters`). A premise with an open fix-it is never
+revisited, so the open fix-its stay at most one per template.
 
 **Time.** The wait is a duration, not a count of learner days: memory fades in
 elapsed time, and a count of learner days can be up to 34 in 30 days for a
 client that changes zones (Time, above). It runs from the end of a UTC date,
-the precision the served pages keep, so no zone the client sends can move it
-and a serve a second before or after midnight UTC changes it by one day at
-most, never shortens it.
+the precision the served pages keep, so no zone the client sends can move it.
 
 **The pool.** A revisit needs another item of the template about another
 company, so the pool's target grows: every template first, then up to
-`pool.ITEMS_PER_TEMPLATE` (3, one first item and two revisit variants) live
-items of each, one per company its entry admits (`pool.variants_left`,
-`plan_variant`). The scheduled filler and the seed
-publish every template before any variant, so a capped run spends its calls
-on new entries first. With today's library that is 413 more items (104 of
-them calls, each with its clip); 20 templates admit one company and can never
-be revisited, 17 admit two and come back once.
+`pool.ITEMS_PER_TEMPLATE` (3) live items of each, one per company its entry
+admits (`pool.variants_left`, `plan_variant`). The scheduled filler and the
+seed publish every template before any variant. With today's library that is
+413 more items (104 of them calls, each with its clip); 20 templates admit
+one company and can never be revisited, 17 admit two and come back once.
 
-### Can the label give the answer away?
+### Can a revisit give the answer away?
 
-An entry fixes its answer, so a learner who remembers that a premise was
-phishing knows a revisit of it is phishing. What the design makes sure is that
-the label adds nothing to that memory:
+**The invariant** (the owner's D1, after the second review's finding 1 and
+the first review's B1): given everything a learner can observe before
+answering (the round's composition, each item's channel, which stories feel
+familiar, when and where a returning story appears, the home caption and the
+counts the API reports), the chance that a returning item is phishing is not
+distinguishable from the round's ordinary mix (the drawn split). What a
+learner remembers of a particular premise is the residual risk, bounded
+below; the company and the text an item shows are its content, which carries
+for a returning item what it carries for any item.
 
-- **The label comes only with the grade.** Nothing about an unanswered item
-  says it is a revisit: not the round item, the open round, the practice
-  status or the item's id. `revisit` appears on the answer result, the
-  answered items of a round, the record and the logs, all after the answer
-  (`test_progression_revisits_service.py` checks the unanswered items of a
-  round with revisits). Labelling before the answer was rejected: "you met
-  this before" invites "what did I answer then", which is the memory test
-  without the skill.
-- **No list holds the answer.** Premises on an open fix-it or a pending
-  review are not revisited (above).
-- **Familiar does not mean genuine.** The genuine class runs out first, so
-  revisits could have skewed to genuine, and "it looks familiar" would then
-  have hinted "genuine" to a learner who remembered the story but not the
-  answer. Over the simulation's learners revisits are 50 percent genuine
-  (tables below): both classes run out within a few rounds of each other, and
-  the drawn split takes them in proportion.
-- **The contrast counterpart is not served as a revisit.** A premise's
-  contrast (an entry of the same family with the other answer, Fix-its) is
-  another premise. Labelled a revisit it would be untrue; unlabelled, it is a
-  new item, which the composer already prefers. So a revisit is always the
-  same premise, and the residual risk is the learner's memory alone.
+Two leaks were reproduced before this design: at the revisit boundary only a
+module's first cohort is due, and when that cohort was all phishing every
+returning sign-in page was phishing without reading it (Codex); and revisits
+filled a class only once it had nothing new left, genuine ran out first, and
+for several rounds every familiar story was genuine (97 percent of 887 first
+revisits, beside new phishing items). How the design meets the invariant:
 
-**The residual risk, measured.** The worst case is a learner who remembers
-the answer shown for every premise (or keeps notes: the records export lists
-their answers) and answers every revisit with it, always right
-(`--memory recall` in the simulation). What bounds what that buys: the
-history bar is over new items only, so a memorising guesser shows at most 79
-(test: a guesser's 40 new answers then 16 right revisits show 79, the record
-alone 100); revisits come only in a module whose history holds two records of
-new answers, so the bar cannot have been passed on a lucky handful; and a
-revisit comes three weeks after the premise was last met, at most twice. What it can buy is the record of a learner who did beat guessing
-on new items: the memoriser rows below show how much sooner they reach 80 and
-100 than an honest learner of the same accuracy.
+- **A round with a revisit is revisits only.** Familiarity is the same for
+  every item of the round, so it says nothing about any one of them.
+- **Kinds follow the drawn split, whatever is due.** Each place's module is
+  drawn before its kind, from what each module offers of both kinds, and the
+  kinds are shuffled over the places, so a module with one kind due holds no
+  place, and the layout of a round is the same for what is due and for its
+  mirror with every kind swapped, seed for seed (`test_revisits.py`).
+- **When a round of revisits comes depends on how many are due of both kinds
+  together**, never on which kind.
+- **The label comes only with the grade**, and the home caption says only
+  that rounds now bring back stories met weeks before, which every item of
+  such a round is.
+- **No list holds the answer**: premises on an open fix-it or a pending
+  review are not revisited.
+
+The tests are of the invariant, not of a field: an adversary that knows the
+learner's whole history and the serving rules but not the item text (each
+premise's kind and when it comes due, so exactly what is due in each module)
+and guesses a returning item's kind from it (the kind due more of in its
+module, the kind due fewer of, the kind of which no new item is left, or
+always phishing) is right half the time within four standard deviations,
+over 1,500 composed items (`test_revisits.py`), over a learner's months of
+play through the service (`test_progression_revisits_service.py`) and over
+simulated learners (`test_simulate_module_reach.py`). The same holds for new
+items and their channels (`test_rounds.py`).
+
+**Returning a story as its opposite-verdict counterpart**, so that a familiar
+story could be either kind, was weighed and is not possible with the library
+as it is: an entry fixes its verdict, and the library pairs no entry with an
+entry of the same story and the other verdict. A contrast (Fix-its) shares
+only a broad story family, which a learner does not take for the same story,
+and an item of it is a new item, served as new. Paired entries (one story,
+both verdicts, as content) would make it possible; an owner decision on
+content.
+
+**The residual risk, measured.** A learner who remembers the answer shown for
+every premise (or keeps notes: the records export lists their answers) is
+right on every revisit. What bounds what that buys: the history bar is over
+new items only, so a memorising guesser shows at most 79; revisits come only
+in a module whose history holds 16 new answers of each kind; 100 needs the
+last 8 new answers of each kind right, so remembered premises can clear a
+record's old mistakes and, through returning checks, its fix-its, but not
+make a 100 the learner's new answers did not earn. What remains: a learner
+whose last 8 new answers of each kind were right, and whose record still held
+an older mistake or an open fix-it once the library ran out, can clear those
+from notes where an honest learner of the same skill must also answer the
+revisits right. The memoriser rows below measure it.
 
 ### Why these numbers
 
-Weighed with the simulation (`--per-premise`, `--after-days`, `--window-cap`),
-85 and 90 percent right, one round a day, 300 learners, seed 1; "stuck" is the
-share never reaching 80 in a module (Email / Phone calls / Sign-in pages), and
-"any" in at least one:
+Weighed with the simulation (`backend/scripts/simulate_module_reach.py`:
+`--per-premise`, `--after-days`, `--history-min`, `--check-history`,
+`--window-cap`), one round a day, on the same learners for every variant;
+"stuck" is the share never reaching 80 in a module (Email / Phone calls /
+Sign-in pages), and "any" in at least one:
 
-| Variant | Right | Stuck below 80 (E / P / S) | Any stuck | All 80 | All 100 | Revisits | Rounds |
+| Variant (200 learners) | Right | Stuck below 80 (E / P / S) | Any stuck | All 80 | All 100 | Revisits | Rounds |
 |---|---|---|---|---|---|---|---|
-| no revisits (before) | 85% | 19 / 33 / 27% | 59% | 41% | 2% | 0 | 20 |
-| no revisits (before) | 90% | 2 / 12 / 8% | 21% | 79% | 21% | 0 | 23 |
-| one revisit per premise | 85% | 3 / 7 / 6% | 16% | 84% | 2% | 185 | 45 |
-| one revisit per premise | 90% | 0 / 1 / 0.7% | 2% | 98% | 28% | 177 | 46 |
-| two per premise, 21 days (built) | 85% | 1 / 5 / 6% | 12% | 88% | 1% | 341 | 64 |
-| two per premise, 21 days (built) | 90% | 0 / 1 / 0% | 1% | 99% | 23% | 349 | 68 |
-| three per premise | 85% | 4 / 3 / 4% | 12% | 88% | 3% | 434 | 76 |
-| three per premise | 90% | 0 / 0 / 0.3% | 0.3% | 100% | 22% | 452 | 81 |
-| two per premise, 14 days | 85% | 0.7 / 5 / 4% | 9% | 91% | 3% | 332 | 63 |
-| two per premise, 14 days | 90% | 0 / 0.3 / 0.3% | 0.7% | 99% | 23% | 345 | 67 |
-| two per premise, 28 days | 85% | 2 / 6 / 3% | 11% | 89% | 4% | 346 | 65 |
-| two per premise, 28 days | 90% | 0 / 0.7 / 0% | 0.7% | 99% | 23% | 356 | 69 |
-| two per premise, at most 4 revisits in a record of 8 | 85% | 14 / 24 / 26% | 53% | 47% | 2% | 21 | 24 |
-| two per premise, at most 4 revisits in a record of 8 | 90% | 0.7 / 6 / 3% | 9% | 91% | 16% | 21 | 27 |
+| built: two per premise, 21 days, 16 answers, check's first answer | 85% | 1% / 11% / 7% | 18% | 82% | 0.5% | 226 | 47 |
+| built: two per premise, 21 days, 16 answers, check's first answer | 90% | 0% / 1% / 0.5% | 2% | 98% | 11% | 255 | 53 |
+| one revisit per premise | 85% | 4% / 16% / 13% | 29% | 71% | 0.5% | 115 | 34 |
+| one revisit per premise | 90% | 0% / 2% / 2% | 4% | 96% | 11% | 130 | 38 |
+| three per premise | 85% | 2% / 8% / 8% | 16% | 84% | 0.5% | 308 | 57 |
+| three per premise | 90% | 0% / 1% / 2% | 2% | 98% | 10% | 338 | 64 |
+| two per premise, 14 days | 85% | 1% / 12% / 5% | 18% | 82% | 0.5% | 228 | 47 |
+| two per premise, 14 days | 90% | 0% / 1% / 0.5% | 2% | 98% | 10% | 253 | 53 |
+| two per premise, 28 days | 85% | 1% / 12% / 6% | 18% | 82% | 0.5% | 225 | 47 |
+| two per premise, 28 days | 90% | 0% / 1% / 0.5% | 2% | 98% | 10% | 254 | 53 |
+| revisits from 8 new answers of each kind | 85% | 1% / 10% / 6% | 17% | 83% | 0.5% | 228 | 47 |
+| revisits from 8 new answers of each kind | 90% | 0% / 0% / 0.5% | 0.5% | 100% | 11% | 256 | 53 |
+| from 12 | 85% | 1% / 10% / 6% | 17% | 83% | 0.5% | 228 | 47 |
+| from 12 | 90% | 0% / 0% / 0.5% | 0.5% | 100% | 11% | 256 | 53 |
+| at most 4 revisits in a record of 8 | 85% | 12% / 28% / 23% | 52% | 48% | 0.5% | 25 | 22 |
+| at most 4 revisits in a record of 8 | 90% | 2% / 6% / 6% | 14% | 86% | 11% | 25 | 24 |
+| no check answer in the history | 85% | 2% / 19% / 12% | 30% | 70% | 0.5% | 209 | 47 |
+| no check answer in the history | 90% | 0% / 2% / 2% | 4% | 96% | 11% | 250 | 53 |
+| both check answers in the history | 85% | 0% / 8% / 4% | 13% | 87% | 0.5% | 228 | 47 |
+| both check answers in the history | 90% | 0% / 0% / 0.5% | 0.5% | 100% | 11% | 256 | 53 |
 
-- **Two revisits per premise.** One pass back through the library takes
-  "any stuck" from 59 to 16 percent at 85 percent right; a second to 12 (and
-  at 90 percent from 2 to 1); a third buys nothing measurable at 85 percent
-  (12) and little at 90 (0.3), costs another 141 pool items (each a paid
-  generation, and a clip for calls) and is a fourth meeting with one premise.
-- **21 days.** The starting point, kept: 14 and 28 days land within the
-  simulation's noise of it (9 and 11 percent stuck against 12, 300 learners),
+- **Two revisits per premise.** One takes "any stuck" at 85 percent right to
+  29 percent, two to 18, three to 16 (at 90 percent: 4, 2, 2). The third buys
+  little, costs another 141 pool items (each a paid generation, and a clip for
+  calls) and is a fourth meeting with one premise.
+- **21 days.** 14 and 28 land on the same figures (18 percent at 85, 2 at 90),
   so nothing measured argues for moving it. At two weeks a learner is likelier
-  to remember the item itself; at four the wait between out-of-practice and
-  the next round grows. Cepeda et al. (2008, "Spacing effects in learning")
-  find the best gap is about 10 to 20 percent of the time the learning must
-  last; for the six months this design plans around (Skill estimate, above),
-  that is 18 to 36 days.
-- **No cap on the share of a round or a record that revisits may fill.**
-  Both were weighed and rejected. A learner who has used up the library has
-  no new material left, so a cap on revisits in the record freezes its other
-  answers there: with at most 4 revisits of 8 a kind, the 4 newest new
-  answers can never leave, and a mistake among them stays for good. The
-  experiment (`--window-cap 4`, above) leaves almost as many learners stuck as
-  no revisits at all. A cap on a round's share is the same: a round must hold
-  3 of each class, so an exhausted learner could play no round. What keeps a
-  score from resting on old material instead: revisits fill only what new
-  items cannot (in their class, after every new item), the history bar is
-  earned on new items alone, each premise comes back at most twice and only
-  after three weeks, and never while it is on the learner's lists.
+  to remember the item itself; at four the out-of-practice wait grows. Cepeda
+  et al. (2008, "Spacing effects in learning") find the best gap is about 10
+  to 20 percent of the time the learning must last; for the six months this
+  design plans around, 18 to 36 days.
+- **16 new answers of each kind before a module's revisits.** 8, 12 and 16
+  give the same within noise (17 to 18 percent stuck at 85 percent right,
+  0.5 to 2 at 90, 1 to 4 learners of 200; a guesser that remembers every
+  premise reaches 80 in some module 0.2 percent of the time with each), and
+  since 1.9.0 each fix-it check's first answer feeds the history, so honest
+  learners pass 16 sooner (the first review found the typical genuine Phone
+  calls history, about 17, at the edge of it). 16 is kept for its margin
+  against luck: a coin passes the history bar on 16 answers of each kind
+  about 1 time in 285, on 12 about 1 in 88, on 8 about 1 in 26.
+- **No cap on the share of a round or a record that revisits may fill.** A
+  learner who has used up the library has no new material left, so a cap on
+  revisits in the record freezes its other answers there; with at most 4 of 8
+  a kind, "any stuck" is 52 percent at 85 percent right, nearly what no
+  revisits leave. A cap on a round's share is impossible: a round of revisits
+  is revisits only. What keeps a score from resting on old material instead:
+  the history bar and the run of right new answers are earned on new items
+  alone, each premise comes back at most twice and only after three weeks,
+  and never while it is on the learner's lists.
+- **A check's first answer in the history** (Fix-its, above): "any stuck"
+  from 30 to 18 percent at 85 percent right, with no gain for a guesser; both
+  answers would reach 13 but raise a guesser's reach from 0.3 to 2 percent.
 
 ### What revisits cost Mastered
 
-A missed revisit opens a fix-it like any miss, and a fix-it needs a check of
-two new items. A learner who has used up the library has none, so that fix-it
-waits for content and the module shows at most 87 (not 100) until the
-library grows: "fix-it left" in the tables is near 100 percent with
-revisits. Mastered is kept once reached, so this only stops a later 100. In
-the tables all three at 100 holds at 85 percent right and rises at 90 and 95
-(revisits push old mistakes out, and missed revisits keep fix-its open). Letting revisits
-serve as check items would lift it, but a check of remembered premises proves
-less than one of new items, so it is not built (Left for later).
+A missed revisit opens a fix-it like any miss; its check takes a new pair
+while one is left and a returning pair after (Fix-its, above), so it can be
+cleared. 100 also needs the last 8 new answers of each kind right, which a
+learner who has used up the library cannot change any more: a module whose
+new answers ended with a mistake shows at most 87 until the library grows.
+That is the price of Mastered meaning "proved on material never seen"; the
+first review measured it (honest learners at 90 percent right reach all three
+at 100 less often than with the first version of revisits) and the owner
+chose it (D2).
 
 ## Rounds left open
 
@@ -1134,16 +1226,25 @@ days early). Revocation is stored with the certificate, not computed.
   `standing.new_to_learner` or, for a spaced revisit,
   `standing.revisits_for_learner` (the composer and the holds take only their
   types), and both apply the same servable rule.
+- Composition (`test_rounds.py`): each place's channel drawn before its kind,
+  a channel offering one kind never served, the layout the same for a pool
+  and its kind-swapped mirror, an adversary who knows what is left per
+  channel guessing kinds no better than half; what the next round is made of
+  read once (`pool.practice_supply`) by startRound, readiness, `itemsNeeded`
+  and fills, which agree at every step of a learner's play
+  (`test_progression_revisits_service.py`).
 - Spaced revisits (`test_revisits.py`, `test_progression_revisits_service.py`):
   never the item met, never a company met for the premise, at least 21 days
   after the last meeting with any item of it, at most three meetings, never a
-  premise on an open fix-it or a pending review, only in a class with nothing
-  new left and after every new item of it, only in a module whose history
-  holds 16 new answers of each kind, the drawn split kept, one item a
-  template; labelled only once graded; in the record, never the history; a
-  missed one opens a fix-it; never a check item; a right one never lowers a
-  score and a wrong one never raises it; a memorising guesser still shows
-  at most 79; logged and exported with the days since.
+  premise on an open fix-it or a pending review, only once no round of new
+  items can be made, in rounds of revisits only whose kinds an adversary who
+  knows the whole history predicts no better than half, only in a module
+  whose history holds 16 new answers of each kind, one item a template;
+  labelled only once graded; in the record, never the history or the run of
+  right new answers 100 needs; a missed one opens a fix-it that a returning
+  pair can clear; a right answer of any kind never lowers a score and a wrong
+  one never raises it; revisits never carry a guesser past the history bar;
+  stored only when set; logged and exported with the days since.
 
 ## Differences from the first draft of the design
 
@@ -1220,22 +1321,13 @@ What the approved proposal has that this release does not build, and why:
   a time.
 - **Learners who exhaust the library below 80.** Spaced revisits (built)
   rescue most of them (Known limits, below, has the figures before and
-  after); the few left are learners whose mistakes keep their premises on
-  their fix-its, or who meet the cap of three meetings. More library
-  entries, above all genuine calls and sign-in pages (8 genuine call entries
-  admit one company and can never come back), are what lifts the rest.
-- **Revisits as fix-it check items.** A missed revisit's fix-it waits for
-  content once the library is used up, so its module shows at most 87.
-  Checking it with remembered premises would lift that, but proves less than
-  a check of new items; an owner decision.
-- **Mastered from remembered premises.** A learner who remembers every
-  premise's answer reaches all three at 100 far more often than an honest one
-  (Known limits, below). Requiring new items in the record for 100 would
-  close it, but a right revisit pushing a new answer out could then lower the
-  score, which breaks the direction rule, so it needs a design of its own; an
-  owner decision.
-- **Telling the out-of-practice learner when revisits come.** The API says
-  (`practice.nextRevisitAt`); the out-of-practice card does not show it yet.
+  after); most of those left are held by the history bar on a small history.
+  More library entries, above all genuine calls (8 genuine call entries admit
+  one company and can never come back), are what lifts the rest; the PR
+  that built revisits estimated the sizes.
+- **Paired entries** (one story, both verdicts), which would let a returning
+  story be either kind (Can a revisit give the answer away?, above): content
+  work, an owner decision.
 - **XP changes, focus rounds, the proving zone and refresh cycles** (the next
   release). Mastered does not expire until refresh cycles land; learners who
   reach 80 or 100 before milestone XP exists are not paid it later ("no
@@ -1308,9 +1400,10 @@ item.
   once in rounds that count, so the legitimate class (112) is the limit: at
   most 29 full rounds of 8 (232 items), 25 to 29 with the drawn 3 to 5
   splits (27.5 on average and 200 to 232 items over 200 simulated learners
-  on a full pool), after which rounds fill with spaced revisits as they come
-  due, and starting answers `out_of_practice` (with `nextRevisitAt`) while
-  none is due. This is the price of never serving a story whose answer
+  on a full pool, before rounds were composed per channel; since 1.9.0 a
+  few fewer, as a channel's leftover kind cannot be served), after which
+  rounds are spaced revisits as they come due, and starting answers
+  `out_of_practice` (with `nextRevisitAt`) while too few are due. This is the price of never serving a story whose answer
   the learner already knows; a wider identity (entry and company) would allow
   hundreds of rounds by repeating stories.
 - **Legitimate items carry no categories.** The library says what makes a
@@ -1466,9 +1559,9 @@ item.
 
 - **Fresh rounds per learner.** A template is served to a learner once, ever.
   With the current library (235 templates: 123 phishing, 112 genuine) that is
-  at most 29 full rounds, and 25 to 29 with the drawn 3 to 5 splits, after
-  which rounds are spaced revisits as they come due (about 40 more for a
-  daily learner, Spaced revisits) and the learner is `out_of_practice`
+  at most 29 full rounds, and fewer with the drawn 3 to 5 splits and rounds
+  composed per channel (1.9.0), after which rounds are spaced revisits as
+  they come due (Spaced revisits) and the learner is `out_of_practice`
   between them and once those run out, until entries are added.
   `freshRoundsLeft` shows the bound on new rounds as it shrinks; withdrawn
   items (below) are not in it, their replacements are.
@@ -1624,101 +1717,101 @@ item.
   100 far more reachable. More genuine phone and sign-in entries are what
   raises it further, and the next release's proving zone (items aimed at 90
   percent right once a module is proficient) helps too.
-- **Reaching 80 and 100 with spaced revisits.** The same simulation, now over
-  months: the pool holds each template up to three times (one item per
-  company its entry admits, as the filler stocks it), the learner keeps
-  playing as revisits come due, and stops when no round can be made, none
-  ever will and no fix-it can be checked (at most 400 days). 300 learners
-  each, seed 1; "before" is the same run with `--revisits off`. "Stuck" is
-  the share never reaching 80 in a module, the figure revisits exist to
-  lower; "rounds" is the median played; "fix-it left" the share stopping with
-  a fix-it that can never be cleared:
+- **Reaching 80 and 100 with spaced revisits** (1.9.0; every figure above
+  this item predates rounds composed per channel). The simulation
+  (`backend/scripts/simulate_module_reach.py`) plays each learner through the
+  real rules on a pool the scheduled filler builds through the real planning
+  rules (every template, then its revisit variants, each about a company its
+  entry admits); "before" plays the same learners, item for item (each
+  learner's answers are drawn per item, so the same learner answers the same
+  item the same way under both), on the pool's first item of each template
+  under the rules before 1.9.0 (no revisits, rounds composed by class,
+  `rounds.compose_by_class`, no check answer in the history). 300 learners
+  per row (1,500 guessers), seed 1 (guessers 2), learners spread over three
+  pools the filler built from the seed; a learner stops when no round can be
+  made, none ever will and no fix-it can ever be checked, or after 400 days.
+  "Stuck" is never reaching 80 in a module (E / P / S); "any" in at least one.
 
-  | Play | Right | Revisits | Email 80 / 100 | Phone calls 80 / 100 | Sign-in pages 80 / 100 | All 80 | All 100 | Stuck below 80 (E / P / S) | Any stuck | Rounds | Fix-it left |
-  |---|---|---|---|---|---|---|---|---|---|---|---|
-  | one round a day | 85% | before | 81 / 34% | 67 / 27% | 73 / 25% | 41% | 2% | 19 / 33 / 27% | 59% | 20 | 88% |
-  | one round a day | 85% | after | 99 / 31% | 95 / 31% | 94 / 23% | 88% | 1% | 1 / 5 / 6% | 12% | 64 | 100% |
-  | one round a day | 90% | before | 98 / 71% | 88 / 51% | 92 / 53% | 79% | 21% | 2 / 12 / 8% | 21% | 23 | 66% |
-  | one round a day | 90% | after | 100 / 67% | 99 / 62% | 100 / 56% | 99% | 23% | 0 / 1 / 0% | 1% | 68 | 100% |
-  | one round a day | 95% | before | 100 / 95% | 99 / 87% | 100 / 88% | 99% | 74% | 0 / 1 / 0% | 1% | 25 | 40% |
-  | one round a day | 95% | after | 100 / 97% | 100 / 93% | 100 / 91% | 100% | 83% | 0 / 0 / 0% | 0% | 70 | 100% |
-  | all rounds on day 1 | 85% | before | 84 / 2% | 73 / 5% | 74 / 4% | 45% | 0% | 16 / 27 / 26% | 55% | 22 | 100% |
-  | all rounds on day 1 | 85% | after | 99 / 2% | 95 / 7% | 98 / 4% | 91% | 0% | 1 / 5 / 2% | 9% | 64 | 100% |
-  | all rounds on day 1 | 90% | before | 99 / 11% | 93 / 20% | 94 / 18% | 87% | 0% | 1 / 7 / 6% | 13% | 23 | 98% |
-  | all rounds on day 1 | 90% | after | 100 / 12% | 100 / 24% | 100 / 16% | 100% | 0% | 0 / 0 / 0% | 0% | 67 | 100% |
-  | all rounds on day 1 | 95% | before | 100 / 43% | 99 / 48% | 99 / 57% | 99% | 11% | 0 / 1 / 1% | 1% | 25 | 72% |
-  | all rounds on day 1 | 95% | after | 100 / 55% | 100 / 69% | 100 / 62% | 100% | 24% | 0 / 0 / 0% | 0% | 69 | 100% |
-  | a day, 1 in 20 left halfway | 85% | before | 73 / 27% | 60 / 18% | 56 / 20% | 24% | 2% | 27 / 40 / 44% | 76% | 19 | 91% |
-  | a day, 1 in 20 left halfway | 85% | after | 93 / 23% | 84 / 25% | 90 / 18% | 70% | 1% | 7 / 16 / 10% | 30% | 63 | 100% |
-  | a day, 1 in 20 left halfway | 90% | before | 96 / 53% | 86 / 42% | 86 / 47% | 71% | 12% | 4 / 14 / 14% | 29% | 22 | 69% |
-  | a day, 1 in 20 left halfway | 90% | after | 100 / 54% | 99 / 46% | 99 / 46% | 97% | 12% | 0 / 1 / 1% | 3% | 67 | 100% |
-  | a day, 1 in 20 left halfway | 95% | before | 100 / 89% | 96 / 80% | 96 / 76% | 92% | 56% | 0 / 4 / 4% | 8% | 24 | 52% |
-  | a day, 1 in 20 left halfway | 95% | after | 100 / 89% | 100 / 84% | 100 / 81% | 100% | 62% | 0 / 0 / 0% | 0% | 68 | 100% |
+  | Play | Right | Rules | Email 80 / 100 | Phone calls 80 / 100 | Sign-in pages 80 / 100 | All 80 | All 100 | Stuck below 80 (E / P / S) | Any stuck | Rounds | Revisits | Fix-it left |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | one round a day | 85% | before | 81% / 31% | 70% / 24% | 74% / 28% | 43% | 3% | 19% / 30% / 26% | 57% | 20 | 0 | 87% |
+  | one round a day | 85% | after | 99% / 20% | 90% / 26% | 93% / 17% | 83% | 0.7% | 0.7% / 10% / 7% | 17% | 47 | 226 | 30% |
+  | one round a day | 90% | before | 98% / 63% | 90% / 55% | 93% / 60% | 82% | 22% | 2% / 10% / 7% | 18% | 23 | 0 | 62% |
+  | one round a day | 90% | after | 100% / 51% | 99% / 50% | 99% / 38% | 98% | 11% | 0% / 1% / 0.7% | 2% | 53 | 254 | 12% |
+  | one round a day | 95% | before | 100% / 95% | 100% / 88% | 100% / 89% | 100% | 73% | 0% / 0.3% / 0% | 0.3% | 25 | 0 | 36% |
+  | one round a day | 95% | after | 100% / 92% | 100% / 82% | 100% / 77% | 100% | 59% | 0% / 0% / 0% | 0% | 60 | 284 | 11% |
+  | all rounds on day 1 | 85% | before | 87% / 3% | 73% / 3% | 76% / 4% | 48% | 0% | 13% / 27% / 24% | 52% | 22 | 0 | 100% |
+  | all rounds on day 1 | 85% | after | 97% / 4% | 91% / 8% | 94% / 8% | 83% | 0% | 3% / 9% / 6% | 17% | 48 | 216 | 28% |
+  | all rounds on day 1 | 90% | before | 99% / 10% | 90% / 17% | 92% / 16% | 82% | 0.3% | 0.7% / 10% / 8% | 18% | 23 | 0 | 96% |
+  | all rounds on day 1 | 90% | after | 100% / 21% | 100% / 25% | 100% / 20% | 100% | 0.3% | 0% / 0% / 0% | 0% | 53 | 248 | 14% |
+  | all rounds on day 1 | 95% | before | 100% / 43% | 99% / 54% | 99% / 48% | 99% | 13% | 0% / 0.7% / 0.7% | 1% | 25 | 0 | 70% |
+  | all rounds on day 1 | 95% | after | 100% / 61% | 100% / 57% | 100% / 55% | 100% | 20% | 0% / 0% / 0% | 0% | 59 | 278 | 7% |
+  | a day, 1 in 20 left halfway | 85% | before | 71% / 25% | 62% / 20% | 65% / 21% | 30% | 0.7% | 29% / 38% / 35% | 70% | 20 | 0 | 88% |
+  | a day, 1 in 20 left halfway | 85% | after | 96% / 12% | 82% / 20% | 89% / 14% | 72% | 0.3% | 4% / 18% / 11% | 28% | 46 | 212 | 30% |
+  | a day, 1 in 20 left halfway | 90% | before | 97% / 53% | 83% / 40% | 85% / 42% | 67% | 9% | 3% / 17% / 15% | 33% | 22 | 0 | 77% |
+  | a day, 1 in 20 left halfway | 90% | after | 100% / 37% | 97% / 40% | 98% / 28% | 96% | 4% | 0% / 3% / 2% | 4% | 51 | 235 | 22% |
+  | a day, 1 in 20 left halfway | 95% | before | 99% / 91% | 99% / 81% | 97% / 77% | 95% | 58% | 1% / 1% / 3% | 5% | 24 | 0 | 47% |
+  | a day, 1 in 20 left halfway | 95% | after | 100% / 81% | 100% / 71% | 100% / 61% | 99% | 37% | 0% / 0.3% / 0.3% | 0.7% | 57 | 265 | 12% |
 
-  Revisits take the share left below 80 for good in some module from 59 to
-  12 percent at 85 percent right (one round a day), from 21 to 1 at 90 and
-  from 1 to 0 at 95; all three at 80 from 41 to 88, 79 to 99 and 99 to 100
-  percent. Learners who play everything on the first day gain as much
-  (stuck from 55 to 9 percent at 85 percent right): three weeks later every
-  premise comes back at once. Abandoning 1 round in 20 still costs reach
-  (stuck from 76 to 30 percent at 85 percent right): each abandoned round's
-  unanswered items open fix-its, and a premise on a fix-it does not come back.
-  All three at 100 changes little at 85 percent (2 to 1) and rises at 90 and
-  95 (21 to 23, 74 to 83; on day 1 at 95, 11 to 24): revisits push old
-  mistakes out, while a missed revisit opens a fix-it that waits for content
-  (What revisits cost Mastered, above), which is also why nearly every learner
-  now stops with a fix-it left. Revisits are 50 or 51 percent genuine in every
-  row.
+  Revisits take the share left below 80 for good in some module from 57 to 17
+  percent at 85 percent right, one round a day (18 to 2 at 90, 0.3 to 0 at
+  95; all rounds on day 1: 52 to 17, 18 to 0; one round in 20 abandoned: 70
+  to 28, 33 to 4). Fix-its left when a learner stops fall from 87 to 30
+  percent (85 percent right), since a returning pair can check what no new
+  pair can. What is still stuck is mostly the history bar on a small history,
+  above all in Phone calls (the module with the fewest genuine entries), which
+  revisits by design cannot lift; more library entries would.
 
-  What is left stuck at 85 percent right is mostly the **history bar**, not
-  the record: in a diagnostic of 100 such learners, 14 of the 17 modules left
-  below 80 had a history of new items that does not beat guessing by 0.5,
-  which revisits by design cannot lift (they never enter the history); the
-  rest held mistakes on premises that cannot come back (on a fix-it, or too
-  few companies). Revisits alone do not reach zero there. What would: more
-  library entries (more new evidence; above all genuine calls, 8 of the 30
-  admitting one company), or the owner's open decision on a history bar over
-  recent answers (Left for later).
+  All three at 100 is lower after than before for one round a day (3 to 0.7,
+  22 to 11, 73 to 59 percent at 85, 90 and 95 percent right) and higher for
+  all rounds on day 1 at 95 (13 to 20). That gap is not the revisits or this
+  release's rules: on the same pool (every template's variants stocked), the
+  rules before 1.9.0 give the same 59 percent at 95, with or without revisits
+  (300 learners each), and composing rounds per channel instead of by class,
+  on the first items only, costs nothing at 100 (2, 21 and 75 percent at 85,
+  90 and 95). It comes with the pool holding three items of most templates:
+  the composer then finds the learner's preferred tier more often, so the
+  simulated learner (right equally often at every tier) meets fewer medium and
+  hard items early, its skill estimate climbs more slowly, and 100's harder
+  answers come later, after more chances of a new slip (only with variants do
+  "harder items needed" blockers appear). How much of that a real learner,
+  who is right less often on harder items, would see is not known; it is a
+  cost of the variants the owner is asked to approve.
 
-  The memorising learner and the guesser (one round a day; "revisits right"
-  is the share of revisits answered right):
+  The memorising learners and the guesser (one round a day):
 
-  | Learner | Right on new items | Revisits | Revisits right | Email 80 / 100 | Phone calls 80 / 100 | Sign-in pages 80 / 100 | All 80 | All 100 | Any stuck |
-  |---|---|---|---|---|---|---|---|---|---|
-  | honest, one round a day | 85% | after | 85% | 99 / 31% | 95 / 31% | 94 / 23% | 88% | 1% | 12% |
-  | honest, one round a day | 90% | after | 90% | 100 / 67% | 99 / 62% | 100 / 56% | 99% | 23% | 1% |
-  | honest, one round a day | 95% | after | 95% | 100 / 97% | 100 / 93% | 100 / 91% | 100% | 83% | 0% |
-  | remembers every premise, one round a day | 85% | after | 100% | 98 / 44% | 95 / 47% | 96 / 40% | 90% | 9% | 10% |
-  | remembers every premise, one round a day | 90% | after | 100% | 100 / 71% | 100 / 79% | 100 / 68% | 99% | 37% | 1% |
-  | remembers every premise, one round a day | 95% | after | 100% | 100 / 98% | 100 / 97% | 100 / 92% | 100% | 87% | 0% |
-  | honest, all rounds on day 1 | 85% | after | 85% | 99 / 2% | 95 / 7% | 98 / 4% | 91% | 0% | 9% |
-  | honest, all rounds on day 1 | 90% | after | 90% | 100 / 12% | 100 / 24% | 100 / 16% | 100% | 0% | 0% |
-  | honest, all rounds on day 1 | 95% | after | 95% | 100 / 55% | 100 / 69% | 100 / 62% | 100% | 24% | 0% |
-  | remembers every premise, all rounds on day 1 | 85% | after | 100% | 99 / 1% | 96 / 11% | 96 / 7% | 90% | 0% | 10% |
-  | remembers every premise, all rounds on day 1 | 90% | after | 100% | 100 / 19% | 100 / 33% | 100 / 31% | 100% | 3% | 0% |
-  | remembers every premise, all rounds on day 1 | 95% | after | 100% | 100 / 66% | 100 / 77% | 100 / 65% | 100% | 30% | 0% |
+  | Learner | Right on new items | Revisits right | Email 80 / 100 | Phone calls 80 / 100 | Sign-in pages 80 / 100 | All 80 | All 100 | Any stuck |
+  |---|---|---|---|---|---|---|---|---|
+  | before (no revisits) | 85% | - | 81% / 31% | 70% / 24% | 74% / 28% | 43% | 3% | 57% |
+  | honest | 85% | 85% | 99% / 20% | 90% / 26% | 93% / 17% | 83% | 0.7% | 17% |
+  | remembers half the premises | 85% | 93% | 99% / 20% | 95% / 26% | 96% / 17% | 91% | 0.7% | 9% |
+  | remembers every premise | 85% | 100% | 99% / 20% | 95% / 26% | 96% / 17% | 91% | 0.7% | 9% |
+  | before (no revisits) | 90% | - | 98% / 63% | 90% / 55% | 93% / 60% | 82% | 22% | 18% |
+  | honest | 90% | 90% | 100% / 51% | 99% / 50% | 99% / 38% | 98% | 11% | 2% |
+  | remembers half the premises | 90% | 95% | 100% / 51% | 99% / 50% | 100% / 38% | 99% | 11% | 1% |
+  | remembers every premise | 90% | 100% | 100% / 51% | 99% / 50% | 100% / 38% | 99% | 11% | 1% |
+  | before (no revisits) | 95% | - | 100% / 95% | 100% / 88% | 100% / 89% | 100% | 73% | 0.3% |
+  | honest | 95% | 95% | 100% / 92% | 100% / 82% | 100% / 77% | 100% | 59% | 0% |
+  | remembers half the premises | 95% | 97% | 100% / 92% | 100% / 82% | 100% / 77% | 100% | 59% | 0% |
+  | remembers every premise | 95% | 100% | 100% / 92% | 100% / 82% | 100% / 77% | 100% | 59% | 0% |
 
-  | Guesser (1,500 learners, seed 2) | Revisits | Revisits served | Email 80 | Phone calls 80 | Sign-in pages 80 | Any module at 80 |
-  |---|---|---|---|---|---|---|
-  | guesses (before) | off | 0 | 0.1% | 0% | 0.1% | 0.2% |
-  | guesses, revisits too (after) | on | 13 | 0% | 0% | 0.1% | 0.1% |
-  | guesses, remembers every answer it was shown (after) | on | 17 | 0.1% | 0.2% | 0.1% | 0.3% |
+  | Guesser (1,500 learners, seed 2; a coin on new items, every revisit remembered, checks by the opposite of the graded first answer) | Rules | Revisits | Email 80 | Phone calls 80 | Sign-in pages 80 | Any module at 80 | Any module at 100 |
+  |---|---|---|---|---|---|---|---|
+  | guesser | before | 0 | 0% | 0% | 0.1% | 0.1% | 0% |
+  | guesser | after | 259 | 0% | 0% | 0.1% | 0.1% | 0% |
 
-  A learner who remembers the answer of every premise gets every revisit
-  right. For 80 that changes almost nothing (all three at 80: 88 to 90
-  percent at 85 percent right), because the history bar is the binding
-  condition there. For 100 it is the residual risk, and a real one: all three
-  at 100 goes from 1 to 9 percent at 85 percent right and from 23 to 37 at 90,
-  since a remembering learner never misses a revisit and so never opens a
-  fix-it that cannot be cleared. It is bounded by the learner having beaten
-  guessing on two records' worth of new items in the module, by three weeks
-  between meetings and by three meetings at most; the owner may want
-  Mastered to need new evidence too (Left for later). A guesser's chance of
-  80 does not rise materially: 0.2 percent of guessers reach 80 in some
-  module before revisits and 0.3 percent with revisits and a perfect memory
-  (1,500 guessers each, seed 2; with an honest memory 0.1). Revisits
-  wait for 16 new answers of each kind, which a guesser's history rarely
-  holds, and the bar stays on new items.
+  Memory buys 80 sooner, as accepted (all three at 80 at 85 percent right:
+  83 percent honest, 91 remembering half the premises or all of them), and
+  nothing at 100: the remembering learners reach all three at 100 exactly as
+  often as honest ones of the same skill (0.7, 11 and 59 percent), because
+  100 needs the last 8 new answers of each kind right, which revisits never
+  touch, and the same learners answer the same new items the same way. The
+  residual advantage at 100 (a learner whose last new answers were clean
+  clearing an older mistake or a fix-it from notes) is real in principle and
+  did not show in these 300 learners per row. A guesser that remembers every
+  premise and plays checks by the opposite of the graded first answer reaches
+  80 in some module 0.1 percent of the time, before and after: the history
+  bar is over new items only and revisits never enter it.
 
 ## How it is wired (`learner.py`)
 
