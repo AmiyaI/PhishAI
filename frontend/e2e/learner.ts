@@ -68,13 +68,16 @@ function group(match: RegExpExecArray, index: number): string {
 }
 
 /** Four phishing and four legitimate, across email, calls and sign in pages. */
-const ROUND_ITEMS = ['demo-email-01', 'demo-voice-04', 'demo-web-01', 'demo-email-04', 'demo-voice-01', 'demo-web-03', 'demo-email-02', 'demo-email-05']
+export const ROUND_ITEMS = ['demo-email-01', 'demo-voice-04', 'demo-web-01', 'demo-email-04', 'demo-voice-01', 'demo-web-03', 'demo-email-02', 'demo-email-05']
 
 /** Where a pooled call's recording is served in tests: the site's own demo clip. */
 export const POOL_AUDIO_URL = '/voiceovers/demo-voice-01.mp3'
 
-export function plannedRound(shipped: readonly StoredScenario[], organizations: Parameters<typeof served>[1]): Planned[] {
-  return ROUND_ITEMS.map((id) => {
+/** The same mix with hard items (difficulty 4 and 5) at 2, 3, 5 and 6: for the "Hard" tag and the hard catch. */
+export const HARD_ROUND_ITEMS = ['demo-email-01', 'demo-voice-04', 'demo-email-03', 'demo-web-05', 'demo-voice-01', 'demo-voice-03', 'demo-web-04', 'demo-email-05']
+
+export function plannedRound(shipped: readonly StoredScenario[], organizations: Parameters<typeof served>[1], ids: readonly string[] = ROUND_ITEMS): Planned[] {
+  return ids.map((id) => {
     const stored = shipped.find((candidate) => candidate.id === id)
     if (!stored) throw new Error(`The shipped demo pool has no ${id}`)
     const view = served(stored, organizations)

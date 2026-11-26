@@ -1,33 +1,38 @@
-import { ArrowUpIcon, XIcon } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { ArrowUpIcon, MountainsIcon, XIcon } from '@phosphor-icons/react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { describeError } from '../../api/errorMessage.ts'
 import type { Round, Verdict } from '../../api/types.ts'
+import { useAnnouncement } from '../../components/announce.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import type { FocusClaim } from '../../components/focusHandoff.ts'
 import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
-import { formatAward, formatXp, levelsGainedLine } from '../../progression/levels.ts'
+import { formatAward, levelsGainedLine } from '../../progression/levels.ts'
+import { answerMoments, isHard } from '../../reward/moments.ts'
+import { useMomentPlayback } from '../../reward/playback.ts'
 import { CallAudioButton } from '../../scenario/CallAudioButton.tsx'
 import { ResultPanel } from '../../scenario/ResultPanel.tsx'
 import { ScenarioView } from '../../scenario/ScenarioView.tsx'
 import { useCallAudio } from '../../scenario/useCallAudio.ts'
 import { VerdictButtons } from '../../scenario/VerdictButtons.tsx'
+import { AnswerLight, AnswerMoment, HardLine } from './AnswerMoment.tsx'
 import { ANSWER_ERRORS, COMPLETE_ERRORS } from './copy.ts'
-import { answeredCount, answersXp } from './roundState.ts'
+import { RoundBar } from './RoundBar.tsx'
+import { answeredCount } from './roundState.ts'
 
-/** One segment per item: answered, the one on screen, and the rest. The heading carries the position in words. */
-function RoundTrack({ round, index }: { round: Round; index: number }) {
+/**
+ * Shown before the answer on the hardest tier's items: a catch feels earned and a miss stings
+ * less. It reveals the difficulty, never the answer. It sits inside the message's heading, so a
+ * screen reader landing on the heading hears it as words ("Message 3 of 8, Hard"), not a colour.
+ */
+function HardTag() {
   return (
-    <div aria-hidden className="flex gap-1">
-      {round.items.map((item, at) => (
-        <span
-          key={item.scenario.id}
-          className={`h-1.5 flex-1 rounded-full transition-colors duration-300 ease-base ${
-            item.result ? 'bg-accent' : at === index ? 'bg-ink-muted' : 'bg-surface-3'
-          }`}
-        />
-      ))}
-    </div>
+    <span className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 caption-3 text-ink">
+      <MountainsIcon aria-hidden size={14} weight="bold" className="text-accent-ink" />
+      <span aria-hidden>Hard</span>
+      {/* One text with its comma, so the heading is heard as "Message 3 of 8, Hard". */}
+      <span className="sr-only">, Hard</span>
+    </span>
   )
 }
 
@@ -62,35 +67,40 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
   // reads out. A round that arrives late finds the learner where they were: if they moved focus
   // or pressed anything else meanwhile, it stays there and the message is announced instead
   // (focusHandoff.ts). The same heading is not focused again for its own feedback.
-  const { ref: headingRef, said: arrived } = useFocusHandoff<HTMLHeadingElement>(claim, `Message ${String(index + 1)} of ${String(round.items.length)}.`, `${round.id}:${String(index)}`)
+  // The screen starts at the top of the page when it takes focus (the last message's feedback was often scrolled down).
+  const hard = scenario !== undefined && isHard(scenario)
+  const { ref: headingRef, said: arrived } = useFocusHandoff<HTMLHeadingElement>(claim, `Message ${String(index + 1)} of ${String(round.items.length)}${hard ? ', Hard' : ''}.`, `${round.id}:${String(index)}`, { toTop: true })
+
+  // Each answer's moment, from this round's results only, with the round's Glint budget spent in order.
+  const moments = useMemo(() => answerMoments(round), [round])
+  const moment = moments[index] ?? null
+  // One earned event per answer: the feedback and the round bar's counter play it once, after the page settles, and skip together.
+  const event = moment && scenario ? `answer:${round.id}:${scenario.id}` : null
+  const playback = useMomentPlayback(event)
+  // Before an answer, the message is announced when its heading could not take focus.
+  useAnnouncement(`${round.id}:${String(index)}:arrival`, arrived)
 
   if (!item || !scenario) return null
   const result = item.result
   const done = answeredCount(round)
-  const earned = answersXp(round)
   const gained = result?.levelsGained ? levelsGainedLine(result.levelsGained) : null
 
   return (
-    <div className="flex flex-col gap-4">
+    // data-round-bar: the round bar takes a little more room above the message than the demo's channel row (styles/index.css, the fitted frame).
+    <div className="flex flex-col gap-4" data-round-bar="">
       {/* One row above the message, so on a laptop the frame and both answers fit the first screen. */}
-      <header className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <h1 data-focus-handoff ref={headingRef} tabIndex={-1} className="heading-6 focus:outline-none">
-            Message {index + 1} of {round.items.length}
-          </h1>
-          <div className="flex items-center gap-1">
-            <p className="caption-1 text-ink-muted tabular-nums">
-              {formatXp(earned)} <span className="sr-only">earned in this round so far</span>
-              <span aria-hidden>this round</span>
-            </p>
-            <Link to="/app" className="btn btn-ghost btn-sm -me-3">
-              Save and leave
-              <XIcon aria-hidden size={16} weight="bold" />
-            </Link>
-          </div>
-        </div>
-        <RoundTrack round={round} index={index} />
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h1 data-focus-handoff ref={headingRef} tabIndex={-1} className="flex items-center gap-3 heading-6 focus:outline-none">
+          Message {index + 1} of {round.items.length}
+          {hard && <HardTag />}
+        </h1>
+        <Link to="/app" className="btn btn-ghost btn-sm -me-3">
+          Save and leave
+          <XIcon aria-hidden size={16} weight="bold" />
+        </Link>
       </header>
+      {/* A direct child of the round's column, so it stays in view under the site header for the whole round. */}
+      <RoundBar round={round} index={index} moment={moment} event={event} playback={playback} />
 
       <div key={scenario.id} className="enter">
         <ScenarioView
@@ -105,12 +115,8 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
       </div>
       <CallAudioButton audio={audio} />
 
-      {/* Results and XP for screen readers, once per answer; the focus moves to the outcome too. Before an answer, the message when its heading could not take focus. */}
-      <p className="sr-only" role="status" aria-live="polite">
-        {result ? `${result.xpAwarded > 0 ? `${formatAward(result.xpAwarded)}.` : 'No XP for this one.'} ${String(done)} of ${String(round.items.length)} answered.${gained ? ` ${gained} reached.` : ''}` : arrived}
-      </p>
-
-      {result ? (
+      {result && moment ? (
+        <AnswerMoment moment={moment} playback={playback}>
         <ResultPanel
           headingLevel={2}
           result={result}
@@ -121,7 +127,11 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
           onNext={onNext}
           // An answer shown with no press here (kept from another device) follows what led to the message.
           focusClaim={answered?.itemId === scenario.id ? answered.claim : claim}
-          award={result.xpAwarded > 0 ? <span className="caption-1 text-accent-ink tabular-nums">{formatAward(result.xpAwarded)}</span> : undefined}
+          award={result.xpAwarded > 0 ? <span className="moment-answer-award caption-1 text-accent-ink tabular-nums">{formatAward(result.xpAwarded)}</span> : undefined}
+          lead={moment.hard ? <HardLine line={moment.hard} /> : undefined}
+          backdrop={moment.correct ? <AnswerLight /> : undefined}
+          // The outcome, the XP, the hard catch, the run and the count, once, through the round's one announcer.
+          announce={{ key: `${round.id}:${String(index)}:result`, said: moment.said }}
         >
           {gained && (
             <p className="flex items-center gap-2 title-4">
@@ -131,6 +141,7 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
           )}
           {completeError !== null && <ErrorMessage error={describeError(completeError, COMPLETE_ERRORS)} />}
         </ResultPanel>
+        </AnswerMoment>
       ) : (
         <>
           {answerError !== null && <ErrorMessage error={describeError(answerError, ANSWER_ERRORS)} />}

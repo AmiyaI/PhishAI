@@ -26,10 +26,29 @@ describe('ResultPanel', () => {
     expect(flag).toHaveTextContent('1Other warning signScan the code')
   })
 
-  it('shows a missed answer', () => {
-    render(<ResultPanel focusClaim={claimArrival()} channel="email" result={missedResult} nextLabel="Next scenario" onNext={vi.fn()} />)
+  it('shows a missed answer as a colleague would: what it was, the warning signs marked, the explanation first, no red', () => {
+    const { container } = render(<ResultPanel focusClaim={claimArrival()} channel="email" result={missedResult} nextLabel="Next scenario" onNext={vi.fn()} />)
     expect(screen.getByRole('heading', { name: 'Not quite' })).toBeInTheDocument()
-    expect(screen.getByText(/This was phishing\./)).toHaveTextContent('You answered legitimate. This was phishing.')
+    expect(screen.getByText(/This one was phishing\./)).toHaveTextContent('This one was phishing. Its warning signs are marked in the message.')
+    // The explanation leads, before the red flags.
+    const explanation = screen.getByText(missedResult.explanation)
+    const flags = screen.getByRole('list', { name: 'Red flags' })
+    expect(explanation.compareDocumentPosition(flags) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // No error colour anywhere on a miss: it is not an error.
+    expect(container.querySelector('.text-danger, .bg-danger, .border-danger')).toBeNull()
+  })
+
+  it('tells a learner who flagged a real message that checking was sensible', () => {
+    render(<ResultPanel focusClaim={claimArrival()} channel="email" result={{ ...legitimateResult, verdict: 'phishing', correct: false }} nextLabel="Next scenario" onNext={vi.fn()} />)
+    expect(screen.getByRole('heading', { name: 'Not quite' })).toBeInTheDocument()
+    expect(screen.getByText(/This one was legitimate\./)).toHaveTextContent('This one was legitimate. Checking was sensible. Here is what made it safe.')
+  })
+
+  it('keeps the explanation after the red flags for a right answer', () => {
+    render(<ResultPanel focusClaim={claimArrival()} channel="email" result={phishingResult} nextLabel="Next scenario" onNext={vi.fn()} />)
+    const explanation = screen.getByText(phishingResult.explanation)
+    const flags = screen.getByRole('list', { name: 'Red flags' })
+    expect(flags.compareDocumentPosition(explanation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('explains a legitimate message that has no red flags', () => {
@@ -42,7 +61,7 @@ describe('ResultPanel', () => {
   it('shows the recorded verdict when it differs from the answer just sent', () => {
     // A repeat submission returns the first result: the learner said legitimate first, phishing now.
     render(<ResultPanel focusClaim={claimArrival()} channel="email" result={missedResult} submitted="phishing" nextLabel="Next scenario" onNext={vi.fn()} />)
-    expect(screen.getByText(/This was phishing\./)).toHaveTextContent('You answered legitimate.')
+    expect(screen.getByText(/This one was phishing\./)).toHaveTextContent('You answered legitimate. This one was phishing.')
     expect(
       screen.getByText('You already answered this scenario. Only your first answer counts, so that is the one shown and recorded.'),
     ).toBeInTheDocument()

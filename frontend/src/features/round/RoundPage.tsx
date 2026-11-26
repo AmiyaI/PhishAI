@@ -12,12 +12,14 @@ import { useSessionGuard, useSessionMutation } from '../../api/useSessionMutatio
 import { useVisitRead } from '../../api/useVisitRead.ts'
 import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { useSignedInUser } from '../../auth/useAuth.ts'
+import { Announcer } from '../../components/Announcer.tsx'
+import { MomentLedger } from '../../reward/MomentLedger.tsx'
+import { useAnnouncement } from '../../components/announce.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { claimArrival, claimFocus, handOffFocus, placeFocus, type FocusClaim } from '../../components/focusHandoff.ts'
 import { useFocusHandoff } from '../../components/useFocusHandoff.ts'
-import { roundClosesLine, roundLengthLine } from '../../progression/copy.ts'
+import { roundClosesLine, roundLengthLine, score } from '../../progression/copy.ts'
 import { forgetCompletedRound, recallCompletedRound, rememberCompletedRound } from '../../progression/lastRound.ts'
-import { ROUND_ITEMS } from '../../progression/rules.ts'
 import { currentRoundQuery, useCurrentRound, useProgressionChanged } from '../../progression/queries.ts'
 import { isSettled, roundEntry, settleRound } from '../../progression/roundEntry.ts'
 import { ScenarioSkeleton } from '../../scenario/ScenarioSkeleton.tsx'
@@ -26,6 +28,8 @@ import { PreparingRound } from './PreparingRound.tsx'
 import { COMPLETE_ERRORS } from './copy.ts'
 import { RoundPlayer } from './RoundPlayer.tsx'
 import { RoundSummary } from './RoundSummary.tsx'
+// The round's moments (styles/moments.css) arrive with the round's chunk, so the landing page never loads them.
+import '../../styles/moments.css'
 import { answeredCount, browserTimeZone, newRoundId, nextPosition, roundFacts, roundView, startIdOutlives, withResult, type RoundView } from './roundState.ts'
 
 const LOAD_ERRORS: ErrorCopy = { fallback: 'Your round did not load. Your answers are saved, so try again.' }
@@ -36,6 +40,11 @@ const COMPLETION_MISSING: Refusal = { status: 404, codes: ['not_found'] }
 /** A start that keeps finding the pool short after preparing gives up here rather than looping. */
 const MAX_PREPARES = 3
 
+/** A closed round's items, from its answers: every item of a completed round was answered. */
+function itemsAnswered(summary: Summary): number {
+  return score(summary.calibration).answered
+}
+
 /** Where the learner came from asked for a new round (Home's start button), as router state. */
 type RoundIntent = { start?: boolean } | null
 
@@ -43,12 +52,10 @@ type RoundIntent = { start?: boolean } | null
 function Panel({ title, claim, children, icon }: { title: string; claim: FocusClaim; children: ReactNode; icon?: ReactNode }) {
   // The button that led here is gone: take focus to what this screen is, once per screen, unless the learner moved it or pressed anything else while it loaded; then it is announced.
   const { ref: heading, said: arrived } = useFocusHandoff<HTMLHeadingElement>(claim, `${title}.`, title)
+  useAnnouncement(title, arrived)
   return (
     <section aria-labelledby="round-panel-heading" className="enter flex flex-col items-start gap-4 rounded-2xl border border-line bg-surface p-6 sm:p-8">
       <title>{`${title} · PhishAI`}</title>
-      <p className="sr-only" role="status" aria-live="polite">
-        {arrived}
-      </p>
       {icon}
       <h1 data-focus-handoff id="round-panel-heading" ref={heading} tabIndex={-1} className="heading-5 text-balance focus:outline-none">
         {title}
@@ -98,6 +105,7 @@ function RoundStage({ failure, claim, children }: { failure: ReactNode; claim: F
     const heading = region.querySelector<HTMLElement>('h1')
     setBack(document.activeElement === heading || handOffFocus(heading, claim) ? null : { claim, heading: heading?.textContent ?? '' })
   })
+  useAnnouncement(`back:${String(back?.claim.presses ?? 0)}:${String(back?.claim.moves ?? 0)}`, !failed && back?.claim === claim ? back.heading : '')
   useLayoutEffect(() => {
     const region = stage.current
     const recovered = wasFailed.current && !failed
@@ -113,9 +121,6 @@ function RoundStage({ failure, claim, children }: { failure: ReactNode; claim: F
   }, [failed])
   return (
     <>
-      <p className="sr-only" role="status" aria-live="polite">
-        {!failed && back?.claim === claim ? back.heading : ''}
-      </p>
       {failed && <div ref={notice}>{failure}</div>}
       <div ref={stage} hidden={failed} inert={failed}>
         {children}
@@ -132,6 +137,17 @@ function RoundStage({ failure, claim, children }: { failure: ReactNode; claim: F
  * (roundEntry.ts), then reads the round again right before it is sent.
  */
 export function RoundPage() {
+  return (
+    <Announcer>
+      <MomentLedger>
+        <RoundScreens />
+      </MomentLedger>
+    </Announcer>
+  )
+}
+
+/** The round's screens, which replace each other below the page's one announcer. */
+function RoundScreens() {
   const api = useApi()
   const { userId } = useSignedInUser()
   const queryClient = useQueryClient()
@@ -151,7 +167,8 @@ export function RoundPage() {
   const round = entry.kind === 'open' || entry.kind === 'finished' || entry.kind === 'expired' ? entry.round : undefined
 
   const [position, setPosition] = useState<number | null>(null)
-  const [shown, setShown] = useState<{ summary: Summary; itemCount: number } | null>(null)
+  /** The summary on screen, and whether it was just earned here: only a round played to its end on this page celebrates (RoundSummary `celebrate`). */
+  const [shown, setShown] = useState<{ summary: Summary; itemCount: number; celebrate: boolean } | null>(null)
   const [prepares, setPrepares] = useState(0)
   const [outOfPractice, setOutOfPractice] = useState(false)
   // One id per start the learner asked for, kept until the start has a definite outcome
@@ -202,7 +219,7 @@ export function RoundPage() {
       forgetCompletedRound(userId)
       queryClient.setQueryData(roundKey, started)
       // Starting closed a round that had been finished (answered on another device after this page read it): its rewards come first, then Next round goes to the round now open.
-      setShown(closedRound?.status === 'counts' ? { summary: closedRound, itemCount: ROUND_ITEMS } : null)
+      setShown(closedRound?.status === 'counts' ? { summary: closedRound, itemCount: itemsAnswered(closedRound), celebrate: false } : null)
       setPosition(null)
       setPrepares(0)
       setNow(Date.now())
@@ -275,7 +292,8 @@ export function RoundPage() {
     if (missing) forgetCompletedRound(userId)
   }, [missing, userId])
   const restoring = missing ? null : remembered
-  const summary = shown ?? (restoring !== null && restored.data ? { summary: restored.data, itemCount: ROUND_ITEMS } : null)
+  // Drawn again after a reload: at its final state, calmly. The round's own items are not known any more, and every one was answered, so its answers are its count.
+  const summary = shown ?? (restoring !== null && restored.data ? { summary: restored.data, itemCount: itemsAnswered(restored.data), celebrate: false } : null)
   const view = roundView({ entry, summary, position, now })
   const item = view.kind === 'item' ? view.round.items[view.index] : undefined
 
@@ -307,7 +325,7 @@ export function RoundPage() {
       startId.current = null
       // A reload redraws this summary from the recorded completion.
       rememberCompletedRound(userId, value.id)
-      setShown({ summary: result, itemCount: value.items.length })
+      setShown({ summary: result, itemCount: value.items.length, celebrate: true })
       queryClient.setQueryData(roundKey, null)
       changed({ reviews: true })
     },
@@ -471,6 +489,7 @@ export function RoundPage() {
         <RoundSummary
           summary={view.summary}
           itemCount={view.itemCount}
+          celebrate={summary?.celebrate ?? false}
           claim={led}
           next={
             entry.kind === 'failed'
