@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID, uuid5
 
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from pydantic import TypeAdapter
 
 from phishai.backoff import full_jitter
@@ -483,7 +483,11 @@ class DynamoRepository:
         and the revision is always replaced. Which address is listed therefore changes
         neither the outcome nor the count nor the operations made: one transaction of two
         Updates with the same expressions, then one read of the count. Contention is
-        retried as for the quota counters."""
+        retried as for the quota counters.
+
+        The transaction alone decides the join. The read after it is for monitoring, so a
+        failure of that read never changes the outcome (review round four: a committed join
+        was answered 500 because the read failed): the count is then None."""
         sort_key = waitlist_entry_sort_key(entry.email) if store else WAITLIST_DISCARDED_SK
         names = {
             "#joined": WAITLIST_JOINED_ATTRIBUTE,
@@ -540,15 +544,20 @@ class DynamoRepository:
                 if reasons is None or len(reasons) != len(items):
                     raise
                 if reasons[0] == _CONDITION_FAILED:
-                    return WaitlistAdmission(admitted=False, count=self._waitlist_count())
+                    return WaitlistAdmission(admitted=False, count=self._count_after())
                 if _CONTENTION.intersection(reasons):
                     continue
                 raise
-            return WaitlistAdmission(admitted=True, count=self._waitlist_count())
+            return WaitlistAdmission(admitted=True, count=self._count_after())
         raise ServiceBusyError
 
-    def _waitlist_count(self) -> int:
-        item = self._get(WAITLIST_PK, WAITLIST_COUNT_SK) or {}
+    def _count_after(self) -> int | None:
+        """The count of admitted joins after a decided admission, or None when it cannot be
+        read (any storage or connection error): the admission stands either way."""
+        try:
+            item = self._get(WAITLIST_PK, WAITLIST_COUNT_SK) or {}
+        except ClientError, BotoCoreError:
+            return None
         return int(item.get(WAITLIST_COUNT_ATTRIBUTE, 0))
 
     # Progression

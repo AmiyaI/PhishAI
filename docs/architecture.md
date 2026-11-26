@@ -844,7 +844,14 @@ the plan instead of quietly opening or closing sign up. Both environments are
   written by one, so a flood cannot grow
   storage or cost without bound. From 90 percent of it every join writes one
   `waitlist near capacity` record (counts only) and the
-  `<env>-waitlist-near-capacity` alarm emails the owner. Request bodies are
+  `<env>-waitlist-near-capacity` alarm emails the owner. The admission
+  transaction alone decides a join: the count is read after it for this
+  record only, and when that read fails the join is still answered as decided
+  and `waitlist count unreadable` is logged, which the same alarm counts
+  (review round four: a committed join was answered 500 and the site said the
+  address was not saved). The site never says what is stored for an address:
+  a refusal (400, 409, 429) speaks of that request only, and every other
+  failure says the outcome is unknown and that sending again is safe. Request bodies are
   bounded before they are parsed, on every route, by the largest body each
   request model can accept (`max_body_bytes`, `backend/src/phishai/api/requests.py`):
   a valid join behind 5 MB of whitespace was accepted before.

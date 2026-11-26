@@ -40,15 +40,23 @@ export const waitlistEntry = {
   } as Readonly<Record<string, string>>,
 }
 
-/** What each refusal of the form says: what failed and what to do next. */
+/**
+ * What each failure of the form says: what failed and what to do next. Every message is
+ * true whatever the server did. A refusal speaks only of this request, never of the
+ * address: an earlier request may have listed it, and no answer may say whether one did.
+ * Any other failure (the network, a timeout, a 5xx) may come after the join was stored,
+ * so it says the outcome is unknown and that sending again is safe: the list keeps one
+ * entry per address, and a repeat changes nothing the entry records (review round four).
+ */
 export const waitlistErrors = {
-  fallback: 'Your address was not saved. Try again in a moment.',
+  unknown:
+    'PhishAI could not confirm whether your request was received. Sending it again is safe: the waitlist keeps one entry per address.',
   invalid: 'PhishAI could not accept that address. Check it and try again.',
-  full: 'The waitlist is full right now, so your address was not saved.',
+  full: 'The waitlist is full right now, so PhishAI could not take this request.',
   signupOpen: 'Accounts are open now, so there is no waitlist.',
   createAccount: 'Create an account',
-  networkLimit: 'Too many sign ups came from your network today, so your address was not saved.',
-  everyoneLimit: 'The waitlist has taken all it can for today, so your address was not saved.',
+  networkLimit: 'Too many sign ups came from your network today, so PhishAI could not take this request.',
+  everyoneLimit: 'The waitlist has taken all it can for today, so PhishAI could not take this request.',
 }
 
 /**

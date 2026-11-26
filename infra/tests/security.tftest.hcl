@@ -913,19 +913,21 @@ run "unverified_pool_items_raise_an_alarm" {
 
 # The waitlist has a fixed maximum size; from 90 percent of it every join
 # writes one "waitlist near capacity" record (function-contract.json,
-# logMetrics), and the alarm tells the owner before the list is full.
+# logMetrics), and the alarm tells the owner before the list is full. A join
+# whose count could not be read afterwards writes "waitlist count unreadable",
+# which the same filter counts: nearness is then unknown.
 run "a_nearly_full_waitlist_raises_an_alarm" {
   command = apply
 
   assert {
     condition = alltrue([
       aws_cloudwatch_log_metric_filter.waitlist_near_capacity.log_group_name == aws_cloudwatch_log_group.lambda.name,
-      aws_cloudwatch_log_metric_filter.waitlist_near_capacity.pattern == "{ $.message = \"${jsondecode(file("function-contract.json")).logMetrics.waitlistNearCapacity.message}\" }",
+      aws_cloudwatch_log_metric_filter.waitlist_near_capacity.pattern == "{ $.message = \"${jsondecode(file("function-contract.json")).logMetrics.waitlistNearCapacity.message}\" || $.message = \"${jsondecode(file("function-contract.json")).logMetrics.waitlistNearCapacity.unknownCountMessage}\" }",
       one(aws_cloudwatch_log_metric_filter.waitlist_near_capacity.metric_transformation).name == jsondecode(file("function-contract.json")).logMetrics.waitlistNearCapacity.metricName,
       one(aws_cloudwatch_log_metric_filter.waitlist_near_capacity.metric_transformation).namespace == "phishai/prod",
       one(aws_cloudwatch_log_metric_filter.waitlist_near_capacity.metric_transformation).value == "1",
     ])
-    error_message = "The filter must count the backend's waitlist near capacity record exactly (infra/function-contract.json)."
+    error_message = "The filter must count the backend's waitlist near capacity and count unreadable records exactly (infra/function-contract.json)."
   }
 
   assert {

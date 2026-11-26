@@ -8,6 +8,7 @@ import json
 from typing import Any
 
 import pytest
+from botocore.exceptions import ClientError
 from botocore.stub import Stubber
 from mypy_boto3_dynamodb import DynamoDBClient
 
@@ -22,6 +23,8 @@ from phishai.adapters.dynamodb import (
 from phishai.domain.errors import BUSY_RETRY_AFTER_SECONDS
 from phishai.domain.quota import QuotaKind, seconds_until_reset
 from phishai.domain.waitlist import SignupMode, network_principal
+from phishai.waitlist_service import WAITLIST_COUNT_UNREADABLE
+from tests.adapters.test_waitlist_store import COUNT_READ_FAILURES, fail_count_reads
 from tests.api.harness import (
     NOW,
     SOURCE_IP,
@@ -232,3 +235,64 @@ def test_no_log_record_of_any_outcome_carries_the_address(api: Api, log_records:
     assert MARKER not in joined
     assert "example.com" not in joined
     assert SOURCE_IP not in joined
+
+
+def test_a_join_whose_count_read_fails_after_the_commit_is_still_a_202(
+    api: Api, monkeypatch: pytest.MonkeyPatch, log_records: list[str]
+) -> None:
+    """Codex's reproduction through the real app (review round four): the admission
+    transaction commits, then the count read fails. It was a 500 that the site turned into
+    "Your address was not saved" while the address was stored and exported. The join is
+    answered by the transaction, so it is the same 202 as any other."""
+    fail_count_reads(monkeypatch, api.dynamodb, COUNT_READ_FAILURES[0])
+    response = _join(api)
+    monkeypatch.undo()
+    assert response.status == 202
+    assert response.body == {"status": "received"}
+    assert _entries(api) == [ADDRESS]
+    count = _item(api, WAITLIST_PK, WAITLIST_COUNT_SK)
+    assert count is not None
+    assert count["count"]["N"] == "1"
+    assert any(r.startswith(WAITLIST_COUNT_UNREADABLE) for r in log_records)
+    assert MARKER.lower() not in "\n".join(log_records)
+
+
+def test_a_full_list_whose_count_read_fails_is_still_a_409(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for n in range(WAITLIST_MAX_ENTRIES):
+        assert _join(api, email=f"a{n}@example.com", ip=f"198.51.100.{n}").status == 202
+    fail_count_reads(monkeypatch, api.dynamodb, COUNT_READ_FAILURES[0])
+    response = _join(api, ip="198.51.100.200")
+    monkeypatch.undo()
+    assert response.status == 409
+    assert response.body["code"] == "waitlist_full"
+    assert ADDRESS not in _entries(api)
+
+
+def test_a_busy_admission_says_the_daily_limits_counted_it(api: Api) -> None:
+    """The limits are consumed before the admission, so "Nothing was saved or counted",
+    the generic busy detail, would be false here."""
+    contended: Any = {
+        "Error": {"Code": "TransactionCanceledException", "Message": "x"},
+        "CancellationReasons": [{"Code": "None"}, {"Code": "TransactionConflict"}],
+    }
+    real = api.dynamodb.transact_write_items
+    calls: list[int] = []
+
+    def transact(**kwargs: Any) -> Any:
+        # The quota counter's transaction goes through; the admission's are contended.
+        if any("WAITLIST" in json.dumps(i) for i in kwargs["TransactItems"]):
+            calls.append(1)
+            raise ClientError(contended, "TransactWriteItems")
+        return real(**kwargs)
+
+    api.dynamodb.transact_write_items = transact  # type: ignore[method-assign]
+    response = _join(api)
+    assert response.status == 503
+    assert response.body["code"] == "service_unavailable"
+    assert "Nothing was saved or counted" not in response.body["detail"]
+    assert "counted toward today" in response.body["detail"]
+    assert "did not store" in response.body["detail"]
+    assert len(calls) == QUOTA_CONFLICT_RETRIES
+    assert _entries(api) == []

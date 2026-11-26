@@ -36,6 +36,7 @@ from phishai.domain.errors import (
     SignupOpenError,
     UpstreamError,
     UpstreamUnavailableError,
+    WaitlistBusyError,
     WaitlistFullError,
 )
 from phishai.domain.progression.learner import (
@@ -120,6 +121,15 @@ def _retry_later_problem(error: PhishAIError) -> Documented | None:
                 ProblemCode.SERVICE_UNAVAILABLE,
                 "PhishAI is busy right now and could not save the new scenario. It counted"
                 " toward today's limit; try again shortly.",
+                _retry_after(error.retry_after_seconds),
+                None,
+            )
+        case WaitlistBusyError():
+            logger.warning("storage busy", extra={"retry_after": error.retry_after_seconds})
+            return (
+                ProblemCode.SERVICE_UNAVAILABLE,
+                "PhishAI is busy right now and did not store this request. It counted toward"
+                " today's limits; try again shortly.",
                 _retry_after(error.retry_after_seconds),
                 None,
             )

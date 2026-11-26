@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router'
 import { ApiError } from '../../api/client.ts'
-import { describeError, type ErrorCopy } from '../../api/errorMessage.ts'
+import { describeError } from '../../api/errorMessage.ts'
 import { useApi } from '../../api/useApi.ts'
 import type { WaitlistRequest } from '../../api/types.ts'
 import { SIGNUP_CLOSED_MESSAGE } from '../../auth/errors.ts'
@@ -17,20 +17,9 @@ import { readAuthRouteState } from '../auth/routeState.ts'
 import { emailError } from '../auth/validation.ts'
 import { CONSENT, CONSENT_VERSION } from './consent.ts'
 import { waitlistErrors, waitlistPage } from './content.ts'
+import { WAITLIST_ERRORS } from './errors.ts'
 import { SignupSwitching } from './SignupSwitching.tsx'
 import { arrivalSource } from './source.ts'
-
-const ERRORS: ErrorCopy = {
-  fallback: waitlistErrors.fallback,
-  code: {
-    validation_error: waitlistErrors.invalid,
-    waitlist_full: waitlistErrors.full,
-    signup_open: waitlistErrors.signupOpen,
-  },
-  // The waitlist counts requests per network address and for everyone; the reset time
-  // from Retry-After is appended (errorMessage.ts).
-  quota: { user: waitlistErrors.networkLimit, global: waitlistErrors.everyoneLimit },
-}
 
 /**
  * The waitlist form, shown in place of sign up while the environment's sign up mode is
@@ -131,7 +120,7 @@ export function WaitlistPage() {
           {live.closedByServer && !join.isError && <Message tone="error">{SIGNUP_CLOSED_MESSAGE}</Message>}
           {join.isError && (
             <ErrorMessage
-              error={describeError(join.error, ERRORS)}
+              error={describeError(join.error, WAITLIST_ERRORS)}
               action={
                 signupOpen ? (
                   <Link to={SIGN_UP_PATH} className="text-link">

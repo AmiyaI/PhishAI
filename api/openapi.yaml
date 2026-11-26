@@ -102,7 +102,11 @@ paths:
         once it is full, every request the daily limits let through (they are checked
         first) is 409 `waitlist_full`. The 202 is a receipt, the same for every
         accepted request: it never says the address is on the list. A request whose hidden
-        field is filled is answered exactly like any other and stores no address.
+        field is filled is answered exactly like any other and stores no address. The
+        refusals (400, 409, 429 with their codes) come before anything is stored for the
+        request. Any other answer, or none (the network, a timeout, a gateway's own 5xx),
+        says nothing definite: the join may have been stored, and sending the same request
+        again is safe (one entry per address).
       requestBody:
         required: true
         content:
@@ -587,8 +591,10 @@ components:
       description: >
         Either storage stayed busy through the server's retries (problem details
         with code `service_unavailable` and a `Retry-After` header; nothing was
-        saved or counted) or API Gateway could not reach the application
-        (`GatewayError`).
+        saved, and nothing was counted unless `detail` says a daily limit had
+        already counted the request, as for addPracticePoolItem's generated item
+        and joinWaitlist) or API Gateway could not reach the application
+        (`GatewayError`), in which case what the application did is unknown.
       headers:
         Retry-After:
           description: Seconds to wait before retrying. Present for `service_unavailable`.

@@ -573,7 +573,7 @@ describe('the next round after a start that may have gone through', () => {
   it.each([
     ['the network drops', () => HttpResponse.error(), 'Could not reach PhishAI.'],
     ['the service answers 503', () => problem(503, 'service_unavailable'), 'PhishAI is busy right now'],
-    ['the gateway answers 504', () => gatewayError(504, 'Gateway Timeout'), 'Your round did not start'],
+    ['the gateway answers 504', () => gatewayError(504, 'Gateway Timeout'), 'PhishAI could not confirm that your round started'],
   ])('retries with the same round id when %s, and shows the error on the summary', async (_, fail, message) => {
     const calls = await toSummary()
     const ids: string[] = []

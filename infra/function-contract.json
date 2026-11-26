@@ -80,6 +80,7 @@
     },
     "waitlistNearCapacity": {
       "message": "waitlist near capacity",
+      "unknownCountMessage": "waitlist count unreadable",
       "metricName": "WaitlistNearCapacity"
     },
     "waitlistDailyLimitReached": {

@@ -770,9 +770,36 @@ below the current count: once the daily limits let a request through, it is
 409 `waitlist_full`.
 
 **When the near capacity alarm fires** (90 percent of `waitlist_max_entries`
-admitted joins, repeats included): look at the traffic (repeats and the hidden
-field use slots too), then raise `waitlist_max_entries` in a pull request or
-switch back to `open`. **When the daily limit alarm fires**, every visitor is refused until
+admitted joins, repeats included, or a join that could not read the count
+after it was admitted, the record `waitlist count unreadable`: run `count` to
+see which): look at the traffic (repeats and the hidden field use slots too),
+then raise `waitlist_max_entries` in a pull request or switch back to `open`.
+
+**Reaching the cap, and the hard ceiling.** The count only rises, so every
+list reaches its configured cap in time; from then on every join the daily
+limits let through is 409 `waitlist_full` and the site says the list is full.
+What the owner does:
+
+1. The near capacity alarm warns first, at 90 percent of the cap. At most the
+   global daily quota is admitted per day, so the warning comes at least
+   (10 percent of the cap) / `waitlist_global_daily_quota` days before the
+   list is full: prod's defaults give 1,000 / 500 = 2 days, dev's 100 / 100 =
+   1 day. Raise the cap (or lower the daily quota) if that is too little
+   notice for you.
+2. On the alarm, or once full: run `count`, then raise `waitlist_max_entries`
+   to that count plus the room the coming weeks need, in a pull request into
+   `dev` (prod: `prod.tfvars`, then promote). The deploy changes only the
+   function's `WAITLIST_MAX_ENTRIES`; joins are admitted again as soon as it
+   finishes. Alternatively switch to `open`.
+3. The cap can never exceed 1,000,000, the bound in
+   `infra/function-contract.json` (`settings.bounds.WAITLIST_MAX_ENTRIES`),
+   which `infra/variables.tf` and `backend/src/phishai/settings.py` enforce
+   (the plan refuses a larger value). Lifting it is a code change, reviewed
+   like any other: the bound in all three places and their tests together.
+   Plan it once a cap above 900,000 is needed: with the cap at 1,000,000, the
+   near capacity alarm fires at 900,000 admitted joins, at prod's quota of
+   500 a day at least 200 days before the ceiling is reached, and raising the
+   cap then needs that change first. **When the daily limit alarm fires**, every visitor is refused until
 midnight UTC: look at the traffic, then raise `waitlist_global_daily_quota`
 or wait.
 

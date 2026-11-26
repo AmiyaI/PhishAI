@@ -279,7 +279,13 @@ e2e/            Playwright specs and API mocks
   outcome is definite (`src/api/outcome.ts`, `provesNothingRecorded`: only a
   refusal the contract says leaves nothing recorded), so a retry after the
   network, a timeout, a 5xx, a throttle or a response that broke the contract
-  returns the round it may have started. A signed in response that arrives after
+  returns the round it may have started. Error copy follows the same rule:
+  only such a refusal may say what the server did not do. A screen whose write
+  may commit before a failure sets `unknownOutcome` in its `ErrorCopy`
+  (`src/api/errorMessage.ts`), so every other failure says the outcome is
+  unknown and that sending again is safe (the waitlist form); the round start
+  and the round and review answers say what could not be confirmed, since a
+  repeat returns what was recorded. A signed in response that arrives after
   the session changed (a sign out, another account, or the same one signed in
   again) is dropped by the API client and runs no mutation callback
   (`src/api/useSessionMutation.ts`). The id of the round completed last is kept

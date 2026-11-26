@@ -14,7 +14,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-from phishai.domain.errors import QuotaExceededError, SignupOpenError, WaitlistFullError
+from phishai.domain.errors import (
+    QuotaExceededError,
+    ServiceBusyError,
+    SignupOpenError,
+    WaitlistBusyError,
+    WaitlistFullError,
+)
 from phishai.domain.quota import QuotaKind, QuotaScope
 from phishai.domain.waitlist import (
     MIN_NETWORK_KEY_BYTES,
@@ -33,6 +39,9 @@ from phishai.quota_gate import QuotaGate
 # The records the stack's alarms count (infra/function-contract.json, logMetrics).
 WAITLIST_NEAR_CAPACITY = "waitlist near capacity"
 WAITLIST_DAILY_LIMIT_REACHED = "waitlist daily limit reached"
+# A join's admission was decided, but the count could not be read after it: whether the
+# list is near capacity is unknown, so the near capacity alarm counts this record too.
+WAITLIST_COUNT_UNREADABLE = "waitlist count unreadable"
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,13 +96,21 @@ class WaitlistService:
             source=request.source.value if request.source else None,
         )
         caught = bool(request.honeypot)
-        admission = self._store.admit_waitlist_join(entry, self._max_entries, store=not caught)
+        try:
+            admission = self._store.admit_waitlist_join(entry, self._max_entries, store=not caught)
+        except ServiceBusyError as busy:
+            # The daily limits above already counted this join; its admission was not made.
+            raise WaitlistBusyError(busy.retry_after_seconds) from busy
+        # From here the outcome is decided and stored: nothing below may turn it into a
+        # failure, so monitoring only logs.
         if not admission.admitted:
             outcome = JoinOutcome.FULL
         else:
             outcome = JoinOutcome.DISCARDED if caught else JoinOutcome.ADMITTED
         logger.info("waitlist request", extra={"waitlist_outcome": outcome.value})
-        if near_capacity(admission.count, self._max_entries):
+        if admission.count is None:
+            logger.warning(WAITLIST_COUNT_UNREADABLE)
+        elif near_capacity(admission.count, self._max_entries):
             logger.warning(
                 WAITLIST_NEAR_CAPACITY,
                 extra={

@@ -157,10 +157,14 @@ resource "aws_cloudwatch_metric_alarm" "pool_items_unverified" {
 # "waitlist near capacity" record with counts only (function-contract.json,
 # logMetrics), so the owner hears before the list is full and can export,
 # raise the size or switch sign up back to open (infra/README.md, Waitlist).
+# A join whose count could not be read after its admission was decided writes
+# "waitlist count unreadable" instead (the join is still answered as decided):
+# nearness is then unknown, so the same metric counts it and the alarm fails
+# towards telling the owner.
 resource "aws_cloudwatch_log_metric_filter" "waitlist_near_capacity" {
   name           = local.names.waitlist_near_capacity
   log_group_name = aws_cloudwatch_log_group.lambda.name
-  pattern        = "{ $.message = \"${local.waitlist_near_capacity.message}\" }"
+  pattern        = "{ $.message = \"${local.waitlist_near_capacity.message}\" || $.message = \"${local.waitlist_near_capacity.unknownCountMessage}\" }"
 
   metric_transformation {
     name      = local.waitlist_near_capacity.metricName
@@ -172,7 +176,7 @@ resource "aws_cloudwatch_log_metric_filter" "waitlist_near_capacity" {
 
 resource "aws_cloudwatch_metric_alarm" "waitlist_near_capacity" {
   alarm_name          = module.names.alarms.waitlist_near_capacity
-  alarm_description   = "The waitlist holds at least 90 percent of waitlist_max_entries; at 100 percent every join is refused. Repeats and caught bots use slots too, and nothing returns them while the list is live: raise waitlist_max_entries or set signup_mode back to open (infra/README.md, Waitlist)."
+  alarm_description   = "The waitlist holds at least 90 percent of waitlist_max_entries, or a join could not read the count afterwards (run the script's count); at 100 percent every join is refused. Repeats and caught bots use slots too, and nothing returns them while the list is live: raise waitlist_max_entries or set signup_mode back to open (infra/README.md, Waitlist)."
   namespace           = local.metrics_namespace
   metric_name         = local.waitlist_near_capacity.metricName
   statistic           = "Sum"

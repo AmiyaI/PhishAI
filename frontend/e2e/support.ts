@@ -123,7 +123,7 @@ export function quotaExceeded(route: Route, requestId = 'req-e2e', quota: Proble
   })
 }
 
-/** Storage stayed busy: nothing was saved or counted, retry after Retry-After seconds. */
+/** Storage stayed busy: nothing was saved, retry after Retry-After seconds. */
 export function serviceUnavailable(route: Route, requestId = 'req-e2e') {
   return problem(route, 503, 'service_unavailable', requestId, { 'Retry-After': String(BUSY_RETRY_AFTER_SECONDS) })
 }

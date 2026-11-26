@@ -113,13 +113,12 @@ describe('in waitlist mode', () => {
     expect(calls).toBe(1)
   })
 
+  // A refusal speaks of this request only: an earlier request may have listed the address.
   it.each([
-    ['the network limit', () => quotaExceeded(undefined, { kind: 'waitlist', scope: 'user' }), 'Too many sign ups came from your network today, so your address was not saved.'],
-    ['the limit for everyone', () => quotaExceeded(undefined, { kind: 'waitlist', scope: 'global' }), 'The waitlist has taken all it can for today, so your address was not saved.'],
-    ['a full list', () => problem(409, 'waitlist_full'), 'The waitlist is full right now, so your address was not saved.'],
+    ['the network limit', () => quotaExceeded(undefined, { kind: 'waitlist', scope: 'user' }), 'Too many sign ups came from your network today, so PhishAI could not take this request.'],
+    ['the limit for everyone', () => quotaExceeded(undefined, { kind: 'waitlist', scope: 'global' }), 'The waitlist has taken all it can for today, so PhishAI could not take this request.'],
+    ['a full list', () => problem(409, 'waitlist_full'), 'The waitlist is full right now, so PhishAI could not take this request.'],
     ['a refused address', () => problem(400, 'validation_error'), 'PhishAI could not accept that address. Check it and try again.'],
-    ['gateway throttling', () => gatewayError(429, 'Too Many Requests'), 'Too many requests right now. Wait a few seconds, then try again.'],
-    ['busy storage', () => problem(503, 'service_unavailable', {}, { 'Retry-After': '2' }), 'PhishAI is busy right now and nothing was saved.'],
   ])('explains %s and keeps the address to try again', async (_, respond, message) => {
     server.use(http.post(`${API_URL}/v1/waitlist`, respond))
     renderApp('/waitlist', { signupMode: 'waitlist' })
@@ -146,11 +145,44 @@ describe('in waitlist mode', () => {
     expect(within(alert).getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/sign-up')
   })
 
-  it('explains an unreachable API', async () => {
-    server.use(http.post(`${API_URL}/v1/waitlist`, () => HttpResponse.error()))
+  // Review round four (Codex): the join was stored, then the count read failed and the
+  // answer was a 500, and the page said "Your address was not saved". Any failure that is
+  // not one of the contract's refusals may come after the join was stored, so it says the
+  // outcome is unknown and that sending again is safe, and never that nothing was saved.
+  it.each([
+    ['the network drops', () => HttpResponse.error()],
+    ['the function fails', () => problem(500, 'internal_error')],
+    ['storage stays busy', () => problem(503, 'service_unavailable', {}, { 'Retry-After': '2' })],
+    ['the gateway answers 502', () => gatewayError(502, 'Bad Gateway')],
+    ['the gateway answers 503', () => gatewayError(503, 'Service Unavailable')],
+    ['the gateway answers 504', () => gatewayError(504, 'Gateway Timeout')],
+    ['the gateway throttles', () => gatewayError(429, 'Too Many Requests')],
+    ['the receipt cannot be read', () => HttpResponse.json({ status: 'kept' }, { status: 202 })],
+  ])('says the outcome is unknown and a retry is safe when %s', async (_, respond) => {
+    server.use(http.post(`${API_URL}/v1/waitlist`, respond))
     renderApp('/waitlist', { signupMode: 'waitlist' })
     await join()
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Check your connection/)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(waitlistErrors.unknown)
+    expect(alert).not.toHaveTextContent(/not saved|nothing was|not stored/i)
+    expect(screen.getByLabelText('Email')).toHaveValue('dana@example.com')
+    expect(screen.getByRole('button', { name: 'Join the waitlist' })).toBeEnabled()
+  })
+
+  it('lets the visitor send again after an unknown outcome, and confirms it', async () => {
+    let calls = 0
+    server.use(
+      http.post(`${API_URL}/v1/waitlist`, () => {
+        calls += 1
+        return calls === 1 ? problem(500, 'internal_error') : HttpResponse.json({ status: 'received' }, { status: 202 })
+      }),
+    )
+    renderApp('/waitlist', { signupMode: 'waitlist' })
+    await join()
+    await screen.findByRole('alert')
+    await userEvent.click(screen.getByRole('button', { name: 'Join the waitlist' }))
+    await screen.findByRole('heading', { name: 'Request received' })
+    expect(calls).toBe(2)
   })
 
   it('leads the sign in page to the waitlist, and sign in itself still works', async () => {
@@ -227,6 +259,12 @@ describe('the waitlist copy', () => {
 
   it.each(texts)('promises no particular address a place or an email: %s', (text) => {
     expect(text).not.toMatch(/you are on the (wait)?list|will (email|tell|notify|contact) (you|this address|your address)/i)
+  })
+
+  // No state may say what is stored for the address: a refusal leaves an earlier join in
+  // place, and any other failure may come after this one was stored (review round four).
+  it.each(texts)('asserts nothing about what is stored for the address: %s', (text) => {
+    expect(text).not.toMatch(/not (been )?(saved|stored|kept|recorded|added)|nothing (was|is) (saved|stored|kept)|your address (is|was) (not|never)/i)
   })
 
   it('confirms every accepted request with the same receipt, conditional on the address being listed', () => {

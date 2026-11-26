@@ -6,7 +6,13 @@ from datetime import UTC, datetime
 
 import pytest
 
-from phishai.domain.errors import QuotaExceededError, SignupOpenError, WaitlistFullError
+from phishai.domain.errors import (
+    QuotaExceededError,
+    ServiceBusyError,
+    SignupOpenError,
+    WaitlistBusyError,
+    WaitlistFullError,
+)
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy, QuotaScope
 from phishai.domain.waitlist import (
     ConsentVersion,
@@ -18,7 +24,7 @@ from phishai.domain.waitlist import (
 )
 from phishai.ports import QuotaCounts, WaitlistAdmission
 from phishai.quota_gate import QuotaGate
-from phishai.waitlist_service import JoinRequest, WaitlistService
+from phishai.waitlist_service import WAITLIST_COUNT_UNREADABLE, JoinRequest, WaitlistService
 from tests.conftest import NETWORK_KEY
 
 NOW = datetime(2026, 11, 25, 15, 30, tzinfo=UTC)
@@ -253,3 +259,43 @@ def test_no_log_record_ever_carries_the_address_or_the_network(
     assert "example.com" not in joined
     assert IP not in joined
     assert network_principal(IP, NETWORK_KEY) not in joined
+
+
+class UnreadCountStore(FakeStore):
+    """The admission is decided, but the count could not be read afterwards."""
+
+    def admit_waitlist_join(
+        self, entry: WaitlistEntry, max_entries: int, *, store: bool
+    ) -> WaitlistAdmission:
+        decided = super().admit_waitlist_join(entry, max_entries, store=store)
+        return WaitlistAdmission(admitted=decided.admitted, count=None)
+
+
+def test_an_unread_count_never_changes_the_answer_and_is_logged_for_the_alarm(
+    log_records: list[str],
+) -> None:
+    store = UnreadCountStore()
+    service = _service(store, max_entries=1, policy=ROOMY)
+    assert service.join(_request(), IP) is JoinOutcome.ADMITTED
+    assert ADDRESS in store.entries
+    with pytest.raises(WaitlistFullError):
+        service.join(_request("b@example.com"), "198.51.100.2")
+    unread = [r for r in log_records if r.startswith(WAITLIST_COUNT_UNREADABLE)]
+    assert len(unread) == 2
+    assert not any(r.startswith("waitlist near capacity") for r in log_records)
+    assert not any(ADDRESS in r for r in log_records)
+
+
+def test_a_busy_admission_is_reported_as_counted_but_not_stored() -> None:
+    class BusyStore(FakeStore):
+        def admit_waitlist_join(
+            self, entry: WaitlistEntry, max_entries: int, *, store: bool
+        ) -> WaitlistAdmission:
+            raise ServiceBusyError(7)
+
+    store = BusyStore()
+    with pytest.raises(WaitlistBusyError) as raised:
+        _service(store).join(_request(), IP)
+    assert raised.value.retry_after_seconds == 7
+    assert store.counted == [(network_principal(IP, NETWORK_KEY), QuotaKind.WAITLIST)]
+    assert store.entries == {}

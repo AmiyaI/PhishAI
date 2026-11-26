@@ -9,7 +9,7 @@ import { useScopedMutation } from '../../api/useScopedMutation.ts'
 import { ErrorMessage } from '../../components/ErrorMessage.tsx'
 import { claimFocus, handOffFocus, type FocusClaim } from '../../components/focusHandoff.ts'
 import { PageHeader } from '../../layout/PageHeader.tsx'
-import { reviewXpLine } from '../../progression/copy.ts'
+import { ANSWER_UNCONFIRMED, reviewXpLine } from '../../progression/copy.ts'
 import { formatAward, levelsGainedLine } from '../../progression/levels.ts'
 import { useProgression, useProgressionChanged, useReviews } from '../../progression/queries.ts'
 import { CallAudioButton } from '../../scenario/CallAudioButton.tsx'
@@ -20,7 +20,8 @@ import { useCallAudio } from '../../scenario/useCallAudio.ts'
 import { VerdictButtons } from '../../scenario/VerdictButtons.tsx'
 
 const LOAD_ERRORS: ErrorCopy = { fallback: 'Your review list did not load. Try again.' }
-const ANSWER_ERRORS: ErrorCopy = { fallback: 'Your answer was not recorded. Try again.' }
+// A failure may come after the review was recorded; a repeat returns what was recorded.
+const ANSWER_ERRORS: ErrorCopy = { fallback: ANSWER_UNCONFIRMED }
 
 /** `claim`: when its answer was pressed, so its feedback takes focus only while that answer is the newest action (ResultPanel). */
 type Answered = { item: ReviewItem; verdict: Verdict; result: ReviewResult; claim: FocusClaim }

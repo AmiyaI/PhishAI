@@ -157,7 +157,9 @@ presigned URL lifetime (`AUDIO_URL_TTL_SECONDS`, 300) and the client timeouts.
   The function presigns on exactly that origin (`S3_CONFIG` in `wiring.py`).
 - **Monitoring**: log metric filters count the `upstream model failure`,
   `pool items unverified`, `waitlist near capacity` and `waitlist daily limit
-  reached` records and alarms notify on them.
+  reached` records and alarms notify on them; the near capacity filter also
+  counts `waitlist count unreadable` (a decided join whose count read failed,
+  so nearness is unknown; the join is still answered as decided).
 
 `../infra/function-contract.json` records all of this, and
 `tests/contract/test_function_contract.py` checks the settings, table keys and

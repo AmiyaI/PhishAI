@@ -37,7 +37,11 @@ from phishai.domain.quota import QuotaKind
 from phishai.ports import pool_audio_owner
 from phishai.progression_service import POOL_ITEMS_UNVERIFIED
 from phishai.settings import ConfigurationError, Settings
-from phishai.waitlist_service import WAITLIST_DAILY_LIMIT_REACHED, WAITLIST_NEAR_CAPACITY
+from phishai.waitlist_service import (
+    WAITLIST_COUNT_UNREADABLE,
+    WAITLIST_DAILY_LIMIT_REACHED,
+    WAITLIST_NEAR_CAPACITY,
+)
 from phishai.wiring import S3_CONFIG
 from tests.conftest import REGION
 from tests.unit.test_settings import VALID
@@ -234,8 +238,12 @@ def test_the_upstream_model_failure_record_is_the_one_the_alarm_counts() -> None
     assert contract()["logMetrics"]["upstreamModelFailure"]["message"] == UPSTREAM_MODEL_FAILURE
 
 
-def test_the_waitlist_near_capacity_record_is_the_one_the_alarm_counts() -> None:
-    assert contract()["logMetrics"]["waitlistNearCapacity"]["message"] == WAITLIST_NEAR_CAPACITY
+def test_the_waitlist_near_capacity_records_are_the_ones_the_alarm_counts() -> None:
+    """Near capacity, and a count that could not be read after a decided join (nearness
+    unknown): the alarm counts both (review round four)."""
+    metric = contract()["logMetrics"]["waitlistNearCapacity"]
+    assert metric["message"] == WAITLIST_NEAR_CAPACITY
+    assert metric["unknownCountMessage"] == WAITLIST_COUNT_UNREADABLE
 
 
 def test_the_waitlist_daily_limit_record_is_the_one_the_alarm_counts() -> None:

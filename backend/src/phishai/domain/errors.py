@@ -24,6 +24,7 @@ __all__ = [
     "SignupOpenError",
     "UpstreamError",
     "UpstreamUnavailableError",
+    "WaitlistBusyError",
     "WaitlistFullError",
 ]
 
@@ -70,6 +71,11 @@ class ServiceBusyError(PhishAIError):
 class CountedNotSavedError(ServiceBusyError):
     """A paid call ran and was counted, but storage stayed busy so its result was not
     saved (nothing else was written). The count is not refunded; retry later."""
+
+
+class WaitlistBusyError(ServiceBusyError):
+    """A waitlist join passed the daily limits, which counted it, but storage stayed busy
+    through every retry of its admission: nothing was stored. Retry later."""
 
 
 class SignupOpenError(PhishAIError):

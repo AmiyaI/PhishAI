@@ -6,6 +6,13 @@ import type { RoundAvailability } from './practice.ts'
 import { REVIEW_XP, ROUND_ABOUT_MINUTES, ROUND_ITEMS, ROUND_MINUTES } from './rules.ts'
 import type { Calibration, CalibrationBias, ProgressionStreak, RoundStatus, RoundSummary, StreakStatus } from '../api/types.ts'
 
+/**
+ * A round or review answer whose outcome is unknown: the failure may have come after the
+ * server recorded it. Answering again is safe, because a repeat returns the answer
+ * recorded first (api/openapi.yaml, answerRoundItem and answerReviewItem).
+ */
+export const ANSWER_UNCONFIRMED = 'PhishAI could not confirm your answer. Answer again: if it was recorded, that answer is kept.'
+
 function days(count: number): string {
   return count === 1 ? '1 day' : `${String(count)} days`
 }

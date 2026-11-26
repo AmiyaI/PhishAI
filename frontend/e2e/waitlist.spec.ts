@@ -104,12 +104,26 @@ test('a rate limited request says why and keeps the address', async ({ page }) =
   await shot(page, 'rate-limited')
 })
 
-test('a full list says nothing was saved', async ({ page }) => {
+test('a full list says this request was not taken', async ({ page }) => {
   await mockApi(page, { waitlist: (route: Route) => problem(route, 409, 'waitlist_full') })
   await page.goto('/waitlist')
   await fill(page)
-  await expect(page.getByRole('alert')).toContainText('The waitlist is full right now, so your address was not saved.')
+  await expect(page.getByRole('alert')).toContainText('The waitlist is full right now, so PhishAI could not take this request.')
   await shot(page, 'full')
+})
+
+// Review round four: a failure that may come after the join was stored never says it was not.
+test('a server error says the outcome is unknown and a retry is safe', async ({ page }) => {
+  await mockApi(page, { waitlist: (route: Route) => problem(route, 500, 'internal_error') })
+  await page.goto('/waitlist')
+  await fill(page)
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('PhishAI could not confirm whether your request was received. Sending it again is safe')
+  await expect(alert).not.toContainText('not saved')
+  await expect(page.getByLabel('Email')).toHaveValue('dana@example.com')
+  await expectAccessible(page)
+  await expectNoHorizontalOverflow(page)
+  await shot(page, 'unknown-outcome')
 })
 
 test('the busy state shows while the request runs', async ({ page }) => {

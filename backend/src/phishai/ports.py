@@ -65,10 +65,13 @@ class QuotaCounters(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class WaitlistAdmission:
-    """Whether a join was admitted under the cap, and the count of admitted joins after."""
+    """Whether a join was admitted under the cap, and the count of admitted joins after.
+
+    `count` is None when the count could not be read after the admission was decided: the
+    admission stands, and only monitoring is affected."""
 
     admitted: bool
-    count: int
+    count: int | None
 
 
 class WaitlistStore(Protocol):
@@ -84,8 +87,10 @@ class WaitlistStore(Protocol):
         count is below max_entries and the owner has not closed the list, and the count
         never depends on what is listed, so neither does any answer (docs/architecture.md,
         Waitlist). Every call makes the same storage operations, with the same expressions,
-        whatever is listed and whatever `store` says. Persistent
-        contention raises ServiceBusyError; any other storage error raises."""
+        whatever is listed and whatever `store` says. Persistent contention raises
+        ServiceBusyError, and any other storage error raises, only while the outcome is
+        undecided: once the admission is decided, nothing raises, and a count that cannot
+        be read afterwards is None."""
         ...
 
 

@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, EndpointConnectionError, ReadTimeoutError
 from botocore.stub import Stubber
 from mypy_boto3_dynamodb import DynamoDBClient
 
@@ -21,12 +21,22 @@ from phishai.adapters.dynamodb import (
     waitlist_entry_sort_key,
 )
 from phishai.domain.errors import ServiceBusyError
-from phishai.domain.waitlist import RETENTION, WaitlistEntry
-from tests.conftest import TABLE
+from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
+from phishai.domain.waitlist import (
+    RETENTION,
+    ConsentVersion,
+    JoinOutcome,
+    SignupMode,
+    WaitlistEntry,
+)
+from phishai.quota_gate import QuotaGate
+from phishai.waitlist_service import WAITLIST_COUNT_UNREADABLE, JoinRequest, WaitlistService
+from tests.conftest import NETWORK_KEY, TABLE
 
 NOW = datetime(2026, 11, 25, 9, 0, tzinfo=UTC)
 START_OF_DAY = datetime(2026, 11, 25, tzinfo=UTC)
 REVISION = re.compile(r"^[0-9a-f]{32}$")
+ROOMY_QUOTAS = QuotaPolicy({kind: QuotaLimits(per_user=50, global_=50) for kind in QuotaKind})
 
 
 @pytest.fixture
@@ -232,3 +242,99 @@ def test_other_storage_errors_propagate(repo: DynamoRepository, dynamodb: Dynamo
         stub.add_client_error("transact_write_items", service_error_code="AccessDeniedException")
         with pytest.raises(ClientError):
             repo.admit_waitlist_join(_entry(), 10, store=True)
+
+
+# Review round four (Codex): the transaction committed, then the read of the count that
+# follows it failed, and the join was answered as a failure although its entry was stored.
+# The read is for monitoring only: the transaction already decided the join.
+
+COUNT_READ_FAILURES = [
+    ClientError({"Error": {"Code": "InternalServerError", "Message": "x"}}, "GetItem"),
+    ClientError(
+        {"Error": {"Code": "ProvisionedThroughputExceededException", "Message": "x"}}, "GetItem"
+    ),
+    ReadTimeoutError(endpoint_url="https://dynamodb.us-east-1.amazonaws.com"),
+    EndpointConnectionError(endpoint_url="https://dynamodb.us-east-1.amazonaws.com"),
+]
+
+
+def fail_count_reads(
+    monkeypatch: pytest.MonkeyPatch, dynamodb: DynamoDBClient, error: Exception
+) -> list[str]:
+    """Every read of the count item raises `error`; other reads are untouched. Returns the
+    list of failed reads, so a test can show the read was attempted."""
+    real = dynamodb.get_item
+    failed: list[str] = []
+
+    def get_item(**kwargs: Any) -> Any:
+        if kwargs["Key"] == {"pk": {"S": WAITLIST_PK}, "sk": {"S": WAITLIST_COUNT_SK}}:
+            failed.append(type(error).__name__)
+            raise error
+        return real(**kwargs)
+
+    monkeypatch.setattr(dynamodb, "get_item", get_item)
+    return failed
+
+
+@pytest.mark.parametrize("error", COUNT_READ_FAILURES, ids=lambda e: type(e).__name__)
+def test_a_committed_join_stays_admitted_when_the_count_cannot_be_read(
+    repo: DynamoRepository,
+    dynamodb: DynamoDBClient,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+) -> None:
+    failed = fail_count_reads(monkeypatch, dynamodb, error)
+    result = repo.admit_waitlist_join(_entry(), 10, store=True)
+    assert (result.admitted, result.count) == (True, None)
+    assert failed == [type(error).__name__]
+    monkeypatch.undo()
+    assert _item(dynamodb, waitlist_entry_sort_key("ada@example.com")) is not None
+    assert _count(dynamodb) == 1
+
+
+@pytest.mark.parametrize("error", COUNT_READ_FAILURES, ids=lambda e: type(e).__name__)
+def test_a_refused_join_stays_refused_when_the_count_cannot_be_read(
+    repo: DynamoRepository,
+    dynamodb: DynamoDBClient,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+) -> None:
+    repo.admit_waitlist_join(_entry("first@example.com"), 1, store=True)
+    fail_count_reads(monkeypatch, dynamodb, error)
+    result = repo.admit_waitlist_join(_entry(), 1, store=True)
+    assert (result.admitted, result.count) == (False, None)
+    monkeypatch.undo()
+    assert _item(dynamodb, waitlist_entry_sort_key("ada@example.com")) is None
+    assert _count(dynamodb) == 1
+
+
+def test_the_service_answers_a_committed_join_as_admitted_and_logs_the_unread_count(
+    repo: DynamoRepository,
+    dynamodb: DynamoDBClient,
+    monkeypatch: pytest.MonkeyPatch,
+    log_records: list[str],
+) -> None:
+    """Codex's reproduction at the service level, with the real store: the transaction
+    commits, the count read fails, and the join is still admitted. The failure is logged
+    with the record the near capacity alarm counts, with no address."""
+    service = WaitlistService(
+        store=repo,
+        quota=QuotaGate(repo, ROOMY_QUOTAS, lambda: NOW),
+        clock=lambda: NOW,
+        mode=SignupMode.WAITLIST,
+        max_entries=10,
+        network_key=NETWORK_KEY,
+    )
+    fail_count_reads(monkeypatch, dynamodb, COUNT_READ_FAILURES[0])
+    request = JoinRequest(
+        email="ada@example.com",
+        consent_version=ConsentVersion.V2026_11_25,
+        source=None,
+        honeypot="",
+    )
+    assert service.join(request, "198.51.100.23") is JoinOutcome.ADMITTED
+    monkeypatch.undo()
+    assert _item(dynamodb, waitlist_entry_sort_key("ada@example.com")) is not None
+    assert _count(dynamodb) == 1
+    assert len([r for r in log_records if r.startswith(WAITLIST_COUNT_UNREADABLE)]) == 1
+    assert not any("ada@example.com" in r for r in log_records)

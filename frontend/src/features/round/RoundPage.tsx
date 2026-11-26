@@ -29,7 +29,11 @@ import { RoundSummary } from './RoundSummary.tsx'
 import { answeredCount, browserTimeZone, newRoundId, nextPosition, roundFacts, roundView, startIdOutlives, withResult, type RoundView } from './roundState.ts'
 
 const LOAD_ERRORS: ErrorCopy = { fallback: 'Your round did not load. Your answers are saved, so try again.' }
-const START_ERRORS: ErrorCopy = { fallback: 'Your round did not start. Try again in a moment.' }
+// A failure may come after the round started (startIdOutlives keeps its id), so it never
+// says the round did not start: the retry sends the same id and gets that round.
+const START_ERRORS: ErrorCopy = {
+  fallback: 'PhishAI could not confirm that your round started. Try again in a moment: if it did, you get that round.',
+}
 const RESTORE_ERRORS: ErrorCopy = { fallback: 'The results of your last round did not load. They are saved, so try again.' }
 /** completeRound's answer when no such round is recorded for this learner: the remembered id is of no use. */
 const COMPLETION_MISSING: Refusal = { status: 404, codes: ['not_found'] }
