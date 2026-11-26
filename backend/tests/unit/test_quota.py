@@ -42,8 +42,8 @@ def test_naive_datetimes_are_rejected(func: object) -> None:
         func(datetime(2026, 11, 23))  # noqa: DTZ001
 
 
-def test_kinds_are_model_audio_and_pool() -> None:
-    assert [k.value for k in QuotaKind] == ["model", "audio", "pool"]
+def test_kinds_are_model_audio_pool_and_waitlist() -> None:
+    assert [k.value for k in QuotaKind] == ["model", "audio", "pool", "waitlist"]
 
 
 class _Counters:
@@ -66,6 +66,7 @@ def test_the_system_principal_counts_under_its_own_cap_and_the_global_limit() ->
             QuotaKind.MODEL: QuotaLimits(20, 30),
             QuotaKind.AUDIO: QuotaLimits(3, 5),
             QuotaKind.POOL: QuotaLimits(6, 12),
+            QuotaKind.WAITLIST: QuotaLimits(5, 500),
         }
     )
     counters = _Counters()
@@ -91,6 +92,7 @@ def test_policy_needs_limits_for_every_kind() -> None:
             QuotaKind.MODEL: limits,
             QuotaKind.AUDIO: QuotaLimits(5, 10),
             QuotaKind.POOL: QuotaLimits(4, 12),
+            QuotaKind.WAITLIST: QuotaLimits(5, 500),
         }
     )
     assert policy.for_kind(QuotaKind.AUDIO).global_ == 10

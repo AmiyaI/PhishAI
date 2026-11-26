@@ -11,6 +11,8 @@ from phishai.observability import logger
 
 REGION = "us-east-1"
 TABLE = "phishai-test"
+# The waitlist's network key in tests: 32 known bytes, computed, never a literal secret.
+NETWORK_KEY = bytes(range(32))
 BUCKET = "phishai-audio-test"
 
 

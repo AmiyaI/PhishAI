@@ -24,6 +24,9 @@ export const RESPONSES: Readonly<Record<string, Schema>> = {
   "post /v1/demo/scenarios/{scenarioId}/attempts 200": {
     "$ref": "AttemptResult"
   },
+  "post /v1/waitlist 202": {
+    "$ref": "WaitlistReceipt"
+  },
   "post /v1/scenarios 201": {
     "$ref": "Scenario"
   },
@@ -2083,6 +2086,20 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "content": {
         "$ref": "VoiceContent"
+      }
+    }
+  },
+  "WaitlistReceipt": {
+    "type": "object",
+    "required": [
+      "status"
+    ],
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "received"
+        ]
       }
     }
   },

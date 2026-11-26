@@ -1,0 +1,66 @@
+# API contract changelog
+
+The versions of [`openapi.yaml`](openapi.yaml). A minor version only adds:
+fields, operations, and values of an enum marked `x-open-enum`. Why, and how
+the site and the API stay compatible while they deploy minutes apart, is in
+[docs/architecture.md](../docs/architecture.md#deploys-and-versions).
+
+Every version has one section here, newest first, and the first is
+`info.version` (`backend/tests/contract/test_contract.py` checks both). Two
+open pull requests may take the same next version: whichever merges into
+`dev` second renumbers its version to the next minor (in `api/openapi.yaml`'s
+`info.version`, `CONTRACT_VERSION` in `backend/tests/contract/openapi.py` and
+its section here), so a merge that keeps both sections under one heading
+fails that test.
+
+## 1.8.0
+
+- `joinWaitlist` (`POST /v1/waitlist`): public, no token. Joins the waitlist
+  while the environment's sign up mode is `waitlist`. 202
+  `WaitlistReceipt` for a new address, a listed one and a discarded automated
+  request alike; 400 `validation_error`; 409 `signup_open` (sign up is open,
+  there is no waitlist) or `waitlist_full`; 429 `quota_exceeded` with quota
+  kind `waitlist`; 503 `service_unavailable`.
+- Schemas `WaitlistRequest` (`email`, `consentVersion`, optional `source` and
+  the hidden field `website`), `WaitlistConsentVersion` (`2026-11-25`),
+  `WaitlistSource` and `WaitlistReceipt`.
+- `Problem.code` and `Problem.quota.kind` become the named schemas
+  `ProblemCode` and `QuotaKind`, marked `x-open-enum` with a pattern, so a
+  later minor version may add values to them. This release adds
+  `signup_open` and `waitlist_full` to `ProblemCode` and `waitlist` to
+  `QuotaKind`. Only `joinWaitlist` returns them, which no earlier site calls,
+  and every site build reads a problem with a code or kind it does not know
+  as one without a known code, never as a contract error
+  (docs/architecture.md, Deploys and versions).
+- `Problem.quota.scope` `user` now also names the caller's network
+  for `waitlist`. No value changed.
+
+## 1.7.0
+
+- Module scores, fix-its, the correction phase and learner records: new
+  members on `Progression`, `Round`, `RoundItem`, `OpenRound`, `ReviewItem`
+  and the answer result; optional request fields (`corrections`,
+  `fixItCheck`, `fixItId` and `ifOpenRound` on `startRound`, `attempt` on
+  `answerReviewItem`, the `completeRound` body); the operations
+  `answerRoundItemCorrection`, `getFixIts`, `acknowledgeFixIt` and
+  `getLearnerRecords`; the problem codes `corrections_pending`,
+  `attempt_out_of_step` and `open_round_mismatch`, each returned only to a
+  client that sends a 1.7.0 field; the open enums `RoundKind`,
+  `ModuleStatus`, `CapReason`, `FixItCause`, `FixItState`, `AnswerPhase` and
+  `ModuleEventKind`. Held back from `main` until the 1.6.1 compatibility
+  release (`api/release-gates.json`; docs/architecture.md, Deploys and
+  versions).
+
+## 1.6.0
+
+- Rounds, the shared practice pool, progression and reviews (`startRound`,
+  `getCurrentRound`, `answerRoundItem`, `completeRound`, `addPracticePoolItem`,
+  `createPoolItemAudio`, `getProgression`, `listReviewItems`,
+  `answerReviewItem`), the problem codes `pool_exhausted` and
+  `out_of_practice` and the quota kind `pool`. `generateScenario` and
+  `getProgress` are deprecated.
+
+## 1.5.0
+
+- Six request based red flag categories in `IndicatorCategory`, the first of
+  the two releases a new category ships in.

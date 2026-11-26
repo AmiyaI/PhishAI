@@ -6,6 +6,24 @@ import type { RoundAvailability } from './practice.ts'
 import { REVIEW_XP, ROUND_ABOUT_MINUTES, ROUND_ITEMS, ROUND_MINUTES } from './rules.ts'
 import type { Calibration, CalibrationBias, ProgressionStreak, RoundStatus, RoundSummary, StreakStatus } from '../api/types.ts'
 
+/**
+ * A round answer whose outcome is unknown: the failure may have come after the server
+ * recorded it. Answering again is safe, because a repeat returns the answer recorded first
+ * (api/openapi.yaml, answerRoundItem).
+ */
+export const ROUND_ANSWER_UNCONFIRMED = 'PhishAI could not confirm your answer. Answer again: if it was recorded, that answer is kept.'
+
+/**
+ * A review answer whose outcome is unknown. The site sends no attempt number for a review
+ * (api/client.ts, answerReviewItem), so the API takes a retry as the next attempt
+ * (api/openapi.yaml, answerReviewItem): once a right answer is recorded, every repeat
+ * returns it, but after a recorded wrong answer the retry is graded as another try. The
+ * words say exactly that (ReviewPage.test.tsx); numbered review attempts, which would let a
+ * retry replay a wrong answer too, are the scoring screens' change.
+ */
+export const REVIEW_ANSWER_UNCONFIRMED =
+  'PhishAI could not confirm your answer. Answer again: if a right answer was recorded, it is kept, and if a wrong one was, your new answer counts as another try.'
+
 function days(count: number): string {
   return count === 1 ? '1 day' : `${String(count)} days`
 }

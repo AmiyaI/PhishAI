@@ -4,12 +4,12 @@ import { START_REFUSALS, startIdOutlives } from '../features/round/roundState.ts
 import { problemBody } from '../test/fixtures.ts'
 import { ApiError, ContractError, NetworkError, SessionChangedError } from './client.ts'
 import { provesNothingRecorded, type Refusal } from './outcome.ts'
-import { PROBLEM_CODES, type ProblemCode } from './types.ts'
+import { PROBLEM_CODES, type KnownProblemCode } from './types.ts'
 
 /** Every status an operation of the contract can answer with, and the successes a body can break. */
 const STATUSES = [200, 201, 400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504]
 
-const problem = (status: number, code: ProblemCode) => new ApiError(status, { problem: problemBody(status, code) })
+const problem = (status: number, code: KnownProblemCode) => new ApiError(status, { problem: problemBody(status, code) })
 
 /**
  * Every failure the client can produce (src/api/client.ts and the token it asks for), by kind.
@@ -39,7 +39,7 @@ describe('whether a failure proves nothing was recorded (the one rule for idempo
   })
 
   // Every problem code on every status: only the refusal's own pairs are definite.
-  const pairs = STATUSES.flatMap((status) => PROBLEM_CODES.map((code): [number, ProblemCode] => [status, code]))
+  const pairs = STATUSES.flatMap((status) => PROBLEM_CODES.map((code): [number, KnownProblemCode] => [status, code]))
   it.each(pairs)('a problem %i %s is definite only when the operation names it', (status, code) => {
     expect(provesNothingRecorded(problem(status, code), refusal)).toBe(status === 409 && refusal.codes.includes(code))
   })
@@ -56,7 +56,7 @@ describe('the id of a start that failed', () => {
     expect(startIdOutlives(error)).toBe(true)
   })
 
-  const pairs = STATUSES.flatMap((status) => PROBLEM_CODES.map((code): [number, ProblemCode] => [status, code]))
+  const pairs = STATUSES.flatMap((status) => PROBLEM_CODES.map((code): [number, KnownProblemCode] => [status, code]))
   it.each(pairs)('after a problem %i %s', (status, code) => {
     const definite = status === START_REFUSALS.status && START_REFUSALS.codes.includes(code)
     // Dropped only once no round has it and that start is over; pool_exhausted goes on after preparing.

@@ -38,6 +38,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/waitlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join the waitlist while account sign up is closed. Public, and never calls a model.
+         * @description Open only while the environment's sign up mode is `waitlist` (account sign up is then closed at the user pool, and existing accounts still sign in). In `open` mode the answer is 409 `signup_open`: create an account instead.
+         *
+         *     No answer, and no sequence of answers, says whether an address is on the list: joining again gets the same 202 and changes nothing the entry records (it keeps the first join's day, consent version and source, and its expiry). The address is stored with the UTC day of its first join, the consent version, the optional coarse source and a random revision, and nothing else; an entry stops being used 365 days after the day of its first join, a repeat does not extend that, and it is then deleted automatically, usually within a few days. Requests are counted per network (an IPv4 address or an IPv6 /48) and across everyone per UTC day (quota kind `waitlist`; 429 `quota_exceeded` with `Retry-After`), and the list admits a fixed number of joins, repeats included: once it is full, every request the daily limits let through (they are checked first) is 409 `waitlist_full`. The 202 is a receipt, the same for every accepted request: it never says the address is on the list. A request whose hidden field is filled is answered exactly like any other and stores no address. The refusals (400, 409, 429 with their codes) come before anything is stored for the request. Any other answer, or none (the network, a timeout, a gateway's own 5xx), says nothing definite: the join may have been stored, and sending the same request again is safe (one entry per address).
+         */
+        post: operations["joinWaitlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/scenarios": {
         parameters: {
             query?: never;
@@ -395,7 +417,7 @@ export interface components {
         Verdict: "phishing" | "legitimate";
         /**
          * @description The taxonomy used for red flags, coaching and adaptive targeting. Request-based categories name what a message asks the learner to do (the ask), the strongest sign of phishing: credential_request, payment_or_gift_card_request, unexpected_attachment, code_request, money_transfer_request, remote_access_request, personal_information_request, callback_request and secrecy_request (the last six added in 1.5.0).
-         *     This enum is open (x-open-enum): a minor version may add a value, and the API may return it before a client built from an older version of this file knows it. Clients must accept any value that matches the pattern, show an unknown one as a generic warning sign and count it with other unknown ones, and must not reject the response. The other open enums (1.7.0: RoundKind, ModuleStatus, CapReason, FixItCause, FixItState, AnswerPhase, ModuleEventKind) follow the same rule, each saying how to show an unknown value; every other enum is closed.
+         *     This enum is open (x-open-enum): a minor version may add a value, and the API may return it before a client built from an older version of this file knows it. Clients must accept any value that matches the pattern, show an unknown one as a generic warning sign and count it with other unknown ones, and must not reject the response. The other open enums (1.7.0: RoundKind, ModuleStatus, CapReason, FixItCause, FixItState, AnswerPhase, ModuleEventKind; 1.8.0: ProblemCode and QuotaKind) follow the same rule, each saying how to show an unknown value; every other enum is closed.
          * @enum {string}
          */
         IndicatorCategory: ("lookalike_domain" | "suspicious_link" | "urgency_or_threat" | "credential_request" | "payment_or_gift_card_request" | "sender_mismatch" | "impersonation" | "unexpected_attachment" | "too_good_to_be_true" | "poor_grammar_or_formatting" | "code_request" | "money_transfer_request" | "remote_access_request" | "personal_information_request" | "callback_request" | "secrecy_request") | (string & Record<never, never>);
@@ -1081,24 +1103,58 @@ export interface components {
             /** @description For a fix-it check's result, its item of the other kind. */
             contrastItemId?: components["schemas"]["ScenarioId"];
         };
+        WaitlistRequest: {
+            /**
+             * Format: email
+             * @description An ASCII address, local part at most 64 characters, on a domain with at least two labels. Surrounding whitespace is ignored and the address is compared and stored in lower case, so the same address in another case is the same entry.
+             */
+            email: string;
+            consentVersion: components["schemas"]["WaitlistConsentVersion"];
+            source?: components["schemas"]["WaitlistSource"];
+            /** @description Leave out or send empty. A form field people never see; a request that fills it is answered and counted like any other and stores no address. */
+            website?: string;
+        };
+        /**
+         * @description Which consent text the visitor agreed to, recorded with the entry. The text of each version is kept with the site (frontend/src/features/waitlist/consent.ts). A new text is a new value, added to the contract before the site shows it.
+         * @enum {string}
+         */
+        WaitlistConsentVersion: "2026-11-25";
+        /**
+         * @description Where the visitor came from, coarsely, as the site maps the `utm_medium` of the address the visitor arrived with onto these values (an unrecognised medium is `other`): never a campaign or source name, a referrer or anything else. Omitted when the address has no `utm_medium`.
+         * @enum {string}
+         */
+        WaitlistSource: "direct" | "search" | "social" | "ads" | "email" | "referral" | "other";
+        WaitlistReceipt: {
+            /** @enum {string} */
+            status: "received";
+        };
+        /**
+         * @description What went wrong, the most specific signal of a problem (branch on the HTTP status first). `corrections_pending`, `attempt_out_of_step` and `open_round_mismatch` (1.7.0) are described where they are returned; `signup_open` and `waitlist_full` (1.8.0) are returned only by joinWaitlist.
+         *
+         *     Open (x-open-enum) since 1.8.0, like IndicatorCategory: a minor version may add a code, returned only by an operation of that version or later. A client must not reject a problem whose code it does not know: it treats it as a problem without a known code (by its HTTP status, then a generic message).
+         * @enum {string}
+         */
+        ProblemCode: ("validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice" | "corrections_pending" | "attempt_out_of_step" | "open_round_mismatch" | "signup_open" | "waitlist_full") | (string & Record<never, never>);
+        /**
+         * @description Which daily limit a quota_exceeded problem names. `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free); `pool` counts paid calls for the shared practice pool (addPracticePoolItem, and the scheduled filler's fills and voice clips under its own cap); `waitlist` (1.8.0) counts joinWaitlist requests, per network and across everyone.
+         *
+         *     Open (x-open-enum) since 1.8.0, as ProblemCode: a client must not reject a problem whose quota kind it does not know.
+         * @enum {string}
+         */
+        QuotaKind: ("model" | "audio" | "pool" | "waitlist") | (string & Record<never, never>);
         Problem: {
             /** @description URN of the form urn:phishai:problem:<code>. */
             type: string;
             title: string;
             status: number;
-            /** @enum {string} */
-            code: "validation_error" | "unauthenticated" | "not_found" | "conflict" | "content_blocked" | "quota_exceeded" | "upstream_error" | "internal_error" | "service_unavailable" | "pool_exhausted" | "out_of_practice" | "corrections_pending" | "attempt_out_of_step" | "open_round_mismatch";
+            code: components["schemas"]["ProblemCode"];
             detail?: string;
             requestId?: string;
             /** @description Present exactly when `code` is `quota_exceeded`: which daily limit refused the call. Nothing was counted. */
             quota?: {
+                kind: components["schemas"]["QuotaKind"];
                 /**
-                 * @description `model` counts generateScenario and analyzeMessage together; `audio` counts speech synthesis that runs (cached audio is free); `pool` counts paid calls for the shared practice pool (addPracticePoolItem, and the scheduled filler's fills and voice clips under its own cap).
-                 * @enum {string}
-                 */
-                kind: "model" | "audio" | "pool";
-                /**
-                 * @description `user`: this account used its own limit. `global`: all accounts together used the shared limit, whatever this account used.
+                 * @description `user`: this caller used its own limit (the account, or for `waitlist` the network the request came from). `global`: everyone together used the shared limit, whatever this caller used.
                  * @enum {string}
                  */
                 scope: "user" | "global";
@@ -1146,7 +1202,7 @@ export interface components {
                 "application/json": components["schemas"]["GatewayError"];
             };
         };
-        /** @description Either storage stayed busy through the server's retries (problem details with code `service_unavailable` and a `Retry-After` header; nothing was saved or counted) or API Gateway could not reach the application (`GatewayError`). */
+        /** @description Either storage stayed busy through the server's retries (problem details with code `service_unavailable` and a `Retry-After` header; nothing was saved, and nothing was counted unless `detail` says a daily limit had already counted the request, as for addPracticePoolItem's generated item and joinWaitlist) or API Gateway could not reach the application (`GatewayError`), in which case what the application did is unknown. */
         ServiceUnavailable: {
             headers: {
                 /** @description Seconds to wait before retrying. Present for `service_unavailable`. */
@@ -1224,6 +1280,43 @@ export interface operations {
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    joinWaitlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaitlistRequest"];
+            };
+        };
+        responses: {
+            /** @description Received. The same answer whether the address was new, already on the list, or the request filled the hidden field. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitlistReceipt"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            /** @description `signup_open`: sign up is open in this environment, so there is no waitlist. `waitlist_full`: the list has admitted its maximum number of joins. Nothing was stored. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
             default: components["responses"]["Problem"];
         };
     };

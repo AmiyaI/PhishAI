@@ -23,12 +23,14 @@ from phishai.adapters.dynamodb import DynamoRepository
 from phishai.api.app import create_app
 from phishai.domain.demo import DemoPool, load_demo_pool
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaPolicy
+from phishai.domain.waitlist import SignupMode
 from phishai.progression_service import ProgressionService
 from phishai.quota_gate import QuotaGate
 from phishai.service import TrainingService
+from phishai.waitlist_service import WaitlistService
 from phishai.wiring import REGENERATION_LATEST_START_SECONDS, S3_CONFIG
 from tests.bedrock_stubs import GUARDRAIL_ID, GUARDRAIL_VERSION, MODEL_ID, bedrock_client
-from tests.conftest import BUCKET, REGION, TABLE
+from tests.conftest import BUCKET, NETWORK_KEY, REGION, TABLE
 from tests.contract.openapi import operations, validate_response
 
 if TYPE_CHECKING:
@@ -45,11 +47,17 @@ USER_POOL_QUOTA = 3
 GLOBAL_POOL_QUOTA = 4
 # The filler's own cap: with a learner's 3 it fits the global 4.
 FILLER_DAILY_QUOTA = 1
+# The waitlist: requests per network and for everyone per UTC day, and the list's size.
+WAITLIST_IP_QUOTA = 3
+WAITLIST_GLOBAL_QUOTA = 6
+WAITLIST_MAX_ENTRIES = 4
+SOURCE_IP = "203.0.113.7"
 QUOTAS = QuotaPolicy(
     {
         QuotaKind.MODEL: QuotaLimits(per_user=USER_MODEL_QUOTA, global_=GLOBAL_MODEL_QUOTA),
         QuotaKind.AUDIO: QuotaLimits(per_user=USER_AUDIO_QUOTA, global_=GLOBAL_AUDIO_QUOTA),
         QuotaKind.POOL: QuotaLimits(per_user=USER_POOL_QUOTA, global_=GLOBAL_POOL_QUOTA),
+        QuotaKind.WAITLIST: QuotaLimits(per_user=WAITLIST_IP_QUOTA, global_=WAITLIST_GLOBAL_QUOTA),
     }
 )
 URL_TTL = 300
@@ -85,6 +93,7 @@ def http_event(
     base64_encoded: bool = False,
     query: dict[str, str] | None = None,
     user_id: str | None = None,
+    source_ip: str = SOURCE_IP,
 ) -> dict[str, Any]:
     """An HTTP API v2 event. With base64_encoded, body is already the base64 text."""
     context: dict[str, Any] = {
@@ -96,7 +105,7 @@ def http_event(
             "method": method,
             "path": path,
             "protocol": "HTTP/1.1",
-            "sourceIp": "203.0.113.7",
+            "sourceIp": source_ip,
             "userAgent": "pytest",
         },
         "requestId": "req-abc123",
@@ -157,6 +166,7 @@ class Api:
         raw_body: str | None = None,
         binary_body: bytes | None = None,
         query: dict[str, str] | None = None,
+        source_ip: str = SOURCE_IP,
         **path_params: str,
     ) -> ApiResponse:
         """Invoke an operation by its contract id and check the response against the contract.
@@ -180,6 +190,7 @@ class Api:
             base64_encoded=binary_body is not None,
             query=query,
             user_id=user,
+            source_ip=source_ip,
         )
         response = invoke(self.app, event)
         validate_response(
@@ -191,8 +202,9 @@ class Api:
         return response
 
 
-def build_api(dynamodb: DynamoDBClient) -> Api:
-    """The app with real adapters: moto DynamoDB and S3, stubbed Bedrock and Polly.
+def build_api(dynamodb: DynamoDBClient, signup_mode: SignupMode = SignupMode.WAITLIST) -> Api:
+    """The app with real adapters: moto DynamoDB and S3, stubbed Bedrock and Polly. The
+    waitlist is open unless signup_mode says sign up is open.
 
     `Api.clock[0]` is the service's current time; tests move it to cross days or expiry.
     """
@@ -241,8 +253,16 @@ def build_api(dynamodb: DynamoDBClient) -> Api:
         new_id=lambda: next(ids),
         sleep=lambda _: None,
     )
+    waitlist = WaitlistService(
+        store=repo,
+        quota=QuotaGate(repo, QUOTAS, lambda: clock[0]),
+        clock=lambda: clock[0],
+        mode=signup_mode,
+        max_entries=WAITLIST_MAX_ENTRIES,
+        network_key=NETWORK_KEY,
+    )
     return Api(
-        create_app(service, progression),
+        create_app(service, progression, waitlist),
         bedrock_stub,
         polly_stub,
         dynamodb,

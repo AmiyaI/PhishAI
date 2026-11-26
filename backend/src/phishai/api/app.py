@@ -22,6 +22,7 @@ from phishai.api.requests import (
     RequestBody,
     ReviewAnswerRequest,
     StartRoundRequest,
+    WaitlistJoinRequest,
     parse_body,
     parse_item_id,
     parse_records_cursor,
@@ -37,8 +38,11 @@ from phishai.domain.errors import (
     QuotaExceededError,
     ScenarioNotFoundError,
     ServiceBusyError,
+    SignupOpenError,
     UpstreamError,
     UpstreamUnavailableError,
+    WaitlistBusyError,
+    WaitlistFullError,
 )
 from phishai.domain.progression.learner import (
     AttemptOutOfStepError,
@@ -66,6 +70,7 @@ from phishai.progression_service import (
     RecordsCursorError,
 )
 from phishai.service import TrainingService
+from phishai.waitlist_service import JoinRequest, WaitlistService
 
 
 def _json(status: HTTPStatus, payload: object) -> Response[str]:
@@ -88,6 +93,10 @@ _QUOTA_SUBJECT = {
 
 
 def _quota_detail(error: QuotaExceededError) -> str:
+    if error.kind is QuotaKind.WAITLIST:
+        if error.scope is QuotaScope.GLOBAL:
+            return "The waitlist has taken all it can for today. It resets at midnight UTC."
+        return "Too many waitlist requests came from your network today. It resets at midnight UTC."
     subject = _QUOTA_SUBJECT[error.kind]
     if error.scope is QuotaScope.GLOBAL:
         return (
@@ -127,6 +136,15 @@ def _retry_later_problem(error: PhishAIError) -> Documented | None:
                 ProblemCode.SERVICE_UNAVAILABLE,
                 "PhishAI is busy right now and could not save the new scenario. It counted"
                 " toward today's limit; try again shortly.",
+                _retry_after(error.retry_after_seconds),
+                None,
+            )
+        case WaitlistBusyError():
+            logger.warning("storage busy", extra={"retry_after": error.retry_after_seconds})
+            return (
+                ProblemCode.SERVICE_UNAVAILABLE,
+                "PhishAI is busy right now and did not store this request. It counted toward"
+                " today's limits; try again shortly.",
                 _retry_after(error.retry_after_seconds),
                 None,
             )
@@ -201,10 +219,24 @@ _PROGRESSION_PROBLEMS: Mapping[type[PhishAIError], tuple[ProblemCode, str]] = Ma
         ),
     }
 )
+# Refusals of the waitlist: the same answer for a listed and a new address.
+_WAITLIST_PROBLEMS: Mapping[type[PhishAIError], tuple[ProblemCode, str]] = MappingProxyType(
+    {
+        SignupOpenError: (
+            ProblemCode.SIGNUP_OPEN,
+            "Sign up is open, so there is no waitlist. Create an account instead.",
+        ),
+        WaitlistFullError: (
+            ProblemCode.WAITLIST_FULL,
+            "The waitlist is full and is not taking new addresses. Nothing was stored.",
+        ),
+    }
+)
 
 
 def _progression_problem(error: PhishAIError) -> Documented | None:
-    found = _PROGRESSION_PROBLEMS.get(type(error))
+    """Refusals with a fixed code and detail: the progression and waitlist operations'."""
+    found = _PROGRESSION_PROBLEMS.get(type(error)) or _WAITLIST_PROBLEMS.get(type(error))
     if found is None:
         return None
     if isinstance(error, (PoolExhaustedError, OutOfPracticeError)):
@@ -352,7 +384,30 @@ def _progression_routes(
         return _json(HTTPStatus.OK, _dump(graded))
 
 
-def create_app(service: TrainingService, progression: ProgressionService) -> APIGatewayHttpResolver:
+def _waitlist_routes(
+    app: APIGatewayHttpResolver, waitlist: WaitlistService, request_body: BodyReader
+) -> None:
+    """The public waitlist (docs/architecture.md, Waitlist)."""
+
+    @app.post("/v1/waitlist")
+    def join_waitlist() -> Response[str]:
+        waitlist.require_waitlist_mode()
+        body = request_body(WaitlistJoinRequest)
+        request = JoinRequest(
+            email=body.email,
+            consent_version=body.consent_version,
+            source=body.source,
+            honeypot=body.website,
+        )
+        # The address API Gateway saw the connection come from; no header can set it.
+        waitlist.join(request, app.current_event.request_context.http.source_ip)
+        # One answer for an address that was new, already listed or discarded.
+        return _json(HTTPStatus.ACCEPTED, {"status": "received"})
+
+
+def create_app(
+    service: TrainingService, progression: ProgressionService, waitlist: WaitlistService
+) -> APIGatewayHttpResolver:
     app = APIGatewayHttpResolver()
 
     def request_id() -> str | None:
@@ -415,6 +470,7 @@ def create_app(service: TrainingService, progression: ProgressionService) -> API
         return _json(HTTPStatus.OK, _dump(service.analyze(user, body.kind, body.content)))
 
     _progression_routes(app, progression, caller, request_body)
+    _waitlist_routes(app, waitlist, request_body)
 
     def handle_problem(error: ProblemError) -> Response[str]:
         return problem(error.code, error.detail, request_id())

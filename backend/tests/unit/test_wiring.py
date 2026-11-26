@@ -10,6 +10,7 @@ from botocore.config import Config
 from botocore.exceptions import ReadTimeoutError
 
 from phishai.adapters.bedrock import BedrockScenarioGenerator
+from phishai.domain.waitlist import SignupMode
 from phishai.settings import Settings
 from phishai.wiring import (
     AWS_CONFIG,
@@ -132,7 +133,8 @@ def test_a_client_built_from_the_regeneration_config_makes_one_attempt(
 
 
 def test_the_service_regenerates_through_the_single_attempt_client() -> None:
-    training, progression = build_services(Settings.from_env(VALID))
+    services = build_services(Settings.from_env(VALID))
+    training, progression = services.training, services.progression
     generator = training._generator
     # Pool fills generate through the very same single attempt clients.
     assert progression._generator is generator
@@ -143,3 +145,13 @@ def test_the_service_regenerates_through_the_single_attempt_client() -> None:
     for model in (generator._model, regeneration.model):
         retries = _option(model._client.meta.config, "retries")
         assert retries == {"mode": "standard", "total_max_attempts": 1}
+
+
+@pytest.mark.parametrize("mode", ["open", "waitlist"])
+def test_the_waitlist_takes_its_mode_and_size_from_the_settings(mode: str) -> None:
+    settings = Settings.from_env({**VALID, "SIGNUP_MODE": mode, "WAITLIST_MAX_ENTRIES": "77"})
+    waitlist = build_services(settings).waitlist
+    assert waitlist._mode == SignupMode(mode)
+    assert waitlist._max_entries == 77
+    # The waitlist counts through the same quota policy as every other kind.
+    assert waitlist._quota._quotas == settings.quota_policy()

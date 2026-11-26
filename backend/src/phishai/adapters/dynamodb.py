@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID, uuid5
 
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from phishai.backoff import full_jitter
 from phishai.domain.content_rules import CONTENT_RULES
@@ -46,6 +46,7 @@ from phishai.domain.progression.standing import (
     revalidated,
 )
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
+from phishai.domain.waitlist import WaitlistEntry
 from phishai.observability import logger
 from phishai.ports import (
     AttemptAlreadyRecordedError,
@@ -58,6 +59,7 @@ from phishai.ports import (
     QuotaCounts,
     ServedSets,
     StoredScenario,
+    WaitlistAdmission,
 )
 
 if TYPE_CHECKING:
@@ -171,6 +173,38 @@ def pool_template_sort_key(template_id: str, generation: int = 0) -> str:
     if generation == 0:
         return f"TEMPLATE#{template_id}"
     return f"TEMPLATE#{template_id}#{generation}"
+
+
+# The waitlist (docs/architecture.md, Data model): one item per address, keyed by the
+# normalised address, and one count of the joins admitted, which caps the list: every
+# entry was written by an admitted join, so the entries stored never outnumber it. Only
+# joins write the count, and nothing ever lowers it or sets it (scripts/waitlist.py has no
+# such command), because a count lowered by deleting entries would depend on which
+# addresses were listed, and every later answer with it. Capacity comes back only by
+# raising WAITLIST_MAX_ENTRIES. The script queries this partition with the owner's own
+# credentials; the function never queries.
+WAITLIST_PK = "WAITLIST"
+WAITLIST_COUNT_SK = "COUNT"
+WAITLIST_COUNT_ATTRIBUTE = "count"
+# What an entry keeps of its address's first admitted join (a repeat never changes them,
+# so it can neither extend the entry's retention nor replace its record of consent), and
+# a revision every admitted join replaces with a new random value, so the owner's purge
+# deletes an entry only as it was exported, however soon a repeat followed.
+WAITLIST_JOINED_ATTRIBUTE = "joinedOn"
+WAITLIST_CONSENT_ATTRIBUTE = "consentVersion"
+WAITLIST_SOURCE_ATTRIBUTE = "source"  # "" when the first join named no source
+WAITLIST_REVISION_ATTRIBUTE = "revision"
+_REVISION_BYTES = 16
+# A join that stores nothing (the hidden field filled) makes the very same update on this
+# item instead of an entry, so its transaction has the same operations, expressions and
+# cost as one that stores (two Updates, one write each) with the actions the function
+# already has. It holds what the first such join named (a day, a consent version, a
+# source) and a revision, never an address, and expires like an entry.
+WAITLIST_DISCARDED_SK = "DISCARDED"
+
+
+def waitlist_entry_sort_key(email: str) -> str:
+    return f"ENTRY#{email}"
 
 
 POOL_PARKED_SK = "PARKED"
@@ -531,6 +565,95 @@ class DynamoRepository:
                 raise
             return None
         raise ServiceBusyError
+
+    # Waitlist
+
+    def admit_waitlist_join(
+        self, entry: WaitlistEntry, max_entries: int, *, store: bool
+    ) -> WaitlistAdmission:
+        """Add one to the count of admitted joins while it is below max_entries and, in the
+        same transaction, update the entry (store) or the discarded item (not store): both
+        or neither. The update is the same whatever is listed: the first join's day,
+        consent version, source and expiry are set only if absent, so a repeat keeps them,
+        and the revision is always replaced. Which address is listed therefore changes
+        neither the outcome nor the count nor the operations made: one transaction of two
+        Updates with the same expressions, then one read of the count. Contention is
+        retried as for the quota counters.
+
+        The transaction alone decides the join. The read after it is for monitoring, so a
+        failure of that read never changes the outcome (review round four: a committed join
+        was answered 500 because the read failed): the count is then None."""
+        sort_key = waitlist_entry_sort_key(entry.email) if store else WAITLIST_DISCARDED_SK
+        names = {
+            "#joined": WAITLIST_JOINED_ATTRIBUTE,
+            "#consent": WAITLIST_CONSENT_ATTRIBUTE,
+            "#source": WAITLIST_SOURCE_ATTRIBUTE,
+            "#expires": TTL_ATTRIBUTE,
+            "#revision": WAITLIST_REVISION_ATTRIBUTE,
+        }
+        first_join = {
+            ":joined": entry.joined_on,
+            ":consent": entry.consent_version,
+            ":source": entry.source or "",
+            ":expires": entry.expires_at,
+        }
+        expression = (
+            "SET #joined = if_not_exists(#joined, :joined),"
+            " #consent = if_not_exists(#consent, :consent),"
+            " #source = if_not_exists(#source, :source),"
+            " #expires = if_not_exists(#expires, :expires),"
+            " #revision = :revision"
+        )
+        count: TransactWriteItemTypeDef = {
+            "Update": {
+                "TableName": self._table,
+                "Key": _key(WAITLIST_PK, WAITLIST_COUNT_SK),
+                "UpdateExpression": "ADD #count :one",
+                "ConditionExpression": "attribute_not_exists(#count) OR #count < :cap",
+                "ExpressionAttributeNames": {"#count": WAITLIST_COUNT_ATTRIBUTE},
+                "ExpressionAttributeValues": {
+                    ":one": {"N": "1"},
+                    ":cap": {"N": str(max_entries)},
+                },
+            }
+        }
+        for attempt in range(QUOTA_CONFLICT_RETRIES):
+            if attempt:
+                self._sleep(full_jitter(attempt, QUOTA_CONFLICT_BACKOFF_SECONDS, self._jitter))
+            # A new revision on every attempt and every join, even within one second.
+            revision = {":revision": secrets.token_hex(_REVISION_BYTES)}
+            target: TransactWriteItemTypeDef = {
+                "Update": {
+                    "TableName": self._table,
+                    "Key": _key(WAITLIST_PK, sort_key),
+                    "UpdateExpression": expression,
+                    "ExpressionAttributeNames": names,
+                    "ExpressionAttributeValues": _serialize(first_join | revision),
+                }
+            }
+            items = [count, target]
+            try:
+                self._client.transact_write_items(TransactItems=items)
+            except ClientError as error:
+                reasons = _cancellation_reasons(error)
+                if reasons is None or len(reasons) != len(items):
+                    raise
+                if reasons[0] == _CONDITION_FAILED:
+                    return WaitlistAdmission(admitted=False, count=self._count_after())
+                if _CONTENTION.intersection(reasons):
+                    continue
+                raise
+            return WaitlistAdmission(admitted=True, count=self._count_after())
+        raise ServiceBusyError
+
+    def _count_after(self) -> int | None:
+        """The count of admitted joins after a decided admission, or None when it cannot be
+        read (any storage or connection error): the admission stands either way."""
+        try:
+            item = self._get(WAITLIST_PK, WAITLIST_COUNT_SK) or {}
+        except ClientError, BotoCoreError:
+            return None
+        return int(item.get(WAITLIST_COUNT_ATTRIBUTE, 0))
 
     # Progression
 

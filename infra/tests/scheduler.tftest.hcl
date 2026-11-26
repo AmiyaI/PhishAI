@@ -156,6 +156,7 @@ variables {
   amplify_app_id          = "d0example0app"
   import_existing_hosting = false
   release_commit          = "0123456789abcdef0123456789abcdef01234567"
+  signup_mode             = "open"
 }
 
 # Off unless the owner enables it per environment, and enabling requires the
