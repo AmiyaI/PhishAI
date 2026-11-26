@@ -457,7 +457,9 @@ def _out(line: str) -> None:
 
 
 def _share(count: int, total: int) -> str:
-    return f"{100 * count / total:.0f}%"
+    """A percentage; one decimal below 1 percent, so a rare outcome does not read as 0."""
+    share = 100 * count / total
+    return f"{share:.1f}%" if 0 < share < 1 else f"{share:.0f}%"
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -498,7 +500,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         header += [f"{m.value} 80", f"{m.value} 100"]
     header += ["all 80", "all 100", "any 100"]
     header += [f"{m.value} stuck" for m in md.MODULES]
-    header += ["any stuck", "revisits", "genuine share", "revisits right"]
+    header += ["any stuck", "revisits", "genuine share", "revisits right", "any 80"]
     _out("| " + " | ".join(header) + " |")
     _out("|" + "---|" * len(header))
     blocked: list[str] = []
@@ -544,6 +546,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                 f"{served / n:.0f}",
                 _share(genuine, served) if served else "-",
                 _share(sum(r.revisits_right for r in results), served) if served else "-",
+                _share(sum(bool(r.proficient) for r in results), n),
             ]
             _out("| " + " | ".join(row) + " |")
             for m in md.MODULES:
