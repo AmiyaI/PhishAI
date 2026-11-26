@@ -16,7 +16,7 @@ describe('backup and log retention texts', () => {
   it('state the backup period the table keeps, word for word', () => {
     expect(BACKUP_SENTENCE).toBe(`After it is deleted, database backups can still restore it for up to ${String(retention.backupDays)} days.`)
     expect(BACKUPS).toBe(
-      `PhishAI’s own records, such as training records, the waitlist and daily counts, are kept in one database with continuous backups. Anything deleted from it, or past its expiry, can still be restored from those backups for up to ${String(retention.backupDays)} days after it is deleted.`,
+      `This site’s records, such as training records, the waitlist and daily counts, are kept in one database with continuous backups. Anything deleted from it, or past its expiry, can still be restored from those backups for up to ${String(retention.backupDays)} days after it is deleted.`,
     )
     expect(CONSENT_TEXT).toContain(BACKUP_SENTENCE)
     expect(paragraphs.some((p) => p.includes(BACKUP_SENTENCE))).toBe(true)
@@ -26,6 +26,10 @@ describe('backup and log retention texts', () => {
   it('state the longest log period any environment may keep, word for word', () => {
     expect(ACCESS_LOG).toContain(`is kept for up to ${String(retention.logMaxDays)} days, then deleted, usually within a few days.`)
     expect(ACCESS_LOG).toContain('your IP address, your browser’s user agent')
+    // This site's API only: the account may hold older resources the page does not describe
+    // (infra/README.md, Legacy resources to remove after cutover).
+    expect(ACCESS_LOG.startsWith('Every request to this site’s API, ')).toBe(true)
+    expect(SERVICE_LOG.startsWith('The API’s own logs ')).toBe(true)
     expect(paragraphs).toContain(ACCESS_LOG)
     expect(paragraphs).toContain(SERVICE_LOG)
   })

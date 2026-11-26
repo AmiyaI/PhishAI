@@ -135,7 +135,13 @@ def test_delete_reads_the_address_from_standard_input_and_never_lowers_the_count
 ) -> None:
     args = argparse.Namespace(command="delete")
     assert script.run(args, listed, _target(script), NOW, io.StringIO(" B@Example.com\n")) == 0
-    assert capsys.readouterr().out == "Deleted.\n"
+    printed = capsys.readouterr()
+    assert printed.out == "Deleted.\n"
+    # The request is handled now, so the runbook's deadline for deleting it starts now.
+    assert printed.err == (
+        "Now delete the removal request, and any reply to it, from the mailbox and its"
+        " trash by 2026-12-02 (within 7 days of handling it; infra/README.md, Waitlist).\n"
+    )
     assert [e.email for e in script.entries(listed, TABLE, NOW)] == ["a@example.com"]
     # Lowering it would make later answers depend on whether the address was listed.
     assert _count(listed) == 3
@@ -244,9 +250,15 @@ def test_purge_needs_its_confirmation_and_a_real_export(
     capsys.readouterr()
     purge = argparse.Namespace(command="purge", export=str(out), confirm_delete_exported=True)
     assert script.run(purge, listed, target, NOW, io.StringIO()) == 0
-    assert capsys.readouterr().out == (
+    printed = capsys.readouterr()
+    assert printed.out == (
         "Deleted 2 of the export's 2 entries; 0 were joined again since or already gone"
         " and were kept.\n"
+    )
+    assert printed.err == (
+        "Now delete the export file, and the sent launch messages from the mailbox and its"
+        " trash, within 7 days of sending: by 2026-12-02 if you sent it today"
+        " (infra/README.md, Waitlist).\n"
     )
     assert _stored(listed) == ["old@example.com"]
     assert _count(listed) == 3

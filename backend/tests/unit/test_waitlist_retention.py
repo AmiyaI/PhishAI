@@ -4,7 +4,10 @@ state it word for word.
 tests/fixtures/waitlist_retention.json holds the periods: an entry expires RETENTION after
 the start of the UTC day of its address's first admitted join (a repeat never moves it,
 tests/adapters/test_waitlist_store.py), and the network's daily count is keyed by its UTC
-day and expires COUNTER_RETENTION after that day ends. The site's tests
+day and expires COUNTER_RETENTION after that day ends. Outside the table, the owner
+deletes the launch email's sent messages and its export file within SENT_MAIL_RETENTION of
+sending, and a handled removal request within REMOVAL_REQUEST_RETENTION, by the runbook
+(infra/README.md, Waitlist), which states both periods too. The site's tests
 (frontend/src/features/waitlist/consent.test.ts) read the fixture and check that the texts
 say exactly these periods. Run with UPDATE_FIXTURES=1 to rewrite it after a deliberate
 change to either period, then change the texts (and the consent version) to match.
@@ -16,17 +19,25 @@ from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 from phishai.domain.quota import COUNTER_RETENTION, quota_day, quota_expiry
-from phishai.domain.waitlist import RETENTION, WaitlistEntry
+from phishai.domain.waitlist import (
+    REMOVAL_REQUEST_RETENTION,
+    RETENTION,
+    SENT_MAIL_RETENTION,
+    WaitlistEntry,
+)
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "waitlist_retention.json"
+RUNBOOK = Path(__file__).resolve().parents[3] / "infra" / "README.md"
 
 
 def _fixture() -> dict[str, int]:
-    assert RETENTION % timedelta(days=1) == timedelta(0)
-    assert COUNTER_RETENTION % timedelta(days=1) == timedelta(0)
+    periods = (RETENTION, COUNTER_RETENTION, SENT_MAIL_RETENTION, REMOVAL_REQUEST_RETENTION)
+    assert all(p % timedelta(days=1) == timedelta(0) for p in periods)
     return {
         "entryDays": RETENTION.days,
         "networkCountDaysAfterItsDay": COUNTER_RETENTION.days,
+        "sentMailDays": SENT_MAIL_RETENTION.days,
+        "removalRequestDays": REMOVAL_REQUEST_RETENTION.days,
     }
 
 
@@ -61,3 +72,18 @@ def test_the_network_count_is_used_for_its_day_only_and_expires_after_the_stated
     assert quota_day(late) != quota_day(late + timedelta(seconds=1))
     end_of_day = datetime(2026, 11, 26, tzinfo=UTC)
     assert quota_expiry(late) == int((end_of_day + timedelta(days=days)).timestamp())
+
+
+def test_the_runbook_states_the_mail_periods_the_texts_promise() -> None:
+    """The consent text and the privacy page promise the owner's mail steps (the sent
+    launch messages and the export file deleted within sentMailDays of sending, a removal
+    request within removalRequestDays of handling it); the runbook the owner follows must
+    say the same days, in its steps and in its checklist."""
+    periods = json.loads(FIXTURE.read_text())
+    runbook = " ".join(RUNBOOK.read_text().split()).lower()
+    sent = f"within {periods['sentMailDays']} days of sending"
+    handled = f"within {periods['removalRequestDays']} days of handling it"
+    assert runbook.count(sent) >= 2, sent
+    assert runbook.count(handled) >= 2, handled
+    # Recipients never see each other's addresses.
+    assert "never in to or cc" in runbook

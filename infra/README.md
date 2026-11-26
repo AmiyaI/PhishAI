@@ -695,7 +695,21 @@ move it.
 - The public contact mailbox, `admin@phishai.co`, must exist and be read: the
   privacy page and the terms show it in either mode, and they, the consent
   text and `SECURITY.md` send removal requests, data questions and security
-  reports there (`frontend/src/site/contact.ts`).
+  reports there (`frontend/src/site/contact.ts`). It must be a mailbox that
+  can send, at one email service, not a forwarder into another account: the
+  privacy page names "the email service that hosts PhishAI's mailbox" as the
+  one service besides AWS that sees waitlist addresses (removal requests
+  arrive there, and the launch email goes out from it), so a forwarded copy
+  in a personal inbox would be a third place the page does not name.
+- Review and retire the legacy 2025 REST API, its Python 3.9 function and
+  that function's log group, which has no retention (owner action, in the
+  dev account; [Legacy resources to remove after
+  cutover](#legacy-resources-to-remove-after-cutover)). They are not part of
+  this site: the privacy page's logging statements speak only for this
+  site's API (`frontend/src/features/legal/retention.ts`), and stay true
+  either way, but an old endpoint that still answers and keeps its logs
+  forever should not outlive the launch. Until it is removed, set a retention
+  of 30 days or less on its log group.
 
 **Before ads run or the waitlist is switched on in production**, also:
 
@@ -765,28 +779,74 @@ removal request (by email to the public contact) is one `delete`, whatever
 the entry's revision. The table's point in time recovery still holds a
 deleted entry for 35 days (`data-retention.json`), as the privacy page says.
 
+**A removal request**, by email to `admin@phishai.co`:
+
+1. Run `delete` with the address the request names (above). It prints
+   whether the address was listed, and the date by which step 3 is due.
+2. If you reply, reply only to that address, and say nothing about whether
+   it was listed (the waitlist never answers that, and neither does its
+   owner).
+3. Within 7 days of handling it, delete the request and any reply you sent,
+   and empty the mailbox's trash. The consent text and the privacy page
+   promise this (`domain/waitlist.py`, `REMOVAL_REQUEST_RETENTION`).
+
 **The launch email, in this order**, so nobody is deleted without the email
-the consent text promises:
+the consent text promises, and every copy of the list is gone when the texts
+say:
 
 1. Switch the environment to `open` (above, with `"open"`), and wait for the
    deploy to finish: from then on the function refuses joins, so the list
    stops changing.
 2. `export --out <file>`.
-3. Send the email to the addresses in that file, from your own mail account
-   (the product sends none).
-4. `purge --export <file> --confirm-delete-exported`. It deletes exactly that
+3. Send the email once, to the addresses in that file, from the public
+   contact mailbox, `admin@phishai.co`, in that mailbox's own mail client
+   (the product sends none). The consent text says it comes "from PhishAI's
+   mailbox" with "every address hidden from the other recipients", so:
+   - Put the addresses in Bcc, never in To or Cc, or send one message per
+     address. Put only the mailbox's own address in To. A provider caps
+     recipients per message and per day (often a few hundred to a few
+     thousand): split the list into Bcc batches below the cap, each sent
+     the same way.
+   - No mail merge add-on, newsletter tool or other sending service: the
+     privacy page names only the email service that hosts the mailbox. Using
+     another needs the page changed first, with a new consent version.
+   - Nothing personal in the message: no name, no join date, no source.
+4. `purge --export <file> --confirm-delete-exported`, the same day. It
+   deletes exactly that
    file's entries, each only at its exported revision (a random value every
    admitted join replaces, so a join in the same second as the exported one
    still differs): an address that joined again after the export, or that was
    already deleted, is kept and counted in the output. It never removes a
    join the file does not include, so even one that slipped in before step 1
-   took effect is kept for the next export.
-5. Delete the export file.
-6. Only to start a new list later (a new campaign): run `count`, set
+   took effect is kept for the next export. It prints the date by which step
+   5 is due.
+5. Within 7 days of sending, delete the export file, delete every sent
+   launch message (each Bcc batch, or each single message) and any bounce
+   notices that quote addresses, and empty the mailbox's trash. Treat a
+   reply that asks to be removed as a removal request (above); the purge
+   has already removed the address. The consent text and the privacy page
+   promise this period (`domain/waitlist.py`, `SENT_MAIL_RETENTION`). The
+   email service may still keep deleted mail for a while under its own
+   terms; the texts say so, and nothing here can shorten that.
+6. Record that it was done: the date sent, the number of addresses, the
+   purge's output line and the date step 5 was finished, in your own
+   records (never in this repository: no addresses, only counts and dates).
+7. Only to start a new list later (a new campaign): run `count`, set
    `waitlist_max_entries` to the capping count it prints plus the room the
    new list needs, and switch the environment back to `waitlist` in the same
    pull request. Nothing is reset: the count keeps every earlier admitted
    join.
+
+Checklist, for each launch email and each removal request:
+
+- [ ] Launch email sent once, from `admin@phishai.co`, addresses in Bcc
+      (never in To or Cc) or one message per address.
+- [ ] `purge` run the same day; its output line kept.
+- [ ] Export file deleted, sent messages and bounces deleted and the trash
+      emptied, within 7 days of sending.
+- [ ] Removal request: `delete` run; the request and any reply deleted and
+      the trash emptied within 7 days of handling it.
+- [ ] Dates and counts recorded (no addresses).
 
 Retention: every entry stops being used 365 days after the UTC day of its
 address's first admitted join (the export skips it), and a repeat never moves
@@ -1672,6 +1732,19 @@ logging guard and the release guard are written once:
    and the names of the attributes an update changes), applies, checks what
    AWS now runs (below), then builds and publishes the environment's site
    branch.
+
+**Reviewing a plan that changes the function's environment.** The function's
+`environment` holds `WAITLIST_NETWORK_KEY`, a sensitive value, so Terraform
+treats the whole `environment` block as sensitive: the plan log and
+`plan-changes.json` show only that `aws_lambda_function.api` changes
+`environment`, never which variable, for any change to it (a mode switch, a
+quota, the cap). That is accepted, so the key never reaches a log. To see
+what changes: the pull request's diff of `environments/<env>.tfvars` (and of
+`lambda.tf`) is the list of variables that move; a mode switch also shows in
+the plan as the user pool's `allow_admin_create_user_only` and the site
+branch's `VITE_SIGNUP_MODE`. After the apply, the live function check prints
+the function's variable names (never values), and the command under
+[Function cannot start](#function-cannot-start) lists them by hand.
 
 After the apply, and before the site is built, three checks
 (`.github/scripts/deploy_guards.py`, tested by

@@ -1,5 +1,5 @@
 import type { ErrorCopy } from '../../api/errorMessage.ts'
-import { ANSWER_UNCONFIRMED } from '../../progression/copy.ts'
+import { ROUND_ANSWER_UNCONFIRMED } from '../../progression/copy.ts'
 
 export const ANSWER_ERRORS: ErrorCopy = {
   status: {
@@ -8,7 +8,7 @@ export const ANSWER_ERRORS: ErrorCopy = {
   },
   // Any other failure may come after the answer was recorded (a 5xx, a gateway's own
   // answer), so it says the outcome is unknown; a repeat returns the recorded answer.
-  fallback: ANSWER_UNCONFIRMED,
+  fallback: ROUND_ANSWER_UNCONFIRMED,
 }
 
 export const COMPLETE_ERRORS: ErrorCopy = {

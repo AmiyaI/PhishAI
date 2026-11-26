@@ -59,6 +59,18 @@ MAX_HONEYPOT_CHARS = 200
 # (infra/README.md, Waitlist).
 RETENTION = timedelta(days=365)
 
+# How long the owner keeps the mail that holds waitlist addresses outside the table
+# (infra/README.md, Waitlist; the consent text and the privacy page state both word for
+# word, backend/tests/fixtures/waitlist_retention.json). The launch email goes out once,
+# from the public contact's mailbox, with every address hidden from the other recipients;
+# the export file it was sent from and the sent messages (trash emptied too) are deleted
+# within SENT_MAIL_RETENTION of sending. A removal request, and any reply to it, is deleted
+# within REMOVAL_REQUEST_RETENTION of handling it (the `delete` command). The script prints
+# each deadline when its command runs. The mail service may keep deleted mail for a time
+# under its own terms; the texts say so.
+SENT_MAIL_RETENTION = timedelta(days=7)
+REMOVAL_REQUEST_RETENTION = timedelta(days=7)
+
 # The share of the maximum size at which every join logs "waitlist near capacity", the
 # record the stack's alarm counts (infra/function-contract.json, logMetrics).
 NEAR_CAPACITY_SHARE = 0.9

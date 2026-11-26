@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import retention from '../../../../backend/tests/fixtures/waitlist_retention.json'
 import { privacy } from '../legal/content.ts'
-import { CONSENT_TEXT, ENTRY_RETENTION_SENTENCE, NETWORK_COUNT_SENTENCE } from './consent.ts'
+import { CONSENT_TEXT, ENTRY_RETENTION_SENTENCE, LAUNCH_EMAIL_SENTENCE, NETWORK_COUNT_SENTENCE, REMOVAL_REQUEST_SENTENCE } from './consent.ts'
 
 // The periods the waitlist's texts state, tied to the backend's constants through the
 // fixture backend/tests/unit/test_waitlist_retention.py writes: an entry expires
@@ -28,9 +28,36 @@ describe('waitlist retention texts', () => {
     expect(sectionText.some((p) => p.includes(NETWORK_COUNT_SENTENCE))).toBe(true)
   })
 
+  it('state the mail periods the owner keeps, word for word', () => {
+    // The owner's runbook (infra/README.md, Waitlist) deletes the export file and the sent
+    // launch messages within sentMailDays of sending, and a handled removal request within
+    // removalRequestDays; backend/tests/unit/test_waitlist_retention.py checks the runbook
+    // says the same days. The mail service's own keeping of deleted mail is named, not hidden.
+    expect(LAUNCH_EMAIL_SENTENCE).toBe(
+      `That email is sent once, from PhishAI’s mailbox, with every address hidden from the other recipients. The sent messages, any bounce notices and the list they were sent from are deleted within ${String(retention.sentMailDays)} days of sending, though the email service that hosts the mailbox may keep deleted mail for a time under its own terms.`,
+    )
+    expect(REMOVAL_REQUEST_SENTENCE).toBe(
+      `The request, and any reply to it, are deleted within ${String(retention.removalRequestDays)} days of being handled, with the same exception for that email service.`,
+    )
+    for (const sentence of [LAUNCH_EMAIL_SENTENCE, REMOVAL_REQUEST_SENTENCE]) {
+      expect(CONSENT_TEXT).toContain(sentence)
+      expect(sectionText.some((p) => p.includes(sentence))).toBe(true)
+    }
+    // The removal request sentence follows the request it speaks of.
+    expect(CONSENT_TEXT.indexOf('To be removed sooner')).toBeLessThan(CONSENT_TEXT.indexOf(REMOVAL_REQUEST_SENTENCE))
+  })
+
+  it('name the stored expiry with everything else the entry keeps', () => {
+    const kept = sectionText.find((p) => p.includes('Nothing else is kept with it.')) ?? ''
+    expect(kept).toContain('It also keeps the date the entry expires, which follows from the day you first joined, and a random code')
+    expect(kept).toContain('Nothing else is kept with it.')
+  })
+
   it('promise no deletion time the storage cannot keep', () => {
     for (const text of [CONSENT_TEXT, ...sectionText]) {
       expect(text).not.toMatch(/within two days|\b12 months\b|deletes that count|last joined|replaces these details/)
+      // Round five: the launch email left copies in a mailbox these words did not mention.
+      expect(text).not.toMatch(/deletes it once that email|It is deleted once that email|never shared or sold|PhishAI never logs it/)
     }
   })
 })

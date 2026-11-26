@@ -24,13 +24,16 @@ Commands:
               address is never changed.
     delete    one address, read from standard input so it stays out of shell history;
               prints whether it was on the list. A removal request covers the address
-              whatever its revision.
+              whatever its revision. Then prints (to standard error) the date by which
+              the request, and any reply to it, must be deleted from the mailbox.
     purge     delete exactly the entries of one export, with --export FILE and
               --confirm-delete-exported: for after the launch email went to that file's
               addresses. Each is deleted only if its revision is still the exported one;
               an address that joined again since (however soon: every admitted join gets
               a new revision) or is already gone is left alone and counted, so purge never
-              removes a join the export did not include.
+              removes a join the export did not include. Then prints (to standard
+              error) the date by which the export file and the sent launch messages must
+              be deleted.
 
 Nothing here writes the capping count: only admitted joins raise it, and neither delete
 nor purge (nor TTL) lowers it, because a count that follows which entries are stored would
@@ -80,7 +83,12 @@ from phishai.adapters.dynamodb import (
     WAITLIST_SOURCE_ATTRIBUTE,
     waitlist_entry_sort_key,
 )
-from phishai.domain.waitlist import InvalidEmailError, normalise_email
+from phishai.domain.waitlist import (
+    REMOVAL_REQUEST_RETENTION,
+    SENT_MAIL_RETENTION,
+    InvalidEmailError,
+    normalise_email,
+)
 
 if TYPE_CHECKING:
     from mypy_boto3_dynamodb import DynamoDBClient
@@ -319,6 +327,13 @@ def _delete(ctx: Context) -> int:
         sys.stderr.write("Refusing: standard input is not one email address.\n")
         return _REFUSED
     sys.stdout.write("Deleted.\n" if found else "That address is not on the list.\n")
+    # The request is handled either way; the privacy page promises when its mail goes.
+    by = (ctx.now + REMOVAL_REQUEST_RETENTION).date().isoformat()
+    sys.stderr.write(
+        "Now delete the removal request, and any reply to it, from the mailbox and its trash"
+        f" by {by} (within {REMOVAL_REQUEST_RETENTION.days} days of handling it;"
+        " infra/README.md, Waitlist).\n"
+    )
     return 0
 
 
@@ -338,6 +353,12 @@ def _purge(ctx: Context) -> int:
     sys.stdout.write(
         f"Deleted {result.deleted} of the export's {len(exported)} entries;"
         f" {result.rewritten_or_gone} were joined again since or already gone and were kept.\n"
+    )
+    by = (ctx.now + SENT_MAIL_RETENTION).date().isoformat()
+    sys.stderr.write(
+        "Now delete the export file, and the sent launch messages from the mailbox and its"
+        f" trash, within {SENT_MAIL_RETENTION.days} days of sending: by {by} if you sent it"
+        " today (infra/README.md, Waitlist).\n"
     )
     return 0
 

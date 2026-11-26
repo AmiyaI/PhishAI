@@ -1,4 +1,6 @@
 {
   "entryDays": 365,
-  "networkCountDaysAfterItsDay": 1
+  "networkCountDaysAfterItsDay": 1,
+  "sentMailDays": 7,
+  "removalRequestDays": 7
 }

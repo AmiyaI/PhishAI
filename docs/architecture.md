@@ -893,7 +893,19 @@ the plan instead of quietly opening or closing sign up. Both environments are
   request's IP address and user agent for up to 30 days; the privacy page
   states both, tied to `infra/data-retention.json`, which Terraform applies
   (Logs and backups, below). The owner deletes the exported entries once the launch
-  email has gone out, as the consent text says. Nothing the request sent is
+  email has gone out, as the consent text says. The texts also say what
+  happens outside the table, because the address passes through mail: the
+  launch email is sent once from the public contact's mailbox with every
+  address hidden from the other recipients (Bcc or one message each), the
+  export file and the sent messages are deleted within 7 days of sending,
+  a removal request and any reply within 7 days of handling it
+  (`SENT_MAIL_RETENTION`, `REMOVAL_REQUEST_RETENTION` in
+  `domain/waitlist.py`; the script prints each deadline), and the email
+  service that hosts the mailbox, named in general terms as the one service
+  besides AWS that sees an address, may keep deleted mail for a time under
+  its own terms (review round five: the earlier "deleted once that email has
+  been sent" and "never shared" left the sent copies out). The runbook's
+  steps and checklist are in `infra/README.md`, Waitlist. Nothing the request sent is
   logged, not the address, the source or the hidden field: logs carry the
   outcome (admitted, discarded or full, which the privacy page names) and
   counts (`backend/tests/api/test_logs_match_the_privacy_page.py` drives

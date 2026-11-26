@@ -25,6 +25,8 @@ test_the_guard_catches_what_codex_injected runs that mutation and others against
 guard itself.
 """
 
+import ast
+import inspect
 import json
 import logging
 import re
@@ -752,91 +754,169 @@ def test_no_log_record_follows_a_chosen_value_except_what_the_page_names(
 
 
 # Mutations: each logs something a request sent, the way a careless change would. The
-# guard must fail on every one, or it proves nothing about the code it passes.
+# guard must fail on every one, or it proves nothing about the code it passes. Each
+# mutation wraps the real method with its own signature, forwarding every argument (round
+# five: a wrapper without PR 23's `attempt` made the route fail with 500 before its logging
+# ran, and the status check's failure passed for the guard's), and the test first proves
+# that every request still reaches its success status and that the injected record is
+# written, then that the guard fails on the comparison meant to catch it.
+
+
+def _inject(
+    monkeypatch: pytest.MonkeyPatch,
+    owner: type,
+    method: str,
+    log: Callable[[dict[str, Any]], None],
+) -> None:
+    """Replace owner.method with one that logs from its bound arguments, then runs the
+    original with exactly the arguments it was given."""
+    original = getattr(owner, method)
+    signature = inspect.signature(original)
+
+    def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        log(signature.bind(self, *args, **kwargs).arguments)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(owner, method, wrapper)
 
 
 def _leak_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
     """Codex's mutation (review round four): the submitted verdict in TrainingService.submit."""
-    original = TrainingService.submit
-
-    def submit(self: TrainingService, user_id: str, scenario_id: str, verdict: Verdict) -> Any:
-        logger.info("attempt graded", extra={"verdict": verdict.value})
-        return original(self, user_id, scenario_id, verdict)
-
-    monkeypatch.setattr(TrainingService, "submit", submit)
+    _inject(
+        monkeypatch,
+        TrainingService,
+        "submit",
+        lambda a: logger.info("attempt graded", extra={"verdict": a["verdict"].value}),
+    )
 
 
 def _leak_verdict_in_the_message(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = ProgressionService.answer
-
-    def answer(
-        self: ProgressionService, user_id: str, round_id: str, item_id: str, verdict: Verdict
-    ) -> Any:
-        logger.info(f"round answer {verdict}")
-        return original(self, user_id, round_id, item_id, verdict)
-
-    monkeypatch.setattr(ProgressionService, "answer", answer)
+    _inject(
+        monkeypatch,
+        ProgressionService,
+        "answer",
+        lambda a: logger.info(f"round answer {a['verdict']}"),
+    )
 
 
 def _leak_verdict_as_a_flag(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = ProgressionService.review
-
-    def review(self: ProgressionService, user_id: str, item_id: str, verdict: Verdict) -> Any:
-        logger.info("review", extra={"said_phishing": verdict is Verdict.PHISHING})
-        return original(self, user_id, item_id, verdict)
-
-    monkeypatch.setattr(ProgressionService, "review", review)
+    _inject(
+        monkeypatch,
+        ProgressionService,
+        "review",
+        lambda a: logger.info("review", extra={"said_phishing": a["verdict"] is Verdict.PHISHING}),
+    )
 
 
 def _leak_scenario_id(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = TrainingService.submit
-
-    def submit(self: TrainingService, user_id: str, scenario_id: str, verdict: Verdict) -> Any:
-        logger.info("attempt", extra={"scenario": scenario_id})
-        return original(self, user_id, scenario_id, verdict)
-
-    monkeypatch.setattr(TrainingService, "submit", submit)
+    _inject(
+        monkeypatch,
+        TrainingService,
+        "submit",
+        lambda a: logger.info("attempt", extra={"scenario": a["scenario_id"]}),
+    )
 
 
 def _leak_round_item(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = ProgressionService.pool_clip
-
-    def pool_clip(self: ProgressionService, user_id: str, item_id: str) -> Any:
-        logger.warning("pool audio", extra={"item": item_id})
-        return original(self, user_id, item_id)
-
-    monkeypatch.setattr(ProgressionService, "pool_clip", pool_clip)
+    _inject(
+        monkeypatch,
+        ProgressionService,
+        "pool_clip",
+        lambda a: logger.warning("pool audio", extra={"item": a["item_id"]}),
+    )
 
 
 def _case(operation: str) -> Case:
     return next(c for c in CASES if c.operation == operation and c.succeeds)
 
 
-@pytest.mark.parametrize(
-    ("mutate", "check"),
-    [
-        (
-            _leak_verdict,
-            lambda: assert_no_record_follows_the_choice(_case("submitAttempt"), "body:verdict"),
-        ),
-        (
-            _leak_verdict_in_the_message,
-            lambda: assert_no_record_follows_the_choice(_case("answerRoundItem"), "body:verdict"),
-        ),
-        (
-            _leak_verdict_as_a_flag,
-            lambda: assert_no_record_follows_the_choice(_case("answerReviewItem"), "body:verdict"),
-        ),
-        (_leak_scenario_id, lambda: assert_nothing_typed_is_logged(_case("submitAttempt"))),
-        (_leak_round_item, lambda: assert_nothing_typed_is_logged(_case("createPoolItemAudio"))),
-    ],
-    ids=lambda v: getattr(v, "__name__", "check"),
-)
+@dataclass(frozen=True)
+class Mutation:
+    inject: Callable[[pytest.MonkeyPatch], None]
+    operation: str
+    marker: str  # the start of the message the injected logging writes
+    choice: str | None  # the field the guard varies, or None for the free text guard
+    # The assertion's arguments that mean the intended comparison failed.
+    caught: Callable[[Case, tuple[Any, ...]], bool]
+
+    def __str__(self) -> str:
+        return self.inject.__name__
+
+
+def _baseline_differs(case: Case, args: tuple[Any, ...]) -> bool:
+    # assert_no_record_follows_the_choice's last assertion: the records follow the value.
+    return args == (str(case), "body:verdict")
+
+
+MUTATIONS = [
+    Mutation(
+        _leak_verdict,
+        "submitAttempt",
+        "attempt graded",
+        "body:verdict",
+        # A logged string equal to the value sent, in the field the mutation added.
+        lambda case, args: args == (str(case), "body:verdict", "verdict"),
+    ),
+    Mutation(
+        _leak_verdict_in_the_message,
+        "answerRoundItem",
+        "round answer",
+        "body:verdict",
+        _baseline_differs,
+    ),
+    Mutation(
+        _leak_verdict_as_a_flag, "answerReviewItem", "review", "body:verdict", _baseline_differs
+    ),
+    Mutation(
+        _leak_scenario_id,
+        "submitAttempt",
+        "attempt",
+        None,
+        lambda case, args: len(args) == 3 and args[0] == str(case) and args[2] == "attempt",
+    ),
+    Mutation(
+        _leak_round_item,
+        "createPoolItemAudio",
+        "pool audio",
+        None,
+        lambda case, args: len(args) == 3 and args[0] == str(case) and args[2] == "pool audio",
+    ),
+]
+
+
+def _reaches_success_and_logs(mutation: Mutation, case: Case) -> None:
+    """Every request the guard will make, under the mutation: it reaches the case's success
+    status (_run asserts it) and the injected record is among its records."""
+    if mutation.choice is None:
+        sent = [(case.body, case.query)]
+    else:
+        sent = [_with(case, mutation.choice, v) for v in case.choices[mutation.choice]]
+    for body, query in sent:
+        messages = [r.getMessage() for r in _run(case, body, query).records]
+        assert any(m.startswith(mutation.marker) for m in messages), (str(case), messages)
+
+
+@pytest.mark.parametrize("mutation", MUTATIONS, ids=str)
 def test_the_guard_catches_what_codex_injected(
-    monkeypatch: pytest.MonkeyPatch,
-    mutate: Callable[[pytest.MonkeyPatch], None],
-    check: Callable[[], None],
+    monkeypatch: pytest.MonkeyPatch, mutation: Mutation
 ) -> None:
-    mutate(monkeypatch)
-    with pytest.raises(AssertionError):
+    case = _case(mutation.operation)
+    mutation.inject(monkeypatch)
+    _reaches_success_and_logs(mutation, case)
+    choice = mutation.choice
+    check: Callable[[], None] = (
+        (lambda: assert_nothing_typed_is_logged(case))
+        if choice is None
+        else (lambda: assert_no_record_follows_the_choice(case, choice))
+    )
+    with pytest.raises(AssertionError) as failed:
         check()
+    # Pytest's rewriting appends its explanation after the assertion's own message, the
+    # tuple each guard assertion names; anything else (a status check, a bare assert) fails.
+    message = str(failed.value).split("\n", 1)[0]
+    try:
+        named = ast.literal_eval(message)
+    except ValueError, SyntaxError:
+        pytest.fail(f"not the guard's comparison: {message}")
+    assert isinstance(named, tuple), message
+    assert mutation.caught(case, named), message

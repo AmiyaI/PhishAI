@@ -10,6 +10,7 @@ import type { ReviewItem } from '../../api/types.ts'
 import { regularLearner, reviewItems, reviewResult } from '../../test/progression.ts'
 import { renderApp } from '../../test/render.tsx'
 import { problem, server } from '../../test/server.ts'
+import { REVIEW_ANSWER_UNCONFIRMED } from '../../progression/copy.ts'
 
 function openReview() {
   return renderApp('/app/review', { auth: createFakeAuth({ signedIn: true }) })
@@ -117,6 +118,29 @@ describe('review page', () => {
     openReview()
     await answer('Phishing')
     expect(await screen.findByRole('alert')).toHaveTextContent('PhishAI is busy right now and nothing was saved. Try again in 2 seconds.')
+    expect(screen.getByRole('button', { name: 'Phishing' })).toBeEnabled()
+  })
+
+  it('says what a retry does when the outcome is unknown, for a request that names no attempt', async () => {
+    // The site sends no attempt number for a review, so the API grades a retry as the next
+    // attempt: a recorded right answer is returned as recorded, and after a recorded wrong
+    // one the retry is another try (api/openapi.yaml, answerReviewItem; the backend's
+    // test_an_unnumbered_retry_keeps_a_right_review_and_counts_one_after_a_wrong_one). The
+    // words must say exactly that, so they change with the request.
+    const sent: unknown[] = []
+    server.use(
+      http.post(`${API_URL}/v1/me/reviews/:itemId/answer`, async ({ request }) => {
+        sent.push(await request.json())
+        return problem(500, 'internal_error')
+      }),
+    )
+    openReview()
+    await answer('Phishing')
+    expect(await screen.findByRole('alert')).toHaveTextContent(REVIEW_ANSWER_UNCONFIRMED)
+    expect(sent).toEqual([{ verdict: 'phishing' }])
+    expect(REVIEW_ANSWER_UNCONFIRMED).toBe(
+      'PhishAI could not confirm your answer. Answer again: if a right answer was recorded, it is kept, and if a wrong one was, your new answer counts as another try.',
+    )
     expect(screen.getByRole('button', { name: 'Phishing' })).toBeEnabled()
   })
 
