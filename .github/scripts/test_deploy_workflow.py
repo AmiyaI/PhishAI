@@ -149,16 +149,21 @@ _PLAN = {
 }
 
 
-def _alarm_check(plan: dict[str, Any], aws_exit: int, aws_stderr: str) -> tuple[subprocess.CompletedProcess[str], str]:
-    """Run the step as the job does, with stand ins for terraform (the plan as JSON) and
-    aws (its exit code and standard error, recording its arguments)."""
+def _alarm_check(
+    plan: dict[str, Any] | str, aws_exit: int, aws_stderr: str, terraform_exit: int = 0
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    """Run the step as the job does, with stand ins for terraform (prints the plan, as JSON
+    or as given, then exits with terraform_exit) and aws (its exit code and standard error,
+    recording its arguments)."""
     if shutil.which("jq") is None:
         pytest.skip("jq is not installed")
     work = Path(tempfile.mkdtemp())
     bin_dir = work / "bin"
     bin_dir.mkdir()
-    (work / "plan.json").write_text(json.dumps(plan))
-    (bin_dir / "terraform").write_text(f'#!/usr/bin/env bash\ncat "{work / "plan.json"}"\n')
+    (work / "plan.json").write_text(plan if isinstance(plan, str) else json.dumps(plan))
+    (bin_dir / "terraform").write_text(
+        f'#!/usr/bin/env bash\ncat "{work / "plan.json"}"\nexit {terraform_exit}\n'
+    )
     (work / "stderr.txt").write_text(aws_stderr)
     (bin_dir / "aws").write_text(
         "#!/usr/bin/env bash\n"
@@ -226,6 +231,30 @@ def test_any_other_failure_stops_without_blaming_bootstrap(stderr: str, code: st
     assert code in result.stdout
     assert "bootstrap" not in result.stdout
     assert "deploy again" in result.stdout
+
+
+def test_a_plan_that_cannot_be_read_stops_even_when_it_printed_alarms() -> None:
+    """Codex's round three finding: the names were read through a process substitution,
+    whose exit status set -euo pipefail never sees, so terraform printing a valid plan
+    and then failing still passed. The step now checks the reading pipeline first."""
+    result, args = _alarm_check(_PLAN, 0, "", terraform_exit=1)
+    assert result.returncode == 1
+    assert "could not be read" in result.stdout
+    assert args == ""
+
+
+def test_a_plan_jq_cannot_parse_stops() -> None:
+    result, args = _alarm_check("not json", 0, "")
+    assert result.returncode == 1
+    assert "could not be read" in result.stdout
+    assert args == ""
+
+
+def test_no_workflow_step_reads_through_a_process_substitution() -> None:
+    """set -e and pipefail ignore a process substitution's exit status, so a failure
+    behind `< <(...)` passes silently. Collect the output and check its status instead."""
+    for path in sorted((REPO_ROOT / ".github" / "workflows").glob("*.yml")):
+        assert "<(" not in path.read_text(), path.name
 
 
 def test_a_plan_without_alarms_is_refused() -> None:

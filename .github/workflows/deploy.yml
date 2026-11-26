@@ -230,13 +230,22 @@ jobs:
       # stopped part way can grant the read and not the write), because nothing
       # checks a write without making one. An authorisation refusal and any
       # other failure stop with different messages and exit codes; only the
-      # error code is printed (the message names the role and the account).
+      # error code is printed (the message names the role and the account). A
+      # plan that cannot be read stops too.
       # Behaviour: .github/scripts/test_deploy_workflow.py.
       - name: Stop if bootstrap does not grant the plan's alarms
         run: |
           set -euo pipefail
+          # Read the names first and check that read: a process substitution's exit
+          # status is invisible to set -e and pipefail.
+          if ! names=$(terraform show -json tfplan | jq -r '[.planned_values.root_module | .. | objects | select(.type? == "aws_cloudwatch_metric_alarm" and has("values")) | .values.alarm_name] | unique | .[]'); then
+            echo "::error::The plan could not be read, so its alarms could not be checked. Nothing was changed."
+            exit 1
+          fi
           alarms=()
-          while IFS= read -r name; do alarms+=("$name"); done < <(terraform show -json tfplan | jq -r '[.planned_values.root_module | .. | objects | select(.type? == "aws_cloudwatch_metric_alarm" and has("values")) | .values.alarm_name] | unique | .[]')
+          while IFS= read -r name; do
+            if [ -n "$name" ]; then alarms+=("$name"); fi
+          done <<< "$names"
           if [ "${#alarms[@]}" -eq 0 ]; then echo "::error::The plan manages no alarms, which this stack always has."; exit 1; fi
           if aws cloudwatch describe-alarms --region "$TF_VAR_region" --alarm-names "${alarms[@]}" --query 'length(MetricAlarms)' --output text > /dev/null 2> "$RUNNER_TEMP/alarms.err"; then exit 0; fi
           code=$(sed -n 's/.*An error occurred (\([A-Za-z]*\)).*/\1/p' "$RUNNER_TEMP/alarms.err" | head -n 1)
@@ -359,13 +368,22 @@ jobs:
       # stopped part way can grant the read and not the write), because nothing
       # checks a write without making one. An authorisation refusal and any
       # other failure stop with different messages and exit codes; only the
-      # error code is printed (the message names the role and the account).
+      # error code is printed (the message names the role and the account). A
+      # plan that cannot be read stops too.
       # Behaviour: .github/scripts/test_deploy_workflow.py.
       - name: Stop if bootstrap does not grant the plan's alarms
         run: |
           set -euo pipefail
+          # Read the names first and check that read: a process substitution's exit
+          # status is invisible to set -e and pipefail.
+          if ! names=$(terraform show -json tfplan | jq -r '[.planned_values.root_module | .. | objects | select(.type? == "aws_cloudwatch_metric_alarm" and has("values")) | .values.alarm_name] | unique | .[]'); then
+            echo "::error::The plan could not be read, so its alarms could not be checked. Nothing was changed."
+            exit 1
+          fi
           alarms=()
-          while IFS= read -r name; do alarms+=("$name"); done < <(terraform show -json tfplan | jq -r '[.planned_values.root_module | .. | objects | select(.type? == "aws_cloudwatch_metric_alarm" and has("values")) | .values.alarm_name] | unique | .[]')
+          while IFS= read -r name; do
+            if [ -n "$name" ]; then alarms+=("$name"); fi
+          done <<< "$names"
           if [ "${#alarms[@]}" -eq 0 ]; then echo "::error::The plan manages no alarms, which this stack always has."; exit 1; fi
           if aws cloudwatch describe-alarms --region "$TF_VAR_region" --alarm-names "${alarms[@]}" --query 'length(MetricAlarms)' --output text > /dev/null 2> "$RUNNER_TEMP/alarms.err"; then exit 0; fi
           code=$(sed -n 's/.*An error occurred (\([A-Za-z]*\)).*/\1/p' "$RUNNER_TEMP/alarms.err" | head -n 1)
