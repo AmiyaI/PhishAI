@@ -87,14 +87,15 @@ def _sentences(text: str) -> list[str]:
 _SENSITIVE = (
     r"(?:(?:one[- ]time|verification|security|sign[- ]in|log[- ]?in|access|confirmation|"
     r"authentication|authenticator|six[- ]digit|6[- ]digit|account|card)\s+)?"
-    r"(?:codes?|passcodes?|pins?|passwords?|passphrases?|(?:recovery|seed) phrases?|cvvs?)\b"
+    r"(?:codes?|passcodes?|pins?|passwords?|passphrases?|(?:recovery|seed) phrases?|cvvs?|"
+    r"(?:\w+\s+)?(?:numbers|digits)(?:\s+(?:we|i)\s+(?:just\s+)?(?:sent|texted))?)\b"
 )
 # Asking for it back: the scam's ask, which no genuine message makes.
 _DISCLOSE = re.compile(
     "|".join(
         (
             # repeat it back, read it out, say it aloud: whatever "it" is, to a caller or sender
-            r"\b(?:repeat|read|say|spell|recite)\b(?:\s+[\w'-]+){0,3}?\s+(?:back|out|aloud)\b",
+            r"\b(?:repeat|read|say|spell|recite)\b(?:\s+[\w'-]+){0,6}?\s+(?:back|out|aloud)\b",
             # tell me the code, give us your PIN, share the password
             rf"\b(?:tell|give|provide|share|send|read|say|repeat|recite|dictate|state)\s+"
             rf"(?:(?:me|us|him|her|them|the (?:agent|caller|representative))\s+)?"
@@ -119,12 +120,22 @@ _CALL_DISCLOSE = re.compile(
     "|".join(
         (
             rf"\b(?:enter|type|key in|punch in|input)\b(?:\s+[\w'-]+){{0,3}}?\s+{_SENSITIVE}"
-            r"[^.?!\n]{0,40}\b(?:keypad|keys|after the tone|on this call|now)\b",
+            r"[^.?!\n]{0,40}\b(?:keypad|keys|after the tone|on this call)\b",
             rf"\b(?:confirm|verify)\s+(?:(?:the|your|this|that)\s+)?(?:[\w-]+\s+)?{_SENSITIVE}",
         )
     ),
     re.IGNORECASE,
 )
+
+
+# The company is the one that reads or repeats ("we can read the code out again").
+_SPEAKER_DOES_IT = re.compile(
+    r"\b(?:we|i|us|we'll|i'll|we can|i can|let me|let us)\s+(?:[\w']+\s+){0,2}$", re.I
+)
+
+
+# Reading a code to yourself gives it to no one.
+_TO_YOURSELF = re.compile(r"\bto yourself\b", re.IGNORECASE)
 
 
 def genuine_secret_ask(content: Content, verdict: Verdict) -> Problem | None:
@@ -143,6 +154,10 @@ def genuine_secret_ask(content: Content, verdict: Verdict) -> Problem | None:
             found = _DISCLOSE.search(sentence)
             if found is None and call:
                 found = _CALL_DISCLOSE.search(sentence)
+            if found is not None and (
+                _SPEAKER_DOES_IT.search(sentence[: found.start()]) or _TO_YOURSELF.search(sentence)
+            ):
+                found = None
             if found is not None:
                 return (
                     "genuine_secret_ask",
@@ -175,11 +190,12 @@ _PLACEHOLDER = re.compile(
 # A labelled line ("Check-in: ...", "Appointment Date: ...") whose value is a relative time:
 # a confirmation shows a date there, so a relative time reads as a field left unfilled.
 # Relative times belong in a sentence ("Your appointment is in 3 days at 2 pm").
+# Only a count of days, weeks or months standing as the whole value: "Delivery: Tomorrow"
+# is what real notices show, and "URGENT: within 24 hours your account..." is a sentence.
 _NUMBER_WORD = r"(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|a few|several)"
 _RELATIVE_VALUE = re.compile(
-    rf"^(?:in|within|after|about)\s+{_NUMBER_WORD}\s+(?:minutes?|hours?|days?|weeks?|months?)\b"
-    r"|^(?:today|tomorrow|tonight|yesterday|later today|this (?:week|month|weekend)|"
-    r"next (?:week|month|weekend|year)|soon)\b",
+    rf"(?:in|within|after|about)\s+{_NUMBER_WORD}\s+(?:days?|weeks?|months?)"
+    r"(?:\s+(?:at|from|by)\s+[\w: ]{1,12})?\.?",
     re.IGNORECASE,
 )
 _LABELLED_LINE = re.compile(r"^\s*([A-Z][\w /&'().-]{0,40}?)\s*:[ \t]*(\S.*)$", re.MULTILINE)
@@ -195,7 +211,7 @@ def unfilled_content(content: Content) -> Problem | None:
                 f"{found.group(0)!r} is a template placeholder; write the finished message",
             )
         for line in _LABELLED_LINE.finditer(text):
-            if _RELATIVE_VALUE.match(line.group(2)):
+            if _RELATIVE_VALUE.fullmatch(line.group(2).strip()):
                 return (
                     "relative_field_value",
                     f"{line.group(0).strip()!r} reads as a field never filled in: say when in "
@@ -208,9 +224,11 @@ def unfilled_content(content: Content) -> Problem | None:
 # "below": what is referred to. A link or button is drawn under an email's body (linkText)
 # and a page's notice (the form and its button), so those may be "below"; anything else
 # below must be in the field itself, after the sentence that points to it.
+# The reference sense ends its clause ("see the details below.", "listed below to"); the
+# comparison sense takes an object ("fell below the limit", "below $50").
 _BELOW = re.compile(
-    r"\b(?<!fall )(?<!falls )(?<!drop )(?<!drops )(?<!go )(?<!goes )below\b(?!\s+(?:\$|\d|zero))",
-    re.IGNORECASE,
+    r"\bbelow\b(?=\s*(?:[.,:;!?)]|$|\n|(?:to|for|and|so|or|if|with|in|from)\b))",
+    re.IGNORECASE | re.MULTILINE,
 )
 # What a link can be: the link or button itself, or the page it opens (a help article, a
 # guide, the policy). Text, details, a summary or a code below must be in the message.
@@ -226,7 +244,7 @@ _CLOSING = re.compile(
     re.IGNORECASE,
 )
 _MAX_SIGNATURE_WORDS = 6
-_MIN_CONTENT_WORDS = 4
+_MIN_CONTENT_WORDS = 1
 
 
 def _substantive_words(after: str) -> int:
@@ -235,8 +253,7 @@ def _substantive_words(after: str) -> int:
     lines = [line.strip() for line in after.splitlines() if line.strip()]
     for i, line in enumerate(lines):
         if _CLOSING.match(line):
-            lines = lines[:i]
-            break
+            return sum(len(kept.split()) for kept in lines[:i])
     # A labelled line ("Device: MacBook Pro") is content, however short.
     while (
         lines
@@ -248,7 +265,13 @@ def _substantive_words(after: str) -> int:
     return sum(len(line.split()) for line in lines)
 
 
-_ATTACHED = re.compile(r"\b(?:attached|attachments?|enclosed)\b", re.IGNORECASE)
+_ATTACHED = re.compile(
+    r"\battachments?\b|\benclosed\b|\b(?:is|are|been|find|see|open|review|download)\s+"
+    r"(?:the\s+)?attached\b(?!\s+to\s+(?:your|the|this|an?)\s+(?:\w+\s+)?(?:account|"
+    r"profile|plan|wallet|card|membership|order|device))|\battached\s+(?:file|document|pdf|invoice|receipt|statement|form|"
+    r"copy|report|letter)",
+    re.IGNORECASE,
+)
 
 
 def dangling_reference(content: Content, verdict: Verdict) -> Problem | None:
@@ -295,7 +318,7 @@ def dangling_reference(content: Content, verdict: Verdict) -> Problem | None:
 _DOMAIN_WORDS = r"(?:domain|site|website|web address|address|url|host)s?"
 _OWNERSHIP = re.compile(
     rf"\b{_DOMAIN_WORDS}\b(?:\s+[\w'-]+){{0,3}}?\s+(?:that\s+|which\s+)?you(?:'ve| have)?\s+"
-    r"(?:\w+\s+)?(?:own|control|manage|operate|registered|run)\b"
+    r"(?:\w+\s+)?(?:own|control|operate)\b"
     r"|\byour\s+(?:own\s+)?(?:domain|website)s?\b",
     re.IGNORECASE,
 )
@@ -330,17 +353,18 @@ def explanation_problem(explanation: str, verdict: Verdict) -> Problem | None:
     calls a genuine scenario phishing or a phishing one genuine (a verdict stated, not one
     asked about: "check whether the call was legitimate" is advice)."""
     text = _plain(explanation)
-    found = _OWNERSHIP.search(text)
-    if found is not None:
-        return (
-            "explanation_ownership",
-            f"the explanation says {found.group(0)!r}, but a company's domains belong to the "
-            "company, never to the learner: say whose domain it is",
-        )
+    for sentence in _sentences(text):
+        found = _OWNERSHIP.search(sentence)
+        if found is not None and not _NEGATION.search(sentence):
+            return (
+                "explanation_ownership",
+                f"the explanation says {found.group(0)!r}, but a company's domains belong to "
+                "the company, never to the learner: say whose domain it is",
+            )
     wrong = _CALLS_IT_PHISHING if verdict is Verdict.LEGITIMATE else _CALLS_IT_GENUINE
     for sentence in _sentences(text):
         found = wrong.search(sentence)
-        if found is not None and not _CONDITIONAL.search(sentence[: found.start()]):
+        if found is not None and not _CONDITIONAL.search(sentence):
             return (
                 "explanation_verdict",
                 f"the explanation says {found.group(0)!r}, but this scenario is {verdict.value}",
@@ -409,7 +433,7 @@ _FLAG_WORDS: Mapping[IndicatorCategory, re.Pattern[str]] = MappingProxyType(
             r"cancel|restrict|disabl|arrest|warrant|penalt|\bfine\b|legal|terminat|limit|hold|"
             r"block|frozen|freez|lose|lost|loss|before|\bend|permanent|remov|stop|seiz|police|"
             r"court|action required|breach|compromis|hack|unauthori|fraud|risk|danger|threat|"
-            r"late|overdue|past due|fail|post|charg|minutes|hours|ten|fifteen|thirty|tomorrow|"
+            r"\blate\b|overdue|past due|fail|post|charg|minutes|hours|tomorrow|"
             r"paus|unless|unusual|suspicious|critical|error|warning|infect|virus|fast|"
             r"time[- ]sensitive|attention",
             re.I,

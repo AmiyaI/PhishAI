@@ -157,6 +157,7 @@ _AUTOMATED = re.compile(
     r"reminders?|notifications?|system)\b",
     re.IGNORECASE,
 )
+_AUTOMATED_CALL = re.compile(r"\bautomated\b|\brecord(?:ed|ing)\b|\brobocall", re.I)
 _HANDS_OFF = re.compile(r"\bconnects?\b|\bagent\b|\btransfers? (?:you|them|the learner)\b", re.I)
 
 
@@ -165,7 +166,7 @@ def automated_sender(pretext: Pretext) -> bool:
     recorded call), not written or spoken by a person."""
     if _AUTOMATED.search(pretext.sender_role):
         return True
-    return pretext.channel is Channel.VOICE and _AUTOMATED.search(pretext.story) is not None
+    return pretext.channel is Channel.VOICE and _AUTOMATED_CALL.search(pretext.story) is not None
 
 
 def hands_off_to_person(pretext: Pretext) -> bool:

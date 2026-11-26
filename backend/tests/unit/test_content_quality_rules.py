@@ -202,7 +202,7 @@ def test_a_phishing_message_asking_for_the_code_is_the_lesson_not_a_flaw() -> No
 
 
 def test_unfilled_content_finds_leftovers_and_relative_field_values() -> None:
-    assert unfilled_content(_email("Renewal Date: Today\nAmount: $9.99")) is not None
+    assert unfilled_content(_email("Renewal Date: in 3 days\nAmount: $9.99")) is not None
     assert unfilled_content(_email("Your plan renews today at $9.99.")) is None
     assert unfilled_content(_email("Hi {{first_name}}, welcome.")) is not None
     assert unfilled_content(_email("Card ending in 4417. Ref: A7Q-4471.")) is None
@@ -212,7 +212,7 @@ def test_the_explanation_verdict_rule_reads_a_stated_verdict_not_advice() -> Non
     advice = "Call the number on your card to check whether the call was legitimate."
     assert explanation_problem(advice, Verdict.PHISHING) is None
     assert explanation_problem("This call is legitimate.", Verdict.PHISHING) is not None
-    assert explanation_problem("Your domain was never at risk.", Verdict.LEGITIMATE) is not None
+    assert explanation_problem("Your domain sent this notice.", Verdict.LEGITIMATE) is not None
 
 
 def test_a_category_the_rules_do_not_know_is_not_judged() -> None:
@@ -229,3 +229,113 @@ def test_a_category_the_rules_do_not_know_is_not_judged() -> None:
         link_text=None,
     )
     assert found is None
+
+
+@pytest.mark.parametrize(
+    "transcript",
+    [
+        "Your code is 4 8 2 9 1 3. To hear it again, we can read the code out once more.",
+        "Enter your code on the sign-in screen now. Never share it with anyone.",
+    ],
+)
+def test_a_genuine_call_may_offer_to_repeat_the_code_and_say_where_to_type_it(
+    transcript: str,
+) -> None:
+    call = VoiceContent(caller_id="(312) 555-0142", claimed_identity="Bank", transcript=transcript)
+    assert genuine_secret_ask(call, Verdict.LEGITIMATE) is None
+
+
+def test_a_card_attached_to_an_account_is_not_an_attachment() -> None:
+    card = _email("The card attached to your account will be charged on renewal.")
+    assert dangling_reference(card, Verdict.LEGITIMATE) is None
+    receipt = _email("Your receipt is attached to this email.")
+    assert dangling_reference(receipt, Verdict.LEGITIMATE) is not None
+
+
+def test_the_learners_own_registered_address_is_not_a_domain_claim() -> None:
+    sent = "The code went to the email address you registered, from Google's own domain."
+    assert explanation_problem(sent, Verdict.LEGITIMATE) is None
+
+
+# The independent review's cases: realistic text the rules must leave alone, and asks they
+# must still find.
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "URGENT: within 24 hours your account will be suspended.",
+        "Action required: today is the last day to verify.",
+        "Important: in 24 hours your access ends.",
+        "Reminder: tomorrow at 3 pm is your appointment.",
+        "Delivery window: today between 2 and 4",
+        "Arriving: Tomorrow",
+        "Date: Today",
+    ],
+)
+def test_a_labelled_sentence_or_a_day_name_is_not_an_unfilled_field(line: str) -> None:
+    assert unfilled_content(_email(f"Hi Sam,\n\n{line}\n\nThe team")) is None
+
+
+@pytest.mark.parametrize(
+    "line", ["Check-in: in 10 days", "Appointment Date: in 3 days at 2:00 PM", "Due: within 5 days"]
+)
+def test_a_day_count_as_a_labelled_value_is_an_unfilled_field(line: str) -> None:
+    assert unfilled_content(_email(f"Hi Sam,\n\n{line}\n\nThe team")) is not None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Your card is attached to your account.",
+        "Your items are below:\nMug x1\nBest,\nSam",
+        "The price fell below the limit you set, so no action is needed.",
+    ],
+)
+def test_ordinary_attached_and_below_are_not_dangling(body: str) -> None:
+    assert dangling_reference(_email(body, link=False), Verdict.LEGITIMATE) is None
+
+
+@pytest.mark.parametrize(
+    ("explanation", "verdict"),
+    [
+        ("Your own website is not involved; the company's domain is.", Verdict.LEGITIMATE),
+        ("This is a scam if you did not request it, but here you did.", Verdict.LEGITIMATE),
+    ],
+)
+def test_a_negated_or_hedged_claim_is_not_one(explanation: str, verdict: Verdict) -> None:
+    assert explanation_problem(explanation, verdict) is None
+
+
+@pytest.mark.parametrize(
+    ("transcript", "asks"),
+    [
+        ("Please read me the six numbers we texted you.", True),
+        ("Say the number on your screen back to me.", True),
+        ("Read the code out loud to yourself, then type it in.", False),
+    ],
+)
+def test_a_secret_asked_back_by_its_numbers_is_found(transcript: str, asks: bool) -> None:
+    call = VoiceContent(caller_id="(312) 555-0142", claimed_identity="Bank", transcript=transcript)
+    assert (genuine_secret_ask(call, Verdict.LEGITIMATE) is not None) is asks
+
+
+def test_a_persons_call_that_mentions_a_receipt_is_not_automated() -> None:
+    for entry in (
+        "voice-security-software-cancel-callback",
+        "voice-streaming-cancel-confirm-callback",
+    ):
+        assert not automated_sender(pretext(entry))
+
+
+def test_a_support_reply_that_says_do_not_reply_may_still_be_signed_by_its_agent() -> None:
+    from tests.unit.test_content_quality import _rule  # noqa: PLC0415 (the shared helper)
+
+    content = {
+        "fromName": "Dropbox Support",
+        "fromAddress": "no-reply@dropbox.com",
+        "subject": "Re: files not syncing",
+        "body": "Hi Sam,\n\nRestarting the desktop app fixes this. Please do not reply to this "
+        "email; answer in your ticket instead.\n\nBest regards,\nSofia Hayes\nDropbox Support",
+    }
+    assert _rule("email-support-ticket-reply", "dropbox", content) is None

@@ -34,4 +34,4 @@ PoolItem.premise): an item written from an earlier version of its entry is withd
 re-judged.
 """
 
-CONTENT_RULES = "949901a3b0e2f812"
+CONTENT_RULES = "fcfcbc69199b4860"

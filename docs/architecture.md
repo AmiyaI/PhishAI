@@ -680,11 +680,13 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   code, password, PIN or recovery phrase, and a genuine call never has them
   key one in or confirm one (a warning such as "never share this code" is
   not the ask, and typing a code on the page the learner opened is the
-  genuine flow). Nothing is left unfilled: no template leftovers, no relative
-  time as the value of a labelled line ("Check-in: in 10 days", which reads as
-  a field never filled; the dates rule now says to put it in a sentence), no
-  "see the full text below" with only the signature below, no link "below" in
-  an email without one, and no attachment in a genuine email, which has none.
+  genuine flow). Nothing is left unfilled: no template leftovers, no count of
+  days as the whole value of a labelled line ("Check-in: in 10 days", which
+  reads as a field never filled, where "Arriving: Tomorrow" is what real
+  notices show; the dates rule now says to put relative times in a
+  sentence), no "see the full text below" with only the signature below, no
+  link "below" in an email without one, and no attachment in a genuine
+  email, which has none.
   One register: an automated notice (its entry's sender is a notice, receipt,
   alert, reminder or system, or it says it is automated) is signed by the
   company or a team, never by a named person, an automated call names no
@@ -713,8 +715,11 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   networks (now game companies only), a device account notice that offered a
   second story (storage full) the model told alongside the first, and a
   duplicate-charge refund that listed too-good-to-be-true among its signs.
-  Over the 235 live dev pool items these rules withdraw 63, every one
-  reviewed by hand as showing its flaw, and none of the 15 demo scenarios.
+  Entry ids are kept: the device and membership stories still say who sends
+  what and ask the same thing, so their premises are corrected, not replaced,
+  and the premise fingerprint withdraws their earlier items. Over the 235
+  live dev pool items these rules withdraw 62, every one reviewed by hand as
+  showing its flaw, and none of the 15 demo scenarios.
 - **Dates** follow the plan's date, taken from the service clock.
 - **One regeneration.** Output that fails validation is sent back once with
   the reason, through a client that makes a single attempt and only starts

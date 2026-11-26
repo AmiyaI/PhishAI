@@ -1675,10 +1675,11 @@ _KEYPAD = re.compile(
     re.IGNORECASE,
 )
 # A message that says it was written by no one.
+# ("Please do not reply to this email" is not this: a support reply sent through a ticket
+# system says it and is still signed by the agent who wrote it.)
 _SAYS_AUTOMATED = re.compile(
     r"\bautomated (?:message|email|notice|notification|call)\b|\bautomatically "
-    r"(?:generated|sent)\b|\b(?:do not|don't|please don't|please do not) reply\b|"
-    r"\bnot monitored\b|\bunmonitored\b",
+    r"(?:generated|sent)\b",
     re.IGNORECASE,
 )
 _CLOSING_LINE = re.compile(
@@ -1696,9 +1697,8 @@ def _given_names(plan: GenerationPlan) -> list[str]:
 def _introduces_person(transcript: str, plan: GenerationPlan) -> str | None:
     """The name a caller gives for themselves ("This is Mateo Brooks"), or None."""
     pattern = re.compile(
-        r"\b(?:this is|my name is|i'm|i am|it's|you're speaking (?:with|to))\s+"
-        rf"((?:{_alternatives(_given_names(plan))})(?:\s+(?:{_alternatives(FAMILY_NAMES)}))?)\b",
-        re.IGNORECASE,
+        r"\b(?i:this is|my name is|i'm|i am|it's|you're speaking (?:with|to))\s+"
+        rf"((?:{_alternatives(_given_names(plan))})(?:\s+(?:{_alternatives(FAMILY_NAMES)}))?)\b"
     )
     found = pattern.search(_fold(transcript))
     return found.group(1) if found else None
@@ -1710,7 +1710,7 @@ def _signed_by_person(body: str, plan: GenerationPlan) -> str | None:
     family name."""
     lines = [line.strip() for line in _fold(body).splitlines() if line.strip()]
     closing = [i for i, line in enumerate(lines) if _CLOSING_LINE.match(line)]
-    tail = lines[closing[-1] + 1 :] if closing else lines[-_SIGNATURE_LINES:]
+    tail = lines[closing[-1] + 1 :] if closing else lines[1:][-_SIGNATURE_LINES:]
     pattern = re.compile(
         rf"^-?\s*((?:{_alternatives(_given_names(plan))})(?:\s+[A-Z][\w'-]+)*)\s*,?$"
     )
