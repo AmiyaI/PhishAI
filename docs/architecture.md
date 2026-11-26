@@ -771,14 +771,17 @@ the plan instead of quietly opening or closing sign up. Both environments are
   domain of two or more labels, at most 254 characters, compared and stored
   in lower case); the error never repeats it.
 - **No answer says whether an address is listed.** The invariant: no
-  sequence of answers, at any list size, depends on whether any address is
-  listed, or on whether a request filled the hidden field. Every request in
+  sequence of answers, at any list size and across any maintenance by the
+  owner, depends on whether any address is listed, or on whether a request
+  filled the hidden field. Every request in
   `waitlist` mode takes one path: the network's and the global daily quota,
   then one admission under the list's cap, then a write. The cap counts
   admitted joins, not addresses: one transaction adds one to the count while
-  it is below `waitlist_max_entries` and, in the same transaction, writes the
-  entry, rewriting a listed address's entry (when it last joined, its consent
-  and source, and its expiry). A listed address therefore moves the count
+  it is below `waitlist_max_entries` (and the owner has not closed the list)
+  and, in the same transaction, updates the entry with one expression
+  whatever is listed: the first join's day, consent version, source and
+  expiry are set only if absent, and the revision is always replaced. A
+  listed address therefore moves the count
   exactly as a new one does, so the answer to the next request cannot tell
   them apart. The first version counted addresses: with one slot left, a
   listed address left it free and a new one took it, so the next answer (202
@@ -788,11 +791,24 @@ the plan instead of quietly opening or closing sign up. Both environments are
   slot, which the daily limits bound as they bound any flood. Answers: 202
   `{"status": "received"}` while admitted, 409 `waitlist_full` once full,
   429 at a daily limit, alike for every address. Each request makes the same
-  storage calls in the same order whatever is listed
-  (`backend/tests/api/test_join_waitlist_privacy.py`, property tests over
-  seeded request sequences near the cap). The owner's maintenance (below)
-  changes the count by the entries it removes; that is the owner's act, not
-  an answer to a request.
+  storage operations in the same order, with the same expressions, whatever
+  is listed (`backend/tests/api/test_join_waitlist_privacy.py`, property
+  tests over seeded request sequences near the cap, with every maintenance
+  operation in between).
+- **Maintenance never feeds membership back into the count.** Round one let
+  the owner's `recount` set the count to the addresses stored, and `delete`
+  take one off per entry it found: after either, the next answer near the
+  cap again told whether a probed address had been listed (Codex reproduced
+  it across a recount). So the count only rises while the list is live:
+  nothing sets it from the entries, and neither deletes, purges nor TTL lower
+  it. Capacity comes back only by raising `waitlist_max_entries` (the
+  owner's configuration) or by a full reset, which deletes every entry and
+  sets the count to 0, and which the script refuses unless the owner closed
+  the list first (`closed` on the count item; a closed list admits no join,
+  so every answer is 409 `waitlist_full`). The count after a reset is 0
+  whatever was listed. The cost: repeats, the hidden field and deleted or
+  expired entries keep their slots until a reset, so the cap must leave room
+  for them.
 - **Limits.** Requests are counted through the same daily counters as paid
   calls (quota kind `waitlist`), per network and for everyone:
   `waitlist_ip_daily_quota` (5) and `waitlist_global_daily_quota` (500; dev
@@ -829,43 +845,56 @@ the plan instead of quietly opening or closing sign up. Both environments are
   never see or reach: it is visually hidden, inert, out of the tab order and
   hidden from assistive technology. A request that fills it takes the very
   same path, limits and cap included, and is answered exactly alike; it
-  stores no address (its transaction adds one to a count of discarded joins
-  instead of writing an entry, the same shape and cost). So a program cannot
+  stores no address (its transaction makes the same Update, with the same
+  expression, on one `DISCARDED` item that holds no address, instead of on
+  an entry: the same operations and cost). So a program cannot
   tell it was caught, nor use the field to get around the limits. The limits
   are the real defence; no CAPTCHA, which would add a third party origin.
 - **What is stored, and for how long.** The normalised address (the sort
-  key), when it last joined, the consent text version the visitor agreed to
+  key), the UTC day of its first admitted join (`joinedOn`, the day and not
+  the time, so an entry is not matched to the second of one request in the
+  API's access log), the consent text version agreed to then
   (`WaitlistConsentVersion`; each text is kept in
-  `frontend/src/features/waitlist/consent.ts`) and, when the arrival address
-  had a `utm_medium`, a coarse source from a fixed list (`WaitlistSource`).
-  Nothing else: no name, no network address, no referrer, no campaign. Each
-  entry carries `expiresAt` 365 days after it was last written. TTL only
-  makes an item eligible for deletion (DynamoDB deletes it some time later,
-  usually within a few days), so nothing reads an entry past its expiry: the
-  export and the count of kept entries skip it. The consent text and the
-  privacy page say exactly that: it stops being used 365 days after the
-  visitor last joined and is deleted shortly after, usually within a few
-  days; the network count stops being used when its UTC day ends and is
-  deleted after that, usually within a few days
-  (`frontend/src/features/waitlist/consent.test.ts` ties the words to the
-  backend's periods). The owner deletes the exported entries once the launch
+  `frontend/src/features/waitlist/consent.ts`), the coarse source that join
+  named from a fixed list (`WaitlistSource`, from the arrival address's
+  `utm_medium`; empty when none), and a random `revision` every admitted join
+  replaces. Nothing else: no name, no network address, no referrer, no
+  campaign. A repeat changes none of the first join's fields: submission is
+  unauthenticated, so a repeat by anyone must neither extend how long an
+  address is kept nor replace its record of consent. Each entry carries
+  `expiresAt` 365 days after the start of that first day. TTL only makes an
+  item eligible for deletion (DynamoDB deletes it some time later, usually
+  within a few days), so nothing reads an entry past its expiry: the export
+  and the count of kept entries skip it. A repeat in those few days does not
+  renew it (the one update cannot tell an expired entry from a live one, and
+  a second path would answer more slowly for exactly those addresses); a
+  join after TTL's deletion starts a new entry. The consent text and the
+  privacy page say exactly that: it stops being used 365 days after the day
+  the visitor first joined, joining again does not extend this, and it is
+  deleted shortly after, usually within a few days; the network count stops
+  being used when its UTC day ends and is deleted after that, usually within
+  a few days (`frontend/src/features/waitlist/consent.test.ts` ties the words
+  to the backend's periods). Deleted items stay restorable from the table's
+  point in time recovery for 35 days, and the API's access log keeps every
+  request's IP address and user agent for up to 30 days; the privacy page
+  states both, tied to `infra/data-retention.json`, which Terraform applies
+  (Logs and backups, below). The owner deletes the exported entries once the launch
   email has gone out, as the consent text says. The address is never logged:
   logs carry the outcome, the coarse source and counts
   (`backend/tests/api/test_join_waitlist_routes.py` proves it).
 - **Export and removal** are the owner's, with the owner's own credentials,
-  by `backend/scripts/waitlist.py` (`count`, `export`, `delete`, `recount`,
-  `purge`). The function keeps GetItem, PutItem and UpdateItem only: it never
-  needs to list the waitlist, and the script's Query and DeleteItem are the
-  operator's. Maintenance is atomic with respect to joins: one definition
-  says which entries count (every entry stored, past its expiry included,
-  until TTL deletes it), every change to the count is a transaction or a
-  write conditioned on the count's version, which every join moves, and
-  nothing sets the count from a stale read. `delete` and `purge` take one off
-  the count per entry they delete, in the same transaction; `recount` sets
-  the count to the entries stored only if no join or delete came in between,
-  and otherwise reads again. `purge` deletes exactly the entries of one
-  export file, each only as it was exported (an address that joined again
-  since is kept), so it never removes anyone the launch email did not reach.
+  by `backend/scripts/waitlist.py` (`count`, `export`, `delete`, `purge`,
+  `close`, `reopen`, `reset`). The function keeps GetItem, PutItem and
+  UpdateItem only: it never needs to list the waitlist, and the script's
+  Query and DeleteItem are the operator's. `count` only reads. `delete`
+  removes one address whatever its revision (a removal request covers every
+  join of it). `purge` deletes exactly the entries of one export file, each
+  only at its exported revision, so an address that joined again since,
+  however soon (round one compared `joinedAt` in whole seconds and deleted a
+  rejoin in the same second), is kept and it never removes a join the launch
+  email did not reach. `reset` needs the list closed, deletes every item of
+  the partition but the count, then sets the count to 0 only if the list is
+  still closed. None of them lowers the count otherwise (above).
   The export writes a cell a spreadsheet would read as a formula (starting
   with `=`, `+`, `-`, `@`, a tab or a carriage return) with a leading
   apostrophe, and the stored address is never changed. A visitor asks to be
@@ -1062,9 +1091,9 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Pool scenario | `POOL#<use>` | `ITEM#<scenarioId>` | The full scenario with its answer and its descriptor. Shared by every learner; no TTL. |
 | Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>`, then `TEMPLATE#<templateId>#<n>` | One per generation of the template (`PoolItem.generation`: 0 for the first item, n for the replacement published after n items of it were withdrawn): `itemId` of the one item that may have that generation, and `indexed` once it is in the index; put with `attribute_not_exists` when the item is published or parked (publishing a parked item requires the claim to name it), so each generation is published once. |
 | Parked pool items | `POOL#<use>` | `PARKED` | String set `items` of the descriptors of paid items stored but not yet indexed because the index stayed contended. Parking is one transaction with the scenario and its template claim, so a parked item is part of the pool as read and its template stays claimed; the next fill or filler run indexes it. |
-| Waitlist entry | `WAITLIST` | `ENTRY#<normalised email>` | `joinedAt` (when it last joined), `consentVersion`, optional `source`, and `expiresAt` 365 days after it was last written (TTL). Written by every admitted join of its address, in one transaction with the count. |
-| Waitlist count | `WAITLIST` | `COUNT` | `count` of admitted joins, conditioned below `WAITLIST_MAX_ENTRIES`, and `version`, which every change to it increments; lowered by the owner's deletes and purges in the same transaction, rebased by a recount conditioned on the version (`backend/scripts/waitlist.py`). Never below the entries stored. No TTL. |
-| Waitlist discarded count | `WAITLIST` | `DISCARDED` | `count` of admitted joins whose hidden field was filled. A number only. No TTL. |
+| Waitlist entry | `WAITLIST` | `ENTRY#<normalised email>` | Of the address's first admitted join: `joinedOn` (its UTC day), `consentVersion`, `source` (empty when none) and `expiresAt` 365 days after the start of that day (TTL), none of which a repeat changes; and `revision`, a random value every admitted join replaces (purge deletes only the exported revision). Updated by every admitted join of its address, in one transaction with the count. |
+| Waitlist count | `WAITLIST` | `COUNT` | `count` of admitted joins, conditioned below `WAITLIST_MAX_ENTRIES` and on `closed` being absent; `version`, which every change to it increments; `closed` while the owner has closed the list. Only joins raise it; only the owner's reset of a closed list sets it, to 0 (`backend/scripts/waitlist.py`). Never below the entries stored. No TTL. |
+| Waitlist discarded | `WAITLIST` | `DISCARDED` | What the first admitted join whose hidden field was filled named (day, consent version, source) and a revision, updated by every such join with the entry's expression, so it has the same operations. Never an address. TTL like an entry. |
 | Waitlist network counter | `USER#waitlist:<hmac>` | `QUOTA#waitlist#<yyyy-mm-dd>` | A daily quota counter (above) whose principal is a truncated HMAC-SHA256, under the environment's `WAITLIST_NETWORK_KEY`, of the caller's IPv4 address or IPv6 /48, never the address. |
 | Pool audio claim | `POOL#<use>` | `AUDIOCLAIM#<itemId>` | As the learner's audio claim, one per pool item whoever asks; the clip is `pool-audio/<use>/<itemId>.mp3`, which no lifecycle rule expires (a learner's own clips under `audio/` expire after 30 days). |
 
@@ -1097,6 +1126,23 @@ stored; an analysis adds one to a counter. A learner's misses are item ids
 in the shared pool, and closed round records expire after 30 days. The
 progression item and served sets are kept with the profile for as long as
 the account exists; served sets are what keeps practice fresh.
+
+**Logs and backups.** Deleting an item does not delete every copy, and the
+privacy page says so. The table's point in time recovery (`infra/dynamodb.tf`)
+can restore it as it was at any moment of the last 35 days, so a deleted or
+expired item (a waitlist entry, a daily counter, a training record) stays
+restorable for that long. The API's access log records every request's time,
+source IP address, user agent, route and status, never a body, and the
+function's log records outcomes, counts and error types, never a body, an
+address or pasted content; both keep `log_retention_days` (30 in prod, 14 in
+dev), which a validation caps at 30. The numbers live in
+`infra/data-retention.json`, which Terraform applies and
+`frontend/src/features/legal/retention.test.ts` ties to the privacy page word
+for word. HTTP API access logging is configured per stage, not per route, so
+the waitlist's requests are logged like every other: dropping the source IP
+from the stage would lose abuse forensics on every route, so the page states
+it instead, and a waitlist entry keeps only its day so that the log does not
+match it to the second.
 
 ## Monitoring
 

@@ -630,11 +630,18 @@ at `PutMetricAlarm` with AccessDenied part way through, after independent
 changes (the function, the user pool, the routes) were already applied, which
 Terraform does not roll back, and before the site build, which the workflow
 then skips. The deploy now checks first: after planning, both the plan and the
-apply job read every alarm the plan manages with their own role ("Require
-bootstrap to cover every alarm in the plan", `.github/workflows/deploy.yml`),
-which is refused exactly when bootstrap is behind, and stop before anything is
-applied, naming bootstrap as the fix. Re-apply bootstrap and run the deploy
-again.
+apply job read every alarm the plan manages with their own role ("Stop if
+bootstrap does not grant the plan's alarms", `.github/workflows/deploy.yml`),
+before anything is applied. What it detects is a bootstrap that was not
+re-applied at all: the read grant both roles share does not name the new
+alarms yet, so the read is refused (exit 3, naming bootstrap as the fix;
+re-apply it and deploy again). What it cannot detect is a bootstrap apply
+that stopped part way, granting the read but not the apply role's separate
+write statement: nothing can check a write without making one, so the deploy
+then still stops at `PutMetricAlarm` as above. If a bootstrap apply failed,
+finish it before deploying. Any other failure of the check (throttling, a
+network error) is not an authorisation problem: it stops with its own message
+(exit 4) and nothing was changed; deploy again.
 
 The same deploy carries a new content rules pin (`CONTENT_RULES`: the
 fingerprint's closure was narrowed to content modules, so the pin moves once),
@@ -643,18 +650,22 @@ so after it the owner runs the free `seed_practice_pool.py --backfill` there
 fires and pooled items are not served. Later quota kinds and errors no longer
 move it.
 
-**Before ads run or production's cutover with the waitlist on**:
+**Before any production cutover** (open or waitlist mode alike):
 
 - The public contact mailbox, `admin@phishai.co`, must exist and be read: the
-  privacy page, the terms, the consent text and `SECURITY.md` send removal
-  requests, data questions and security reports there
-  (`frontend/src/site/contact.ts`).
+  privacy page and the terms show it in either mode, and they, the consent
+  text and `SECURITY.md` send removal requests, data questions and security
+  reports there (`frontend/src/site/contact.ts`).
+
+**Before ads run or the waitlist is switched on in production**, also:
+
 - Decide the limits with the trade off in mind: a network is an IPv4 address
   or an IPv6 /48, so people who share one (carrier NAT, an office, a
   carrier's /48) share `waitlist_ip_daily_quota`; once
   `waitlist_global_daily_quota` is used up every visitor gets 429 until
   midnight UTC, and the daily limit alarm emails you; repeats count against
-  `waitlist_max_entries` like new addresses.
+  `waitlist_max_entries` like new addresses, and no maintenance gives those
+  slots back while the list is live (below), so set the cap with room for them.
 
 **To switch an environment to waitlist mode**, in a pull request into `dev`
 (and for prod, the promotion to `main`):
@@ -685,7 +696,7 @@ reaches the sign up form; and while the pool and the function still
 disagree, both pages say accounts are being switched over and offer a
 reload (`docs/architecture.md`, Waitlist). Switching back is the same change
 with `open`; entries already on the list are kept until they expire or the
-owner purges them.
+owner deletes them.
 
 **Export, count and delete** (the owner's own credentials, never the
 function's role, which cannot Query; `--account` is the environment's account
@@ -696,8 +707,10 @@ cd backend
 uv run python scripts/waitlist.py --environment dev --account "$EXPECTED_ACCOUNT_ID" count
 uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production export --out waitlist-prod.csv
 printf '%s\n' 'someone@example.com' | uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production delete
-uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production recount --confirm
 uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production purge --export waitlist-prod.csv --confirm-delete-exported
+uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production close --confirm
+uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production reset --confirm-delete-all
+uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production reopen --confirm
 ```
 
 The export is a new file only its owner can read (it refuses to overwrite);
@@ -706,7 +719,9 @@ would read as a formula is written with a leading apostrophe (the stored
 address is unchanged), so an address that starts with `=`, `+`, `-` or an
 apostrophe appears with one; check such rows by hand before mailing. `delete`
 reads the address from standard input so it stays out of shell history; a
-removal request (by email to the public contact) is one `delete`.
+removal request (by email to the public contact) is one `delete`, whatever
+the entry's revision. The table's point in time recovery still holds a
+deleted entry for 35 days (`data-retention.json`), as the privacy page says.
 
 **The launch email, in this order**, so nobody is deleted without the email
 the consent text promises:
@@ -718,28 +733,43 @@ the consent text promises:
 3. Send the email to the addresses in that file, from your own mail account
    (the product sends none).
 4. `purge --export <file> --confirm-delete-exported`. It deletes exactly that
-   file's entries, each only as it was exported: an address that joined
-   again after the export, or that was already deleted, is kept and counted
-   in the output. It never removes anyone the file does not list, so even a
-   join that slipped in before step 1 took effect is kept for the next
-   export.
+   file's entries, each only at its exported revision (a random value every
+   admitted join replaces, so a join in the same second as the exported one
+   still differs): an address that joined again after the export, or that was
+   already deleted, is kept and counted in the output. It never removes a
+   join the file does not include, so even one that slipped in before step 1
+   took effect is kept for the next export.
 5. Delete the export file.
+6. Only to start a new list later: `close --confirm`, `reset
+   --confirm-delete-all` (refused unless the list is closed; it deletes every
+   entry and sets the count to 0), then `reopen --confirm` when the list
+   should admit joins again.
 
-Retention: every entry stops being used 365 days after it last joined (the
-export skips it) and DynamoDB TTL deletes it shortly after, usually within a
-few days; the consent text says exactly that.
+Retention: every entry stops being used 365 days after the UTC day of its
+address's first admitted join (the export skips it), and a repeat never moves
+that or changes what the entry records (day, consent version, source); DynamoDB
+TTL deletes it shortly after, usually within a few days. A repeat in the days
+between expiry and TTL's deletion does not renew the entry; a join after the
+deletion starts a new one. The consent text says exactly that.
 
-**Maintenance runs safely beside live joins.** Every change to the count is a
-transaction or is conditioned on the count's version, which every join moves:
-`delete` and `purge` take one off per entry deleted, in the same
-transaction; `recount` sets the count to the entries stored (past their
-expiry included, until TTL deletes them) only if no join or delete came in
-between, and otherwise reads again, then refuses after five tries. When the
-near capacity alarm fires: export, then raise `waitlist_max_entries`, run
-`recount` (it frees the slots of repeats and of entries TTL deleted), or
-switch back to `open`. When the daily limit alarm fires, every visitor is
-refused until midnight UTC: look at the traffic, then raise
-`waitlist_global_daily_quota` or wait.
+**The count only rises while the list is live.** No answer may depend on which
+addresses are listed, including after maintenance (docs/architecture.md,
+Waitlist), so nothing sets the count from the entries stored and neither
+`delete`, `purge` nor TTL lowers it: each would make the next answers depend
+on whether the deleted address had been listed. `count` is a read only
+report. Capacity comes back in exactly two ways: raising
+`waitlist_max_entries` (up to 1,000,000, the contract's bound), or a `reset`,
+which needs the list closed first. A closed list answers every join with 409
+`waitlist_full`, so nothing is written between the reset's deletes and its new
+count, and the count after it is 0 whatever was listed.
+
+**When the near capacity alarm fires** (90 percent of `waitlist_max_entries`
+admitted joins, repeats included): look at the traffic (repeats and the hidden
+field use slots too), then raise `waitlist_max_entries` in a pull request,
+switch back to `open`, or, once the launch email went to an export, close and
+reset. **When the daily limit alarm fires**, every visitor is refused until
+midnight UTC: look at the traffic, then raise `waitlist_global_daily_quota`
+or wait.
 
 **Rotating the network key** (the HMAC key behind each network's daily
 count): raise `waitlist_network_key_generation` in `environments/<env>.tfvars`
