@@ -82,12 +82,8 @@ from phishai.adapters.bedrock import BedrockModel
 from phishai.adapters.dynamodb import DynamoRepository
 from phishai.domain.models import MAX_TRANSCRIPT_CHARS, ScenarioType, Verdict
 from phishai.domain.progression.items import ItemUse
-from phishai.domain.progression.pool import (
-    ItemState,
-    item_state,
-    template_catalog,
-    unavailable_templates,
-)
+from phishai.domain.progression.pool import template_catalog, unavailable_templates
+from phishai.domain.progression.standing import ItemState, item_state
 from phishai.ports import PoolSnapshot
 from phishai.progression_service import ProgressionService, StockOutcome
 from phishai.quota_gate import QuotaGate

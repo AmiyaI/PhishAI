@@ -11,6 +11,7 @@ from botocore.stub import Stubber
 from mypy_boto3_dynamodb import DynamoDBClient
 
 from phishai.adapters.dynamodb import (
+    LOG_PAGE,
     POOL_PAGE,
     POOL_PARKED_SK,
     POOL_WRITE_RETRIES,
@@ -33,22 +34,24 @@ from phishai.domain.models import IndicatorCategory, Scenario, ScenarioType, Ver
 from phishai.domain.pretext_model import Ask, premise_fingerprint
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse, PoolItem
-from phishai.domain.progression.pool import (
-    ItemState,
-    Reservation,
-    item_state,
-    pool_item,
-    servable,
-    template_id,
-    unavailable_templates,
+from phishai.domain.progression.modules import ModuleStatus
+from phishai.domain.progression.pool import Reservation, pool_item, unavailable_templates
+from phishai.domain.progression.records import (
+    AnswerEntry,
+    AnswerPhase,
+    ModuleEvent,
+    ModuleEventKind,
+    Outbox,
 )
 from phishai.domain.progression.seeded import SEEDED_PREMISES, UNKNOWN_PREMISE
+from phishai.domain.progression.standing import ItemState, item_state, servable, template_id
 from phishai.ports import (
     LearnerWrite,
     PoolAddOutcome,
     PoolEntry,
     PoolSnapshot,
     ProfileVersionConflictError,
+    ProgressionLogOutOfStepError,
 )
 from tests.adapters.test_dynamodb import _canceled
 from tests.conftest import TABLE
@@ -90,7 +93,8 @@ def _saved_round(repo: DynamoRepository) -> tuple[ln.LearnerState, ln.ClosedReco
     )
     closed_state, record = ln.close_open_round(state, NOW + timedelta(minutes=1))
     assert record is not None
-    return closed_state.model_copy(update={"version": 2}), record
+    # The state and the round record only: what closing logged is tested with the logs.
+    return closed_state.model_copy(update={"version": 2, "outbox": Outbox()}), record
 
 
 def test_a_missing_learner_is_a_new_learner(repo: DynamoRepository) -> None:
@@ -898,3 +902,200 @@ def test_every_progression_and_pool_read_is_strongly_consistent(
         call()
         assert len(reads) > before, call
     assert all(r.get("ConsistentRead") is True for r in reads), reads
+
+
+# The answer log and the module event log
+
+
+def _answer_entry(n: int) -> AnswerEntry:
+    return AnswerEntry(
+        round_id="0d5e1a2b-0000-4000-8000-000000000001",
+        item_id=f"item-{n:06d}",
+        template_id=f"tpl-{n:06d}",
+        module=ScenarioType.EMAIL,
+        kind=Verdict.PHISHING,
+        tier=1,
+        phase=AnswerPhase.FIRST,
+        verdict=Verdict.LEGITIMATE,
+        correct=False,
+        new=True,
+        counted=True,
+        at=NOW + timedelta(seconds=n),
+        seconds=12.5,
+        rules_version=1,
+    )
+
+
+def _logged_write(version: int, answers: int, already: int) -> LearnerWrite:
+    entries = tuple(_answer_entry(already + n) for n in range(answers))
+    event = ModuleEvent(
+        kind=ModuleEventKind.FIX_IT_OPENED,
+        module=ScenarioType.EMAIL,
+        at=NOW,
+        status=ModuleStatus.NOT_SHOWN,
+        pass_mark=80,
+        rules_version=1,
+        fix_it_id=f"item-{already:06d}",
+    )
+    state = ln.LearnerState(
+        version=version, answer_log_count=already + answers, module_event_count=version
+    )
+    return LearnerWrite(
+        state=state,
+        expected_version=version - 1,
+        answers=entries,
+        answers_from=already,
+        events=(event,),
+        events_from=version - 1,
+    )
+
+
+def test_log_entries_are_appended_in_order_across_pages(repo: DynamoRepository) -> None:
+    written = 0
+    for version, count in enumerate((LOG_PAGE - 3, 7, 1, LOG_PAGE + 2), start=1):
+        repo.save_learner(USER, _logged_write(version, count, written))
+        written += count
+    log = repo.get_answer_log(USER, 0, written)
+    assert [e.item_id for e in log] == [f"item-{n:06d}" for n in range(written)]
+    assert len(repo.get_module_events(USER, 0, 4)) == 4
+    assert repo.get_module_events(USER, 1, 3) == repo.get_module_events(USER, 0, 4)[1:3]
+    assert repo.get_answer_log(OTHER, 0, written) == ()
+    assert repo.get_answer_log(USER, 0, 5) == log[:5]
+    # A range across a page boundary, and an empty one.
+    middle = repo.get_answer_log(USER, LOG_PAGE - 2, LOG_PAGE + 3)
+    assert middle == log[LOG_PAGE - 2 : LOG_PAGE + 3]
+    assert repo.get_answer_log(USER, 4, 4) == ()
+
+
+def test_a_log_range_reads_only_the_pages_that_hold_it(
+    repo: DynamoRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo.save_learner(USER, _logged_write(1, 3 * LOG_PAGE, 0))
+    keys: list[str] = []
+    real = repo._get
+
+    def counted(pk: str, sk: str) -> dict[str, Any] | None:
+        keys.append(sk)
+        return real(pk, sk)
+
+    monkeypatch.setattr(repo, "_get", counted)
+    entries = repo.get_answer_log(USER, 2 * LOG_PAGE + 1, 2 * LOG_PAGE + 5)
+    assert [e.item_id for e in entries] == [
+        f"item-{n:06d}" for n in range(2 * LOG_PAGE + 1, 2 * LOG_PAGE + 5)
+    ]
+    assert keys == ["ANSWERS#2"]
+
+
+def test_a_log_entry_cannot_be_written_twice_or_over_another(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    repo.save_learner(USER, _logged_write(1, 3, 0))
+    # A write whose state check passes but whose log offset is stale (a defect, never a
+    # retry: the state's version already refuses those) is refused by the page itself.
+    dynamodb.put_item(
+        TableName=TABLE,
+        Item={
+            "pk": {"S": f"USER#{USER}"},
+            "sk": {"S": "PROGRESSION"},
+            "version": {"N": "1"},
+            "state": {"S": ln.LearnerState(version=1).model_dump_json()},
+        },
+    )
+    with pytest.raises(ProgressionLogOutOfStepError):
+        repo.save_learner(USER, _logged_write(2, 2, 1))
+    assert len(repo.get_answer_log(USER, 0, 10)) == 3
+
+
+def test_a_learner_whose_state_was_deleted_alone_fails_as_out_of_step_not_busy(
+    repo: DynamoRepository, dynamodb: DynamoDBClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Review S5: deleting only USER#<sub>/PROGRESSION (a partial reset, or restoring that
+    one item) leaves log pages the fresh state does not count. That is a defect to alarm on,
+    not contention to retry: it is reported once, by name, and never as a conflict."""
+    repo.save_learner(USER, _logged_write(1, 3, 0))
+    dynamodb.delete_item(
+        TableName=TABLE, Key={"pk": {"S": f"USER#{USER}"}, "sk": {"S": "PROGRESSION"}}
+    )
+    assert repo.get_learner(USER) == ln.LearnerState()
+    with caplog.at_level("ERROR"), pytest.raises(ProgressionLogOutOfStepError):
+        repo.save_learner(USER, _logged_write(1, 1, 0))
+    assert "progression log out of step" in caplog.text
+    # A write that appends nothing (no log entry) is not affected.
+    repo.save_learner(USER, LearnerWrite(state=ln.LearnerState(version=1), expected_version=0))
+
+
+def test_a_version_race_is_still_a_conflict_whatever_the_log_pages_say(
+    repo: DynamoRepository,
+) -> None:
+    """Two writers read version 1; the first appends. The second fails on both the state
+    and its page: that is the ordinary race, retried, never out of step."""
+    repo.save_learner(USER, _logged_write(1, 2, 0))
+    repo.save_learner(USER, _logged_write(2, 2, 2))
+    with pytest.raises(ProfileVersionConflictError):
+        repo.save_learner(USER, _logged_write(2, 1, 2))
+
+
+def test_a_transition_s_outbox_is_written_to_the_logs_and_never_stored_in_the_state(
+    repo: DynamoRepository, dynamodb: DynamoDBClient
+) -> None:
+    """Review nit 7: through persistence, not a helper that empties the outbox itself. A
+    round closed with items unanswered records entries and events; draining counts them
+    into the state, the write appends them, and the stored state has no outbox."""
+    items = [_descriptor(n) for n in range(8)]
+    opened, _ = ln.start(
+        ln.LearnerState(), ln.serve(items, set(), set()), round_id="round-1", now=NOW
+    )
+    repo.save_learner(
+        USER,
+        LearnerWrite(
+            state=opened.model_copy(update={"version": 1}),
+            expected_version=0,
+            served=tuple(items),
+            served_on=NOW.date(),
+        ),
+    )
+    closed, record = ln.close_open_round(opened, NOW + timedelta(minutes=1))
+    outbox = closed.outbox
+    assert len(outbox.answers) == 8
+    assert outbox.events
+    drained, appended = closed.drained()
+    assert appended == outbox
+    assert drained.outbox == Outbox()
+    assert (drained.answer_log_count, drained.module_event_count) == (
+        8,
+        len(outbox.events),
+    )
+    repo.save_learner(
+        USER,
+        LearnerWrite(
+            state=drained.model_copy(update={"version": 2}),
+            expected_version=1,
+            closed=record,
+            closed_expires_at=NOW + timedelta(days=30),
+            answers=appended.answers,
+            answers_from=0,
+            events=appended.events,
+            events_from=0,
+        ),
+    )
+    stored = dynamodb.get_item(
+        TableName=TABLE, Key={"pk": {"S": f"USER#{USER}"}, "sk": {"S": "PROGRESSION"}}
+    )["Item"]
+    assert "outbox" not in json.loads(stored["state"]["S"])
+    assert repo.get_learner(USER).answer_log_count == 8
+    assert repo.get_answer_log(USER, 0, 8) == outbox.answers
+    assert repo.get_module_events(USER, 0, len(outbox.events)) == outbox.events
+
+
+def test_a_full_log_page_fits_an_item_with_room_to_spare() -> None:
+    largest = _answer_entry(999_999).model_copy(
+        update={
+            "fix_it_id": "x" * 64,
+            "item_id": "y" * 64,
+            "template_id": "tpl-" + "z" * 96,
+            "attempt": 1000,
+        }
+    )
+    size = len(json.dumps([largest.model_dump_json()] * LOG_PAGE).encode())
+    # An append is billed on the page's size, twice in a transaction: pages stay small.
+    assert size < 16_000, size

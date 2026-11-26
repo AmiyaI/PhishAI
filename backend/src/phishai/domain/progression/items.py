@@ -60,7 +60,7 @@ class PoolItem(DomainModel):
     use: ItemUse = ItemUse.PRACTICE
     # The id of the company the scenario is about (phishai.domain.organizations), so the
     # pool can tell when its entry no longer admits that company
-    # (phishai.domain.progression.pool.item_state). Descriptors published before it was
+    # (phishai.domain.progression.standing.item_state). Descriptors published before it was
     # recorded lack it until the owner's backfill writes it (seed_practice_pool.py
     # --backfill); until then such an item is not served and its template not replaced.
     organization: Text | None = None
@@ -72,7 +72,7 @@ class PoolItem(DomainModel):
     # (phishai.domain.content_rules.CONTENT_RULES): a fill's item passed them when it was
     # generated. An item judged under other rules, or never (published before this was
     # recorded), is unverified until the owner's revalidation (seed_practice_pool.py
-    # --backfill) judges it again (phishai.domain.progression.pool.item_state).
+    # --backfill) judges it again (phishai.domain.progression.standing.item_state).
     checked: Text | None = None
     # The fingerprint of the library entry its scenario was written from
     # (phishai.domain.pretext_model.premise_fingerprint): an item whose entry's premise has

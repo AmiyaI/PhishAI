@@ -50,7 +50,8 @@ from pydantic import Field, model_validator
 
 from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant, utc
-from phishai.domain.progression.items import AnsweredItem, Count, ItemUse, PoolItem, Seconds
+from phishai.domain.progression.items import AnsweredItem, Count, PoolItem, Seconds
+from phishai.domain.progression.standing import NewItems
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,29 +156,22 @@ def _choose(
 
 
 def compose_round(
-    pool: Sequence[PoolItem],
+    fresh: NewItems,
     *,
     weak_categories: Sequence[IndicatorCategory],
     tiers: Mapping[ScenarioType, int],
-    seen_ids: Collection[str],
-    seen_templates: Collection[str],
     rng: Random,
     rules: RoundRules = DEFAULT_ROUND_RULES,
 ) -> RoundPlan:
-    """Choose a round. `weak_categories` is weakest first; `tiers` is the preferred tier per
-    channel (phishai.domain.progression.skill.preferred_tiers); `seen_ids` and
-    `seen_templates` are every scenario and template the learner has been served."""
+    """Choose a round from `fresh`, the items this learner may be served as new
+    (phishai.domain.progression.standing.new_to_learner, read with the items held for
+    fix-it checks counted as seen, phishai.domain.progression.fixits.holds, since a round
+    never serves those). `weak_categories` is weakest first; `tiers` is the preferred tier
+    per channel (phishai.domain.progression.skill.preferred_tiers)."""
     # Drawn first, so the split never depends on the pool.
     legitimate = rng.randint(rules.min_per_class, rules.size - rules.min_per_class)
     wanted = {Verdict.LEGITIMATE: legitimate, Verdict.PHISHING: rules.size - legitimate}
-    fresh = {
-        item.id: item
-        for item in pool
-        if item.use is ItemUse.PRACTICE
-        and item.id not in seen_ids
-        and item.template_id not in seen_templates
-    }
-    shuffled = list(fresh.values())
+    shuffled = list(fresh)
     rng.shuffle(shuffled)
     eligible = {verdict: [i for i in shuffled if i.answer is verdict] for verdict in Verdict}
     templates = {verdict: {i.template_id for i in eligible[verdict]} for verdict in Verdict}
@@ -255,6 +249,9 @@ class ClosedRound(DomainModel):
     opened_at: Instant
     expires_at: Instant
     closed_at: Instant
+    # A round with a correction phase closed with items still to answer right again
+    # (phishai.domain.progression.learner): it is not finished.
+    corrections_pending: bool = False
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -266,8 +263,12 @@ class ClosedRound(DomainModel):
 
     @property
     def finished(self) -> bool:
-        """Every declared item answered before the round expired."""
-        return self.closed_at <= self.expires_at and all(a.answered for a in self.answered)
+        """Every declared item answered (and every correction made) before it expired."""
+        return (
+            self.closed_at <= self.expires_at
+            and all(a.answered for a in self.answered)
+            and not self.corrections_pending
+        )
 
     @property
     def fresh(self) -> tuple[AnsweredItem, ...]:

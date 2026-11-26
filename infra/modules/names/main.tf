@@ -37,6 +37,7 @@ locals {
     waitlist_near_capacity       = "${local.name}-waitlist-near-capacity"
     waitlist_daily_limit_reached = "${local.name}-waitlist-daily-limit-reached"
     pool_filler_rule             = "${local.name}-pool-filler"
+    health_canary_rule           = "${local.name}-health-canary"
     lambda_boundary_policy       = "${local.name}-lambda-boundary"
     plan_role                    = "github-${local.name}-plan"
     apply_role                   = "github-${local.name}-apply"
@@ -70,6 +71,8 @@ locals {
   amplify_app_arn    = "arn:${local.p}:amplify:${local.r}:${local.a}:apps/${var.amplify_app_id}"
   amplify_branch_arn = "${local.amplify_app_arn}/branches/${local.environment.amplifyBranch}"
 
+  function_arn = "arn:${local.p}:lambda:${local.r}:${local.a}:function:${local.resources.function}"
+
   log_group_names = [local.resources.lambda_log_group, local.resources.api_access_log_group]
 
   # Global cross-Region inference is authorized on three ARNs: the inference
@@ -87,10 +90,13 @@ locals {
   arns = {
     table        = "arn:${local.p}:dynamodb:${local.r}:${local.a}:table/${local.resources.table}"
     audio_bucket = "arn:${local.p}:s3:::${local.resources.audio_bucket}"
+    # The function's unqualified ARN: the value of the aws:lambda:FunctionArn
+    # encryption context Lambda uses for its environment variables.
+    function = local.function_arn
     # The function and its qualified ARNs (versions and aliases).
     functions = [
-      "arn:${local.p}:lambda:${local.r}:${local.a}:function:${local.resources.function}",
-      "arn:${local.p}:lambda:${local.r}:${local.a}:function:${local.resources.function}:*",
+      local.function_arn,
+      "${local.function_arn}:*",
     ]
     function_role          = "arn:${local.p}:iam::${local.a}:role/${local.resources.function_role}"
     lambda_boundary_policy = "arn:${local.p}:iam::${local.a}:policy/${local.resources.lambda_boundary_policy}"
@@ -108,6 +114,7 @@ locals {
     api_access_log_streams = "arn:${local.p}:logs:${local.r}:${local.a}:log-group:${local.resources.api_access_log_group}:log-stream:*"
     alerts_topic           = "arn:${local.p}:sns:${local.r}:${local.a}:${local.resources.alerts_topic}"
     pool_filler_rule       = "arn:${local.p}:events:${local.r}:${local.a}:rule/${local.resources.pool_filler_rule}"
+    health_canary_rule     = "arn:${local.p}:events:${local.r}:${local.a}:rule/${local.resources.health_canary_rule}"
     alarms                 = [for n in values(local.alarms) : "arn:${local.p}:cloudwatch:${local.r}:${local.a}:alarm:${n}"]
     amplify_app            = local.amplify_app_arn
     amplify_branch         = local.amplify_branch_arn

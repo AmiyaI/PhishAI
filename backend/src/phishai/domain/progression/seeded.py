@@ -4,8 +4,8 @@ dev's pool was seeded by #18 (commit 053ed12) before pool descriptors recorded t
 fingerprint of the entry they were written from (PoolItem.premise). Its items were all
 generated from the library at that commit: nothing else was ever deployed with a pool. So
 the owner's backfill (seed_practice_pool.py --backfill) stamps each such item with its
-entry's fingerprint at that commit (phishai.domain.progression.pool.revalidated), and the
-comparison every item gets (pool.item_state) withdraws those whose entry changed since,
+entry's fingerprint at that commit (phishai.domain.progression.standing.revalidated), and the
+comparison every item gets (standing.item_state) withdraws those whose entry changed since,
 their templates free for a replacement. An item whose template is not here cannot have
 come from that commit, so it is stamped UNKNOWN_PREMISE, which matches no entry: withdrawn.
 

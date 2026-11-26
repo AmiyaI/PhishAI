@@ -1,17 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { useSeenOnce } from '../../motion/inView.ts'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
 import { activeWordCount } from './taglineProgress.ts'
-import { TRACE } from './traceGeometry.ts'
+import { hookPath, TRACE } from './traceGeometry.ts'
 
 type Point = readonly [x: number, y: number]
 
 const points = (...corners: readonly Point[]) => corners.map(([x, y]) => `${String(x)},${String(y)}`).join(' ')
-
-/** The hook's outline from the eye down the shank, round the bend and up to the point, relative to the end of the line. */
-function hookPath(x: number, y: number): string {
-  const n = (value: number) => String(value)
-  return `M${n(x)} ${n(y + 18)} V${n(y + 124)} C${n(x)} ${n(y + 182)} ${n(x - 84)} ${n(y + 182)} ${n(x - 84)} ${n(y + 124)} V${n(y + 104)}`
-}
 
 /**
  * The scene, drawn so it is sharp at any size and pixel density: a glass
@@ -26,7 +21,7 @@ function TraceArt() {
   const id = useId()
   // Every resource gets its own id, so no reference can resolve to another kind of element.
   const ref = (name: string) => `url(#${id}${name})`
-  const { width, height, envelope, seal, sealRadius, ring, lineX, lineEnd } = TRACE
+  const { width, height, envelope, seal, sealRadius, biteRadius, ring, lineX, lineEnd, drop, tug } = TRACE
   const { left, right, top, bottom, radius, flapTip, fold } = envelope
   const cx = seal.x
   const topLeft: Point = [left, top]
@@ -59,7 +54,8 @@ function TraceArt() {
   )
   const bodyPath = `M${String(left + radius)} ${String(top)} H${String(right - radius)} Q${String(right)} ${String(top)} ${String(right)} ${String(top + radius)} V${String(bottom - radius)} Q${String(right)} ${String(bottom)} ${String(right - radius)} ${String(bottom)} H${String(left + radius)} Q${String(left)} ${String(bottom)} ${String(left)} ${String(bottom - radius)} V${String(top + radius)} Q${String(left)} ${String(top)} ${String(left + radius)} ${String(top)} Z`
   const flapPoints = points(topLeft, topRight, tip)
-  const floor = bottom + 14
+  // The floor is where the envelope rested before the hook tugged it up.
+  const floor = bottom + tug + 14
   return (
     <svg className="trace-art block h-auto w-full" viewBox={`0 0 ${String(width)} ${String(height)}`} fill="none" strokeLinecap="round" strokeLinejoin="round">
       <defs>
@@ -79,6 +75,20 @@ function TraceArt() {
         <clipPath id={`${id}bodyclip`}>
           <path d={bodyPath} />
         </clipPath>
+        {/*
+          The bite: once the point has gone in, the hook is cut away inside the seal's left half, so the seal
+          shows there, drawn once, with no copy over it and so no edge. The cut is in the hook's own
+          coordinates, which match the envelope's whenever it shows (both move by the tug together). Its one
+          straight side runs down the seal's middle, where no part of the hook is.
+        */}
+        <mask id={`${id}bite`} maskUnits="userSpaceOnUse" x="0" y={-(drop + tug + 60)} width={width} height={height + drop + tug + 60}>
+          <rect x="0" y={-(drop + tug + 60)} width={width} height={height + drop + tug + 60} fill="white" />
+          <path
+            className="trace-bite"
+            d={`M${String(seal.x)} ${String(seal.y - biteRadius)} A${String(biteRadius)} ${String(biteRadius)} 0 0 0 ${String(seal.x)} ${String(seal.y + biteRadius)} Z`}
+            fill="black"
+          />
+        </mask>
         <clipPath id={`${id}flapclip`}>
           <polygon points={flapPoints} />
         </clipPath>
@@ -93,8 +103,10 @@ function TraceArt() {
       {/* The light the envelope gives off, its floor shadow, and its reflection fading into the floor. */}
       <ellipse cx={cx} cy={(top + bottom) / 2} rx="470" ry="270" fill={ref('bloom')} />
       <ellipse cx={cx} cy={floor + 2} rx="380" ry="46" fill={ref('ground')} />
-      <path className="ta-reflect-shape" d={`M${String(left + 6)} ${String(floor)} H${String(right - 6)} L${String(right - 60)} ${String(floor + 74)} H${String(left + 60)} Z`} fill={ref('reflect')} filter={ref('halo')} />
-      <ellipse className="ta-contact" cx={cx} cy={bottom + 5} rx={(right - left) / 2 - 10} ry="7" filter={ref('halo')} />
+      <path className="ta-reflect-shape" d={`M${String(left + 6)} ${String(floor)} H${String(right - 6)} L${String(right - 48)} ${String(height)} H${String(left + 48)} Z`} fill={ref('reflect')} filter={ref('halo')} />
+      <ellipse className="ta-contact trace-contact" cx={cx} cy={bottom + tug + 5} rx={(right - left) / 2 - 10} ry="7" filter={ref('halo')} />
+
+      <g className="trace-envelope">
 
       {/* The body: glass with an inner glow, its folds each lit their own way, and the flap's shadow on them. */}
       <g clipPath={ref('bodyclip')}>
@@ -128,34 +140,38 @@ function TraceArt() {
       <circle className="trace-ring-glow" cx={seal.x} cy={seal.y} r={ring} strokeWidth="16" />
       <circle className="trace-ring" cx={seal.x} cy={seal.y} r={ring} strokeWidth="4" />
       <circle className="trace-sweep" cx={seal.x} cy={seal.y} r={ring} strokeWidth="6" pathLength="100" strokeDasharray="18 82" />
+      </g>
 
-      {/* The line, and the hook on it: polished steel with a dark edge, a bright highlight and a cool rim. */}
-      <line className="trace-line-glow" x1={lineX} y1="0" x2={lineX} y2={lineEnd} strokeWidth="12" />
-      <line className="trace-line" x1={lineX} y1="0" x2={lineX} y2={lineEnd} strokeWidth="3" />
+      {/* The line and the hook on it, one piece, so the line stays taut and on the hook all the way down: polished steel with a dark edge, a bright highlight and a cool rim. The line runs up past the top of the picture. */}
       <g className="trace-hook">
+        <line className="trace-line-glow" x1={lineX} y1={-(drop + tug + 40)} x2={lineX} y2={lineEnd} strokeWidth="12" />
+        <line className="trace-line" x1={lineX} y1={-(drop + tug + 40)} x2={lineX} y2={lineEnd} strokeWidth="3" />
         <circle className="ta-hook-shadow ta-hook-eye-shadow" cx={lineX} cy={lineEnd + 9} r="8" />
         <circle className="ta-hook-eye" cx={lineX} cy={lineEnd + 9} r="8" stroke={ref('steel')} />
         <path className="trace-hook-wrap" d={`M${String(lineX - 6)} ${String(lineEnd - 14)} h12 M${String(lineX - 6)} ${String(lineEnd - 6)} h12`} strokeWidth="3" />
-        <path className="ta-hook-shadow" d={hook} />
-        <path className="trace-hook-metal" d={hook} stroke={ref('steel')} />
-        <path className="ta-hook-shine" d={hook} transform="translate(-2.5 -1)" />
-        <path className="ta-hook-rim" d={hook} transform="translate(3 0)" />
-        <polygon className="ta-hook-barb" points={points([lineX - 88.5, lineEnd + 106], [lineX - 84, lineEnd + 80], [lineX - 79.5, lineEnd + 100], [lineX - 72, lineEnd + 114], [lineX - 79.5, lineEnd + 110])} />
+        {/* Caught: the point has gone in through the seal's left side, so the seal shows over it there (the bite mask). */}
+        <g mask={`url(#${id}bite)`}>
+          <path className="ta-hook-shadow" d={hook} />
+          <path className="trace-hook-metal" d={hook} stroke={ref('steel')} />
+          <path className="ta-hook-shine" d={hook} transform="translate(-2.5 -1)" />
+          <path className="ta-hook-rim" d={hook} transform="translate(3 0)" />
+          <polygon className="ta-hook-barb" points={points([lineX - 88.5, lineEnd + 106], [lineX - 84, lineEnd + 80], [lineX - 79.5, lineEnd + 100], [lineX - 72, lineEnd + 114], [lineX - 79.5, lineEnd + 110])} />
+        </g>
       </g>
     </svg>
   )
 }
 
 /**
- * The tagline, beside a scam caught before the click. As the section scrolls
- * in, a fishing line lowers a hook toward a sealed envelope while a ring of
- * light sweeps its seal, and the tagline's words light one by one (design
- * rules B11). The hook stops just short, the ring closes, and the next
- * section opens the message up. The whole scene is drawn (TraceArt), so it
- * is sharp at any density, and the line, hook and ring move on their own: a CSS
- * scroll timeline drives them off the main thread where the browser has one,
- * and elsewhere they play once as the panel scrolls into view. Paused or
- * under reduced motion, everything shows the final, composed state.
+ * The tagline, beside a phish that gets caught. As the section scrolls in, a
+ * fishing line lowers a hook all the way down to the seal at the envelope's
+ * centre while a ring of light sweeps the seal, and the tagline's words light
+ * one by one (design rules B11). The hook passes in front of the flap, its
+ * point goes in through the seal, and the line tugs the envelope up: caught.
+ * The whole scene is drawn (TraceArt), so it is sharp at any density, and it
+ * moves on its own: a CSS scroll timeline drives it off the main thread where
+ * the browser has one, and elsewhere it plays once as the panel scrolls into
+ * view. Paused or under reduced motion it shows the end: hooked and tugged.
  */
 export function TraceSection({ lines }: { lines: readonly string[] }) {
   const words = lines.map((line) => line.split(' '))
@@ -165,7 +181,6 @@ export function TraceSection({ lines }: { lines: readonly string[] }) {
   const scene = useRef<HTMLDivElement>(null)
   const motion = useSectionMotion(section)
   const [active, setActive] = useState(0)
-  const [revealed, setRevealed] = useState(() => typeof IntersectionObserver === 'undefined')
 
   const still = motion === 'still'
 
@@ -194,24 +209,8 @@ export function TraceSection({ lines }: { lines: readonly string[] }) {
     }
   }, [total, still])
 
-  // Without scroll timelines the scene plays once as it scrolls into view.
-  useEffect(() => {
-    const element = scene.current
-    if (revealed || !element) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setRevealed(true)
-          observer.disconnect()
-        }
-      },
-      { rootMargin: '0px 0px -20% 0px' },
-    )
-    observer.observe(element)
-    return () => {
-      observer.disconnect()
-    }
-  }, [revealed])
+  // Without scroll timelines the scene plays once as it scrolls a fifth of the screen into view.
+  const revealed = useSeenOnce(scene, { bottom: -0.2 })
 
   const offsets = words.map((_, line) => words.slice(0, line).flat().length)
   return (

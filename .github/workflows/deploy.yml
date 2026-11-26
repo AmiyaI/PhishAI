@@ -36,13 +36,11 @@ env:
   PYTHON_VERSION: "3.14"
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
-  # Changed managed resources and their actions (no attribute values), used
-  # to make sure the apply job applies the changes the plan job showed.
-  PLAN_CHANGES_FILTER: >-
-    [.resource_changes[]? | select(.mode == "managed")
-    | select(.change.actions != ["no-op"] or .change.importing != null)
-    | {address, actions: .change.actions, importing: (.change.importing != null)}]
-    | sort_by(.address)
+  # Changed managed resources, their actions and the names (never the values)
+  # of the attributes an update changes, used to make sure the apply job
+  # applies the changes the plan job showed. The apply's own check that
+  # nothing is left to change is the converge step.
+  DEPLOY_GUARDS: .github/scripts/deploy_guards.py
 
 jobs:
   # The environment of the pushed branch, from infra/environments.json, and
@@ -63,7 +61,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The release gates look up a recorded release in the branch's history.
+          fetch-depth: 0
           persist-credentials: false
+      # A recorded release is probed with its own locked backend (uv run
+      # --frozen). No cache: nothing restored reaches a deploy job.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      # Before anything deploys: a contract version held back from this branch
+      # (api/release-gates.json) fails here, as it fails CI's ci-ok gate, so a
+      # push that bypassed a pull request deploys nothing either.
+      - name: Release gates
+        run: python3 .github/scripts/release_gates.py --branch "$GITHUB_REF_NAME" --base "$GITHUB_SHA"
       - name: Select the environment of this branch
         id: select
         env:
@@ -212,9 +223,10 @@ jobs:
         run: |
           set -euo pipefail
           terraform plan -lock-timeout=5m -no-color -var-file="environments/$ENVIRONMENT.tfvars" -out=tfplan
-          terraform show -json tfplan | jq -S "$PLAN_CHANGES_FILTER" > plan-changes.json
+          terraform show -json tfplan | python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" plan-changes > plan-changes.json
           {
             echo "### Planned changes to $ENVIRONMENT"
+            echo "An update lists the attributes it changes. The apply job fails if anything but the excused differences in $DEPLOY_GUARDS is still planned after the apply."
             echo '```json'
             cat plan-changes.json
             echo '```'
@@ -276,7 +288,9 @@ jobs:
     if: needs.config.outputs.environment != ''
     environment: ${{ needs.config.outputs.github_environment }}
     runs-on: ubuntu-latest
-    # Plan and apply, then the site build (at most 25 minutes).
+    # Plan, apply and the converge plan (each may wait up to 5 minutes for
+    # the state lock), the smoke test (at most 9 minutes, its own limit),
+    # then the site build (at most 25 minutes).
     timeout-minutes: 60
     permissions:
       contents: read
@@ -352,7 +366,7 @@ jobs:
       - name: Require the plan that was reviewed
         run: |
           set -euo pipefail
-          terraform show -json tfplan | jq -S "$PLAN_CHANGES_FILTER" > plan-changes.json
+          terraform show -json tfplan | python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" plan-changes > plan-changes.json
           if ! diff -u "$RUNNER_TEMP/reviewed-plan/plan-changes.json" plan-changes.json; then
             echo "::error::The changes differ from the ones the plan job showed (state or AWS changed in between). Nothing was applied; run the deploy again and review the new plan."
             exit 1
@@ -399,6 +413,57 @@ jobs:
           esac
       - name: Apply
         run: terraform apply -lock-timeout=5m -no-color tfplan
+      # The checks below look at what AWS now runs, not at what the apply
+      # reported, and all three pass before the site is built: a backend that
+      # did not converge or does not answer never gets a new site pointing at
+      # it (the previous site stays live). A failed check names the runbook
+      # section to follow (infra/README.md, Deploy). They once would have
+      # caught a day long outage that every deploy reported as applied
+      # (docs/incidents.md).
+      #
+      # 1. A plan made right after the apply has nothing left to change. A
+      # change planned again on every deploy means the deploy roles cannot
+      # read or write what they manage. The one difference the provider
+      # shows on every plan is excused by name in deploy_guards.py
+      # (ALLOWED_PERSISTENT_DIFFS); anything else fails.
+      - name: Require the apply to converge
+        run: |
+          set -euo pipefail
+          set +e
+          terraform plan -detailed-exitcode -lock-timeout=5m -no-color -var-file="environments/$ENVIRONMENT.tfvars" -out=converge.tfplan
+          code=$?
+          set -e
+          case "$code" in
+            0) echo "Converged: a fresh plan has nothing left to change." ;;
+            2) terraform show -json converge.tfplan | python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" converge ;;
+            *)
+              echo "::error::The plan after the apply failed (exit $code). The site was not published; read the plan output above, then run the deploy again."
+              exit 1
+              ;;
+          esac
+      # 2. The live function can read its environment (Environment.Error is
+      # what Lambda returns when its key cannot be used for the caller) and
+      # its variable names are infra/function-contract.json's. Names only:
+      # the configuration goes straight from the CLI to the check.
+      - name: Require the live function to match the contract
+        run: |
+          set -euo pipefail
+          function_name=$(terraform output -raw function_name)
+          aws lambda get-function-configuration --region "$TF_VAR_region" --function-name "$function_name" --output json \
+            | python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" function-config "$GITHUB_WORKSPACE/infra/function-contract.json"
+      # 3. The deployed API answers: a public route that makes no paid call
+      # returns the demo, and the JWT authorizer refuses a signed-in route
+      # without a token (a 401 from the function itself means the route lost
+      # its authorizer, and fails). A 5xx or a gateway error body fails after
+      # a bounded retry for the cold start: six attempts per route, the two
+      # routes one after the other, at most 7 minutes 40 seconds in all
+      # (deploy_guards.py, SMOKE_BUDGET_SECONDS). The step's own limit is the
+      # hard stop above that.
+      - name: Smoke test the deployed API
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" smoke "$(terraform output -raw api_url)"
       # Amplify does not build the site on push (enable_auto_build is off,
       # infra/hosting.tf): the site is built here, from the commit just
       # applied, once the API, the function and the VITE_* build settings it

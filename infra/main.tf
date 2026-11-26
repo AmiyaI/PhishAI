@@ -60,6 +60,11 @@ locals {
   waitlist_daily_limit_reached = local.function_contract.logMetrics.waitlistDailyLimitReached
   metrics_namespace            = module.names.metrics_namespace
 
+  # The health canary (scheduler.tf): five runs in each five minute period of
+  # the error alarm (monitoring.tf), so a period without a data point means
+  # the canary stopped, never a late run.
+  health_canary_schedule = "rate(1 minute)"
+
   # The one origin presigned audio URLs have: the bucket's regional virtual
   # hosted origin, the form the backend signs (function-contract.json).
   audio_media_origins = [

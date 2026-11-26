@@ -19,10 +19,15 @@ from mypy_boto3_dynamodb import DynamoDBClient
 from phishai.api.problems import ProblemError
 from phishai.api.requests import (
     MAX_ANALYSIS_CHARS,
+    MAX_ROUND_ID_CHARS,
+    MAX_TIME_ZONE_CHARS,
     AnalyzeRequest,
     AttemptRequest,
+    CompleteRoundRequest,
+    CorrectionRequest,
     GenerateRequest,
     RequestBody,
+    ReviewAnswerRequest,
     StartRoundRequest,
     WaitlistJoinRequest,
     parse_body,
@@ -62,8 +67,22 @@ LARGEST: list[tuple[type[RequestBody], str]] = [
     (AnalyzeRequest, _largest({"kind": "email", "content": WIDE * MAX_ANALYSIS_CHARS})),
     (
         StartRoundRequest,
-        _largest({"roundId": "r" * 64, "timeZone": "America/Argentina/ComodRivadavia"}),
+        # With PR #23's fields (contract 1.7.0): every string field at its longest, which
+        # the model's bound now counts (it named roundId and timeZone only).
+        _largest(
+            {
+                "roundId": "r" * MAX_ROUND_ID_CHARS,
+                "timeZone": "A" * MAX_TIME_ZONE_CHARS,
+                "fixItId": "f" * MAX_ROUND_ID_CHARS,
+                "ifOpenRound": "o" * MAX_ROUND_ID_CHARS,
+            }
+        )[:-1]
+        + ',"corrections":false,"fixItCheck":false}',
     ),
+    (CompleteRoundRequest, '{"corrections":false}'),
+    # The attempt numbers have no upper bound; a 300 digit number still fits the overhead.
+    (ReviewAnswerRequest, '{"verdict":"legitimate","attempt":' + "9" * 300 + "}"),
+    (CorrectionRequest, '{"verdict":"legitimate","attempt":' + "9" * 300 + "}"),
     (
         WaitlistJoinRequest,
         _largest(

@@ -183,12 +183,16 @@ run "every_non_demo_route_requires_the_jwt_authorizer" {
       "POST /v1/rounds",
       "GET /v1/rounds/current",
       "POST /v1/rounds/{roundId}/items/{itemId}/answer",
+      "POST /v1/rounds/{roundId}/items/{itemId}/correction",
       "POST /v1/rounds/{roundId}/completion",
       "POST /v1/practice-pool/items",
       "POST /v1/practice-pool/items/{itemId}/audio",
       "GET /v1/me/progression",
       "GET /v1/me/reviews",
       "POST /v1/me/reviews/{itemId}/answer",
+      "GET /v1/me/fix-its",
+      "POST /v1/me/fix-its/{itemId}/acknowledgement",
+      "GET /v1/me/records",
     ])
     error_message = "Routes must be exactly one per operation in api/openapi.yaml."
   }

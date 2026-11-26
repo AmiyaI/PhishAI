@@ -16,24 +16,53 @@ export const demo = {
   subheading: 'Make the call on five scenarios for each channel, written for training. Answers you give here are not saved.',
 }
 
-export const benefits = {
-  heading: 'Training that shows its work',
+/**
+ * Key features: four figures and six cards, each a thing the site does today.
+ * The figures are typed here and checked against their sources by
+ * scripts/key-features.test.ts, which fails when one drifts (the template
+ * count in the backend library, the company list, the contract's channels and
+ * red flag types). Nothing here claims a result for learners.
+ */
+export const keyFeatures = {
+  heading: 'Key features',
+  intro: 'Practice on scams built like the real ones, learn the signs that gave each one away, and keep working on the ones you miss.',
+  /** Typed copy, each figure derived from its source of truth by scripts/key-features.test.ts, which fails when they drift. */
+  stats: [
+    { id: 'templates', value: '200+', label: 'Scenarios', detail: 'Phishing and genuine messages.' },
+    { id: 'companies', value: '52', label: 'Companies', detail: 'Shown with their own logos.' },
+    { id: 'channels', value: '3', label: 'Channels', detail: 'Email, calls and sign in pages.' },
+    { id: 'levels', value: '20', label: 'Levels', detail: 'From Trainee to Guardian.' },
+  ],
   items: [
     {
-      title: 'See exactly what gave it away',
-      body: 'Every answer comes back with the red flags marked inside the message and a plain explanation of why they matter.',
+      id: 'companies',
+      title: 'Real companies, real looking messages',
+      body: 'Scenarios use the names phishers really borrow, in messages written to read like the real thing.',
     },
     {
-      title: 'Practice where attacks happen',
-      body: 'Scams arrive by email, by phone and through fake sign in pages. You practice on all three, not only your inbox.',
+      id: 'channels',
+      title: 'More than your inbox',
+      body: 'Scams also arrive as phone calls you have to listen to and sign in pages you have to inspect. You practice on those too.',
     },
     {
-      title: 'Aimed at your blind spots',
-      body: 'Sign in and new scenarios target the warning signs you miss most, at a difficulty that follows your accuracy.',
+      id: 'adaptive',
+      title: 'Adapts to what you miss',
+      body: 'Each round of eight aims about half its messages at the red flags you miss most, at a difficulty that follows how you are doing.',
     },
     {
-      title: 'Check a message before you click',
-      body: 'Paste a suspicious email, text or link and get a verdict with the evidence behind it. Nothing you paste is stored.',
+      id: 'progress',
+      title: 'XP, levels and achievements',
+      body: 'Right answers on new messages earn XP that carries you up the levels, and a wrong one never takes any away. Achievements mark the milestones.',
+    },
+    {
+      id: 'analyzer',
+      title: 'Check a message yourself',
+      body: 'Paste a suspicious email, text message or link and get a verdict with the evidence behind it. Nothing you paste is stored.',
+    },
+    {
+      id: 'review',
+      title: 'Review what you got wrong',
+      body: 'Messages you miss in a round come back on your Review list. Get one right and it leaves the list.',
     },
   ],
 } as const
@@ -47,7 +76,8 @@ export const steps = {
     },
     {
       title: 'Make the call',
-      body: 'Decide whether it is phishing or legitimate. Take your time. There is no timer.',
+      // The minutes are a round's time limit (RoundRules.time_limit in rounds.py), checked by scripts/round-time.test.ts.
+      body: 'Decide whether it is phishing or legitimate. No message is timed and speed earns nothing. A round stays open for 30 minutes.',
     },
     {
       title: 'Learn the tells',

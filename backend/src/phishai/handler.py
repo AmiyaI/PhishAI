@@ -1,18 +1,19 @@
 """Lambda entry point. Configuration is validated on import, so a bad deploy fails at cold start.
 
 Two kinds of event reach the function: HTTP API requests, resolved by the app, and the
-scheduled pool filler's event, which EventBridge sends with a fixed input (infra/
-scheduler.tf). An HTTP API event never has the filler's top level key (its request body
-is under "body", headers and query under their own keys), so no HTTP request can start a
-fill. An event that carries the key must be exactly the filler's input; one that also
-carries anything else, such as HTTP fields, is refused.
+scheduled rules' events, which EventBridge sends with a fixed input (infra/scheduler.tf):
+the pool filler's and the health canary's. An HTTP API event never has their top level
+key (its request body is under "body", headers and query under their own keys), so no
+HTTP request can start a fill. An event that carries the key must be exactly one of those
+inputs; one that also carries anything else, such as HTTP fields, is refused.
 
-Who can invoke. The function's resource policy lets API Gateway and the one EventBridge
-rule invoke it, but that policy is not an exclusive allowlist: a principal in the same
-account whose own IAM policy allows lambda:InvokeFunction can invoke it directly, with
-any event. The trust assumption is therefore that every such principal is the owner's
-(the deploy roles are denied invocation, infra/bootstrap/iam.tf). Such a caller could
-run a stock run, which the filler's own daily cap and the global pool quota still bound.
+Who can invoke. The function's resource policy lets API Gateway and the two EventBridge
+rules (the pool filler and the health canary) invoke it, but that policy is not an
+exclusive allowlist: a principal in the same account whose own IAM policy allows
+lambda:InvokeFunction can invoke it directly, with any event. The trust assumption is
+therefore that every such principal is the owner's (the deploy roles are denied
+invocation, infra/bootstrap/iam.tf). Such a caller could run a stock run, which the
+filler's own daily cap and the global pool quota still bound.
 """
 
 import os
@@ -31,9 +32,14 @@ logger.setLevel(settings.log_level)
 training, progression, waitlist = build_services(settings)
 app = create_app(training, progression, waitlist)
 
-# The scheduled filler's event: {"phishai": {"task": "stock-practice-pool"}}.
+# The scheduled rules' events (infra/scheduler.tf), {"phishai": {"task": <task>}}, with the
+# task names of infra/function-contract.json (internalTasks).
 INTERNAL_EVENT_KEY = "phishai"
 STOCK_POOL_TASK = "stock-practice-pool"
+# The health canary's task: answered once the configuration has loaded (at import, above),
+# with no AWS call, so its runs cost nothing beyond the invocation and fail exactly when
+# the function cannot start.
+HEALTH_CHECK_TASK = "health-check"
 
 
 def internal_task(event: dict[str, Any]) -> str | None:
@@ -62,6 +68,8 @@ def lambda_handler(event: dict[str, Any], context: LambdaContext) -> dict[str, A
     task = internal_task(event)
     if task is None:
         return app.resolve(event, context)
+    if task == HEALTH_CHECK_TASK:
+        return {"status": "ok"}
     if task != STOCK_POOL_TASK:
         raise ValueError("unknown internal task")
     result = progression.stock_pool()

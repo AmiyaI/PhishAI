@@ -1,5 +1,5 @@
 {
-  "description": "What the infrastructure provides to the API function and what the backend may rely on. infra/tests/security.tftest.hcl asserts the Terraform against this file, and the stack reads logMetrics from it; backend/tests/contract/test_function_contract.py asserts the backend's settings, table keys, AWS calls, audio URL origin and log records against the same file. Change it, the Terraform and the backend together. settings states the values the function accepts for each setting (bounds, choices and the rules between them): the stack refuses to plan values outside them (lambda.tf, a precondition), so a value Terraform accepts can never stop the function at cold start.",
+  "description": "What the infrastructure provides to the API function and what the backend may rely on. infra/tests/security.tftest.hcl asserts the Terraform against this file, and the stack reads logMetrics and internalTasks from it; backend/tests/contract/test_function_contract.py asserts the backend's settings, table keys, AWS calls, audio URL origin, log records and internal tasks against the same file, and every deploy compares the live function's environment variable names with environment (.github/scripts/deploy_guards.py). Change it, the Terraform and the backend together. settings states the values the function accepts for each setting (bounds, choices and the rules between them): the stack refuses to plan values outside them (lambda.tf, a precondition), so a value Terraform accepts can never stop the function at cold start.",
   "function": {
     "handler": "phishai.handler.lambda_handler",
     "runtime": "python3.14",
@@ -69,6 +69,10 @@
     ]
   },
   "audioUrlOrigin": "https://<AUDIO_BUCKET>.s3.<AWS_REGION>.amazonaws.com",
+  "internalTasks": {
+    "stockPracticePool": "stock-practice-pool",
+    "healthCheck": "health-check"
+  },
   "logMetrics": {
     "upstreamModelFailure": {
       "message": "upstream model failure",

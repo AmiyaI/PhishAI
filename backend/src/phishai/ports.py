@@ -14,6 +14,7 @@ from phishai.domain.profile import LearnerProfile
 from phishai.domain.progression.items import ItemUse, PoolItem
 from phishai.domain.progression.learner import ClosedRecord, LearnerState
 from phishai.domain.progression.pool import Reservation
+from phishai.domain.progression.records import AnswerEntry, ModuleEvent
 from phishai.domain.quota import QuotaKind, QuotaLimits, QuotaScope
 from phishai.domain.waitlist import WaitlistEntry
 
@@ -24,6 +25,13 @@ class AttemptAlreadyRecordedError(Exception):
 
 class ProfileVersionConflictError(Exception):
     """The profile changed since it was read, or the write met contention; re-read and retry."""
+
+
+class ProgressionLogOutOfStepError(RuntimeError):
+    """The learner's stored logs do not hold what their state counts: a log page has entries
+    the state does not know of (its PROGRESSION item was deleted or restored alone, while its
+    log pages stayed). Not retried: every later write would fail the same way. Resetting a
+    learner means deleting every USER#<sub> item (backend/scripts/reset_learner.py)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,7 +188,9 @@ class LearnerWrite:
     `served` are the items a new round serves, numbered from `served_from` (the state's
     served count before the round), so each lands in its page of the served sets. `closed`
     is the round the event closed, kept until `closed_expires_at` so a retried completion
-    returns what it earned.
+    returns what it earned. `answers` and `events` are what the event appends to the
+    learner's answer log and module event log, numbered from `answers_from` and
+    `events_from` (the state's log counts before the event).
     """
 
     state: LearnerState
@@ -192,10 +202,18 @@ class LearnerWrite:
     served_on: date | None = None
     closed: ClosedRecord | None = None
     closed_expires_at: datetime | None = None
+    answers: tuple[AnswerEntry, ...] = ()
+    answers_from: int = 0
+    events: tuple[ModuleEvent, ...] = ()
+    events_from: int = 0
 
     def __post_init__(self) -> None:
         if self.served and self.served_on is None:
             raise ValueError("served items are recorded with the day they were served")
+        if self.state.answer_log_count != self.answers_from + len(self.answers):
+            raise ValueError("the state counts the answers this write appends")
+        if self.state.module_event_count != self.events_from + len(self.events):
+            raise ValueError("the state counts the module events this write appends")
 
 
 class ProgressionStore(Protocol):
@@ -215,6 +233,15 @@ class ProgressionStore(Protocol):
         ...
 
     def get_closed_round(self, user_id: str, round_id: str) -> ClosedRecord | None: ...
+
+    def get_answer_log(self, user_id: str, start: int, stop: int) -> tuple[AnswerEntry, ...]:
+        """Entries `start` to `stop` (exclusive) of the learner's answer log, in order; only
+        the pages that hold them are read."""
+        ...
+
+    def get_module_events(self, user_id: str, start: int, stop: int) -> tuple[ModuleEvent, ...]:
+        """Entries `start` to `stop` (exclusive) of the learner's module event log."""
+        ...
 
     def get_pool(self, use: ItemUse) -> PoolSnapshot: ...
 

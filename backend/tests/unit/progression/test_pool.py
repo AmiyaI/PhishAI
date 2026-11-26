@@ -29,38 +29,41 @@ from phishai.domain.progression.pool import (
     TIER_DIFFICULTIES,
     FillInProgressError,
     FillTarget,
-    ItemState,
     OutOfPracticeError,
     PoolAlreadySufficientError,
     Reservation,
-    canonical_seen,
     cell_templates,
     claim_generation,
-    current_premise,
     fill_target,
     fresh_rounds_left,
     generatable,
-    item_state,
     items_needed,
     live_reservations,
     plan_fill,
     plan_template,
     pool_item,
     practice_left,
-    revalidated,
-    servable,
     stock_target,
     template_catalog,
-    template_companies,
-    template_id,
     unavailable_templates,
-    withdrawn,
 )
 from phishai.domain.progression.pool import (
     TIERS as POOL_TIERS,
 )
 from phishai.domain.progression.rounds import compose_round
 from phishai.domain.progression.seeded import SEEDED_PREMISES, UNKNOWN_PREMISE
+from phishai.domain.progression.standing import (
+    ItemState,
+    canonical_seen,
+    current_premise,
+    item_state,
+    new_to_learner,
+    revalidated,
+    servable,
+    template_companies,
+    template_id,
+    withdrawn,
+)
 from tests.pool_templates import library_templates
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, T0, item
 from tests.unit.test_pretext_library import MAX_COHORT_BALANCED_ACCURACY
@@ -167,7 +170,7 @@ def test_a_ready_pool_serves_every_split_in_full() -> None:
         fill_target(pool, seen_ids=set(), seen_templates=set(), tiers=TIERS, rng=Random(1))
     for seed in range(40):
         plan = compose_round(
-            pool, weak_categories=(), tiers=TIERS, seen_ids=(), seen_templates=(), rng=Random(seed)
+            new_to_learner(pool, (), ()), weak_categories=(), tiers=TIERS, rng=Random(seed)
         )
         assert len(plan.items) == 8
         assert not plan.shortfalls
@@ -688,11 +691,9 @@ def test_items_the_library_no_longer_stands_behind_are_never_served_and_count_no
         assert stock_target(old, [], rng=Random(seed)) is not None
     # A round composed from what may be served never holds one.
     plan = compose_round(
-        servable([*old, *_pool(5, 5)]),
+        new_to_learner([*old, *_pool(5, 5)], set(), set()),
         weak_categories=(),
         tiers=TIERS,
-        seen_ids=set(),
-        seen_templates=set(),
         rng=Random(1),
     )
     assert not {i.id for i in plan.items} & {i.id for i in old}

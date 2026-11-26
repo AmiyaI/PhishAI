@@ -391,7 +391,7 @@ hosts. The model only writes the message (`backend/src/phishai/domain/generation
   researched genuine form. Text message entries (19) are library data only
   until that channel exists. Of the others, 235 are live templates, 123
   phishing and 112 genuine (email 51 and 49, calls 35 and 30, pages 37 and
-  33); 16 more keep their ids but are no longer served (an alias of the entry
+  33); 17 more keep their ids but are no longer served (an alias of the entry
   they duplicate, or retired because no company here was confirmed to do what
   they describe, or because the premise was rewritten into a different story,
   which gets a new id), and 1 call waits for a game company confirmed to take
@@ -762,7 +762,7 @@ the plan instead of quietly opening or closing sign up. Both environments are
   promised a free account says the waitlist instead. In `open` mode
   `/waitlist` redirects to sign up. The header had no sign up link and keeps
   "Sign in" for existing accounts.
-- **The endpoint** (`joinWaitlist`, `POST /v1/waitlist`, contract 1.7.0) is
+- **The endpoint** (`joinWaitlist`, `POST /v1/waitlist`, contract 1.8.0) is
   public, the one public route besides the demo (`infra/main.tf` decides it,
   and the plan fails if the contract disagrees in either direction), on its
   own throttle bucket (`waitlist_throttling_*`). In `open` mode it answers 409
@@ -1011,45 +1011,104 @@ which applies the older API first while the newer site is still live.
 - **An older site against a newer API** keeps working: the site checks the
   fields it needs and ignores ones it does not know, so the contract only ever
   adds fields in a minor version. Enums are closed, so a minor version adds
-  no value to an enum a response carries, except to an enum the contract
-  marks `x-open-enum: true`: `IndicatorCategory`, and since 1.7.0 the
-  problem's `ProblemCode` and `QuotaKind`. An open enum's values must match
-  its `pattern`, and the generated type is the known values or any other
-  string, so code must handle an unknown one. A value is added only when
-  every site build that can receive it accepts values it does not know, which
-  normally means the enum is marked open one release earlier (a new red flag
-  category, below). `backend/tests/contract/test_contract.py` lists exactly
-  which enums are open.
-  - `IndicatorCategory`: the site accepts any value that matches the pattern
-    (`frontend/src/api/contract.ts`). A category the site does not know is
-    shown as "Other warning sign", and on the progress page all unknown
-    categories are counted together in one row
-    (`frontend/src/scenario/labels.ts`). Its type, its pattern and every
-    closed enum stay strict: a category that is not a short identifier, or a
-    verdict the site does not know, is still a `ContractError`.
-  - `ProblemCode` and `QuotaKind` were closed through 1.6.0, which added
-    values to them (the codes `pool_exhausted` and `out_of_practice`, the
-    quota kind `pool`), and 1.7.0 both marks them open and adds `signup_open`,
-    `waitlist_full` and `waitlist`. That meets the rule in one release because
-    every site that can receive the new values already accepts unknown ones,
-    for two reasons that each suffice. Every site build has read
-    problems leniently: a code or quota kind the build does not know makes the
-    problem one without a known code, shown by its HTTP status and then the
-    generic message, never a `ContractError` (`asProblem` in
-    `frontend/src/api/client.ts`, unchanged since 1.6.0 and pinned by
-    `client.test.ts`). And the new values are returned only by `joinWaitlist`,
-    which is new in 1.7.0, so the deployed 1.6.0 site, which never calls it,
-    cannot receive them. From 1.7.0 a new code or quota kind needs neither
-    argument: the enums are open.
+  no value to an enum a response carries, with one exception: an enum the
+  contract marks `x-open-enum: true`: `IndicatorCategory`, and from 1.7.0
+  the progression enums that will grow (`RoundKind`, `ModuleStatus`,
+  `CapReason`, `FixItCause`, `FixItState`, `AnswerPhase`, `ModuleEventKind`,
+  for refresh cycles, the three-failures card, milestones and new modules).
+  Its values must match its `pattern`, and the site accepts any value that does
+  (`frontend/src/api/contract.ts`; the generated type is the known values or
+  any other string, so code must handle an unknown one). A category the site
+  does not know is shown as "Other warning sign", and on the progress page
+  all unknown categories are counted together in one row
+  (`frontend/src/scenario/labels.ts`). Its type, its pattern and every other
+  enum stay strict: a category that is not a short identifier, or a verdict
+  the site does not know, is still a `ContractError`.
+  `backend/tests/contract/test_contract.py` lists exactly which enums are
+  open.
+  - `ProblemCode` and `QuotaKind` were closed through 1.7.0, which, like
+    1.6.0, still added values to them (1.6.0: the codes `pool_exhausted` and
+    `out_of_practice`, the quota kind `pool`; 1.7.0: `corrections_pending`,
+    `attempt_out_of_step` and `open_round_mismatch`), and 1.8.0 both marks
+    them open and adds `signup_open`, `waitlist_full` and `waitlist`. That
+    meets the rule in one release because every site that can receive the new
+    values already accepts unknown ones, for two reasons that each suffice.
+    Every site build has read problems leniently: a code or quota kind the
+    build does not know makes the problem one without a known code, shown by
+    its HTTP status and then the generic message, never a `ContractError`
+    (`asProblem` in `frontend/src/api/client.ts`, unchanged since 1.6.0 and
+    pinned by `client.test.ts`). And the new values are returned only by
+    `joinWaitlist`, which is new in 1.8.0, so a deployed earlier site, which
+    never calls it, cannot receive them. From 1.8.0 a new code or quota kind
+    needs neither argument: the enums are open.
 
-  Over the released 1.5.0, 1.6.0 is additive: it removes and changes nothing
-  1.5.0 has. The removed `pool` member of a problem and the `expired` value of
+  Over the
+  released 1.5.0, 1.6.0 is additive: it removes and changes nothing 1.5.0
+  has. The removed `pool` member of a problem and the `expired` value of
   `RoundStatus` changed only within the unreleased 1.6.0 work, before any
   site used them, so they need no compatibility step.
-- **1.7.0** adds `joinWaitlist` and its schemas, makes `ProblemCode` and
+- **1.7.0 (module scores, fix-its, the correction phase, records)** is
+  additive over 1.6.0: new members on `Progression`, `Round`, `RoundItem`,
+  `OpenRound`, `ReviewItem` and the answer result, optional request fields
+  (`corrections`, `fixItCheck`, `fixItId` and `ifOpenRound` on `startRound`,
+  `attempt` on `answerReviewItem`, the `completeRound` body), four new
+  operations (`answerRoundItemCorrection`, `getFixIts`, `acknowledgeFixIt`,
+  `getLearnerRecords`) and three new problem codes, each returned only to a
+  client that sends a 1.7.0 field: `corrections_pending` (the completion
+  body), `attempt_out_of_step` (a numbered attempt) and `open_round_mismatch`
+  (`ifOpenRound`). A 1.6.0 client sends none of these, so its starts close
+  the open round and its reviews are unnumbered, exactly as before.
+  Module lists carry no fixed length (Text messages and other modules may
+  follow). **Mixed clients and the correction phase.** The phase is opt in
+  twice: a round has it only when its start sends `corrections: true`, and
+  `completeRound` enforces it only when the completion sends the body
+  `{"corrections": true}`. A completion without it completes a round with
+  corrections left as a round without the phase (its first answers, bonus and
+  streak day as before 1.7.0). So a 1.6.0 client, which cannot show the
+  phase, never receives `corrections_pending`, also when it resumes, through
+  `getCurrentRound`, a round another device started with the flag (an
+  independent review found the earlier rule, keyed on the start alone,
+  stranded that client). A client that sends the flag knows the code. The
+  site will send both from the release that adds the screens; requiring the
+  phase of every round waits until no deployed client lacks it. Module scores
+  and fix-its are kept for every round, flagged or not, and the first answer
+  is scored either way. A client that leaves the flag out finishes a round
+  with wrong answers without making its corrections: that earns nothing the
+  phase would have withheld except the round's completion (corrections earn
+  no XP and count nowhere, and take one answer each), so it is harmless, but
+  it is not quite "nothing gained".
+  A 1.6.0 site never acknowledges a fix-it, so its learners' fix-its stay
+  `see_why` and are never checked, while each still holds its check pair
+  back from rounds (so seeing why late never strands one: Fix-its in
+  `docs/progression.md`); that is fine on dev, and is why 1.7.0 waits on
+  `main` for the site that acknowledges them (below).
+  **Rollback:** the progression item and closed round records that 1.7.0
+  writes carry fields 1.6.0 refuses (its models forbid unknown fields), so
+  once 1.7.0 has served learners, rolling the API back below it breaks those
+  learners' progression requests until it is rolled forward again. On dev,
+  roll forward instead (the owner accepted this; dev test accounts are reset
+  after the merge). **Before 1.7.0 reaches production the 1.6.1 compatibility
+  release is required** (not built): a 1.6.1 on `main` whose stored models
+  (`LearnerState`, `OpenRound`, `RecordedAnswer`, `ClosedRecord`) accept and
+  write back fields they do not know, so a rollback from 1.7.0 keeps every
+  learner's module state and log counts (answers given while rolled back are
+  simply missing from the module records and logs). A reader that merely ignored unknown fields
+  would be worse than none: writing back without them would reset the log
+  counts, and on rolling forward every such learner would fail as
+  `progression log out of step`. **This is enforced:** `api/release-gates.json`
+  holds contract 1.7.0 back from `main`, and `.github/scripts/release_gates.py`
+  fails every pull request and push headed to `main` at 1.7.0 or later (CI's
+  `ci-ok` needs it) and stops the deploy before it selects an environment,
+  until the owner records the compatibility release there. A recorded one is
+  checked, not trusted: it must be on `main`, carry exactly 1.6.1, and its own
+  backend must read the records 1.7.0 writes (`api/compatibility/`) and write
+  them back whole; that it is deployed and serving, the gate cannot see, so
+  the owner confirms it first (`infra/README.md`, Release gates).
+- **1.8.0** adds `joinWaitlist` and its schemas, makes `ProblemCode` and
   `QuotaKind` named open enums, and adds to them the codes `signup_open` and
   `waitlist_full` and the quota kind `waitlist`, which only `joinWaitlist`
-  returns (`api/CHANGELOG.md`).
+  returns (`api/CHANGELOG.md`). It is additive over 1.7.0 and is held back
+  from `main` by the same release gate as 1.7.0 (`api/release-gates.json`).
 - **A new red flag category ships in two releases.** The first adds it to the
   contract, the site's labels and the backend enum, and emits nothing new;
   the second adds it to `EMITTED_CATEGORIES`. A site built with the open
@@ -1097,7 +1156,9 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | User daily quota | `USER#<sub>` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`, `waitlist`). TTL a day after the UTC day ends. The scheduled filler counts under `USER#system:pool-filler` (no Cognito sub has that form), whose limit is the global one. |
 | Audio claim | `USER#<sub>` | `AUDIOCLAIM#<scenarioId>` | Held by the one request synthesizing that scenario's audio (`claimedBy` token). `expiresAt` is 30 s after the claim, checked in the condition expression because TTL deletion is lazy, and also the TTL attribute that cleans the item up. The winner looks for the clip again before counting anything (a claim taken over after expiry may follow a holder that saved it); released (expiry set to now) if the clip is there, the quota refuses or synthesis fails. |
 | Global daily quota | `GLOBAL` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`, `waitlist`). TTL a day after the UTC day ends. |
-| Learner progression | `USER#<sub>` | `PROGRESSION` | One versioned item: total XP, the day's ledger, streak, hidden skill estimate (JSON text, so its float ratings survive), achievement stats, accuracy tallies, the last 40 (answer, verdict) pairs, time zone, served count, the open round with its answers, and up to 30 misses to review (item ids only). |
+| Learner progression | `USER#<sub>` | `PROGRESSION` | One versioned item: total XP, the day's ledger, streak, hidden skill estimate (JSON text, so its float ratings survive), achievement stats, accuracy tallies, the last 40 (answer, verdict) pairs, time zone, served count, the open round with its answers (and its corrections, and for a fix-it check which fix-it and items it checks), up to 30 misses to review, per module the record (8 + 8 item ids with tier and right or wrong), history counts, status and dates, the open fix-its (item ids and days; one per template met at most, so the library bounds them) and the two log counts (ids only throughout). |
+| Answer log page | `USER#<sub>` | `ANSWERS#<n>` | Entries 25n to 25n + 24 of the learner's answer log, as a list of JSON text: every first answer, correction, item left unanswered and review, with ids, verdict, tier, module, flags, time and rules version; no scenario text. Appended in the event's transaction, conditioned on the page holding exactly the entries before (so none is written twice or over another), never edited, kept as long as the account. A full page is about 9 KB (`LOG_PAGE`, 25 entries; `tests/adapters` pins the worst case). |
+| Module event page | `USER#<sub>` | `MODULEEVENTS#<n>` | Entries 25n to 25n + 24 of the module event log, the same way: each status change and fix-it opened, seen, failed or cleared, with the score and status after it, the pass mark it was decided under and the rules version. |
 | Served set page | `USER#<sub>` | `SERVED#<n>` | String sets `ids` and `templates` of the learner's served items 2,000n to 2,000n + 1,999, forever, so an item is fresh exactly when neither set holds it, and `templateDays` (`<templateId>@<UTC date>` for each serving), kept for spaced revisits; nothing reads it yet. |
 | Closed round | `USER#<sub>` | `ROUND#<roundId>` | The round, its answers and its summary, so a retried completion or answer returns what was recorded. TTL 30 days after it closed. |
 | Pool index | `POOL#<use>` | `INDEX` | `count` of descriptors in the pool (`use` is `practice`; `assessment` is reserved for certificate forms), `rev`, advanced by every pool write, and `pending`, the fills in progress (template, cell, token, expiry) as JSON text. A fill reserves its template and cell here, conditioned on `rev`, before it is paid. |
@@ -1129,7 +1190,10 @@ together with what belongs to the event: the served set additions of a new
 round and the record of a round it closed. A concurrent event fails the
 condition and is retried on a fresh read, where it either finds itself
 already recorded (a double submit, a second device, a retried completion)
-and returns that, or applies to the newer state. A pool addition is one
+and returns that, or applies to the newer state. What the event logs (its
+answers and module events) is appended in that same transaction, to the log
+pages the state's counts select, so a log entry exists exactly when its event
+does. A pool addition is one
 transaction too: the scenario, the index count (conditioned on the count
 read) and the append to the page that count selects. Nothing queries or
 scans, so the function keeps only GetItem, PutItem and UpdateItem: the
@@ -1182,6 +1246,31 @@ whether it surfaced as a 502 (throttling, timeout, unusable output) or a 500
 whose output validation still rejected after the one regeneration. A log metric filter counts
 those records and the alarm fires on the first one, so a retired or
 inaccessible model, which caused the original outage, is noticed at once.
+
+An idle API produces no metrics, and an alarm fed only by requests cannot
+tell "nobody called" from "every call fails" (`docs/incidents.md`). A health
+canary, an EventBridge scheduled rule, invokes the function every minute
+with `{"phishai": {"task": "health-check"}}`, which needs only a function
+that started (its configuration is validated at import) and makes no AWS
+call. Every five minute period of the function error alarm therefore has
+data: the alarm stays in ALARM while the function cannot start and reads a
+period without data (the canary stopped) as breaching. The 5xx alarm,
+which only requests feed, keeps its last state through idle periods. The
+canary needs no IAM role and adds no permission to the function role (the
+function's resource policy admits the rule).
+
+Cost, per environment and month: about 43,200 invocations of a few
+milliseconds at 512 MB, under 0.01 USD for requests and under 0.01 USD for
+compute at the arm64 price, and about 20 MB of platform log lines (START,
+END, REPORT) at 0.50 USD per GB ingested, about 0.01 USD: a few cents in all,
+and within the Lambda free tier where the account still has it. The
+EventBridge pricing page lists no charge for scheduled rules; were each run
+billed as a custom event (1.00 USD per million) it would add 0.04 USD. No
+alarm is added. The paid alternative, a CloudWatch Synthetics canary calling the
+public API through API Gateway, would also catch routing and certificate
+faults, but at 0.0012 USD per run it costs about 10.70 USD a month every
+five minutes (0.86 USD hourly) plus its Lambda, S3 and log charges, so it is
+not used; the deploy's smoke test covers the route at each release.
 
 ## Repository layout
 

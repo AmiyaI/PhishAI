@@ -7,7 +7,7 @@ import '../../styles/sections.css'
 import { useSignupMode, WAITLIST_PATH } from '../../site/signupMode.ts'
 import { DemoSection } from '../demo/DemoSection.tsx'
 import { waitlistEntry } from '../waitlist/content.ts'
-import { BenefitsSection } from './BenefitsSection.tsx'
+import { KeyFeaturesSection } from './KeyFeaturesSection.tsx'
 import { faq, finalCta, tagline } from './content.ts'
 import { PrismSection } from './PrismSection.tsx'
 import { useSettledScroll } from './settledScroll.ts'
@@ -101,7 +101,7 @@ export function BelowTheFold({ scrolledByVisitor }: { scrolledByVisitor?: RefObj
     <div ref={root} className="contents">
       <StakesSection />
       <DemoSection />
-      <BenefitsSection />
+      <KeyFeaturesSection />
       <StepsSection />
       <TraceSection lines={tagline} />
       <PrismSection />

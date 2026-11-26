@@ -71,6 +71,7 @@ NOT_SENT: dict[str, str] = {}
 # issues (a generated scenario's) and the demo's own ids are distinctive as they are.
 EMAIL = "zq7mailbox@zq7domain.example"
 ROUND = "zq7round-0001"
+EARLIER_ROUND = "zq7round-0000"
 ZONE = "Zq7area/Zq7zone"  # well formed and unknown: the round starts, in UTC
 ITEM_PREFIX = "zq7item-"
 ANALYSIS = {
@@ -82,6 +83,7 @@ ANALYSIS = {
 }
 DEMO = {s.id: s for s in load_demo_pool()}
 SEEDED = "<seeded>"  # a path id the case's prepare step supplies from the state it made
+SEEDED_FIX_IT = "zq7fixit-seeded"  # replaced by the id of the learner's ready fix-it
 
 Sent = dict[str, Any]
 Prepare = Callable[[Api, Sent | None], dict[str, str]]
@@ -142,11 +144,12 @@ def _truth(item_id: str) -> str:
 
 
 def _pool(api: Api, *, voice_only: bool = False) -> None:
-    """The demo scenarios as the practice pool, under sentinel ids (voice only: three copies
-    of each call, so every served item is a call)."""
+    """The demo scenarios as the practice pool, under sentinel ids: three copies of each, so
+    a second round finds fresh items (voice only: three copies of each call, so every
+    served item is a call)."""
     repo = DynamoRepository(api.dynamodb, TABLE, sleep=lambda _: None)
     scenarios = [s for s in DEMO.values() if not voice_only or s.type.value == "voice"]
-    for n in range(3 if voice_only else 1):
+    for n in range(3):
         for scenario in scenarios:
             copy = _copy(scenario, n)
             repo.add_pool_item(
@@ -197,6 +200,87 @@ def _missed_round(api: Api, body: Sent | None) -> dict[str, str]:
     return {"itemId": reviews[0]["scenario"]["id"]}
 
 
+def _wrong(item_id: str) -> str:
+    return "legitimate" if _truth(item_id) == "phishing" else "phishing"
+
+
+def _numbered_review(api: Api, body: Sent | None) -> dict[str, str]:
+    """A missed item to review, after `attempt` - 1 wrong reviews of it."""
+    item_id = _missed_round(api, body)["itemId"]
+    for attempt in range(1, int((body or {}).get("attempt", 1))):
+        wrong = {"verdict": _wrong(item_id), "attempt": attempt}
+        assert api.call("answerReviewItem", json_body=wrong, itemId=item_id).status == 200
+    return {"itemId": item_id}
+
+
+def _correcting(api: Api, body: Sent | None) -> dict[str, str]:
+    """A round in its correction phase with its first item answered wrongly, after
+    `attempt` - 1 wrong corrections of it."""
+    _pool(api)
+    started = api.call(
+        "startRound", json_body={"roundId": ROUND, "timeZone": ZONE, "corrections": True}
+    )
+    assert started.status == 201
+    items = [i["scenario"]["id"] for i in started.body["round"]["items"]]
+    api.clock[0] += timedelta(seconds=15)
+    missed = {"verdict": _wrong(items[0])}
+    assert (
+        api.call("answerRoundItem", json_body=missed, roundId=ROUND, itemId=items[0]).status == 200
+    )
+    _play(api, items[1:], correct=True)
+    for attempt in range(1, int((body or {}).get("attempt", 1))):
+        wrong = {"verdict": _wrong(items[0]), "attempt": attempt}
+        corrected = api.call(
+            "answerRoundItemCorrection", json_body=wrong, roundId=ROUND, itemId=items[0]
+        )
+        assert corrected.status == 200
+    return {"itemId": items[0]}
+
+
+def _fix_it(api: Api, *, round_id: str = ROUND) -> str:
+    """A completed round whose first item was answered wrongly: its fix-it, to see why."""
+    _pool(api)
+    started = api.call("startRound", json_body={"roundId": round_id, "timeZone": ZONE})
+    assert started.status == 201
+    items = [i["scenario"]["id"] for i in started.body["round"]["items"]]
+    api.clock[0] += timedelta(seconds=15)
+    missed = {"verdict": _wrong(items[0])}
+    assert (
+        api.call("answerRoundItem", json_body=missed, roundId=round_id, itemId=items[0]).status
+        == 200
+    )
+    for item_id in items[1:]:
+        api.clock[0] += timedelta(seconds=15)
+        right = {"verdict": _truth(item_id)}
+        assert (
+            api.call("answerRoundItem", json_body=right, roundId=round_id, itemId=item_id).status
+            == 200
+        )
+    assert api.call("completeRound", roundId=round_id).status == 200
+    missed_id: str = items[0]
+    return missed_id
+
+
+def _fix_it_to_see(api: Api, body: Sent | None) -> dict[str, str]:
+    return {"itemId": _fix_it(api)}
+
+
+def _fix_it_ready(api: Api, body: Sent | None) -> dict[str, str]:
+    """A fix-it seen a day ago, so its check can open."""
+    item_id = _fix_it(api, round_id=EARLIER_ROUND)
+    assert api.call("acknowledgeFixIt", itemId=item_id).status == 200
+    api.clock[0] += timedelta(days=1)
+    return {}
+
+
+def _round_open(api: Api, body: Sent | None) -> dict[str, str]:
+    """A round open under EARLIER_ROUND, which the start says it believes is open."""
+    _pool(api)
+    started = api.call("startRound", json_body={"roundId": EARLIER_ROUND, "timeZone": ZONE})
+    assert started.status == 201
+    return {}
+
+
 def _voice_round(api: Api, body: Sent | None) -> dict[str, str]:
     _pool(api, voice_only=True)
     item_id = _start(api)[0]
@@ -213,7 +297,7 @@ class Case:
     params: dict[str, str] = field(default_factory=dict)  # SEEDED: from prepare
     query: dict[str, str] | None = None
     # Fields ("body:<name>", "query:<name>") sent with each of these values in turn.
-    choices: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    choices: dict[str, tuple[Any, ...]] = field(default_factory=dict)
     prepare: Prepare = _nothing
     # A record the request must produce, so the test is known to reach that logging path.
     expects: str | None = None
@@ -235,6 +319,7 @@ class Case:
 
 VERDICTS = tuple(v.value for v in Verdict)
 VERDICT = {"body:verdict": VERDICTS}
+FLAG = (False, True)
 CASES = [
     Case(
         "listDemoScenarios",
@@ -320,7 +405,25 @@ CASES = [
         body={"kind": "url", "content": "https://zq7link.example/zq7content"},
         expects="upstream model failure",
     ),
-    Case("startRound", 201, body={"roundId": ROUND, "timeZone": ZONE}, prepare=_seeded_pool),
+    Case(
+        "startRound",
+        201,
+        body={
+            "roundId": ROUND,
+            "timeZone": ZONE,
+            "corrections": False,
+            "ifOpenRound": EARLIER_ROUND,
+        },
+        choices={"body:corrections": FLAG},
+        prepare=_round_open,
+    ),
+    Case(
+        "startRound",
+        201,
+        body={"roundId": ROUND, "timeZone": ZONE, "fixItCheck": True, "fixItId": SEEDED_FIX_IT},
+        choices={"body:fixItCheck": FLAG},
+        prepare=_fix_it_ready,
+    ),
     Case("getCurrentRound", 200, prepare=_open_round),
     Case(
         "answerRoundItem",
@@ -330,7 +433,31 @@ CASES = [
         choices=VERDICT,
         prepare=_open_round,
     ),
-    Case("completeRound", 200, params={"roundId": ROUND}, prepare=_answered_round),
+    Case(
+        "completeRound",
+        200,
+        body={"corrections": False},
+        params={"roundId": ROUND},
+        choices={"body:corrections": FLAG},
+        prepare=_answered_round,
+    ),
+    Case(
+        "answerRoundItemCorrection",
+        200,
+        body={"verdict": "phishing", "attempt": 1},
+        params={"roundId": ROUND, "itemId": SEEDED},
+        choices={**VERDICT, "body:attempt": (1, 2)},
+        prepare=_correcting,
+    ),
+    Case("getFixIts", 200, prepare=_fix_it_to_see),
+    Case("acknowledgeFixIt", 200, params={"itemId": SEEDED}, prepare=_fix_it_to_see),
+    Case(
+        "getLearnerRecords",
+        200,
+        query={"cursor": "0.0"},
+        choices={"query:cursor": ("0.0", "1.0")},
+        prepare=_answered_round,
+    ),
     Case("addPracticePoolItem", 201, prepare=_model_answer, expects="bedrock converse"),
     Case("createPoolItemAudio", 200, params={"itemId": SEEDED}, prepare=_voice_round),
     Case("getProgression", 200, prepare=_answered_round),
@@ -338,10 +465,10 @@ CASES = [
     Case(
         "answerReviewItem",
         200,
-        body={"verdict": "phishing"},
+        body={"verdict": "phishing", "attempt": 1},
         params={"itemId": SEEDED},
-        choices=VERDICT,
-        prepare=_missed_round,
+        choices={**VERDICT, "body:attempt": (1, 2)},
+        prepare=_numbered_review,
     ),
 ]
 
@@ -358,26 +485,39 @@ def _resolve(node: dict[str, Any]) -> dict[str, Any]:
     return node
 
 
-def contract_fields(operation: str) -> dict[str, tuple[str, ...] | None]:
-    """Every field the operation takes ("path:<name>", "query:<name>", "body:<name>"), with
-    its allowed values when the contract fixes them, else None (free text)."""
+NUMBER = "number"
+
+
+def _kind(schema: dict[str, Any], where: tuple[str, str]) -> tuple[Any, ...] | str | None:
+    resolved = _resolve(schema)
+    if "enum" in resolved:
+        return tuple(resolved["enum"])
+    if resolved.get("type") == "boolean":
+        return FLAG
+    if resolved.get("type") == "integer":
+        return NUMBER
+    # A nested field would need its own coverage here; none exists yet.
+    assert resolved.get("type") == "string", (where, resolved.get("type"))
+    return None
+
+
+def contract_fields(operation: str) -> dict[str, tuple[Any, ...] | str | None]:
+    """Every field the operation takes ("path:<name>", "query:<name>", "body:<name>"): its
+    allowed values when the contract fixes them (an enum, a boolean), NUMBER for an integer,
+    else None (free text)."""
     method, path = operations()[operation]
     item = spec()["paths"][path]
-    found: dict[str, tuple[str, ...] | None] = {}
+    found: dict[str, tuple[Any, ...] | str | None] = {}
     for parameter in [*item.get("parameters", []), *item[method.lower()].get("parameters", [])]:
         resolved = _resolve(parameter)
-        enum = _resolve(resolved["schema"]).get("enum")
-        found[f"{resolved['in']}:{resolved['name']}"] = tuple(enum) if enum else None
+        name = f"{resolved['in']}:{resolved['name']}"
+        found[name] = _kind(resolved["schema"], (operation, name))
     body = item[method.lower()].get("requestBody", {}).get("content", {}).get("application/json")
     if body:
         schema = _resolve(body["schema"])
         assert schema.get("type") == "object", (operation, "a body that is not an object")
         for name, prop in schema.get("properties", {}).items():
-            resolved = _resolve(prop)
-            # A nested field would need its own coverage here; none exists yet.
-            assert resolved.get("type") not in {"object", "array"}, (operation, name)
-            enum = resolved.get("enum")
-            found[f"body:{name}"] = tuple(enum) if enum else None
+            found[f"body:{name}"] = _kind(prop, (operation, name))
     return found
 
 
@@ -441,6 +581,8 @@ def _run(case: Case, body: Sent | None, query: dict[str, str] | None) -> Run:
     with _world() as api:
         prepared = case.prepare(api, body)
         params = {k: prepared[k] if v == SEEDED else v for k, v in case.params.items()}
+        if body and body.get("fixItId") == SEEDED_FIX_IT:
+            body = {**body, "fixItId": api.call("getFixIts").body["items"][0]["id"]}
         underlying.addHandler(handler)
         try:
             response = api.call(
@@ -455,17 +597,19 @@ def _run(case: Case, body: Sent | None, query: dict[str, str] | None) -> Run:
     assert response.status == case.status, (str(case), response.body)
     if case.expects:
         assert case.expects in [r.getMessage() for r in handler.records], str(case)
-    # Free text is what the contract does not fix (an empty hidden field sends nothing).
-    fixed = {k for k, allowed in contract_fields(case.operation).items() if allowed}
+    # Free text is a string the contract does not fix, sent with one value: a varied one is
+    # checked against its baseline instead (an empty hidden field sends nothing).
+    kinds = contract_fields(case.operation)
     sent = [
         *((f"body:{k}", v) for k, v in (body or {}).items()),
         *((f"query:{k}", v) for k, v in (query or {}).items()),
         *((f"path:{k}", v) for k, v in params.items()),
     ]
-    return Run(handler.records, [v for k, v in sent if k not in fixed and v])
+    free = [v for k, v in sent if kinds[k] is None and k not in case.choices and v]
+    return Run(handler.records, free)
 
 
-def _with(case: Case, name: str, value: str) -> tuple[Sent | None, dict[str, str] | None]:
+def _with(case: Case, name: str, value: Any) -> tuple[Sent | None, dict[str, str] | None]:
     where, key = name.split(":", 1)
     if where == "query":
         return case.body, {**(case.query or {}), key: value}
@@ -487,6 +631,7 @@ def assert_nothing_typed_is_logged(case: Case) -> None:
     run = _run(case, case.body, case.query)
     for value in run.free_text:
         # Short values could match by accident; every free text value sent is distinctive.
+        assert isinstance(value, str), (str(case), value)
         assert len(value) >= 8, (str(case), value)
         needles = {value.lower(), *re.findall(r"zq7[a-z0-9]*", value.lower())}
         for record in run.records:
@@ -505,7 +650,15 @@ def assert_no_record_follows_the_choice(case: Case, name: str) -> None:
         seen.append(_comparable(records))
         for record in records:
             for key, logged in _fields(record).items():
-                if key not in DISCLOSED and value and isinstance(logged, str):
+                # A string is compared directly; any other value (a flag, a number) only
+                # through the baseline, since counts and flags of the service's own repeat
+                # small values.
+                if (
+                    key not in DISCLOSED
+                    and isinstance(value, str)
+                    and value
+                    and isinstance(logged, str)
+                ):
                     assert value not in {logged, logged.lower()}, (str(case), name, key)
     assert all(s == seen[0] for s in seen), (str(case), name)
 
@@ -526,34 +679,45 @@ def test_every_operation_of_the_contract_reaches_its_success_path() -> None:
 
 def test_every_field_of_the_contract_is_sent() -> None:
     """Every field the contract names for an operation is sent by one of its successful
-    cases, every fixed-choice field with each of its values (across its cases, one of them
-    successful) and with at least two in every case that varies it, so there is a baseline
-    to compare with (unless the contract allows only one). A new
-    field fails here until a case sends it or NOT_SENT names it with SERVICE_LOG's words."""
+    cases. A fixed-choice field (an enum, a boolean) is sent with each of its values across
+    the cases, a number with at least two values, each varied in a successful case, so
+    there is a baseline to compare with; a string is sent with a distinctive value (eight
+    characters or more), or varied when its form cannot be (a cursor). A new field fails
+    here until a case sends it or NOT_SENT names it with SERVICE_LOG's words."""
     for operation in operations():
         fields = contract_fields(operation)
         cases = [c for c in CASES if c.operation == operation]
         sent = set().union(*(c.fields() for c in cases if c.succeeds))
         unsent = {f for f in fields if f"{operation} {f}" in NOT_SENT}
         assert sent | unsent == set(fields), (operation, set(fields) - sent - unsent)
-        for name, allowed in fields.items():
-            if allowed is None or name.startswith("path:"):
-                if name.startswith("path:"):
-                    assert allowed is None, (operation, name, "a fixed-choice path field")
+        for name, kind in fields.items():
+            if name.startswith("path:"):
+                assert kind is None, (operation, name, "a path field that is not free text")
+            if kind is None or name in unsent:
                 continue
             varied = [c.choices[name] for c in cases if name in c.choices]
-            assert varied, (operation, name, "a fixed-choice field sent with one value only")
-            assert set().union(*map(set, varied)) == set(allowed), (operation, name)
             assert any(c.succeeds for c in cases if name in c.choices), (operation, name)
+            if kind == NUMBER:
+                assert all(len(set(v)) >= 2 for v in varied), (operation, name)
+            else:
+                assert set().union(*map(set, varied)) == set(kind), (operation, name)
         for case in cases:
             for name, values in case.choices.items():
                 assert name in fields, (str(case), name)
                 assert name in case.fields(), (str(case), name)
-                allowed = fields[name]
-                if allowed is not None:
-                    assert set(values) <= set(allowed), (str(case), name)
-                multiple = len(values) >= 2 or len(allowed or ()) == 1
-                assert multiple, (str(case), name, "no baseline to compare with")
+                kind = fields[name]
+                if isinstance(kind, tuple):
+                    assert set(values) <= set(kind), (str(case), name)
+                one_allowed = isinstance(kind, tuple) and len(kind) == 1
+                assert len(values) >= 2 or one_allowed, (str(case), name, "no baseline")
+            if case.succeeds:
+                for name in case.fields():
+                    value = {**(case.body or {}), **(case.query or {}), **case.params}.get(
+                        name.split(":", 1)[1]
+                    )
+                    if fields[name] is None and name not in case.choices and value != SEEDED:
+                        assert isinstance(value, str), (str(case), name)
+                        assert len(value) >= 8, (str(case), name, "not distinctive")
 
 
 def test_the_privacy_page_names_every_disclosed_field() -> None:

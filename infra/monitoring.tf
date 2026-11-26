@@ -34,9 +34,15 @@ resource "aws_sns_topic_subscription" "alerts_email" {
   endpoint  = var.alert_email
 }
 
+# The health canary (scheduler.tf) invokes the function every minute, so this
+# metric has a data point in every period whether or not anyone uses the API,
+# and the alarm stays in ALARM while the function fails (an import error
+# fails every invocation, the canary's too). A period with no data point
+# means the canary itself stopped, which hides the next outage, so missing
+# data is breaching.
 resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
   alarm_name          = module.names.alarms.lambda_errors
-  alarm_description   = "The API function returned errors."
+  alarm_description   = "The API function returned errors, or its health canary did not run (no data). Read the function's log for the error; infra/README.md, Function cannot start."
   namespace           = "AWS/Lambda"
   metric_name         = "Errors"
   dimensions          = { FunctionName = aws_lambda_function.api.function_name }
@@ -45,7 +51,7 @@ resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
   evaluation_periods  = 1
   threshold           = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
-  treat_missing_data  = "notBreaching"
+  treat_missing_data  = "breaching"
   alarm_actions       = [aws_sns_topic.alerts.arn]
   ok_actions          = [aws_sns_topic.alerts.arn]
 }
@@ -66,9 +72,14 @@ resource "aws_cloudwatch_metric_alarm" "lambda_throttles" {
   ok_actions          = [aws_sns_topic.alerts.arn]
 }
 
+# Only requests produce this metric (the canary invokes the function
+# directly), and a period without requests says nothing about health, so the
+# alarm keeps its last state through idle periods ("ignore") and returns to OK
+# only when requests are answered without a 5xx again, instead of reading an
+# idle, broken API as healthy.
 resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   alarm_name          = module.names.alarms.api_5xx
-  alarm_description   = "The HTTP API returned 5xx responses."
+  alarm_description   = "The HTTP API returned 5xx responses. It stays in ALARM until requests succeed again."
   namespace           = "AWS/ApiGateway"
   metric_name         = "5xx"
   dimensions          = { ApiId = aws_apigatewayv2_api.main.id, Stage = aws_apigatewayv2_stage.default.name }
@@ -77,7 +88,7 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   evaluation_periods  = 1
   threshold           = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
-  treat_missing_data  = "notBreaching"
+  treat_missing_data  = "ignore"
   alarm_actions       = [aws_sns_topic.alerts.arn]
   ok_actions          = [aws_sns_topic.alerts.arn]
 }

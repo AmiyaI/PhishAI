@@ -158,6 +158,9 @@ const PROBLEM_TITLES: Record<KnownProblemCode, string> = {
   service_unavailable: 'Service Unavailable',
   pool_exhausted: 'Conflict',
   out_of_practice: 'Conflict',
+  corrections_pending: 'Conflict',
+  attempt_out_of_step: 'Conflict',
+  open_round_mismatch: 'Conflict',
   signup_open: 'Conflict',
   waitlist_full: 'Conflict',
 }

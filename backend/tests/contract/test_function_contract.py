@@ -319,3 +319,20 @@ def test_every_sum_rule_is_the_function_s() -> None:
         Settings.from_env(env)
         with pytest.raises(ConfigurationError, match=f"{first} plus {second} must not exceed"):
             Settings.from_env({**env, rule["limit"]: "11"})
+
+
+def test_the_internal_tasks_are_the_ones_the_scheduled_rules_send() -> None:
+    """infra/scheduler.tf builds each rule's input from internalTasks. Read from the source:
+    importing the handler would validate a configuration this test does not have."""
+    tree = ast.parse((SOURCE / "handler.py").read_text())
+    constants = {
+        target.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    assert contract()["internalTasks"] == {
+        "stockPracticePool": constants["STOCK_POOL_TASK"],
+        "healthCheck": constants["HEALTH_CHECK_TASK"],
+    }

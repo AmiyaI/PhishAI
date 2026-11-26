@@ -547,7 +547,7 @@ run "boundary_limits_the_function_role" {
   }
 }
 
-run "deploy_roles_manage_only_the_pool_filler_rule" {
+run "deploy_roles_manage_only_the_stack_s_scheduled_rules" {
   command = apply
 
   assert {
@@ -555,22 +555,95 @@ run "deploy_roles_manage_only_the_pool_filler_rule" {
       for action in ["events:PutRule", "events:DeleteRule", "events:PutTargets", "events:RemoveTargets", "events:TagResource", "events:UntagResource", "events:EnableRule", "events:DisableRule"] :
       anytrue([
         for s in jsondecode(aws_iam_role_policy.apply["prod"].policy).Statement :
-        s.Effect == "Allow" && contains(flatten([s.Action]), action) && flatten([s.Resource]) == ["arn:aws:events:us-east-1:111122223333:rule/phishai-prod-pool-filler"]
+        s.Effect == "Allow" && contains(flatten([s.Action]), action) && flatten([s.Resource]) == [
+          "arn:aws:events:us-east-1:111122223333:rule/phishai-prod-pool-filler",
+          "arn:aws:events:us-east-1:111122223333:rule/phishai-prod-health-canary",
+        ]
       ])
     ])
-    error_message = "The apply role must manage the pool filler rule, by its exact ARN only."
+    error_message = "The apply role must manage the pool filler and health canary rules, by their exact ARNs only."
   }
 
   assert {
     condition = alltrue([
       for e in ["dev", "prod"] : alltrue([
         for p in [aws_iam_role_policy.plan[e].policy, aws_iam_role_policy.apply[e].policy, aws_iam_policy.read_stack[e].policy] : alltrue([
-          for s in jsondecode(p).Statement : flatten([s.Resource]) == ["arn:aws:events:us-east-1:111122223333:rule/phishai-${e}-pool-filler"]
+          for s in jsondecode(p).Statement : flatten([s.Resource]) == [
+            "arn:aws:events:us-east-1:111122223333:rule/phishai-${e}-pool-filler",
+            "arn:aws:events:us-east-1:111122223333:rule/phishai-${e}-health-canary",
+          ]
           if s.Effect == "Allow" && anytrue([for a in flatten([s.Action]) : startswith(a, "events:")])
         ])
       ])
     ])
-    error_message = "Every events permission of a deploy role must name only its own environment's pool filler rule."
+    error_message = "Every events permission of a deploy role must name only its own environment's scheduled rules."
+  }
+}
+
+# Lambda handles a function's environment variables with the caller's
+# identity (iam.tf, function_environment_key_actions). The deploy roles may
+# use the key only through Lambda and only for their own function's
+# environment; the statements are pinned whole, so widening the exemption (a
+# wildcard, an IfExists or set operator, another ARN, a third condition, one
+# statement holding both conditions) fails here. Dropping
+# DenyKeyUseOutsideLambda as redundant fails here too, and must: the
+# aws/lambda key policy also allows a direct kms:Decrypt with only the
+# function's encryption context and no kms:ViaService, so without that
+# statement a deploy role could decrypt its function's environment itself.
+run "key_use_is_exempt_only_for_the_own_function_environment_through_lambda" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      for e, p in aws_iam_role_policy.deny_data_reads_plan : jsonencode([
+        for s in jsondecode(p.policy).Statement : s
+        if anytrue([for a in flatten([s.Action]) : startswith(a, "kms:")])
+        ]) == jsonencode([
+        {
+          Action    = ["kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*"]
+          Condition = { StringNotEquals = { "kms:ViaService" = "lambda.us-east-1.amazonaws.com" } }
+          Effect    = "Deny"
+          Resource  = "*"
+          Sid       = "DenyKeyUseOutsideLambda"
+        },
+        {
+          Action    = ["kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*"]
+          Condition = { StringNotEquals = { "kms:EncryptionContext:aws:lambda:FunctionArn" = "arn:aws:lambda:us-east-1:111122223333:function:phishai-${e}-api" } }
+          Effect    = "Deny"
+          Resource  = "*"
+          Sid       = "DenyKeyUseOutsideOwnFunctionEnvironment"
+        },
+      ])
+    ])
+    error_message = "The only key use a deploy role keeps is through Lambda, for its own function's environment, in exactly two Deny statements. Both are needed: the aws/lambda key policy also allows a direct kms:Decrypt with only the function's encryption context (no kms:ViaService), which only DenyKeyUseOutsideLambda refuses."
+  }
+
+  # The plan and apply roles carry the same guard.
+  assert {
+    condition     = alltrue([for e in ["dev", "prod"] : aws_iam_role_policy.deny_data_reads_plan[e].policy == aws_iam_role_policy.deny_data_reads_apply[e].policy])
+    error_message = "The plan and apply roles must carry the same data read guard."
+  }
+
+  # The blanket deny no longer names a key action (it would deny Lambda's
+  # own handling of the environment), and no deploy policy allows one.
+  assert {
+    condition = alltrue(flatten([
+      for p in values(aws_iam_role_policy.deny_data_reads_plan) : [
+        for s in jsondecode(p.policy).Statement : !anytrue([for a in flatten([s.Action]) : startswith(a, "kms:")])
+        if s.Sid == "DenyDataPlaneReads"
+      ]
+    ]))
+    error_message = "DenyDataPlaneReads must not name KMS actions: they are denied by the two conditional statements."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for p in concat(values(aws_iam_role_policy.plan), values(aws_iam_role_policy.apply), values(aws_iam_policy.read_stack), values(aws_iam_policy.lambda_boundary)) : [
+        for s in jsondecode(p.policy).Statement : !anytrue([for a in flatten([s.Action]) : startswith(a, "kms:")])
+        if s.Effect == "Allow"
+      ]
+    ]))
+    error_message = "No deploy role or boundary may allow a KMS action: the AWS managed key's policy is what grants its use through Lambda."
   }
 }
 
@@ -1068,7 +1141,10 @@ run "deploy_roles_read_only_the_stack" {
         "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-waitlist-near-capacity",
         "arn:aws:cloudwatch:us-east-1:111122223333:alarm:phishai-prod-waitlist-daily-limit-reached",
       ])
-      ReadPoolFillerRule = ["arn:aws:events:us-east-1:111122223333:rule/phishai-prod-pool-filler"]
+      ReadScheduledRules = sort([
+        "arn:aws:events:us-east-1:111122223333:rule/phishai-prod-pool-filler",
+        "arn:aws:events:us-east-1:111122223333:rule/phishai-prod-health-canary",
+      ])
       ReadAlertsTopic = sort([
         "arn:aws:sns:us-east-1:111122223333:phishai-prod-alerts",
         "arn:aws:sns:us-east-1:111122223333:phishai-prod-alerts:*",

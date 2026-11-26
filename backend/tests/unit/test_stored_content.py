@@ -1,6 +1,6 @@
 """A stored pool scenario is held to the rules a new one of its entry and company passes
 today (generation.check_stored_scenario), and the pool serves only what passed them under
-the rules in force (pool.revalidated, pool.item_state). The two reviewed cases: content
+the rules in force (standing.revalidated, standing.item_state). The two reviewed cases: content
 the old generator allowed that the current rules refuse must not become servable."""
 
 from typing import Any
@@ -13,13 +13,8 @@ from phishai.domain.lookalikes import brand_free_pool, combo_pool
 from phishai.domain.models import Scenario, ScenarioOrganization, ScenarioType, Verdict
 from phishai.domain.organizations import ORGANIZATIONS_BY_ID
 from phishai.domain.progression.items import ItemUse
-from phishai.domain.progression.pool import (
-    ItemState,
-    item_state,
-    pool_item,
-    revalidated,
-    unavailable_templates,
-)
+from phishai.domain.progression.pool import pool_item, unavailable_templates
+from phishai.domain.progression.standing import ItemState, item_state, revalidated
 from tests.plans import pretext
 
 YOUTUBE_CODE = {

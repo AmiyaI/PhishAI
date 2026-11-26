@@ -18,8 +18,8 @@ People start at `README.md`. The reasons behind the design are in
 - `frontend/`: the React 19 site. Rules in `frontend/AGENTS.md`.
 - `infra/`: Terraform for the stack and the one-time bootstrap. Rules in
   `infra/AGENTS.md`.
-- `docs/`: architecture, roadmap, the progression rules and the design rules
-  the site follows.
+- `docs/`: architecture, roadmap, the progression rules, the design rules
+  the site follows, and incident notes (`docs/incidents.md`).
 - `.github/workflows/ci.yml`: CI. Its `ci-ok` job is the one check a merge
   needs.
 - `.github/workflows/deploy.yml`: deploys the environment of the pushed

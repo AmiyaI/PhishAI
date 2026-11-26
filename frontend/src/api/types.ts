@@ -54,7 +54,7 @@ export type ReviewResult = Schemas['ReviewResult']
 export type GradedAnswer = Pick<AttemptResult, 'verdict' | 'correct' | 'answer' | 'redFlags' | 'explanation'>
 export type Problem = Schemas['Problem']
 /**
- * A problem's code. Open in the contract (x-open-enum, since 1.7.0): a newer API may send
+ * A problem's code. Open in the contract (x-open-enum, since 1.8.0): a newer API may send
  * a code this build does not know. The client reads such a problem as one without a known
  * code (client.ts), so the screen falls back to the HTTP status, then its generic copy.
  */
@@ -91,6 +91,9 @@ const PROBLEM_CODE_SET: Record<KnownProblemCode, true> = {
   service_unavailable: true,
   pool_exhausted: true,
   out_of_practice: true,
+  corrections_pending: true,
+  attempt_out_of_step: true,
+  open_round_mismatch: true,
   signup_open: true,
   waitlist_full: true,
 }

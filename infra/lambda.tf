@@ -7,7 +7,7 @@ resource "aws_cloudwatch_log_group" "lambda" {
 
 resource "aws_lambda_function" "api" {
   #checkov:skip=CKV_AWS_50:X-Ray tracing is not used; structured JSON logs with request ids are the chosen observability for one function.
-  #checkov:skip=CKV_AWS_116:Invoked synchronously by API Gateway, and by the pool filler rule with no retries (a paid call is never retried); a dead letter queue would never receive synchronous events and failures are alarmed instead.
+  #checkov:skip=CKV_AWS_116:Invoked synchronously by API Gateway, and asynchronously only by the two scheduled rules (pool filler and health canary) with no retries (a paid call is never retried, and the next run retries); a dead letter queue would never receive synchronous events, and failures are alarmed instead.
   #checkov:skip=CKV_AWS_117:The function reaches only AWS public endpoints over TLS with IAM auth and has no private resources to reach; a VPC would add NAT cost.
   #checkov:skip=CKV_AWS_173:Environment variables hold resource names and settings, and one secret, the waitlist network hashing key (random_bytes below). Lambda encrypts them at rest with its service key; a customer managed key adds a fixed monthly fee and changes nothing for the principals that can already read the function configuration (the owner and the environment deploy roles, who also read the key from state).
   #checkov:skip=CKV_AWS_272:Code signing needs a signing profile and a separate build trust chain; the package is built and deployed only by the OIDC-restricted deploy workflow.
@@ -69,10 +69,12 @@ resource "aws_lambda_permission" "api_gateway" {
   source_arn    = "${aws_apigatewayv2_api.main.execution_arn}/*/*"
 }
 
-# The only asynchronous invoker of the function is the pool filler schedule
-# (scheduler.tf); API Gateway invokes it synchronously. Lambda would retry a
-# failed asynchronous invocation twice by default, which would repeat a paid
-# model call, so there are no retries: the next scheduled run retries.
+# The function's asynchronous invokers are the two scheduled rules
+# (scheduler.tf): the pool filler and the health canary. API Gateway invokes
+# it synchronously. Lambda would retry a failed asynchronous invocation twice
+# by default, which would repeat the filler's paid model call, so there are
+# no retries for either rule: the next scheduled run retries (the canary's a
+# minute later).
 resource "aws_lambda_function_event_invoke_config" "api" {
   function_name                = aws_lambda_function.api.function_name
   maximum_retry_attempts       = 0
