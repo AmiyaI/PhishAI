@@ -21,9 +21,16 @@ order:
    bound a learner could count on lets the grades so far tell the rest.
 4. Each place's item: a new item of its channel and kind, at most one item of a template,
    at the tier the skill estimate prefers for the channel or as near as the pool has.
-   About half the places of each kind (weak_focus_share, rounded up) take an item carrying
-   the learner's weakest red flag categories, in turn from the weakest, when there is
-   one. The company is never looked at: it was drawn when the item was generated, from
+   Before any kind is drawn, each channel's places get a slot each (the order they were
+   given the channel) and each slot an item of each kind (_slots): the nearest the
+   preferred tier, the first half of the channel's slots (weak_focus_share, rounded up)
+   the nearest carrying the learner's weakest red flag categories, in turn from the
+   weakest, when there is one. A place takes its slot's item of the kind its coin drew.
+   So the item a place holds, and all its answer then tells (its difficulty, its red
+   flags), depends on its channel, its slot and its own kind alone, never on the kinds of
+   the other places: picking each kind's nearest items for however many places drew it
+   would let an answered item's tier or red flags tell how many of its kind the round
+   holds. The company is never looked at: it was drawn when the item was generated, from
    the same weights for both kinds.
 5. The items are shuffled.
 Only practice items the learner has never been served, by scenario or by template, are
@@ -49,7 +56,7 @@ status; the rest needs a real round:
 """
 
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -124,38 +131,45 @@ def _channels(supply: Supply, places: int, rng: Random) -> list[ScenarioType]:
     return chosen
 
 
-def _fill(
+def _slots(
     order: Sequence[PoolItem],
-    places: Sequence[tuple[ScenarioType, Verdict]],
+    places: Mapping[ScenarioType, int],
     tiers: Mapping[ScenarioType, int],
     weak: Sequence[IndicatorCategory],
     share: Fraction,
-) -> list[PoolItem]:
-    """Each place's item, of its channel and kind, the nearest the preferred tier (the
-    shuffled order among equals); the first places of each kind, about `share` of them,
-    take the nearest carrying the weakest categories in turn when there is one."""
+) -> dict[tuple[ScenarioType, Verdict], list[PoolItem]]:
+    """For each channel and kind, the item each of the channel's places takes if its coin
+    draws that kind, slot by slot: the nearest the preferred tier (the shuffled order among
+    equals); the first slots of each channel, `share` of them rounded up, the nearest
+    carrying the weakest categories in turn, when there is one. Made before any kind is
+    drawn, from the places each channel has, so a place's item depends on its own kind
+    alone (the composer never gives a channel more places than it holds items of either
+    kind, so every slot has one of each)."""
     left: dict[tuple[ScenarioType, Verdict], list[PoolItem]] = defaultdict(list)
     for item in sorted(order, key=lambda i: abs(i.tier - tiers[i.channel])):  # stable
         left[item.channel, item.answer].append(item)
-    focus = {v: math.ceil(sum(k is v for _, k in places) * share) for v in Verdict}
     categories = list(dict.fromkeys(weak))
     turn = dict.fromkeys(Verdict, 0)
-    items = []
-    for channel, kind in places:
-        candidates = left[channel, kind]
-        pick = candidates[0]  # the channel holds one of this kind for every place it has
-        if focus[kind] and categories:
-            focus[kind] -= 1
-            for step in range(len(categories)):
-                category = categories[(turn[kind] + step) % len(categories)]
-                carrying = next((i for i in candidates if category in i.categories), None)
-                if carrying is not None:
-                    pick = carrying
-                    turn[kind] = (turn[kind] + step + 1) % len(categories)
-                    break
-        candidates.remove(pick)
-        items.append(pick)
-    return items
+    slots: dict[tuple[ScenarioType, Verdict], list[PoolItem]] = {}
+    for channel in ScenarioType:
+        count = places.get(channel, 0)
+        focused = math.ceil(count * share)
+        for kind in Verdict:
+            candidates = left[channel, kind]
+            chosen = slots[channel, kind] = []
+            for slot in range(count):
+                pick = candidates[0]
+                if slot < focused and categories:
+                    for step in range(len(categories)):
+                        category = categories[(turn[kind] + step) % len(categories)]
+                        carrying = next((i for i in candidates if category in i.categories), None)
+                        if carrying is not None:
+                            pick = carrying
+                            turn[kind] = (turn[kind] + step + 1) % len(categories)
+                            break
+                candidates.remove(pick)
+                chosen.append(pick)
+    return slots
 
 
 def compose_round(
@@ -180,9 +194,13 @@ def compose_round(
     order = list(items)
     rng.shuffle(order)  # among equals, the shuffled order decides
     channels = _channels(supply, places, rng)
+    slots = _slots(order, Counter(channels), tiers, weak_categories, rules.weak_focus_share)
     kinds = kinds_drawn(rng, places)  # after the channels, and independent of them
-    placed = list(zip(channels, kinds, strict=True))
-    chosen = _fill(order, placed, tiers, weak_categories, rules.weak_focus_share)
+    taken: Counter[ScenarioType] = Counter()
+    chosen = []
+    for channel, kind in zip(channels, kinds, strict=True):
+        chosen.append(slots[channel, kind][taken[channel]])  # its slot, of its own kind
+        taken[channel] += 1
     rng.shuffle(chosen)
     return RoundPlan(items=tuple(chosen))
 

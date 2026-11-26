@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.progression import rounds as rounds_module
 from phishai.domain.progression.items import PoolItem
 from phishai.domain.progression.rounds import (
     DEFAULT_ROUND_RULES,
@@ -115,33 +116,57 @@ def test_a_round_holds_at_most_one_item_of_a_template() -> None:
         assert sum(i.template_id == "one" for i in plan.items) <= 1
 
 
-def test_weak_categories_get_about_half_of_each_kind() -> None:
+def _composed_with(
+    monkeypatch: pytest.MonkeyPatch, pool: list[PoolItem], kinds: list[Verdict], **options: object
+) -> list[PoolItem]:
+    """The round composed with these kinds drawn, one per place in the order the places got
+    their channels (the slots), shown in that order: the shuffle after is undone by
+    position, so slot k of the result is place k."""
+    real = rounds_module.kinds_drawn
+    monkeypatch.setattr(
+        rounds_module, "kinds_drawn", lambda rng, n: (real(rng, n), list(kinds[:n]))[1]
+    )
+    shuffle = Random.shuffle
+    monkeypatch.setattr(Random, "shuffle", lambda self, x: None)  # no shuffle: slot order
+    try:
+        return list(compose(pool, **options).items)  # type: ignore[arg-type]
+    finally:
+        monkeypatch.setattr(Random, "shuffle", shuffle)
+
+
+def test_the_first_half_of_each_channels_places_take_a_weak_item_whatever_their_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Slots, not kinds: a channel's first half of places (rounded up) take an item carrying
+    a weak category when their kind has one, whichever kind each draws, so how many of a
+    kind the round holds never changes which items its places take (test_composition_leaks:
+    an answered item's red flags would tell it). Genuine items carry no categories."""
     pool = [
-        item(f"{v.value}{n}", answer=v, categories=(C.LOOKALIKE_DOMAIN,) if n % 2 else ())
+        item(
+            f"{v.value}{n}",
+            answer=v,
+            categories=(C.LOOKALIKE_DOMAIN,) if n % 2 and v is PHISHING else (),
+        )
         for v in Verdict
         for n in range(40)
     ]
-    for seed in range(20):
-        plan = compose(pool, seed=seed, weak=(C.LOOKALIKE_DOMAIN,))
-        for verdict in Verdict:
-            of_kind = [i for i in plan.items if i.answer is verdict]
-            targeted = [i for i in of_kind if C.LOOKALIKE_DOMAIN in i.categories]
-            assert len(targeted) >= -(-len(of_kind) // 2)
+    for bits in range(0, 256, 7):
+        kinds = [PHISHING if bits >> k & 1 else LEGITIMATE for k in range(8)]
+        placed = _composed_with(monkeypatch, pool, kinds, weak=(C.LOOKALIKE_DOMAIN,))
+        assert [i.answer for i in placed] == kinds
+        targeted = [C.LOOKALIKE_DOMAIN in i.categories for i in placed]
+        assert targeted == [k < 4 and v is PHISHING for k, v in enumerate(kinds)], bits
 
 
-def test_several_weak_categories_are_taken_in_turn() -> None:
+def test_several_weak_categories_are_taken_in_turn(monkeypatch: pytest.MonkeyPatch) -> None:
     weak = (C.URGENCY_OR_THREAT, C.SENDER_MISMATCH)
     pool = [
         item(f"{v.value}{n}", answer=v, categories=(weak[n % 2],))
         for v in Verdict
         for n in range(40)
     ]
-    for seed in range(20):
-        plan = compose(pool, seed=seed, weak=weak)
-        for verdict in Verdict:
-            of_kind = [i.categories[0] for i in plan.items if i.answer is verdict]
-            if len(of_kind) >= 3:  # two or more focused places
-                assert set(of_kind) == set(weak), seed
+    placed = _composed_with(monkeypatch, pool, [PHISHING] * 8, weak=weak)
+    assert [i.categories[0] for i in placed[:4]] == [weak[0], weak[1], weak[0], weak[1]]
 
 
 def test_an_unavailable_weak_category_is_skipped() -> None:
@@ -174,18 +199,20 @@ def test_items_are_at_the_preferred_tier(tier: int) -> None:
     assert {i.tier for i in compose(pool, tier=tier).items} == {tier}
 
 
-def test_the_nearest_tier_is_used_when_the_chosen_one_runs_out() -> None:
-    """Tier 3 holds two of each kind: a kind's first two places take them, its others a
-    tier away, never two tiers while one tier away is left."""
+def test_the_nearest_tier_is_used_when_the_chosen_one_runs_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tier 3 holds two of each kind: each kind's first two slots take them, its others a
+    tier away, never two tiers while one tier away is left; a place takes its slot's item
+    of the kind it draws, so which tier an answered item shows says nothing about how many
+    of its kind the round holds."""
     pool = [item(f"{v.value}3-{n}", answer=v, tier=3) for v in Verdict for n in range(2)]
     pool += [item(f"{v.value}2-{n}", answer=v, tier=2) for v in Verdict for n in range(10)]
     pool += [item(f"{v.value}1-{n}", answer=v, tier=1) for v in Verdict for n in range(10)]
-    for seed in range(30):
-        plan = compose(pool, seed=seed, tier=3)
-        for verdict in Verdict:
-            tiers = Counter(i.tier for i in plan.items if i.answer is verdict)
-            placed = sum(tiers.values())
-            assert tiers == Counter({3: min(2, placed), 2: max(0, placed - 2)}), seed
+    for bits in range(0, 256, 5):
+        kinds = [PHISHING if bits >> k & 1 else LEGITIMATE for k in range(8)]
+        placed = _composed_with(monkeypatch, pool, kinds, tier=3)
+        assert [i.tier for i in placed] == [3 if k < 2 else 2 for k in range(8)], bits
 
 
 def test_a_channel_holding_one_kind_gets_no_place_and_a_short_supply_a_smaller_round() -> None:
@@ -425,9 +452,10 @@ def test_round_rules_accept_their_edge_values(rules: RoundRules) -> None:
     assert 1 <= rules.min_size <= rules.size
 
 
-def test_exactly_the_focus_share_targets_weak_categories() -> None:
-    """Three weak categories: half the phishing places (rounded up) take weak items, one
-    per category in turn, and the rest of the channel's order fills the others."""
+def test_exactly_the_focus_share_targets_weak_categories(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three weak categories: the first half of the slots (rounded up) take weak items, one
+    per category in turn, whatever kinds the round draws; the rest of the channel's order
+    fills the others."""
     weak = (C.LOOKALIKE_DOMAIN, C.SENDER_MISMATCH, C.IMPERSONATION)
     weak_items = [
         item(f"w{category.value}{n}", answer=PHISHING, categories=(category,))
@@ -436,14 +464,18 @@ def test_exactly_the_focus_share_targets_weak_categories() -> None:
     ]
     plain = [item(f"p{n}", answer=PHISHING) for n in range(10)]
     legit = [item(f"l{n}", answer=LEGITIMATE) for n in range(30)]
-    for seed in range(20):
-        plan = compose(weak_items + plain + legit, seed=seed, weak=weak)
-        phishing = [i for i in plan.items if i.answer is PHISHING]
-        focused = -(-len(phishing) // 2)
-        targeted = [i for i in phishing if i.categories]
-        assert len(targeted) >= focused
-        firsts = {i.categories[0] for i in targeted}
-        assert set(weak[: min(focused, 3)]) <= firsts
+    placed = _composed_with(monkeypatch, weak_items + plain + legit, [PHISHING] * 8, weak=weak)
+    assert [i.categories[:1] for i in placed] == [
+        (weak[0],),
+        (weak[1],),
+        (weak[2],),
+        (weak[0],),
+    ] + [()] * 4
+    rules = RoundRules(weak_focus_share=Fraction(1))
+    placed = _composed_with(
+        monkeypatch, weak_items + plain + legit, [PHISHING] * 8, weak=weak, rules=rules
+    )
+    assert all(i.categories for i in placed)
 
 
 def test_a_one_item_round_opens_but_never_counts() -> None:

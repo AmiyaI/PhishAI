@@ -130,6 +130,9 @@ def http_event(
     }
 
 
+HARNESS_SEED = 20261126
+
+
 def invoke(app: APIGatewayHttpResolver, event: dict[str, Any]) -> ApiResponse:
     raw = app.resolve(event, FakeLambdaContext())  # type: ignore[arg-type]
     headers = raw.get("headers") or {}
@@ -138,7 +141,13 @@ def invoke(app: APIGatewayHttpResolver, event: dict[str, Any]) -> ApiResponse:
 
 
 class AlwaysPhishing(Random):
-    """Every plan asks for phishing and takes the first choice: the first organization."""
+    """Every plan asks for phishing and takes the first choice: the first organization.
+    Seeded, so the rest (a round's channels and coins, its order) is the same on every
+    run: unseeded, a test that needs both kinds in a round failed one run in 128, when the
+    coins gave it one kind only."""
+
+    def __init__(self) -> None:
+        super().__init__(HARNESS_SEED)
 
     def random(self) -> float:
         return 0.0

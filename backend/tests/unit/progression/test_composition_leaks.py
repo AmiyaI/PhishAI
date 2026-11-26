@@ -13,24 +13,43 @@ before the exact proofs of the rule that closes them.
 
 import math
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
+from datetime import UTC
 from fractions import Fraction
 from itertools import permutations, product
 from random import Random
 
 import pytest
 
-from phishai.domain.models import ScenarioType, Verdict
+from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import rounds as rounds_module
+from phishai.domain.progression.fixits import FixIt
 from phishai.domain.progression.items import PoolItem
-from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundPlan, compose_round
-from phishai.domain.progression.standing import NewItems, supply_of
+from phishai.domain.progression.pool import (
+    FillInProgressError,
+    OutOfPracticeError,
+    PoolAlreadySufficientError,
+    fill_target,
+    fresh_rounds_left,
+    items_needed,
+    practice_left,
+)
+from phishai.domain.progression.rounds import (
+    DEFAULT_ROUND_RULES,
+    RoundPlan,
+    RoundRules,
+    compose_round,
+)
+from phishai.domain.progression.standing import NewItems, counted, new_to_learner, supply_of
+from tests.pool_templates import library_templates
 
-from .factories import LEGITIMATE, PHISHING, item
+from .factories import LEGITIMATE, PHISHING, T0, item
 
 EMAIL, VOICE, WEB = ScenarioType.EMAIL, ScenarioType.VOICE, ScenarioType.WEB
 EASY = dict.fromkeys(ScenarioType, 1)
 SIZE = DEFAULT_ROUND_RULES.size
+CATEGORIES = list(IndicatorCategory)
 
 
 def _items(
@@ -267,3 +286,230 @@ def test_every_channel_served_is_half_phishing_over_random_pools() -> None:
             by_channel.setdefault(i.channel, []).append(i.answer)
     for channel, kinds in by_channel.items():
         _assert_half(kinds, channel.value)
+
+
+# What readiness, fills and fix-it holds show while a round is open (PR #36's review,
+# blocker 1): a round's items are served when it opens, so counting them by kind made the
+# counts tell the kinds of those not answered yet. They are counted by channel instead
+# (standing.Counted), and each place's item depends on its own kind alone (rounds._slots).
+
+
+def _world(rng: Random) -> tuple[list[PoolItem], set[str], set[str], list[FixIt]]:
+    """A random pool of live items (library templates, some phishing items carrying red
+    flag categories, three tiers), a random history (items met before) and fix-its open
+    for some of the items met."""
+    pool = []
+    for channel in ScenarioType:
+        for verdict in Verdict:
+            templates = library_templates(verdict, channel)
+            count = min(len(templates), rng.choice([0, 3, 5, 8, 12, 16]))
+            for n, template in enumerate(templates[:count]):
+                pool.append(
+                    item(
+                        f"{channel.value}-{verdict.value}-{n}",
+                        answer=verdict,
+                        channel=channel,
+                        tier=rng.randint(1, 3),
+                        template=template,
+                        categories=(
+                            tuple(rng.sample(CATEGORIES, rng.randint(0, 2)))
+                            if verdict is PHISHING
+                            else ()
+                        ),
+                    )
+                )
+    met = [i for i in pool if rng.random() < 0.2]
+    fix_its = [
+        fx.open_fix_it(i, cause=fx.FixItCause.WRONG, at=T0, zone=UTC)
+        for i in met
+        if rng.random() < 0.4
+    ]
+    return pool, {i.id for i in met}, {i.template_id for i in met}, fix_its
+
+
+def _held_ids(held: Mapping[str, fx.CheckPair]) -> tuple[set[str], set[str]]:
+    items = fx.held_items(held)
+    return {i.id for i in items}, {i.template_id for i in items}
+
+
+def _reads(
+    pool: Sequence[PoolItem],
+    met: tuple[set[str], set[str]],
+    fix_its: Sequence[FixIt],
+    shown: Sequence[PoolItem],
+    answered: int,
+    *,
+    tiers: Mapping[ScenarioType, int],
+    by_kind: bool = False,
+    fills: bool = True,
+) -> tuple[object, ...]:
+    """Every count the learner can read with `answered` of the round's items (in the order
+    shown) answered, phishing each time, so each genuine item answered is a miss with a
+    fix-it of its own: itemsNeeded, whether practice is left, freshRoundsLeft, which
+    fix-its hold a check pair, and (with `fills`) what a fill would write or why it is
+    refused. `by_kind` reads the round as the accounting before this rule did, every
+    served item by its kind."""
+    ids = met[0] | {i.id for i in shown}
+    templates = met[1] | {i.template_id for i in shown}
+    misses = [
+        fx.open_fix_it(i, cause=fx.FixItCause.WRONG, at=T0, zone=UTC, verdict=PHISHING)
+        for i in shown[:answered]
+        if i.answer is LEGITIMATE
+    ]
+    seen = counted(ids, templates, () if by_kind else shown[answered:])
+    held = fx.holds(
+        [*fix_its, *misses],
+        new_to_learner(pool, seen.ids, seen.templates),
+        tiers,
+        seen.open_places,
+    )
+    held_ids, held_templates = _held_ids(held)
+    seen_ids, seen_templates = seen.ids | held_ids, seen.templates | held_templates
+    places = seen.open_places
+    reads: tuple[object, ...] = (
+        items_needed(pool, seen_ids, seen_templates, open_places=places),
+        practice_left(pool, (), seen_ids, seen_templates, open_places=places),
+        fresh_rounds_left(pool, (), seen_ids, seen_templates, open_places=places),
+        tuple(sorted(held)),
+    )
+    if fills:
+        try:
+            target: object = fill_target(
+                pool,
+                seen_ids=seen_ids,
+                seen_templates=seen_templates,
+                tiers=tiers,
+                rng=Random(0),
+                open_places=places,
+            )
+        except (OutOfPracticeError, PoolAlreadySufficientError, FillInProgressError) as error:
+            target = type(error).__name__
+        reads += (target,)
+    return reads
+
+
+def _round_of(
+    pool: Sequence[PoolItem],
+    met: tuple[set[str], set[str]],
+    fix_its: Sequence[FixIt],
+    *,
+    tiers: Mapping[ScenarioType, int],
+    weak: Sequence[IndicatorCategory],
+    seed: int,
+    rules: RoundRules = DEFAULT_ROUND_RULES,
+) -> RoundPlan:
+    """The round the service composes: from the items new to the learner, the pairs held
+    for their fix-its counted as met."""
+    new = new_to_learner(pool, met[0], met[1])
+    held_ids, held_templates = _held_ids(fx.holds(fix_its, new, tiers))
+    fresh = new_to_learner(pool, met[0] | held_ids, met[1] | held_templates)
+    return compose_round(fresh, weak_categories=weak, tiers=tiers, rng=Random(seed), rules=rules)
+
+
+def test_nothing_read_while_a_round_is_open_depends_on_a_kind_not_yet_told(
+    forced_kinds: Callable[[list[Verdict] | None], None],
+) -> None:
+    """Exact, over random worlds (pools, histories, fix-its, tiers, weak categories) and
+    every kind vector of the round: before any answer every count, hold and fill decision
+    reads the same whatever the vector, and after each answer the same for every vector
+    agreeing on the answers so far; so does the item each answered place holds (all its
+    answer tells: its difficulty, its red flags, its company)."""
+    rng = Random(17)
+    checked = 0
+    for case in range(10):
+        pool, met_ids, met_templates, fix_its = _world(rng)
+        met = (met_ids, met_templates)
+        tiers = {c: rng.randint(1, 3) for c in ScenarioType}
+        weak = tuple(rng.sample(CATEGORIES, rng.randint(0, 3)))
+        seen: dict[tuple[int, tuple[Verdict, ...]], object] = {}
+        for vector in product([PHISHING, LEGITIMATE], repeat=SIZE):
+            forced_kinds(list(vector))
+            shown = _round_of(pool, met, fix_its, tiers=tiers, weak=weak, seed=case).items
+            if len(shown) < SIZE and vector[len(shown) :] != (PHISHING,) * (SIZE - len(shown)):
+                continue  # the same round as the vector ending in phishing
+            for k in range(len(shown) + 1):
+                read = (_reads(pool, met, fix_its, shown, k, tiers=tiers), shown[:k])
+                key = (k, tuple(i.answer for i in shown[:k]))
+                assert seen.setdefault(key, read) == read, (case, k, vector)
+        checked += bool(seen) and len(seen) > 1
+    assert checked >= 6
+
+
+def _adversary_share(
+    rounds: Sequence[Sequence[tuple[Verdict, ...]]],
+    observed: Sequence[Sequence[Sequence[Hashable]]],
+) -> Fraction:
+    """Exact Bayes over the kind vectors of each round (all equally likely before it is
+    drawn): before answering place k, the adversary knows what was read after each answer
+    so far and the grades so far, and answers the kind more of the vectors consistent with
+    them hold there. The share of places it answers right, over every round and vector."""
+    right = Fraction(0)
+    places = 0
+    for vectors, reads in zip(rounds, observed, strict=True):
+        n = len(vectors[0])
+        for k in range(n):
+            groups: dict[object, list[int]] = {}
+            for vector, read in zip(vectors, reads, strict=True):
+                counts = groups.setdefault((vector[:k], tuple(read[: k + 1])), [0, 0])
+                counts[vector[k] is PHISHING] += 1
+            right += Fraction(sum(max(c) for c in groups.values()), len(vectors))
+        places += n
+    return right / places
+
+
+def test_the_exact_bayes_adversary_reading_progression_during_the_round_is_at_chance(
+    forced_kinds: Callable[[list[Verdict] | None], None],
+) -> None:
+    """The second review's adversary, made exact: learners on lopsided pools (each channel
+    and kind holding its own number of items, 2 to 18) play round after round; for every
+    round it reads the practice block and the fix-it holds after the round opens and after
+    each answer, for every kind vector the round could have drawn, and plays exact Bayes
+    on them with the grades. Read by kind (the accounting before), it is right 67.7
+    percent of the time; read as standing.Counted counts it, exactly half the time."""
+    rng = Random(23)
+    six = RoundRules(size=6)
+    rounds: list[list[tuple[Verdict, ...]]] = []
+    by_kind: list[list[list[tuple[object, ...]]]] = []
+    counted_reads: list[list[list[tuple[object, ...]]]] = []
+    for _ in range(5):
+        pool = [
+            item(f"{c.value}-{v.value}-{n}", answer=v, channel=c, template=template)
+            for c in ScenarioType
+            for v in Verdict
+            for n, template in enumerate(library_templates(v, c)[: rng.randint(2, 18)])
+        ]
+        met: tuple[set[str], set[str]] = (set(), set())
+        tiers = dict.fromkeys(ScenarioType, 1)
+        for seed in range(8):
+            vectors, old, new = [], [], []
+            for vector in product([PHISHING, LEGITIMATE], repeat=six.size):
+                forced_kinds(list(vector))
+                shown = _round_of(pool, met, [], tiers=tiers, weak=(), seed=seed, rules=six).items
+                if not shown:
+                    break
+                vectors.append(tuple(i.answer for i in shown))  # as answered
+                old.append(
+                    [
+                        _reads(pool, met, [], shown, k, tiers=tiers, by_kind=True, fills=False)
+                        for k in range(six.size)
+                    ]
+                )
+                new.append(
+                    [
+                        _reads(pool, met, [], shown, k, tiers=tiers, fills=False)
+                        for k in range(six.size)
+                    ]
+                )
+            if not vectors:
+                break
+            rounds.append(vectors)
+            by_kind.append(old)
+            counted_reads.append(new)
+            forced_kinds(None)
+            played = _round_of(pool, met, [], tiers=tiers, weak=(), seed=seed, rules=six).items
+            met = (met[0] | {i.id for i in played}, met[1] | {i.template_id for i in played})
+    assert len(rounds) >= 8
+    before = _adversary_share(rounds, by_kind)
+    after = _adversary_share(rounds, counted_reads)
+    assert before > Fraction(3, 5), float(before)  # 5975 / 8832, 67.7 percent
+    assert after == Fraction(1, 2)

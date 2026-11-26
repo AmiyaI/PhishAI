@@ -317,7 +317,7 @@ def test_a_learner_with_nothing_left_to_make_is_told_so(
 ) -> None:
     service = _service(store, clock)
     store.pool[ItemUse.PRACTICE].clear()
-    monkeypatch.setattr(progression_service, "practice_left", lambda *_: False)
+    monkeypatch.setattr(progression_service, "practice_left", lambda *_, **__: False)
     with pytest.raises(OutOfPracticeError) as refused:
         service.start_round(USER, "round-0001", "UTC")
     assert refused.value.practice is not None

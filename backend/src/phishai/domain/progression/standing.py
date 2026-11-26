@@ -12,8 +12,10 @@ held for fix-it checks and their similar and contrast items
 (phishai.domain.progression.fixits), readiness and fills (phishai.domain.progression.pool)
 and practice status (phishai.progression_service). Supply is the one rule for what a round
 can be made of from them (channels that hold both kinds), read by the composer, readiness,
-itemsNeeded, fill admission and the filler's choice alike. Both live below those modules
-so each of them can import them.
+itemsNeeded, fill admission and the filler's choice alike. Counted is the one rule for what
+those counts read while a round is open: its places not answered yet count by channel,
+never by the kind each holds (counted). All live below those modules so each of them can
+import them.
 """
 
 from collections import Counter
@@ -245,6 +247,57 @@ def one_per_template(items: Collection[PoolItem]) -> NewItems:
     return NewItems(tuple(sorted(chosen.values(), key=lambda i: i.id)))
 
 
+# The places of a learner's open round not answered yet, by channel (Counted.open_places).
+type Places = Mapping[ScenarioType, int]
+NO_PLACES: Places = MappingProxyType({})
+
+
+@dataclass(frozen=True, slots=True)
+class Counted:
+    """What every count a learner can read is computed from: readiness, itemsNeeded,
+    freshRoundsLeft and practice status, fill admission, the fill's target and its
+    response, the refusals that carry them, and which fix-its hold a check pair
+    (docs/progression.md, What an open round shows).
+
+    A round's items are served when it opens, but their kinds are told only as each is
+    answered. Counting an unanswered item by its kind would let these counts tell it
+    (with eight phishing and eight genuine emails, itemsNeeded read 6, 5 or 4 by the
+    round's split). So an unanswered place counts as its channel alone: the item it holds
+    is counted as new (`ids` and `templates` leave it out), and the place as taking one
+    item of each kind in its channel (`open_places`, Supply.less), which every way its
+    coin fell can give (the composer never gives a channel more places than it holds
+    items of either kind). An answered item counts as met, by the kind its grade showed.
+    So the counts depend on the channels shown and the answers given, never on a kind
+    not yet told; they are never above what the learner really has (a place takes one
+    item, counted as two), so ready and fillable stay true when said.
+
+    `ids` and `templates` are never what a round is composed from while a round is open:
+    starting one closes the open round first, and composes from what the learner has
+    really met (open_places then empty)."""
+
+    ids: frozenset[str]
+    templates: frozenset[str]
+    open_places: Places = NO_PLACES
+
+
+def counted(
+    served_ids: Collection[str],
+    served_templates: Collection[str],
+    unanswered: Collection[PoolItem] = (),
+) -> Counted:
+    """What the counts read, from what the learner has been served (every template as
+    stored) and `unanswered`, the items of the round being read (open, or closed by the
+    start being decided) whose kind was not told: their places counted by channel
+    alone, each alias met standing for its entry (canonical_seen)."""
+    out_ids = {i.id for i in unanswered}
+    out_templates = {i.template_id for i in unanswered}
+    return Counted(
+        ids=frozenset(served_ids) - out_ids,
+        templates=canonical_seen(set(served_templates) - out_templates),
+        open_places=MappingProxyType(dict(Counter(i.channel for i in unanswered))),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Supply:
     """A learner's new items by channel and kind (`have`, one per template), and how many
@@ -281,6 +334,15 @@ class Supply:
     def in_two_sided_channels(self) -> int:
         """The items of the channels that hold both kinds."""
         return sum(self.have.get((c, v), 0) for c in ScenarioType if self.both(c) for v in Verdict)
+
+    def less(self, places: Places) -> Supply:
+        """The supply with each place in `places` taking one item of each kind in its
+        channel (Counted): what the learner is counted as having while those places are
+        not answered, whatever kinds they hold."""
+        if not places:
+            return self
+        have = {(c, v): max(0, n - places.get(c, 0)) for (c, v), n in self.have.items()}
+        return Supply(have=have, could=self.could)
 
     def adding(self, verdict: Verdict, channel: ScenarioType) -> Supply:
         """The supply once one of `could` is written as `verdict` in `channel`."""
@@ -321,8 +383,12 @@ class Supply:
 
 
 def supply_of(
-    items: Collection[PoolItem], could: Mapping[tuple[ScenarioType, Verdict], int] | None = None
+    items: Collection[PoolItem],
+    could: Mapping[tuple[ScenarioType, Verdict], int] | None = None,
+    open_places: Places = NO_PLACES,
 ) -> Supply:
-    """The supply of these new items (one per template) and of what fills could add."""
+    """The supply of these new items (one per template) and of what fills could add, with
+    the open round's unanswered places taking one of each kind in their channels
+    (Counted, Supply.less)."""
     counts = Counter((i.channel, i.answer) for i in one_per_template(items))
-    return Supply(have=dict(counts), could=dict(could or {}))
+    return Supply(have=dict(counts), could=dict(could or {})).less(open_places)

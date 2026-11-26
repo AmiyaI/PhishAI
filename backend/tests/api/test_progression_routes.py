@@ -726,7 +726,7 @@ def test_pool_audio_failures_map_like_scenario_audio(api: Api) -> None:
 def test_out_of_practice_is_told_apart_from_a_short_pool(
     api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("phishai.progression_service.practice_left", lambda *_: False)
+    monkeypatch.setattr("phishai.progression_service.practice_left", lambda *_, **__: False)
     response = _start(api)
     assert response.status == 409
     assert response.body["code"] == "out_of_practice"

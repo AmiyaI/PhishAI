@@ -24,10 +24,11 @@ For a learner:
   plan's targets, which the library's weighting favours.
 Readiness (items_needed), practice status (practice_left, fresh_rounds_left) and fill
 admission read the same supply, so a learner is never told ready when no round can be
-composed, nor out of practice while a fill would help. The template is picked from the
-computed set of templates still available, so a refusal always means none is left (no
-random draw decides exhaustion). When no fill could ever give a round, that is its own
-honest state (OutOfPracticeError), not a retry.
+composed, nor out of practice while a fill would help. While a round is open they read it
+as standing.Counted says (`open_places`): its unanswered places by channel, never by kind.
+The template is picked from the computed set of templates still available, so a refusal
+always means none is left (no random draw decides exhaustion). When no fill could ever give
+a round, that is its own honest state (OutOfPracticeError), not a retry.
 
 A fill in progress is a Reservation: written before the model is paid, it counts toward
 readiness and stock and makes its template unavailable, so concurrent fills neither pick
@@ -106,8 +107,10 @@ from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import ItemUse, PoolItem, Tier, tier_for_difficulty
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundRules
 from phishai.domain.progression.standing import (
+    NO_PLACES,
     ItemState,
     NewItems,
+    Places,
     Supply,
     current_premise,
     item_state,
@@ -337,12 +340,17 @@ def learner_supply(
     reserved: Sequence[Reservation],
     seen_ids: Collection[str],
     seen_templates: Collection[str],
+    *,
+    open_places: Places = NO_PLACES,
 ) -> Supply:
     """The learner's supply (standing.Supply): the published items new to them, and what
-    fills could still add (fills in progress and templates still to generate)."""
+    fills could still add (fills in progress and templates still to generate), the open
+    round's unanswered places taking one of each kind in their channels (standing.Counted:
+    `seen_ids` and `seen_templates` then count those places' items as new)."""
     return supply_of(
         new_to_learner(pool, seen_ids, seen_templates),
         _potentials(pool, reserved, seen_templates, reservations=True),
+        open_places,
     )
 
 
@@ -352,10 +360,14 @@ def _in_progress(
     seen_ids: Collection[str],
     seen_templates: Collection[str],
     tiers: Mapping[ScenarioType, int] | None = None,
+    *,
+    open_places: Places = NO_PLACES,
 ) -> Supply:
     """The supply with fills in progress counted as published (they are being written),
     and what could still be generated besides; with `tiers`, at those tiers only (what a
-    full round at the learner's level is made of)."""
+    full round at the learner's level is made of). The open round's unanswered places
+    take one of each kind in their channels (at `tiers`, at the channel's tier: a place's
+    tier is told with its answer, so each is counted where it would cost most)."""
     new = new_to_learner(pool, seen_ids, seen_templates)
     if tiers is not None:
         new = NewItems(tuple(i for i in new if i.tier == tiers[i.channel]))
@@ -368,7 +380,7 @@ def _in_progress(
         for r in reserved
         if r.template_id not in seen_templates and (tiers is None or r.tier == tiers[r.channel])
     )
-    return Supply(have=dict(have), could=supply.could)
+    return Supply(have=dict(have), could=supply.could).less(open_places)
 
 
 def _anywhere(supply: Supply) -> Supply:
@@ -387,12 +399,15 @@ def items_needed(
     seen_templates: Collection[str],
     rules: RoundRules = DEFAULT_ROUND_RULES,
     reserved: Sequence[Reservation] = (),
+    *,
+    open_places: Places = NO_PLACES,
 ) -> int:
     """New items needed before a round that counts can start for this learner: the fewest
     fills (fills in progress among them) that would let one start, each fill writing a
     template still left; 0 means startRound serves one now. When no fills could (out of
-    practice), the fewest items that would if the library had them."""
-    supply = learner_supply(pool, reserved, seen_ids, seen_templates)
+    practice), the fewest items that would if the library had them. While a round is
+    open, read as standing.Counted says (`open_places`)."""
+    supply = learner_supply(pool, reserved, seen_ids, seen_templates, open_places=open_places)
     needed = supply.additions(rules.min_size)
     if needed is None:
         needed = _anywhere(supply).additions(rules.min_size)
@@ -406,11 +421,14 @@ def practice_left(
     seen_ids: Collection[str],
     seen_templates: Collection[str],
     rules: RoundRules = DEFAULT_ROUND_RULES,
+    *,
+    open_places: Places = NO_PLACES,
 ) -> bool:
     """Whether a round that counts can still be made for this learner from the pool, the
     fills in progress and every template that could still be generated: whether the
-    channels could hold min_size places with both kinds behind each."""
-    supply = learner_supply(pool, reserved, seen_ids, seen_templates)
+    channels could hold min_size places with both kinds behind each (while a round is
+    open, as standing.Counted says)."""
+    supply = learner_supply(pool, reserved, seen_ids, seen_templates, open_places=open_places)
     return supply.additions(rules.min_size) is not None
 
 
@@ -420,13 +438,15 @@ def fresh_rounds_left(
     seen_ids: Collection[str],
     seen_templates: Collection[str],
     rules: RoundRules = DEFAULT_ROUND_RULES,
+    *,
+    open_places: Places = NO_PLACES,
 ) -> int:
     """About how many more rounds of `size` templates new to this learner can be made: the
     new items in channels that hold both kinds, and two for each pair that fills could
     still add, over `size`; 0 when no round can be. An upper bound in practice: when a
     round's coins use up a channel's scarcer kind, the rest of that channel is never
-    served."""
-    supply = learner_supply(pool, reserved, seen_ids, seen_templates)
+    served. While a round is open, as standing.Counted says."""
+    supply = learner_supply(pool, reserved, seen_ids, seen_templates, open_places=open_places)
     if supply.additions(rules.min_size) is None:
         return 0
     added = supply.reach() - supply.capacity
@@ -457,8 +477,11 @@ def fill_target(
     tiers: Mapping[ScenarioType, int],
     rng: Random,
     rules: RoundRules = DEFAULT_ROUND_RULES,
+    open_places: Places = NO_PLACES,
 ) -> FillTarget:
     """What to generate next for this learner. `reserved` are the live fills in progress.
+    While a round is open, everything here reads it as standing.Counted says
+    (`open_places`), so neither the fill nor a refusal depends on a kind not yet told.
 
     By the same rule as readiness (standing.Supply): first what lets a round start (the
     fewest fills, and of fills equally good, one that gives a channel holding one kind its
@@ -470,7 +493,7 @@ def fill_target(
     FillInProgressError when only fills in progress stand between them and a round,
     PoolAlreadySufficientError when the pool already holds what they need (or nothing
     that could be generated would add to it)."""
-    if not practice_left(pool, reserved, seen_ids, seen_templates, rules):
+    if not practice_left(pool, reserved, seen_ids, seen_templates, rules, open_places=open_places):
         raise OutOfPracticeError
     unavailable = unavailable_templates(pool, reserved)
     goals: tuple[tuple[int, Mapping[ScenarioType, int] | None], ...] = (
@@ -478,7 +501,9 @@ def fill_target(
         (rules.size, tiers),
     )
     for places, at in goals:
-        pending = _in_progress(pool, reserved, seen_ids, seen_templates, at)
+        pending = _in_progress(
+            pool, reserved, seen_ids, seen_templates, at, open_places=open_places
+        )
         need = pending.additions(places)
         if not need:  # 0: met; None: out of reach at the preferred tiers
             continue
@@ -505,13 +530,15 @@ def fill_target(
             )
             assert tier is not None  # noqa: S101 - `could` counts a template left here
             return FillTarget(verdict=verdict, channel=channel, tier=tier)
-    published = supply_of(new_to_learner(pool, seen_ids, seen_templates))
-    at_level = supply_of(
-        [i for i in new_to_learner(pool, seen_ids, seen_templates) if i.tier == tiers[i.channel]]
-    )
+    new = new_to_learner(pool, seen_ids, seen_templates)
+    published = supply_of(new, open_places=open_places)
+    at_level = supply_of([i for i in new if i.tier == tiers[i.channel]], open_places=open_places)
     full_now = at_level.capacity >= rules.size
     full_pending = (
-        _in_progress(pool, reserved, seen_ids, seen_templates, tiers).capacity >= rules.size
+        _in_progress(
+            pool, reserved, seen_ids, seen_templates, tiers, open_places=open_places
+        ).capacity
+        >= rules.size
     )
     if published.capacity < rules.min_size or (full_pending and not full_now):
         raise FillInProgressError
