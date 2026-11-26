@@ -91,9 +91,11 @@ test('a whole round from Home by keyboard, to a summary with a level reached', a
   await expect(page.getByRole('heading', { level: 1, name: 'Round complete' })).toBeFocused()
   await expect(summary).toContainText('8 of 8')
   // 262 XP before; level 4 starts at 300.
-  await expect(summary.getByRole('note', { name: 'Level reached' })).toContainText('Level 4 reached')
+  // The level bar hands over to the new level, marked as new; the clean round is its pill (each earned thing once).
+  await expect(summary.getByText('Level 4 · Observer', { exact: true })).toBeVisible()
+  await expect(summary.getByText('New level', { exact: true })).toBeVisible()
   await expect(summary.getByRole('region', { name: 'XP' })).toContainText('First round today')
-  await expect(summary.getByRole('region', { name: 'Achievement earned' })).toContainText('Clean round')
+  await expect(summary.getByText('Clean round', { exact: true })).toBeVisible()
   await expectAccessible(page)
   await expectNoHorizontalOverflow(page)
   expect(fake.calls.filter((call) => call.path.endsWith('/answer'))).toHaveLength(8)
@@ -621,7 +623,7 @@ test('the next step is in view with the score on the summary, on a phone and on 
     await page.evaluate(() => {
       window.scrollTo({ top: 0, behavior: 'instant' })
     })
-    for (const target of [page.getByRole('heading', { level: 1, name: 'Round complete' }), page.getByText('earned this round'), page.getByRole('button', { name: 'Next round' })]) {
+    for (const target of [page.getByRole('heading', { level: 1, name: 'Round complete' }), page.getByText('earned this round', { exact: true }), page.getByRole('button', { name: 'Next round' })]) {
       const box = await target.boundingBox()
       expect(box, `${size.width}x${size.height}`).not.toBeNull()
       expect((box?.y ?? 0) + (box?.height ?? 0), `${size.width}x${size.height} bottom edge`).toBeLessThanOrEqual(size.height)

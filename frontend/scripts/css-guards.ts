@@ -87,8 +87,11 @@ export function parseRules(css: string): FlatRule[] {
 /** The landing page's luminous sections, each styled only under its own root class, which one component renders once. */
 export const LANDING_ROOTS = ['hero-stage', 'stakes-stage', 'benefits-stage', 'steps-stage', 'trace-stage', 'prism-stage', 'cta-stage'] as const
 
-/** The app's luminous moments (styles/moments.css): the round summary, the one screen of the signed in app that lights up. */
-export const MOMENT_ROOTS = ['moment-stage'] as const
+/**
+ * The app's earned light (styles/moments.css): the round summary, and after an answer the
+ * round's result panel and round bar. Everything else in the signed in app is flat and still.
+ */
+export const MOMENT_ROOTS = ['moment-stage', 'moment-answer', 'moment-bar'] as const
 
 /** Every luminous root: light, gradients and animation beyond the interface's own states live only under these. */
 export const SECTION_ROOTS = [...LANDING_ROOTS, ...MOMENT_ROOTS] as const
@@ -136,7 +139,7 @@ const isTheme = (rule: FlatRule) => rule.selector.startsWith('@theme') || /^:roo
 
 /** The colours a luminous gradient may use: the brand light stops and their per theme strengths, and the masks' black and transparent. */
 export const LIGHT_TOKENS =
-  /^--(?:glow-(?:violet|blue|cyan|pink|orange)|tone|pulse-core|hero-(?:from|to)|halo-[\w-]+|stage-bloom-[abc]|tone-glow|cta-glow-[ab]|reed-light|spacing|fish-w|intro-top)$/
+  /^--(?:glow-(?:violet|blue|cyan|pink|orange)|tone|pulse-core|hero-(?:from|to)|halo-[\w-]+|stage-bloom-[abc]|tone-glow|cta-glow-[ab]|moment-glow-[ab]|moment-cyan|reed-light|spacing|fish-w|intro-top)$/
 /**
  * The only words a luminous gradient may hold besides the light tokens: its
  * own syntax and the masks' black and transparent. Any other word (a named
@@ -188,6 +191,45 @@ export function gradientViolations(rules: readonly FlatRule[]): string[] {
           .match(/[a-z][a-z]*/gi) ?? []
         const strangers = words.filter((word) => !GRADIENT_WORDS.has(word.toLowerCase()))
         if (strangers.length > 0) found.push(`${rule.selector} { ${property} } uses ${[...new Set(strangers)].join(', ')} in a gradient`)
+      }
+    }
+  }
+  return found
+}
+
+/**
+ * The parts of the app's moments where no text sits, so their light may be at full strength
+ * (design rules B4): a round bar segment, the level bar's glint, and the glass edges along a
+ * panel's border. Everything else in a moment root sits behind or beside text.
+ */
+export const MOMENT_NO_TEXT = ['moment-segment', 'moment-level-glint', 'moment-edge', 'moment-answer-edge', 'moment-reveal-edge'] as const
+
+/**
+ * Light behind text in the app's moments that does not take its strength from a capped token:
+ * a brand light stop in a background gradient must be `color-mix(in srgb, var(--glow-…) var(--capped), transparent)`
+ * with a token from `capped` (whose per theme values the caller holds to B4's caps). A literal
+ * percentage, a calculation, an uncapped token or a bare full strength stop is caught, in either
+ * theme's rules, except on a part where no text sits (MOMENT_NO_TEXT).
+ */
+export function momentGlowViolations(rules: readonly FlatRule[], capped: readonly string[]): string[] {
+  const found: string[] = []
+  const strength = new RegExp(`^color-mix\\(in srgb, var\\(--glow-[a-z]+\\) var\\((${capped.map((token) => token.replace(/[-]/g, '\\-')).join('|')})\\), transparent\\)$`)
+  for (const rule of rules) {
+    if (isKeyframes(rule)) continue
+    const section = sectionOf(rule.selector)
+    if (!section || !(MOMENT_ROOTS as readonly string[]).includes(section)) continue
+    const target = topLevel(rule.selector, ',').map((part) => part.trim().split(/\s+/).at(-1) ?? '')
+    if (target.every((part) => MOMENT_NO_TEXT.some((name) => new RegExp(`\\.${name}(?![\\w-])`).test(part)))) continue
+    for (const { property, value } of rule.declarations) {
+      if (!/^background(?:-image)?$/.test(property)) continue
+      for (const gradient of gradientsIn(value)) {
+        // Every colour-mix of a light stop, and every bare light stop left once those are taken out.
+        const mixes = [...gradient.matchAll(/color-mix\((?:[^()]|\([^()]*\))*\)/g)].map((match) => match[0])
+        for (const mix of mixes) {
+          if (mix.includes('var(--glow-') && !strength.test(mix.replace(/\s+/g, ' '))) found.push(`${rule.selector} { ${property} } puts ${mix} behind text: take the strength from a capped token`)
+        }
+        const bare = mixes.reduce((rest, mix) => rest.replace(mix, ' '), gradient)
+        if (bare.includes('var(--glow-')) found.push(`${rule.selector} { ${property} } puts a light stop at full strength behind text`)
       }
     }
   }

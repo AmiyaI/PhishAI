@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { reviewXpLine, roundClosesLine, roundLengthLine } from '../src/progression/copy.ts'
 import { MAX_LEVEL, levelStart, levelStep, titleFor } from '../src/progression/levels.ts'
-import { REVIEW_XP, ROUND_ITEMS, ROUND_MINUTES } from '../src/progression/rules.ts'
+import { HARD_DIFFICULTY, REVIEW_XP, ROUND_ITEMS, ROUND_MINUTES } from '../src/progression/rules.ts'
 import { analysisWithXp } from '../src/test/fixtures.ts'
 import { newLearner, reviewResult } from '../src/test/progression.ts'
 
@@ -55,6 +55,7 @@ describe('the site and docs/progression.md', () => {
       analysisPerDay: number(xp, /Analyzing a real message \| \d+, for the first (\d+) a day/),
       roundItems: number(rounds, /- (\d+) items\./),
       roundMinutes: number(rounds, /its expiry \((\d+) elapsed minutes\s+later\)/),
+      hardFrom: number(xp, /is tier 2, (\d+) and 5 are tier 3/),
     }
   }
 
@@ -63,6 +64,8 @@ describe('the site and docs/progression.md', () => {
     expect(REVIEW_XP).toBe(rules.reviewXp)
     expect(ROUND_ITEMS).toBe(rules.roundItems)
     expect(ROUND_MINUTES).toBe(rules.roundMinutes)
+    // The "Hard" tag and the hard catch are the hardest tier, as the rules fold difficulty into tiers.
+    expect(HARD_DIFFICULTY).toBe(rules.hardFrom)
   })
 
   it('say those numbers in the copy the screens show', () => {

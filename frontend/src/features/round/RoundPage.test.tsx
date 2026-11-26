@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { onlineManager } from '@tanstack/react-query'
 import { HttpResponse, http } from 'msw/http'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { queryKeys } from '../../api/queryKeys.ts'
 import type { Round, RoundSummary, Verdict } from '../../api/types.ts'
 import { deferred } from '../../test/deferred.ts'
@@ -10,6 +10,8 @@ import { createFakeAuth, TEST_USER } from '../../test/fakeAuth.ts'
 import { API_URL } from '../../test/fixtures.ts'
 import { FIRST_PLANNED, PLANNED, ROUND_ID, asItemResult, gradedAnswer, outOfPractice, preparingPractice, regularLearner, roundWith, summaryOf, withLevelUp } from '../../test/progression.ts'
 import { renderApp } from '../../test/render.tsx'
+import { formatXp } from '../../progression/levels.ts'
+import { answersXp } from './roundState.ts'
 import { gatewayError, problem, quotaExceeded, server } from '../../test/server.ts'
 
 type Calls = { starts: { roundId: string; timeZone: string }[]; answers: { itemId: string; verdict: Verdict }[]; completions: number; fills: number; audio: string[] }
@@ -110,7 +112,8 @@ describe('a round', () => {
     expect(document.querySelectorAll('article mark').length).toBeGreaterThan(0)
     expect(await screen.findByText('+10 XP. 1 of 8 answered.')).toBeInTheDocument()
     expect(calls.answers).toEqual([{ itemId: PLANNED[0]?.scenario.id, verdict: 'phishing' }])
-    expect(screen.getByText('10 XP')).toBeInTheDocument()
+    // The round's counter counts up to it.
+    expect(await screen.findByText('10 XP')).toBeInTheDocument()
   })
 
   it('sends one answer however many times the button is pressed', async () => {
@@ -160,9 +163,17 @@ describe('a round', () => {
     const xp = within(stage).getByRole('region', { name: 'XP' })
     expect(xp).toHaveTextContent('Round finished+10 XP')
     expect(xp).toHaveTextContent('First round today+10 XP')
-    expect(within(stage).getByRole('note', { name: 'Level reached' })).toHaveTextContent(`Level ${String(summary.level.level)} reached`)
+    // 170 XP before; level 3 brings the title Observer. The bar names the level, marked as new, and the reveal names the title.
+    expect(within(stage).getByText(`Level ${String(summary.level.level)}`)).toBeInTheDocument()
+    expect(within(stage).getByText(', New level')).toBeInTheDocument()
+    expect(within(stage).getByRole('note', { name: 'New title' })).toHaveTextContent(`New title: ${summary.level.title}.`)
+    expect(await screen.findByText(new RegExp(`Level ${String(summary.level.level)} reached\\. New title: ${summary.level.title}\\.`))).toBeInTheDocument()
     expect(within(stage).getByRole('region', { name: 'Streak' })).toHaveTextContent('Day 3 of your streak.Milestone: a 3 day streak.')
-    expect(within(stage).getByRole('region', { name: 'Achievements earned' })).toHaveTextContent('Steady')
+    // What else was earned is listed below, each once.
+    const also = within(stage).getByRole('region', { name: 'Also earned' })
+    expect(also).toHaveTextContent('First catch')
+    expect(also).toHaveTextContent('Steady')
+    expect(within(stage).getAllByText(/First catch/)).toHaveLength(1)
     expect(within(stage).getByRole('region', { name: 'How you called it' })).toHaveTextContent('Phishing caught: 4 of 4')
     expect(screen.getByRole('button', { name: 'Next round' })).toBeEnabled()
   })
@@ -476,6 +487,212 @@ describe('a level reached by an answer', () => {
   })
 })
 
+describe('reward moments', () => {
+  /** The test round with these items at the hardest difficulty. */
+  const hardItems = (...indexes: number[]) => PLANNED.map((planned, index) => (indexes.includes(index) ? { ...planned, scenario: { ...planned.scenario, difficulty: 5 } } : planned))
+  const bar = () => document.querySelector<HTMLElement>('.moment-bar')
+
+  it('tags a hard item before the answer, and only a hard one', async () => {
+    roundServer({ open: roundWith({ items: hardItems(1), answered: 1 }) })
+    renderRound()
+    // Said as words in the message's heading, before the answer: the difficulty, never the answer.
+    expect(await heading('Message 2 of 8, Hard')).toBeInTheDocument()
+    expect(screen.getByText('Hard')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Next message' }))
+    await heading('Message 3 of 8')
+    expect(screen.queryByText('Hard')).toBeNull()
+  })
+
+  it('keeps the round flat while the learner decides: no answer light, the bar without light', async () => {
+    roundServer({ open: roundWith({ answered: 2 }) })
+    renderRound()
+    await heading('Message 3 of 8')
+    expect(document.querySelector('.moment-answer')).toBeNull()
+    expect(bar()).toHaveAttribute('data-phase', 'deciding')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { level: 2, name: 'Correct' })
+    expect(bar()).toHaveAttribute('data-phase', 'result')
+    expect(document.querySelector('.moment-answer')).not.toBeNull()
+  })
+
+  it('leads a hard catch with its line, and plays a glint', async () => {
+    roundServer({ open: roundWith({ items: hardItems(0) }) })
+    renderRound()
+    await heading('Message 1 of 8, Hard')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { level: 2, name: 'Correct' })
+    expect(screen.getByText('Hard one. You caught it.')).toBeInTheDocument()
+    expect(document.querySelector('.moment-answer')).toHaveAttribute('data-step', 'glint')
+    expect(await screen.findByText('+10 XP. Hard one. You caught it. 1 of 8 answered.')).toBeInTheDocument()
+  })
+
+  it('labels 3 right in a row beside the counter, from this round’s answers', async () => {
+    roundServer({ open: roundWith({ answered: 2 }) })
+    renderRound()
+    await heading('Message 3 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { level: 2, name: 'Correct' })
+    expect(within(bar() ?? document.body).getByText('3 in a row')).toBeInTheDocument()
+    expect(document.querySelectorAll('.moment-bar [data-run]')).toHaveLength(3)
+    expect(await screen.findByText('+15 XP. 3 in a row. 3 of 8 answered.')).toBeInTheDocument()
+  })
+
+  it('meets a miss without light, without red and without a word about the run it ended', async () => {
+    roundServer({ open: roundWith({ answered: 2 }) })
+    renderRound()
+    await heading('Message 3 of 8')
+    await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
+    await screen.findByRole('heading', { level: 2, name: 'Not quite' })
+    expect(document.querySelector('.moment-answer')).toHaveAttribute('data-step', 'steady')
+    expect(document.querySelector('.moment-answer-light')).toBeNull()
+    expect(document.querySelector('main .text-danger')).toBeNull()
+    expect(screen.queryByText(/in a row/)).toBeNull()
+    // A hollow segment says it was missed, not a colour.
+    expect(document.querySelectorAll('.moment-bar [data-state="missed"]')).toHaveLength(1)
+    expect(await screen.findByText('No XP for this one. 3 of 8 answered.')).toBeInTheDocument()
+  })
+
+  it('speaks through one live region on the round page, whatever screen it shows', async () => {
+    roundServer({ open: roundWith({ answered: 7 }) })
+    renderRound()
+    await heading('Message 8 of 8')
+    const polite = () => document.querySelectorAll('main [aria-live="polite"]')
+    expect(polite()).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Legitimate' }))
+    await screen.findByRole('heading', { level: 2, name: 'Correct' })
+    expect(polite()).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: 'See your results' }))
+    await heading('Round complete')
+    expect(polite()).toHaveLength(1)
+  })
+})
+
+describe('the summary as the peak of the round', () => {
+  async function finish(summary: RoundSummary) {
+    roundServer({ open: roundWith({ answered: 8 }), summary })
+    renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    return heading('Round complete')
+  }
+
+  it('lets the level bar say a plain level, says a clean round once, and says each earned thing once', async () => {
+    const summary = summaryOf({ xpBefore: regularLearner.totalXp, earned: ['clean_round'] })
+    await finish(summary)
+    const stage = screen.getByRole('region', { name: 'Round complete' })
+    expect(stage).toHaveAttribute('data-step', 'glow')
+    expect(stage).toHaveAttribute('data-light', '')
+    // No card for a plain level: the bar hands over to it.
+    expect(within(stage).queryByRole('note')).toBeNull()
+    expect(within(stage).getByText('Level 4 · Observer')).toBeInTheDocument()
+    expect(within(stage).getByText(', New level')).toBeInTheDocument()
+    expect(within(stage).getAllByText(/Level 4/)).toHaveLength(1)
+    // The clean round is its pill alone, never also its achievement.
+    expect(within(stage).getByText('Clean round')).toBeInTheDocument()
+    expect(within(stage).getAllByText(/Clean round/)).toHaveLength(1)
+    expect(within(stage).queryByRole('region', { name: 'Also earned' })).toBeNull()
+    // The heading took focus and says "Round complete"; the announcer says the rest, each thing once.
+    const said = `8 of 8 right, +${String(summary.xp.total)} XP earned this round. Clean round. Level 4 reached.`
+    expect(await screen.findByText(said)).toBeInTheDocument()
+  })
+
+  it('refracts for a new title: its card names the title and looks ahead, and the bar names the level', async () => {
+    await finish(summaryOf({ xpBefore: 430, earned: [] }))
+    const stage = screen.getByRole('region', { name: 'Round complete' })
+    expect(stage).toHaveAttribute('data-step', 'refraction')
+    expect(within(stage).getByRole('note', { name: 'New title' })).toHaveTextContent('New title: Analyst.Next title: Investigator, at level 8.')
+    expect(within(stage).getByText('Level 5')).toBeInTheDocument()
+    expect(within(stage).getAllByText(/Analyst/)).toHaveLength(1)
+  })
+
+  it('keeps its light for a round that earned it: a round under 6 of 8 is Steady, calm, with what comes next', async () => {
+    const summary = summaryOf({ xpBefore: 100, right: 5, earned: [] })
+    await finish(summary)
+    const stage = screen.getByRole('region', { name: 'Round complete' })
+    expect(stage).toHaveAttribute('data-step', 'steady')
+    expect(stage).not.toHaveAttribute('data-light')
+    expect(stage.querySelector('.moment-light, .moment-sweep, .moment-edge')).toBeNull()
+    expect(stage).toHaveTextContent('5 of 8right')
+    expect(within(stage).getByText('The ones you missed are in Review, with their warning signs marked.')).toBeInTheDocument()
+    expect(await screen.findByText(`5 of 8 right, +${String(summary.xp.total)} XP earned this round. The ones you missed are in Review, with their warning signs marked.`)).toBeInTheDocument()
+  })
+
+  it('never waits: Next round works from the first frame, the moment starts once the page has settled, and any key shows everything at once', async () => {
+    await finish(summaryOf({ xpBefore: regularLearner.totalXp }))
+    const stage = screen.getByRole('region', { name: 'Round complete' })
+    expect(screen.getByRole('button', { name: 'Next round' })).not.toHaveAttribute('aria-disabled', 'true')
+    await waitFor(() => {
+      expect(stage).toHaveAttribute('data-motion', 'running')
+    })
+    await userEvent.keyboard('{Shift}')
+    expect(stage).toHaveAttribute('data-motion', 'still')
+  })
+})
+
+describe('a reward plays once per earned event', () => {
+  const counter = () => document.querySelector<HTMLElement>('.moment-counter-value')
+
+  it('a refreshed round with XP earned elsewhere moves the counter to the new total, never replaying the answer’s award', async () => {
+    // Item 3 is hard, so its award is the biggest.
+    const items = PLANNED.map((planned, index) => (index === 2 ? { ...planned, scenario: { ...planned.scenario, difficulty: 5 } } : planned))
+    roundServer({ open: roundWith({ items, answered: 2 }) })
+    const { queryClient } = renderRound()
+    const key = queryKeys.currentRound(TEST_USER.userId)
+    await heading('Message 3 of 8, Hard')
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { level: 2, name: 'Correct' })
+    const now = queryClient.getQueryData<Round | null>(key)
+    if (!now) throw new Error('No round.')
+    const settled = answersXp(now)
+    await waitFor(() => {
+      expect(counter()).toHaveTextContent(formatXp(settled))
+    })
+    const shown: string[] = []
+    const element = counter()
+    if (!element) throw new Error('No counter.')
+    const watch = new MutationObserver(() => {
+      shown.push(element.textContent)
+    })
+    watch.observe(element, { childList: true, characterData: true, subtree: true })
+    // Another device answers the next item while this feedback is on screen, and the round is read again.
+    const next = PLANNED[3]
+    if (!next) throw new Error('No next item.')
+    const elsewhere = gradedAnswer(next, next.answer, 0, { withLevel: false })
+    server.use(http.get(`${API_URL}/v1/rounds/current`, () => HttpResponse.json({ ...now, items: now.items.map((item, at) => (at === 3 ? { ...item, result: asItemResult(elsewhere) } : item)) })))
+    await act(() => queryClient.refetchQueries({ queryKey: key }))
+    const total = formatXp(settled + elsewhere.xpAwarded)
+    await waitFor(() => {
+      expect(counter()).toHaveTextContent(total)
+    })
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    watch.disconnect()
+    expect(shown.filter((text) => text !== total)).toEqual([])
+    // Nothing celebrates again: no award rises a second time.
+    expect(document.querySelectorAll('.moment-chip')).toHaveLength(1)
+  })
+
+  it('a summary drawn again after a reload shows its final state calmly, not as if newly earned', async () => {
+    roundServer({ open: roundWith({ answered: 8 }) })
+    const view = renderRound()
+    await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+    const first = screen.getByRole('region', { name: 'Round complete' })
+    await waitFor(() => {
+      expect(first).toHaveAttribute('data-motion', 'running')
+    })
+    view.unmount()
+    server.use(
+      http.get(`${API_URL}/v1/rounds/current`, () => problem(404, 'not_found')),
+      http.post(`${API_URL}/v1/rounds/:roundId/completion`, ({ params }) => HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: String(params['roundId']) })),
+    )
+    renderRound()
+    await heading('Round complete')
+    const again = screen.getByRole('region', { name: 'Round complete' })
+    expect(again).toHaveAttribute('data-motion', 'still')
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(again).toHaveAttribute('data-motion', 'still')
+  })
+})
+
 describe('a start decided on what the server says now', () => {
   it('waits for this visit’s read before starting, so a round another device opened is resumed, not abandoned', async () => {
     const calls = roundServer()
@@ -762,6 +979,63 @@ describe('focus never falls to the page', () => {
     })
   })
 
+  describe('a screen starts at the top of the page only when it takes focus', () => {
+    /** The page scrolled down to the last message's feedback; scrollTo watched. */
+    function scrolledDown() {
+      Object.defineProperty(window, 'scrollY', { value: 640, configurable: true })
+      return vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
+    }
+    function completionHeld() {
+      roundServer({ open: roundWith({ answered: 8 }) })
+      const gate = deferred()
+      server.use(
+        http.post(`${API_URL}/v1/rounds/:roundId/completion`, async ({ params }) => {
+          await gate.promise
+          return HttpResponse.json({ ...summaryOf({ xpBefore: regularLearner.totalXp }), roundId: String(params['roundId']) })
+        }),
+      )
+      return gate
+    }
+    const toTop: unknown = expect.objectContaining({ top: 0 })
+
+    it('the summary whose heading takes focus starts at the top', async () => {
+      const gate = completionHeld()
+      renderRound()
+      ;(await screen.findByRole('button', { name: 'See your results' })).focus()
+      await userEvent.keyboard('{Enter}')
+      const scrollTo = scrolledDown()
+      try {
+        gate.release()
+        expect(await heading('Round complete')).toHaveFocus()
+        expect(scrollTo).toHaveBeenCalledWith(toTop)
+      } finally {
+        Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
+      }
+    })
+
+    it('the summary leaves the page where the learner is when they moved focus while it was on its way', async () => {
+      const gate = completionHeld()
+      renderRound()
+      await userEvent.click(await screen.findByRole('button', { name: 'See your results' }))
+      // The learner moved on to a control in the footer while the results were added up.
+      const footerLink = document.querySelector<HTMLElement>('footer a[href]')
+      if (!footerLink) throw new Error('No footer link.')
+      act(() => {
+        footerLink.focus()
+      })
+      const scrollTo = scrolledDown()
+      try {
+        gate.release()
+        await heading('Round complete')
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(footerLink).toHaveFocus()
+        expect(scrollTo).not.toHaveBeenCalledWith(toTop)
+      } finally {
+        Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
+      }
+    })
+  })
+
   describe('the ordinary keyboard path, with the response held', () => {
     it('Start pressed with the keyboard lands on the round, with nothing announced over it', async () => {
       roundServer()
@@ -898,8 +1172,8 @@ describe('focus never falls to the page', () => {
     await screen.findByRole('heading', { level: 2, name: 'Correct' })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(document.activeElement).toBe(moved)
-    // The outcome the heading would have said is announced instead.
-    expect(screen.getAllByRole('status').some((element) => element.textContent === 'Correct. This was phishing.')).toBe(true)
+    // The outcome the heading would have said is announced instead, with the rest of the answer's moment, once.
+    expect(screen.getAllByRole('status').some((element) => element.textContent === 'Correct. This was phishing. +10 XP. 1 of 8 answered.')).toBe(true)
 
     // Next message, pressed and not moved from: focus goes to the next message's heading.
     await userEvent.click(screen.getByRole('button', { name: 'Next message' }))

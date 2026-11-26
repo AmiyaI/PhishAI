@@ -148,6 +148,7 @@ src/
   app/          providers, routes, query client
   config/       environment validation
   features/     landing, demo, auth, waitlist, home, round, review, analyze, progress, legal, not found
+  reward/       the intensity ladder, which moment each screen plays, count ups
   progression/  level ladder, progression copy, next step, queries and marks shared by the app screens
   layout/       header, mobile menu, footer
   scenario/     email, call and web scenario views, red flags, answer buttons
@@ -320,8 +321,25 @@ e2e/            Playwright specs and API mocks
   waiting out a busy answer for its `Retry-After` and stopping after three, on a
   quota refusal or on `out_of_practice` (`features/round/poolFill.ts`), so it
   never spins. Answers show a pending state, never a guessed result, and one
-  answer per item is sent however often it is pressed. The round summary is the
-  app's one luminous moment (`styles/moments.css`, design rules B4). Review
+  answer per item is sent however often it is pressed. Rewards are earned
+  moments on one intensity ladder (`src/reward/ladder.ts`: Steady, Tick, Glint,
+  Glow, Refraction, Spectrum), the only table of their timing, with an empty
+  sound and vibration slot per step for later. `src/reward/moments.ts` decides
+  each screen's one step from what the API returned and never pays anything
+  itself: a right answer ticks (its segment of the round bar lights and the XP
+  rises into the counter, `RoundBar.tsx`), a miss is Steady (no light, no red,
+  the explanation first), a hard item (difficulty 4 or 5, `HARD_DIFFICULTY`) is
+  tagged before the answer and a hard catch glints, and 3, 5 and 8 right in a
+  row, counted from this round's answers only, glint with a label; at most
+  three glints a round, nothing above a glint mid round. The round summary is
+  the peak: a Glow, or a Refraction for a new title, with the XP counting up
+  into the level bar and the biggest thing earned revealed last; Next round
+  works from the first frame and any key shows the final state. The light
+  lives in `styles/moments.css` under three roots (design rules B4), and all of
+  it follows the motion controller. The round page speaks through one polite
+  live region (`components/Announcer.tsx`), which every screen and moment on it
+  uses with the focus handoff: a heading that took focus is read out itself and
+  the region says only the rest, once per moment. Review
   (`/app/review`), Progress (`/app/progress`) and the analyzer's XP line read the
   same API. `src/progression/levels.ts` draws the level ladder, and
   `scripts/progression-rules.test.ts` holds it, and the daily limits the screens
