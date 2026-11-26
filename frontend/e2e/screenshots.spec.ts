@@ -53,6 +53,7 @@ test('public pages', async ({ page }, testInfo) => {
   const project = testInfo.project.name
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Ready to test your instincts?' })).toBeAttached()
   await capture(page, 'landing', project)
   const hero = page.locator('figure').filter({ has: page.getByRole('article', { name: /^Email:/ }) }).first()
   await shootElement(page, hero, `docs/screenshots/${project}/hero-example.png`)
@@ -92,7 +93,7 @@ test('public pages', async ({ page }, testInfo) => {
 /**
  * The landing page's luminous sections, each on its own: the hero as the
  * first screen shows it (and at 1440 wide, and on a short laptop screen, on
- * desktop), why this matters, the benefits, how it works, the tagline's envelope once its
+ * desktop), why this matters, the key features, how it works, the tagline's envelope once its
  * scroll sequence has played, the prism, and the final call to action.
  */
 test('landing moments', async ({ page }, testInfo) => {
@@ -111,10 +112,13 @@ test('landing moments', async ({ page }, testInfo) => {
   }
   if (project.startsWith('desktop')) await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
+  // The sections below the demo are the page's second chunk: let them arrive before scrolling through, so every
+  // entrance sees itself pass (on a slow machine the chunk can land after the scroll has gone by).
+  await expect(page.getByRole('region', { name: 'Ready to test your instincts?' })).toBeAttached()
   await revealAll(page)
   for (const [region, name] of [
     [stakes.heading, 'why-it-matters'],
-    ['Training that shows its work', 'benefits'],
+    ['Key features', 'benefits'],
     ['How it works', 'how-it-works'],
     ['What PhishAI teaches', 'trace'],
     ['One message in. Its red flags out.', 'prism'],

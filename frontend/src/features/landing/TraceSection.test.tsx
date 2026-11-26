@@ -35,6 +35,11 @@ describe('trace section', () => {
     const overlay = section.querySelector('.trace-art')
     expect(overlay).toHaveAttribute('viewBox', `0 0 ${String(TRACE.width)} ${String(TRACE.height)}`)
     for (const layer of ['.ta-edge', '.ta-seal-edge', '.trace-line', '.trace-hook', '.trace-hook-metal', '.ta-hook-barb', '.trace-ring', '.trace-sweep']) expect(overlay?.querySelector(layer)).not.toBeNull()
+    // The seal is drawn once (a copy drawn over the hook's point left an edge down its middle); the bite is a mask on the hook.
+    expect(overlay?.querySelectorAll('.ta-seal-edge')).toHaveLength(1)
+    expect(overlay?.querySelectorAll('.ta-seal-base')).toHaveLength(1)
+    expect(overlay?.querySelector('.trace-hook g[mask] .trace-hook-metal')).not.toBeNull()
+    expect(overlay?.querySelector('mask .trace-bite')).not.toBeNull()
     // The ring sits on the seal; the line hangs over it.
     expect(overlay?.querySelector('.trace-ring')).toHaveAttribute('cx', String(TRACE.seal.x))
     expect(overlay?.querySelector('.trace-line')).toHaveAttribute('x1', String(TRACE.lineX))

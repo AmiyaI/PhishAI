@@ -2,7 +2,7 @@
 
 One AWS Lambda function (Python 3.14, arm64) behind an API Gateway HTTP API.
 It implements every operation in [`api/openapi.yaml`](../api/openapi.yaml)
-(contract version 1.6.0); the design is in
+(contract version 1.7.0); the design is in
 [`docs/architecture.md`](../docs/architecture.md).
 
 Handler: `phishai.handler.lambda_handler`
@@ -22,7 +22,7 @@ src/phishai/
   service.py       one use case per operation (scenarios, audio, analyses)
   progression_service.py
                    one use case per operation for rounds, the shared practice pool,
-                   progression and reviews
+                   progression, module scores, fix-its, reviews and learner records
   quota_gate.py    the daily quota check every paid call passes first
   wiring.py        composition root: AWS clients, timeouts and adapters from settings
   settings.py      environment variables, validated once at cold start
@@ -49,6 +49,8 @@ Requires [uv](https://docs.astral.sh/uv/) 0.13.9 or newer. uv installs Python
 | Tests with coverage (fails under 90 percent) | `uv run pytest` |
 | Build the Lambda zip | `./scripts/build_lambda.sh` |
 | Look up every constructable attacker domain in RDAP registration data, before each release (free; needs `dig` only for an ending without RDAP) | `uv run python scripts/check_attacker_domains.py` |
+| Simulate how far learners get in each module on today's library (free and local; `docs/progression.md`, Known limits today) | `uv run python scripts/simulate_module_reach.py --learners 300 --seed 1` |
+| Reset one learner's progression in an environment (the owner's run: it deletes the learner's progression items, as the adapter defines them, and keeps their profile, attempts, scenarios and quota counters; lists only, until `--confirm-delete`; anything but dev also needs `--confirm-not-dev`) | `uv run python scripts/reset_learner.py --environment dev --account <ACCOUNT_ID> --user <COGNITO_SUB>` |
 
 Full check suite, as CI should run it:
 
@@ -214,6 +216,18 @@ it; the Terraform tests check the stack against the same file.
   misses (`GET /v1/me/reviews`, `POST /v1/me/reviews/{itemId}/answer`) and
   analyses (`progression` on the analysis response) pay XP within their daily
   limits.
+- **Modules** (`modules` on `GET /v1/me/progression`): a score from 0 to 100
+  per channel from the learner's last 8 new phishing and 8 new genuine first
+  answers there, with its status and what stands between it and 100. A wrong
+  first answer opens a fix-it (`GET /v1/me/fix-its`,
+  `POST /v1/me/fix-its/{itemId}/acknowledgement`), closed by a new, similar
+  item a later round serves on a later day. A round started with
+  `corrections: true` brings back each item answered wrongly
+  (`POST /v1/rounds/{roundId}/items/{itemId}/correction`) and cannot be
+  completed until each is answered right; corrections earn nothing. Every
+  answer and module decision is logged, append-only, and
+  `GET /v1/me/records` exports the learner's own. Rules in
+  `docs/progression.md`.
 - **Demo** scenarios ship in the package and are listed and graded in memory.
   The public routes touch no other service and never call a model. Each names
   its real company by `domain/organizations.py` id, which owns the company's

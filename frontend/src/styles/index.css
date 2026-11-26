@@ -934,7 +934,7 @@
 }
 
 /*
- * The luminous sections (design rules B4): the hero, the benefits, how it
+ * The luminous sections (design rules B4): the hero, the key features, how it
  * works, the tagline's envelope, the prism and the final call to action, each
  * styled only under its own root class, which one component renders once.
  * The only background light on the page: every gradient here uses only the

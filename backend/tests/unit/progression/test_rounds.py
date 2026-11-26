@@ -1,5 +1,4 @@
 from collections import Counter
-from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from fractions import Fraction
 from random import Random
@@ -9,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
-from phishai.domain.progression.items import ItemUse, PoolItem
+from phishai.domain.progression.items import PoolItem
 from phishai.domain.progression.rounds import (
     DEFAULT_ROUND_RULES,
     Answer,
@@ -27,6 +26,7 @@ from phishai.domain.progression.rounds import (
     open_round,
     start_round,
 )
+from phishai.domain.progression.standing import NewItems
 
 from .factories import LEGITIMATE, PHISHING, SLOW, T0, answered, answers_of, closed, item
 
@@ -59,17 +59,16 @@ def compose(
     *,
     seed: int = 1,
     weak: tuple[IndicatorCategory, ...] = (),
-    seen: Collection[str] = (),
-    seen_templates: Collection[str] = (),
     tier: int | None = None,
     rules: RoundRules | None = None,
 ) -> RoundPlan:
+    """The composer's choice from `pool` taken as the items new to the learner, so these
+    tests can give it shapes the library cannot make (a template in both classes). Which
+    items are new to a learner is standing.new_to_learner's rule, tested in test_standing."""
     return compose_round(
-        pool,
+        NewItems(tuple(pool)),
         weak_categories=weak,
         tiers=dict.fromkeys(ScenarioType, tier) if tier else EASY,
-        seen_ids=seen,
-        seen_templates=seen_templates,
         rng=Random(seed),
         rules=rules or RoundRules(),
     )
@@ -107,28 +106,11 @@ def test_classes_are_interleaved_not_grouped() -> None:
     assert len(orders) > 20
 
 
-def test_seen_scenarios_and_templates_are_never_used() -> None:
-    pool = pool_of(10, 10)
-    seen = frozenset(i.id for i in pool[:6])
-    templates = frozenset(i.template_id for i in pool[10:16])
-    plan = compose(pool, seen=seen, seen_templates=templates)
-    assert not {i.id for i in plan.items} & seen
-    assert not {i.template_id for i in plan.items} & templates
-    assert len(plan.items) == 8
-
-
 def test_a_round_holds_at_most_one_item_of_a_template() -> None:
     siblings = [item(f"p{n}", answer=PHISHING, template="one") for n in range(6)]
     pool = siblings + pool_of(0, 10)
     plan = compose(pool)
     assert sum(i.template_id == "one" for i in plan.items) == 1
-
-
-def test_assessment_items_are_never_served_in_practice() -> None:
-    reserved = [item(f"a{n}", answer=PHISHING, use=ItemUse.ASSESSMENT) for n in range(10)]
-    plan = compose(reserved + pool_of(0, 10))
-    assert all(i.use is ItemUse.PRACTICE for i in plan.items)
-    assert counts(plan)[PHISHING] == 0
 
 
 def test_weak_categories_get_about_half_of_each_class() -> None:
@@ -290,13 +272,13 @@ def test_round_invariants_over_random_pools() -> None:
         pool = pool_of(rng.randint(0, 12), rng.randint(0, 12), seed=case)
         pool += rng.sample(pool, min(len(pool), rng.randint(0, 3)))  # some duplicates
         seen = frozenset(i.id for i in pool if rng.random() < 0.3)
+        fresh = [i for i in pool if i.id not in seen]
         weak = tuple(rng.sample(CATEGORIES, rng.randint(0, 3)))
-        plan = compose(pool, seed=case, weak=weak, seen=seen, tier=rng.randint(1, 3))
+        plan = compose(fresh, seed=case, weak=weak, tier=rng.randint(1, 3))
         ids = [i.id for i in plan.items]
         assert len(ids) == len(set(ids)) <= rules.size
-        assert not set(ids) & seen
-        assert set(ids) <= {i.id for i in pool}
-        eligible = Counter(i.answer for i in {i.id: i for i in pool if i.id not in seen}.values())
+        assert set(ids) <= {i.id for i in fresh}
+        eligible = Counter(i.answer for i in {i.id: i for i in fresh}.values())
         made = counts(plan)
         for verdict in Verdict:
             assert made[verdict] <= rules.size - rules.min_per_class

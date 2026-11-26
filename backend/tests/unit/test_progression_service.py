@@ -23,6 +23,7 @@ from phishai.domain.generation import GenerationPlan
 from phishai.domain.models import Scenario, ScenarioOrganization, ScenarioType, Verdict
 from phishai.domain.organizations import ORGANIZATIONS_BY_ID
 from phishai.domain.pretexts import PRETEXTS
+from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.levels import level_start
 from phishai.domain.progression.pool import (
@@ -32,11 +33,10 @@ from phishai.domain.progression.pool import (
     PoolExhaustedError,
     pool_item,
     template_catalog,
-    template_companies,
-    withdrawn,
 )
-from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES
+from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundStatus
 from phishai.domain.progression.skill import preferred_tiers
+from phishai.domain.progression.standing import template_companies, withdrawn
 from phishai.domain.progression.views import PracticeStatus, RoundState
 from phishai.domain.quota import QuotaKind, QuotaScope
 from phishai.ports import pool_audio_owner
@@ -253,7 +253,7 @@ def test_a_replacing_start_with_a_new_zone_keeps_the_finished_rounds_own_day(
     _big_pool(store, 3)
     clock.now = datetime(2026, 11, 21, 15, tzinfo=UTC)  # Tokyo first set two days earlier
     service.start_round(USER, "round-0001", "Asia/Tokyo")
-    service.complete(USER, "round-0001")
+    _finish(service, store, clock, "round-0001")  # no fix-it holds a pair back
     clock.now = datetime(2026, 11, 23, 15, 5, tzinfo=UTC)  # 00:05 on the 24th in Tokyo
     service.start_round(USER, "round-0002", "Asia/Tokyo")
     _finish(service, store, clock, "round-0002")
@@ -288,7 +288,8 @@ def test_a_replacing_start_composes_from_the_skill_the_closed_round_earned(
     service.start_round(USER, "round-0002", "UTC")
     after = store.get_learner(USER).skill
     assert after != before  # closing the round updated the estimate
-    assert used == [after]
+    assert used  # the round and the items held for fix-its both read the estimate...
+    assert all(estimate == after for estimate in used)  # ...as the closed round left it
 
 
 def test_a_start_that_cannot_be_served_closes_and_changes_nothing(
@@ -323,18 +324,28 @@ def test_a_learner_with_nothing_left_to_make_is_told_so(
     assert service.progression(USER).practice == refused.value.practice
 
 
-def test_an_open_round_past_its_expiry_reads_as_expired(
+def test_an_open_round_past_its_expiry_is_settled_as_it_stood_when_it_expired(
     store: FakeProgressionStore, clock: Clock
 ) -> None:
-    """The client need not compare expiresAt with its own clock: the server says so."""
+    """The client need not compare expiresAt with its own clock: once it has passed, the
+    round is closed (abandoned, dated at its expiry) by whatever reads it next; a read only
+    settles it in memory, and the first write stores exactly that."""
     service = _service(store, clock)
     view = service.start_round(USER, "round-0001", "UTC").view.round
     assert view.status is RoundState.OPEN
     clock.now = view.expires_at
     assert service.current_round(USER).status is RoundState.OPEN  # answers still accepted
-    clock.now += timedelta(seconds=1)
-    assert service.current_round(USER).status is RoundState.EXPIRED
-    assert service.start_round(USER, "round-0001", "UTC").view.round.status is RoundState.EXPIRED
+    clock.now += timedelta(days=7)
+    with pytest.raises(ln.RoundNotOpenError):
+        service.current_round(USER)
+    assert store.get_learner(USER).open_round is not None  # reads never write
+    assert service.progression(USER).open_round is None
+    summary = service.complete(USER, "round-0001")  # the first write settles it
+    assert summary.status is RoundStatus.ABANDONED
+    assert summary.closed_at == view.expires_at
+    assert store.get_learner(USER).open_round is None
+    replay = service.start_round(USER, "round-0001", "UTC").view.round
+    assert replay.status is RoundState.CLOSED
 
 
 def test_the_progress_page_says_whether_a_round_can_start_and_shows_the_open_round(
@@ -355,9 +366,7 @@ def test_the_progress_page_says_whether_a_round_can_start_and_shows_the_open_rou
     )
     assert open_round.item_count == len(view.items)
     clock.now = view.expires_at + timedelta(seconds=1)
-    expired = service.progression(USER).open_round
-    assert expired is not None
-    assert expired.status is RoundState.EXPIRED
+    assert service.progression(USER).open_round is None  # settled as it is read
 
 
 def test_an_answer_that_crosses_a_level_says_so(store: FakeProgressionStore, clock: Clock) -> None:
@@ -420,7 +429,7 @@ class Generator:
             for s in SCENARIOS.values()
             if s.type is plan.scenario_type and s.answer is plan.verdict
         )
-        # About the planned company, as a real generation is (pool.withdrawn reads it).
+        # About the planned company, as a real generation is (standing.withdrawn reads it).
         return base.model_copy(
             update={
                 "id": scenario_id,

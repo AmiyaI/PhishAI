@@ -1,16 +1,14 @@
 // The landing page pictures. Each ships at the width it renders at (1x) and
-// sharper widths for high density screens, as AVIF and WebP, with a JPEG (or,
-// for pictures with transparency, PNG) fallback at the first width. The files
+// sharper widths for high density screens, as AVIF and WebP (Artwork.tsx says
+// which widths carry a WebP, and where the hero keeps a PNG). The files
 // are imported so Vite fingerprints them and serves them from the site's own
 // origin, as the Content-Security-Policy (img-src 'self') requires. The
 // masters and the script that makes these files (process.py) live with the
 // design assets, outside the repository, so no master reaches the bundle.
 import type { Art } from '../../components/Artwork.tsx'
 import channels1440Avif from './art/channels-1440.avif'
-import channels1440Jpg from './art/channels-1440.jpg'
 import channels1440Webp from './art/channels-1440.webp'
 import channels720Avif from './art/channels-720.avif'
-import channels720Jpg from './art/channels-720.jpg'
 import channels720Webp from './art/channels-720.webp'
 import conduits1672Avif from './art/hero-conduits-1672.avif'
 import conduits1672Webp from './art/hero-conduits-1672.webp'
@@ -95,16 +93,15 @@ export const heroConduitsArt: Art = {
 /**
  * An envelope, a phone and a browser window in the fish's obsidian glass, each
  * lit in its own colour: the three channels PhishAI trains on. Sits beside the
- * benefits heading.
+ * Key features heading.
  */
 export const channelsArt: Art = {
   id: 'channels',
   // Eight of twelve columns on large screens (720px at the widest), the full
-  // content width below that (LandingPage.tsx, Benefits).
+  // content width below that (KeyFeaturesSection.tsx).
   sizes: gridSizes(8),
   renditions: [
-    { width: 720, height: 405, avif: channels720Avif, webp: channels720Webp, fallback: channels720Jpg },
-    { width: 1440, height: 810, avif: channels1440Avif, webp: channels1440Webp, fallback: channels1440Jpg },
+    { width: 720, height: 405, avif: channels720Avif, webp: channels720Webp },
+    { width: 1440, height: 810, avif: channels1440Avif, webp: channels1440Webp },
   ],
 }
-

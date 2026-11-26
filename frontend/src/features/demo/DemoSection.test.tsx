@@ -1,13 +1,16 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw/http'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import type { AttemptResult } from '../../api/types.ts'
 import { createFakeAuth } from '../../test/fakeAuth.ts'
 import { API_URL, SHIPPED_DEMO_AUDIO_URL, callScenario, demoScenarios, legitimateResult, missedResult, phishingResult } from '../../test/fixtures.ts'
 import { renderApp } from '../../test/render.tsx'
+import { LANDING_CHUNKS_TIMEOUT, loadLandingChunks } from '../../test/landing.ts'
 import { deferred } from '../../test/deferred.ts'
 import { gatewayError, problem, server } from '../../test/server.ts'
+
+beforeAll(loadLandingChunks, LANDING_CHUNKS_TIMEOUT)
 
 async function openDemo(options: Parameters<typeof renderApp>[1] = { auth: createFakeAuth() }) {
   renderApp('/', options)

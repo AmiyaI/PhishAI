@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Picture } from '../../components/Artwork.tsx'
 import { Reveal } from '../../components/Reveal.tsx'
+import { observeInView } from '../../motion/inView.ts'
 import { useScriptedMotion } from '../../motion/useScriptedMotion.ts'
 import { useSectionMotion } from '../../motion/useSectionMotion.ts'
+import { prismFishArt } from './prismArt.ts'
 import { prism } from './content.ts'
-import { PrismGlass } from './PrismGlass.tsx'
 import { measurePrism, pathOf, prismAnimations, sameGeometry, type PrismGeometry } from './prismGeometry.ts'
 import { prismFlags, prismMessage } from './prismSample.ts'
 
@@ -54,8 +56,8 @@ function Message() {
   )
 }
 
-/** How far ahead of the viewport the panel starts measuring: about a screen, so the rays are drawn before they are seen. */
-const NEAR = '100% 0px'
+/** How far ahead of the window the panel starts measuring, in screens: one, so the rays are drawn before they are seen. */
+const NEAR = { top: 1, bottom: 1 } as const
 
 /**
  * The panel's geometry, measured once it is near the viewport and never
@@ -89,22 +91,19 @@ function usePrismGeometry(panel: RefObject<HTMLDivElement | null>): PrismGeometr
       void fonts?.ready.then(schedule)
       fonts?.addEventListener('loadingdone', schedule)
     }
-    let near: IntersectionObserver | null = null
+    let stopNear: (() => void) | null = null
     if (typeof IntersectionObserver === 'undefined') start()
     else {
-      near = new IntersectionObserver(
-        (entries) => {
-          if (!entries.some((entry) => entry.isIntersecting)) return
-          near?.disconnect()
-          start()
-        },
-        { rootMargin: NEAR },
-      )
-      near.observe(element)
+      stopNear = observeInView(element, NEAR, (entry) => {
+        if (!entry.isIntersecting || !stopNear) return
+        stopNear()
+        stopNear = null
+        start()
+      })
     }
     return () => {
       active = false
-      near?.disconnect()
+      stopNear?.()
       resize?.disconnect()
       fonts?.removeEventListener('loadingdone', schedule)
       if (frame !== 0) window.cancelAnimationFrame(frame)
@@ -116,19 +115,25 @@ function usePrismGeometry(panel: RefObject<HTMLDivElement | null>): PrismGeometr
 /**
  * One message in, its red flags out: the idea of the product at a glance.
  * A suspicious email sits on the left, its red flags marked; its light runs
- * into the prism, the page's object here, and splits into one ray per red
- * flag, each landing on a large label with the words from the message that
- * show it. The prism is drawn (PrismGlass), so it is sharp at any density;
- * the beam and rays are drawn over it from the measured layout, so they meet
- * the labels at every width, and light travels along them in a loop that
- * follows the section's motion state. On phones the message, the prism and
- * the list stack, and the rays run down beside the list to their labels.
+ * into the prism, the PhishAI fish as a thick glass crystal (a render,
+ * prismArt.ts), and splits into one ray per red flag, each landing on a large
+ * label with the words from the message that show it. The beam and rays are
+ * drawn behind the glass from the measured layout, so they show through it,
+ * meet its real edges (PRISM_PORTS) and land on the labels at every width;
+ * inside the glass the light fades, so it reads as passing through. Light
+ * travels along them in a loop that follows the section's motion state. The
+ * glass holds still, so it never drifts off its measured ports. On phones
+ * and tablets the message, the fish and the list stack: the light comes down
+ * beside the nose and into it, and the rays leave the tail and run round to
+ * their labels.
  */
 export function PrismSection() {
   const section = useRef<HTMLElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const motion = useSectionMotion(section)
   const geometry = usePrismGeometry(panel)
+  const fade = useId()
+  const [entry, exit] = geometry?.inner ?? []
 
   // The light's keyframes come from the same measurement as the paths.
   const build = useCallback(() => {
@@ -149,8 +154,17 @@ export function PrismSection() {
       <div ref={panel} className="prism-panel mt-12 grid gap-12 p-6 sm:p-8 lg:grid-cols-[minmax(0,18rem)_auto_minmax(0,1fr)] lg:items-center lg:gap-8 lg:p-10">
         {geometry ? (
           <svg aria-hidden className="prism-lines" viewBox={`0 0 ${String(geometry.width)} ${String(geometry.height)}`} fill="none" strokeLinecap="round">
+            {/* Inside the glass the light goes soft: bright where it enters and leaves, faded between, so the glass reads as bending it. */}
+            <defs>
+              <linearGradient id={fade} gradientUnits="userSpaceOnUse" x1={entry?.[0]} y1={entry?.[1]} x2={exit?.[0]} y2={exit?.[1]}>
+                <stop offset="0" className="prism-fade-edge" />
+                <stop offset="0.16" className="prism-fade-core" />
+                <stop offset="0.84" className="prism-fade-core" />
+                <stop offset="1" className="prism-fade-edge" />
+              </linearGradient>
+            </defs>
             <path className="prism-beam" d={pathOf(geometry.beam)} strokeWidth="3" />
-            <path className="prism-beam-inner" d={pathOf(geometry.inner)} strokeWidth="4" />
+            <path className="prism-beam-inner" d={pathOf(geometry.inner)} stroke={`url(#${fade})`} strokeWidth="4" />
             {geometry.rays.map((ray, index) => {
               const tone = prismFlags[index]?.ray ?? 'violet'
               return (
@@ -169,9 +183,10 @@ export function PrismSection() {
 
         <Message />
 
-        <div aria-hidden className="prism-object justify-self-center">
+        {/* The glass holds still, so the light always meets it where it was measured; its halo breathes instead. */}
+        <div aria-hidden className="prism-object justify-self-center" data-art={prismFishArt.id}>
           <div className="prism-halo" />
-          <PrismGlass />
+          <Picture art={prismFishArt} className="block h-auto w-full" />
         </div>
 
         <ol aria-label="Its red flags" className="prism-flags relative z-[2] flex flex-col gap-6 pl-10 lg:gap-8 lg:pl-0">

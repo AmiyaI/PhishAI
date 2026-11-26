@@ -63,6 +63,9 @@ export const RESPONSES: Readonly<Record<string, Schema>> = {
   "post /v1/rounds/{roundId}/items/{itemId}/answer 200": {
     "$ref": "RoundAnswerResult"
   },
+  "post /v1/rounds/{roundId}/items/{itemId}/correction 200": {
+    "$ref": "CorrectionResult"
+  },
   "post /v1/rounds/{roundId}/completion 200": {
     "$ref": "RoundSummary"
   },
@@ -104,6 +107,15 @@ export const RESPONSES: Readonly<Record<string, Schema>> = {
   },
   "post /v1/me/reviews/{itemId}/answer 200": {
     "$ref": "ReviewResult"
+  },
+  "get /v1/me/fix-its 200": {
+    "$ref": "FixItList"
+  },
+  "post /v1/me/fix-its/{itemId}/acknowledgement 200": {
+    "$ref": "FixIt"
+  },
+  "get /v1/me/records 200": {
+    "$ref": "LearnerRecords"
   }
 }
 
@@ -243,6 +255,93 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       }
     }
   },
+  "AnswerPhase": {
+    "open": true,
+    "type": "string",
+    "enum": [
+      "first",
+      "correction",
+      "unanswered",
+      "review"
+    ],
+    "pattern": "^[a-z][a-z0-9_]{0,63}$"
+  },
+  "AnswerRecord": {
+    "type": "object",
+    "required": [
+      "seq",
+      "itemId",
+      "templateId",
+      "module",
+      "kind",
+      "tier",
+      "phase",
+      "correct",
+      "new",
+      "counted",
+      "at",
+      "rulesVersion"
+    ],
+    "properties": {
+      "seq": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "roundId": {
+        "$ref": "RoundId"
+      },
+      "itemId": {
+        "$ref": "ScenarioId"
+      },
+      "templateId": {
+        "type": "string"
+      },
+      "module": {
+        "$ref": "ScenarioType"
+      },
+      "kind": {
+        "$ref": "Verdict"
+      },
+      "tier": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3
+      },
+      "phase": {
+        "$ref": "AnswerPhase"
+      },
+      "verdict": {
+        "$ref": "Verdict"
+      },
+      "correct": {
+        "type": "boolean"
+      },
+      "new": {
+        "type": "boolean"
+      },
+      "counted": {
+        "type": "boolean"
+      },
+      "attempt": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "fixItId": {
+        "$ref": "ScenarioId"
+      },
+      "at": {
+        "type": "string"
+      },
+      "seconds": {
+        "type": "number",
+        "minimum": 0
+      },
+      "rulesVersion": {
+        "type": "integer",
+        "minimum": 1
+      }
+    }
+  },
   "AttemptResult": {
     "type": "object",
     "required": [
@@ -318,6 +417,19 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       }
     }
   },
+  "CapReason": {
+    "open": true,
+    "type": "string",
+    "enum": [
+      "record_not_full",
+      "recent_mistakes",
+      "harder_items_needed",
+      "open_fix_its",
+      "history_below_bar",
+      "answers_pending"
+    ],
+    "pattern": "^[a-z][a-z0-9_]{0,63}$"
+  },
   "ChannelAccuracy": {
     "type": "object",
     "required": [
@@ -332,6 +444,51 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "correct": {
         "type": "integer",
         "minimum": 0
+      }
+    }
+  },
+  "CorrectionResult": {
+    "type": "object",
+    "required": [
+      "verdict",
+      "correct",
+      "answer",
+      "redFlags",
+      "explanation",
+      "attempt",
+      "xpAwarded",
+      "corrections"
+    ],
+    "properties": {
+      "verdict": {
+        "$ref": "Verdict"
+      },
+      "correct": {
+        "type": "boolean"
+      },
+      "answer": {
+        "$ref": "Verdict"
+      },
+      "redFlags": {
+        "type": "array",
+        "items": {
+          "$ref": "RedFlag"
+        }
+      },
+      "explanation": {
+        "type": "string"
+      },
+      "attempt": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "xpAwarded": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 0
+      },
+      "corrections": {
+        "$ref": "RoundCorrections"
       }
     }
   },
@@ -396,6 +553,114 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       }
     }
   },
+  "FixIt": {
+    "type": "object",
+    "required": [
+      "id",
+      "module",
+      "kind",
+      "cause",
+      "openedAt",
+      "state",
+      "failedAttempts",
+      "scenario",
+      "answer",
+      "redFlags",
+      "explanation"
+    ],
+    "properties": {
+      "id": {
+        "$ref": "ScenarioId"
+      },
+      "module": {
+        "$ref": "ScenarioType"
+      },
+      "kind": {
+        "$ref": "Verdict"
+      },
+      "category": {
+        "$ref": "IndicatorCategory"
+      },
+      "cause": {
+        "$ref": "FixItCause"
+      },
+      "verdict": {
+        "$ref": "Verdict"
+      },
+      "roundId": {
+        "$ref": "RoundId"
+      },
+      "openedAt": {
+        "type": "string"
+      },
+      "seenAt": {
+        "type": "string"
+      },
+      "state": {
+        "$ref": "FixItState"
+      },
+      "failedAttempts": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "scenario": {
+        "$ref": "Scenario"
+      },
+      "answer": {
+        "$ref": "Verdict"
+      },
+      "redFlags": {
+        "type": "array",
+        "items": {
+          "$ref": "RedFlag"
+        }
+      },
+      "explanation": {
+        "type": "string"
+      }
+    }
+  },
+  "FixItCause": {
+    "open": true,
+    "type": "string",
+    "enum": [
+      "wrong",
+      "unanswered",
+      "review"
+    ],
+    "pattern": "^[a-z][a-z0-9_]{0,63}$"
+  },
+  "FixItList": {
+    "type": "object",
+    "required": [
+      "items",
+      "total"
+    ],
+    "properties": {
+      "items": {
+        "type": "array",
+        "maxItems": 10,
+        "items": {
+          "$ref": "FixIt"
+        }
+      },
+      "total": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "FixItState": {
+    "open": true,
+    "type": "string",
+    "enum": [
+      "see_why",
+      "waiting",
+      "ready",
+      "waiting_for_content"
+    ],
+    "pattern": "^[a-z][a-z0-9_]{0,63}$"
+  },
   "IndicatorCategory": {
     "open": true,
     "type": "string",
@@ -418,6 +683,85 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "callback_request",
       "secrecy_request"
     ]
+  },
+  "ItemCorrection": {
+    "type": "object",
+    "required": [
+      "status",
+      "attempts"
+    ],
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "corrected"
+        ]
+      },
+      "attempts": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "LearnerRecords": {
+    "type": "object",
+    "required": [
+      "formatVersion",
+      "generatedAt",
+      "statement",
+      "passMark",
+      "rulesVersion",
+      "modules",
+      "answers",
+      "moduleEvents"
+    ],
+    "properties": {
+      "formatVersion": {
+        "type": "integer",
+        "enum": [
+          1
+        ]
+      },
+      "generatedAt": {
+        "type": "string"
+      },
+      "statement": {
+        "type": "string"
+      },
+      "passMark": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "rulesVersion": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "modules": {
+        "type": "array",
+        "items": {
+          "$ref": "ModuleRecordExport"
+        }
+      },
+      "answers": {
+        "type": "array",
+        "maxItems": 200,
+        "items": {
+          "$ref": "AnswerRecord"
+        }
+      },
+      "moduleEvents": {
+        "type": "array",
+        "maxItems": 200,
+        "items": {
+          "$ref": "ModuleEventRecord"
+        }
+      },
+      "nextCursor": {
+        "$ref": "RecordsCursor"
+      }
+    }
   },
   "LevelProgress": {
     "type": "object",
@@ -468,6 +812,393 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "maximum": 20
     }
   },
+  "ModuleChange": {
+    "type": "object",
+    "required": [
+      "module",
+      "statusBefore",
+      "statusAfter",
+      "counted",
+      "fixItOpened",
+      "fixItCleared"
+    ],
+    "properties": {
+      "module": {
+        "$ref": "ScenarioType"
+      },
+      "scoreBefore": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "scoreAfter": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "statusBefore": {
+        "$ref": "ModuleStatus"
+      },
+      "statusAfter": {
+        "$ref": "ModuleStatus"
+      },
+      "counted": {
+        "type": "boolean"
+      },
+      "fixItOpened": {
+        "type": "boolean"
+      },
+      "fixItCleared": {
+        "type": "boolean"
+      }
+    }
+  },
+  "ModuleEventKind": {
+    "open": true,
+    "type": "string",
+    "enum": [
+      "status_changed",
+      "fix_it_opened",
+      "fix_it_seen",
+      "fix_it_failed",
+      "fix_it_cleared"
+    ],
+    "pattern": "^[a-z][a-z0-9_]{0,63}$"
+  },
+  "ModuleEventRecord": {
+    "type": "object",
+    "required": [
+      "seq",
+      "kind",
+      "module",
+      "at",
+      "status",
+      "passMark",
+      "rulesVersion"
+    ],
+    "properties": {
+      "seq": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "kind": {
+        "$ref": "ModuleEventKind"
+      },
+      "module": {
+        "$ref": "ScenarioType"
+      },
+      "at": {
+        "type": "string"
+      },
+      "score": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "status": {
+        "$ref": "ModuleStatus"
+      },
+      "previousStatus": {
+        "$ref": "ModuleStatus"
+      },
+      "passMark": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "rulesVersion": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "roundId": {
+        "$ref": "RoundId"
+      },
+      "itemId": {
+        "$ref": "ScenarioId"
+      },
+      "fixItId": {
+        "$ref": "ScenarioId"
+      },
+      "contrastItemId": {
+        "$ref": "ScenarioId"
+      }
+    }
+  },
+  "ModuleRecordExport": {
+    "type": "object",
+    "required": [
+      "module",
+      "name",
+      "status",
+      "passMark",
+      "mastered",
+      "lms"
+    ],
+    "properties": {
+      "module": {
+        "$ref": "ScenarioType"
+      },
+      "name": {
+        "type": "string"
+      },
+      "score": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "status": {
+        "$ref": "ModuleStatus"
+      },
+      "passMark": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "mastered": {
+        "type": "boolean"
+      },
+      "firstProficientAt": {
+        "type": "string"
+      },
+      "masteredAt": {
+        "type": "string"
+      },
+      "lastEvidenceAt": {
+        "type": "string"
+      },
+      "lms": {
+        "type": "object",
+        "required": [
+          "scoreMin",
+          "scoreMax",
+          "scaledPassingScore",
+          "successStatus",
+          "completionStatus"
+        ],
+        "properties": {
+          "scoreRaw": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "scoreMin": {
+            "type": "integer",
+            "enum": [
+              0
+            ]
+          },
+          "scoreMax": {
+            "type": "integer",
+            "enum": [
+              100
+            ]
+          },
+          "scoreScaled": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "scaledPassingScore": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "successStatus": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "unknown"
+            ]
+          },
+          "completionStatus": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "incomplete"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "ModuleScore": {
+    "type": "object",
+    "required": [
+      "module",
+      "name",
+      "status",
+      "passMark",
+      "answersToShow",
+      "record",
+      "history",
+      "historyBarMet",
+      "capped",
+      "capReasons",
+      "missing",
+      "openFixIts",
+      "rulesVersion"
+    ],
+    "properties": {
+      "module": {
+        "$ref": "ScenarioType"
+      },
+      "name": {
+        "type": "string"
+      },
+      "score": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "status": {
+        "$ref": "ModuleStatus"
+      },
+      "passMark": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "answersToShow": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 8
+      },
+      "record": {
+        "type": "object",
+        "required": [
+          "phishing",
+          "genuine"
+        ],
+        "properties": {
+          "phishing": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "$ref": "RecordAnswer"
+            }
+          },
+          "genuine": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "$ref": "RecordAnswer"
+            }
+          }
+        }
+      },
+      "history": {
+        "type": "object",
+        "required": [
+          "phishingAnswered",
+          "phishingCaught",
+          "genuineAnswered",
+          "genuineFlagged"
+        ],
+        "properties": {
+          "phishingAnswered": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "phishingCaught": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "genuineAnswered": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "genuineFlagged": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "historyBarMet": {
+        "type": "boolean"
+      },
+      "capped": {
+        "type": "boolean"
+      },
+      "capReasons": {
+        "type": "array",
+        "items": {
+          "$ref": "CapReason"
+        }
+      },
+      "missing": {
+        "type": "object",
+        "required": [
+          "phishingAnswers",
+          "genuineAnswers",
+          "phishingMistakes",
+          "genuineMistakes",
+          "harderPhishing",
+          "harderGenuine"
+        ],
+        "properties": {
+          "phishingAnswers": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8
+          },
+          "genuineAnswers": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8
+          },
+          "phishingMistakes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8
+          },
+          "genuineMistakes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8
+          },
+          "harderPhishing": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "harderGenuine": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2
+          }
+        }
+      },
+      "openFixIts": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "firstProficientAt": {
+        "type": "string"
+      },
+      "masteredAt": {
+        "type": "string"
+      },
+      "lastEvidenceAt": {
+        "type": "string"
+      },
+      "rulesVersion": {
+        "type": "integer",
+        "minimum": 1
+      }
+    }
+  },
+  "ModuleStatus": {
+    "open": true,
+    "type": "string",
+    "enum": [
+      "not_shown",
+      "in_progress",
+      "proficient",
+      "mastered"
+    ],
+    "pattern": "^[a-z][a-z0-9_]{0,63}$"
+  },
   "OpenRound": {
     "type": "object",
     "required": [
@@ -504,6 +1235,12 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "type": "integer",
         "minimum": 0,
         "maximum": 8
+      },
+      "corrections": {
+        "$ref": "RoundCorrections"
+      },
+      "kind": {
+        "$ref": "RoundKind"
       }
     }
   },
@@ -575,6 +1312,10 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "minimum": 0
       },
       "freshRoundsLeft": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "fixItChecksReady": {
         "type": "integer",
         "minimum": 0
       }
@@ -687,12 +1428,42 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "calibration",
       "today",
       "timeZone",
-      "practice"
+      "practice",
+      "modules",
+      "fixIts"
     ],
     "properties": {
       "totalXp": {
         "type": "integer",
         "minimum": 0
+      },
+      "modules": {
+        "type": "array",
+        "items": {
+          "$ref": "ModuleScore"
+        }
+      },
+      "fixIts": {
+        "type": "object",
+        "required": [
+          "open",
+          "seeWhy",
+          "ready"
+        ],
+        "properties": {
+          "open": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seeWhy": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ready": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
       },
       "level": {
         "$ref": "LevelProgress"
@@ -809,6 +1580,27 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       }
     }
   },
+  "RecordAnswer": {
+    "type": "object",
+    "required": [
+      "correct",
+      "tier"
+    ],
+    "properties": {
+      "correct": {
+        "type": "boolean"
+      },
+      "tier": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3
+      }
+    }
+  },
+  "RecordsCursor": {
+    "type": "string",
+    "pattern": "^[0-9]{1,9}\\.[0-9]{1,9}$"
+  },
   "RedFlag": {
     "type": "object",
     "required": [
@@ -836,6 +1628,10 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "missedAt": {
         "type": "string"
+      },
+      "attempts": {
+        "type": "integer",
+        "minimum": 0
       }
     }
   },
@@ -879,6 +1675,10 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "levelsGained": {
         "$ref": "LevelsGained"
+      },
+      "attempt": {
+        "type": "integer",
+        "minimum": 1
       }
     }
   },
@@ -919,6 +1719,12 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "items": {
           "$ref": "RoundItem"
         }
+      },
+      "corrections": {
+        "$ref": "RoundCorrections"
+      },
+      "kind": {
+        "$ref": "RoundKind"
       }
     }
   },
@@ -960,6 +1766,36 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "levelsGained": {
         "$ref": "LevelsGained"
+      },
+      "module": {
+        "$ref": "ModuleChange"
+      },
+      "corrections": {
+        "$ref": "RoundCorrections"
+      }
+    }
+  },
+  "RoundCorrections": {
+    "type": "object",
+    "required": [
+      "phase",
+      "pending"
+    ],
+    "properties": {
+      "phase": {
+        "type": "string",
+        "enum": [
+          "answering",
+          "correcting",
+          "done"
+        ]
+      },
+      "pending": {
+        "type": "array",
+        "maxItems": 8,
+        "items": {
+          "$ref": "ScenarioId"
+        }
       }
     }
   },
@@ -978,8 +1814,20 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "result": {
         "$ref": "RoundAnswerResult"
+      },
+      "correction": {
+        "$ref": "ItemCorrection"
       }
     }
+  },
+  "RoundKind": {
+    "open": true,
+    "type": "string",
+    "enum": [
+      "practice",
+      "fix_it_check"
+    ],
+    "pattern": "^[a-z][a-z0-9_]{0,63}$"
   },
   "RoundStart": {
     "type": "object",

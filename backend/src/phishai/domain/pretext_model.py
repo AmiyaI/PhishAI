@@ -217,7 +217,7 @@ class Pretext:
     # have been served it: alias_of names the live entry it duplicates, or retired says why
     # no real company fits its premise. Neither is ever newly served
     # (phishai.domain.pretexts), and a pooled item of either is withdrawn
-    # (phishai.domain.progression.pool.withdrawn; an alias met counts as its entry). An id
+    # (phishai.domain.progression.standing.withdrawn; an alias met counts as its entry). An id
     # names one story: a premise rewritten to tell a different story (who calls whom, what
     # is asked) gets a new id and the old entry is retired, naming its replacement; wording
     # that keeps the story keeps the id. These rules bind: template ids (tpl-<id>) are
@@ -364,7 +364,7 @@ def _problems(p: Pretext) -> list[str]:  # noqa: PLR0912, PLR0915 (one flat list
 # tests/unit/test_premise.py records what those functions read for every pairing a plan
 # can make and fails when this tuple differs. What selection reads (sectors, requires,
 # forbids, the difficulty window) is not here: which company an item may be about is judged
-# from the current facts (pool.template_companies), and an item's tier is the difficulty it
+# from the current facts (standing.template_companies), and an item's tier is the difficulty it
 # was written at. An attribute at its default value is left out of the hash, so a new
 # attribute the prompt starts reading moves only the entries that set it.
 PREMISE_ATTRIBUTES: tuple[str, ...] = (

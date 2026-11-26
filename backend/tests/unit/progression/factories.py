@@ -7,8 +7,8 @@ from phishai.domain.content_rules import CONTENT_RULES
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
 from phishai.domain.progression.days import utc
 from phishai.domain.progression.items import AnsweredItem, ItemUse, PoolItem
-from phishai.domain.progression.pool import current_premise, template_companies
 from phishai.domain.progression.rounds import ClosedRound
+from phishai.domain.progression.standing import current_premise, template_companies
 
 PHISHING = Verdict.PHISHING
 LEGITIMATE = Verdict.LEGITIMATE
@@ -34,7 +34,7 @@ def item(
 ) -> PoolItem:
     """A descriptor as a fill writes it: judged under the content rules in force, written
     from its entry as the library states it now, and for a library template with no company
-    given, about the first company its entry admits (pool.item_state). With no template
+    given, about the first company its entry admits (standing.item_state). With no template
     given, its template names no library entry, which item_state withdraws: an item that
     must be live is given a library template (tests.pool_templates)."""
     template_id = template or f"t-{item_id}"

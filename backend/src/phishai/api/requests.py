@@ -11,6 +11,8 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
+    StrictInt,
     StringConstraints,
     ValidationError,
 )
@@ -21,7 +23,8 @@ from phishai.domain.analysis import MessageKind
 from phishai.domain.models import ScenarioType, Verdict
 
 SCENARIO_ID = re.compile(r"^[a-z0-9-]{8,64}$")
-ROUND_ID_PATTERN = r"^[a-z0-9-]{8,64}$"
+_ROUND_ID = r"[a-z0-9-]{8,64}"
+ROUND_ID_PATTERN = rf"^{_ROUND_ID}$"
 # The contract's TimeZone: IANA names are slash separated words. The pattern alone keeps
 # a name from reaching the file system as a path; zoneinfo then decides whether it exists.
 TIME_ZONE_PATTERN = r"^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$"
@@ -73,10 +76,50 @@ TimeZoneName = Annotated[
 ]
 
 
+NO_OPEN_ROUND = "none"  # startRound's ifOpenRound: no round is open
+IF_OPEN_ROUND_PATTERN = (
+    f"^(?:{NO_OPEN_ROUND}|{ROUND_ID_PATTERN.removeprefix('^').removesuffix('$')})$"
+)
+
+
 class StartRoundRequest(RequestBody):
     round_id: Annotated[str, StringConstraints(pattern=ROUND_ID_PATTERN)] = Field(alias="roundId")
     # None when the zone is unknown: the stored zone is kept.
     time_zone: TimeZoneName | None = Field(alias="timeZone")
+    # A client that shows the correction phase asks for it (contract 1.7.0).
+    corrections: StrictBool = False
+    # A fix-it check instead of a round: of the fix-it named, or of the oldest ready one.
+    fix_it_check: StrictBool = Field(default=False, alias="fixItCheck")
+    fix_it_id: Annotated[str, StringConstraints(pattern=ROUND_ID_PATTERN)] | None = Field(
+        default=None, alias="fixItId"
+    )
+    # What the client believes is open: NO_OPEN_ROUND or a round id (contract 1.7.0).
+    if_open_round: Annotated[str, StringConstraints(pattern=IF_OPEN_ROUND_PATTERN)] | None = Field(
+        default=None, alias="ifOpenRound"
+    )
+
+
+class CompleteRoundRequest(RequestBody):
+    """completeRound's optional body: a client that shows the correction phase says so."""
+
+    corrections: StrictBool = False
+
+
+class ReviewAnswerRequest(RequestBody):
+    verdict: Verdict
+    # Numbered as corrections are. No upper bound: the next number is always accepted, and
+    # what one item logs is bounded instead (learner.LOGGED_WRONG_ATTEMPTS).
+    attempt: Annotated[StrictInt, Field(ge=1)] | None = None
+
+
+# A records cursor: the answer and module event offsets the previous page ended at.
+RECORDS_CURSOR = re.compile(r"^[0-9]{1,9}\.[0-9]{1,9}$")
+
+
+class CorrectionRequest(RequestBody):
+    verdict: Verdict
+    # Tries at correcting one item, as reviews are numbered (no upper bound).
+    attempt: Annotated[StrictInt, Field(ge=1)]
 
 
 def _describe(error: ErrorDetails) -> str:
@@ -135,6 +178,12 @@ def parse_scenario_type(value: str | None) -> ScenarioType:
 def parse_round_id(value: str) -> str:
     if not SCENARIO_ID.fullmatch(value):
         raise ProblemError(ProblemCode.VALIDATION_ERROR, "roundId is not a valid round id.")
+    return value
+
+
+def parse_records_cursor(value: str | None) -> str | None:
+    if value is not None and not RECORDS_CURSOR.fullmatch(value):
+        raise ProblemError(ProblemCode.VALIDATION_ERROR, "cursor is not a records cursor.")
     return value
 
 
