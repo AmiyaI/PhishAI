@@ -339,6 +339,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "rulesVersion": {
         "type": "integer",
         "minimum": 1
+      },
+      "revisit": {
+        "$ref": "Revisit"
       }
     }
   },
@@ -1318,6 +1321,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "fixItChecksReady": {
         "type": "integer",
         "minimum": 0
+      },
+      "nextRevisitAt": {
+        "type": "string"
       }
     }
   },
@@ -1594,6 +1600,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
         "type": "integer",
         "minimum": 1,
         "maximum": 3
+      },
+      "revisit": {
+        "type": "boolean"
       }
     }
   },
@@ -1679,6 +1688,22 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       "attempt": {
         "type": "integer",
         "minimum": 1
+      }
+    }
+  },
+  "Revisit": {
+    "type": "object",
+    "required": [
+      "lastSeenOn",
+      "daysSinceSeen"
+    ],
+    "properties": {
+      "lastSeenOn": {
+        "type": "string"
+      },
+      "daysSinceSeen": {
+        "type": "integer",
+        "minimum": 0
       }
     }
   },
@@ -1772,6 +1797,9 @@ export const SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       "corrections": {
         "$ref": "RoundCorrections"
+      },
+      "revisit": {
+        "$ref": "Revisit"
       }
     }
   },

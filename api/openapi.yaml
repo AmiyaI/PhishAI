@@ -1600,7 +1600,8 @@ components:
             At most this many more rounds of scenarios new to this learner can be made
             from the current library (in the pool or still to be generated): each needs 8
             items with at least 3 of each class. An upper bound; with rounds of 3 to 5 of
-            each class it is usually a few fewer. 0 when out of practice.
+            each class it is usually a few fewer. 0 when out of practice, and from 1.8.0
+            also when only spaced revisits are left (`status` says whether one is due).
         fixItChecksReady:
           type: integer
           minimum: 0

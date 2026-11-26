@@ -407,19 +407,18 @@ def next_revisit_at(
 ) -> datetime | None:
     """The earliest instant after `after` at which revisits_for_learner offers revisits
     that are `enough` (for the caller: enough to start a round), with the pool and the
-    learner's lists as they are now; None when that never comes. Revisits only ever come
-    due, so the instants worth asking about are the premises' due times."""
-    dues = sorted(
-        d
-        for d in {
-            revisit_due_at(p.last_seen_on, rules) for p in premises.values() if p.last_seen_on
-        }
-        if d > utc(after)
+    learner's lists as they are now; None when that never comes. Time is the rule's only
+    condition that changes by itself, and it only ever admits more, so the candidates are
+    what the rule offers once everything is due, each from its premise's due time on."""
+    everything = revisits_for_learner(
+        pool, seen_ids, premises, now=_END_OF_TIME, classes=classes, in_view=in_view, rules=rules
     )
-    for due in dues:
-        offered = revisits_for_learner(
-            pool, seen_ids, premises, now=due, classes=classes, in_view=in_view, rules=rules
-        )
-        if enough(offered):
-            return due
+    due = {c.item.id: revisit_due_at(c.revisit.last_seen_on, rules) for c in everything}
+    start = utc(after)
+    for moment in sorted({d for d in due.values() if d > start}):
+        if enough(RevisitItems(tuple(c for c in everything if due[c.item.id] <= moment))):
+            return moment
     return None
+
+
+_END_OF_TIME = datetime(9000, 1, 1, tzinfo=UTC)  # later than any premise comes due

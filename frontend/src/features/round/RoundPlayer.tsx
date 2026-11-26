@@ -123,6 +123,12 @@ export function RoundPlayer({ round, index, last, pending, submitted, answerErro
           focusClaim={answered?.itemId === scenario.id ? answered.claim : claim}
           award={result.xpAwarded > 0 ? <span className="caption-1 text-accent-ink tabular-nums">{formatAward(result.xpAwarded)}</span> : undefined}
         >
+          {/* Said only once graded (contract 1.8.0), so the label never helps answer. */}
+          {result.revisit && (
+            <p className="caption-2 text-ink-muted">
+              A revisit: you met this story {result.revisit.daysSinceSeen} days ago, about another company. It counts like a new message.
+            </p>
+          )}
           {gained && (
             <p className="flex items-center gap-2 title-4">
               <ArrowUpIcon aria-hidden size={18} weight="bold" className="text-accent-ink" />

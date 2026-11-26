@@ -116,7 +116,10 @@ function stepCopy(step: NextStep, progression: Progression, reviews: number): St
           </Link>
         ),
         extra:
-          left <= 5 ? (
+          left === 0 ? (
+            // Ready with no new rounds left: the round fills with spaced revisits (contract 1.8.0).
+            <p className="caption-2 text-ink-muted">You have seen every new message we have. Rounds now bring back stories you met weeks ago, about other companies, and they count like new ones.</p>
+          ) : left <= 5 ? (
             <p className="caption-2 text-ink-muted">
               Rounds only use messages that are new to you. At most {left} more {left === 1 ? 'round' : 'rounds'} can be made for now.
             </p>

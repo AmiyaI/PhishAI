@@ -886,6 +886,25 @@ which applies the older API first while the newer site is still live.
   backend must read the records 1.7.0 writes (`api/compatibility/`) and write
   them back whole; that it is deployed and serving, the gate cannot see, so
   the owner confirms it first (`infra/README.md`, Release gates).
+- **1.8.0 (spaced revisits)** is additive over 1.7.0: a `revisit` member
+  (`Revisit`: `lastSeenOn`, `daysSinceSeen`) on the answer result, only once
+  an item is graded, and on an answer record of the export; `revisit` on a
+  module record's answer; `nextRevisitAt` on `Practice`. No new operation,
+  request field, problem code or enum value: a revisit is a round item like
+  any other, so a 1.7.0 site plays revisits without knowing them (it shows
+  them as ordinary messages, and `ready` with `freshRoundsLeft` 0 is a state
+  it already handles). Answers are logged with rules version 2. The stored
+  models gain the same fields with defaults (the open and closed rounds' served
+  items, the module record's answers, the log entries), so 1.8.0 reads
+  everything 1.7.0 stored. **Rollback:** 1.7.0's models forbid unknown
+  fields, so once 1.8.0 has served a revisit, rolling the API back to 1.7.0
+  breaks that learner's progression requests until it rolls forward (on dev,
+  roll forward, as for 1.7.0). The release gate is unchanged and still
+  correct: it holds 1.7.0 and every later contract from `main` until the
+  1.6.1 compatibility release is recorded, and its probe records
+  (`api/compatibility/`, rebuilt by the test that builds them) now include a
+  revisit in an open round and in a module record, so the compatibility
+  release is proved to keep 1.8.0's fields too.
 - **A new red flag category ships in two releases.** The first adds it to the
   contract, the site's labels and the backend enum, and emits nothing new;
   the second adds it to `EMITTED_CATEGORIES`. A site built with the open
@@ -933,15 +952,15 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | User daily quota | `USER#<sub>` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`). TTL a day after the UTC day ends. The scheduled filler counts under `USER#system:pool-filler` (no Cognito sub has that form), whose limit is the global one. |
 | Audio claim | `USER#<sub>` | `AUDIOCLAIM#<scenarioId>` | Held by the one request synthesizing that scenario's audio (`claimedBy` token). `expiresAt` is 30 s after the claim, checked in the condition expression because TTL deletion is lazy, and also the TTL attribute that cleans the item up. The winner looks for the clip again before counting anything (a claim taken over after expiry may follow a holder that saved it); released (expiry set to now) if the clip is there, the quota refuses or synthesis fails. |
 | Global daily quota | `GLOBAL` | `QUOTA#<kind>#<yyyy-mm-dd>` | One per kind (`model`, `audio`, `pool`). TTL a day after the UTC day ends. |
-| Learner progression | `USER#<sub>` | `PROGRESSION` | One versioned item: total XP, the day's ledger, streak, hidden skill estimate (JSON text, so its float ratings survive), achievement stats, accuracy tallies, the last 40 (answer, verdict) pairs, time zone, served count, the open round with its answers (and its corrections, and for a fix-it check which fix-it and items it checks), up to 30 misses to review, per module the record (8 + 8 item ids with tier and right or wrong), history counts, status and dates, the open fix-its (item ids and days; one per template met at most, so the library bounds them) and the two log counts (ids only throughout). |
+| Learner progression | `USER#<sub>` | `PROGRESSION` | One versioned item: total XP, the day's ledger, streak, hidden skill estimate (JSON text, so its float ratings survive), achievement stats, accuracy tallies, the last 40 (answer, verdict) pairs, time zone, served count, the open round with its answers (and its corrections, and for a fix-it check which fix-it and items it checks), up to 30 misses to review, per module the record (8 + 8 item ids with tier and right or wrong), history counts, status and dates, the open fix-its (item ids and days; one per template at most, since a premise with an open fix-it is never revisited, so the library bounds them) and the two log counts (ids only throughout). |
 | Answer log page | `USER#<sub>` | `ANSWERS#<n>` | Entries 25n to 25n + 24 of the learner's answer log, as a list of JSON text: every first answer, correction, item left unanswered and review, with ids, verdict, tier, module, flags, time and rules version; no scenario text. Appended in the event's transaction, conditioned on the page holding exactly the entries before (so none is written twice or over another), never edited, kept as long as the account. A full page is about 9 KB (`LOG_PAGE`, 25 entries; `tests/adapters` pins the worst case). |
 | Module event page | `USER#<sub>` | `MODULEEVENTS#<n>` | Entries 25n to 25n + 24 of the module event log, the same way: each status change and fix-it opened, seen, failed or cleared, with the score and status after it, the pass mark it was decided under and the rules version. |
-| Served set page | `USER#<sub>` | `SERVED#<n>` | String sets `ids` and `templates` of the learner's served items 2,000n to 2,000n + 1,999, forever, so an item is fresh exactly when neither set holds it, and `templateDays` (`<templateId>@<UTC date>` for each serving), kept for spaced revisits; nothing reads it yet. |
+| Served set page | `USER#<sub>` | `SERVED#<n>` | String sets `ids` and `templates` of the learner's served items 2,000n to 2,000n + 1,999, forever, so an item is fresh exactly when neither set holds it, and `templateDays` (`<templateId>@<UTC date>` for each serving), which spaced revisits read for when a premise was last met (with `ids` and the pool's descriptors for its items and companies, so revisits store nothing new). A page grows by at most one day entry per served item; the worst page (every item its own template on its own day, the longest ids) is under 375 KB (`tests/adapters` pins it). |
 | Closed round | `USER#<sub>` | `ROUND#<roundId>` | The round, its answers and its summary, so a retried completion or answer returns what was recorded. TTL 30 days after it closed. |
 | Pool index | `POOL#<use>` | `INDEX` | `count` of descriptors in the pool (`use` is `practice`; `assessment` is reserved for certificate forms), `rev`, advanced by every pool write, and `pending`, the fills in progress (template, cell, token, expiry) as JSON text. A fill reserves its template and cell here, conditioned on `rev`, before it is paid. |
 | Pool index page | `POOL#<use>` | `INDEX#<n>` | Descriptors 500n to 500n + 499 (id, template, channel, answer, tier, red flag categories, use), appended in order. |
 | Pool scenario | `POOL#<use>` | `ITEM#<scenarioId>` | The full scenario with its answer and its descriptor. Shared by every learner; no TTL. |
-| Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>`, then `TEMPLATE#<templateId>#<n>` | One per generation of the template (`PoolItem.generation`: 0 for the first item, n for the replacement published after n items of it were withdrawn): `itemId` of the one item that may have that generation, and `indexed` once it is in the index; put with `attribute_not_exists` when the item is published or parked (publishing a parked item requires the claim to name it), so each generation is published once. |
+| Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>`, then `TEMPLATE#<templateId>#<n>` | One per generation of the template (`PoolItem.generation`: 0 for the first item, n for the item published when the pool held n items of it: a replacement after withdrawn ones, or a revisit variant about another company, up to `pool.ITEMS_PER_TEMPLATE`, 3, live items a template): `itemId` of the one item that may have that generation, and `indexed` once it is in the index; put with `attribute_not_exists` when the item is published or parked (publishing a parked item requires the claim to name it), so each generation is published once. |
 | Parked pool items | `POOL#<use>` | `PARKED` | String set `items` of the descriptors of paid items stored but not yet indexed because the index stayed contended. Parking is one transaction with the scenario and its template claim, so a parked item is part of the pool as read and its template stays claimed; the next fill or filler run indexes it. |
 | Pool audio claim | `POOL#<use>` | `AUDIOCLAIM#<itemId>` | As the learner's audio claim, one per pool item whoever asks; the clip is `pool-audio/<use>/<itemId>.mp3`, which no lifecycle rule expires (a learner's own clips under `audio/` expire after 30 days). |
 

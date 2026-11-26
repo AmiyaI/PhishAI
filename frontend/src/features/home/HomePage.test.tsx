@@ -155,6 +155,13 @@ describe('Home', () => {
     expect(await screen.findByText('Rounds only use messages that are new to you. At most 2 more rounds can be made for now.')).toBeInTheDocument()
   })
 
+  it('says that rounds bring back stories once no new round is left', async () => {
+    serve({ ...regularLearner, practice: { ...regularLearner.practice, freshRoundsLeft: 0 } })
+    renderHome()
+    expect(await screen.findByText(/Rounds now bring back stories you met weeks ago, about other companies/)).toBeInTheDocument()
+    expect(screen.queryByText(/At most 0 more rounds/)).toBeNull()
+  })
+
   it('describes the streak and the weekly freeze plainly', async () => {
     renderHome()
     const streak = await screen.findByRole('region', { name: 'Streak' })

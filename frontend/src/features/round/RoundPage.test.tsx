@@ -113,6 +113,24 @@ describe('a round', () => {
     expect(screen.getByText('10 XP')).toBeInTheDocument()
   })
 
+  it('labels a spaced revisit only once it is graded', async () => {
+    roundServer({ open: roundWith() })
+    server.use(
+      http.post(`${API_URL}/v1/rounds/:roundId/items/:itemId/answer`, async ({ request }) => {
+        const { verdict } = (await request.json()) as { verdict: Verdict }
+        const planned = PLANNED[0]
+        if (!planned) return problem(404, 'not_found')
+        return HttpResponse.json({ ...gradedAnswer(planned, verdict, regularLearner.totalXp), revisit: { lastSeenOn: '2026-11-01', daysSinceSeen: 23 } })
+      }),
+    )
+    renderRound()
+    await heading('Message 1 of 8')
+    expect(screen.queryByText(/A revisit/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Phishing' }))
+    await screen.findByRole('heading', { name: 'Correct' })
+    expect(screen.getByText('A revisit: you met this story 23 days ago, about another company. It counts like a new message.')).toBeInTheDocument()
+  })
+
   it('sends one answer however many times the button is pressed', async () => {
     const calls = roundServer({ open: roundWith() })
     renderRound()
