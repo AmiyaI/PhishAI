@@ -346,11 +346,12 @@ jobs:
           path: ${{ github.workspace }}/frontend/playwright-report/
           retention-days: 7
           if-no-files-found: ignore
-      # The config's own selection, every project, no shard.
+      # The config's own selection, every project, no shard. The JSON goes to
+      # the file; the same list as text, one line a test, is not printed.
       - name: List the suite
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/e2e-listed.json
-        run: pnpm exec playwright test --list --reporter=json
+        run: pnpm exec playwright test --list --reporter=json > /dev/null
       - name: Require every listed test to have run once
         run: python3 ../.github/scripts/check_e2e_coverage.py "$RUNNER_TEMP/e2e-listed.json" "$RUNNER_TEMP/e2e-ran.json"
       - name: Require every shard to pass
