@@ -360,19 +360,20 @@
       animation: moment-form calc(var(--step-duration) * 0.5) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.9) both;
     }
     /*
-     * An achievement's badge assembles in its card, whatever is already there with it
-     * (the card and its words may be on screen from the start): its glyph is there
-     * throughout, the glass gathers round it as the badge settles from 86% to its
-     * size, the band of light crossing the card crosses the glass too (BadgeArt's
-     * sheen, which rests unseen), the highlight catches along the bevel as it
-     * passes, the caustic gathers, and the fringe lights last.
+     * An achievement's badge arrives with its words (they share one element, so the
+     * mark never shows alone), whatever else is already in the card, and its glass
+     * assembles round its glyph: the glyph is whole from the start, the glass
+     * gathers as the badge settles from 86% to its size, the band of light crossing
+     * the card crosses the glass too (BadgeArt's sheen, which rests unseen), the
+     * highlight catches along the bevel as it passes, the caustic gathers, and the
+     * fringe lights last.
      */
     .moment-reveal-badge {
       display: block;
-      animation: moment-badge-settle calc(var(--step-duration) * 0.6) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.8) both;
+      animation: moment-badge-settle calc(var(--step-duration) * 0.6) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.9) both;
     }
     .moment-reveal-badge .ba-glass {
-      animation: moment-badge-glass calc(var(--step-duration) * 0.5) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.8) both;
+      animation: moment-badge-glass calc(var(--step-duration) * 0.5) var(--ease-base) calc(var(--step-stagger) * 2 + var(--step-count) * 0.9) both;
     }
     .moment-reveal-badge .ba-sheen {
       animation: moment-badge-sheen calc(var(--step-duration) * 0.5) var(--ease-sine) calc(var(--step-stagger) * 2 + var(--step-count) * 1) both;
@@ -428,7 +429,7 @@
   }
   .moment-stage[data-wraps] .moment-reveal-badge,
   .moment-stage[data-wraps] .moment-reveal-badge .ba-glass {
-    animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.15);
+    animation-delay: calc(var(--step-stagger) * 2 + var(--step-count) * 1.25);
   }
   .moment-stage[data-wraps] .moment-reveal-band,
   .moment-stage[data-wraps] .moment-reveal-badge .ba-sheen {

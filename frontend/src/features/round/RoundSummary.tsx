@@ -45,7 +45,7 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
 function RevealCard({ reveal }: { reveal: Reveal }) {
   const icon =
     reveal.kind === 'achievement' ? (
-      // The badge forms in its glass as the words do (styles/moments.css, timed by the step).
+      // The badge's glass assembles round its glyph as it arrives with its words (styles/moments.css, timed by the step).
       <span className="moment-reveal-badge shrink-0">
         <BadgeArt id={reveal.achievement.id} state="earned" size={64} forming />
       </span>
@@ -58,20 +58,23 @@ function RevealCard({ reveal }: { reveal: Reveal }) {
     <div className="moment-reveal relative isolate flex items-center gap-3 overflow-hidden rounded-2xl border border-line bg-surface-2 px-3 py-3 sm:px-4" data-kind={reveal.kind} role="note" aria-label={reveal.kind === 'title' ? 'New title' : 'Achievement earned'}>
       <div aria-hidden className="moment-reveal-edge" />
       <div aria-hidden className="moment-reveal-band" />
-      {icon}
-      <p className="moment-reveal-words flex min-w-0 flex-col body-5">
-        {reveal.kind === 'title' ? (
-          <>
-            <span className="heading-6">New title: {reveal.title}.</span>
-            {reveal.next && <span className="text-ink-muted">{reveal.next}</span>}
-          </>
-        ) : (
-          <>
-            <span className="heading-6">Achievement earned: {reveal.achievement.name}.</span>
-            <span className="text-ink-muted">{reveal.achievement.criterion}</span>
-          </>
-        )}
-      </p>
+      {/* The mark and its words arrive as one, so the mark never shows alone. */}
+      <div className="moment-reveal-words flex min-w-0 items-center gap-3">
+        {icon}
+        <p className="flex min-w-0 flex-col body-5">
+          {reveal.kind === 'title' ? (
+            <>
+              <span className="heading-6">New title: {reveal.title}.</span>
+              {reveal.next && <span className="text-ink-muted">{reveal.next}</span>}
+            </>
+          ) : (
+            <>
+              <span className="heading-6">Achievement earned: {reveal.achievement.name}.</span>
+              <span className="text-ink-muted">{reveal.achievement.criterion}</span>
+            </>
+          )}
+        </p>
+      </div>
     </div>
   )
 }
