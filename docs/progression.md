@@ -671,7 +671,7 @@ most, never shortens it.
 company, so the pool's target grows: every template first, then up to
 `pool.ITEMS_PER_TEMPLATE` (3, one first item and two revisit variants) live
 items of each, one per company its entry admits (`pool.variants_left`,
-`plan_variant`, `make_plan(avoid=...)`). The scheduled filler and the seed
+`plan_variant`). The scheduled filler and the seed
 publish every template before any variant, so a capped run spends its calls
 on new entries first. With today's library that is 413 more items (104 of
 them calls, each with its clip); 20 templates admit one company and can never

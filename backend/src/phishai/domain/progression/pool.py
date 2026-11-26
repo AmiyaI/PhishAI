@@ -88,6 +88,8 @@ from phishai.domain.generation import (
     TYPE_INDICATORS,
     GenerationPlan,
     make_plan,
+    organization_weights,
+    plan_for,
     plannable,
 )
 from phishai.domain.models import (
@@ -98,7 +100,7 @@ from phishai.domain.models import (
     Text,
     Verdict,
 )
-from phishai.domain.pretexts import PRETEXTS, Pretext
+from phishai.domain.pretexts import PRETEXTS, Pretext, pretext_weights
 from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import ItemUse, PoolItem, Tier, tier_for_difficulty
 from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundRules
@@ -617,33 +619,45 @@ def _variant_companies(
 
 def plan_variant(target: FillTarget, pool: Sequence[PoolItem], *, rng: Random) -> GenerationPlan:
     """A generation plan for a revisit variant: the target's template, at a difficulty of
-    its tier its entry reaches, about a company its entry admits that none of the
-    template's held items is about (make_plan restricted to it, so the library's rules for
-    the company and the plan hold). Raises OutOfPracticeError when none is left."""
+    its tier its entry reaches, about a company its entry admits there that none of the
+    template's held items is about, drawn by the weights make_plan draws companies by
+    (generation.organization_weights, restricted to those whose pretext_weights hold the
+    entry, as make_plan restricts a fill to the templates left), then planned by
+    generation.plan_for as any fill is. Raises OutOfPracticeError when none is left."""
     template = target.template_id
     if template is None:
         raise ValueError("a variant names its template")
     catalog = template_catalog(target.verdict, target.channel)
     if template not in catalog:
         raise OutOfPracticeError
+    entry = catalog[template]
     avoid = {i.organization for i in _stocked(pool, template) if i.organization}
     difficulties = [
         d
         for d in TIER_DIFFICULTIES[target.tier]
         for pretext, ids in plannable(target.channel, target.verdict, d).items()
-        if template_id(pretext) == template and ids - avoid
+        if pretext.id == entry.id and ids - avoid
     ]
     if not difficulties:
         raise OutOfPracticeError
-    return make_plan(
-        target.channel,
-        rng.choice(difficulties),
-        target.verdict,
-        (),
-        rng,
+    difficulty = rng.choice(difficulties)
+    weights = {
+        company: weight
+        for company, weight in organization_weights(target.channel, (), target.verdict).items()
+        if company.id not in avoid
+        and entry in pretext_weights(company, target.channel, target.verdict, difficulty)
+    }
+    companies = list(weights)
+    company = rng.choices(companies, weights=[weights[c] for c in companies])[0]
+    return plan_for(
+        company,
+        entry,
+        scenario_type=target.channel,
+        difficulty=difficulty,
+        verdict=target.verdict,
+        targets=(),
+        rng=rng,
         today=None,
-        among=frozenset({catalog[template].id}),
-        avoid=avoid,
     )
 
 
