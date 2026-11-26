@@ -115,6 +115,27 @@ phone asks for it once. The branch also builds with
 `VITE_ENVIRONMENT=dev`, which the site can use to show a preview badge (the
 badge itself is a frontend task).
 
+**Changing the preview password is not verified by the deploy.** Amplify
+returns the credentials transformed, so every dev plan shows
+`basic_auth_credentials` as changed and the converge check excuses exactly
+that difference ([Deploy](#deploy)). A new password that did not take effect
+looks the same to it. After a deploy that changes
+`SITE_BASIC_AUTH_PASSWORD_DEV`, check by hand that the new password opens
+the site and the old one no longer does (passwords on stdin, never as
+arguments):
+
+```sh
+. "$HOME/.config/phishai/runbook.env"
+# The old password, if you kept it, in a file of its own (mode 600).
+for pw_file in "$PREVIEW_PASSWORD_FILE" "$HOME/.config/phishai/dev-preview-password.old"; do
+  [ -f "$pw_file" ] || continue
+  code=$(printf 'user = "preview:%s"\n' "$(cat "$pw_file")" | curl -K - -sS -o /dev/null -w '%{http_code}' "$DEV_URL/")
+  echo "$pw_file: $code"   # 200 for the new password, 401 for the old one
+done
+```
+
+Then delete the old file.
+
 The API is not behind basic auth: the site calls it from the browser. It is
 protected exactly as prod's is, with dev's own resources: every signed in
 route needs an access token of dev's user pool (the JWT authorizer with the
@@ -677,19 +698,40 @@ aws bedrock get-model-invocation-logging-configuration --region us-east-1 --quer
 
 Deploys run with the roles bootstrap last applied, and no deploy role can
 change bootstrap. When a change touches both (a new resource type, a new
-permission), the order is always:
+permission), apply bootstrap **before** the merge, from the reviewed pull
+request's head:
 
-1. Review and merge, or check out the reviewed branch.
+1. Check out the reviewed pull request's head commit, once its reviews are
+   done and CI is green. Bootstrap can be applied from a reviewed branch: the
+   new policies must be a superset of what the current `dev` code needs (no
+   permission the running code uses is removed), so the deploys of the
+   current code keep working under them. If that does not hold, split the
+   change.
 2. Apply bootstrap from `infra/bootstrap` with owner credentials
    (`terraform plan -out=tfplan`, read it: only the deploy roles' and
    boundary's policies should change, then `terraform apply tfplan`).
-3. Run the deploy (Actions, deploy, Run workflow on the environment's
-   branch). It must pass every check after the apply
-   ([Deploy](#deploy)).
+3. Optional: re-run the latest deploy of the branch (Actions, deploy, the
+   last run, Re-run all jobs) to repair the environment now with the current
+   code, if the change fixes a deploy role.
+4. Merge. The merge's deploy runs with the new roles and must pass every
+   check after the apply ([Deploy](#deploy)), then publishes the site.
 
-A deploy that runs before step 2 uses the old roles: it can fail in the apply
-(AccessDenied on a new resource) or in the converge check, and publishes no
-site. That is expected; run it again after step 2.
+If the pull request changes after step 2, apply bootstrap again from its new
+head before merging. A mismatch fails closed (AccessDenied in the apply, or
+the converge check), never silently.
+
+**In the wrong order** (merged before bootstrap is applied), the merge's
+deploy runs with the old roles. It applies what they allow and stops at
+what they refuse, so the stack is half applied: AccessDenied in the apply
+(for example on a new resource), or the converge check failing on what the
+old roles cannot read or write. No site is published; the previous one
+stays live. A half apply can leave a setting that depends on a part that
+was refused, such as an alarm that treats missing data as breaching without
+the canary that feeds it: it sits in ALARM and emails until the deploy
+completes. To recover, apply bootstrap from the merged branch (step 2
+above, on `dev` itself), then run the deploy again (Actions, deploy, Run
+workflow on the branch). It must pass every check and publish the site,
+and the alarm returns to OK within five minutes.
 
 ## First deploy of dev
 
@@ -1432,23 +1474,37 @@ converge or does not answer never gets a new site; the previous one stays
 live. Each prints names and verdicts, never values.
 
 1. **Converge.** `terraform plan -detailed-exitcode` right after the apply
-   must have nothing left to change. One difference is excused by name: dev's
-   `aws_amplify_branch.site` `basic_auth_credentials`, which Amplify returns
-   transformed, so the provider (v6.73) shows it on every plan
-   (`ALLOWED_PERSISTENT_DIFFS`, with its proof). Anything else, the same
-   attribute beside another change included, fails. This is what makes a
-   change planned again on every deploy impossible to miss: the reviewed
-   plan check compares two plans made before the apply, so a phantom change
-   passes it every time, but it cannot survive this check.
+   must have nothing left to change. One difference is excused, in one shape
+   only: `aws_amplify_branch.site` (that exact address), an in-place update
+   whose only changed attribute is `basic_auth_credentials`, with basic auth
+   on before and after and known, non-empty credentials on both sides.
+   Amplify returns the credentials transformed, so the provider (v6.73)
+   shows that on every dev plan (`ALLOWED_PERSISTENT_DIFFS`, with its
+   proof). Anything else fails: another branch, the credentials removed,
+   emptied or unknown, basic auth turned off, another attribute beside them,
+   a replace or an import. The cost: a preview password change cannot be
+   verified by this check ([Access to dev](#access-to-dev) says how to
+   check it by hand). This check is what makes a change planned again on
+   every deploy impossible to miss: the reviewed plan check compares two
+   plans made before the apply, so a phantom change passes it every time,
+   but it cannot survive this check.
 2. **Live function.** `get-function-configuration` must have no
    `Environment.Error`, state `Active`, last update `Successful`, and exactly
    the environment variable names of `function-contract.json`.
 3. **Smoke test.** `GET /v1/demo/scenarios?type=email` (the demo is served
    from the package: no model or speech call) must answer 200 with
-   scenarios, and `GET /v1/me/progress` without a token must answer 401 from
-   the JWT authorizer. A 5xx, a gateway error body (`{"message": ...}`) or
-   any other answer fails after six attempts ten seconds apart (each with a
-   30 second timeout: at most about four minutes), which covers a cold start.
+   scenarios, and `GET /v1/me/progress` without a token must get the JWT
+   authorizer's refusal: 401, `WWW-Authenticate: Bearer` and
+   `{"message":"Unauthorized"}`. A 401 from the function itself (problem
+   details, code `unauthenticated`) fails: the route has lost its
+   authorizer. A 5xx, a gateway error body (`{"message": ...}`) on the
+   public route, or any other answer fails after six attempts ten seconds
+   apart, each with a 30 second timeout, which covers a cold start. The two
+   routes are checked one after the other, so the worst case is 2 x 230
+   seconds, 7 minutes 40 seconds (`SMOKE_BUDGET_SECONDS`); the step's own
+   limit of 9 minutes is the hard stop. That every signed-in route has the
+   authorizer is pinned by `tests/security.tftest.hcl`, and the converge
+   check proves the live routes match the code.
 
 A failed check says which of the sections below to follow.
 
@@ -1497,7 +1553,7 @@ aws lambda get-function-configuration --region us-east-1 --function-name "phisha
 
 ```sh
 curl -sS -o /dev/null -w '%{http_code}\n' "https://$API_HOST/v1/demo/scenarios?type=email"   # 200
-curl -sS -o /dev/null -w '%{http_code}\n' "https://$API_HOST/v1/me/progress"                 # 401
+curl -sS -D - -o /dev/null "https://$API_HOST/v1/me/progress" | grep -iE '^HTTP|^www-authenticate'   # 401 and www-authenticate: Bearer
 ```
 
 `API_HOST` is `api-dev.<domain>` for dev, `api.<domain>` for prod

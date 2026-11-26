@@ -58,12 +58,14 @@ with the first change that needed a new variable.
 - After the apply and before the site is built, the deploy requires a fresh
   plan with nothing left to change, a live function with no
   `Environment.Error` and the contract's variable names, and an API that
-  answers its public route and refuses a signed-in one without a token
-  (`.github/scripts/deploy_guards.py`, `infra/README.md`, Deploy).
+  answers its public route and whose JWT authorizer refuses a signed-in one
+  without a token (`.github/scripts/deploy_guards.py`, `infra/README.md`,
+  Deploy).
 - A health canary invokes the function every minute with a task that makes
   no AWS call, so the function error alarm sees an outage on an idle API and
   treats a period with no data as breaching; the 5xx alarm keeps its state
   through idle periods (`infra/scheduler.tf`, `infra/monitoring.tf`).
 
 **Recovery.** `infra/README.md`, Function cannot start and Deploy did not
-converge; bootstrap changes follow Changing bootstrap.
+converge; bootstrap changes follow Changing bootstrap (bootstrap applied
+from the reviewed pull request's head, before the merge).

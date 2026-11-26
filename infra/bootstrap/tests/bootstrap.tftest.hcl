@@ -585,7 +585,11 @@ run "deploy_roles_manage_only_the_stack_s_scheduled_rules" {
 # use the key only through Lambda and only for their own function's
 # environment; the statements are pinned whole, so widening the exemption (a
 # wildcard, an IfExists or set operator, another ARN, a third condition, one
-# statement holding both conditions) fails here.
+# statement holding both conditions) fails here. Dropping
+# DenyKeyUseOutsideLambda as redundant fails here too, and must: the
+# aws/lambda key policy also allows a direct kms:Decrypt with only the
+# function's encryption context and no kms:ViaService, so without that
+# statement a deploy role could decrypt its function's environment itself.
 run "key_use_is_exempt_only_for_the_own_function_environment_through_lambda" {
   command = apply
 
@@ -611,7 +615,7 @@ run "key_use_is_exempt_only_for_the_own_function_environment_through_lambda" {
         },
       ])
     ])
-    error_message = "The only key use a deploy role keeps is through Lambda, for its own function's environment, in exactly two Deny statements."
+    error_message = "The only key use a deploy role keeps is through Lambda, for its own function's environment, in exactly two Deny statements. Both are needed: the aws/lambda key policy also allows a direct kms:Decrypt with only the function's encryption context (no kms:ViaService), which only DenyKeyUseOutsideLambda refuses."
   }
 
   # The plan and apply roles carry the same guard.

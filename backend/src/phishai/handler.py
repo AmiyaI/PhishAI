@@ -7,12 +7,13 @@ key (its request body is under "body", headers and query under their own keys), 
 HTTP request can start a fill. An event that carries the key must be exactly one of those
 inputs; one that also carries anything else, such as HTTP fields, is refused.
 
-Who can invoke. The function's resource policy lets API Gateway and the one EventBridge
-rule invoke it, but that policy is not an exclusive allowlist: a principal in the same
-account whose own IAM policy allows lambda:InvokeFunction can invoke it directly, with
-any event. The trust assumption is therefore that every such principal is the owner's
-(the deploy roles are denied invocation, infra/bootstrap/iam.tf). Such a caller could
-run a stock run, which the filler's own daily cap and the global pool quota still bound.
+Who can invoke. The function's resource policy lets API Gateway and the two EventBridge
+rules (the pool filler and the health canary) invoke it, but that policy is not an
+exclusive allowlist: a principal in the same account whose own IAM policy allows
+lambda:InvokeFunction can invoke it directly, with any event. The trust assumption is
+therefore that every such principal is the owner's (the deploy roles are denied
+invocation, infra/bootstrap/iam.tf). Such a caller could run a stock run, which the
+filler's own daily cap and the global pool quota still bound.
 """
 
 import os

@@ -130,7 +130,72 @@ def test_only_the_documented_persistent_diff_is_excused(capsys: pytest.CaptureFi
     code, out = _run(["converge"], _plan(BASIC_AUTH), capsys)
     assert code == 0
     assert "Excused" in out and "aws_amplify_branch.site: update [basic_auth_credentials]" in out
-    assert dict(deploy_guards.ALLOWED_PERSISTENT_DIFFS) == {"aws_amplify_branch": frozenset({"basic_auth_credentials"})}
+    assert dict(deploy_guards.ALLOWED_PERSISTENT_DIFFS) == {
+        "aws_amplify_branch.site": deploy_guards.PersistentDiff(frozenset({"basic_auth_credentials"}), enabled_by="enable_basic_auth")
+    }
+
+
+def _basic_auth(address: str = "aws_amplify_branch.site", **overrides: Any) -> dict[str, Any]:
+    """BASIC_AUTH with some of its before, after or after_unknown replaced."""
+    rc = json.loads(json.dumps(BASIC_AUTH))
+    rc["address"] = address
+    for key, value in overrides.items():
+        rc["change"][key] = value
+    return rc
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        # Another branch, an indexed or a module's copy of the address: the proof covers dev's site branch only.
+        _basic_auth("aws_amplify_branch.other"),
+        _basic_auth("aws_amplify_branch.site[0]"),
+        _basic_auth("module.site.aws_amplify_branch.site"),
+        # Basic auth turned off (the credentials removed with it), or never on.
+        _basic_auth(
+            before={"basic_auth_credentials": "transformed-" + SECRET, "enable_basic_auth": True},
+            after={"basic_auth_credentials": None, "enable_basic_auth": False},
+        ),
+        _basic_auth(
+            before={"basic_auth_credentials": "transformed-" + SECRET, "enable_basic_auth": False},
+            after={"basic_auth_credentials": SECRET, "enable_basic_auth": False},
+        ),
+        # The credentials removed, or emptied, while basic auth stays on.
+        _basic_auth(after={"basic_auth_credentials": None, "enable_basic_auth": True}),
+        _basic_auth(after={"basic_auth_credentials": "", "enable_basic_auth": True}),
+        _basic_auth(before={"basic_auth_credentials": None, "enable_basic_auth": True}),
+        # Credentials known only after the apply.
+        _basic_auth(after={"enable_basic_auth": True}, after_unknown={"basic_auth_credentials": True}),
+        # Any other attribute beside them.
+        _basic_auth(
+            before={"basic_auth_credentials": "transformed-" + SECRET, "enable_basic_auth": True, "stage": "DEVELOPMENT"},
+            after={"basic_auth_credentials": SECRET, "enable_basic_auth": True, "stage": "PRODUCTION"},
+        ),
+        # A replace, a delete, or an import of the branch.
+        _basic_auth(actions=["delete", "create"]),
+        _basic_auth(actions=["delete"], after=None),
+        _basic_auth(importing={"id": "x"}),
+    ],
+    ids=[
+        "another-branch",
+        "indexed-address",
+        "module-address",
+        "basic-auth-turned-off",
+        "basic-auth-never-on",
+        "credentials-removed",
+        "credentials-emptied",
+        "credentials-were-empty",
+        "credentials-unknown",
+        "extra-attribute",
+        "replace",
+        "delete",
+        "import",
+    ],
+)
+def test_the_excused_diff_in_any_other_shape_fails(change: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
+    code, out = _run(["converge"], _plan(change), capsys)
+    assert code == 1
+    assert "Excused" not in out
 
 
 @pytest.mark.parametrize(
@@ -225,9 +290,22 @@ def test_a_function_without_any_environment_fails(capsys: pytest.CaptureFixture[
 
 # --- smoke test ----------------------------------------------------------------------
 
+# What dev's API answers (observed): the JWT authorizer's refusal of a request with no
+# token, before the function runs.
+AUTHORIZER_REFUSAL = Answer(401, b'{"message":"Unauthorized"}', {"content-type": "application/json", "www-authenticate": "Bearer"})
+# What the function itself answers to the same request when no authorizer is in front
+# of the route (no JWT claims in the event): taken from the real handler
+# (backend/src/phishai/api/auth.py, problems.py), GET /v1/me/progress with no
+# requestContext.authorizer.
+FUNCTION_UNAUTHENTICATED = Answer(
+    401,
+    b'{"type":"urn:phishai:problem:unauthenticated","title":"Unauthorized","status":401,"code":"unauthenticated",'
+    b'"detail":"Sign in to use this operation.","requestId":"req-abc123"}',
+    {"content-type": "application/problem+json"},
+)
 HEALTHY = {
     deploy_guards.PUBLIC_PATH: Answer(200, json.dumps({"scenarios": [{"id": "x"}]}).encode()),
-    deploy_guards.PROTECTED_PATH: Answer(401, b'{"message":"Unauthorized"}'),
+    deploy_guards.PROTECTED_PATH: AUTHORIZER_REFUSAL,
 }
 CRASHING = Answer(500, b'{"message":"Internal Server Error"}')
 
@@ -263,8 +341,39 @@ def test_the_incident_s_api_fails_after_a_bounded_number_of_attempts() -> None:
     assert problems == [f"GET {deploy_guards.PUBLIC_PATH}: 500 with a gateway error body"]
     assert calls.count(deploy_guards.PUBLIC_PATH) == deploy_guards.ATTEMPTS
     assert len(slept) == deploy_guards.ATTEMPTS - 1
-    bound = deploy_guards.ATTEMPTS * deploy_guards.TIMEOUT_SECONDS + (deploy_guards.ATTEMPTS - 1) * deploy_guards.RETRY_SECONDS
-    assert bound <= 240
+
+
+def _time_to_fail(succeed_on_last_public_attempt: bool) -> float:
+    """Seconds the smoke test takes when every request waits for its whole timeout,
+    on a clock that only the requests and the sleeps move."""
+    clock = [0.0]
+    public_calls = [0]
+
+    def get(url: str) -> Answer:
+        clock[0] += deploy_guards.TIMEOUT_SECONDS
+        if url.endswith(deploy_guards.PUBLIC_PATH):
+            public_calls[0] += 1
+            if succeed_on_last_public_attempt and public_calls[0] == deploy_guards.ATTEMPTS:
+                return HEALTHY[deploy_guards.PUBLIC_PATH]
+        raise TimeoutError
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    problems = deploy_guards.smoke_problems("https://api-dev.example.com", get=get, sleep=sleep, log=lambda _: None)
+    assert problems
+    return clock[0]
+
+
+def test_the_worst_case_covers_both_routes_and_is_the_stated_budget() -> None:
+    """The routes run one after the other, so the bound is both routes' attempts:
+    7 minutes 40 seconds, the figure deploy.yml and infra/README.md state."""
+    assert deploy_guards.ROUTES == (deploy_guards.PUBLIC_PATH, deploy_guards.PROTECTED_PATH)
+    assert deploy_guards.ROUTE_BUDGET_SECONDS == 230
+    assert deploy_guards.SMOKE_BUDGET_SECONDS == 460
+    assert _time_to_fail(succeed_on_last_public_attempt=False) == deploy_guards.SMOKE_BUDGET_SECONDS
+    # A public route that answers only on its last attempt, then a failing signed-in route.
+    assert _time_to_fail(succeed_on_last_public_attempt=True) == deploy_guards.SMOKE_BUDGET_SECONDS
 
 
 @pytest.mark.parametrize(
@@ -275,7 +384,15 @@ def test_the_incident_s_api_fails_after_a_bounded_number_of_attempts() -> None:
         (deploy_guards.PUBLIC_PATH, Answer(200, b"<html>")),
         (deploy_guards.PUBLIC_PATH, Answer(403, b'{"message":"Forbidden"}')),
         (deploy_guards.PUBLIC_PATH, Answer(503, b'{"type":"about:blank","status":503}')),
-        # No authorizer in front of a signed-in route: the function answers instead.
+        # No authorizer in front of a signed-in route: the function answers its own 401.
+        (deploy_guards.PROTECTED_PATH, FUNCTION_UNAUTHENTICATED),
+        (deploy_guards.PROTECTED_PATH, Answer(401, FUNCTION_UNAUTHENTICATED.body)),
+        (deploy_guards.PROTECTED_PATH, Answer(401, b'{"message":"Unauthorized"}', {"content-type": "application/problem+json", "www-authenticate": "Bearer"})),
+        # A 401 without the authorizer's challenge, or with another body or scheme.
+        (deploy_guards.PROTECTED_PATH, Answer(401, b'{"message":"Unauthorized"}')),
+        (deploy_guards.PROTECTED_PATH, Answer(401, b'{"message":"Forbidden"}', {"www-authenticate": "Bearer"})),
+        (deploy_guards.PROTECTED_PATH, Answer(401, b"", {"www-authenticate": "Bearer"})),
+        (deploy_guards.PROTECTED_PATH, Answer(401, b'{"message":"Unauthorized"}', {"www-authenticate": "Basic realm=x"})),
         (deploy_guards.PROTECTED_PATH, Answer(200, b"{}")),
         (deploy_guards.PROTECTED_PATH, Answer(502, b'{"message":"Bad Gateway"}')),
     ],
@@ -285,6 +402,15 @@ def test_any_unexpected_answer_fails(path: str, answer: Answer) -> None:
     answers[path] = [answer]
     problems, _, _ = _smoke(answers)
     assert len(problems) == 1 and problems[0].startswith(f"GET {path}:")
+
+
+def test_the_function_s_own_401_is_named_as_a_missing_authorizer() -> None:
+    assert deploy_guards.protected_problem(FUNCTION_UNAUTHENTICATED) == (
+        "401 from the function, not the JWT authorizer: the route has no authorizer in front of it"
+    )
+    assert deploy_guards.protected_problem(AUTHORIZER_REFUSAL) is None
+    # The challenge after a bad token carries parameters; the scheme is what counts.
+    assert deploy_guards.protected_problem(Answer(401, AUTHORIZER_REFUSAL.body, {"www-authenticate": 'Bearer scope="x" error="invalid_token"'})) is None
 
 
 def test_no_answer_at_all_fails() -> None:
@@ -306,6 +432,8 @@ class _Gateway(http.server.BaseHTTPRequestHandler):
         status, body = (200, b'{"scenarios":[{"id":"x"}]}') if self.path.startswith("/v1/demo/") else (401, b'{"message":"Unauthorized"}')
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        if status == 401:
+            self.send_header("WWW-Authenticate", "Bearer")
         self.end_headers()
         self.wfile.write(body)
 
@@ -327,6 +455,7 @@ def local_gateway() -> Iterator[str]:
 def test_the_http_client_reads_status_and_body_of_errors_too(local_gateway: str) -> None:
     assert deploy_guards.fetch(local_gateway + deploy_guards.PUBLIC_PATH).status == 200
     answer = deploy_guards.fetch(local_gateway + deploy_guards.PROTECTED_PATH)
-    assert answer == Answer(401, b'{"message":"Unauthorized"}')
+    assert (answer.status, answer.body) == (401, b'{"message":"Unauthorized"}')
+    assert answer.headers["www-authenticate"] == "Bearer" and answer.headers["content-type"] == "application/json"
     assert deploy_guards.public_problem(deploy_guards.fetch(local_gateway + deploy_guards.PUBLIC_PATH)) is None
     assert deploy_guards.protected_problem(answer) is None

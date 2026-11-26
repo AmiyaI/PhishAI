@@ -47,7 +47,10 @@ Keep each of these intact; a change to one needs the owner's review.
   fresh plan with nothing left to change, the live function's environment
   readable with the contract's variable names, and the API answering
   (`../.github/scripts/deploy_guards.py`). Never add an excused difference
-  to `ALLOWED_PERSISTENT_DIFFS` without its proof.
+  to `ALLOWED_PERSISTENT_DIFFS` without its proof, and key it by the exact
+  resource address and the shape the proof covers, never by type.
+- A change that needs bootstrap applies bootstrap from the reviewed pull
+  request's head before the merge (`README.md`, Changing bootstrap).
 - The deploy roles' deny policy must never deny an action a service performs
   with the role's identity during a deploy (Lambda's KMS calls for the
   function's environment, `bootstrap/iam.tf`; `../docs/incidents.md`).

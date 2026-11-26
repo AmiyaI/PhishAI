@@ -235,7 +235,9 @@ jobs:
     if: needs.config.outputs.environment != ''
     environment: ${{ needs.config.outputs.github_environment }}
     runs-on: ubuntu-latest
-    # Plan and apply, then the site build (at most 25 minutes).
+    # Plan, apply and the converge plan (each may wait up to 5 minutes for
+    # the state lock), the smoke test (at most 9 minutes, its own limit),
+    # then the site build (at most 25 minutes).
     timeout-minutes: 60
     permissions:
       contents: read
@@ -357,10 +359,15 @@ jobs:
           aws lambda get-function-configuration --region "$TF_VAR_region" --function-name "$function_name" --output json \
             | python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" function-config "$GITHUB_WORKSPACE/infra/function-contract.json"
       # 3. The deployed API answers: a public route that makes no paid call
-      # returns the demo, and a signed-in route refuses a request without a
-      # token. A 5xx or a gateway error body fails after a bounded retry for
-      # the cold start (deploy_guards.py, at most about four minutes).
+      # returns the demo, and the JWT authorizer refuses a signed-in route
+      # without a token (a 401 from the function itself means the route lost
+      # its authorizer, and fails). A 5xx or a gateway error body fails after
+      # a bounded retry for the cold start: six attempts per route, the two
+      # routes one after the other, at most 7 minutes 40 seconds in all
+      # (deploy_guards.py, SMOKE_BUDGET_SECONDS). The step's own limit is the
+      # hard stop above that.
       - name: Smoke test the deployed API
+        timeout-minutes: 9
         run: |
           set -euo pipefail
           python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" smoke "$(terraform output -raw api_url)"

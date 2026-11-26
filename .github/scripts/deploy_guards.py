@@ -19,8 +19,10 @@ when the deploy must stop.
                  not read the environment (Environment.Error), if the function is not
                  active and updated, or if its variable names differ from the contract's.
   smoke API_URL  Calls a public route that makes no paid call and a signed-in route
-                 without a token; fails on a 5xx, a gateway error body or any other
-                 unexpected answer, after a bounded retry for a cold start.
+                 without a token; fails on a 5xx, a gateway error body on the public
+                 route, a 401 that the function rather than the JWT authorizer gave,
+                 or any other unexpected answer, after a bounded retry for a cold
+                 start (SMOKE_BUDGET_SECONDS for both routes).
 
 Standard library only: the deploy runs it with the runner's python3.
 Run the tests: pytest .github/scripts
@@ -34,22 +36,36 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-# Differences a plan shows again on every run however often it is applied, by
-# resource type and attribute. Each needs its proof here; nothing else is excused.
+# Differences a plan shows again on every run however often it is applied, by exact
+# resource address. Each needs its proof here, and each is excused only in the shape
+# that proof covers; nothing else is.
 #
-# aws_amplify_branch.basic_auth_credentials (dev, the only environment with basic
+# aws_amplify_branch.site basic_auth_credentials (dev, the only environment with basic
 # auth): Amplify does not return the credentials it was given (base64 of
 # user:password) but a transformed value of another length, and the AWS provider
 # (v6.73, internal/service/amplify/branch.go) stores what GetBranch returns and, with
 # basic auth enabled, suppresses the diff only when old == new. Every plan therefore
 # shows the attribute as changed and every apply sends the same credentials again.
 # Observed on every dev plan; the value is sensitive, so the plan shows no value.
-ALLOWED_PERSISTENT_DIFFS: Mapping[str, frozenset[str]] = {
-    "aws_amplify_branch": frozenset({"basic_auth_credentials"}),
+# Excused only as an in-place update of exactly that address whose one changed
+# attribute is the credentials, with basic auth on before and after, and with known,
+# non-empty credentials on both sides: another branch, a removal, an unknown value or
+# any other attribute beside it fails. The cost, accepted: a preview password change
+# that did not take effect looks the same, so it is verified by hand (infra/README.md,
+# Access to dev).
+@dataclass(frozen=True)
+class PersistentDiff:
+    attributes: frozenset[str]
+    # A boolean attribute that must be true before and after the update.
+    enabled_by: str
+
+
+ALLOWED_PERSISTENT_DIFFS: Mapping[str, PersistentDiff] = {
+    "aws_amplify_branch.site": PersistentDiff(frozenset({"basic_auth_credentials"}), enabled_by="enable_basic_auth"),
 }
 
 # The live configuration must carry what infra/lambda.tf sets.
@@ -61,11 +77,26 @@ UPDATED = "Successful"
 # refuse before the function runs.
 PUBLIC_PATH = "/v1/demo/scenarios?type=email"
 PROTECTED_PATH = "/v1/me/progress"
+ROUTES = (PUBLIC_PATH, PROTECTED_PATH)
 ATTEMPTS = 6
 RETRY_SECONDS = 10.0
 TIMEOUT_SECONDS = 30.0
-# Bounded: ATTEMPTS * TIMEOUT_SECONDS + (ATTEMPTS - 1) * RETRY_SECONDS per route,
-# at most 3 minutes 50 seconds.
+# Bounded. The routes are checked one after the other, each with its own attempts
+# (the second still runs when the first failed, so the log shows both), so the worst
+# case is both routes timing out on every attempt:
+# len(ROUTES) * (ATTEMPTS * TIMEOUT_SECONDS + (ATTEMPTS - 1) * RETRY_SECONDS)
+# = 2 * 230 s = 460 s, 7 minutes 40 seconds. The workflow step's time limit
+# (deploy.yml, Smoke test the deployed API) is above it and is the hard stop.
+ROUTE_BUDGET_SECONDS = ATTEMPTS * TIMEOUT_SECONDS + (ATTEMPTS - 1) * RETRY_SECONDS
+SMOKE_BUDGET_SECONDS = len(ROUTES) * ROUTE_BUDGET_SECONDS
+# How API Gateway's JWT authorizer refuses a request without a token, before the
+# function runs (observed on dev's API): 401, this exact body, and a WWW-Authenticate
+# Bearer challenge. Without the authorizer the function answers instead, also 401 but
+# with a problem details body (application/problem+json, code "unauthenticated") and
+# no challenge, so that answer fails: the route would have lost its authorizer.
+AUTHORIZER_REFUSAL_BODY = {"message": "Unauthorized"}
+AUTHORIZER_CHALLENGE = "bearer"
+PROBLEM_CONTENT_TYPE = "application/problem+json"
 USER_AGENT = "phishai-deploy-smoke-test"
 
 
@@ -99,6 +130,9 @@ class Change:
     actions: tuple[str, ...]
     importing: bool
     attributes: tuple[str, ...]
+    # The plan's before, after and after_unknown, for ALLOWED_PERSISTENT_DIFFS only.
+    # Never printed: they hold settings and secrets.
+    values: Mapping[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -126,7 +160,8 @@ def plan_changes(plan: Mapping[str, Any]) -> list[Change]:
         if actions == ("no-op",) and not importing:
             continue
         attributes = tuple(changed_attributes(change)) if actions == ("update",) else ()
-        found.append(Change(rc["address"], rc.get("type", ""), actions, importing, attributes))
+        values = {k: change.get(k) or {} for k in ("before", "after", "after_unknown")}
+        found.append(Change(rc["address"], rc.get("type", ""), actions, importing, attributes, values))
     return sorted(found, key=lambda c: c.address)
 
 
@@ -135,13 +170,15 @@ def changed_outputs(plan: Mapping[str, Any]) -> list[str]:
 
 
 def is_allowed_persistent_diff(change: Change) -> bool:
-    allowed = ALLOWED_PERSISTENT_DIFFS.get(change.type)
-    return (
-        allowed is not None
-        and change.actions == ("update",)
-        and not change.importing
-        and bool(change.attributes)
-        and set(change.attributes) <= allowed
+    allowed = ALLOWED_PERSISTENT_DIFFS.get(change.address)
+    if allowed is None or change.actions != ("update",) or change.importing or set(change.attributes) != allowed.attributes:
+        return False
+    before, after, unknown = (change.values.get(k) or {} for k in ("before", "after", "after_unknown"))
+    if not (before.get(allowed.enabled_by) is True and after.get(allowed.enabled_by) is True):
+        return False
+    return all(
+        not _contains_true(unknown.get(name)) and all(isinstance(v.get(name), str) and v.get(name) for v in (before, after))
+        for name in allowed.attributes
     )
 
 
@@ -191,15 +228,21 @@ def function_config_problems(config: Mapping[str, Any], expected_names: Iterable
 class Answer:
     status: int
     body: bytes
+    # Header names in lower case.
+    headers: Mapping[str, str] = field(default_factory=dict)
+
+
+def _headers(message: Any) -> dict[str, str]:
+    return {name.lower(): value for name, value in message.items()}
 
 
 def fetch(url: str) -> Answer:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310 (https URL from Terraform)
-            return Answer(response.status, response.read())
+            return Answer(response.status, response.read(), _headers(response.headers))
     except urllib.error.HTTPError as e:
-        return Answer(e.code, e.read())
+        return Answer(e.code, e.read(), _headers(e.headers))
 
 
 def _json(body: bytes) -> Any:
@@ -226,11 +269,23 @@ def public_problem(answer: Answer) -> str | None:
     return None
 
 
+def is_problem_details(answer: Answer) -> bool:
+    """The function's own error answer (RFC 9457), as opposed to the gateway's."""
+    parsed = _json(answer.body)
+    content_type = answer.headers.get("content-type", "").split(";")[0].strip().lower()
+    return content_type == PROBLEM_CONTENT_TYPE or (isinstance(parsed, Mapping) and {"type", "status", "code"} <= set(parsed))
+
+
 def protected_problem(answer: Answer) -> str | None:
     if answer.status >= 500:
         return f"{answer.status}, a server error"
     if answer.status != 401:
         return f"{answer.status}, expected 401 (the JWT authorizer refusing a request without a token)"
+    if is_problem_details(answer):
+        return "401 from the function, not the JWT authorizer: the route has no authorizer in front of it"
+    scheme = (answer.headers.get("www-authenticate", "").split() or [""])[0].lower()
+    if _json(answer.body) != AUTHORIZER_REFUSAL_BODY or scheme != AUTHORIZER_CHALLENGE:
+        return "401 without the JWT authorizer's refusal (a WWW-Authenticate Bearer challenge and its Unauthorized body)"
     return None
 
 
@@ -244,7 +299,9 @@ def smoke_problems(
     if not base.startswith("https://"):
         return [f"the API URL must be https, got {base!r}"]
     problems = []
-    for path, check in ((PUBLIC_PATH, public_problem), (PROTECTED_PATH, protected_problem)):
+    checks: Mapping[str, Callable[[Answer], str | None]] = {PUBLIC_PATH: public_problem, PROTECTED_PATH: protected_problem}
+    for path in ROUTES:
+        check = checks[path]
         problem: str | None = None
         for attempt in range(1, ATTEMPTS + 1):
             try:
@@ -309,7 +366,7 @@ def main(argv: list[str], stdin: Any = sys.stdin) -> int:
         if problems:
             _error("The deployed API is not answering. The site was not published. See infra/README.md, Function cannot start.")
             return 1
-        print("Smoke test: the public route answers and the signed-in route refuses a request without a token.")
+        print("Smoke test: the public route answers and the JWT authorizer refuses the signed-in route without a token.")
         return 0
     print(__doc__)
     return 2

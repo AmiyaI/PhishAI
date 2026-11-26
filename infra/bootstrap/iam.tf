@@ -304,6 +304,15 @@ locals {
   # denied too
   # (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition_operators.html).
   #
+  # Both statements are load bearing. The live aws/lambda key policy (an AWS
+  # managed key policy, read with kms:GetKeyPolicy) has two allows for the
+  # account's principals: use through Lambda (kms:ViaService and
+  # kms:CallerAccount), and a direct kms:Decrypt with only the
+  # aws:lambda:FunctionArn encryption context and no kms:ViaService. That
+  # second allow is why DenyKeyUseOutsideLambda exists: with only the context
+  # statement, a deploy role could call kms:Decrypt itself, outside Lambda,
+  # with its function's context. Never drop it as redundant.
+  #
   # No Allow is added: the aws/lambda key policy allows every principal of
   # the account to use the key through Lambda (kms:ViaService and
   # kms:CallerAccount), and "No AWS KMS permissions are required for your

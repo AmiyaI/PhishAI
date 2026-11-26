@@ -24,6 +24,8 @@ from typing import Any
 import pytest
 import yaml
 
+import deploy_guards
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = REPO_ROOT / ".github" / "workflows" / "deploy.yml"
 ENVIRONMENTS = json.loads((REPO_ROOT / "infra" / "environments.json").read_text())["environments"]
@@ -146,6 +148,18 @@ def test_the_live_function_check_reads_names_only_from_the_contract() -> None:
 def test_the_smoke_test_calls_the_api_terraform_deployed() -> None:
     script = _step(_workflow()["jobs"]["apply"], "Smoke test the deployed API")["run"]
     assert 'python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" smoke "$(terraform output -raw api_url)"' in script
+
+
+def test_the_smoke_test_s_time_limit_covers_its_worst_case_and_fits_the_job() -> None:
+    """Both routes exhausting their attempts take SMOKE_BUDGET_SECONDS (7 min 40 s);
+    the step's limit is above that with at most two minutes to spare, and the job's
+    limit leaves room for it, the three plans' lock waits and the site build."""
+    apply = _workflow()["jobs"]["apply"]
+    step_seconds = _step(apply, "Smoke test the deployed API")["timeout-minutes"] * 60
+    assert deploy_guards.SMOKE_BUDGET_SECONDS < step_seconds <= deploy_guards.SMOKE_BUDGET_SECONDS + 120
+    build_seconds = int(_step(apply, "Build and publish the site")["env"]["BUILD_DEADLINE_SECONDS"])
+    lock_waits = 3 * 5 * 60
+    assert step_seconds + build_seconds + lock_waits < apply["timeout-minutes"] * 60
 
 
 @pytest.mark.parametrize(("job", "step"), [("plan", "Plan"), ("apply", "Require the plan that was reviewed")])
