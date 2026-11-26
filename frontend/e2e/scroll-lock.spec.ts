@@ -34,11 +34,13 @@ test('the detail keeps the page’s width and its place: a classic scrollbar’s
     window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
   })
   const heading = shelf.getByRole('heading', { level: 3, name: 'Earned' })
-  // What the learner sees move: the main column's width and place (which a lost scrollbar would widen and shift), and the scroll position.
+  // What the learner sees move: the main column's width and place (which a lost scrollbar would widen and shift), the
+  // fixed header's centred bar (fixed to the viewport, so outside the body's padding), and the scroll position.
   const measure = () =>
     page.evaluate(() => {
       const main = document.querySelector('main')?.getBoundingClientRect()
-      return { left: main?.left, width: main?.width, y: window.scrollY }
+      const bar = document.querySelector('header > *')?.getBoundingClientRect()
+      return { left: main?.left, width: main?.width, headerLeft: bar?.left, headerWidth: bar?.width, y: window.scrollY }
     })
   const before = await measure()
   const headingBefore = await heading.boundingBox()

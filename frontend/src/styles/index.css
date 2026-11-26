@@ -509,6 +509,16 @@
   }
 
   /*
+   * Fixed to the viewport, full width, with centred content (the site header): while the scroll
+   * lock pads the body for a scrollbar the browser did not keep room for (scrollLock.ts), the
+   * viewport widens by the scrollbar, and this stops the same width short of its right edge, so its
+   * content stays where it was.
+   */
+  .scroll-lock-fixed {
+    right: var(--scroll-lock-gutter, 0px);
+  }
+
+  /*
    * During a round, a frosted band behind the floating site header and the sticky round bar,
    * from the top of the viewport to just under the bar (useRoundChrome.ts measures where that
    * is), so no scrolled content shows between them or around them. It takes the page's own

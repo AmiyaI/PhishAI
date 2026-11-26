@@ -37,6 +37,7 @@ afterEach(() => {
   document.body.style.paddingRight = ''
   root.style.scrollbarGutter = ''
   root.style.removeProperty('overscroll-behavior')
+  root.style.removeProperty('--scroll-lock-gutter')
   Reflect.deleteProperty(root, 'clientWidth')
   vi.unstubAllGlobals()
 })
@@ -80,8 +81,11 @@ describe('scroll lock', () => {
     const release = lockScroll()
     expect(root.style.scrollbarGutter).toBe('')
     expect(document.body.style.paddingRight).toMatch(/^calc\((?:4px \+ 17px|21px)\)$/)
+    // What is fixed to the viewport (the header) is compensated by the same width (.scroll-lock-fixed).
+    expect(root.style.getPropertyValue('--scroll-lock-gutter')).toBe('17px')
     release()
     expect(document.body.style.paddingRight).toBe('4px')
+    expect(root.style.getPropertyValue('--scroll-lock-gutter')).toBe('')
   })
 
   it('pads the page when the browser keeps the gutter only a frame late, or never for this scrollbar (a styled one, in Chromium and Safari), measured on the next frame', async () => {

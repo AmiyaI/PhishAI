@@ -11,7 +11,9 @@
  *   that does not keep the gutter for this page's scrollbar (none at all, or not for a styled
  *   one, as Chromium and Safari do not) shows it in the page's width, measured as the lock takes
  *   hold and again on the next frame (a browser may update the window's scrollbars a frame
- *   late): the body is padded by the scrollbar's width instead. An overlay scrollbar (a phone,
+ *   late): the body is padded by the scrollbar's width instead, and what is fixed to the viewport
+ *   (the site header, `.scroll-lock-fixed`) stops the same width short of its right edge, reading
+ *   `--scroll-lock-gutter`. An overlay scrollbar (a phone,
  *   macOS by default) takes no room and nothing is reserved;
  * - does not overscroll itself (`overscroll-behavior: none` on the root): no rubber band or
  *   pull to refresh behind the overlay on a phone. iOS Safari honours both (from 16); not
@@ -33,6 +35,7 @@ const styles = () =>
     [document.body.style, 'padding-right'],
     [document.documentElement.style, 'scrollbar-gutter'],
     [document.documentElement.style, 'overscroll-behavior'],
+    [document.documentElement.style, '--scroll-lock-gutter'],
   ] as const
 
 /** The width a classic scrollbar takes from the page, 0 for an overlay scrollbar or none. */
@@ -53,6 +56,8 @@ function hold(): void {
     if (saved !== was || scrollbarWidth() >= bar || body.style.paddingRight !== ownPadding) return
     root.style.setProperty('scrollbar-gutter', was.styles[2] ?? '')
     body.style.paddingRight = `calc(${ownPadding === '' ? getComputedStyle(body).paddingRight : ownPadding} + ${String(bar)}px)`
+    // What is fixed to the viewport is not inside the body's padding: it reads the same width (`.scroll-lock-fixed`).
+    root.style.setProperty('--scroll-lock-gutter', `${String(bar)}px`)
   }
   keep()
   window.requestAnimationFrame(keep)
