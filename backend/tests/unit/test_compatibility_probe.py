@@ -13,7 +13,8 @@ import sys
 from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from types import UnionType
+from typing import Any, TypeAliasType, get_args, get_origin
 
 import pytest
 from pydantic import BaseModel
@@ -21,6 +22,7 @@ from pydantic import BaseModel
 from phishai.domain.models import IndicatorCategory, ScenarioType
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression.items import PoolItem, Revisit
+from phishai.domain.progression.records import AnswerEntry
 from phishai.domain.progression.rounds import ServedItem
 from tests.contract.openapi import CONTRACT_VERSION
 from tests.unit.progression.factories import LEGITIMATE, PHISHING, T0, item, other
@@ -107,7 +109,7 @@ def _built() -> dict[str, Any]:
     in_check = state.drained()[0]
     state, at = _play(state, served[1:], at)
     state, closed_check = ln.close_open_round(state, at + timedelta(seconds=5))
-    # 1.8.0: the third round's first item is a spaced revisit of round 1's last premise.
+    # 1.9.0: the third round's first item is a spaced revisit of round 1's last premise.
     revisit = first[7].model_copy(update={"id": "b-rev"})
     marks = {revisit.id: Revisit(last_seen_on=T0.date(), days_since_seen=21)}
     third = [revisit, *_round_items("b")[:7]]
@@ -129,9 +131,10 @@ def _built() -> dict[str, Any]:
         "description": (
             "Stored progression records as the contract writes them (LearnerState, with its"
             " OpenRound and RecordedAnswer; ClosedRecord), each the JSON the DynamoDB adapter"
-            " stores: 1.7.0's, and since 1.8.0 a spaced revisit in an open round and a module"
-            " record. The release gate compatibility-release-before-1.7.0 has the recorded"
-            " compatibility release's own models read each and write it back whole"
+            " stores: 1.7.0's, and since 1.9.0 a spaced revisit in an open round and a module"
+            " record (its answer and the history's newRun). The release gate"
+            " compatibility-release-before-1.7.0 has the recorded compatibility release's own"
+            " models read each and write it back whole"
             " (.github/scripts/compat_probe.py). Built and checked by"
             " backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it)."
         ),
@@ -203,8 +206,9 @@ def test_the_records_set_every_field_of_the_four_stored_models() -> None:
 
 
 def test_the_records_hold_a_spaced_revisit_where_one_is_stored() -> None:
-    """1.8.0 stores a revisit in two places: on the open round's served item and in the
-    module record's answer. A compatibility release must keep both."""
+    """1.9.0 stores a revisit in three places: on the open round's served item, in the
+    module record's answer, and the run of right new answers in its history (newRun),
+    set once a revisit entered the record. A compatibility release must keep all three."""
     (learner,) = [
         r["stored"]
         for r in _records()
@@ -216,7 +220,97 @@ def test_the_records_hold_a_spaced_revisit_where_one_is_stored() -> None:
         {"lastSeenOn": T0.date().isoformat(), "daysSinceSeen": 21}
     ]
     windows = [a for m in learner["modules"].values() for a in (*m["phishing"], *m["genuine"])]
-    assert any(a["revisit"] for a in windows)
+    assert any(a.get("revisit") for a in windows)
+    histories = [
+        h for m in learner["modules"].values() for h in (m["phishingHistory"], m["genuineHistory"])
+    ]
+    assert any("newRun" in h for h in histories)
+
+
+# The fields stored since 1.7.0 (review S1): each is left out of what is stored while it
+# holds its default (items.omit_unset), so a learner it never applied to is stored exactly
+# as 1.7.0 stores them and a rollback to 1.7.0 still reads them.
+ADDED_SINCE_1_7_0 = {
+    "ServedItem.revisit",
+    "RecordAnswer.revisit",
+    "AnswerEntry.revisit",
+    "History.new_run",
+    "Revisit.last_seen_on",  # only inside a revisit
+    "Revisit.days_since_seen",
+}
+_NEW_KEYS = {"revisit", "newRun"}
+
+
+def _fields(model: object, out: set[str], seen: set[type]) -> None:
+    origin = get_origin(model)
+    if origin is not None or isinstance(model, UnionType):
+        for arg in get_args(model):
+            _fields(arg, out, seen)
+        return
+    if isinstance(model, TypeAliasType):
+        _fields(model.__value__, out, seen)
+        return
+    if isinstance(model, type) and issubclass(model, BaseModel) and model not in seen:
+        seen.add(model)
+        for name, field in model.model_fields.items():
+            if not field.exclude:
+                out.add(f"{model.__name__}.{name}")
+                _fields(field.annotation, out, seen)
+
+
+def test_every_stored_field_since_1_7_0_is_one_left_out_while_unset() -> None:
+    """The stored models' fields at every depth are 1.7.0's (pinned from origin/dev) and
+    exactly the ones added since, each written only when set: a field added later fails
+    here until it is listed, with the same care."""
+    pinned = {
+        line
+        for line in (Path(__file__).with_name("stored_fields_1_7_0.txt")).read_text().split("\n")
+        if line and not line.startswith("#")
+    }
+    found: set[str] = set()
+    for root in (*STORED, AnswerEntry):
+        _fields(root, found, set())
+    assert found - pinned == ADDED_SINCE_1_7_0
+    assert pinned <= found
+
+
+def _keys(value: object) -> set[str]:
+    if isinstance(value, dict):
+        return set(value) | {k for v in value.values() for k in _keys(v)}
+    if isinstance(value, list):
+        return {k for v in value for k in _keys(v)}
+    return set()
+
+
+def test_a_learner_never_served_a_revisit_is_stored_as_1_7_0_stores_them() -> None:
+    """Review S1 and Codex 6: every stored answer and served item carried the new fields,
+    empty, and 1.7.0 refuses unknown fields, so a rollback broke every learner who played
+    under the new version. A learner never served a revisit (here: a round with a
+    correction, a review, a fix-it check open and closed) is stored with none of them, so
+    1.7.0's models, which hold every other field (above), read them (checked by hand
+    against origin/dev's models with compat_probe.py, PR #30)."""
+    plain = [r for r in _built()["records"] if "round-3" not in json.dumps(r["stored"])]
+    assert len(plain) == 3
+    for record in plain:
+        assert not _keys(record["stored"]) & _NEW_KEYS, record["what"]
+    entry = AnswerEntry.model_validate(
+        {
+            "roundId": "r",
+            "itemId": "i",
+            "templateId": "t",
+            "module": "email",
+            "kind": "phishing",
+            "tier": 1,
+            "phase": "first",
+            "verdict": "phishing",
+            "correct": True,
+            "new": True,
+            "counted": True,
+            "at": T0.isoformat(),
+            "rulesVersion": 2,
+        }
+    )
+    assert "revisit" not in json.loads(entry.model_dump_json())
 
 
 def _probe(records: Path, *src: Path) -> subprocess.CompletedProcess[str]:

@@ -2,11 +2,13 @@
 under retries, double submits and two devices (corrections and reviews up to the logging
 bound, learner.LOGGED_WRONG_ATTEMPTS), and the logs agree with the state."""
 
+from collections import Counter
 from datetime import timedelta
 from random import Random
 
 import pytest
 
+from phishai.domain.demo import load_demo_pool
 from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.pretexts import PRETEXTS
@@ -20,7 +22,7 @@ from phishai.domain.progression.pool import (
     pool_item,
     template_catalog,
 )
-from phishai.domain.progression.records import AnswerPhase, ModuleEventKind
+from phishai.domain.progression.records import AnswerEntry, AnswerPhase, ModuleEventKind
 from phishai.domain.progression.skill import preferred_tiers
 from phishai.domain.progression.standing import (
     new_to_learner,
@@ -38,7 +40,7 @@ from phishai.progression_service import (
 )
 from tests.pool_templates import library_templates
 from tests.unit.progression_fakes import FakeProgressionStore
-from tests.unit.test_progression_service import NOW, USER, Clock, _big_pool
+from tests.unit.test_progression_service import NOW, USER, Clock
 from tests.unit.test_progression_service import SCENARIOS as DEMO
 from tests.unit.test_progression_service import _service as _demo_service
 
@@ -47,7 +49,7 @@ COPIES = 8
 # The demo pool copied, each copy its own template: room for many rounds.
 SCENARIOS = {
     f"{s.id}-{n}": s.model_copy(update={"id": f"{s.id}-{n}"})
-    for s in DEMO.values()
+    for s in load_demo_pool()
     for n in range(COPIES)
 }
 
@@ -120,6 +122,31 @@ def _log_matches_state(store: FakeProgressionStore) -> None:
             assert [(a.item_id, a.correct) for a in recent] == [
                 (r.item_id, r.correct) for r in window
             ]
+    # The history too: every new first answer that counted, and each resolved check of new
+    # items' first answer (the item served first, as wrong, when none was given).
+    history: Counter[tuple[ScenarioType, Verdict, bool]] = Counter()
+    for a in answers:
+        if a.counted and a.new:
+            history[a.module, a.kind, a.correct] += 1
+    checks: dict[str, list[AnswerEntry]] = {}
+    for a in answers:
+        if a.fix_it_id is not None and a.round_id is not None:
+            checks.setdefault(a.round_id, []).append(a)
+    for entries in checks.values():
+        given = [e for e in entries if e.phase is AnswerPhase.FIRST]
+        left = [e for e in entries if e.phase is AnswerPhase.UNANSWERED]
+        if not all(e.new for e in entries) or len(given) + len(left) < 2:
+            continue  # a returning pair, or a check still open
+        first = (given or left)[0]
+        history[first.module, first.kind, first.correct] += 1
+    for module in ScenarioType:
+        record = state.module(module)
+        for kind, kept in (
+            (Verdict.PHISHING, record.phishing_history),
+            (Verdict.LEGITIMATE, record.genuine_history),
+        ):
+            right, wrong = history[module, kind, True], history[module, kind, False]
+            assert (kept.answered, kept.correct) == (right + wrong, right), (module, kind)
 
 
 def test_a_double_submitted_correction_is_recorded_once(
@@ -654,8 +681,7 @@ def test_a_refused_start_explains_itself_by_the_state_the_composer_saw(
     the composer saw, not the stored state with the round still open (which said `ready`,
     0 items needed, while the start was refused, so a client would retry for ever)."""
     store = FakeProgressionStore()
-    service = _demo_service(store, clock)
-    _big_pool(store, 2)  # 30 templates: copy 0 shares the demo scenarios' own
+    service = _demo_service(store, clock)  # 30 templates (the demo and a copy of each)
     service.start_round(USER, ROUND, "UTC")  # left with every item unanswered
     assert service.practice(USER).status is PracticeStatus.READY  # as stored
     clock.now += timedelta(minutes=1)

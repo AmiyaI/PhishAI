@@ -437,7 +437,7 @@ def test_practice_member_is_documented_for_the_practice_refusals() -> None:
 
 
 def test_spaced_revisits_are_additive_and_the_shapes_the_backend_writes() -> None:
-    """1.8.0: a revisit is said on the graded result, the module record's answer, the
+    """1.9.0: a revisit is said on the graded result, the module record's answer, the
     answer record and the practice status, each optional; never on an unanswered item."""
     revisit = Revisit(last_seen_on=date(2026, 11, 2), days_since_seen=23)
     validate_schema("/components/schemas/Revisit", revisit.model_dump(mode="json"))
@@ -456,6 +456,12 @@ def test_spaced_revisits_are_additive_and_the_shapes_the_backend_writes() -> Non
         assert member in SCHEMAS[schema]["properties"], schema
         assert member not in SCHEMAS[schema].get("required", []), schema
     assert "revisit" not in SCHEMAS["RoundItem"]["properties"]  # only once graded
+    # 100 needs the last 8 new answers of each kind right: an open enum value and two
+    # optional counts.
+    assert "new_answers_needed" in SCHEMAS["CapReason"]["enum"]
+    missing = SCHEMAS["ModuleScore"]["properties"]["missing"]
+    assert {"newPhishing", "newGenuine"} <= set(missing["properties"])
+    assert not {"newPhishing", "newGenuine"} & set(missing["required"])
     practice = PracticeView(
         status=PracticeStatus.OUT_OF_PRACTICE,
         items_needed=3,

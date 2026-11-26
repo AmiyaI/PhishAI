@@ -7,7 +7,7 @@
       "fromContract": "1.7.0",
       "compatibilityContract": "1.6.1",
       "probe": "api/compatibility/progression-1.7.0.json",
-      "requires": "the 1.6.1 compatibility release is on main and serving prod: its stored progression models (LearnerState, OpenRound, RecordedAnswer, ClosedRecord) accept and write back fields they do not know, so rolling 1.7.0 back keeps every learner's module state and log counts (docs/architecture.md, Deploys and versions).",
+      "requires": "the 1.6.1 compatibility release is on main and serving prod: its stored progression models (LearnerState, OpenRound, RecordedAnswer, ClosedRecord) accept and write back fields they do not know, including those 1.9.0 stores once a learner meets a spaced revisit (revisit on served items and module record answers, newRun in a module's history; the probe records hold them), so rolling 1.7.0 or later back keeps every learner's module state and log counts (docs/architecture.md, Deploys and versions).",
       "metBy": null
     }
   ]

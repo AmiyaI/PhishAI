@@ -52,13 +52,13 @@ import math
 from dataclasses import dataclass
 from enum import StrEnum
 from fractions import Fraction
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import Field
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
 
 from phishai.domain.models import DomainModel, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant, utc
-from phishai.domain.progression.items import Count, PoolItem, Tier
+from phishai.domain.progression.items import Count, PoolItem, Tier, omit_unset
 
 # Stored with every answer and module event; raise it when a rule changes. 2: spaced
 # revisits enter the record as new items do (and never the history).
@@ -126,6 +126,9 @@ class CapReason(StrEnum):
     RECORD_NOT_FULL = "record_not_full"
     RECENT_MISTAKES = "recent_mistakes"
     HARDER_ITEMS_NEEDED = "harder_items_needed"
+    # 100 also needs the last 8 new first answers of each kind right (History.new_run): set
+    # only once spaced revisits have pushed new answers out of the record.
+    NEW_ANSWERS_NEEDED = "new_answers_needed"
     OPEN_FIX_ITS = "open_fix_its"
     HISTORY_BELOW_BAR = "history_below_bar"
     ANSWERS_PENDING = "answers_pending"  # the open round still holds items of the module
@@ -136,13 +139,32 @@ class RecordAnswer(DomainModel):
     tier: Tier
     correct: bool
     at: Instant
-    revisit: bool = False  # a spaced revisit's first answer (absent before 1.8.0)
+    # A spaced revisit's first answer. Stored only when true (omit_unset), as before 1.9.0.
+    revisit: bool = False
+
+    @model_serializer(mode="wrap")
+    def _stored_as_before_when_unset(self, handler: SerializerFunctionWrapHandler) -> Any:
+        return omit_unset(handler(self), self, "revisit")
 
 
 class History(DomainModel):
+    """Every answer to an item new to the learner, of one kind, in the module: first answers
+    in rounds, and the first answer of each fix-it check (record_check_answer)."""
+
     answered: Count = 0
     correct: Count = 0
-    harder_correct: Count = 0  # right answers of tier `harder_tier` or above
+    harder_correct: Count = 0  # right answers in rounds of tier `harder_tier` or above
+    # The new first answers in rounds of this kind right in a row, up to `record_size`
+    # (new_answers_right): what 100 needs beside the record, so Mastered is always proved on
+    # material the learner had never seen. None while no spaced revisit has entered this
+    # kind's record, when the record holds only new answers and says it; set when the first
+    # revisit enters, and then counted here, revisits leaving it alone. Stored only when set
+    # (omit_unset), as before 1.9.0.
+    new_run: Count | None = None
+
+    @model_serializer(mode="wrap")
+    def _stored_as_before_when_unset(self, handler: SerializerFunctionWrapHandler) -> Any:
+        return omit_unset(handler(self), self, "new_run")
 
 
 type Window = Annotated[tuple[RecordAnswer, ...], Field(max_length=RECORD_SIZE)]
@@ -161,6 +183,30 @@ class ModuleRecord(DomainModel):
     last_evidence_at: Instant | None = None
 
 
+def _trailing_right(window: Window) -> int:
+    run = 0
+    for answer in reversed(window):
+        if not answer.correct:
+            break
+        run += 1
+    return run
+
+
+def new_answers_right(
+    record: ModuleRecord, kind: Verdict, rules: ModuleRules = DEFAULT_MODULE_RULES
+) -> int:
+    """How many of the kind's last new first answers in rounds were right in a row, up to
+    `record_size`: from History.new_run once a revisit has entered the record, else from
+    the record, which then holds new answers only."""
+    if kind is Verdict.PHISHING:
+        window, history = record.phishing, record.phishing_history
+    else:
+        window, history = record.genuine, record.genuine_history
+    if history.new_run is not None:
+        return history.new_run
+    return min(rules.record_size, _trailing_right(window))
+
+
 def record_answer(
     record: ModuleRecord,
     item: PoolItem,
@@ -173,9 +219,9 @@ def record_answer(
     """The record with one more new first answer (or an unanswered new item, as wrong).
 
     A spaced revisit's first answer (`revisit`) enters the record as a new item's does,
-    and never the history: the history bar and the harder answers that 100 needs are
-    earned on items new to the learner only, so a learner who remembers premises cannot
-    lift either with them (docs/progression.md, Spaced revisits)."""
+    and never the history: the history bar, the harder answers and the run of right new
+    answers that 100 needs are earned on items new to the learner only, so a learner who
+    remembers premises can lift none of them (docs/progression.md, Spaced revisits)."""
     entry = RecordAnswer(
         item_id=item.id, tier=item.tier, correct=correct, at=utc(at), revisit=revisit
     )
@@ -187,13 +233,43 @@ def record_answer(
         prefix: (*window, entry)[-rules.record_size :],
         "last_evidence_at": utc(at),
     }
-    if not revisit:
+    if revisit:
+        if history.new_run is None:  # from now on the record no longer says it
+            run = min(rules.record_size, _trailing_right(window))
+            update[f"{prefix}_history"] = history.model_copy(update={"new_run": run})
+    else:
+        new_run = history.new_run
+        if new_run is not None:
+            new_run = min(rules.record_size, new_run + 1) if correct else 0
         update[f"{prefix}_history"] = History(
             answered=history.answered + 1,
             correct=history.correct + int(correct),
             harder_correct=history.harder_correct + int(correct and item.tier >= rules.harder_tier),
+            new_run=new_run,
         )
     return record.model_copy(update=update)
+
+
+def record_check_answer(record: ModuleRecord, item: PoolItem, *, correct: bool) -> ModuleRecord:
+    """The record with a fix-it check's first answer (a new item: answered first, or served
+    first when none was) in the module's history only: the history condition is over every
+    new item the learner answered blind, and a check's first answer is one. Its second
+    answer is not: once the first is graded the learner knows the other is of the other
+    kind. Neither enters the record, the harder answers or the run of right new answers,
+    where the learner could choose which item counts (Fix-its, Why a check counts for
+    nothing else)."""
+    history = record.phishing_history if item.answer is Verdict.PHISHING else record.genuine_history
+    prefix = "phishing" if item.answer is Verdict.PHISHING else "genuine"
+    return record.model_copy(
+        update={
+            f"{prefix}_history": history.model_copy(
+                update={
+                    "answered": history.answered + 1,
+                    "correct": history.correct + int(correct),
+                }
+            )
+        }
+    )
 
 
 class Missing(DomainModel):
@@ -203,6 +279,9 @@ class Missing(DomainModel):
     genuine_mistakes: Count
     harder_phishing: Count
     harder_genuine: Count
+    # Right new answers in a row still needed for 100 (new_answers_right).
+    new_phishing: Count = 0
+    new_genuine: Count = 0
 
 
 class Assessment(DomainModel):
@@ -266,20 +345,27 @@ def assess(
         genuine_mistakes=len(g) - sum(g),
         harder_phishing=max(0, rules.harder_needed - record.phishing_history.harder_correct),
         harder_genuine=max(0, rules.harder_needed - record.genuine_history.harder_correct),
+        new_phishing=rules.record_size - new_answers_right(record, Verdict.PHISHING, rules),
+        new_genuine=rules.record_size - new_answers_right(record, Verdict.LEGITIMATE, rules),
     )
     bar = history_bar_met(record, rules)
     harder = missing.harder_phishing + missing.harder_genuine > 0
+    # Only once revisits entered the record can it be clean while new answers were not.
+    unproved = (
+        record.phishing_history.new_run is not None or record.genuine_history.new_run is not None
+    ) and missing.new_phishing + missing.new_genuine > 0
     reasons = (
         (CapReason.RECORD_NOT_FULL, missing.phishing_answers + missing.genuine_answers > 0),
         (CapReason.RECENT_MISTAKES, missing.phishing_mistakes + missing.genuine_mistakes > 0),
         (CapReason.HARDER_ITEMS_NEEDED, harder),
+        (CapReason.NEW_ANSWERS_NEEDED, unproved),
         (CapReason.OPEN_FIX_ITS, open_fix_its > 0),
         (CapReason.HISTORY_BELOW_BAR, not bar),
         (CapReason.ANSWERS_PENDING, pending > 0),
     )
     cap_reasons = tuple(reason for reason, applies in reasons if applies)
     score = raw
-    if score is not None and score == rules.mastery and (harder or open_fix_its > 0):
+    if score is not None and score == rules.mastery and (harder or unproved or open_fix_its > 0):
         score = rules.capped_score
     if score is not None and not bar:
         score = min(score, rules.below_pass)

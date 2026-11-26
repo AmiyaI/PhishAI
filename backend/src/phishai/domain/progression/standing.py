@@ -17,7 +17,7 @@ and practice status (phishai.progression_service). Both apply the same servable 
 so each of them can import them.
 """
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
@@ -363,17 +363,15 @@ def revisits_for_learner(
     premises: Mapping[str, PremiseSeen],
     *,
     now: datetime,
-    classes: Collection[Verdict],
     modules: Collection[ScenarioType],
     in_view: Collection[str],
     rules: RevisitRules = DEFAULT_REVISIT_RULES,
 ) -> RevisitItems:
     """The items this learner may be served as spaced revisits now, each with what makes it
     one. An item qualifies when it is servable by the rule new items meet (practice, not
-    withdrawn or unverified, so never an alias's item), of a class in `classes` (the
-    caller passes those with nothing new left for the learner: revisits only fill what new
-    material cannot), of a module in `modules` (those whose history holds at least
-    `rules.history_min` new answers of each kind, learner.revisit_modules), and:
+    withdrawn or unverified, so never an alias's item), of a module in `modules` (for a
+    round: those whose history holds at least `rules.history_min` new answers of each kind,
+    learner.revisit_modules; for a fix-it check with no new pair left, any), and:
     - its premise was met, and the item itself was never served to them (another item);
     - it is about a company that no item of the premise they met was about (and when one
       of those names no company, nothing can be ruled out, so none qualifies);
@@ -383,15 +381,13 @@ def revisits_for_learner(
     - it is not `in_view` (templates): a premise whose item is still on one of the
       learner's lists (an open fix-it shows it with its answer; a pending review offers
       it again and shows the answer) is not revisited, since the answer is a click away.
-    Never an item a fix-it check holds or could use: checks draw only on new_to_learner,
-    and a revisit's premise was met, so none is new."""
+    Which of these a round may take, and when, is the composer's (rounds.compose_revisits:
+    never by kind); this says only what may come back."""
     at = utc(now)
     shown = {canonical_template(t) for t in in_view}
     chosen: list[RevisitCandidate] = []
     for item in pool:
-        if not _servable_practice(item) or item.id in seen_ids or item.answer not in classes:
-            continue
-        if item.channel not in modules:
+        if not _servable_practice(item) or item.id in seen_ids or item.channel not in modules:
             continue
         seen = premises.get(item.template_id)
         if seen is None or item.template_id in shown:
@@ -400,14 +396,32 @@ def revisits_for_learner(
             continue
         if item.organization in seen.companies or len(seen.items) > rules.per_premise:
             continue
-        due = revisit_due_at(seen.last_seen_on, rules)
-        if at < due:
+        if at < revisit_due_at(seen.last_seen_on, rules):
             continue
         revisit = Revisit(
-            last_seen_on=seen.last_seen_on, days_since_seen=(at - (due - rules.after)).days
+            last_seen_on=seen.last_seen_on, days_since_seen=(at.date() - seen.last_seen_on).days
         )
         chosen.append(RevisitCandidate(item=item, revisit=revisit))
     return RevisitItems(tuple(chosen))
+
+
+def without_templates(revisits: RevisitItems, templates: Collection[str]) -> RevisitItems:
+    """The revisits whose premise is none of `templates` (the premises held for fix-it
+    checks, which rounds never serve)."""
+    return RevisitItems(tuple(c for c in revisits if c.item.template_id not in templates))
+
+
+def balanced_capacity(items: Iterable[PoolItem]) -> Mapping[ScenarioType, int]:
+    """Per module, the templates of each kind these items hold, the smaller of the two: how
+    many places of a round a module may hold whatever kinds the drawn split gives them
+    (rounds._compose_balanced, for new items and revisits alike). A module offering one
+    kind only has none, so where an item comes from never says which kind it is."""
+    kinds: dict[tuple[ScenarioType, Verdict], set[str]] = {}
+    for item in items:
+        kinds.setdefault((item.channel, item.answer), set()).add(item.template_id)
+    return MappingProxyType(
+        {module: min(len(kinds.get((module, v), ())) for v in Verdict) for module in ScenarioType}
+    )
 
 
 def next_revisit_at(
@@ -416,7 +430,6 @@ def next_revisit_at(
     premises: Mapping[str, PremiseSeen],
     *,
     after: datetime,
-    classes: Collection[Verdict],
     modules: Collection[ScenarioType],
     in_view: Collection[str],
     enough: Callable[[RevisitItems], bool],
@@ -432,7 +445,6 @@ def next_revisit_at(
         seen_ids,
         premises,
         now=_END_OF_TIME,
-        classes=classes,
         modules=modules,
         in_view=in_view,
         rules=rules,

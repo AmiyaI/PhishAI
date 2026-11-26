@@ -3,11 +3,13 @@ takes them (rounds.compose_round), and how their answers count (learner, modules
 
 Each invariant of docs/progression.md, Spaced revisits, has a test here: never the same item
 or company of a premise, at least the wait after any meeting, at most the cap of meetings,
-nothing on the learner's lists, the shared servable rule, new items first and only for a
-class with nothing new left, the drawn split kept, the label only on a graded answer, the
-record but never the history, a missed revisit like any miss, and no check from a revisit.
+nothing on the learner's lists, the shared servable rule, a round of revisits only, whose
+kinds nothing seen before answering predicts better than the round's split, the record
+but never the history or the new answers 100 needs, a missed revisit like any miss, and a
+returning pair for a fix-it check only when no new pair is left.
 """
 
+from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from random import Random
 
@@ -15,17 +17,24 @@ import pytest
 
 from phishai.domain.models import ScenarioType, Verdict
 from phishai.domain.pretexts import PRETEXTS
+from phishai.domain.progression import fixits as fx
 from phishai.domain.progression import learner as ln
 from phishai.domain.progression import modules as md
 from phishai.domain.progression.items import PoolItem, Revisit
 from phishai.domain.progression.records import AnswerPhase
-from phishai.domain.progression.rounds import ServedItem, can_compose, compose_round
+from phishai.domain.progression.rounds import (
+    ServedItem,
+    can_compose_revisits,
+    compose_revisits,
+)
 from phishai.domain.progression.standing import (
     DEFAULT_REVISIT_RULES,
     NO_REVISITS,
     PremiseSeen,
+    RevisitCandidate,
     RevisitItems,
     RevisitRules,
+    balanced_capacity,
     new_to_learner,
     next_revisit_at,
     premises_seen,
@@ -42,7 +51,6 @@ EMAIL = ScenarioType.EMAIL
 EASY = dict.fromkeys(ScenarioType, 1)
 SEEN_ON = date(2026, 11, 2)
 DUE = datetime(2026, 11, 3, tzinfo=UTC) + DEFAULT_REVISIT_RULES.after
-BOTH = frozenset(Verdict)
 ALL = frozenset(ScenarioType)
 
 
@@ -86,7 +94,6 @@ def _offered(
     *,
     now: datetime = DUE,
     on: date = SEEN_ON,
-    classes: frozenset[Verdict] = BOTH,
     modules: frozenset[ScenarioType] = ALL,
     in_view: frozenset[str] = frozenset(),
     rules: RevisitRules = DEFAULT_REVISIT_RULES,
@@ -96,7 +103,6 @@ def _offered(
         {i.id for i in seen},
         _history(pool, seen, on),
         now=now,
-        classes=classes,
         modules=modules,
         in_view=in_view,
         rules=rules,
@@ -113,7 +119,10 @@ def test_a_premise_comes_back_as_another_item_about_another_company_after_the_wa
     offered = _offered(pool, [first])
     assert {c.item.id for c in offered} == {second.id, third.id}
     assert all(c.item.organization != first.organization for c in offered)
-    assert offered[0].revisit == Revisit(last_seen_on=SEEN_ON, days_since_seen=21)
+    # "N days ago": calendar days from the date it was last met to the date served, so at
+    # least 22 (the wait of 21 days runs from the end of that date).
+    assert offered[0].revisit == Revisit(last_seen_on=SEEN_ON, days_since_seen=22)
+    assert (DUE.date() - SEEN_ON).days == 22
 
 
 def test_the_wait_runs_from_the_end_of_the_utc_date_it_was_last_met() -> None:
@@ -126,7 +135,7 @@ def test_the_wait_runs_from_the_end_of_the_utc_date_it_was_last_met() -> None:
     assert _offered(pool, [first], now=DUE - timedelta(seconds=1)) == ()
     assert [c.item.id for c in _offered(pool, [first], now=DUE)] == [second.id]
     later = _offered(pool, [first], now=DUE + timedelta(days=9, hours=23))
-    assert later[0].revisit.days_since_seen == 30
+    assert later[0].revisit.days_since_seen == 31  # served on 2026-12-03
 
 
 def test_the_wait_counts_from_the_last_meeting_with_any_item_of_the_premise() -> None:
@@ -135,12 +144,10 @@ def test_the_wait_counts_from_the_last_meeting_with_any_item_of_the_premise() ->
     pool = [first, second, third]
     seen = {first.id, second.id}
     met = premises_seen(pool, seen, {tpl}, {(tpl, SEEN_ON), (tpl, SEEN_ON + timedelta(days=10))})
-    early = revisits_for_learner(pool, seen, met, now=DUE, classes=BOTH, modules=ALL, in_view=())
+    early = revisits_for_learner(pool, seen, met, now=DUE, modules=ALL, in_view=())
     assert early == ()
     on_time = DUE + timedelta(days=10)
-    offered = revisits_for_learner(
-        pool, seen, met, now=on_time, classes=BOTH, modules=ALL, in_view=()
-    )
+    offered = revisits_for_learner(pool, seen, met, now=on_time, modules=ALL, in_view=())
     assert [c.item.id for c in offered] == [third.id]
 
 
@@ -162,15 +169,6 @@ def test_a_premise_is_met_at_most_three_times() -> None:
     assert len(_offered(items, items[:2])) == 2
     assert _offered(items, items[:3]) == ()
     assert _offered(items, items[:1], rules=RevisitRules(per_premise=0)) == ()
-
-
-def test_only_the_classes_with_nothing_new_left_are_revisited() -> None:
-    (phish,) = _templates(PHISHING, 1)
-    (genuine,) = _templates(LEGITIMATE, 1)
-    pool = [*_variants(PHISHING, phish, "p"), *_variants(LEGITIMATE, genuine, "g")]
-    seen = [pool[0], pool[3]]
-    offered = _offered(pool, seen, classes=frozenset({LEGITIMATE}))
-    assert {c.item.answer for c in offered} == {LEGITIMATE}
 
 
 def test_a_module_comes_back_only_once_its_history_holds_two_records_of_new_answers() -> None:
@@ -240,7 +238,6 @@ def test_a_premise_with_no_served_day_recorded_never_comes_back() -> None:
         {first.id},
         met,
         now=DUE + timedelta(days=400),
-        classes=BOTH,
         modules=ALL,
         in_view=(),
     )
@@ -274,7 +271,7 @@ def test_an_alias_met_stands_for_its_entry() -> None:
     assert new_to_learner([entry_item], seen, templates) == ()
     history = premises_seen([met, entry_item], seen, templates, {(met.template_id, SEEN_ON)})
     offered = revisits_for_learner(
-        [met, entry_item], seen, history, now=DUE, classes=BOTH, modules=ALL, in_view=()
+        [met, entry_item], seen, history, now=DUE, modules=ALL, in_view=()
     )
     if len(companies) > 1:
         assert [c.item.id for c in offered] == [entry_item.id]
@@ -292,7 +289,6 @@ def test_the_next_revisit_is_the_first_due_time_that_offers_enough() -> None:
         {first.id},
         history,
         after=DUE - timedelta(days=5),
-        classes=BOTH,
         modules=ALL,
         in_view=(),
         enough=bool,
@@ -303,7 +299,6 @@ def test_the_next_revisit_is_the_first_due_time_that_offers_enough() -> None:
         {first.id},
         history,
         after=DUE - timedelta(days=5),
-        classes=BOTH,
         modules=ALL,
         in_view=(),
         enough=lambda offered: len(offered) > 1,
@@ -314,6 +309,144 @@ def test_the_next_revisit_is_the_first_due_time_that_offers_enough() -> None:
 # How a round takes them
 
 
+def _candidates(spec: dict[tuple[ScenarioType, Verdict], int], prefix: str) -> RevisitItems:
+    """Revisit candidates for the composer: `count` premises per (module, kind), each with
+    two items, at mixed tiers (the composer reads only module, kind, template, tier and
+    categories)."""
+    out = []
+    for (module, kind), count in spec.items():
+        for n in range(count):
+            for v in range(2):
+                target = item(
+                    f"{prefix}-{module.value}-{kind.value}-{n}-{v}",
+                    answer=kind,
+                    channel=module,
+                    tier=1 + (n + v) % 3,
+                    template=f"t-{prefix}-{module.value}-{kind.value}-{n}",
+                )
+                out.append(
+                    RevisitCandidate(
+                        item=target, revisit=Revisit(last_seen_on=SEEN_ON, days_since_seen=22)
+                    )
+                )
+    return RevisitItems(tuple(out))
+
+
+def _layout(plan_items: tuple[PoolItem, ...]) -> list[tuple[ScenarioType, Verdict]]:
+    return sorted((i.channel, i.answer) for i in plan_items)
+
+
+WEB, VOICE = ScenarioType.WEB, ScenarioType.VOICE
+
+
+def test_a_round_of_revisits_is_revisits_only_and_keeps_the_drawn_split() -> None:
+    """Every item of the round is a revisit, so recognising one story says nothing about
+    it the others do not share, and the split of 3 to 5 genuine items is drawn as for any
+    round, never left to what is due."""
+    back = _candidates(
+        {
+            (EMAIL, PHISHING): 6,
+            (EMAIL, LEGITIMATE): 6,
+            (WEB, PHISHING): 3,
+            (WEB, LEGITIMATE): 3,
+            (VOICE, PHISHING): 4,
+        },
+        "a",
+    )
+    splits = set()
+    for seed in range(60):
+        plan = compose_revisits(back, weak_categories=(), tiers=EASY, rng=Random(seed))
+        assert len(plan.items) == 8
+        assert set(plan.revisits) == {i.id for i in plan.items}
+        assert len({i.template_id for i in plan.items}) == 8
+        splits.add(sum(i.answer is LEGITIMATE for i in plan.items))
+    assert splits == {3, 4, 5}
+
+
+def test_a_module_that_offers_one_kind_gives_a_round_none_of_its_items() -> None:
+    """Codex's reproduction: at the revisit boundary only a module's first cohort is due,
+    and if that cohort is all phishing a returning sign-in page would be phishing without
+    reading it. A module offering one kind holds no place in a round of revisits, and
+    with too few places of both kinds no round is made at all."""
+    back = _candidates({(EMAIL, PHISHING): 4, (EMAIL, LEGITIMATE): 4, (WEB, PHISHING): 6}, "b")
+    assert balanced_capacity(c.item for c in back) == {EMAIL: 4, WEB: 0, VOICE: 0}
+    assert not can_compose_revisits(back)
+    assert compose_revisits(back, weak_categories=(), tiers=EASY, rng=Random(1)).items == ()
+    more = _candidates({(EMAIL, PHISHING): 8, (EMAIL, LEGITIMATE): 8, (WEB, PHISHING): 4}, "c")
+    for seed in range(40):
+        plan = compose_revisits(more, weak_categories=(), tiers=EASY, rng=Random(seed))
+        assert len(plan.items) == 8
+        assert all(i.channel is EMAIL for i in plan.items)
+
+
+def _mirror(
+    spec: dict[tuple[ScenarioType, Verdict], int],
+) -> dict[tuple[ScenarioType, Verdict], int]:
+    return {(m, other(v)): n for (m, v), n in spec.items()}
+
+
+def test_where_a_revisit_comes_from_and_how_many_are_due_never_shift_its_kind() -> None:
+    """The layout of a round of revisits (how many items of each module and kind) is the
+    same for what is due and for its mirror, every premise's kind swapped, seed for seed:
+    so it is a function of what both kinds offer together, never of which kind is due
+    more of, in any module. A learner who knows exactly what is due learns nothing from
+    an item's module about its kind."""
+    rng = Random(17)
+    compared = 0
+    for case in range(150):
+        spec = {(m, v): rng.randint(0, 9) for m in ScenarioType for v in Verdict}
+        back = _candidates(spec, f"m{case}")
+        mirror = _candidates(_mirror(spec), f"r{case}")
+        if not can_compose_revisits(back):
+            assert not can_compose_revisits(mirror)
+            continue
+        seed = rng.randrange(10_000)
+        plan = compose_revisits(back, weak_categories=(), tiers=EASY, rng=Random(seed))
+        flipped = compose_revisits(mirror, weak_categories=(), tiers=EASY, rng=Random(seed))
+        assert _layout(plan.items) == _layout(flipped.items)
+        compared += 1
+    assert compared > 60
+
+
+def test_property_an_adversary_who_knows_what_is_due_does_no_better_than_the_split() -> None:
+    """The invariant (docs/progression.md, Can a revisit give the answer away?): given all a
+    learner can know before answering (that every item is a returning story, each item's
+    module, and even exactly which premises of each kind are due in each module), the
+    chance a returning item is phishing is the round's split, whatever is due. The
+    strongest such guesses, the kind due more of in the item's module, or the kind due
+    fewer of, or always phishing, are right half the time (within four standard
+    deviations), and phishing is half of every module's revisits."""
+    rng = Random(23)
+    guesses: Counter[str] = Counter()
+    by_module: Counter[tuple[ScenarioType, Verdict]] = Counter()
+    total = 0
+    for case in range(900):
+        # Lopsided on purpose: one kind of a module often due far more than the other.
+        spec = {(m, v): rng.choice([0, 1, 2, 3, 6, 12]) for m in ScenarioType for v in Verdict}
+        back = _candidates(spec, f"x{case}")
+        if not can_compose_revisits(back):
+            continue
+        plan = compose_revisits(back, weak_categories=(), tiers=EASY, rng=Random(case))
+        for i in plan.items:
+            due = {v: spec[i.channel, v] for v in Verdict}
+            more = max(Verdict, key=lambda v: (due[v], v is PHISHING))
+            guesses["more due"] += i.answer is more
+            guesses["fewer due"] += i.answer is other(more)
+            guesses["phishing"] += i.answer is PHISHING
+            by_module[i.channel, i.answer] += 1
+            total += 1
+    assert total > 1500
+    bound = 4 * (0.25 / total) ** 0.5
+    for name, right in guesses.items():
+        assert abs(right / total - 0.5) <= bound, (name, right, total)
+    for module in ScenarioType:
+        n = by_module[module, PHISHING] + by_module[module, LEGITIMATE]
+        assert abs(by_module[module, PHISHING] / n - 0.5) <= 4 * (0.25 / n) ** 0.5
+
+
+# How their answers count
+
+
 def _new(answer: Verdict, count: int, prefix: str) -> list[PoolItem]:
     return [
         item(f"{prefix}{n}", answer=answer, template=t)
@@ -321,84 +454,8 @@ def _new(answer: Verdict, count: int, prefix: str) -> list[PoolItem]:
     ]
 
 
-def _revisits(answer: Verdict, count: int, prefix: str) -> tuple[list[PoolItem], RevisitItems]:
-    """`count` premises met on SEEN_ON, each with a second item about another company."""
-    templates = _templates(answer, count)
-    met = [_variants(answer, t, f"{prefix}{n}-")[0] for n, t in enumerate(templates)]
-    back = [_variants(answer, t, f"{prefix}{n}-")[1] for n, t in enumerate(templates)]
-    return met, _offered(met + back, met)
-
-
-def test_without_revisits_a_round_is_composed_as_it_always_was() -> None:
-    pool = _new(PHISHING, 6, "a") + _new(LEGITIMATE, 6, "b")
-    for seed in range(20):
-        fresh = new_to_learner(pool, (), ())
-        plain = compose_round(fresh, weak_categories=(), tiers=EASY, rng=Random(seed))
-        none = compose_round(
-            fresh, revisits=NO_REVISITS, weak_categories=(), tiers=EASY, rng=Random(seed)
-        )
-        assert plain == none
-        assert plain.revisits == {}
-
-
-def test_revisits_fill_only_what_new_items_cannot_and_keep_the_drawn_split() -> None:
-    """New items of a class come first; revisits make up the rest of the split drawn, so a
-    learner who has used up the genuine class still meets 3 to 5 genuine items, never a
-    split they could count on."""
-    _, back = _revisits(LEGITIMATE, 6, "g")
-    pool = _new(PHISHING, 8, "p") + _new(LEGITIMATE, 1, "n")
-    fresh = new_to_learner(pool, (), ())
-    splits = set()
-    for seed in range(40):
-        plan = compose_round(fresh, revisits=back, weak_categories=(), tiers=EASY, rng=Random(seed))
-        genuine = [i for i in plan.items if i.answer is LEGITIMATE]
-        assert len(plan.items) == 8
-        assert all(i.id not in plan.revisits for i in plan.items if i.answer is PHISHING)
-        assert any(i.id == "n0" for i in genuine)  # the new genuine item first
-        assert set(plan.revisits) == {i.id for i in genuine} - {"n0"}
-        assert len({i.template_id for i in plan.items}) == len(plan.items)
-        splits.add(len(genuine))
-    assert splits == {3, 4, 5}
-
-
-def test_a_round_of_revisits_alone_counts_like_any_other() -> None:
-    _, phishing = _revisits(PHISHING, 5, "p")
-    _, genuine = _revisits(LEGITIMATE, 5, "g")
-    both = RevisitItems((*phishing, *genuine))
-    assert can_compose(new_to_learner([], (), ()), both)
-    assert not can_compose(new_to_learner([], (), ()), phishing)
-    plan = compose_round(
-        new_to_learner([], (), ()), revisits=both, weak_categories=(), tiers=EASY, rng=Random(3)
-    )
-    assert len(plan.items) == 8
-    assert set(plan.revisits) == {i.id for i in plan.items}
-
-
-def test_adding_new_items_never_shrinks_a_round_with_revisits() -> None:
-    _, back = _revisits(LEGITIMATE, 5, "g")
-    rng = Random(11)
-    for _ in range(60):
-        pool = _new(PHISHING, rng.randint(3, 8), "p") + _new(LEGITIMATE, rng.randint(0, 4), "n")
-        seed = rng.randrange(1000)
-        smaller = compose_round(
-            new_to_learner(pool[:-1], (), ()),
-            revisits=back,
-            weak_categories=(),
-            tiers=EASY,
-            rng=Random(seed),
-        )
-        larger = compose_round(
-            new_to_learner(pool, (), ()),
-            revisits=back,
-            weak_categories=(),
-            tiers=EASY,
-            rng=Random(seed),
-        )
-        assert len(larger.items) >= len(smaller.items)
-        assert len(larger.revisits) <= len(larger.items)
-
-
-# How their answers count
+def _counts(history: md.History) -> tuple[int, int, int]:
+    return (history.answered, history.correct, history.harder_correct)
 
 
 def _served_round(
@@ -449,7 +506,9 @@ def test_a_revisits_first_answer_counts_in_the_record_but_never_the_history() ->
     assert outcome.recorded.module is not None
     assert outcome.recorded.module.counted
     assert [(a.item_id, a.revisit) for a in record.phishing] == [(revisit.id, True)]
-    assert record.phishing_history == md.History()
+    assert _counts(record.phishing_history) == (0, 0, 0)
+    # From the first revisit on, the run of right new answers is counted apart: none yet.
+    assert record.phishing_history.new_run == 0
     (entry,) = state.outbox.answers
     assert (entry.phase, entry.new, entry.counted) == (AnswerPhase.FIRST, False, True)
     assert entry.revisit == Revisit(last_seen_on=SEEN_ON, days_since_seen=21)
@@ -466,7 +525,7 @@ def test_a_missed_revisit_opens_a_fix_it_like_any_miss_and_settles_as_wrong() ->
     assert all(e.counted for e in unanswered)
     assert {e.item_id for e in unanswered if e.revisit} == {i.id for i in items[1:4]}
     assert {f.id for f in settled.fix_its} == {i.id for i in items}
-    assert settled.module(EMAIL).phishing_history == md.History()
+    assert _counts(settled.module(EMAIL).phishing_history) == (0, 0, 0)
 
 
 def test_a_round_with_revisits_counts_and_pays_its_bonus() -> None:
@@ -485,78 +544,235 @@ def test_a_round_with_revisits_counts_and_pays_its_bonus() -> None:
     assert record.summary.xp.completion_bonus > 0
 
 
-def test_a_check_never_serves_a_revisit() -> None:
-    """A fix-it check proves its fix-it on two new items only; a revisit's premise was met,
-    so start refuses it as a check item."""
+def _missed_fix_it() -> tuple[ln.LearnerState, list[PoolItem], fx.FixIt]:
     state, items = _round_state()
     state, _ = ln.answer(state, round_id="r1", item_id=items[0].id, verdict=LEGITIMATE, now=DUE)
     state, _ = ln.close_open_round(state, DUE + timedelta(minutes=1))
-    fix_it = state.fix_its[0]
+    fix_it = next(f for f in state.fix_its if f.id == items[0].id)
     state, _ = ln.acknowledge_fix_it(state, fix_it.id, DUE)
+    return state, items, fix_it
+
+
+def _returning(answer: Verdict, prefix: str, avoid: set[str]) -> tuple[PoolItem, PoolItem]:
+    """A premise met on SEEN_ON (first) and another item of it about another company."""
+    tpl = next(t for t in _templates(answer, 12) if t not in avoid)
+    first, second, _ = _variants(answer, tpl, prefix)
+    return first, second
+
+
+def test_a_check_serves_two_new_items_or_a_returning_pair_never_one_of_each() -> None:
+    """A check of one new item and one revisit would say which is which (the familiar one
+    is of the kind the learner has used up), and a check of the fix-it's own premise would
+    be answered from the fix-it list: start refuses both. Two revisits of other premises
+    (a returning pair, fixits.holds) are a check."""
+    state, items, fix_it = _missed_fix_it()
     later = DUE + timedelta(days=2)
-    (tpl,) = [t for t in _templates(PHISHING, 6) if t not in {i.template_id for i in items}][:1]
-    first, second, _ = _variants(PHISHING, tpl, "c")
-    contrast = _new(LEGITIMATE, 6, "k")[0]
-    check = ln.FixItCheckOf(fix_it_id=fix_it.id, similar_id=second.id, contrast_id=contrast.id)
+    used = {i.template_id for i in items}
+    met_p, back_p = _returning(PHISHING, "c", used)
+    met_g, back_g = _returning(LEGITIMATE, "k", used)
+    seen = {met_p.id, met_g.id}
+    seen_templates = {met_p.template_id, met_g.template_id}
+    marks = {i.id: Revisit(last_seen_on=SEEN_ON, days_since_seen=30) for i in (back_p, back_g)}
+    contrast = _new(LEGITIMATE, 6, "n")[0]
+    mixed = ln.FixItCheckOf(fix_it_id=fix_it.id, similar_id=back_p.id, contrast_id=contrast.id)
+    served = ln.serve([back_p, contrast], seen, seen_templates, {back_p.id: marks[back_p.id]})
+    with pytest.raises(ValueError, match="returning pair"):
+        ln.start(state, served, round_id="check", now=later, check=mixed)
+    own = items[0].model_copy(update={"id": "own-again", "organization": "x"})
+    of_own = ln.FixItCheckOf(fix_it_id=fix_it.id, similar_id=own.id, contrast_id=back_g.id)
     served = ln.serve(
-        [second, contrast],
-        {first.id},
-        {first.template_id},
-        {second.id: Revisit(last_seen_on=SEEN_ON, days_since_seen=30)},
+        [own, back_g],
+        seen | {items[0].id},
+        seen_templates | {items[0].template_id},
+        {own.id: marks[back_p.id], back_g.id: marks[back_g.id]},
     )
-    with pytest.raises(ValueError, match="check serves its two new items"):
-        ln.start(state, served, round_id="check", now=later, check=check)
+    with pytest.raises(ValueError, match="returning pair"):
+        ln.start(state, served, round_id="check", now=later, check=of_own)
+    returning = ln.FixItCheckOf(fix_it_id=fix_it.id, similar_id=back_p.id, contrast_id=back_g.id)
+    served = ln.serve([back_g, back_p], seen, seen_templates, marks)
+    state, _ = ln.start(state, served, round_id="check", now=later, check=returning)
+    before = state.module(EMAIL)
+    for n, target in enumerate((back_g, back_p)):
+        state, outcome = ln.answer(
+            state,
+            round_id="check",
+            item_id=target.id,
+            verdict=target.answer,
+            now=later + timedelta(seconds=n + 1),
+        )
+        assert outcome.recorded.xp == 0
+    assert outcome.recorded.module is not None
+    assert outcome.recorded.module.fix_it_cleared
+    assert all(f.id != fix_it.id for f in state.fix_its)
+    # Revisits never enter the history, in a check as anywhere.
+    after = state.module(EMAIL)
+    assert _counts(after.phishing_history) == _counts(before.phishing_history)
+    assert _counts(after.genuine_history) == _counts(before.genuine_history)
 
 
-def test_a_right_revisit_never_lowers_a_score_and_a_wrong_one_never_raises_it() -> None:
-    """The direction property of modules, through revisits: random records of new items
-    and revisits, then one more revisit answer of either kind, right or wrong, once a
-    score is shown (showing a score is not raising one, test_modules.py)."""
-    rng = Random(7)
-    compared = 0
-    for _ in range(400):
-        record = md.ModuleRecord()
-        stamp = DUE
-        for n in range(rng.randint(0, 24)):
-            answer = rng.choice([PHISHING, LEGITIMATE])
-            target = item(f"h{n}", answer=answer, tier=rng.randint(1, 3))
+def test_a_fix_it_with_no_new_pair_left_is_held_a_returning_pair() -> None:
+    """Codex's second reproduction: a mistake after the library is used up left a fix-it no
+    check could ever clear. With no new pair left it is held two revisits of its module, one
+    similar and one of the other kind, never its own premise; a new pair, while one is left,
+    always comes first."""
+    state, items, fix_it = _missed_fix_it()
+    used = {i.template_id for i in items}
+    met_p, back_p = _returning(PHISHING, "h", used)
+    met_g, back_g = _returning(LEGITIMATE, "j", used)
+    own = items[0].model_copy(update={"id": "own-variant", "organization": "zz"})
+    pool = [met_p, back_p, met_g, back_g, items[0], own]
+    seen = [met_p, met_g, items[0]]
+    returning = _offered(pool, seen)
+    assert {c.item.id for c in returning} >= {back_p.id, back_g.id}
+    tiers = EASY
+    held = fx.holds(state.fix_its, new_to_learner([], (), ()), tiers, returning)
+    pair = held[fix_it.id]
+    assert {pair.similar.id, pair.contrast.id} == {back_p.id, back_g.id}
+    assert pair.similar.answer is fix_it.kind
+    assert pair.returning
+    assert set(pair.revisits) == {back_p.id, back_g.id}
+    assert own.template_id == fix_it.template_id  # its own premise is never one of them
+    new_p, new_g = _new(PHISHING, 1, "np")[0], _new(LEGITIMATE, 1, "ng")[0]
+    with_new = fx.holds(state.fix_its, new_to_learner([new_p, new_g], (), ()), tiers, returning)
+    assert not with_new[fix_it.id].returning
+    assert fx.holds(state.fix_its, new_to_learner([], (), ()), tiers, NO_REVISITS) == {}
+
+
+_STATUS_ORDER = list(md.ModuleStatus)
+
+
+def _random_record(rng: Random, stamp: datetime) -> md.ModuleRecord:
+    """New answers, revisits and fix-it check answers in random order, as a learner who
+    has used up the library and kept playing leaves them."""
+    record = md.ModuleRecord()
+    for n in range(rng.randint(0, 40)):
+        target = item(f"h{n}", answer=rng.choice([PHISHING, LEGITIMATE]), tier=rng.randint(1, 3))
+        correct = rng.random() < 0.85
+        kind = rng.choice(["new", "new", "revisit", "check"])
+        if kind == "check":
+            record = md.record_check_answer(record, target, correct=correct)
+        else:
             record = md.record_answer(
-                record, target, correct=rng.random() < 0.8, at=stamp, revisit=rng.random() < 0.5
+                record, target, correct=correct, at=stamp, revisit=kind == "revisit"
             )
-            stamp += timedelta(minutes=1)
+        stamp += timedelta(minutes=1)
+    return record
+
+
+@pytest.mark.parametrize("kind", ["new", "revisit", "check"])
+def test_property_a_right_answer_never_lowers_a_score_and_a_wrong_one_never_raises_it(
+    kind: str,
+) -> None:
+    """The direction property of modules through revisits, check answers in the history and
+    the run of right new answers 100 needs (History.new_run): random records of all three,
+    then one more answer of `kind`, right or wrong; a wrong new answer or revisit opens a
+    fix-it. Score and status, once a score is shown (showing one is not raising it,
+    test_modules.py)."""
+    rng = Random(f"direction-{kind}")
+    compared = 0
+    for _ in range(1500):
+        record = _random_record(rng, DUE)
         fix_its = rng.randint(0, 1)
         target = item("last", answer=rng.choice([PHISHING, LEGITIMATE]), tier=rng.randint(1, 3))
-        right = md.record_answer(record, target, correct=True, at=stamp, revisit=True)
-        wrong = md.record_answer(record, target, correct=False, at=stamp, revisit=True)
-        assert right.phishing_history == record.phishing_history
-        assert right.genuine_history == record.genuine_history
-        before = md.assess(record, fix_its).score
-        if before is None:
+        if kind == "check":
+            right = md.record_check_answer(record, target, correct=True)
+            wrong = md.record_check_answer(record, target, correct=False)
+            opened = 0
+        else:
+            revisit = kind == "revisit"
+            right = md.record_answer(record, target, correct=True, at=DUE, revisit=revisit)
+            wrong = md.record_answer(record, target, correct=False, at=DUE, revisit=revisit)
+            opened = 1
+        if kind == "revisit":
+            assert _counts(right.phishing_history) == _counts(record.phishing_history)
+            assert _counts(right.genuine_history) == _counts(record.genuine_history)
+        before = md.assess(record, fix_its)
+        if before.score is None:
             continue
         compared += 1
-        assert (md.assess(right, fix_its).score or 0) >= before
-        assert (md.assess(wrong, fix_its + 1).score or 0) <= before
-    assert compared > 100
+        up, down = md.assess(right, fix_its), md.assess(wrong, fix_its + opened)
+        assert (up.score or 0) >= before.score
+        assert (down.score or 0) <= before.score
+        rank = _STATUS_ORDER.index
+        assert rank(up.status_now) >= rank(before.status_now)
+        assert rank(down.status_now) <= rank(before.status_now)
+    assert compared > 600
 
 
-def test_a_memorising_guesser_never_passes_the_history_bar_with_revisits() -> None:
-    """A guesser who answers every revisit right (it remembers the answer it was shown)
-    fills the record with right answers, but the history holds its guesses only: the bar
-    stays unmet, so the score shows at most 79."""
-    rng = Random(5)
+def _clean_module(stamp: datetime) -> md.ModuleRecord:
+    """A module past the history bar and the harder answers: 24 right new answers of each
+    kind, at tier 2."""
     record = md.ModuleRecord()
-    stamp = DUE
-    for n in range(40):  # guesses on new items, then the library is used up
-        answer = PHISHING if n % 2 else LEGITIMATE
-        record = md.record_answer(
-            record, item(f"g{n}", answer=answer, tier=2), correct=rng.random() < 0.5, at=stamp
-        )
-    for n in range(16):  # every revisit right
-        answer = PHISHING if n % 2 else LEGITIMATE
-        target = item(f"r{n}", answer=answer, tier=2)
-        record = md.record_answer(record, target, correct=True, at=stamp, revisit=True)
+    for n in range(24):
+        for answer in (PHISHING, LEGITIMATE):
+            target = item(f"c{n}{answer.value}", answer=answer, tier=2)
+            record = md.record_answer(record, target, correct=True, at=stamp)
+    return record
+
+
+def test_100_needs_the_last_8_new_answers_of_each_kind_right_which_revisits_never_count() -> None:
+    """Review B2: a learner who keeps notes answers every revisit right, so revisits alone
+    could push a new mistake out of the record and give the permanent Mastered on
+    remembered premises. 100 also needs the last 8 new first answers of each kind right,
+    counted where revisits never reach (History.new_run): a clean record of revisits after
+    a new mistake shows 87, and 8 right new answers of that kind then give 100."""
+    record = _clean_module(DUE)
+    slip = item("slip", answer=LEGITIMATE, tier=2)
+    record = md.record_answer(record, slip, correct=False, at=DUE)
+    for n in range(8):  # remembered: every revisit right, the slip pushed out
+        target = item(f"r{n}", answer=LEGITIMATE, tier=2)
+        record = md.record_answer(record, target, correct=True, at=DUE, revisit=True)
     assessed = md.assess(record, 0)
     assert assessed.raw_score == 100
-    assert record.phishing_history.answered + record.genuine_history.answered == 40
-    assert not md.history_bar_met(record)
-    assert assessed.score == md.DEFAULT_MODULE_RULES.below_pass
+    assert assessed.score == md.DEFAULT_MODULE_RULES.capped_score
+    assert md.CapReason.NEW_ANSWERS_NEEDED in assessed.cap_reasons
+    assert (assessed.missing.new_genuine, assessed.missing.new_phishing) == (8, 0)
+    for n in range(7):
+        target = item(f"g{n}", answer=LEGITIMATE, tier=2)
+        record = md.record_answer(record, target, correct=True, at=DUE)
+    assert md.assess(record, 0).missing.new_genuine == 1
+    record = md.record_answer(record, item("g7", answer=LEGITIMATE, tier=2), correct=True, at=DUE)
+    assessed = md.assess(record, 0)
+    assert (assessed.score, assessed.cap_reasons) == (100, ())
+
+
+def test_without_revisits_the_new_answers_rule_is_the_record_itself() -> None:
+    """Until a revisit enters a kind's record, the run is read from the record (which then
+    holds new answers only) and nothing is stored: a learner never served a revisit is
+    stored as before 1.9.0, and 100 means exactly what it meant."""
+    record = _clean_module(DUE)
+    assert record.phishing_history.new_run is None
+    assert record.genuine_history.new_run is None
+    assert md.new_answers_right(record, PHISHING) == 8
+    assessed = md.assess(record, 0)
+    assert (assessed.score, assessed.cap_reasons) == (100, ())
+    assert "newRun" not in record.model_dump_json()
+
+
+def test_property_revisits_never_carry_a_guesser_past_the_history_bar() -> None:
+    """A guesser who answers every revisit right (it remembers the answer it was shown) fills
+    the record with right answers, but the history holds its guesses only: over many
+    guessers, the bar is met with the revisits exactly when it was met without them, so a
+    guesser whose guesses did not pass it shows at most 79 whatever it remembers. (The
+    named review nit: this was one seeded case.)"""
+    rng = Random(5)
+    capped = 0
+    for _ in range(300):
+        record = md.ModuleRecord()
+        stamp = DUE
+        for n in range(rng.randint(16, 60)):  # guesses on new items, then the library is used up
+            answer = PHISHING if n % 2 else LEGITIMATE
+            target = item(f"g{n}", answer=answer, tier=2)
+            record = md.record_answer(record, target, correct=rng.random() < 0.5, at=stamp)
+        guessed = md.history_bar_met(record)
+        for n in range(16):  # every revisit right
+            answer = PHISHING if n % 2 else LEGITIMATE
+            target = item(f"r{n}", answer=answer, tier=2)
+            record = md.record_answer(record, target, correct=True, at=stamp, revisit=True)
+        assessed = md.assess(record, 0)
+        assert assessed.raw_score == 100
+        assert md.history_bar_met(record) is guessed
+        if not guessed:
+            assert assessed.score == md.DEFAULT_MODULE_RULES.below_pass
+            capped += 1
+    assert capped > 250

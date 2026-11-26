@@ -1,6 +1,6 @@
 {
-  "description": "Stored progression records as the contract writes them (LearnerState, with its OpenRound and RecordedAnswer; ClosedRecord), each the JSON the DynamoDB adapter stores: 1.7.0's, and since 1.8.0 a spaced revisit in an open round and a module record. The release gate compatibility-release-before-1.7.0 has the recorded compatibility release's own models read each and write it back whole (.github/scripts/compat_probe.py). Built and checked by backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it).",
-  "contract": "1.8.0",
+  "description": "Stored progression records as the contract writes them (LearnerState, with its OpenRound and RecordedAnswer; ClosedRecord), each the JSON the DynamoDB adapter stores: 1.7.0's, and since 1.9.0 a spaced revisit in an open round and a module record (its answer and the history's newRun). The release gate compatibility-release-before-1.7.0 has the recorded compatibility release's own models read each and write it back whole (.github/scripts/compat_probe.py). Built and checked by backend/tests/unit/test_compatibility_probe.py (UPDATE_FIXTURES=1 rewrites it).",
+  "contract": "1.9.0",
   "records": [
     {
       "model": "phishai.domain.progression.learner:LearnerState",
@@ -202,8 +202,7 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true,
-                "revisit": null
+                "fresh": true
               },
               {
                 "item": {
@@ -220,8 +219,7 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true,
-                "revisit": null
+                "fresh": true
               },
               {
                 "item": {
@@ -238,8 +236,7 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true,
-                "revisit": null
+                "fresh": true
               },
               {
                 "item": {
@@ -256,8 +253,7 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true,
-                "revisit": null
+                "fresh": true
               },
               {
                 "item": {
@@ -276,8 +272,7 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true,
-                "revisit": null
+                "fresh": true
               },
               {
                 "item": {
@@ -296,8 +291,7 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true,
-                "revisit": null
+                "fresh": true
               },
               {
                 "item": {
@@ -316,8 +310,7 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true,
-                "revisit": null
+                "fresh": true
               }
             ],
             "openedAt": "2026-11-24T14:05:40Z",
@@ -456,8 +449,7 @@
                 "itemId": "a6",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-23T12:02:20Z",
-                "revisit": false
+                "at": "2026-11-23T12:02:20Z"
               }
             ],
             "genuine": [
@@ -465,29 +457,25 @@
                 "itemId": "a0",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-23T12:00:20Z",
-                "revisit": false
+                "at": "2026-11-23T12:00:20Z"
               },
               {
                 "itemId": "a3",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-23T12:01:20Z",
-                "revisit": false
+                "at": "2026-11-23T12:01:20Z"
               },
               {
                 "itemId": "b0",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-24T14:06:20Z",
-                "revisit": false
+                "at": "2026-11-24T14:06:20Z"
               },
               {
                 "itemId": "b3",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-24T14:07:20Z",
-                "revisit": false
+                "at": "2026-11-24T14:07:20Z"
               }
             ],
             "phishingHistory": {
@@ -511,15 +499,13 @@
                 "itemId": "a4",
                 "tier": 2,
                 "correct": false,
-                "at": "2026-11-23T12:01:40Z",
-                "revisit": false
+                "at": "2026-11-23T12:01:40Z"
               },
               {
                 "itemId": "a7",
                 "tier": 2,
                 "correct": true,
-                "at": "2026-11-23T12:02:40Z",
-                "revisit": false
+                "at": "2026-11-23T12:02:40Z"
               },
               {
                 "itemId": "b-rev",
@@ -532,8 +518,7 @@
                 "itemId": "b4",
                 "tier": 2,
                 "correct": false,
-                "at": "2026-11-24T14:07:40Z",
-                "revisit": false
+                "at": "2026-11-24T14:07:40Z"
               }
             ],
             "genuine": [
@@ -541,25 +526,24 @@
                 "itemId": "a1",
                 "tier": 2,
                 "correct": true,
-                "at": "2026-11-23T12:00:40Z",
-                "revisit": false
+                "at": "2026-11-23T12:00:40Z"
               },
               {
                 "itemId": "b1",
                 "tier": 2,
                 "correct": true,
-                "at": "2026-11-24T14:06:40Z",
-                "revisit": false
+                "at": "2026-11-24T14:06:40Z"
               }
             ],
             "phishingHistory": {
               "answered": 3,
               "correct": 1,
-              "harderCorrect": 1
+              "harderCorrect": 1,
+              "newRun": 0
             },
             "genuineHistory": {
-              "answered": 2,
-              "correct": 2,
+              "answered": 3,
+              "correct": 3,
               "harderCorrect": 2
             },
             "status": "not_shown",
@@ -573,8 +557,7 @@
                 "itemId": "a5",
                 "tier": 3,
                 "correct": true,
-                "at": "2026-11-23T12:02:00Z",
-                "revisit": false
+                "at": "2026-11-23T12:02:00Z"
               }
             ],
             "genuine": [
@@ -582,15 +565,13 @@
                 "itemId": "a2",
                 "tier": 3,
                 "correct": true,
-                "at": "2026-11-23T12:01:00Z",
-                "revisit": false
+                "at": "2026-11-23T12:01:00Z"
               },
               {
                 "itemId": "b2",
                 "tier": 3,
                 "correct": true,
-                "at": "2026-11-24T14:07:00Z",
-                "revisit": false
+                "at": "2026-11-24T14:07:00Z"
               }
             ],
             "phishingHistory": {
@@ -787,8 +768,7 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true,
-                "revisit": null
+                "fresh": true
               },
               {
                 "item": {
@@ -805,8 +785,7 @@
                   "premise": null,
                   "rejected": null
                 },
-                "fresh": true,
-                "revisit": null
+                "fresh": true
               }
             ],
             "openedAt": "2026-11-24T14:00:00Z",
@@ -857,8 +836,7 @@
                 "itemId": "a6",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-23T12:02:20Z",
-                "revisit": false
+                "at": "2026-11-23T12:02:20Z"
               }
             ],
             "genuine": [
@@ -866,15 +844,13 @@
                 "itemId": "a0",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-23T12:00:20Z",
-                "revisit": false
+                "at": "2026-11-23T12:00:20Z"
               },
               {
                 "itemId": "a3",
                 "tier": 1,
                 "correct": true,
-                "at": "2026-11-23T12:01:20Z",
-                "revisit": false
+                "at": "2026-11-23T12:01:20Z"
               }
             ],
             "phishingHistory": {
@@ -898,15 +874,13 @@
                 "itemId": "a4",
                 "tier": 2,
                 "correct": false,
-                "at": "2026-11-23T12:01:40Z",
-                "revisit": false
+                "at": "2026-11-23T12:01:40Z"
               },
               {
                 "itemId": "a7",
                 "tier": 2,
                 "correct": true,
-                "at": "2026-11-23T12:02:40Z",
-                "revisit": false
+                "at": "2026-11-23T12:02:40Z"
               }
             ],
             "genuine": [
@@ -914,8 +888,7 @@
                 "itemId": "a1",
                 "tier": 2,
                 "correct": true,
-                "at": "2026-11-23T12:00:40Z",
-                "revisit": false
+                "at": "2026-11-23T12:00:40Z"
               }
             ],
             "phishingHistory": {
@@ -939,8 +912,7 @@
                 "itemId": "a5",
                 "tier": 3,
                 "correct": true,
-                "at": "2026-11-23T12:02:00Z",
-                "revisit": false
+                "at": "2026-11-23T12:02:00Z"
               }
             ],
             "genuine": [
@@ -948,8 +920,7 @@
                 "itemId": "a2",
                 "tier": 3,
                 "correct": true,
-                "at": "2026-11-23T12:01:00Z",
-                "revisit": false
+                "at": "2026-11-23T12:01:00Z"
               }
             ],
             "phishingHistory": {
@@ -1015,8 +986,7 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true,
-              "revisit": null
+              "fresh": true
             },
             {
               "item": {
@@ -1033,8 +1003,7 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true,
-              "revisit": null
+              "fresh": true
             },
             {
               "item": {
@@ -1051,8 +1020,7 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true,
-              "revisit": null
+              "fresh": true
             },
             {
               "item": {
@@ -1069,8 +1037,7 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true,
-              "revisit": null
+              "fresh": true
             },
             {
               "item": {
@@ -1089,8 +1056,7 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true,
-              "revisit": null
+              "fresh": true
             },
             {
               "item": {
@@ -1109,8 +1075,7 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true,
-              "revisit": null
+              "fresh": true
             },
             {
               "item": {
@@ -1129,8 +1094,7 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true,
-              "revisit": null
+              "fresh": true
             },
             {
               "item": {
@@ -1149,8 +1113,7 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true,
-              "revisit": null
+              "fresh": true
             }
           ],
           "openedAt": "2026-11-23T12:00:00Z",
@@ -1371,8 +1334,7 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true,
-              "revisit": null
+              "fresh": true
             },
             {
               "item": {
@@ -1389,8 +1351,7 @@
                 "premise": null,
                 "rejected": null
               },
-              "fresh": true,
-              "revisit": null
+              "fresh": true
             }
           ],
           "openedAt": "2026-11-24T14:00:00Z",

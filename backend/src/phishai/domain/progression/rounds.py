@@ -38,20 +38,28 @@ status; the rest needs a real round:
 """
 
 import math
-from collections.abc import Collection, Mapping, Sequence
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from fractions import Fraction
 from random import Random
-from typing import Annotated, Self
+from typing import Annotated, Any, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant, utc
-from phishai.domain.progression.items import AnsweredItem, Count, PoolItem, Revisit, Seconds
-from phishai.domain.progression.standing import NO_REVISITS, NewItems, RevisitItems
+from phishai.domain.progression.items import (
+    AnsweredItem,
+    Count,
+    PoolItem,
+    Revisit,
+    Seconds,
+    omit_unset,
+)
+from phishai.domain.progression.standing import NewItems, RevisitItems, balanced_capacity
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,27 +165,20 @@ def _choose(
     return chosen
 
 
-def compose_round(
+def compose_by_class(
     fresh: NewItems,
     *,
-    revisits: RevisitItems = NO_REVISITS,
     weak_categories: Sequence[IndicatorCategory],
     tiers: Mapping[ScenarioType, int],
     rng: Random,
     rules: RoundRules = DEFAULT_ROUND_RULES,
 ) -> RoundPlan:
-    """Choose a round from `fresh`, the items this learner may be served as new
-    (phishai.domain.progression.standing.new_to_learner, read with the items held for
-    fix-it checks counted as seen, phishai.domain.progression.fixits.holds, since a round
-    never serves those), and `revisits`, the spaced revisits they may be served
-    (standing.revisits_for_learner). `weak_categories` is weakest first; `tiers` is the
-    preferred tier per channel (phishai.domain.progression.skill.preferred_tiers).
-
-    Revisits only fill what new items cannot: the split is drawn first and taken as near
-    as the new items and the revisits together allow (so a learner who has used up one
-    class still meets 3 to 5 of each, never a split they could count on), and within each
-    class every new item is taken before any revisit. At most one item of a template, so
-    never two of one premise. Without revisits this is the composition it always was."""
+    """The composition before 1.9.0, by class alone: the split, then each class's items by
+    weak category and tier from whatever channels hold them. Never served: an item's
+    channel could then give its kind away (a channel whose genuine items the learner had
+    used up served phishing only). Kept so the reach simulation can replay the rules as
+    they were (scripts/simulate_module_reach.py, the "before" rows) and its tests pin
+    what was compared."""
     # Drawn first, so the split never depends on the pool.
     legitimate = rng.randint(rules.min_per_class, rules.size - rules.min_per_class)
     wanted = {Verdict.LEGITIMATE: legitimate, Verdict.PHISHING: rules.size - legitimate}
@@ -187,22 +188,7 @@ def compose_round(
     templates = {verdict: {i.template_id for i in eligible[verdict]} for verdict in Verdict}
     shared = templates[Verdict.PHISHING] & templates[Verdict.LEGITIMATE]
     own = {verdict: len(templates[verdict] - shared) for verdict in Verdict}
-    again: dict[Verdict, list[PoolItem]] = {verdict: [] for verdict in Verdict}
-    marks: dict[str, Revisit] = {}
-    if revisits:
-        back = list(revisits)
-        rng.shuffle(back)
-        marks = {c.item.id: c.revisit for c in back}
-        for verdict in Verdict:
-            # A premise met is never new (new_to_learner), so no revisit shares a template
-            # with a new item; _choose takes at most one item of each premise.
-            again[verdict] = [
-                c.item
-                for c in back
-                if c.item.answer is verdict and c.item.template_id not in templates[verdict]
-            ]
-    premises = {v: len({i.template_id for i in again[v]}) for v in Verdict}
-    take = _split(wanted, {v: own[v] + premises[v] for v in Verdict}, len(shared), rules)
+    take = _split(wanted, own, len(shared), rules)
 
     # The first class leaves the second the shared templates it needs.
     first, second = Verdict
@@ -210,7 +196,7 @@ def compose_round(
     taken: set[str] = set()
     items: list[PoolItem] = []
     for verdict, spare in ((first, len(shared) - needs), (second, len(shared))):
-        chosen = _choose(
+        items += _choose(
             eligible[verdict],
             take[verdict],
             weak=weak_categories,
@@ -220,46 +206,174 @@ def compose_round(
             shared=shared,
             spare=spare,
         )
-        left = take[verdict] - len(chosen)
-        if left > 0 and again[verdict]:
-            chosen += _choose(
-                again[verdict],
-                left,
+    rng.shuffle(items)
+    shortfalls = tuple(
+        Shortfall(verdict=verdict, wanted=wanted[verdict], available=len(templates[verdict]))
+        for verdict in Verdict
+        if len(templates[verdict]) < wanted[verdict]
+    )
+    return RoundPlan(items=tuple(items), shortfalls=shortfalls)
+
+
+def places_offered(low: int, rules: RoundRules = DEFAULT_ROUND_RULES) -> int:
+    """How many of a round's places a module may hold when the scarcer of its two kinds has
+    `low` templates (standing.balanced_capacity), so that whatever kinds the drawn split
+    gives those places, each can be filled: `low`, or the whole round once `low` reaches
+    the most a round holds of one kind (5 of 8)."""
+    return rules.size if low >= rules.size - rules.min_per_class else low
+
+
+def round_places(
+    capacity: Mapping[ScenarioType, int], rules: RoundRules = DEFAULT_ROUND_RULES
+) -> int:
+    """The places of a round the modules together offer (places_offered)."""
+    return sum(places_offered(c, rules) for c in capacity.values())
+
+
+def _module_places(
+    capacity: Mapping[ScenarioType, int], rng: Random, rules: RoundRules
+) -> list[ScenarioType]:
+    """The module of each of a round's places, drawn before any kind: in proportion to what
+    each module offers (places_offered), never more places in a module than that."""
+    places = [m for m in ScenarioType for _ in range(places_offered(capacity[m], rules))]
+    rng.shuffle(places)
+    return places[: rules.size]
+
+
+def _compose_balanced(
+    candidates: Sequence[PoolItem],
+    capacity: Mapping[ScenarioType, int],
+    *,
+    weak_categories: Sequence[IndicatorCategory],
+    tiers: Mapping[ScenarioType, int],
+    rng: Random,
+    rules: RoundRules,
+) -> tuple[dict[Verdict, int], list[PoolItem] | None]:
+    """The one composition every round is made by (docs/progression.md, Rounds): the split
+    of 3 to 5 genuine items drawn first; each place given a module before any kind
+    (_module_places); the drawn kinds shuffled over the places; then, within each module
+    and kind, items chosen as always (weak categories, the preferred tier), at most one of
+    a template, a template that both kinds of a module hold left to the kind that needs
+    it. So an item's channel never shifts the odds of its kind from the split's, whatever
+    the learner has left, and a channel that offers one kind only holds no place. Returns
+    the split wanted and the items, or None when the modules together offer fewer than
+    `size` places."""
+    legitimate = rng.randint(rules.min_per_class, rules.size - rules.min_per_class)
+    wanted = {Verdict.LEGITIMATE: legitimate, Verdict.PHISHING: rules.size - legitimate}
+    if round_places(capacity, rules) < rules.size:
+        return wanted, None
+    shuffled = list(candidates)
+    rng.shuffle(shuffled)
+    places = _module_places(capacity, rng, rules)
+    kinds = [v for v in Verdict for _ in range(wanted[v])]
+    rng.shuffle(kinds)
+    cells = Counter(zip(places, kinds, strict=True))
+    taken: set[str] = set()
+    items: list[PoolItem] = []
+    for module in ScenarioType:
+        of = {v: [i for i in shuffled if i.channel is module and i.answer is v] for v in Verdict}
+        templates = {v: {i.template_id for i in of[v]} for v in Verdict}
+        shared = templates[Verdict.PHISHING] & templates[Verdict.LEGITIMATE]
+        first, second = Verdict
+        needs = max(0, cells[module, second] - len(templates[second] - shared))
+        for verdict, spare in ((first, len(shared) - needs), (second, len(shared))):
+            count = cells[module, verdict]
+            items += _choose(
+                of[verdict],
+                count,
                 weak=weak_categories,
                 tiers=tiers,
-                focus=math.ceil(left * rules.weak_focus_share),
+                focus=math.ceil(count * rules.weak_focus_share),
                 taken=taken,
-                shared=(),
-                spare=0,
+                shared=shared,
+                spare=spare,
             )
-        items += chosen
     rng.shuffle(items)
-    available = {v: len(templates[v]) + premises[v] for v in Verdict}
-    shortfalls = tuple(
-        Shortfall(verdict=verdict, wanted=wanted[verdict], available=available[verdict])
-        for verdict in Verdict
-        if available[verdict] < wanted[verdict]
-    )
-    return RoundPlan(
-        items=tuple(items),
-        shortfalls=shortfalls,
-        revisits={i.id: marks[i.id] for i in items if i.id in marks},
-    )
+    return wanted, items
 
 
-def can_compose(
-    fresh: NewItems, revisits: RevisitItems = NO_REVISITS, rules: RoundRules = DEFAULT_ROUND_RULES
-) -> bool:
-    """Whether compose_round makes a round that counts from these: at least min_per_class
-    templates of each class among the new items and the revisits together."""
-    return all(
-        len(
-            {i.template_id for i in fresh if i.answer is verdict}
-            | {c.item.template_id for c in revisits if c.item.answer is verdict}
-        )
-        >= rules.min_per_class
-        for verdict in Verdict
+def compose_round(
+    fresh: NewItems,
+    *,
+    weak_categories: Sequence[IndicatorCategory],
+    tiers: Mapping[ScenarioType, int],
+    rng: Random,
+    rules: RoundRules = DEFAULT_ROUND_RULES,
+) -> RoundPlan:
+    """A round from `fresh`, the items this learner may be served as new
+    (phishai.domain.progression.standing.new_to_learner, read with the items held for
+    fix-it checks counted as seen, phishai.domain.progression.fixits.holds, since a round
+    never serves those), made by the one balanced composition (_compose_balanced):
+    `size` items, 3 to 5 genuine, each item's channel drawn before its kind, so no channel
+    the learner has used up one kind of can give the other away. `weak_categories` is
+    weakest first; `tiers` is the preferred tier per channel
+    (phishai.domain.progression.skill.preferred_tiers). An empty plan, with its
+    shortfalls, when the channels together offer fewer than `size` places of both kinds
+    (can_compose): the caller generates what is short (pool.fill_target), never serves
+    a smaller or one-sided round."""
+    capacity = balanced_capacity(fresh)
+    wanted, items = _compose_balanced(
+        fresh,
+        capacity,
+        weak_categories=weak_categories,
+        tiers=tiers,
+        rng=rng,
+        rules=rules,
     )
+    if items is None:
+        return RoundPlan(items=(), shortfalls=_shortfalls(wanted, capacity, rules))
+    return RoundPlan(items=tuple(items))
+
+
+def _shortfalls(
+    wanted: Mapping[Verdict, int], capacity: Mapping[ScenarioType, int], rules: RoundRules
+) -> tuple[Shortfall, ...]:
+    offered = round_places(capacity, rules)
+    return tuple(Shortfall(verdict=v, wanted=wanted[v], available=offered) for v in Verdict)
+
+
+def compose_revisits(
+    revisits: RevisitItems,
+    *,
+    weak_categories: Sequence[IndicatorCategory],
+    tiers: Mapping[ScenarioType, int],
+    rng: Random,
+    rules: RoundRules = DEFAULT_ROUND_RULES,
+) -> RoundPlan:
+    """A round of spaced revisits only, from `revisits`
+    (phishai.domain.progression.standing.revisits_for_learner, less the premises held for
+    fix-it checks), for a learner for whom no round of new items can be made, now or by a
+    fill (pool.practice_supply), made by the same balanced composition as any round
+    (_compose_balanced). Every item of it is a revisit, so recognising a story tells
+    nothing about it that it does not tell about the round's other seven, and as for new
+    items an item's module never shifts the odds of its kind from the drawn split's,
+    whatever is due there (docs/progression.md, Can a revisit give the answer away?). An
+    empty plan, with its shortfalls, when the revisits cannot fill a round
+    (can_compose_revisits)."""
+    capacity = balanced_capacity(c.item for c in revisits)
+    wanted, items = _compose_balanced(
+        [c.item for c in revisits],
+        capacity,
+        weak_categories=weak_categories,
+        tiers=tiers,
+        rng=rng,
+        rules=rules,
+    )
+    if items is None:
+        return RoundPlan(items=(), shortfalls=_shortfalls(wanted, capacity, rules))
+    marks = {c.item.id: c.revisit for c in revisits}
+    return RoundPlan(items=tuple(items), revisits={i.id: marks[i.id] for i in items})
+
+
+def can_compose(fresh: Iterable[PoolItem], rules: RoundRules = DEFAULT_ROUND_RULES) -> bool:
+    """Whether compose_round makes a round from these new items: the channels together
+    offer `size` places that either kind can fill (round_places)."""
+    return round_places(balanced_capacity(fresh), rules) >= rules.size
+
+
+def can_compose_revisits(revisits: RevisitItems, rules: RoundRules = DEFAULT_ROUND_RULES) -> bool:
+    """Whether compose_revisits makes a round from these revisits (as can_compose)."""
+    return can_compose((c.item for c in revisits), rules)
 
 
 # Playing
@@ -269,9 +383,13 @@ class ServedItem(DomainModel):
     item: PoolItem
     fresh: bool  # never served to this learner before, by scenario or by template
     # Set for a spaced revisit (standing.revisits_for_learner): its premise was met before,
-    # so it is not fresh, but its first answer counts as a new item's does. Absent from
-    # every stored round before 1.8.0.
+    # so it is not fresh, but its first answer counts as a new item's does. Stored only when
+    # set (omit_unset), as before 1.9.0.
     revisit: Revisit | None = None
+
+    @model_serializer(mode="wrap")
+    def _stored_as_before_when_unset(self, handler: SerializerFunctionWrapHandler) -> Any:
+        return omit_unset(handler(self), self, "revisit")
 
     @model_validator(mode="after")
     def _revisit_not_fresh(self) -> Self:

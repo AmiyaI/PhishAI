@@ -268,8 +268,12 @@ def test_a_check_s_answers_never_enter_the_record_whatever_the_learner_chooses(
     """Review S2: both items of a check are shown and exactly one is phishing, so the
     learner could answer first the one they are surer of (a forced choice, better than an
     answer on its own), or steer which kind enters the record. A check's answers therefore
-    count nowhere but for its fix-it: no record, history, harder evidence, XP, tally, skill
-    or achievement, and a wrong one opens no fix-it of its own."""
+    count nowhere but for its fix-it: no record, harder evidence, run of right new answers,
+    XP, tally, skill or achievement, and a wrong one opens no fix-it of its own. Since
+    1.9.0 (review of PR #30, D5) its first answer, which nothing about the pair helps,
+    enters the module's history (the condition for 80), and only it: once the first is
+    graded the second is known to be the other kind. Left unanswered, the item served
+    first enters it as wrong."""
     state, missed = _with_fix_it()
     before = state.model_copy()
     state, similar, contrast = _check(state, missed)
@@ -285,7 +289,23 @@ def test_a_check_s_answers_never_enter_the_record_whatever_the_learner_chooses(
     state, closed = ln.close_open_round(state, LATER + timedelta(minutes=1))
     assert closed is not None
     assert closed.summary.xp.total == 0
-    assert state.modules == before.modules
+    was, now = before.module(EMAIL), state.module(EMAIL)
+    assert (now.phishing, now.genuine) == (was.phishing, was.genuine)
+    counted = contrast if finish == "left" else first  # the check served contrast first
+    right = finish == "both_right"
+    for kind, history in (
+        (PHISHING, "phishing_history"),
+        (LEGITIMATE, "genuine_history"),
+    ):
+        old_history, new_history = getattr(was, history), getattr(now, history)
+        added = int(counted.answer is kind)
+        assert new_history.answered == old_history.answered + added
+        assert new_history.correct == old_history.correct + int(added and right)
+        assert new_history.harder_correct == old_history.harder_correct
+        assert new_history.new_run == old_history.new_run
+    assert {m: r for m, r in state.modules.items() if m is not EMAIL} == {
+        m: r for m, r in before.modules.items() if m is not EMAIL
+    }
     assert (state.by_channel, state.by_category, state.recent_calls) == (
         before.by_channel,
         before.by_category,

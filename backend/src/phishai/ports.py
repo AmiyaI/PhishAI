@@ -162,8 +162,8 @@ class LearnerWrite:
     expected_version: int
     served: tuple[PoolItem, ...] = ()
     served_from: int = 0
-    # The UTC date the round served them, recorded per template (templateDays) for spaced
-    # revisits, which are not built yet: nothing reads it today.
+    # The UTC date the round served them, recorded per template (templateDays): when each
+    # premise was last met, which spaced revisits read (ServedSets.days).
     served_on: date | None = None
     closed: ClosedRecord | None = None
     closed_expires_at: datetime | None = None

@@ -66,16 +66,26 @@ every template).
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from enum import StrEnum
 from functools import cache, partial
+from types import MappingProxyType
 
 from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
 from phishai.domain.pretext_model import ASK_CATEGORY, Ask, Family
 from phishai.domain.progression.days import DayMark, Instant, mark_day, utc
-from phishai.domain.progression.items import Count, PoolItem
-from phishai.domain.progression.standing import NewItems, library_entry
+from phishai.domain.progression.items import Count, PoolItem, Revisit
+from phishai.domain.progression.standing import NO_REVISITS, NewItems, RevisitItems, library_entry
+
+
+class CheckHistory(StrEnum):
+    """Which answers of a fix-it check on new items enter the module's history (never its
+    record): weighed with the simulation (docs/progression.md, Fix-its)."""
+
+    NONE = "none"  # neither (before 1.9.0)
+    FIRST = "first"  # the first answer: blind, since nothing about the pair is told before
+    BOTH = "both"  # both; the second is not blind once the first is graded (not built)
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +93,7 @@ class FixItRules:
     # A check needs a later learner day and this long since the mistake (or the last failed
     # try): a mistake at 23:59 is not proved at 00:01.
     min_wait: timedelta = timedelta(hours=8)
+    history: CheckHistory = CheckHistory.FIRST
 
     def __post_init__(self) -> None:
         if self.min_wait < timedelta(0):
@@ -255,15 +266,21 @@ def contrast_rank(fix_it: FixIt, item: PoolItem) -> int | None:
 
 @dataclass(frozen=True, slots=True)
 class CheckPair:
-    """The two new items a fix-it check serves: one similar to the mistake, one of the
-    other kind, both of the fix-it's module."""
+    """The two items a fix-it check serves: one similar to the mistake, one of the other
+    kind, both of the fix-it's module. New items, or, only when no new pair is left for the
+    fix-it, two spaced revisits (`revisits`, by item id: a returning pair)."""
 
     similar: PoolItem
     contrast: PoolItem
+    revisits: Mapping[str, Revisit] = field(default_factory=lambda: MappingProxyType({}))
 
     @property
     def items(self) -> tuple[PoolItem, PoolItem]:
         return (self.similar, self.contrast)
+
+    @property
+    def returning(self) -> bool:
+        return bool(self.revisits)
 
 
 def _nearest(
@@ -280,28 +297,56 @@ def _nearest(
     return min(ranked, key=lambda r: r[:3])[3] if ranked else None
 
 
+def _pair(
+    fix_it: FixIt,
+    candidates: Sequence[PoolItem],
+    tiers: Mapping[ScenarioType, int],
+    taken: set[str],
+) -> tuple[PoolItem, PoolItem] | None:
+    similar = _nearest(candidates, partial(similarity, fix_it), tiers, taken)
+    if similar is None:
+        return None
+    contrast = _nearest(
+        candidates, partial(contrast_rank, fix_it), tiers, taken | {similar.template_id}
+    )
+    return None if contrast is None else (similar, contrast)
+
+
 def holds(
-    fix_its: Sequence[FixIt], candidates: NewItems, tiers: Mapping[ScenarioType, int]
+    fix_its: Sequence[FixIt],
+    candidates: NewItems,
+    tiers: Mapping[ScenarioType, int],
+    returning: RevisitItems = NO_REVISITS,
 ) -> dict[str, CheckPair]:
     """The pair held for each open fix-it, seen or not (fix-it id to pair), oldest first,
     every item of its own template; a fix-it with no pair left has none. Held from the
     moment the fix-it opens, so when the learner sees why (at once, late, or from a client
     that acknowledges later) changes nothing about the check they can take. `candidates`
     are the items the learner may be served as new (`standing.new_to_learner`), so a held
-    item is always servable. Deterministic: the same state and pool hold the same items,
-    so a hold never moves between two reads."""
+    item is always servable.
+
+    A fix-it with no new pair left (the learner has used up its module's new items of a
+    kind) is held a returning pair instead, so no mistake leaves a learner an obligation
+    nothing can clear: two of `returning` (`standing.revisits_for_learner`, any module:
+    premises last met at least the revisit wait ago, at companies not met for them, never
+    on the learner's lists, so never the premise that opened this or another fix-it), one
+    similar and one of the other kind, chosen by the same rules as a new pair. Rounds never
+    serve a premise held here. Deterministic: the same state, pool and time hold the same
+    items, and as time only adds returning items, a pair held stays held."""
     held: dict[str, CheckPair] = {}
     taken: set[str] = set()
+    back = {c.item.id: c.revisit for c in returning}
+    returning_items = [c.item for c in returning]
     for fix_it in sorted(fix_its, key=lambda f: (f.opened_at, f.id)):
-        similar = _nearest(candidates, partial(similarity, fix_it), tiers, taken)
-        if similar is None:
-            continue
-        contrast = _nearest(
-            candidates, partial(contrast_rank, fix_it), tiers, taken | {similar.template_id}
-        )
-        if contrast is None:
-            continue
-        held[fix_it.id] = CheckPair(similar=similar, contrast=contrast)
+        pair = _pair(fix_it, candidates, tiers, taken)
+        marks: Mapping[str, Revisit] = MappingProxyType({})
+        if pair is None:
+            pair = _pair(fix_it, returning_items, tiers, taken | {fix_it.template_id})
+            if pair is None:
+                continue
+            marks = MappingProxyType({i.id: back[i.id] for i in pair})
+        similar, contrast = pair
+        held[fix_it.id] = CheckPair(similar=similar, contrast=contrast, revisits=marks)
         taken |= {similar.template_id, contrast.template_id}
     return held
 

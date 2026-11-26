@@ -20,7 +20,9 @@ from phishai.domain.progression.rounds import (
     RoundStatus,
     ServedItem,
     calibration,
+    can_compose,
     close_round,
+    compose_by_class,
     compose_round,
     is_expired,
     open_round,
@@ -28,11 +30,12 @@ from phishai.domain.progression.rounds import (
 )
 from phishai.domain.progression.standing import NewItems
 
-from .factories import LEGITIMATE, PHISHING, SLOW, T0, answered, answers_of, closed, item
+from .factories import LEGITIMATE, PHISHING, SLOW, T0, answered, answers_of, closed, item, other
 
 C = IndicatorCategory
 CATEGORIES = list(IndicatorCategory)
 EASY = dict.fromkeys(ScenarioType, 1)
+EMAIL, VOICE, WEB = ScenarioType.EMAIL, ScenarioType.VOICE, ScenarioType.WEB
 
 
 def pool_of(phishing: int, legitimate: int, *, seed: int = 0) -> list[PoolItem]:
@@ -66,6 +69,26 @@ def compose(
     tests can give it shapes the library cannot make (a template in both classes). Which
     items are new to a learner is standing.new_to_learner's rule, tested in test_standing."""
     return compose_round(
+        NewItems(tuple(pool)),
+        weak_categories=weak,
+        tiers=dict.fromkeys(ScenarioType, tier) if tier else EASY,
+        rng=Random(seed),
+        rules=rules or RoundRules(),
+    )
+
+
+def compose_legacy(
+    pool: list[PoolItem],
+    *,
+    seed: int = 1,
+    weak: tuple[IndicatorCategory, ...] = (),
+    tier: int | None = None,
+    rules: RoundRules | None = None,
+) -> RoundPlan:
+    """The composition before 1.9.0 (rounds.compose_by_class), which the reach simulation
+    replays for its "before" rows: the tests below that pin how it filled a class from
+    whatever channels held it (a short class, siblings, tiers by class) keep pinning it."""
+    return compose_by_class(
         NewItems(tuple(pool)),
         weak_categories=weak,
         tiers=dict.fromkeys(ScenarioType, tier) if tier else EASY,
@@ -109,7 +132,7 @@ def test_classes_are_interleaved_not_grouped() -> None:
 def test_a_round_holds_at_most_one_item_of_a_template() -> None:
     siblings = [item(f"p{n}", answer=PHISHING, template="one") for n in range(6)]
     pool = siblings + pool_of(0, 10)
-    plan = compose(pool)
+    plan = compose_legacy(pool)
     assert sum(i.template_id == "one" for i in plan.items) == 1
 
 
@@ -139,13 +162,13 @@ def test_an_unavailable_weak_category_is_skipped() -> None:
 
 def test_the_focus_share_is_a_parameter() -> None:
     rules = RoundRules(weak_focus_share=Fraction(1))
-    plan = compose(pool_of(60, 60), weak=(C.CREDENTIAL_REQUEST,), rules=rules)
+    plan = compose_legacy(pool_of(60, 60), weak=(C.CREDENTIAL_REQUEST,), rules=rules)
     assert all(C.CREDENTIAL_REQUEST in i.categories for i in plan.items)
 
 
 @pytest.mark.parametrize("tier", [1, 2, 3])
 def test_items_are_at_the_preferred_tier(tier: int) -> None:
-    assert {i.tier for i in compose(pool_of(60, 60), tier=tier).items} == {tier}
+    assert {i.tier for i in compose_legacy(pool_of(60, 60), tier=tier).items} == {tier}
 
 
 def test_the_nearest_tier_is_used_when_the_chosen_one_runs_out() -> None:
@@ -158,7 +181,7 @@ def test_the_nearest_tier_is_used_when_the_chosen_one_runs_out() -> None:
 
 
 def test_a_short_class_is_reported_and_the_other_takes_up_the_slack() -> None:
-    plan = compose(pool_of(20, 2))
+    plan = compose_legacy(pool_of(20, 2))
     assert counts(plan) == Counter({PHISHING: 5, LEGITIMATE: 2})
     (shortfall,) = plan.shortfalls
     assert (shortfall.verdict, shortfall.available) == (LEGITIMATE, 2)
@@ -176,7 +199,7 @@ def test_duplicate_ids_in_the_pool_are_used_once() -> None:
     pool = [item("same", answer=PHISHING)] * 6 + [
         item(f"l{n}", answer=LEGITIMATE) for n in range(6)
     ]
-    plan = compose(pool)
+    plan = compose_legacy(pool)
     assert [i.id for i in plan.items].count("same") == 1
     (shortfall,) = plan.shortfalls
     assert (shortfall.verdict, shortfall.available) == (PHISHING, 1)
@@ -190,7 +213,7 @@ def test_a_sibling_in_the_other_class_never_takes_the_place_of_a_needed_item() -
     phishing = [item(f"p{n}", answer=PHISHING) for n in range(10)]
     sibling = item("twin", answer=PHISHING, template=legitimate[0].template_id)
     for seed in range(30):
-        plan = compose([*phishing, *legitimate, sibling], seed=seed)
+        plan = compose_legacy([*phishing, *legitimate, sibling], seed=seed)
         assert counts(plan) == Counter({PHISHING: 5, LEGITIMATE: 3}), seed
         assert len({i.template_id for i in plan.items}) == 8
 
@@ -236,7 +259,7 @@ def test_adding_an_item_to_the_pool_never_shrinks_a_round() -> None:
     for case in range(400):
         pool = _sibling_pool(rng)
         extra = item("extra", answer=rng.choice(list(Verdict)), template=f"t{rng.randint(0, 10)}")
-        before, after = compose(pool, seed=case), compose([*pool, extra], seed=case)
+        before, after = compose_legacy(pool, seed=case), compose_legacy([*pool, extra], seed=case)
         assert len(after.items) >= len(before.items), case
         assert _best_split([*pool, extra], counts(after), seed=case), case
         assert len({i.template_id for i in after.items}) == len(after.items)
@@ -274,7 +297,7 @@ def test_round_invariants_over_random_pools() -> None:
         seen = frozenset(i.id for i in pool if rng.random() < 0.3)
         fresh = [i for i in pool if i.id not in seen]
         weak = tuple(rng.sample(CATEGORIES, rng.randint(0, 3)))
-        plan = compose(fresh, seed=case, weak=weak, tier=rng.randint(1, 3))
+        plan = compose_legacy(fresh, seed=case, weak=weak, tier=rng.randint(1, 3))
         ids = [i.id for i in plan.items]
         assert len(ids) == len(set(ids)) <= rules.size
         assert set(ids) <= {i.id for i in fresh}
@@ -291,6 +314,132 @@ def test_round_invariants_over_random_pools() -> None:
         if all(eligible[v] >= rules.size - rules.min_per_class for v in Verdict):
             assert len(ids) == rules.size
             assert min(made.values()) >= rules.min_per_class
+
+
+def _channel_pool(
+    spec: dict[tuple[ScenarioType, Verdict], int], prefix: str = "x"
+) -> list[PoolItem]:
+    """New items per channel and kind, one template each, at every tier."""
+    return [
+        item(f"{prefix}-{c.value}-{v.value}-{n}", answer=v, channel=c, tier=1 + n % 3)
+        for (c, v), count in spec.items()
+        for n in range(count)
+    ]
+
+
+def test_a_channel_with_one_kind_left_is_never_served() -> None:
+    """The content review's reproduction (PR #31): a learner whose genuine emails are used up
+    or withdrawn, phishing emails left, was served rounds keeping the verdict balance with
+    every email phishing (100 seeded rounds, 161 emails, all phishing), so the channel gave
+    the answer away. A channel that offers one kind holds no place in a round; the others
+    make it."""
+    pool = _channel_pool(
+        {
+            (EMAIL, PHISHING): 20,
+            (VOICE, PHISHING): 6,
+            (VOICE, LEGITIMATE): 6,
+            (WEB, PHISHING): 6,
+            (WEB, LEGITIMATE): 6,
+        }
+    )
+    emails = 0
+    for seed in range(100):
+        plan = compose(pool, seed=seed)
+        assert len(plan.items) == 8
+        emails += sum(i.channel is EMAIL for i in plan.items)
+    assert emails == 0
+
+
+def test_where_an_item_comes_from_never_shifts_its_kind() -> None:
+    """As for revisits (test_revisits.py): the layout of a round of new items, how many of
+    each channel and kind, is the same for the learner's new items and their mirror, every
+    kind swapped, seed for seed, so it never depends on which kind a channel holds more of."""
+    rng = Random(31)
+    compared = 0
+    for case in range(200):
+        spec = {(c, v): rng.randint(0, 9) for c in ScenarioType for v in Verdict}
+        pool = _channel_pool(spec, f"a{case}")
+        mirror = _channel_pool({(c, other(v)): n for (c, v), n in spec.items()}, f"b{case}")
+        assert can_compose(NewItems(tuple(pool))) == can_compose(NewItems(tuple(mirror)))
+        if not can_compose(NewItems(tuple(pool))):
+            continue
+        layout = sorted((i.channel, i.answer) for i in compose(pool, seed=case).items)
+        flipped = sorted((i.channel, i.answer) for i in compose(mirror, seed=case).items)
+        assert layout == flipped
+        compared += 1
+    assert compared > 80
+
+
+def test_property_an_item_s_channel_says_no_more_about_its_kind_than_the_split() -> None:
+    """The invariant for new items (docs/progression.md, Rounds): given each item's channel,
+    and even exactly how many new items of each kind the learner has left in each channel,
+    guessing the kind left more of in the item's channel, or fewer of, or always phishing,
+    is right half the time, within four standard deviations, and phishing is half of each
+    channel's items."""
+    rng = Random(37)
+    right: Counter[str] = Counter()
+    by_channel: Counter[tuple[ScenarioType, Verdict]] = Counter()
+    total = 0
+    for case in range(900):
+        spec = {(c, v): rng.choice([0, 1, 2, 4, 6, 15]) for c in ScenarioType for v in Verdict}
+        pool = _channel_pool(spec, f"c{case}")
+        if not can_compose(NewItems(tuple(pool))):
+            continue
+        for i in compose(pool, seed=case).items:
+            more = max(Verdict, key=lambda v: (spec[i.channel, v], v is PHISHING))
+            right["more left"] += i.answer is more
+            right["fewer left"] += i.answer is other(more)
+            right["phishing"] += i.answer is PHISHING
+            by_channel[i.channel, i.answer] += 1
+            total += 1
+    assert total > 1500
+    for name, n in right.items():
+        assert abs(n / total - 0.5) <= 4 * (0.25 / total) ** 0.5, (name, n, total)
+    for c in ScenarioType:
+        n = by_channel[c, PHISHING] + by_channel[c, LEGITIMATE]
+        assert abs(by_channel[c, PHISHING] / n - 0.5) <= 4 * (0.25 / n) ** 0.5
+
+
+def test_a_round_needs_eight_places_either_kind_can_fill() -> None:
+    """A channel offers a place per template of its scarcer kind, or the whole round once it
+    holds five of each (a round holds at most five of a kind): so ten items in one channel
+    make a round, and a pool with fewer places makes none (the caller fills, never serves a
+    smaller or one-sided round). Adding an item never takes a round away."""
+    assert can_compose(
+        NewItems(tuple(_channel_pool({(EMAIL, PHISHING): 5, (EMAIL, LEGITIMATE): 5})))
+    )
+    assert not can_compose(
+        NewItems(tuple(_channel_pool({(EMAIL, PHISHING): 9, (EMAIL, LEGITIMATE): 4})))
+    )
+    assert can_compose(
+        NewItems(
+            tuple(
+                _channel_pool(
+                    {(c, v): 3 for c in (EMAIL, VOICE) for v in Verdict}
+                    | {(WEB, PHISHING): 2, (WEB, LEGITIMATE): 2}
+                )
+            )
+        )
+    )
+    short = compose(_channel_pool({(EMAIL, PHISHING): 9, (EMAIL, LEGITIMATE): 4}))
+    assert short.items == ()
+    assert {s.available for s in short.shortfalls} == {4}
+    rng = Random(41)
+    for case in range(300):
+        spec = {(c, v): rng.randint(0, 6) for c in ScenarioType for v in Verdict}
+        pool = _channel_pool(spec, f"d{case}")
+        extra = item(
+            f"extra{case}", answer=rng.choice(list(Verdict)), channel=rng.choice(list(ScenarioType))
+        )
+        if can_compose(NewItems(tuple(pool))):
+            assert can_compose(NewItems((*pool, extra)))
+            assert len(compose([*pool, extra], seed=case).items) == 8
+
+
+@pytest.mark.parametrize("tier", [1, 2, 3])
+def test_items_are_at_the_preferred_tier_in_every_channel(tier: int) -> None:
+    pool = _channel_pool({(c, v): 9 for c in ScenarioType for v in Verdict})
+    assert {i.tier for i in compose(pool, tier=tier).items} == {tier}
 
 
 # Playing a round

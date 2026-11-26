@@ -15,13 +15,13 @@ Ids only: the log names rounds, items and templates, never scenario text.
 """
 
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import Field
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
 
 from phishai.domain.models import DomainModel, ScenarioType, Text, Verdict
 from phishai.domain.progression.days import Instant
-from phishai.domain.progression.items import Revisit, Seconds, Tier
+from phishai.domain.progression.items import Revisit, Seconds, Tier, omit_unset
 from phishai.domain.progression.modules import ModuleStatus
 
 Score = Annotated[int, Field(ge=0, le=100)]
@@ -52,8 +52,13 @@ class AnswerEntry(DomainModel):
     seconds: Seconds | None = None
     rules_version: Annotated[int, Field(ge=1)]
     # Set when the item was served as a spaced revisit: its premise was met before, when,
-    # and how many days before. Its first answer counts as a new item's (`counted`).
+    # and how many days before. Its first answer counts as a new item's (`counted`). Stored
+    # only when set (omit_unset), as before 1.9.0.
     revisit: Revisit | None = None
+
+    @model_serializer(mode="wrap")
+    def _stored_as_before_when_unset(self, handler: SerializerFunctionWrapHandler) -> Any:
+        return omit_unset(handler(self), self, "revisit")
 
 
 class ModuleEventKind(StrEnum):

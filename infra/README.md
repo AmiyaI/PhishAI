@@ -1648,8 +1648,13 @@ The probe (`.github/scripts/compat_probe.py`) extracts that commit's own
 nothing touches AWS) and has its stored models read every record in
 `api/compatibility/progression-1.7.0.json`, records exactly as 1.7.0 stores
 them (`LearnerState` with an open round and its answers, `ClosedRecord`,
-with every field of the four models set; `backend/tests/unit/test_compatibility_probe.py`
-keeps them so), and write each back with every field unchanged. A release
+with every field of the four models set, including the fields 1.9.0 stores
+once a learner meets a spaced revisit: `revisit` on a served item and a module
+record's answer, `newRun` in a module's history;
+`backend/tests/unit/test_compatibility_probe.py` keeps them so), and write each
+back with every field unchanged. So the 1.6.1 compatibility release must keep
+those fields too: it is specified to accept and write back any field it does
+not know, at any depth. A release
 that refuses a record, or reads it and drops what it does not know, fails
 with the record and the fields it lost. **What it cannot prove:** that the
 release was deployed and is serving on every instance, or that nothing

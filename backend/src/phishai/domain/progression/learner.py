@@ -648,6 +648,7 @@ def _resolve_check(
         (a := open_.answers.get(i)) is not None and a.verdict is items[i].answer for i in check.ids
     )
     cleared = both_right and fx.is_ready(found, at)
+    state = _check_history(state, open_)
     if cleared:
         fix_its = tuple(f for f in state.fix_its if f.id != found.id)
         kind = ModuleEventKind.FIX_IT_CLEARED
@@ -666,6 +667,33 @@ def _resolve_check(
         contrast_item_id=check.contrast_id,
     )
     return state, cleared
+
+
+def _check_history(state: LearnerState, open_: OpenRound) -> LearnerState:
+    """A resolved check's answers that enter the module's history (fixits.CheckHistory, read
+    when the check resolves): with FIRST, its first answer, or the item served first, as
+    wrong, when none was given (so leaving a check unanswered never keeps a guess out of
+    it); with BOTH, both, an unanswered one as wrong. Only new items: a returning pair's
+    premises were met, and revisits never enter the history."""
+    rule = fx.DEFAULT_FIX_IT_RULES.history
+    served = [s for s in open_.round.items if s.fresh]
+    if rule is fx.CheckHistory.NONE or len(served) != len(open_.round.items):
+        return state
+    if rule is fx.CheckHistory.FIRST:
+        answered = sorted(
+            (a.answered_at, n, s)
+            for n, s in enumerate(served)
+            if (a := open_.answers.get(s.item.id))
+        )
+        served = [answered[0][2] if answered else served[0]]
+    modules = dict(state.modules)
+    for s in served:
+        recorded = open_.answers.get(s.item.id)
+        correct = recorded is not None and recorded.verdict is s.item.answer
+        modules[s.item.channel] = md.record_check_answer(
+            modules.get(s.item.channel, md.ModuleRecord()), s.item, correct=correct
+        )
+    return state.model_copy(update={"modules": modules})
 
 
 def unscored_change(state: LearnerState, item: PoolItem) -> ModuleChange:
@@ -991,18 +1019,24 @@ def start(
     """Close the open round if one is still open (prepare_start already closed it in the
     service), then open a new one of these items: with a correction phase when the client
     shows one, and as the fix-it check `check` when it is one (its two items are the
-    round's, both new, and its fix-it is open and ready)."""
+    round's, both new or both spaced revisits (a returning pair, fixits.holds), never one of
+    each, never of the fix-it's own premise, and its fix-it is open and ready)."""
     state, closed = close_open_round(state, now)
     round_ = open_round(items, round_id=round_id, opened_at=now)
     if check is not None:
         fix_it = next((f for f in state.fix_its if f.id == check.fix_it_id), None)
+        new = all(s.fresh for s in items)
+        returning = all(s.revisit is not None for s in items)
         if (
             {s.item.id for s in items} != set(check.ids)
-            or not all(s.fresh for s in items)
+            or not (new or returning)
             or fix_it is None
+            or any(s.item.template_id == fix_it.template_id for s in items)
             or not fx.is_ready(fix_it, now)
         ):
-            raise ValueError("a check serves its two new items for an open, ready fix-it")
+            raise ValueError(
+                "a check serves its two new items, or a returning pair, for an open, ready fix-it"
+            )
     return (
         state.model_copy(
             update={

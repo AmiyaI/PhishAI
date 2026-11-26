@@ -49,7 +49,7 @@ Requires [uv](https://docs.astral.sh/uv/) 0.13.9 or newer. uv installs Python
 | Tests with coverage (fails under 90 percent) | `uv run pytest` |
 | Build the Lambda zip | `./scripts/build_lambda.sh` |
 | Look up every constructable attacker domain in RDAP registration data, before each release (free; needs `dig` only for an ending without RDAP) | `uv run python scripts/check_attacker_domains.py` |
-| Simulate how far learners get in each module on today's library, over months, with spaced revisits (`--revisits off` for the rules without them, `--memory recall` for a learner who remembers every premise; free and local; `docs/progression.md`, Known limits today) | `uv run python scripts/simulate_module_reach.py --learners 300 --seed 1` |
+| Simulate how far learners get in each module on today's library, over months, with spaced revisits, on a pool the filler builds, each row beside the same learners under the rules before 1.9.0 (`--rules before\|after\|both`; `--player honest\|partial\|memoriser\|guesser`; `--jobs N` runs learners in parallel; free and local; `docs/progression.md`, Known limits today) | `uv run python scripts/simulate_module_reach.py --learners 300 --seed 1` |
 | Reset one learner's progression in an environment (the owner's run: it deletes the learner's progression items, as the adapter defines them, and keeps their profile, attempts, scenarios and quota counters; lists only, until `--confirm-delete`; anything but dev also needs `--confirm-not-dev`) | `uv run python scripts/reset_learner.py --environment dev --account <ACCOUNT_ID> --user <COGNITO_SUB>` |
 
 Full check suite, as CI should run it:
@@ -202,9 +202,11 @@ it; the Terraform tests check the stack against the same file.
   pool can also fill through
   `POST /v1/practice-pool/items`: one generated scenario per request, counted
   against the `pool` quota (never `model`), chosen in code for what this
-  learner's next round lacks, and refused (not counted) when the pool already
-  holds a full round at their level, when they are out of new practice, or
-  while another fill generates what they need (503). Every fill reserves its
+  learner's next round lacks (counted per channel and kind, as rounds are
+  composed: a channel offering one kind gets its other kind first), and
+  refused (not counted) when the pool already holds a full round at their
+  level, when a round of spaced revisits can start, when they are out of new
+  practice, or while another fill generates what they need (503). Every fill reserves its
   template before it is paid and publishes it once. Voice items get audio
   through `POST /v1/practice-pool/items/{itemId}/audio`: the clip is rendered
   once per item and kept as long as the item (`pool-audio/`), by the seed or

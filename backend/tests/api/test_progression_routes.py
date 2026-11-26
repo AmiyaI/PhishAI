@@ -14,7 +14,12 @@ from phishai.domain.errors import ServiceBusyError
 from phishai.domain.models import Verdict
 from phishai.domain.progression.items import ItemUse
 from phishai.domain.progression.learner import LOGGED_WRONG_ATTEMPTS
-from phishai.domain.progression.pool import FillInProgressError, OutOfPracticeError, pool_item
+from phishai.domain.progression.pool import (
+    FillInProgressError,
+    OutOfPracticeError,
+    Supply,
+    pool_item,
+)
 from phishai.ports import ProfileVersionConflictError
 from phishai.progression_service import POOL_FILLER, StockOutcome
 from tests.api.harness import (
@@ -29,9 +34,9 @@ from tests.api.harness import (
 from tests.api.test_routes import EMAIL_OUTPUT, _counter, _expect_polly
 from tests.bedrock_stubs import text_response
 from tests.conftest import TABLE
-from tests.pool_templates import demo_template
+from tests.pool_templates import demo_template, practice_scenarios, practice_template
 
-SCENARIOS = {s.id: s for s in load_demo_pool()}
+SCENARIOS = practice_scenarios()  # the demo scenarios and a copy of each
 ROUND = "0d5e1a2b-0000-4000-8000-000000000001"
 ROUND_2 = "0d5e1a2b-0000-4000-8000-000000000002"
 ZONE = "America/New_York"
@@ -45,13 +50,14 @@ def api(dynamodb: Any) -> Api:
 
 @pytest.fixture
 def seeded(api: Api) -> Api:
-    """The 15 demo scenarios as the practice pool: 9 phishing, 6 legitimate."""
+    """The 15 demo scenarios and a copy of each as the practice pool: 18 phishing, 12
+    legitimate, 6 and 4 per channel (tests.pool_templates.practice_scenarios)."""
     repo = DynamoRepository(api.dynamodb, TABLE, sleep=lambda _: None)
     for scenario in SCENARIOS.values():
         repo.add_pool_item(
             ItemUse.PRACTICE,
             scenario,
-            pool_item(scenario, demo_template(scenario), ItemUse.PRACTICE),
+            pool_item(scenario, practice_template(scenario), ItemUse.PRACTICE),
         )
     return api
 
@@ -63,7 +69,7 @@ def stocked(seeded: Api) -> Api:
     check pair back from rounds (docs/progression.md, Fix-its)."""
     repo = DynamoRepository(seeded.dynamodb, TABLE, sleep=lambda _: None)
     for n in (1, 2):
-        for scenario in SCENARIOS.values():
+        for scenario in load_demo_pool():
             copy = scenario.model_copy(update={"id": f"{scenario.id}-c{n}"})
             item = pool_item(copy, demo_template(scenario, n), ItemUse.PRACTICE)
             repo.add_pool_item(ItemUse.PRACTICE, copy, item)
@@ -132,11 +138,12 @@ def test_an_empty_pool_refuses_honestly_with_the_items_needed(api: Api) -> None:
     response = _start(api)
     assert response.status == 409
     assert response.body["code"] == "pool_exhausted"
-    # 3 of each class to start; the learner's 3 of the global 4 fills are left today; and
-    # the library holds at most 29 rounds of new scenarios (111 genuine, 123 phishing).
+    # 5 of each kind in one channel to start (a round is composed per channel and kind);
+    # the learner's 3 of the global 4 fills are left today; and the library holds at most
+    # 29 rounds of new scenarios (111 genuine, 123 phishing).
     assert response.body["practice"] == {
         "status": "preparing",
-        "itemsNeeded": 6,
+        "itemsNeeded": 10,
         "fillsAvailable": 3,
         "freshRoundsLeft": 29,
         "fixItChecksReady": 0,
@@ -153,7 +160,7 @@ def test_a_fill_generates_one_item_for_one_quota_unit(
     api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
     response = api.call("addPracticePoolItem")
     assert response.status == 201
-    assert response.body == {"itemsNeeded": 5}  # never what was generated
+    assert response.body == {"itemsNeeded": 9}  # never what was generated
     assert len(api.bedrock_calls) == 1
     # The pool quota, never the analyzer's model quota.
     assert _counter(api, f"USER#{USER}", "pool") == 1
@@ -183,7 +190,7 @@ def test_a_fill_corrects_a_reply_that_breaks_the_schema_once_for_one_unit(api: A
     api.bedrock.add_response("converse", text_response(EMAIL_OUTPUT))
     response = api.call("addPracticePoolItem")
     assert response.status == 201
-    assert response.body == {"itemsNeeded": 5}
+    assert response.body == {"itemsNeeded": 9}
     assert len(api.bedrock_calls) == 2
     assert "content.subject must not be empty" in _corrective_turn(api)
     assert _counter(api, f"USER#{USER}", "pool") == 1
@@ -239,7 +246,7 @@ def test_the_scheduled_filler_stocks_through_the_real_generator(api: Api) -> Non
     assert _counter(api, f"USER#{POOL_FILLER}", "pool") == 1
     assert _counter(api, GLOBAL_PK, "pool") == 1
     assert _counter(api, GLOBAL_PK, "model") == 0
-    assert _start(api).body["practice"]["itemsNeeded"] == 5  # the item is in the pool
+    assert _start(api).body["practice"]["itemsNeeded"] == 9  # the item is in the pool
 
 
 def test_the_seed_script_runs_the_filler_through_the_real_generator(api: Api) -> None:
@@ -255,7 +262,7 @@ def test_the_seed_script_runs_the_filler_through_the_real_generator(api: Api) ->
     assert outcomes["cap"] == 1
     assert len(api.bedrock_calls) == 1
     assert _counter(api, GLOBAL_PK, "pool") == 0
-    assert _start(api).body["practice"]["itemsNeeded"] == 5
+    assert _start(api).body["practice"]["itemsNeeded"] == 9
 
 
 def test_a_fill_with_no_fresh_template_left_is_refused_before_counting(
@@ -273,15 +280,14 @@ def test_a_fill_with_no_fresh_template_left_is_refused_before_counting(
 
 
 def test_a_fill_is_refused_without_counting_when_the_pool_is_ready(api: Api) -> None:
-    # 5 phishing and 5 legitimate fresh templates at a new learner's tier: a full round
-    # in every split.
+    # 6 phishing and 4 legitimate fresh templates per channel at a new learner's tier (12
+    # places of both kinds): a full round in every split.
     repo = DynamoRepository(api.dynamodb, TABLE, sleep=lambda _: None)
-    for verdict in ("phishing", "legitimate"):
-        for scenario in [s for s in SCENARIOS.values() if s.answer.value == verdict][:5]:
-            easy = scenario.model_copy(update={"difficulty": 1})
-            repo.add_pool_item(
-                ItemUse.PRACTICE, easy, pool_item(easy, demo_template(easy), ItemUse.PRACTICE)
-            )
+    for scenario in SCENARIOS.values():
+        easy = scenario.model_copy(update={"difficulty": 1})
+        repo.add_pool_item(
+            ItemUse.PRACTICE, easy, pool_item(easy, practice_template(easy), ItemUse.PRACTICE)
+        )
     response = api.call("addPracticePoolItem")
     assert response.status == 409
     assert response.body["code"] == "conflict"
@@ -453,16 +459,29 @@ def test_a_start_conditioned_on_the_open_round_is_refused_with_the_round_to_resu
     assert start(ROUND_2, ROUND).status == 200  # the same start again: replayed
 
 
-def test_the_pool_runs_out_honestly_after_every_template_was_served(seeded: Api) -> None:
-    # Every answer right, so no fix-it holds a pair back: the two rounds serve all 15.
-    _play(seeded, _item_ids(_start(seeded)))
-    seeded.clock[0] += timedelta(minutes=1)
-    second = _start(seeded, ROUND_2)
-    assert second.status == 201
-    assert len(_item_ids(second)) == 7
-    third = _start(seeded, "0d5e1a2b-0000-4000-8000-000000000003")
-    assert third.status == 409
-    assert third.body["practice"]["itemsNeeded"] == 6
+def test_the_pool_runs_out_honestly_after_every_round_it_can_make(seeded: Api) -> None:
+    """Every answer right, so no fix-it holds a pair back. Rounds of 8, each drawn from
+    channels offering both kinds, until what is left offers fewer than 8 places of both
+    kinds (rounds.compose_round): then the start is refused with what a round needs,
+    never served as a smaller or one-sided round."""
+    served: list[str] = []
+    for n in range(1, 6):
+        round_id = f"0d5e1a2b-0000-4000-8000-{n:012d}"
+        response = _start(seeded, round_id)
+        if response.status == 409:
+            break
+        assert response.status == 201
+        ids = _item_ids(response)
+        assert len(ids) == 8
+        served += ids
+        for item_id in ids:
+            seeded.clock[0] += timedelta(seconds=15)
+            assert _answer(seeded, item_id, _truth(item_id), round_id).status == 200
+        seeded.clock[0] += timedelta(minutes=1)
+    assert response.status == 409
+    assert response.body["code"] == "pool_exhausted"
+    assert response.body["practice"]["itemsNeeded"] > 0
+    assert len(served) == len(set(served)) >= 16
 
 
 def test_learners_never_see_each_others_rounds_or_progress(seeded: Api) -> None:
@@ -612,7 +631,7 @@ def test_an_analysis_still_answers_when_its_award_cannot_be_recorded(
 def _voice_pool(api: Api) -> None:
     """Voice items only (3 copies of each demo call), so every served item is a call."""
     repo = DynamoRepository(api.dynamodb, TABLE, sleep=lambda _: None)
-    voice = [s for s in SCENARIOS.values() if s.type.value == "voice"]
+    voice = [s for s in load_demo_pool() if s.type.value == "voice"]
     for n in range(3):
         for scenario in voice:
             copy = scenario.model_copy(update={"id": f"{scenario.id}-c{n}"})
@@ -684,7 +703,7 @@ def test_pool_audio_failures_map_like_scenario_audio(api: Api) -> None:
 def test_out_of_practice_is_told_apart_from_a_short_pool(
     api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("phishai.progression_service.practice_left", lambda *_: False)
+    monkeypatch.setattr("phishai.progression_service.practice_supply", lambda *_, **__: Supply.NONE)
     response = _start(api)
     assert response.status == 409
     assert response.body["code"] == "out_of_practice"

@@ -16,9 +16,9 @@ feedback and validated here, so a negative, infinite or NaN time is refused.
 
 from datetime import date
 from enum import StrEnum
-from typing import Annotated, Self
+from typing import Annotated, Any, Self
 
-from pydantic import Field, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from phishai.domain.models import DomainModel, IndicatorCategory, ScenarioType, Text, Verdict
 
@@ -86,6 +86,20 @@ class PoolItem(DomainModel):
     # code), which withdraws it and frees its template for a replacement; None when it
     # passed.
     rejected: Text | None = None
+
+
+def omit_unset(dumped: dict[str, Any], model: BaseModel, *names: str) -> dict[str, Any]:
+    """A stored model's dump without the named fields while they hold their default: what a
+    model serializer (mode="wrap") of a field added after 1.7.0 returns, so a learner whom
+    the field never applied to is stored exactly as 1.7.0 stores them, and a rollback to
+    1.7.0 (whose models refuse unknown fields) still reads them (docs/architecture.md,
+    Deploys and versions)."""
+    fields = type(model).model_fields
+    for name in names:
+        if getattr(model, name) == fields[name].get_default(call_default_factory=True):
+            dumped.pop(name, None)
+            dumped.pop(fields[name].alias or name, None)
+    return dumped
 
 
 class Revisit(DomainModel):

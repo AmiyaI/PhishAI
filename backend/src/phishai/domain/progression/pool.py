@@ -76,7 +76,9 @@ from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from copy import copy
 from datetime import date, datetime
+from enum import StrEnum
 from functools import cache
+from itertools import product
 from random import Random
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple, Self
@@ -103,10 +105,18 @@ from phishai.domain.models import (
 from phishai.domain.pretexts import PRETEXTS, Pretext, pretext_weights
 from phishai.domain.progression.days import Instant, utc
 from phishai.domain.progression.items import ItemUse, PoolItem, Tier, tier_for_difficulty
-from phishai.domain.progression.rounds import DEFAULT_ROUND_RULES, RoundRules
+from phishai.domain.progression.rounds import (
+    DEFAULT_ROUND_RULES,
+    RoundRules,
+    can_compose,
+    can_compose_revisits,
+    round_places,
+)
 from phishai.domain.progression.standing import (
     DEFAULT_REVISIT_RULES,
+    NO_REVISITS,
     ItemState,
+    RevisitItems,
     current_premise,
     item_state,
     new_to_learner,
@@ -372,48 +382,82 @@ def _start_deficits(fresh: Sequence[_Fresh], rules: RoundRules) -> dict[Verdict,
     return {v: max(0, rules.min_per_class - len(any_tier[v])) for v in Verdict}
 
 
+type _Cells = Counter[tuple[ScenarioType, Verdict]]
+
+
+def _cells(fresh: Sequence[_Fresh]) -> _Cells:
+    """Templates new to the learner per channel and kind."""
+    return Counter((c, v) for _, v, c in {(f.template, f.verdict, f.channel) for f in fresh})
+
+
+def _places(cells: _Cells, rules: RoundRules) -> int:
+    """The places of a round these templates offer whatever kinds the split gives them, as
+    rounds are composed (rounds.round_places over standing.balanced_capacity)."""
+    return round_places({c: min(cells[c, v] for v in Verdict) for c in ScenarioType}, rules)
+
+
+def _cheapest(
+    cells: _Cells, rules: RoundRules, limit: _Cells | None = None
+) -> tuple[int, dict[ScenarioType, int]] | None:
+    """The fewest new items that would let these templates make a round, and the templates
+    of each kind each channel would then hold: each channel raised to some level of both
+    kinds (a place for each, or the whole round from 5 of each), the cheapest set of levels
+    whose places reach `size`, no channel above what `limit` (what can still be generated)
+    allows. Three channels of a few levels each: searched whole. None when no set does."""
+    most = rules.size - rules.min_per_class
+    channels = list(ScenarioType)
+    levels = []
+    for c in channels:
+        low = min(cells[c, v] for v in Verdict)
+        top = max(most, low) if limit is None else min(limit[c, v] for v in Verdict)
+        levels.append(range(low, max(low, min(top, max(most, low))) + 1))
+    best: tuple[tuple[int, tuple[int, ...]], dict[ScenarioType, int]] | None = None
+    for chosen in product(*levels):
+        targets = dict(zip(channels, chosen, strict=True))
+        if round_places(targets, rules) < rules.size:
+            continue
+        cost = sum(max(0, targets[c] - cells[c, v]) for c in channels for v in Verdict)
+        # Of the cheapest, the one that fills the earlier channels most (deterministic).
+        key = (cost, tuple(-level for level in chosen))
+        if best is None or key < best[0]:
+            best = (key, targets)
+    return None if best is None else (best[0][0], best[1])
+
+
+def _items_short(cells: _Cells, rules: RoundRules) -> int:
+    """The fewest new items that would let these templates make a round (_cheapest; five
+    of each kind in one channel always make one)."""
+    best = _cheapest(cells, rules)
+    assert best is not None  # noqa: S101 - unlimited levels always reach a round
+    return best[0]
+
+
 def items_needed(
     pool: Sequence[PoolItem],
     seen_ids: Collection[str],
     seen_templates: Collection[str],
     rules: RoundRules = DEFAULT_ROUND_RULES,
 ) -> int:
-    """New items needed before a round that counts can start for this learner: 0 means
-    startRound serves one now."""
-    return sum(_start_deficits(_fresh(pool, (), seen_ids, seen_templates), rules).values())
+    """New items needed before a round of new items can start for this learner: 0 means
+    startRound serves one now. Counted per channel and kind, as rounds are composed
+    (rounds.compose_round): a channel holding one kind only offers no place."""
+    return _items_short(_cells(_fresh(pool, (), seen_ids, seen_templates)), rules)
 
 
-def _fresh_per_class(
+def _reachable(
     pool: Sequence[PoolItem],
     reserved: Sequence[Reservation],
     seen_ids: Collection[str],
     seen_templates: Collection[str],
-) -> dict[Verdict, int]:
-    """Per class, the templates new to the learner that a round could still serve: in the
-    pool, being generated, or still possible to generate."""
-    fresh = _fresh(pool, reserved, seen_ids, seen_templates)
+) -> _Cells:
+    """Per channel and kind, the templates new to the learner that a round could still
+    serve: in the pool, being generated, or still possible to generate."""
+    cells = _cells(_fresh(pool, reserved, seen_ids, seen_templates))
     unavailable = unavailable_templates(pool, reserved)
-    return {
-        verdict: len({f.template for f in fresh if f.verdict is verdict})
-        + sum(len(generatable(verdict, c, unavailable, seen_templates)) for c in ScenarioType)
-        for verdict in Verdict
-    }
-
-
-def nothing_new_to_make(
-    pool: Sequence[PoolItem], reserved: Sequence[Reservation], seen_templates: Collection[str]
-) -> frozenset[Verdict]:
-    """The classes in which nothing new can still reach this learner by a fill: no
-    template of the class they have not met is left to generate, and none is being
-    generated. Spaced revisits fill only these classes, so a learner is never served an
-    old premise where a fill could make a new one."""
-    unavailable = unavailable_templates(pool, reserved)
-    return frozenset(
-        verdict
-        for verdict in Verdict
-        if not any(generatable(verdict, c, unavailable, seen_templates) for c in ScenarioType)
-        and not any(r.verdict is verdict and r.template_id not in seen_templates for r in reserved)
-    )
+    for v in Verdict:
+        for c in ScenarioType:
+            cells[c, v] += len(generatable(v, c, unavailable, seen_templates))
+    return cells
 
 
 def practice_left(
@@ -423,10 +467,48 @@ def practice_left(
     seen_templates: Collection[str],
     rules: RoundRules = DEFAULT_ROUND_RULES,
 ) -> bool:
-    """Whether a round that counts can still be made for this learner from the pool, the
-    fills in progress and every template that could still be generated."""
-    per_class = _fresh_per_class(pool, reserved, seen_ids, seen_templates)
-    return all(n >= rules.min_per_class for n in per_class.values())
+    """Whether a round of new items can still be made for this learner from the pool, the
+    fills in progress and every template that could still be generated, counted per
+    channel and kind as rounds are composed."""
+    return _places(_reachable(pool, reserved, seen_ids, seen_templates), rules) >= rules.size
+
+
+class Supply(StrEnum):
+    """What the learner's next ordinary round can be made of (practice_supply)."""
+
+    NEW = "new"  # a round of new items, now
+    FILL = "fill"  # a round of new items once fills (in progress or still possible) land
+    REVISITS = "revisits"  # no round of new items can ever be made: a round of revisits, now
+    NONE = "none"  # neither now; revisits may come due later (standing.next_revisit_at)
+
+
+def practice_supply(
+    pool: Sequence[PoolItem],
+    reserved: Sequence[Reservation],
+    seen_ids: Collection[str],
+    seen_templates: Collection[str],
+    *,
+    revisits: RevisitItems = NO_REVISITS,
+    rules: RoundRules = DEFAULT_ROUND_RULES,
+) -> Supply:
+    """The one answer to what the learner's next ordinary round can be made of, which
+    composition (the service's startRound), readiness (practice status), the deficits it
+    reports and fill admission (fill_target) all read, so none of them can tell a learner
+    something the others contradict. `seen_ids` and `seen_templates` count the items held
+    for fix-it checks as seen; `revisits` are those a round may take
+    (standing.revisits_for_learner, less the premises held for checks).
+
+    New items first: while a round of new items can be made now, or by fills, revisits wait
+    (never an old premise where a new one could be made). Only when none can ever be made
+    does a round of revisits come, made by rounds.compose_revisits, every item of it a
+    revisit, so recognising a story never says which kind it is."""
+    if can_compose(new_to_learner(pool, seen_ids, seen_templates), rules):
+        return Supply.NEW
+    if practice_left(pool, reserved, seen_ids, seen_templates, rules):
+        return Supply.FILL
+    if can_compose_revisits(revisits, rules):
+        return Supply.REVISITS
+    return Supply.NONE
 
 
 def fresh_rounds_left(
@@ -437,9 +519,13 @@ def fresh_rounds_left(
     rules: RoundRules = DEFAULT_ROUND_RULES,
 ) -> int:
     """At most how many more rounds of templates new to this learner can be made: each
-    needs `size` items with at least `min_per_class` of each class. An upper bound: rounds
-    that draw more than the minimum of a class use it up sooner."""
-    per_class = _fresh_per_class(pool, reserved, seen_ids, seen_templates)
+    needs `size` items with at least `min_per_class` of each class, and none can be made
+    once the channels offer fewer than `size` places of both kinds (practice_left). An
+    upper bound: rounds that draw more than the minimum of a class use it up sooner."""
+    cells = _reachable(pool, reserved, seen_ids, seen_templates)
+    if _places(cells, rules) < rules.size:
+        return 0
+    per_class = {v: sum(cells[c, v] for c in ScenarioType) for v in Verdict}
     return min(
         *(n // rules.min_per_class for n in per_class.values()),
         sum(per_class.values()) // rules.size,
@@ -454,16 +540,34 @@ def fill_target(
     seen_templates: Collection[str],
     tiers: Mapping[ScenarioType, int],
     rng: Random,
+    revisits: RevisitItems = NO_REVISITS,
     rules: RoundRules = DEFAULT_ROUND_RULES,
 ) -> FillTarget:
-    """What to generate next for this learner. `reserved` are the live fills in progress.
+    """What to generate next for this learner. `reserved` are the live fills in progress,
+    `revisits` what a round of revisits could take (practice_supply).
 
-    Raises OutOfPracticeError when no round that counts can be made for them any more,
-    FillInProgressError when only fills in progress stand between them and a round,
-    PoolAlreadySufficientError when the pool already holds what they need (or nothing
-    that could be generated would add to it)."""
-    if not practice_left(pool, reserved, seen_ids, seen_templates, rules):
+    Raises OutOfPracticeError when no round that counts can be made for them now or by a
+    fill, PoolAlreadySufficientError when a round of revisits can start now (no fill would
+    make a round of new items) or the pool already holds what they need (or nothing that
+    could be generated would add to it), FillInProgressError when only fills in progress
+    stand between them and a round."""
+    supply = practice_supply(
+        pool, reserved, seen_ids, seen_templates, revisits=revisits, rules=rules
+    )
+    if supply is Supply.REVISITS:
+        raise PoolAlreadySufficientError
+    if supply is Supply.NONE:
         raise OutOfPracticeError
+    if supply is Supply.FILL:
+        target = _short_cell(
+            pool,
+            reserved,
+            seen_ids=seen_ids,
+            seen_templates=seen_templates,
+            tiers=tiers,
+            rules=rules,
+        )
+        return target or _in_progress()
     fresh = _fresh(pool, reserved, seen_ids, seen_templates)
     start, full = _deficits(fresh, tiers, rules)
     unavailable = unavailable_templates(pool, reserved)
@@ -500,6 +604,50 @@ def fill_target(
     if any(published.start.values()) or (not short and any(published.full.values())):
         raise FillInProgressError
     raise PoolAlreadySufficientError
+
+
+def _in_progress() -> FillTarget:
+    raise FillInProgressError
+
+
+def _short_cell(
+    pool: Sequence[PoolItem],
+    reserved: Sequence[Reservation],
+    *,
+    seen_ids: Collection[str],
+    seen_templates: Collection[str],
+    tiers: Mapping[ScenarioType, int],
+    rules: RoundRules,
+) -> FillTarget | None:
+    """For a learner no round of new items can be made for yet, but fills can: a cell of
+    the cheapest way to a round (_cheapest, within what can still be generated), counted
+    per channel and kind as rounds are composed, so the filler writes what a one-sided
+    channel lacks rather than more of what it has. Cells whose tier is the learner's first,
+    then in channel and kind order, so fills finish one channel's round before starting
+    another's. None when the fills in progress already make the round."""
+    cells = _cells(_fresh(pool, reserved, seen_ids, seen_templates))
+    if _places(cells, rules) >= rules.size:
+        return None
+    unavailable = unavailable_templates(pool, reserved)
+    plan = _cheapest(cells, rules, _reachable(pool, reserved, seen_ids, seen_templates))
+    if plan is None:
+        return None
+    _, targets = plan
+    channels, kinds = list(ScenarioType), list(Verdict)
+    options: list[tuple[int, int, int, Tier]] = []
+    for c in channels:
+        for v in kinds:
+            if cells[c, v] >= targets[c]:
+                continue
+            tier = _fill_tier(v, c, tiers[c], unavailable, seen_templates, starting=True)
+            if tier is not None:
+                options.append(
+                    (0 if tier == tiers[c] else 1, channels.index(c), kinds.index(v), tier)
+                )
+    if not options:
+        return None
+    _, channel, verdict, tier = min(options)
+    return FillTarget(verdict=kinds[verdict], channel=channels[channel], tier=tier)
 
 
 def _most_short_first(
