@@ -28,6 +28,7 @@
       "screenshots.spec.ts › review",
       "screenshots.spec.ts › round",
       "screenshots.spec.ts › round expired",
+      "screenshots.spec.ts › round moments",
       "screenshots.spec.ts › round on a short laptop screen",
       "screenshots.spec.ts › round preparing",
       "screenshots.spec.ts › round summary",
@@ -59,6 +60,7 @@
       "screenshots.spec.ts › review",
       "screenshots.spec.ts › round",
       "screenshots.spec.ts › round expired",
+      "screenshots.spec.ts › round moments",
       "screenshots.spec.ts › round on a short laptop screen",
       "screenshots.spec.ts › round preparing",
       "screenshots.spec.ts › round summary",
@@ -167,6 +169,7 @@
       "screenshots.spec.ts › review",
       "screenshots.spec.ts › round",
       "screenshots.spec.ts › round expired",
+      "screenshots.spec.ts › round moments",
       "screenshots.spec.ts › round on a short laptop screen",
       "screenshots.spec.ts › round preparing",
       "screenshots.spec.ts › round summary"
@@ -274,6 +277,7 @@
       "screenshots.spec.ts › review",
       "screenshots.spec.ts › round",
       "screenshots.spec.ts › round expired",
+      "screenshots.spec.ts › round moments",
       "screenshots.spec.ts › round on a short laptop screen",
       "screenshots.spec.ts › round preparing",
       "screenshots.spec.ts › round summary"
