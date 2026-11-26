@@ -136,4 +136,41 @@ describe('scroll lock', () => {
     expect(scrollTo).not.toHaveBeenCalled()
     window.history.pushState(null, '', '/')
   })
+
+  it('never leaves what has focus off screen when it puts the page back: focus placed on something that moved while held is brought back into view (Codex’s review of #38)', () => {
+    vi.stubGlobal('innerHeight', 800)
+    scrolledTo(0, 2400)
+    const target = document.createElement('button')
+    document.body.append(target)
+    // Where the button sits in the window: in view at the position focus scrolled to, above it once the page is put back.
+    target.getBoundingClientRect = () => {
+      const top = 300 - (window.scrollY - 900)
+      return DOMRect.fromRect({ x: 0, y: top, width: 100, height: 40 })
+    }
+    const intoView = vi.fn()
+    target.scrollIntoView = intoView
+    const release = lockScroll()
+    // Focus placed while held scrolled the page to the button.
+    target.focus()
+    vi.stubGlobal('scrollY', 900)
+    release()
+    expect(intoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+    target.remove()
+  })
+
+  it('leaves focus where it is when it stays in view after the page is put back', () => {
+    vi.stubGlobal('innerHeight', 800)
+    scrolledTo(0, 2400)
+    const target = document.createElement('button')
+    document.body.append(target)
+    target.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 200, width: 100, height: 40 })
+    const intoView = vi.fn()
+    target.scrollIntoView = intoView
+    const release = lockScroll()
+    target.focus()
+    vi.stubGlobal('scrollY', 2310)
+    release()
+    expect(intoView).not.toHaveBeenCalled()
+    target.remove()
+  })
 })

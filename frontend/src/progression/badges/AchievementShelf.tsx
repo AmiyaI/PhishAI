@@ -83,11 +83,13 @@ function ToEarn({ achievement, onOpen }: { achievement: Achievement; onOpen: Ope
  * name, rule and state. The API sends no dates yet, so it says no date. The dialog is named by
  * the achievement and described by its rule and state, so a screen reader reads them on open
  * although focus starts on Close. While it is open the page behind is inert and holds still.
- * Escape and Close both close it through the dialog's one `close` event, and focus goes back to
- * the achievement that opened it.
+ * Escape and Close both close it through the dialog's one `close` event: the page is let go and put
+ * back first, then focus goes back to the achievement that opened it, where the shelf draws it now.
  */
 function AchievementDetail({ achievement, showing, onClose }: { achievement: Achievement | null; showing: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  /** The page's scroll lock while the dialog holds it: let go as the dialog closes, before focus goes back (see onClose). */
+  const held = useRef<(() => void) | null>(null)
   const ids = useId()
   // Open while there is an achievement to show. A refresh that changes it keeps the dialog (and
   // the page's lock) as they are and only redraws what it says; one that removes it closes the
@@ -102,11 +104,28 @@ function AchievementDetail({ achievement, showing, onClose }: { achievement: Ach
     }
     if (!element.open) element.showModal()
     // The page behind holds still while the dialog is open, and scrolls again when it closes or unmounts.
-    return lockScroll()
+    const release = lockScroll()
+    held.current = release
+    return () => {
+      held.current = null
+      release()
+    }
   }, [showing])
   const spec = achievement ? badgeFor(achievement.id) : null
   return (
-    <dialog ref={dialog} aria-labelledby={`${ids}-name`} aria-describedby={`${ids}-rule ${ids}-state`} onClose={onClose} className="achievement-dialog">
+    <dialog
+      ref={dialog}
+      aria-labelledby={`${ids}-name`}
+      aria-describedby={`${ids}-rule ${ids}-state`}
+      onClose={() => {
+        // The page is put back where it was first, then focus is placed, which scrolls its target
+        // into view as focus does: in the other order, putting the page back would scroll a target
+        // that moved meanwhile (earned while open) off screen again.
+        held.current?.()
+        onClose()
+      }}
+      className="achievement-dialog"
+    >
       {achievement && (
         <div className="enter flex flex-col items-center gap-4 p-6 text-center">
           <BadgeArt id={achievement.id} state={achievement.earned ? 'earned' : 'locked'} size={128} />

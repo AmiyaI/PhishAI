@@ -18,7 +18,8 @@
  *   verified on a device.
  * Let go, it is put back exactly where it was, at once, if the lock moved it (a page that grew
  * shorter near its foot clamps the position), unless the page itself changed meanwhile (a link
- * in the menu): the router places the new one.
+ * in the menu): the router places the new one. Putting it back never leaves what has focus off
+ * screen (keepFocusInView); a holder lets go before it places focus.
  */
 type Saved = { styles: string[]; x: number; y: number; href: string }
 
@@ -64,7 +65,25 @@ function letGo(): void {
   styles().forEach(([style, name], index) => {
     style.setProperty(name, was.styles[index] ?? '')
   })
-  if ((window.scrollX !== was.x || window.scrollY !== was.y) && window.location.href === was.href) window.scrollTo({ left: was.x, top: was.y, behavior: 'instant' })
+  if ((window.scrollX !== was.x || window.scrollY !== was.y) && window.location.href === was.href) {
+    window.scrollTo({ left: was.x, top: was.y, behavior: 'instant' })
+    keepFocusInView()
+  }
+}
+
+/**
+ * Putting the page back never hides what has focus: a holder that placed focus before letting go
+ * (on something a refresh moved while the overlay was open) had it scrolled into view, and the
+ * restored position may have scrolled it away again. It is brought back into view, the least
+ * distance, as focusing it would have. Holders let go before placing focus (AchievementShelf); this
+ * keeps any that does not from losing it.
+ */
+function keepFocusInView(): void {
+  const focused = document.activeElement
+  if (!(focused instanceof HTMLElement) || focused === document.body || !focused.isConnected) return
+  const box = focused.getBoundingClientRect()
+  const outside = box.bottom <= 0 || box.top >= window.innerHeight || box.right <= 0 || box.left >= window.innerWidth
+  if (outside) focused.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
 }
 
 export function lockScroll(): () => void {

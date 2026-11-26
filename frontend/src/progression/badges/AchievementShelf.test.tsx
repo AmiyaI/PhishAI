@@ -11,6 +11,7 @@ vi.mock('../../components/focusHandoff.ts', async (importOriginal) => {
   return { ...actual, placeFocus: vi.fn(actual.placeFocus) }
 })
 const placeFocusSpy = vi.mocked(placeFocus)
+const realPlaceFocus = placeFocusSpy.getMockImplementation() ?? (() => false)
 
 /** The words a sighted learner sees: the descriptions kept for screen readers (`hidden`) are left out. */
 const VISIBLE = { ignore: '[hidden], script, style' }
@@ -119,7 +120,14 @@ describe('the achievement detail', () => {
     expect(dialog.querySelector('.badge-art[data-state="earned"]')).not.toBeNull()
     // The page stays held still through the refresh.
     expect(document.body.style.overflow).toBe('hidden')
+    // Focus goes back only once the page was let go and put back, so putting it back cannot scroll the new trophy away (e2e/scroll-lock.spec.ts sees it in view).
+    const heldWhenFocused: string[] = []
+    placeFocusSpy.mockImplementationOnce((target) => {
+      heldWhenFocused.push(document.body.style.overflow)
+      return realPlaceFocus(target)
+    })
     await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(heldWhenFocused).toEqual([''])
     const trophy = within(screen.getByRole('list', { name: 'Earned' })).getByRole('button', { name: 'Level head' })
     expect(trophy).toHaveFocus()
     expect(document.body.style.overflow).toBe('')

@@ -2,14 +2,18 @@
 // which takes room from the page, as Windows and Linux show one by default: the badge detail holds
 // the page still without moving anything sideways, and closing leaves the page where it was.
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import type { FakeLearner } from './learner.ts'
 import { learner, mockApi, signIn } from './support.ts'
 
 // Headless Chromium hides scrollbars unless told not to; the page then takes one from a stylesheet (below).
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } })
 
+const EARNED = ['first_catch', 'no_overreach', 'domain_eye', 'comeback', 'reporter', 'steady'] as const
+let fake: FakeLearner
+
 test.beforeEach(async ({ page }) => {
   await signIn(page)
-  await mockApi(page, { learner: learner({ earned: ['first_catch', 'no_overreach', 'domain_eye', 'comeback', 'reporter', 'steady'] }) })
+  fake = await mockApi(page, { learner: learner({ earned: [...EARNED] }) })
 })
 
 async function openShelf(page: Page): Promise<Locator> {
@@ -49,4 +53,32 @@ test('the detail keeps the page’s width and its place: a classic scrollbar’s
   await expect(dialog).toBeHidden()
   await expect(row).toBeFocused()
   expect(await measure()).toEqual(before)
+})
+
+test('closing a detail whose achievement was earned while it was open shows the trophy that takes focus: the page is put back first, then focus is placed (Codex’s review of #38)', async ({ page }) => {
+  // The clock is the page's own, so the shelf's data can go stale on demand; time still flows.
+  await page.clock.install()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const shelf = await openShelf(page)
+  await page.evaluate(() => {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+  })
+  const row = shelf.getByRole('button', { name: 'Week' })
+  await row.click()
+  const dialog = page.getByRole('dialog', { name: 'Week' })
+  await expect(dialog).toHaveAccessibleDescription(/Not earned yet$/)
+  // Earned meanwhile: the data goes stale and the connection comes back, so the shelf reads it again while the detail is open.
+  fake.earned.add('week')
+  await page.clock.fastForward(31_000)
+  await page.context().setOffline(true)
+  await page.context().setOffline(false)
+  await expect(dialog).toHaveAccessibleDescription(/Earned$/)
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toBeHidden()
+  const trophy = shelf.getByRole('list', { name: 'Earned' }).getByRole('button', { name: 'Week' })
+  await expect(trophy).toBeFocused()
+  // Focus is where the learner can see it, and stays there: nothing scrolls the page back over it after.
+  await expect(trophy).toBeInViewport()
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await expect(trophy).toBeInViewport()
 })
