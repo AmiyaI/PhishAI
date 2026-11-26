@@ -777,8 +777,7 @@ the plan instead of quietly opening or closing sign up. Both environments are
   `waitlist` mode takes one path: the network's and the global daily quota,
   then one admission under the list's cap, then a write. The cap counts
   admitted joins, not addresses: one transaction adds one to the count while
-  it is below `waitlist_max_entries` (and the owner has not closed the list)
-  and, in the same transaction, updates the entry with one expression
+  it is below `waitlist_max_entries` and, in the same transaction, updates the entry with one expression
   whatever is listed: the first join's day, consent version, source and
   expiry are set only if absent, and the revision is always replaced. A
   listed address therefore moves the count
@@ -789,8 +788,13 @@ the plan instead of quietly opening or closing sign up. Both environments are
   addresses cannot avoid that, since the count itself would depend on
   membership; the cost of counting joins is that a repeated address uses a
   slot, which the daily limits bound as they bound any flood. Answers: 202
-  `{"status": "received"}` while admitted, 409 `waitlist_full` once full,
-  429 at a daily limit, alike for every address. Each request makes the same
+  `{"status": "received"}` while admitted, 409 `waitlist_full` once full
+  (for a request the daily limits let through: they are checked first), 429
+  at a daily limit, alike for every address. The site's success state is
+  therefore a receipt ("Request received"; if the address is on the list when
+  accounts open it is emailed once), never "you are on the list": an
+  accepted repeat of an entry past its retention, or a caught bot, gets the
+  same 202. Each request makes the same
   storage operations in the same order, with the same expressions, whatever
   is listed (`backend/tests/api/test_join_waitlist_privacy.py`, property
   tests over seeded request sequences near the cap, with every maintenance
@@ -802,13 +806,16 @@ the plan instead of quietly opening or closing sign up. Both environments are
   it across a recount). So the count only rises while the list is live:
   nothing sets it from the entries, and neither deletes, purges nor TTL lower
   it. Capacity comes back only by raising `waitlist_max_entries` (the
-  owner's configuration) or by a full reset, which deletes every entry and
-  sets the count to 0, and which the script refuses unless the owner closed
-  the list first (`closed` on the count item; a closed list admits no join,
-  so every answer is 409 `waitlist_full`). The count after a reset is 0
-  whatever was listed. The cost: repeats, the hidden field and deleted or
-  expired entries keep their slots until a reset, so the cap must leave room
-  for them.
+  owner's configuration). Round two added a full `reset` of a closed list;
+  Codex showed it raced joins (a reopen during it let an accepted rejoin be
+  deleted, and a reopen and close again let it write 0 under a new join,
+  fitting three entries under a cap of 2), so round three removed it with
+  `close` and `reopen`: no maintenance writes the count, and the script's
+  only deletes are a removal request and an export's own entries at their
+  exported revisions, each safe while joins arrive. The cost: repeats, the
+  hidden field and deleted or expired entries keep their slots for good, so
+  the cap must leave room for them, and a new campaign raises the cap by
+  its size (the count only rises; `infra/README.md`, Waitlist).
 - **Limits.** Requests are counted through the same daily counters as paid
   calls (quota kind `waitlist`), per network and for everyone:
   `waitlist_ip_daily_quota` (5) and `waitlist_global_daily_quota` (500; dev
@@ -879,12 +886,14 @@ the plan instead of quietly opening or closing sign up. Both environments are
   request's IP address and user agent for up to 30 days; the privacy page
   states both, tied to `infra/data-retention.json`, which Terraform applies
   (Logs and backups, below). The owner deletes the exported entries once the launch
-  email has gone out, as the consent text says. The address is never logged:
-  logs carry the outcome, the coarse source and counts
-  (`backend/tests/api/test_join_waitlist_routes.py` proves it).
+  email has gone out, as the consent text says. Nothing the request sent is
+  logged, not the address, the source or the hidden field: logs carry the
+  outcome (admitted, discarded or full, which the privacy page names) and
+  counts (`backend/tests/api/test_logs_match_the_privacy_page.py` drives
+  every operation with sentinels and every fixed-list value; round two
+  logged the source, against the page's "never what you sent").
 - **Export and removal** are the owner's, with the owner's own credentials,
-  by `backend/scripts/waitlist.py` (`count`, `export`, `delete`, `purge`,
-  `close`, `reopen`, `reset`). The function keeps GetItem, PutItem and
+  by `backend/scripts/waitlist.py` (`count`, `export`, `delete`, `purge`). The function keeps GetItem, PutItem and
   UpdateItem only: it never needs to list the waitlist, and the script's
   Query and DeleteItem are the operator's. `count` only reads. `delete`
   removes one address whatever its revision (a removal request covers every
@@ -892,9 +901,7 @@ the plan instead of quietly opening or closing sign up. Both environments are
   only at its exported revision, so an address that joined again since,
   however soon (round one compared `joinedAt` in whole seconds and deleted a
   rejoin in the same second), is kept and it never removes a join the launch
-  email did not reach. `reset` needs the list closed, deletes every item of
-  the partition but the count, then sets the count to 0 only if the list is
-  still closed. None of them lowers the count otherwise (above).
+  email did not reach. None of them writes the count (above).
   The export writes a cell a spreadsheet would read as a formula (starting
   with `=`, `+`, `-`, `@`, a tab or a carriage return) with a leading
   apostrophe, and the stored address is never changed. A visitor asks to be
@@ -1092,7 +1099,7 @@ One DynamoDB table, on demand, keys `pk` and `sk`.
 | Pool template claim | `POOL#<use>` | `TEMPLATE#<templateId>`, then `TEMPLATE#<templateId>#<n>` | One per generation of the template (`PoolItem.generation`: 0 for the first item, n for the replacement published after n items of it were withdrawn): `itemId` of the one item that may have that generation, and `indexed` once it is in the index; put with `attribute_not_exists` when the item is published or parked (publishing a parked item requires the claim to name it), so each generation is published once. |
 | Parked pool items | `POOL#<use>` | `PARKED` | String set `items` of the descriptors of paid items stored but not yet indexed because the index stayed contended. Parking is one transaction with the scenario and its template claim, so a parked item is part of the pool as read and its template stays claimed; the next fill or filler run indexes it. |
 | Waitlist entry | `WAITLIST` | `ENTRY#<normalised email>` | Of the address's first admitted join: `joinedOn` (its UTC day), `consentVersion`, `source` (empty when none) and `expiresAt` 365 days after the start of that day (TTL), none of which a repeat changes; and `revision`, a random value every admitted join replaces (purge deletes only the exported revision). Updated by every admitted join of its address, in one transaction with the count. |
-| Waitlist count | `WAITLIST` | `COUNT` | `count` of admitted joins, conditioned below `WAITLIST_MAX_ENTRIES` and on `closed` being absent; `version`, which every change to it increments; `closed` while the owner has closed the list. Only joins raise it; only the owner's reset of a closed list sets it, to 0 (`backend/scripts/waitlist.py`). Never below the entries stored. No TTL. |
+| Waitlist count | `WAITLIST` | `COUNT` | `count` of admitted joins, conditioned below `WAITLIST_MAX_ENTRIES`, and nothing else. Only joins write it, and it never falls (`backend/scripts/waitlist.py` only reads it). Never below the entries stored. No TTL. |
 | Waitlist discarded | `WAITLIST` | `DISCARDED` | What the first admitted join whose hidden field was filled named (day, consent version, source) and a revision, updated by every such join with the entry's expression, so it has the same operations. Never an address. TTL like an entry. |
 | Waitlist network counter | `USER#waitlist:<hmac>` | `QUOTA#waitlist#<yyyy-mm-dd>` | A daily quota counter (above) whose principal is a truncated HMAC-SHA256, under the environment's `WAITLIST_NETWORK_KEY`, of the caller's IPv4 address or IPv6 /48, never the address. |
 | Pool audio claim | `POOL#<use>` | `AUDIOCLAIM#<itemId>` | As the learner's audio claim, one per pool item whoever asks; the clip is `pool-audio/<use>/<itemId>.mp3`, which no lifecycle rule expires (a learner's own clips under `audio/` expire after 30 days). |

@@ -197,8 +197,8 @@ it; the Terraform tests check the stack against the same file.
   truncated HMAC-SHA256, under `WAITLIST_NETWORK_KEY`, of the API Gateway
   `sourceIp`, an IPv6 address by its /48) and everyone (429 with
   `Retry-After`; at the global limit it logs `waitlist daily limit reached`).
-  Then one transaction adds one to `WAITLIST` / `COUNT` (and its `version`)
-  while it is below `WAITLIST_MAX_ENTRIES` and the list is not `closed`, and
+  Then one transaction adds one to `WAITLIST` / `COUNT` while it is below
+  `WAITLIST_MAX_ENTRIES`, and
   updates the entry (`WAITLIST` / `ENTRY#<email>`) with one expression
   whatever is listed: `joinedOn` (the UTC day), `consentVersion`, `source`
   (empty when none) and `expiresAt` (365 days after the start of that day)
@@ -206,15 +206,18 @@ it; the Terraform tests check the stack against the same file.
   `revision` always; a filled hidden field makes the same update on
   `WAITLIST` / `DISCARDED` instead and stores no address. The cap counts
   admitted joins, repeats included, so a listed address moves it like a new
-  one; a full or closed list is 409 `waitlist_full` for every request. From
-  90 percent of the cap every join logs `waitlist near capacity` with counts,
-  which the stack alarms on. Logs never carry the address or the network.
+  one; a full list is 409 `waitlist_full` for every request the daily limits
+  let through. From 90 percent of the cap every join logs `waitlist near
+  capacity` with counts, which the stack alarms on. Logs carry the outcome and
+  counts, never anything the request sent nor the network
+  (`tests/api/test_logs_match_the_privacy_page.py`).
   `scripts/waitlist.py` is the owner's count (read only), export (cells a
   spreadsheet would run are neutralised), delete, purge of one export (only
-  at each exported revision), close, reopen and reset (of a closed list
-  only), with the owner's own credentials (it queries; the function cannot).
-  Nothing in it lowers the count except a reset of a closed list, so no
-  maintenance makes a later answer depend on which addresses were listed.
+  at each exported revision), with the owner's own credentials (it queries;
+  the function cannot). Nothing in it writes the count, so no maintenance
+  makes a later answer depend on which addresses were listed, and every
+  command is safe while joins arrive; capacity comes back only by raising
+  `WAITLIST_MAX_ENTRIES`.
 - **Request bodies** are bounded before they are parsed, on every route, by
   the largest body their model accepts (`RequestBody.max_body_bytes` in
   `api/requests.py`); a larger one is 400 `validation_error`.

@@ -450,7 +450,7 @@ prod's values; `environments/dev.tfvars` lowers them for dev.
 | `signup_mode` | none (required; dev `open`, prod `open`) | `open` (Cognito self sign up) or `waitlist` (self sign up disabled at the user pool, the site shows the waitlist). Reaches the user pool, the function (`SIGNUP_MODE`) and the site build (`VITE_SIGNUP_MODE`) ([Waitlist](#waitlist)). |
 | `waitlist_ip_daily_quota` | `5` (dev `5`) | Waitlist requests per network (IPv4 address or IPv6 /48) per UTC day. |
 | `waitlist_global_daily_quota` | `500` (dev `100`) | Waitlist requests across everyone per UTC day. At least `waitlist_ip_daily_quota`. When used up, the daily limit alarm fires. |
-| `waitlist_max_entries` | `10000` (dev `1000`) | The most joins the waitlist admits (repeats count, so no answer says whether an address is listed); then every join is 409 `waitlist_full`. From 90 percent the waitlist near capacity alarm fires. |
+| `waitlist_max_entries` | `10000` (dev `1000`) | The most joins the waitlist admits (repeats count, so no answer says whether an address is listed); then every join the daily limits let through is 409 `waitlist_full`. From 90 percent the waitlist near capacity alarm fires. |
 | `waitlist_network_key_generation` | `1` | Raise to rotate the waitlist's network hashing key. |
 | `log_level`, `log_retention_days` | `INFO`, `30` (dev `14`) | |
 | `lambda_zip_path`, `openapi_spec_path` | `../backend/dist/lambda.zip`, `../api/openapi.yaml` | Relative to `infra/`. |
@@ -708,10 +708,12 @@ uv run python scripts/waitlist.py --environment dev --account "$EXPECTED_ACCOUNT
 uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production export --out waitlist-prod.csv
 printf '%s\n' 'someone@example.com' | uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production delete
 uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production purge --export waitlist-prod.csv --confirm-delete-exported
-uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production close --confirm
-uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production reset --confirm-delete-all
-uv run python scripts/waitlist.py --environment prod --account "$EXPECTED_ACCOUNT_ID" --confirm-production reopen --confirm
 ```
+
+The script needs `dynamodb:Query`, `GetItem` and `DeleteItem` on the table
+and `sts:GetCallerIdentity`. It never writes the count, and every command is
+safe while joins arrive: the only deletes are a removal request's (`delete`)
+and an export's own entries at their exported revisions (`purge`).
 
 The export is a new file only its owner can read (it refuses to overwrite);
 keep it out of the repository and delete it once used. A cell a spreadsheet
@@ -740,10 +742,11 @@ the consent text promises:
    join the file does not include, so even one that slipped in before step 1
    took effect is kept for the next export.
 5. Delete the export file.
-6. Only to start a new list later: `close --confirm`, `reset
-   --confirm-delete-all` (refused unless the list is closed; it deletes every
-   entry and sets the count to 0), then `reopen --confirm` when the list
-   should admit joins again.
+6. Only to start a new list later (a new campaign): run `count`, set
+   `waitlist_max_entries` to the capping count it prints plus the room the
+   new list needs, and switch the environment back to `waitlist` in the same
+   pull request. Nothing is reset: the count keeps every earlier admitted
+   join.
 
 Retention: every entry stops being used 365 days after the UTC day of its
 address's first admitted join (the export skips it), and a repeat never moves
@@ -757,17 +760,19 @@ addresses are listed, including after maintenance (docs/architecture.md,
 Waitlist), so nothing sets the count from the entries stored and neither
 `delete`, `purge` nor TTL lowers it: each would make the next answers depend
 on whether the deleted address had been listed. `count` is a read only
-report. Capacity comes back in exactly two ways: raising
-`waitlist_max_entries` (up to 1,000,000, the contract's bound), or a `reset`,
-which needs the list closed first. A closed list answers every join with 409
-`waitlist_full`, so nothing is written between the reset's deletes and its new
-count, and the count after it is 0 whatever was listed.
+report. Capacity comes back only by raising `waitlist_max_entries` (up to
+1,000,000, the contract's bound). There is no reset: an earlier `reset` (and
+the `close` and `reopen` it needed) raced the function's joins, deleting an
+accepted join and zeroing the count under another (review round three). At
+the prod global daily quota of 500 the count needs years of full days to
+reach the bound. To stop joins without opening accounts, set the cap at or
+below the current count: once the daily limits let a request through, it is
+409 `waitlist_full`.
 
 **When the near capacity alarm fires** (90 percent of `waitlist_max_entries`
 admitted joins, repeats included): look at the traffic (repeats and the hidden
-field use slots too), then raise `waitlist_max_entries` in a pull request,
-switch back to `open`, or, once the launch email went to an export, close and
-reset. **When the daily limit alarm fires**, every visitor is refused until
+field use slots too), then raise `waitlist_max_entries` in a pull request or
+switch back to `open`. **When the daily limit alarm fires**, every visitor is refused until
 midnight UTC: look at the traffic, then raise `waitlist_global_daily_quota`
 or wait.
 
