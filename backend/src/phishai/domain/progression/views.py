@@ -14,9 +14,11 @@ from pydantic import ConfigDict, Field
 from phishai.domain.analysis import Analysis
 from phishai.domain.grading import grade
 from phishai.domain.models import (
+    Content,
     Difficulty,
     DomainModel,
     IndicatorCategory,
+    OrganizationView,
     RedFlag,
     Scenario,
     ScenarioType,
@@ -136,8 +138,25 @@ class CorrectionView(DomainModel):
     corrections: RoundCorrections
 
 
+class UnansweredScenarioView(DomainModel):
+    """A round's item not answered yet, as shown (contract 1.9.0): all a ScenarioView has but
+    its difficulty, which its answer tells (GradedView.difficulty). Nothing seen before
+    answering may tell an item's answer, and rounds keep the difficulty following the
+    learner inside each kind (docs/progression.md, Rounds), so it is not shown before."""
+
+    id: Text
+    type: ScenarioType
+    organization: OrganizationView
+    content: Content
+
+    @classmethod
+    def of(cls, view: ScenarioView) -> Self:
+        return cls(id=view.id, type=view.type, organization=view.organization, content=view.content)
+
+
 class RoundItemView(DomainModel):
-    scenario: ScenarioView
+    # Without its difficulty until the item is answered (UnansweredScenarioView).
+    scenario: ScenarioView | UnansweredScenarioView
     result: GradedView | None = None
     correction: ItemCorrectionView | None = None
 

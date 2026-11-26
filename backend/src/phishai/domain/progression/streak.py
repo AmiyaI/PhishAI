@@ -8,7 +8,7 @@ counted one has ended in real time, and a date is never counted twice. Gaps are 
 in local dates, never in elapsed hours.
 
 The streak rewards showing up for a real round, so it asks what the round bonus asks
-(RoundStatus.COUNTS: finished, with at least 3 fresh items of each class): an abandoned
+(RoundStatus.COUNTS: finished, with at least 6 fresh items, whatever kinds): an abandoned
 round, a small one, or one of items already seen never extends a streak.
 
 One missed date is forgiven by a free freeze, at most one per ISO week (the week of the

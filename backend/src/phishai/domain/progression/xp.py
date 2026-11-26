@@ -12,7 +12,7 @@ flagging, never by taking XP away.
   right, the same for phishing and legitimate items, the first time the learner meets the
   item (`fresh`). A wrong answer or a repeat earns 0. It is paid as the answer is
   recorded, so the site can show "+10" at once.
-- A real round (RoundStatus.COUNTS: finished, with at least 3 fresh items of each class):
+- A real round (RoundStatus.COUNTS: finished, with at least 6 fresh items, whatever kinds):
   10 for finishing it, whatever the accuracy, and 10 more for the first one of the
   learner's day.
 - Reviewing a past miss: 5 when answered correctly, for the first 3 a day.

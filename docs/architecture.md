@@ -93,7 +93,10 @@ The only components that can produce a meaningful bill are Bedrock and Polly.
   use at most 6 (`pool_filler_daily_quota`; Terraform and the function's
   settings refuse a cap that, with one learner's 6, would exceed the global
   12, so the filler can never starve a learner's fill, and a learner can
-  always fill the 6 items a first round needs in a day). The global counters
+  always fill the 12 items an empty pool needs before a first round within
+  two days: 6 places, each with an item of each kind behind it,
+  `docs/progression.md`, Rounds; a learner short of it after a day's fills
+  is told to come back tomorrow, never refused). The global counters
   are the ceiling on paid spend, because creating more accounts does not
   raise them. A call that then fails upstream still counts.
 - The quota check fails closed: if a counter cannot be updated, the call is
@@ -1122,6 +1125,20 @@ which applies the older API first while the newer site is still live.
   deployed and tabs opened before it are reloaded. Rolling the second back is
   safe (the API sends the field again); rolling the first back below 1.9.0
   while the second is live is not.
+- **Rounds composed channel before kind (the second 1.9.0 release) changed no
+  stored field.** A round's items, answers and records are stored as before; the
+  rule that chooses them and when a round counts changed. The release before it
+  reads every record it writes: learner states, closed rounds, pool descriptors
+  and reservations of simulated play loaded with that release's models and
+  written back unchanged. What a rollback changes is a rule, not a record: a
+  round still open then closes under the earlier rule, which counts a round
+  only with 3 new items of each kind, so one holding fewer earns no round bonus
+  or streak day: a learner who finishes such a round after a rollback can lose
+  that day of their streak (its answers keep their XP and their place in the
+  records); closed rounds keep the status stored with them. Readiness while a
+  round is open, and which item each place holds, are rules too (read on each
+  request, never stored), so a rollback only returns them to counting an open
+  round's items by kind.
 - **1.8.0** adds `joinWaitlist` and its schemas, makes `ProblemCode` and
   `QuotaKind` named open enums, and adds to them the codes `signup_open` and
   `waitlist_full` and the quota kind `waitlist`, which only `joinWaitlist`

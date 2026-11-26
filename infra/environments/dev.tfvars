@@ -9,8 +9,9 @@ environment = "dev"
 
 # Daily paid call quotas (docs/architecture.md, Cost controls): the global
 # ones are the ceiling on dev's Bedrock and Polly spend. A dev learner can
-# fill the 6 items a first round needs in one day; dev is seeded rather than
-# filled on a schedule, so the filler has no share of the pool quota.
+# fill the 12 items an empty pool needs before a first round within two days;
+# dev is seeded rather than filled on a schedule, so the filler has no share
+# of the pool quota.
 user_daily_quota         = 10
 global_daily_quota       = 15
 user_daily_audio_quota   = 2

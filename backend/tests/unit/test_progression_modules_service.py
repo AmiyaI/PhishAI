@@ -651,13 +651,17 @@ def test_a_refused_start_explains_itself_by_the_state_the_composer_saw(
 ) -> None:
     """A start first closes the open round, whose unanswered items open fix-its that hold
     their pairs. When the round then cannot be made, the 409's practice view is the one
-    the composer saw, not the stored state with the round still open (which said `ready`,
-    0 items needed, while the start was refused, so a client would retry for ever)."""
+    the start was decided on, never `ready` (a client would retry for ever). Read while
+    the round is open, practice counts each unanswered place as taking one item of each
+    kind (standing.Counted), so it no longer says `ready` there either: counted by the
+    kinds the round drew, it did, and told them."""
     store = FakeProgressionStore()
     service = _demo_service(store, clock)
     _big_pool(store, 2)  # 30 templates: copy 0 shares the demo scenarios' own
     service.start_round(USER, ROUND, "UTC")  # left with every item unanswered
-    assert service.practice(USER).status is PracticeStatus.READY  # as stored
+    open_read = service.practice(USER)
+    assert open_read.status is PracticeStatus.PREPARING
+    assert open_read.items_needed > 0
     clock.now += timedelta(minutes=1)
     with pytest.raises(PoolExhaustedError) as refused:
         service.start_round(USER, "round-0002", "UTC")

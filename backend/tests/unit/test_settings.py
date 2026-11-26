@@ -95,7 +95,8 @@ def test_invalid_values_are_rejected_with_the_variable_name(name: str, value: st
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        # A learner could not fill the 6 items a first round needs in one day.
+        # A learner could not fill the 12 items a first round needs within two days (6
+        # places, an item of each kind behind each: RoundRules.first_round_items).
         ({"USER_DAILY_POOL_QUOTA": "5"}, "invalid environment variables: USER_DAILY_POOL_QUOTA"),
         # The filler could use room a learner's fills need.
         ({"POOL_FILLER_DAILY_QUOTA": "7"}, "POOL_FILLER_DAILY_QUOTA plus USER_DAILY_POOL_QUOTA"),

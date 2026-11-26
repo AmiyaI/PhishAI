@@ -75,7 +75,13 @@ from phishai.domain.models import IndicatorCategory, ScenarioType, Text, Verdict
 from phishai.domain.pretext_model import ASK_CATEGORY, Ask, Family
 from phishai.domain.progression.days import DayMark, Instant, mark_day, utc
 from phishai.domain.progression.items import Count, PoolItem
-from phishai.domain.progression.standing import NewItems, library_entry
+from phishai.domain.progression.standing import (
+    NO_PLACES,
+    NewItems,
+    Places,
+    library_entry,
+    supply_of,
+)
 from phishai.domain.stored import StoredModel
 
 
@@ -282,7 +288,10 @@ def _nearest(
 
 
 def holds(
-    fix_its: Sequence[FixIt], candidates: NewItems, tiers: Mapping[ScenarioType, int]
+    fix_its: Sequence[FixIt],
+    candidates: NewItems,
+    tiers: Mapping[ScenarioType, int],
+    open_places: Places = NO_PLACES,
 ) -> dict[str, CheckPair]:
     """The pair held for each open fix-it, seen or not (fix-it id to pair), oldest first,
     every item of its own template; a fix-it with no pair left has none. Held from the
@@ -290,10 +299,22 @@ def holds(
     that acknowledges later) changes nothing about the check they can take. `candidates`
     are the items the learner may be served as new (`standing.new_to_learner`), so a held
     item is always servable. Deterministic: the same state and pool hold the same items,
-    so a hold never moves between two reads."""
+    so a hold never moves between two reads.
+
+    A pair is one item of each kind in its module, so the pairs a module can hold are as
+    many as the fewer of its two kinds. While a round is open, `candidates` count its
+    unanswered items as new and `open_places` its unanswered places by channel
+    (standing.Counted): each place takes one item of each kind first, so whether a fix-it
+    holds a pair (shown as its state and in fixItChecksReady) never depends on a kind the
+    round has not told. Only the counts are read then: a check is started after the open
+    round is closed, from the pairs held without it (progression_service.start_round)."""
+    room = supply_of(candidates, open_places=open_places)
+    pairs: dict[ScenarioType, int] = {}
     held: dict[str, CheckPair] = {}
     taken: set[str] = set()
     for fix_it in sorted(fix_its, key=lambda f: (f.opened_at, f.id)):
+        if pairs.get(fix_it.module, 0) >= room.both(fix_it.module):
+            continue
         similar = _nearest(candidates, partial(similarity, fix_it), tiers, taken)
         if similar is None:
             continue
@@ -303,6 +324,7 @@ def holds(
         if contrast is None:
             continue
         held[fix_it.id] = CheckPair(similar=similar, contrast=contrast)
+        pairs[fix_it.module] = pairs.get(fix_it.module, 0) + 1
         taken |= {similar.template_id, contrast.template_id}
     return held
 

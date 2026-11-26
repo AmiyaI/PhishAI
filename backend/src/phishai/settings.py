@@ -28,9 +28,12 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 # before it plans; tests/contract/test_function_contract.py holds these to it.
 MAX_DAILY_LIMIT = 1_000_000
 DailyLimit = Annotated[int, Field(ge=1, le=MAX_DAILY_LIMIT)]
-# One learner can always fill what a first round needs in one day: an item of each class
-# for every slot a start needs.
-MIN_USER_DAILY_POOL_QUOTA = 2 * DEFAULT_ROUND_RULES.min_per_class
+# One learner can always fill what an empty pool needs before a first round
+# (RoundRules.first_round_items, 12: an item of each kind behind each of a counting round's
+# 6 places) within FIRST_ROUND_DAYS of their quota; one short of it after a day's fills is
+# told to come back tomorrow, never refused.
+FIRST_ROUND_DAYS = 2
+MIN_USER_DAILY_POOL_QUOTA = -(-DEFAULT_ROUND_RULES.first_round_items // FIRST_ROUND_DAYS)
 
 
 def _network_key(raw: object) -> bytes:

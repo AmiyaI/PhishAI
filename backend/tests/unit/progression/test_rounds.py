@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from phishai.domain.models import IndicatorCategory, ScenarioType, Verdict
+from phishai.domain.progression import rounds as rounds_module
 from phishai.domain.progression.items import PoolItem
 from phishai.domain.progression.rounds import (
     DEFAULT_ROUND_RULES,
@@ -20,13 +21,14 @@ from phishai.domain.progression.rounds import (
     RoundStatus,
     ServedItem,
     calibration,
+    calibration_of_calls,
     close_round,
     compose_round,
     is_expired,
     open_round,
     start_round,
 )
-from phishai.domain.progression.standing import NewItems
+from phishai.domain.progression.standing import NewItems, supply_of
 
 from .factories import LEGITIMATE, PHISHING, SLOW, T0, answered, answers_of, closed, item
 
@@ -78,21 +80,21 @@ def counts(plan: RoundPlan) -> Counter[Verdict]:
     return Counter(i.answer for i in plan.items)
 
 
-# Composition
+# Composition (what a learner can see says nothing about the answers: test_composition_leaks)
 
 
-def test_a_round_has_eight_items_with_three_to_five_of_each_class() -> None:
+def test_a_round_has_eight_items_when_the_pool_offers_them() -> None:
     plan = compose(pool_of(40, 40))
     assert len(plan.items) == 8
-    assert plan.shortfalls == ()
-    assert 3 <= counts(plan)[LEGITIMATE] <= 5
     assert len({i.id for i in plan.items}) == 8
 
 
-def test_the_legitimate_count_varies_and_averages_half() -> None:
-    legit = [counts(compose(pool_of(40, 40), seed=s))[LEGITIMATE] for s in range(600)]
-    assert set(legit) == {3, 4, 5}
-    assert sum(legit) / len(legit) == pytest.approx(4, abs=0.15)
+def test_the_kinds_are_coins_anything_from_none_to_all_genuine_half_on_average() -> None:
+    legit = [counts(compose(pool_of(40, 40), seed=s))[LEGITIMATE] for s in range(4000)]
+    assert set(range(1, 8)) <= set(legit) <= set(range(9))
+    assert sum(legit) / len(legit) == pytest.approx(4, abs=0.1)
+    # Binomial: about 1 round in 128 is all of one kind, 70 in 256 hold exactly 4.
+    assert Counter(legit)[4] / len(legit) == pytest.approx(70 / 256, abs=0.03)
 
 
 def test_the_same_seed_gives_the_same_round_and_seeds_differ() -> None:
@@ -101,37 +103,75 @@ def test_the_same_seed_gives_the_same_round_and_seeds_differ() -> None:
     assert len({tuple(i.id for i in compose(pool, seed=s).items) for s in range(20)}) > 15
 
 
-def test_classes_are_interleaved_not_grouped() -> None:
+def test_kinds_are_interleaved_not_grouped() -> None:
     orders = {tuple(i.answer for i in compose(pool_of(40, 40), seed=s).items) for s in range(50)}
     assert len(orders) > 20
 
 
 def test_a_round_holds_at_most_one_item_of_a_template() -> None:
     siblings = [item(f"p{n}", answer=PHISHING, template="one") for n in range(6)]
-    pool = siblings + pool_of(0, 10)
-    plan = compose(pool)
-    assert sum(i.template_id == "one" for i in plan.items) == 1
+    pool = siblings + pool_of(0, 10) + [item(f"q{n}", answer=PHISHING) for n in range(10)]
+    for seed in range(20):
+        plan = compose(pool, seed=seed)
+        assert sum(i.template_id == "one" for i in plan.items) <= 1
 
 
-def test_weak_categories_get_about_half_of_each_class() -> None:
-    plan = compose(pool_of(60, 60), weak=(C.LOOKALIKE_DOMAIN,))
-    for verdict in Verdict:
-        of_class = [i for i in plan.items if i.answer is verdict]
-        targeted = [i for i in of_class if C.LOOKALIKE_DOMAIN in i.categories]
-        assert len(targeted) >= -(-len(of_class) // 2)
+def _composed_with(
+    monkeypatch: pytest.MonkeyPatch, pool: list[PoolItem], kinds: list[Verdict], **options: object
+) -> list[PoolItem]:
+    """The round composed with these kinds drawn, one per place in the order the places got
+    their channels (the slots), shown in that order: the shuffle after is undone by
+    position, so slot k of the result is place k."""
+    real = rounds_module.kinds_drawn
+    monkeypatch.setattr(
+        rounds_module, "kinds_drawn", lambda rng, n: (real(rng, n), list(kinds[:n]))[1]
+    )
+    shuffle = Random.shuffle
+    monkeypatch.setattr(Random, "shuffle", lambda self, x: None)  # no shuffle: slot order
+    try:
+        return list(compose(pool, **options).items)  # type: ignore[arg-type]
+    finally:
+        monkeypatch.setattr(Random, "shuffle", shuffle)
 
 
-def test_several_weak_categories_are_taken_in_turn() -> None:
+def test_the_first_half_of_each_channels_places_take_a_weak_item_whatever_their_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Slots, not kinds: a channel's first half of places (rounded up) take an item carrying
+    a weak category when their kind has one, whichever kind each draws, so how many of a
+    kind the round holds never changes which items its places take (test_composition_leaks:
+    an answered item's red flags would tell it). Genuine items carry no categories."""
+    pool = [
+        item(
+            f"{v.value}{n}",
+            answer=v,
+            categories=(C.LOOKALIKE_DOMAIN,) if n % 2 and v is PHISHING else (),
+        )
+        for v in Verdict
+        for n in range(40)
+    ]
+    for bits in range(0, 256, 7):
+        kinds = [PHISHING if bits >> k & 1 else LEGITIMATE for k in range(8)]
+        placed = _composed_with(monkeypatch, pool, kinds, weak=(C.LOOKALIKE_DOMAIN,))
+        assert [i.answer for i in placed] == kinds
+        targeted = [C.LOOKALIKE_DOMAIN in i.categories for i in placed]
+        assert targeted == [k < 4 and v is PHISHING for k, v in enumerate(kinds)], bits
+
+
+def test_several_weak_categories_are_taken_in_turn(monkeypatch: pytest.MonkeyPatch) -> None:
     weak = (C.URGENCY_OR_THREAT, C.SENDER_MISMATCH)
-    plan = compose(pool_of(60, 60), weak=weak)
-    phishing = [i for i in plan.items if i.answer is PHISHING]
-    for category in weak:
-        assert any(category in i.categories for i in phishing)
+    pool = [
+        item(f"{v.value}{n}", answer=v, categories=(weak[n % 2],))
+        for v in Verdict
+        for n in range(40)
+    ]
+    placed = _composed_with(monkeypatch, pool, [PHISHING] * 8, weak=weak)
+    assert [i.categories[0] for i in placed[:4]] == [weak[0], weak[1], weak[0], weak[1]]
 
 
 def test_an_unavailable_weak_category_is_skipped() -> None:
-    pool = [item(f"p{n}", answer=PHISHING, categories=(C.SUSPICIOUS_LINK,)) for n in range(5)] + [
-        item(f"l{n}", answer=LEGITIMATE) for n in range(5)
+    pool = [item(f"p{n}", answer=PHISHING, categories=(C.SUSPICIOUS_LINK,)) for n in range(8)] + [
+        item(f"l{n}", answer=LEGITIMATE) for n in range(8)
     ]
     plan = compose(pool, weak=(C.UNEXPECTED_ATTACHMENT, C.SUSPICIOUS_LINK))
     assert len(plan.items) == 8
@@ -139,117 +179,118 @@ def test_an_unavailable_weak_category_is_skipped() -> None:
 
 def test_the_focus_share_is_a_parameter() -> None:
     rules = RoundRules(weak_focus_share=Fraction(1))
-    plan = compose(pool_of(60, 60), weak=(C.CREDENTIAL_REQUEST,), rules=rules)
+    pool = [
+        item(f"{v.value}{n}", answer=v, categories=(C.CREDENTIAL_REQUEST,) if n % 2 else ())
+        for v in Verdict
+        for n in range(40)
+    ]
+    plan = compose(pool, weak=(C.CREDENTIAL_REQUEST,), rules=rules)
     assert all(C.CREDENTIAL_REQUEST in i.categories for i in plan.items)
 
 
 @pytest.mark.parametrize("tier", [1, 2, 3])
 def test_items_are_at_the_preferred_tier(tier: int) -> None:
-    assert {i.tier for i in compose(pool_of(60, 60), tier=tier).items} == {tier}
+    pool = [
+        item(f"{v.value}{t}-{n}", answer=v, tier=t)
+        for v in Verdict
+        for t in (1, 2, 3)
+        for n in range(10)
+    ]
+    assert {i.tier for i in compose(pool, tier=tier).items} == {tier}
 
 
-def test_the_nearest_tier_is_used_when_the_chosen_one_runs_out() -> None:
-    pool = [item(f"p{n}", answer=PHISHING, tier=3 if n < 2 else 1 + n % 2) for n in range(10)]
-    pool += [item(f"l{n}", answer=LEGITIMATE, tier=2) for n in range(10)]
-    plan = compose(pool, tier=3)
-    phishing_tiers = sorted(i.tier for i in plan.items if i.answer is PHISHING)
-    assert phishing_tiers[-2:] == [3, 3]
-    assert set(phishing_tiers[:-2]) == {2}
+def test_the_nearest_tier_is_used_when_the_chosen_one_runs_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tier 3 holds two of each kind: each kind's first two slots take them, its others a
+    tier away, never two tiers while one tier away is left; a place takes its slot's item
+    of the kind it draws, so which tier an answered item shows says nothing about how many
+    of its kind the round holds."""
+    pool = [item(f"{v.value}3-{n}", answer=v, tier=3) for v in Verdict for n in range(2)]
+    pool += [item(f"{v.value}2-{n}", answer=v, tier=2) for v in Verdict for n in range(10)]
+    pool += [item(f"{v.value}1-{n}", answer=v, tier=1) for v in Verdict for n in range(10)]
+    for bits in range(0, 256, 5):
+        kinds = [PHISHING if bits >> k & 1 else LEGITIMATE for k in range(8)]
+        placed = _composed_with(monkeypatch, pool, kinds, tier=3)
+        assert [i.tier for i in placed] == [3 if k < 2 else 2 for k in range(8)], bits
 
 
-def test_a_short_class_is_reported_and_the_other_takes_up_the_slack() -> None:
-    plan = compose(pool_of(20, 2))
-    assert counts(plan) == Counter({PHISHING: 5, LEGITIMATE: 2})
-    (shortfall,) = plan.shortfalls
-    assert (shortfall.verdict, shortfall.available) == (LEGITIMATE, 2)
-    assert shortfall.wanted >= 3
+def test_a_channel_holding_one_kind_gets_no_place_and_a_short_supply_a_smaller_round() -> None:
+    """Twenty phishing emails and two genuine ones offer two places; four of each kind in
+    calls offer four more: a round of six, never more than two emails."""
+    pool = [item(f"p{n}", answer=PHISHING) for n in range(20)]
+    pool += [item(f"l{n}", answer=LEGITIMATE) for n in range(2)]
+    pool += [
+        item(f"v{v.value}{n}", answer=v, channel=ScenarioType.VOICE)
+        for v in Verdict
+        for n in range(4)
+    ]
+    pool += [item(f"w{n}", answer=PHISHING, channel=ScenarioType.WEB) for n in range(9)]
+    for seed in range(40):
+        plan = compose(pool, seed=seed)
+        channels = Counter(i.channel for i in plan.items)
+        assert len(plan.items) == 6, seed
+        assert channels[ScenarioType.EMAIL] == 2
+        assert channels[ScenarioType.WEB] == 0
 
 
-def test_an_empty_pool_gives_an_empty_plan_and_says_why() -> None:
-    plan = compose([])
-    assert plan.items == ()
-    assert {s.verdict for s in plan.shortfalls} == set(Verdict)
-    assert all(s.available == 0 for s in plan.shortfalls)
+def test_a_pool_short_of_the_smallest_round_gives_an_empty_plan() -> None:
+    assert compose([]).items == ()
+    five = [item(f"{v.value}{n}", answer=v) for v in Verdict for n in range(5)]
+    assert compose(five).items == ()
+    assert (
+        len(compose([*five, item("p5", answer=PHISHING), item("l5", answer=LEGITIMATE)]).items) == 6
+    )
 
 
 def test_duplicate_ids_in_the_pool_are_used_once() -> None:
     pool = [item("same", answer=PHISHING)] * 6 + [
-        item(f"l{n}", answer=LEGITIMATE) for n in range(6)
+        item(f"x{v.value}{n}", answer=v) for v in Verdict for n in range(8)
     ]
-    plan = compose(pool)
-    assert [i.id for i in plan.items].count("same") == 1
-    (shortfall,) = plan.shortfalls
-    assert (shortfall.verdict, shortfall.available) == (PHISHING, 1)
+    for seed in range(10):
+        plan = compose(pool, seed=seed)
+        assert [i.id for i in plan.items].count("same") <= 1
+        assert len(plan.items) == 8
 
 
-def test_a_sibling_in_the_other_class_never_takes_the_place_of_a_needed_item() -> None:
-    """The composer's form of review Codex 5: with exactly 3 legitimate items, a phishing
-    item sharing a template with one of them used to drop that legitimate item whenever
-    it was shuffled first, leaving a round that does not count."""
-    legitimate = [item(f"l{n}", answer=LEGITIMATE) for n in range(3)]
-    phishing = [item(f"p{n}", answer=PHISHING) for n in range(10)]
-    sibling = item("twin", answer=PHISHING, template=legitimate[0].template_id)
-    for seed in range(30):
-        plan = compose([*phishing, *legitimate, sibling], seed=seed)
-        assert counts(plan) == Counter({PHISHING: 5, LEGITIMATE: 3}), seed
-        assert len({i.template_id for i in plan.items}) == 8
-
-
-def _sibling_pool(rng: Random) -> list[PoolItem]:
-    """Items over few templates, so siblings share templates within and across classes."""
+def _random_cells_pool(rng: Random) -> list[PoolItem]:
     return [
-        item(
-            f"i{n}",
-            answer=rng.choice(list(Verdict)),
-            tier=rng.randint(1, 3),
-            template=f"t{rng.randint(0, 9)}",
-        )
-        for n in range(rng.randint(0, 14))
+        item(f"i{n}", answer=rng.choice(list(Verdict)), tier=rng.randint(1, 2))
+        for n in range(rng.randint(0, 30))
     ]
-
-
-def _best_split(pool: list[PoolItem], made: Counter[Verdict], *, seed: int) -> bool:
-    """Independently: whether `made` is a best split. By Hall's theorem, p phishing and q
-    legitimate items, one per template, exist exactly when p and q are each at most the
-    templates of their class and p + q at most all the templates; among those with at
-    most 5 of a class and 8 in all, a best split has the most items, then is the nearest
-    the wanted split (ties are equally good)."""
-    legitimate = Random(seed).randint(3, 5)  # the composer's first draw
-    wanted = {PHISHING: 8 - legitimate, LEGITIMATE: legitimate}
-    of = {v: {i.template_id for i in pool if i.answer is v} for v in Verdict}
-    every = len(of[PHISHING] | of[LEGITIMATE])
-
-    def score(p: int, q: int) -> tuple[int, int]:
-        return p + q, -abs(p - wanted[PHISHING]) - abs(q - wanted[LEGITIMATE])
-
-    best = max(
-        score(p, q)
-        for p in range(min(5, len(of[PHISHING])) + 1)
-        for q in range(min(5, len(of[LEGITIMATE])) + 1)
-        if p + q <= min(8, every)
-    )
-    return score(made[PHISHING], made[LEGITIMATE]) == best
 
 
 def test_adding_an_item_to_the_pool_never_shrinks_a_round() -> None:
+    """An item of a new template only ever adds to a channel, so to the round."""
     rng = Random(5)
     for case in range(400):
-        pool = _sibling_pool(rng)
-        extra = item("extra", answer=rng.choice(list(Verdict)), template=f"t{rng.randint(0, 10)}")
+        pool = _random_cells_pool(rng)
+        extra = item("extra", answer=rng.choice(list(Verdict)), tier=rng.randint(1, 2))
         before, after = compose(pool, seed=case), compose([*pool, extra], seed=case)
         assert len(after.items) >= len(before.items), case
-        assert _best_split([*pool, extra], counts(after), seed=case), case
-        assert len({i.template_id for i in after.items}) == len(after.items)
-        for verdict in Verdict:  # a class that was filled still is
-            if not any(s.verdict is verdict for s in before.shortfalls):
-                assert not any(s.verdict is verdict for s in after.shortfalls), case
+
+
+def test_items_of_one_template_count_once_by_the_smallest_id() -> None:
+    """The pool holds at most one servable item of a template (a replacement is written
+    only once every earlier item is withdrawn: pool.unavailable_templates), so this never
+    decides anything in practice; when two are there the smallest id stands for the
+    template, for composition and readiness alike."""
+    pool = [item(f"x{v.value}{n}", answer=v) for v in Verdict for n in range(6)]
+    twin = item("a-twin", answer=PHISHING, tier=3, template=pool[0].template_id)
+    supply = supply_of([*pool, twin])
+    assert supply.have[ScenarioType.EMAIL, PHISHING] == 6
+    assert supply.capacity == 6
+    for seed in range(10):
+        plan = compose([*pool, twin], seed=seed)
+        assert len({i.template_id for i in plan.items}) == len(plan.items) == 6
+        assert pool[0] not in plan.items  # the twin, smaller id, stands for the template
 
 
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        ({"size": 5}, "min_per_class"),
-        ({"min_per_class": 0}, "min_per_class"),
+        ({"min_size": 0}, "min_size"),
+        ({"size": 5}, "min_size"),
         ({"weak_focus_share": Fraction(3, 2)}, "share"),
         ({"time_limit": timedelta(0)}, "time limit"),
     ],
@@ -261,15 +302,22 @@ def test_rules_are_validated(changes: dict[str, object], message: str) -> None:
 
 def test_the_default_round_numbers() -> None:
     rules = DEFAULT_ROUND_RULES
-    assert (rules.size, rules.min_per_class, rules.weak_focus_share) == (8, 3, Fraction(1, 2))
+    assert (rules.size, rules.min_size, rules.weak_focus_share) == (8, 6, Fraction(1, 2))
     assert rules.time_limit == timedelta(minutes=30)
+    assert rules.first_round_items == 12
 
 
 def test_round_invariants_over_random_pools() -> None:
     rng = Random(42)
     rules = RoundRules()
     for case in range(400):
-        pool = pool_of(rng.randint(0, 12), rng.randint(0, 12), seed=case)
+        pool = [
+            item(f"{v.value}{c.value}{t}-{n}", answer=v, channel=c, tier=t)
+            for v in Verdict
+            for c in ScenarioType
+            for t in (1, 2, 3)
+            for n in range(rng.choice([0, 0, 1, 2, 4]))
+        ]
         pool += rng.sample(pool, min(len(pool), rng.randint(0, 3)))  # some duplicates
         seen = frozenset(i.id for i in pool if rng.random() < 0.3)
         fresh = [i for i in pool if i.id not in seen]
@@ -278,19 +326,11 @@ def test_round_invariants_over_random_pools() -> None:
         ids = [i.id for i in plan.items]
         assert len(ids) == len(set(ids)) <= rules.size
         assert set(ids) <= {i.id for i in fresh}
-        eligible = Counter(i.answer for i in {i.id: i for i in fresh}.values())
-        made = counts(plan)
-        for verdict in Verdict:
-            assert made[verdict] <= rules.size - rules.min_per_class
-            short = [s for s in plan.shortfalls if s.verdict is verdict]
-            if short:
-                assert made[verdict] == eligible[verdict] == short[0].available
-                assert short[0].available < short[0].wanted
-            else:
-                assert made[verdict] >= rules.min_per_class
-        if all(eligible[v] >= rules.size - rules.min_per_class for v in Verdict):
-            assert len(ids) == rules.size
-            assert min(made.values()) >= rules.min_per_class
+        supply = supply_of(fresh)
+        expected = min(rules.size, supply.capacity)
+        assert len(ids) == (expected if expected >= rules.min_size else 0), case
+        for channel, n in Counter(i.channel for i in plan.items).items():
+            assert n <= supply.both(channel), case
 
 
 # Playing a round
@@ -335,21 +375,29 @@ def test_unanswered_or_late_rounds_are_abandoned() -> None:
     assert late.status() is RoundStatus.ABANDONED
 
 
-def test_a_round_with_too_few_of_a_class_does_not_count() -> None:
-    for phishing, legitimate in ((6, 2), (2, 2), (8, 0)):
+def test_how_many_of_each_kind_a_round_held_never_decides_whether_it_counts() -> None:
+    """The kinds are coins, so a round of six phishing and two genuine items, or of eight
+    phishing, is a real round; one of fewer than six items never is."""
+    for phishing, legitimate in ((6, 2), (8, 0), (0, 8), (3, 3), (1, 5)):
         status = closed(answers_of([True] * phishing, [True] * legitimate)).status()
-        assert status is RoundStatus.TOO_SMALL
-    assert closed(answers_of([True] * 3, [True] * 3)).status() is RoundStatus.COUNTS
+        assert status is RoundStatus.COUNTS, (phishing, legitimate)
+    for phishing, legitimate in ((2, 2), (3, 2), (5, 0)):
+        status = closed(answers_of([True] * phishing, [True] * legitimate)).status()
+        assert status is RoundStatus.TOO_SMALL, (phishing, legitimate)
 
 
 def test_a_round_of_seen_items_is_not_a_real_round() -> None:
     stale = closed(answers_of([True] * 4, [True] * 4, fresh=False))
     assert stale.status() is RoundStatus.TOO_FEW_FRESH
     mixed = closed(
+        answers_of([True] * 3, [True] * 2) + answers_of([], [True] * 3, prefix="s", fresh=False)
+    )
+    assert mixed.status() is RoundStatus.TOO_FEW_FRESH  # only 5 fresh items
+    assert len(mixed.fresh) == 5
+    six = closed(
         answers_of([True] * 4, [True] * 2) + answers_of([], [True] * 2, prefix="s", fresh=False)
     )
-    assert mixed.status() is RoundStatus.TOO_FEW_FRESH  # only 2 fresh legitimate items
-    assert len(mixed.fresh) == 6
+    assert six.status() is RoundStatus.COUNTS
 
 
 def test_starting_a_round_closes_the_open_one_with_its_unanswered_items() -> None:
@@ -394,33 +442,40 @@ def test_rounds_validate_their_items_and_answers() -> None:
 @pytest.mark.parametrize(
     "rules",
     [
-        RoundRules(size=2, min_per_class=1),
-        RoundRules(size=6, min_per_class=3),
+        RoundRules(size=2, min_size=1),
+        RoundRules(size=6, min_size=6),
         RoundRules(weak_focus_share=Fraction(0)),
         RoundRules(weak_focus_share=Fraction(1)),
     ],
 )
 def test_round_rules_accept_their_edge_values(rules: RoundRules) -> None:
-    assert rules.size >= 2 * rules.min_per_class
+    assert 1 <= rules.min_size <= rules.size
 
 
-def test_exactly_the_focus_share_targets_weak_categories() -> None:
-    """Three weak categories and four phishing slots: two slots (half, rounded up) take
-    weak items, one per category in turn, and the rest are filled at the preferred tier."""
+def test_exactly_the_focus_share_targets_weak_categories(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three weak categories: the first half of the slots (rounded up) take weak items, one
+    per category in turn, whatever kinds the round draws; the rest of the channel's order
+    fills the others."""
+    weak = (C.LOOKALIKE_DOMAIN, C.SENDER_MISMATCH, C.IMPERSONATION)
     weak_items = [
-        item(f"w{category.value}{n}", answer=PHISHING, tier=2, categories=(category,))
-        for category in (C.LOOKALIKE_DOMAIN, C.SENDER_MISMATCH, C.IMPERSONATION)
+        item(f"w{category.value}{n}", answer=PHISHING, categories=(category,))
+        for category in weak
         for n in range(5)
     ]
     plain = [item(f"p{n}", answer=PHISHING) for n in range(10)]
-    legit = [item(f"l{n}", answer=LEGITIMATE) for n in range(10)]
-    weak = (C.LOOKALIKE_DOMAIN, C.SENDER_MISMATCH, C.IMPERSONATION)
-    for seed in range(20):
-        plan = compose(weak_items + plain + legit, seed=seed, weak=weak)
-        phishing = [i for i in plan.items if i.answer is PHISHING]
-        targeted = [i for i in phishing if i.categories]
-        assert len(targeted) == -(-len(phishing) // 2)
-        assert {i.categories[0] for i in targeted} == set(weak[: len(targeted)])  # in turn
+    legit = [item(f"l{n}", answer=LEGITIMATE) for n in range(30)]
+    placed = _composed_with(monkeypatch, weak_items + plain + legit, [PHISHING] * 8, weak=weak)
+    assert [i.categories[:1] for i in placed] == [
+        (weak[0],),
+        (weak[1],),
+        (weak[2],),
+        (weak[0],),
+    ] + [()] * 4
+    rules = RoundRules(weak_focus_share=Fraction(1))
+    placed = _composed_with(
+        monkeypatch, weak_items + plain + legit, [PHISHING] * 8, weak=weak, rules=rules
+    )
+    assert all(i.categories for i in placed)
 
 
 def test_a_one_item_round_opens_but_never_counts() -> None:
@@ -467,6 +522,17 @@ def test_the_round_summary_names_the_lean(
     )
     assert summary.hit_rate == sum(phishing) / len(phishing)
     assert summary.false_alarm_rate == (len(legitimate) - sum(legitimate)) / len(legitimate)
+
+
+def test_a_round_summary_names_a_lean_only_on_three_answers_of_each_kind() -> None:
+    """A round's kinds are coins, so it can hold one genuine item: one slip on it is not a
+    lean. Recent answers (getProgression) keep naming one from a single answer of each."""
+    one_slip = answers_of((True,) * 7, (False,))
+    assert calibration(one_slip).bias is None
+    assert calibration(answers_of((True,) * 5, (False, True, True))).bias is Bias.BALANCED
+    assert (
+        calibration_of_calls([(PHISHING, PHISHING), (LEGITIMATE, PHISHING)]).bias is Bias.CAUTIOUS
+    )
 
 
 def test_the_summary_counts_answered_items_and_needs_both_classes_for_a_lean() -> None:

@@ -1414,7 +1414,7 @@
             "correctRejections": 1,
             "hitRate": 1.0,
             "falseAlarmRate": 0.0,
-            "bias": "balanced"
+            "bias": null
           },
           "streak": {
             "change": "not_counted",

@@ -477,7 +477,7 @@ prod's values; `environments/dev.tfvars` lowers them for dev.
 | `global_daily_quota` | `30` (dev `15`) | `model` calls across all learners per day; the ceiling on Bedrock spend. At least `user_daily_quota`. |
 | `user_daily_audio_quota` | `3` (dev `2`) | `audio` syntheses per learner per day (a cached clip is free). |
 | `global_daily_audio_quota` | `5` (dev `3`) | `audio` syntheses across all learners per day; the ceiling on Polly spend. At least `user_daily_audio_quota`. |
-| `user_daily_pool_quota` | `6` (dev `6`) | `pool` fills (shared practice pool items) per learner per day. At least 6, the items a first round needs. |
+| `user_daily_pool_quota` | `6` (dev `6`) | `pool` fills (shared practice pool items) per learner per day. At least 6, half the 12 an empty pool needs before a first round, so a first round within two days. |
 | `global_daily_pool_quota` | `12` (dev `6`) | `pool` paid calls across all learners and the scheduled filler per day; the ceiling on the pool's Bedrock and Polly spend. At least `user_daily_pool_quota`. |
 | `pool_filler_daily_quota` | `6` (dev `0`) | The filler's own cap per day (fills and voice clips, one per run). `pool_filler_daily_quota + user_daily_pool_quota` must not exceed `global_daily_pool_quota`, so the filler never starves a learner's fill. The function gets `0` while the filler is disabled. |
 | `practice_pool_seeded` | `false` (dev `false`, prod `false`) | Set to `true` in an environment's tfvars once the full seed has run there. |

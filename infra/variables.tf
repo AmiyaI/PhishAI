@@ -199,13 +199,13 @@ variable "global_daily_audio_quota" {
 }
 
 variable "user_daily_pool_quota" {
-  description = "Practice pool items one learner may cause to be generated per UTC day (pool kind quota). At least 6, the items a round needs to start (3 of each class), so one learner can always reach a first round in a day."
+  description = "Practice pool items one learner may cause to be generated per UTC day (pool kind quota). At least 6, half the 12 an empty pool needs before a first round (6 places, an item of each kind behind each), so one learner can always reach a first round within two days."
   type        = number
   default     = 6
 
   validation {
     condition     = var.user_daily_pool_quota >= 6 && floor(var.user_daily_pool_quota) == var.user_daily_pool_quota
-    error_message = "user_daily_pool_quota must be a whole number of at least 6 (the items a round needs to start)."
+    error_message = "user_daily_pool_quota must be a whole number of at least 6 (half the items an empty pool needs before a first round)."
   }
 }
 

@@ -10,7 +10,6 @@ from random import Random
 import pytest
 
 from phishai import progression_service
-from phishai.domain.demo import load_demo_pool
 from phishai.domain.errors import (
     ContentBlockedError,
     CountedNotSavedError,
@@ -31,6 +30,7 @@ from phishai.domain.progression.pool import (
     OutOfPracticeError,
     PoolAlreadySufficientError,
     PoolExhaustedError,
+    fresh_rounds_left,
     pool_item,
     template_catalog,
 )
@@ -50,13 +50,14 @@ from phishai.progression_service import (
     StockOutcome,
     StockResult,
 )
-from tests.pool_templates import demo_template
+from tests.pool_templates import demo_template, practice_demo_pool
 from tests.unit.progression_fakes import FakeAudio, FakeProgressionStore
 
 USER = "user-1"
 OTHER = "user-2"
 NOW = datetime(2026, 11, 23, 12, tzinfo=UTC)
-SCENARIOS = {s.id: s for s in load_demo_pool()}
+FIRST_ROUND = DEFAULT_ROUND_RULES.first_round_items  # what an empty pool needs to start
+SCENARIOS = {s.id: s for s in practice_demo_pool()}
 FILLER_CAP = 6
 
 
@@ -316,7 +317,7 @@ def test_a_learner_with_nothing_left_to_make_is_told_so(
 ) -> None:
     service = _service(store, clock)
     store.pool[ItemUse.PRACTICE].clear()
-    monkeypatch.setattr(progression_service, "practice_left", lambda *_: False)
+    monkeypatch.setattr(progression_service, "practice_left", lambda *_, **__: False)
     with pytest.raises(OutOfPracticeError) as refused:
         service.start_round(USER, "round-0001", "UTC")
     assert refused.value.practice is not None
@@ -460,13 +461,26 @@ def _filling(
     )
 
 
+ONE_SHORT = 16  # the items _one_short stocks
+
+
 def _one_short(store: FakeProgressionStore) -> None:
-    """A pool one legitimate item short of a full round for a new learner."""
-    phishing = [s for s in SCENARIOS.values() if s.answer is Verdict.PHISHING][:5]
-    legitimate = [s for s in SCENARIOS.values() if s.answer is Verdict.LEGITIMATE][:4]
-    for scenario in [*phishing, *legitimate]:
-        copy = scenario.model_copy(update={"difficulty": 1})
-        store.add(ItemUse.PRACTICE, copy, pool_item(copy, demo_template(copy), ItemUse.PRACTICE))
+    """A pool one genuine item short of a full round for a new learner: the demo pool at
+    tier 1 (three phishing and two genuine items in each channel: six places) and one more
+    genuine email (seven); one more genuine call or sign-in page makes eight."""
+    for scenario in SCENARIOS.values():
+        store.add(
+            ItemUse.PRACTICE,
+            scenario,
+            pool_item(scenario, demo_template(scenario), ItemUse.PRACTICE),
+        )
+    email = next(
+        s
+        for s in SCENARIOS.values()
+        if s.type is ScenarioType.EMAIL and s.answer is Verdict.LEGITIMATE
+    )
+    copy = email.model_copy(update={"id": f"{email.id}-c1"})
+    store.add(ItemUse.PRACTICE, copy, pool_item(copy, demo_template(email, 1), ItemUse.PRACTICE))
 
 
 def test_overlapping_fills_charge_once_and_add_one_item(
@@ -490,7 +504,7 @@ def test_overlapping_fills_charge_once_and_add_one_item(
     assert len(second) == 1
     assert quota.charged == [(USER, QuotaKind.POOL)]
     assert generator.calls == 1
-    assert len(store.pool[ItemUse.PRACTICE]) == 10
+    assert len(store.pool[ItemUse.PRACTICE]) == ONE_SHORT + 1
     assert store.reserved[ItemUse.PRACTICE] == []
 
 
@@ -508,7 +522,7 @@ def test_a_fill_planned_from_a_stale_pool_plans_again_and_never_duplicates(
         service.add_pool_item(USER)
     assert quota.charged == [(OTHER, QuotaKind.POOL)]
     templates = [e.item.template_id for e in store.pool[ItemUse.PRACTICE]]
-    assert len(templates) == len(set(templates)) == 10
+    assert len(templates) == len(set(templates)) == ONE_SHORT + 1
 
 
 def test_a_refused_or_failed_fill_releases_its_reservation(
@@ -537,7 +551,7 @@ def test_fills_count_against_the_pool_quota_never_the_model_quota(
 ) -> None:
     quota, generator = Quota(), Generator()
     service = _filling(store, clock, quota, generator)
-    assert service.add_pool_item(USER).items_needed == 5
+    assert service.add_pool_item(USER).items_needed == FIRST_ROUND - 1
     assert quota.charged == [(USER, QuotaKind.POOL)]
 
 
@@ -694,7 +708,7 @@ def test_a_parked_item_keeps_its_template_and_counts_toward_readiness(
     quota, generator = Quota(), Generator()
     service = _filling(store, clock, quota, generator)
     store.busy_publishes = 1
-    assert service.add_pool_item(USER).items_needed == 5
+    assert service.add_pool_item(USER).items_needed == FIRST_ROUND - 1
     parked = store.parked[ItemUse.PRACTICE][0].item
     clock.now += timedelta(minutes=10)  # its reservation has long lapsed
     store.adopt_parked = lambda _use: 0  # type: ignore[method-assign,assignment] # index busy
@@ -784,7 +798,7 @@ def test_a_learner_fill_adopts_parked_items_first(
     store.busy_publishes = 1
     service.add_pool_item(USER)
     assert store.pool[ItemUse.PRACTICE] == []
-    assert service.add_pool_item(USER).items_needed == 4
+    assert service.add_pool_item(USER).items_needed == FIRST_ROUND - 2
     assert len(store.pool[ItemUse.PRACTICE]) == 2
 
 
@@ -825,13 +839,28 @@ def test_withdrawn_items_are_never_newly_served_or_voiced_but_served_ones_still_
     assert f"{voice.id}-target" in unvoiced
     assert not unvoiced & {f"{voice.id}-retired", f"{voice.id}-alias"}
     never = {f"{voice.id}-retired", f"{voice.id}-alias", f"{voice.id}-target"}
-    for n in range(4):
-        round_id = f"round-{n:04d}"
-        service.start_round(USER, round_id, "UTC")
-        assert not set(_ids(service)) & never
-        _finish(service, store, clock, round_id)
+    played = _play_out(service, store, clock, lambda ids: not set(ids) & never)
+    assert played >= 2
     assert service.served_pool_scenario(USER, served_before).id == served_before
     assert service.pool_clip(USER, served_before).id == served_before
+
+
+def _play_out(
+    service: ProgressionService,
+    store: FakeProgressionStore,
+    clock: Clock,
+    check: Callable[[list[str]], bool],
+) -> int:
+    """Play every round that can start, checking each one's items; how many were played."""
+    for n in range(100):
+        round_id = f"round-{n:04d}"
+        try:
+            service.start_round(USER, round_id, "UTC")
+        except OutOfPracticeError, PoolExhaustedError:
+            return n
+        assert check(_ids(service)), _ids(service)
+        _finish(service, store, clock, round_id)
+    raise AssertionError("the pool never ran out")
 
 
 def _full_pool(store: FakeProgressionStore, audio: FakeAudio, *, rejected: str) -> None:
@@ -1009,23 +1038,20 @@ def test_on_a_dev_shaped_pool_no_unservable_item_reaches_a_learner_who_has_not_m
         for e in store.pool[ItemUse.PRACTICE]
         if e.item.id in live or (e.item.id in blocked and e.item.checked is None)
     }
-    per_class = {
-        v: len({e.item.template_id for e in alone.pool[ItemUse.PRACTICE] if e.item.answer is v})
-        + sum(len(set(template_catalog(v, c)) - held) for c in ScenarioType)
-        for v in Verdict
-    }
-    rules = DEFAULT_ROUND_RULES
-    assert counts.fresh_rounds_left == min(
-        *(n // rules.min_per_class for n in per_class.values()),
-        sum(per_class.values()) // rules.size,
+    unverified = [
+        e.item
+        for e in store.pool[ItemUse.PRACTICE]
+        if e.item.id in blocked and e.item.checked is None
+    ]
+    live_items = [e.item for e in alone.pool[ItemUse.PRACTICE]]
+    # Unverified items hold their templates (none of them still to come), withdrawn ones
+    # count for nothing, and no unservable item is a place.
+    assert counts.fresh_rounds_left == fresh_rounds_left(
+        [*live_items, *unverified], (), set(), set()
     )
+    assert held >= {i.template_id for i in unverified}
     assert not {i.id for i in service.unvoiced_items()} & blocked
-    for n in range(3):
-        round_id = f"round-{n:04d}"
-        service.start_round(USER, round_id, "UTC")
-        served = set(_ids(service))
-        assert served <= live, served & blocked
-        _finish(service, store, clock, round_id)
+    assert _play_out(service, store, clock, lambda ids: set(ids) <= live) >= 2
     met = sorted(blocked)[0]
     store.served["met-before"] = ({met}, set())
     assert service.served_pool_scenario("met-before", met).id == met
