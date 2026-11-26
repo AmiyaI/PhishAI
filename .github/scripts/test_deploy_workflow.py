@@ -105,6 +105,58 @@ def test_the_apply_still_requires_the_reviewed_plan_and_releases_through_the_gua
     assert "--job-type RELEASE" in release
 
 
+GUARDS = ["Require the apply to converge", "Require the live function to match the contract", "Smoke test the deployed API"]
+
+
+def test_the_site_is_published_only_after_every_post_apply_guard_passed() -> None:
+    """A backend that did not converge or does not answer never gets a new site: the
+    guards run after the apply, in this order, and the publish runs only if they pass
+    (no step may continue on error or run regardless of an earlier failure)."""
+    apply = _workflow()["jobs"]["apply"]
+    names = [s.get("name") for s in _steps(apply)]
+    order = ["Apply", *GUARDS, "Build and publish the site"]
+    assert [n for n in names if n in order] == order
+    assert names[-1] == "Build and publish the site"
+    for name in order:
+        step = _step(apply, name)
+        assert "if" not in step and "continue-on-error" not in step, name
+    assert "continue-on-error" not in apply
+
+
+def test_the_converge_check_fails_on_any_change_left_after_the_apply() -> None:
+    script = _step(_workflow()["jobs"]["apply"], "Require the apply to converge")["run"]
+    (plan,) = re.findall(r"terraform plan [^\n]*", script)
+    assert "-detailed-exitcode" in plan and "-out=converge.tfplan" in plan
+    assert "set +e" in script and "code=$?" in script and "set -e" in script
+    assert re.search(r"^\s*0\) echo", script, re.M)
+    assert 'terraform show -json converge.tfplan | python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" converge' in script
+    assert re.search(r"^\s*\*\)\n[^\n]*::error::[^\n]*\n\s*exit 1", script, re.M)
+
+
+def test_the_live_function_check_reads_names_only_from_the_contract() -> None:
+    script = _step(_workflow()["jobs"]["apply"], "Require the live function to match the contract")["run"]
+    assert "terraform output -raw function_name" in script
+    # Straight into the check: the configuration (values included) is never printed.
+    assert re.search(
+        r'aws lambda get-function-configuration --region "\$TF_VAR_region" --function-name "\$function_name" --output json \\\n\s*\| python3 "\$GITHUB_WORKSPACE/\$DEPLOY_GUARDS" function-config "\$GITHUB_WORKSPACE/infra/function-contract.json"',
+        script,
+    )
+
+
+def test_the_smoke_test_calls_the_api_terraform_deployed() -> None:
+    script = _step(_workflow()["jobs"]["apply"], "Smoke test the deployed API")["run"]
+    assert 'python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" smoke "$(terraform output -raw api_url)"' in script
+
+
+@pytest.mark.parametrize(("job", "step"), [("plan", "Plan"), ("apply", "Require the plan that was reviewed")])
+def test_both_jobs_list_changes_with_the_same_guard(job: str, step: str) -> None:
+    """The reviewed plan comparison only means something if both lists come from one filter."""
+    assert _workflow()["env"]["DEPLOY_GUARDS"] == ".github/scripts/deploy_guards.py"
+    assert (REPO_ROOT / _workflow()["env"]["DEPLOY_GUARDS"]).is_file()
+    script = _step(_workflow()["jobs"][job], step)["run"]
+    assert 'terraform show -json tfplan | python3 "$GITHUB_WORKSPACE/$DEPLOY_GUARDS" plan-changes > plan-changes.json' in script
+
+
 @pytest.mark.parametrize("job", ["plan", "apply"])
 def test_both_jobs_refuse_to_deploy_while_bedrock_invocation_logging_is_on(job: str) -> None:
     step = _step(_workflow()["jobs"][job], "Require Bedrock model invocation logging to be off")

@@ -141,6 +141,12 @@ mock_provider "aws" {
   }
 }
 
+# The two rules get distinct ARNs, so a permission naming the wrong rule fails.
+override_resource {
+  target = aws_cloudwatch_event_rule.health_canary
+  values = { arn = "arn:aws:events:us-east-1:111122223333:rule/phishai-prod-health-canary" }
+}
+
 # What environments/prod.tfvars sets, plus the values the deploy passes.
 variables {
   environment             = "prod"
@@ -258,12 +264,69 @@ run "asynchronous_invocations_are_never_retried" {
   }
 }
 
-run "only_the_filler_rule_may_invoke_through_events" {
+run "only_the_stack_s_rules_may_invoke_through_events" {
   command = apply
 
   assert {
     condition     = aws_lambda_permission.pool_filler.principal == "events.amazonaws.com" && aws_lambda_permission.pool_filler.source_arn == aws_cloudwatch_event_rule.pool_filler.arn && aws_lambda_permission.pool_filler.source_arn == module.names.arns.pool_filler_rule && aws_lambda_permission.pool_filler.action == "lambda:InvokeFunction" && aws_lambda_permission.pool_filler.function_name == aws_lambda_function.api.function_name
-    error_message = "EventBridge may invoke the function only for the pool filler rule."
+    error_message = "EventBridge may invoke the function for the pool filler only through the pool filler rule."
+  }
+
+  assert {
+    condition     = aws_lambda_permission.health_canary.principal == "events.amazonaws.com" && aws_lambda_permission.health_canary.source_arn == aws_cloudwatch_event_rule.health_canary.arn && aws_lambda_permission.health_canary.source_arn == module.names.arns.health_canary_rule && aws_lambda_permission.health_canary.action == "lambda:InvokeFunction" && aws_lambda_permission.health_canary.function_name == aws_lambda_function.api.function_name
+    error_message = "EventBridge may invoke the function for the canary only through the health canary rule."
+  }
+}
+
+# The canary keeps the error alarm fed on an idle API (scheduler.tf): it
+# always runs, every minute, with only the free health task, and the task
+# names on both sides come from infra/function-contract.json.
+run "health_canary_runs_the_free_health_task_every_minute" {
+  command = apply
+
+  assert {
+    condition     = aws_cloudwatch_event_rule.health_canary.name == "phishai-prod-health-canary" && aws_cloudwatch_event_rule.health_canary.state == "ENABLED" && aws_cloudwatch_event_rule.health_canary.schedule_expression == "rate(1 minute)"
+    error_message = "The health canary must always run, every minute."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_event_target.health_canary.input == "{\"phishai\":{\"task\":\"health-check\"}}" && jsondecode(file("function-contract.json")).internalTasks.healthCheck == "health-check"
+    error_message = "The canary must send exactly the contract's health task, which makes no paid call."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_event_target.pool_filler.input == "{\"phishai\":{\"task\":\"${jsondecode(file("function-contract.json")).internalTasks.stockPracticePool}\"}}"
+    error_message = "The filler must send exactly the contract's stock task."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_event_target.health_canary.arn == aws_lambda_function.api.arn && aws_cloudwatch_event_target.health_canary.rule == aws_cloudwatch_event_rule.health_canary.name && aws_cloudwatch_event_target.health_canary.role_arn == null && one(aws_cloudwatch_event_target.health_canary.retry_policy).maximum_retry_attempts == 0
+    error_message = "The canary must invoke the API function with no role and no retries."
+  }
+}
+
+# An idle API produces no request metrics, which once hid a day long outage
+# (docs/incidents.md). The error alarm, fed every minute by the canary, reads
+# a period without data as breaching (the canary stopped); the 5xx alarm,
+# fed only by requests, keeps its state through idle periods.
+run "alarms_do_not_read_an_idle_api_as_healthy" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      aws_cloudwatch_metric_alarm.lambda_errors.namespace == "AWS/Lambda",
+      aws_cloudwatch_metric_alarm.lambda_errors.metric_name == "Errors",
+      aws_cloudwatch_metric_alarm.lambda_errors.dimensions == tomap({ FunctionName = aws_lambda_function.api.function_name }),
+      aws_cloudwatch_metric_alarm.lambda_errors.period == 300,
+      aws_cloudwatch_metric_alarm.lambda_errors.evaluation_periods == 1,
+      aws_cloudwatch_metric_alarm.lambda_errors.treat_missing_data == "breaching",
+    ])
+    error_message = "The function error alarm must read a five minute period without a canary data point as breaching."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.api_5xx.treat_missing_data == "ignore"
+    error_message = "The 5xx alarm must keep its state while the API is idle."
   }
 }
 

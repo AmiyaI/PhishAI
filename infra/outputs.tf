@@ -20,6 +20,11 @@ output "region" {
   value       = var.region
 }
 
+output "function_name" {
+  description = "Name of the API function; the deploy reads its live configuration after the apply (.github/scripts/deploy_guards.py)."
+  value       = aws_lambda_function.api.function_name
+}
+
 output "table_name" {
   description = "DynamoDB table name."
   value       = aws_dynamodb_table.main.name
