@@ -21,6 +21,7 @@ import {
   themeTokens,
   topLevel,
 } from './css-guards.ts'
+import { literalPaintViolations } from './svg-paint-guard.ts'
 
 const SRC = new URL('../src/', import.meta.url).pathname
 
@@ -194,12 +195,16 @@ describe('design rules', () => {
     const query = /PLAIN_GLASS_QUERY = '([^']+)'/.exec(plain)?.[1] ?? ''
     expect(query).toBe('(forced-colors: active), (prefers-reduced-transparency: reduce)')
     expect(BADGES_CSS).toContain(`@media ${query} {\n    .badge-art .ba-volume {\n      display: none;`)
-    // The drawing holds no colour of its own, so the paint guard above reads every one: a literal
-    // fill or stroke is only `none`, and no stop, flood or lighting colour is set on an element.
+    // The drawing holds no colour of its own, so the paint guard above reads every one. The badge
+    // components are read with the TypeScript compiler (svg-paint-guard.ts), whatever the syntax: a
+    // paint (fill, stroke, stop, flood, lighting colour, color) is only none, the inherited colour
+    // or a reference to the badge's own gradient or filter, through every expression, helper,
+    // constant, spread and style object it comes from.
     const art = files.find((file) => file.path === 'progression/badges/BadgeArt.tsx')?.text ?? ''
     expect(art).toMatch(/<filter /)
-    expect([...art.matchAll(/\b(?:fill|stroke)="([^"]*)"/g)].map((match) => match[1]).filter((value) => value !== 'none')).toEqual([])
-    expect(art).not.toMatch(/\b(?:stopColor|floodColor|lightingColor|stop-color|flood-color|lighting-color)=/)
+    const badgeComponents = markup.filter((file) => file.path.startsWith('progression/badges/'))
+    expect(badgeComponents.map((file) => file.path)).toContain('progression/badges/BadgeArt.tsx')
+    for (const file of badgeComponents) expect(literalPaintViolations(file.text, file.path), file.path).toEqual([])
     // The light outside the glass is still only the cast: every filter's region is the badge's own box.
     expect(art).toMatch(/filterUnits: 'userSpaceOnUse' as const, x: 0, y: 0, width: size, height: size/)
   })
