@@ -9,9 +9,12 @@ import { renderApp } from '../../test/render.tsx'
 import { deferred } from '../../test/deferred.ts'
 import { gatewayError, problem, server } from '../../test/server.ts'
 
+/** The demo is one of the landing page's sections after the hero, a chunk of its own loaded on demand (as in LandingPage.test.tsx). */
+const LOADED = { timeout: 5000 }
+
 async function openDemo(options: Parameters<typeof renderApp>[1] = { auth: createFakeAuth() }) {
   renderApp('/', options)
-  return screen.findByRole('region', { name: 'Phishing or legitimate?' })
+  return screen.findByRole('region', { name: 'Phishing or legitimate?' }, LOADED)
 }
 
 async function answer(demo: HTMLElement, verdict: 'Phishing' | 'Legitimate') {
